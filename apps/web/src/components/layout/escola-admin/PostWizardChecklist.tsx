@@ -22,6 +22,7 @@ type SetupStatus = {
   curriculoOk: boolean;
   turmasOk: boolean;
   setupComplete: boolean;
+  validationUnavailable?: boolean;
 };
 
 type Props = {
@@ -31,7 +32,7 @@ type Props = {
     professores: number;
     turmas: number;
   };
-  missingPricingCount: number;
+  missingPricingCount: number | null;
   portalBase?: "admin" | "operacoes";
 };
 
@@ -51,12 +52,23 @@ export default function PostWizardChecklist({
   const steps = useMemo(() => {
     if (!escolaParam) return [];
 
+    const missingAcademicItems = [
+      !setupStatus.anoLetivoOk ? "ano letivo" : null,
+      !setupStatus.periodosOk ? "trimestres" : null,
+      !setupStatus.avaliacaoFrequenciaOk ? "avaliação e frequência" : null,
+      !setupStatus.curriculoOk ? "currículo publicado" : null,
+      !setupStatus.turmasOk ? "turmas" : null,
+    ].filter(Boolean);
+    const academicDescription = missingAcademicItems.length
+      ? `Por concluir: ${missingAcademicItems.join(", ")}.`
+      : "Ano letivo, períodos, currículo e turmas prontos.";
+
     if (portalBase === "operacoes") {
       return [
         {
           id: "academico",
           title: "Base Académica",
-          description: "Ano letivo, períodos, currículo e turmas prontos.",
+          description: academicDescription,
           completed: setupStatus.setupComplete,
           current: !setupStatus.setupComplete,
           href: onboardingHref,
@@ -65,10 +77,10 @@ export default function PostWizardChecklist({
         {
           id: "financeiro",
           title: "Preçário & Cobrança",
-          description: "Propinas e cobrança inicial desbloqueadas.",
+          description: missingPricingCount === null ? "Preçário por verificar." : "Verifique propinas e vencimentos.",
           completed: missingPricingCount === 0,
-          current: missingPricingCount > 0,
-          href: portalHref("configuracoes/mensalidades"),
+          current: missingPricingCount !== null && missingPricingCount > 0,
+          href: buildPortalHref(escolaParam, "/operacoes/financeiro/tabelas-mensalidade"),
           icon: Banknote,
         },
         {
@@ -105,7 +117,7 @@ export default function PostWizardChecklist({
       {
         id: "academico",
         title: "Estrutura Académica",
-        description: "Ano letivo, períodos e currículo base.",
+        description: academicDescription,
         completed: setupStatus.setupComplete,
         current: !setupStatus.setupComplete,
         href: onboardingHref,
@@ -113,11 +125,11 @@ export default function PostWizardChecklist({
       },
       {
         id: "financeiro",
-        title: "Preçário & IBAN",
-        description: "Definir valores de propinas e coordenadas.",
+        title: "Preçário",
+        description: missingPricingCount === null ? "Preçário por verificar." : "Definir valores de propinas e vencimentos.",
         completed: missingPricingCount === 0 && setupStatus.setupComplete,
-        current: setupStatus.setupComplete && missingPricingCount > 0,
-        href: portalHref("configuracoes/mensalidades"),
+        current: setupStatus.setupComplete && missingPricingCount !== null && missingPricingCount > 0,
+        href: buildPortalHref(escolaParam, "/financeiro/tabelas-mensalidade"),
         icon: Banknote,
       },
       {
@@ -137,15 +149,6 @@ export default function PostWizardChecklist({
         current: setupStatus.setupComplete && stats.professores > 0 && stats.alunos === 0,
         href: portalHref("alunos"),
         icon: Users,
-      },
-      {
-        id: "fiscal",
-        title: "Configuração Fiscal",
-        description: "Regime de IVA e dados para facturação.",
-        completed: false, 
-        current: stats.alunos > 0,
-        href: portalHref("configuracoes/identidade"),
-        icon: FileText,
       }
     ];
   }, [missingPricingCount, onboardingHref, portalBase, portalHref, escolaParam, setupStatus, stats]);
@@ -154,23 +157,35 @@ export default function PostWizardChecklist({
   const completedSteps = steps.filter(s => s.completed).length;
   const progressPct = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0;
 
-  // Não renderiza se o contexto não estiver pronto ou se tudo estiver concluído
-  if (!escolaParam || totalSteps === 0 || completedSteps === totalSteps) return null;
+  if (!escolaParam || totalSteps === 0) return null;
+
+  if (setupStatus.validationUnavailable) {
+    return (
+      <section className="rounded-xl border border-border bg-card p-4">
+        <h3 className="text-sm font-bold uppercase tracking-wider text-foreground">Ativação da Escola</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Não foi possível verificar a Base Académica agora. Atualize o painel para tentar novamente.
+        </p>
+      </section>
+    );
+  }
+
+  if (completedSteps === totalSteps) return null;
 
   return (
-    <section className="space-y-4 animate-in fade-in duration-500">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+    <section className="min-w-0 space-y-4 animate-in fade-in duration-500">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-40">
+          <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">
             Ativação da Escola
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             Conclua estas etapas para operar a 100%.
           </p>
         </div>
-        <div className="text-right">
+        <div className="shrink-0 text-right">
           <span className="text-lg font-black text-brand-900">{progressPct}%</span>
-          <div className="w-24 h-1.5 bg-slate-100 rounded-full mt-1 overflow-hidden border border-slate-200">
+          <div className="w-24 h-1.5 bg-muted rounded-full mt-1 overflow-hidden border border-border">
             <motion.div 
               initial={{ width: 0 }}
               animate={{ width: `${progressPct}%` }}
@@ -180,18 +195,18 @@ export default function PostWizardChecklist({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
         {steps.map((step) => (
           <Link 
             key={step.id} 
             href={step.href}
             className={`
-              group relative flex items-center gap-4 rounded-xl border p-4 shadow-sm transition-all hover:shadow-md
+              group relative flex min-w-0 items-center gap-3 rounded-xl sm:gap-4 border p-4 shadow-sm transition-all hover:shadow-md
               ${step.completed 
-                ? 'bg-slate-50/50 border-slate-100 opacity-75' 
+                ? 'bg-muted/50 border-border opacity-75' 
                 : step.current
-                ? 'bg-white border-brand-200 ring-1 ring-brand-100'
-                : 'bg-white border-slate-200 opacity-60 hover:opacity-100'
+                ? 'bg-card border-brand-200 ring-1 ring-brand-100'
+                : 'bg-card border-border opacity-60 hover:opacity-100'
               }
             `}
           >
@@ -201,23 +216,23 @@ export default function PostWizardChecklist({
                 ? 'bg-emerald/10 text-emerald'
                 : step.current
                 ? 'bg-amber/15 text-amber group-hover:bg-emerald group-hover:text-white'
-                : 'bg-slate-50 text-slate-400 border border-slate-100/50'
+                : 'bg-muted text-muted-foreground border border-border/50'
               }
             `}>
               {step.completed ? <Check className="w-5 h-5" /> : <step.icon className="w-5 h-5" />}
             </div>
             
             <div className="flex-1 min-w-0">
-              <h4 className={`text-sm font-bold truncate ${step.completed ? 'text-slate-500 line-through' : 'text-slate-900'}`}>
+              <h4 className={`text-sm font-bold truncate ${step.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
                 {step.title}
               </h4>
-              <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">
+              <p className="text-[11px] text-muted-foreground truncate leading-tight mt-0.5">
                 {step.description}
               </p>
             </div>
 
             {step.current && (
-              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald text-white shadow-sm transition-transform group-hover:translate-x-0.5">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald text-white shadow-sm transition-transform group-hover:translate-x-0.5">
                 <ArrowRight className="w-3.5 h-3.5" />
               </div>
             )}

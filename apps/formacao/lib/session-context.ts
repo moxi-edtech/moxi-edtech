@@ -1,3 +1,4 @@
+import { readPasswordRotationStatus, passwordRotationBlocked } from "@moxi/auth-middleware";
 import { supabaseServer } from "@/lib/supabaseServer";
 import type { Database } from "~types/supabase";
 
@@ -65,6 +66,8 @@ export async function resolveFormacaoSessionContext(): Promise<FormacaoSessionCo
   const { data: authData } = await supabase.auth.getUser();
   const user = authData?.user;
   if (!user) return null;
+  const rotation = await readPasswordRotationStatus(supabase);
+  if (passwordRotationBlocked(rotation)) return null;
 
   const { data: membershipsRaw } = await supabase
     .from("escola_users")

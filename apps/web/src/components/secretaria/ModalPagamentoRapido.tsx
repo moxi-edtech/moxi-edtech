@@ -13,18 +13,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { ReceiptBlockReclassificacaoModal } from "@/components/secretaria/virada-ano/ReclassificacaoFinalistasClient";
-
-// ─── Tokens ──────────────────────────────────────────────────────────────────
-// Fonte de verdade: nunca usar cores avulsas fora deste mapa.
-const T = {
-  green:      "#1F6B3B",
-  green_ring: "ring-[#1F6B3B]/20",
-  gold:       "#E3B23C",
-  gold_ring:  "ring-[#E3B23C]/20",
-  rose:       "text-rose-600",
-  rose_bg:    "bg-rose-50",
-  rose_border:"border-rose-200",
-} as const;
+import { reserveReceiptWindow, showIssuedReceipt, showReceiptPending } from "@/lib/financeiro/recover-receipt-after-payment";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -88,6 +77,7 @@ type PagamentoAlunoApiItem = {
 
 export interface ModalPagamentoRapidoProps {
   escolaId?:    string | null;
+  anoLetivoId?: string | null;
   aluno: {
     id:    string;
     nome:  string;
@@ -176,14 +166,14 @@ function getFirstMissingPriorMensalidade(items: MensalidadeOption[], targetId: s
 function statusConfig(status?: string | null) {
   const s = (status ?? "").toLowerCase();
   if (s === "pago")
-    return { label: "Pago",      cls: "bg-[#1F6B3B]/10 text-[#1F6B3B] border-[#1F6B3B]/20" };
+    return { label: "Pago",      cls: "bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300 border-klasse-green/20" };
   if (s === "pago_parcial")
-    return { label: "Parcial",   cls: "bg-[#E3B23C]/10 text-[#9a7010] border-[#E3B23C]/20" };
+    return { label: "Parcial",   cls: "bg-klasse-gold/10 text-klasse-gold-700 dark:text-klasse-gold-300 border-klasse-gold/20" };
   if (s === "pendente")
-    return { label: "Pendente",  cls: "bg-[#E3B23C]/10 text-[#9a7010] border-[#E3B23C]/20" };
+    return { label: "Pendente",  cls: "bg-klasse-gold/10 text-klasse-gold-700 dark:text-klasse-gold-300 border-klasse-gold/20" };
   if (s === "em_atraso" || s === "atraso")
     return { label: "Em atraso", cls: "bg-rose-50 text-rose-700 border-rose-200" };
-  return { label: status ?? "—", cls: "bg-slate-100 text-slate-600 border-slate-200" };
+  return { label: status ?? "—", cls: "bg-muted text-muted-foreground border-border" };
 }
 
 function summarizeReferencias(referencias: string[]) {
@@ -206,16 +196,16 @@ function MensalidadesSelector({
   disabled?: boolean;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+    <div className="rounded-2xl border border-border bg-muted p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
           Mensalidades
         </p>
-        <span className="text-[11px] font-semibold text-slate-400">
+        <span className="text-[11px] font-semibold text-muted-foreground">
           {selectedIds.length} selecionada(s)
         </span>
       </div>
-      <p className="text-[11px] text-slate-500">
+      <p className="text-[11px] text-muted-foreground">
         O pagamento segue a ordem da competência mais antiga para a mais recente.
       </p>
 
@@ -233,8 +223,8 @@ function MensalidadesSelector({
               key={item.id}
               className={[
                 "flex items-start gap-3 rounded-2xl border px-3 py-3 transition-all",
-                checked ? "border-[#E3B23C] bg-white ring-2 ring-[#E3B23C]/10" : "border-slate-200 bg-white",
-                disabled || blocked ? "opacity-60 cursor-not-allowed" : "cursor-pointer hover:border-slate-300",
+                checked ? "border-klasse-gold bg-card ring-2 ring-klasse-gold/10" : "border-border bg-card",
+                disabled || blocked ? "opacity-60 cursor-not-allowed" : "cursor-pointer hover:border-border",
               ].join(" ")}
             >
               <input
@@ -242,24 +232,24 @@ function MensalidadesSelector({
                 checked={checked}
                 onChange={() => onToggle(item.id)}
                 disabled={disabled || blocked}
-                className="mt-1 h-4 w-4 rounded border-slate-300 text-[#E3B23C] focus:ring-[#E3B23C]"
+                className="mt-1 h-4 w-4 rounded border-border text-klasse-gold-700 dark:text-klasse-gold-300 focus:ring-klasse-gold"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-bold text-slate-900">{mesAnoLabel(item.mes, item.ano)}</p>
+                    <p className="text-sm font-bold text-foreground">{mesAnoLabel(item.mes, item.ano)}</p>
                     {vencimentoLabel ? (
-                      <p className="text-[11px] text-slate-500">Venc. {vencimentoLabel}</p>
+                      <p className="text-[11px] text-muted-foreground">Venc. {vencimentoLabel}</p>
                     ) : null}
                   </div>
-                  <p className="text-sm font-black text-slate-900">{moneyAOA.format(item.valor)}</p>
+                  <p className="text-sm font-black text-foreground">{moneyAOA.format(item.valor)}</p>
                 </div>
                 <div className="mt-2">
                   <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${cls}`}>
                     {label}
                   </span>
                   {blocked ? (
-                    <span className="ml-2 inline-flex items-center rounded-full border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-500">
+                    <span className="ml-2 inline-flex items-center rounded-full border border-border px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
                       Regularize a anterior
                     </span>
                   ) : null}
@@ -298,21 +288,21 @@ function MetodoGrid({
               "flex items-center gap-3 rounded-xl border px-3 py-3 text-left transition-all",
               "disabled:opacity-50 disabled:cursor-not-allowed",
               active
-                ? "border-[#E3B23C] ring-4 ring-[#E3B23C]/10 bg-white"
-                : "border-slate-200 bg-white hover:bg-slate-50",
+                ? "border-klasse-gold ring-4 ring-klasse-gold/10 bg-card"
+                : "border-border bg-card hover:bg-muted",
             ].join(" ")}
           >
             <div className={[
               "h-9 w-9 rounded-xl border flex items-center justify-center flex-shrink-0",
               active
-                ? "border-[#E3B23C]/30 bg-[#E3B23C]/10"
-                : "border-slate-200 bg-slate-100",
+                ? "border-klasse-gold/30 bg-klasse-gold/10"
+                : "border-border bg-muted",
             ].join(" ")}>
-              <Icon className={`h-4 w-4 ${active ? "text-[#E3B23C]" : "text-slate-500"}`} />
+              <Icon className={`h-4 w-4 ${active ? "text-klasse-gold-700 dark:text-klasse-gold-300" : "text-muted-foreground"}`} />
             </div>
             <div>
-              <p className="text-sm font-bold text-slate-900">{label}</p>
-              <p className="text-[11px] text-slate-400">{helper}</p>
+              <p className="text-sm font-bold text-foreground">{label}</p>
+              <p className="text-[11px] text-muted-foreground">{helper}</p>
             </div>
           </button>
         );
@@ -335,18 +325,18 @@ function DetalhesMetodo({
   if (metodo === "cash") return null;
 
   const inputCls = [
-    "w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold",
-    "text-slate-900 outline-none transition-all",
-    "focus:border-[#E3B23C] focus:ring-4 focus:ring-[#E3B23C]/20",
+    "w-full rounded-xl border border-border px-3 py-2.5 text-sm font-semibold",
+    "text-foreground outline-none transition-all",
+    "focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20",
     disabled ? "opacity-50 cursor-not-allowed" : "",
   ].join(" ");
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+    <div className="rounded-2xl border border-border bg-muted p-4 space-y-3">
       {/* Referência — obrigatória para TPA, opcional para outros */}
       {(metodo === "tpa" || metodo === "mcx" || metodo === "kiwk") && (
         <div>
-          <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1.5">
+          <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">
             Referência {metodo === "tpa" ? <span className="text-rose-500">*</span> : "(opcional)"}
           </label>
           <input
@@ -362,7 +352,7 @@ function DetalhesMetodo({
       {/* Gateway ref — MCX e KIWK */}
       {(metodo === "mcx" || metodo === "kiwk") && (
         <div>
-          <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1.5">
+          <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">
             Ref. gateway (opcional)
           </label>
           <input
@@ -378,7 +368,7 @@ function DetalhesMetodo({
       {/* Comprovativo — transferência */}
       {metodo === "transfer" && (
         <div>
-          <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1.5">
+          <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">
             URL do comprovativo <span className="text-rose-500">*</span>
           </label>
           <input
@@ -407,7 +397,7 @@ function ValorInput({
 }) {
   return (
     <div className="space-y-2">
-      <label className="block text-sm font-bold text-slate-900">
+      <label className="block text-sm font-bold text-foreground">
         Valor recebido
       </label>
       <div className="relative">
@@ -420,13 +410,13 @@ function ValorInput({
           disabled={disabled}
           aria-label="Valor recebido em AOA"
           className={[
-            "w-full rounded-2xl border border-slate-200 bg-white",
-            "px-4 py-3 pr-16 text-xl font-black text-slate-900 outline-none transition-all",
-            "focus:border-[#E3B23C] focus:ring-4 focus:ring-[#E3B23C]/20",
+            "w-full rounded-2xl border border-border bg-card",
+            "px-4 py-3 pr-16 text-xl font-black text-foreground outline-none transition-all",
+            "focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20",
             disabled ? "opacity-50 cursor-not-allowed" : "",
           ].join(" ")}
         />
-        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">
+        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">
           AOA
         </span>
       </div>
@@ -439,8 +429,8 @@ function ValorInput({
               type="button"
               onClick={() => onChange(String(v))}
               disabled={disabled}
-              className="rounded-full border border-slate-200 bg-white px-3 py-1.5
-                text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:border-slate-300
+              className="rounded-full border border-border bg-card px-3 py-1.5
+                text-xs font-semibold text-muted-foreground hover:bg-muted hover:border-border
                 transition-colors disabled:opacity-50"
             >
               {moneyAOA.format(v)}
@@ -456,21 +446,21 @@ function TrocoCard({ troco, valido }: { troco: number; valido: boolean }) {
   return (
     <div className={[
       "flex items-center justify-between rounded-2xl border p-4",
-      valido ? "border-slate-200 bg-white" : "border-rose-200 bg-rose-50",
+      valido ? "border-border bg-card" : "border-rose-200 bg-rose-50",
     ].join(" ")}>
       <div className="flex items-center gap-3">
-        <div className="h-9 w-9 rounded-xl bg-slate-100 border border-slate-200
+        <div className="h-9 w-9 rounded-xl bg-muted border border-border
           flex items-center justify-center">
-          <Calculator className="h-4 w-4 text-slate-500" />
+          <Calculator className="h-4 w-4 text-muted-foreground" />
         </div>
         <div>
-          <p className="text-sm font-bold text-slate-900">Troco</p>
-          <p className="text-[11px] text-slate-400">A devolver no balcão</p>
+          <p className="text-sm font-bold text-foreground">Troco</p>
+          <p className="text-[11px] text-muted-foreground">A devolver no balcão</p>
         </div>
       </div>
       <div className="text-right">
-        <p className="text-[10px] text-slate-400 mb-0.5">Valor</p>
-        <p className={`text-xl font-black ${valido ? "text-slate-900" : "text-rose-600"}`}>
+        <p className="text-[10px] text-muted-foreground mb-0.5">Valor</p>
+        <p className={`text-xl font-black ${valido ? "text-foreground" : "text-rose-600"}`}>
           {moneyAOA.format(troco)}
         </p>
       </div>
@@ -493,8 +483,8 @@ function ResumoCard({
   const saldoRestante = valorDevido - valorPago;
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+    <div className="rounded-2xl border border-border bg-muted p-4 space-y-3">
+      <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
         Resumo
       </p>
       <div className="space-y-2 text-sm">
@@ -503,19 +493,19 @@ function ResumoCard({
           { label: "Valor recebido",        value: moneyAOA.format(valorPago) },
         ].map(({ label, value }) => (
           <div key={label} className="flex items-center justify-between">
-            <span className="text-slate-500">{label}</span>
-            <span className="font-semibold text-slate-900">{value}</span>
+            <span className="text-muted-foreground">{label}</span>
+            <span className="font-semibold text-foreground">{value}</span>
           </div>
         ))}
         {isPartial ? (
-          <div className="border-t border-slate-200 pt-2 flex items-center justify-between">
+          <div className="border-t border-border pt-2 flex items-center justify-between">
             <span className="font-bold text-amber-600">Saldo restante</span>
             <span className="font-black text-amber-600">{moneyAOA.format(saldoRestante)}</span>
           </div>
         ) : (
-          <div className="border-t border-slate-200 pt-2 flex items-center justify-between">
-            <span className="font-bold text-slate-900">Troco</span>
-            <span className="font-black text-slate-900">{moneyAOA.format(troco)}</span>
+          <div className="border-t border-border pt-2 flex items-center justify-between">
+            <span className="font-bold text-foreground">Troco</span>
+            <span className="font-black text-foreground">{moneyAOA.format(troco)}</span>
           </div>
         )}
       </div>
@@ -607,7 +597,7 @@ function EstadoConcluido({
           </div>
           <div className="space-y-2">
             {loadingPagamentos ? (
-              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-slate-500">
+              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-card px-3 py-2 text-xs font-semibold text-muted-foreground">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 Carregando pagamentos pagos...
               </div>
@@ -617,11 +607,11 @@ function EstadoConcluido({
               return (
                 <div
                   key={pagamento.pagamento_id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-white px-3 py-2"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-card px-3 py-2"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-slate-900">{pagamento.referencia}</p>
-                    <p className="text-[11px] font-semibold text-slate-500">
+                    <p className="truncate text-xs font-bold text-foreground">{pagamento.referencia}</p>
+                    <p className="text-[11px] font-semibold text-muted-foreground">
                       {moneyAOA.format(pagamento.valor)}
                     </p>
                   </div>
@@ -651,6 +641,8 @@ function EstadoConcluido({
 // ─── Hook: lógica de submissão ────────────────────────────────────────────────
 
 function usePagamentoSubmit({
+  escolaId,
+  anoLetivoId,
   aluno,
   mensalidadesSelecionadas,
   metodo,
@@ -659,12 +651,15 @@ function usePagamentoSubmit({
   trocoValido,
   onConcluido,
   onRecibos,
+  onReceiptStatus,
   onPagamentosConcluidos,
   safeClose,
   onSuccess,
   posViradaContext,
   setReclassificacaoBlockOpen,
 }: {
+  escolaId?: string | null;
+  anoLetivoId?: string | null;
   aluno:          ModalPagamentoRapidoProps["aluno"];
   mensalidadesSelecionadas: MensalidadeOption[];
   metodo:         MetodoPagamento;
@@ -673,6 +668,7 @@ function usePagamentoSubmit({
   trocoValido:    boolean;
   onConcluido:    () => void;
   onRecibos:      (r: ReciboBatchItem[]) => void;
+  onReceiptStatus: (value: { url: string | null; pagamentoId: string | null; pending: boolean }) => void;
   onPagamentosConcluidos: (p: PagamentoConcluido[]) => void;
   safeClose:      () => void;
   onSuccess?:     () => void;
@@ -681,6 +677,8 @@ function usePagamentoSubmit({
 }) {
   const [processando, setProcessando] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  // Network uncertainty reuses the same key; changing checkout data creates a new attempt.
+  const pendingCheckout = useRef<{ fingerprint: string; key: string } | null>(null);
   const { error } = useToast();
 
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -695,6 +693,9 @@ function usePagamentoSubmit({
       error("Comprovativo obrigatório para Transferência."); return;
     }
 
+    // Reserve the print tab while still in the user's click event.
+    const receiptWindow = reserveReceiptWindow();
+    let paymentCommitted = false;
     setProcessando(true);
     abortRef.current?.abort();
     abortRef.current = new AbortController();
@@ -707,17 +708,24 @@ function usePagamentoSubmit({
         preco: mensalidadesSelecionadas.length === 1 ? (valorPagoNum || mensalidade.valor) : mensalidade.valor,
         origem_matricula_id: posViradaContext?.matriculaOrigemId ?? null,
       }));
-      const res = await fetch("/api/secretaria/pagamentos/processar", {
+      const fingerprint = JSON.stringify({
+        escolaId, anoLetivoId, alunoId: aluno.id, metodo, detalhes, valorPagoNum,
+        itens, origem: posViradaContext ?? null,
+      });
+      if (!pendingCheckout.current || pendingCheckout.current.fingerprint !== fingerprint) {
+        pendingCheckout.current = { fingerprint, key: crypto.randomUUID() };
+      }
+      const res = await fetch("/api/secretaria/pagamentos/processar" + (escolaId ? "?" + new URLSearchParams({ escola_id: escolaId }) : ""), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Idempotency-Key": crypto.randomUUID(),
+          "Idempotency-Key": pendingCheckout.current.key,
         },
         signal: abortRef.current.signal,
         body: JSON.stringify({
           aluno_id: aluno.id,
           matricula_id: posViradaContext?.matriculaOrigemId ?? null,
-          ano_letivo_id: posViradaContext?.anoLetivoId ?? null,
+          ano_letivo_id: posViradaContext?.anoLetivoId ?? (anoLetivoId || null),
           origem: posViradaContext ? "pos_virada" : "pagamento_rapido",
           metodo_pagamento: metodo,
           detalhes: {
@@ -734,11 +742,24 @@ function usePagamentoSubmit({
       }
 
       const pagamentos = Array.isArray(json.pagamentos) ? json.pagamentos : [];
-      const pagamentosConcluidos: PagamentoConcluido[] = mensalidadesSelecionadas.map((mensalidade, index) => ({
-        pagamento_id: typeof pagamentos[index]?.id === "string" ? pagamentos[index].id : `${json.recibo?.doc_id ?? "batch"}:${mensalidade.id}`,
-        referencia: mesAnoLabel(mensalidade.mes, mensalidade.ano),
-        valor: Number(itens[index]?.preco ?? mensalidade.valor),
-      }));
+      const terminalPaymentId = typeof json.data?.id === "string"
+        ? json.data.id
+        : (typeof pagamentos[pagamentos.length - 1]?.id === "string"
+            ? pagamentos[pagamentos.length - 1].id
+            : null);
+      // Single-item checkout delegates to the canonical endpoint, which
+      // returns data.id and no pagamentos[] array. Never synthesize a
+      // doc-id/monthly-id string as an actual payment reference.
+      const pagamentosConcluidos: PagamentoConcluido[] = mensalidadesSelecionadas.flatMap((mensalidade, index) => {
+        const id = typeof pagamentos[index]?.id === "string"
+          ? pagamentos[index].id
+          : (mensalidadesSelecionadas.length === 1 ? terminalPaymentId : null);
+        return id ? [{
+          pagamento_id: id,
+          referencia: mesAnoLabel(mensalidade.mes, mensalidade.ano),
+          valor: Number(itens[index]?.preco ?? mensalidade.valor),
+        }] : [];
+      });
       const referenciasDetalhadas = mensalidadesSelecionadas.map((item) => mesAnoLabel(item.mes, item.ano));
       const recibosGerados: ReciboBatchItem[] = json.recibo?.print_url
         ? [{
@@ -754,15 +775,49 @@ function usePagamentoSubmit({
           }]
         : [];
 
-      if (typeof json.recibo?.print_url === "string" && json.recibo.print_url.trim()) {
-        window.open(json.recibo.print_url, "_blank", "noopener,noreferrer");
+      const immediateUrl = typeof json.recibo?.print_url === "string"
+        && json.recibo.print_url.startsWith("/secretaria/documentos/")
+        ? json.recibo.print_url : null;
+      // The DB-authoritative terminal payment identifies the consolidated
+      // receipt, even when the terminal item is a service (no mensalidade_id).
+      // Never use the last selected mensalidade as a receipt locator.
+      paymentCommitted = true;
+      pendingCheckout.current = null;
+
+      // Transfer the reserved window to a durable, authenticated GET-only page
+      // BEFORE lifecycle callbacks can close/unmount this modal. Receipt
+      // processing and manual retries continue even if the Balcão disappears.
+      if (immediateUrl) {
+        showIssuedReceipt(receiptWindow, immediateUrl);
+      } else if (terminalPaymentId) {
+        showIssuedReceipt(
+          receiptWindow,
+          "/secretaria/recibos/acompanhar?pagamento_id=" + encodeURIComponent(terminalPaymentId)
+            + (escolaId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(escolaId)
+                ? "&escola_id=" + encodeURIComponent(escolaId) : ""),
+        );
+      } else {
+        showReceiptPending(receiptWindow);
+        console.warn("[BALCAO-RECEIPT-HANDOFF][MISSING_PAYMENT_ID]");
       }
+
+      onReceiptStatus({ url: immediateUrl, pagamentoId: terminalPaymentId, pending: !immediateUrl });
       onRecibos(recibosGerados);
       onPagamentosConcluidos(pagamentosConcluidos);
+      // Success means settlement, NOT proof of an issued receipt. The
+      // follow-up tab/history handles receipt readiness independently.
       onConcluido();
       if (onSuccess) onSuccess();
 
     } catch (err: any) {
+      // A confirmed settlement must NEVER turn into a "payment failed"
+      // message because a UI callback or receipt handoff threw afterwards.
+      if (paymentCommitted) {
+        console.warn("[BALCAO-POST-COMMIT-UI][FAILED]");
+        error("Pagamento confirmado. Consulte o recibo no histórico financeiro do aluno.");
+        return;
+      }
+      receiptWindow?.close();
       if (err?.name === "AbortError") return;
       error(err instanceof Error ? err.message : "Não foi possível processar o pagamento.");
     } finally {
@@ -771,9 +826,9 @@ function usePagamentoSubmit({
   }, [
     mensalidadesSelecionadas, trocoValido, processando, metodo, detalhes,
     valorPagoNum, aluno.id,
-    onConcluido, onRecibos, onSuccess, error,
+    onConcluido, onRecibos, onReceiptStatus, onSuccess, error,
     onPagamentosConcluidos,
-    posViradaContext,
+    posViradaContext, escolaId, anoLetivoId,
   ]);
 
   return { processando, submit };
@@ -785,6 +840,7 @@ function usePagamentoSubmit({
 
 export function ModalPagamentoRapido({
   escolaId,
+  anoLetivoId,
   aluno,
   mensalidade,
   mensalidades,
@@ -800,13 +856,15 @@ export function ModalPagamentoRapido({
   const [valor,    setValor]    = useState("");
   const [concluido, setConcluido] = useState(false);
   const [recibos,   setRecibos]   = useState<ReciboBatchItem[]>([]);
+  const [receiptHandoff, setReceiptHandoff] = useState<{
+    url: string | null; pagamentoId: string | null; pending: boolean;
+  } | null>(null);
   const [pagamentosConcluidos, setPagamentosConcluidos] = useState<PagamentoConcluido[]>([]);
   const [pagamentosPagosAluno, setPagamentosPagosAluno] = useState<PagamentoConcluido[]>([]);
   const [loadingPagamentosPagos, setLoadingPagamentosPagos] = useState(false);
   const [reversedPagamentoIds, setReversedPagamentoIds] = useState<Set<string>>(new Set());
   const [revertingPagamentoId, setRevertingPagamentoId] = useState<string | null>(null);
   const [reclassificacaoBlockOpen, setReclassificacaoBlockOpen] = useState(false);
-  const [printReadyCount, setPrintReadyCount] = useState(0);
   const [escolaNome, setEscolaNome] = useState<string | null>(null);
   const [escolaLogoUrl, setEscolaLogoUrl] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -983,11 +1041,11 @@ export function ModalPagamentoRapido({
     }, 0);
     setValor(initialTotal > 0 ? String(initialTotal) : "");
     setRecibos([]);
+    setReceiptHandoff(null);
     setPagamentosConcluidos([]);
     setPagamentosPagosAluno([]);
     setReversedPagamentoIds(new Set());
     setRevertingPagamentoId(null);
-    setPrintReadyCount(0);
     setTimeout(() => confirmBtnRef.current?.focus(), 50);
   }, [open, initialSelectedIds, availableMensalidades]);
 
@@ -1021,19 +1079,16 @@ export function ModalPagamentoRapido({
       .catch(() => {});
   }, [escolaId, open]);
 
-  // ── Print pós-pagamento ──────────────────────────────────────────────────
-  useEffect(() => {
-    if (recibos.length === 0 || printReadyCount < recibos.length) return;
-    const t = setTimeout(() => window.print(), 150);
-    return () => clearTimeout(t);
-  }, [recibos, printReadyCount]);
+  // The canonical receipt page owns window.print(). Never open a second
+  // print dialog for the payment modal rather than the issued document.
 
   // ── Submissão ────────────────────────────────────────────────────────────
   const { processando, submit } = usePagamentoSubmit({
-    aluno, mensalidadesSelecionadas, metodo, detalhes, valorPagoNum: valorNum,
+    escolaId, anoLetivoId, aluno, mensalidadesSelecionadas, metodo, detalhes, valorPagoNum: valorNum,
     trocoValido,
     onConcluido: () => setConcluido(true),
     onRecibos:   (payload) => setRecibos(payload),
+    onReceiptStatus: setReceiptHandoff,
     onPagamentosConcluidos: (payload) => setPagamentosConcluidos(payload),
     safeClose, onSuccess,
     posViradaContext,
@@ -1066,30 +1121,30 @@ export function ModalPagamentoRapido({
     <>
       {/* Overlay + modal */}
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl
-          ring-1 ring-slate-200 overflow-hidden">
+        <div className="w-full max-w-md rounded-2xl bg-card shadow-2xl
+          ring-1 ring-ring overflow-hidden">
 
           {/* ── Header ──────────────────────────────────────────────────── */}
-          <div className="relative border-b border-slate-100 px-6 py-4">
+          <div className="relative border-b border-border px-6 py-4">
             {/* Faixa dourada topo */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5
-              bg-gradient-to-r from-transparent via-[#E3B23C]/60 to-transparent" />
+              bg-gradient-to-r from-transparent via-klasse-gold/60 to-transparent" />
 
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3 min-w-0">
                 {/* Ícone */}
-                <div className="h-11 w-11 rounded-2xl bg-slate-100 border border-slate-200
+                <div className="h-11 w-11 rounded-2xl bg-muted border border-border
                   flex items-center justify-center flex-shrink-0">
                   {concluido
-                    ? <CheckCircle className="h-6 w-6 text-[#1F6B3B]" />
-                    : <CreditCard  className="h-6 w-6 text-slate-600" />
+                    ? <CheckCircle className="h-6 w-6 text-klasse-green dark:text-klasse-green-300" />
+                    : <CreditCard  className="h-6 w-6 text-muted-foreground" />
                   }
                 </div>
 
                 {/* Título + aluno */}
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base font-black text-slate-900">
+                    <h2 className="text-base font-black text-foreground">
                       {concluido ? "Pagamento concluído" : "Pagamento rápido"}
                     </h2>
                     {mensalidadePrincipal && (
@@ -1099,15 +1154,15 @@ export function ModalPagamentoRapido({
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 text-sm text-slate-500 truncate">{aluno.nome}</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground truncate">{aluno.nome}</p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {aluno.turma && (
-                      <span className="inline-flex rounded-full border border-slate-200
-                        px-2 py-0.5 text-[10px] text-slate-500">{aluno.turma}</span>
+                      <span className="inline-flex rounded-full border border-border
+                        px-2 py-0.5 text-[10px] text-muted-foreground">{aluno.turma}</span>
                     )}
                     {aluno.bi && (
-                      <span className="inline-flex rounded-full border border-slate-200
-                        px-2 py-0.5 text-[10px] text-slate-500">BI: {aluno.bi}</span>
+                      <span className="inline-flex rounded-full border border-border
+                        px-2 py-0.5 text-[10px] text-muted-foreground">BI: {aluno.bi}</span>
                     )}
                   </div>
                 </div>
@@ -1118,10 +1173,10 @@ export function ModalPagamentoRapido({
                   type="button"
                   onClick={safeClose}
                   aria-label="Fechar"
-                  className="flex-shrink-0 rounded-xl p-2 transition hover:bg-slate-100
-                    focus:outline-none focus:ring-4 focus:ring-[#E3B23C]/20"
+                  className="flex-shrink-0 rounded-xl p-2 transition hover:bg-muted
+                    focus:outline-none focus:ring-4 focus:ring-klasse-gold/20"
                 >
-                  <X className="h-5 w-5 text-slate-500" />
+                  <X className="h-5 w-5 text-muted-foreground" />
                 </button>
               )}
             </div>
@@ -1130,6 +1185,7 @@ export function ModalPagamentoRapido({
           {/* ── Body ────────────────────────────────────────────────────── */}
           <div className="max-h-[70vh] overflow-y-auto px-6 py-5 space-y-5">
             {concluido ? (
+              <div className="space-y-3">
               <EstadoConcluido 
                 aluno={aluno}
                 valor={valorNum || valorDevido}
@@ -1142,6 +1198,37 @@ export function ModalPagamentoRapido({
                 onReverter={handleReverterPagamento}
                 onClose={safeClose}
               />
+              <div aria-live="polite" className="rounded-xl border border-border bg-muted p-4 text-sm">
+                {receiptHandoff?.url ? (
+                  <>
+                    <p className="font-semibold text-emerald-800">Recibo emitido — disponível para impressão</p>
+                    <a href={receiptHandoff.url} target="_blank" rel="noopener noreferrer"
+                      className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-emerald-600 bg-card px-4 py-2 text-sm font-semibold text-emerald-800">
+                      Imprimir recibo
+                    </a>
+                  </>
+                ) : receiptHandoff?.pending && receiptHandoff.pagamentoId ? (
+                  <>
+                    <p className="font-semibold text-amber-900">Pagamento confirmado — recibo em preparação</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      O documento é processado separadamente. Não repita o pagamento.
+                    </p>
+                    <a
+                      href={"/secretaria/recibos/acompanhar?pagamento_id=" + encodeURIComponent(receiptHandoff.pagamentoId)
+                        + (escolaId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(escolaId)
+                            ? "&escola_id=" + encodeURIComponent(escolaId) : "")}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground"
+                    >
+                      Consultar recibo
+                    </a>
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Pode consultar os recibos já emitidos no perfil financeiro do aluno.</p>
+                )}
+              </div>
+              </div>
             ) : (
               <>
                 {/* Card da mensalidade */}
@@ -1155,22 +1242,22 @@ export function ModalPagamentoRapido({
                       disabled={processando}
                     />
                   ) : (
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="rounded-2xl border border-border bg-muted p-4">
                       <div className="flex items-start justify-between gap-4">
                         <div>
-                          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                          <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
                             Mensalidade
                           </p>
-                          <p className="mt-1 text-base font-bold text-slate-900">{mesAno}</p>
+                          <p className="mt-1 text-base font-bold text-foreground">{mesAno}</p>
                           {vencimentoLabel && (
-                            <p className="mt-0.5 text-xs text-slate-500">
-                              Venc. <span className="font-semibold text-slate-700">{vencimentoLabel}</span>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              Venc. <span className="font-semibold text-foreground">{vencimentoLabel}</span>
                             </p>
                           )}
                         </div>
                         <div className="text-right flex-shrink-0">
-                          <p className="text-[10px] text-slate-400">Valor</p>
-                          <p className="text-xl font-black text-slate-900">
+                          <p className="text-[10px] text-muted-foreground">Valor</p>
+                          <p className="text-xl font-black text-foreground">
                             {moneyAOA.format(mensalidadePrincipal?.valor ?? 0)}
                           </p>
                         </div>
@@ -1178,8 +1265,8 @@ export function ModalPagamentoRapido({
                     </div>
                   )
                 ) : (
-                  <div className="rounded-2xl border border-[#E3B23C]/20 bg-[#E3B23C]/5
-                    p-4 text-sm text-slate-600">
+                  <div className="rounded-2xl border border-klasse-gold/20 bg-klasse-gold/5
+                    p-4 text-sm text-muted-foreground">
                     Nenhuma mensalidade seleccionada.
                   </div>
                 )}
@@ -1187,8 +1274,8 @@ export function ModalPagamentoRapido({
                 {/* Método de pagamento */}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <p className="text-sm font-bold text-slate-900">Método</p>
-                    <span className="text-[11px] text-slate-400">Padrão: Cash</span>
+                    <p className="text-sm font-bold text-foreground">Método</p>
+                    <span className="text-[11px] text-muted-foreground">Padrão: Cash</span>
                   </div>
                   <MetodoGrid value={metodo} onChange={setMetodo} disabled={processando} />
                   <DetalhesMetodo
@@ -1201,17 +1288,17 @@ export function ModalPagamentoRapido({
 
                 {/* Valor recebido */}
                 {isBatchMode ? (
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="rounded-2xl border border-border bg-muted p-4">
                     <div className="flex items-center justify-between">
                       <div>
-                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
                           Total automático
                         </p>
-                        <p className="mt-1 text-base font-bold text-slate-900">
+                        <p className="mt-1 text-base font-bold text-foreground">
                           {mensalidadesSelecionadas.length} mensalidade(s)
                         </p>
                       </div>
-                      <p className="text-2xl font-black text-slate-900">{moneyAOA.format(valorDevido)}</p>
+                      <p className="text-2xl font-black text-foreground">{moneyAOA.format(valorDevido)}</p>
                     </div>
                   </div>
                 ) : (
@@ -1231,7 +1318,7 @@ export function ModalPagamentoRapido({
                     </p>
                     <div className="space-y-3">
                       <div>
-                        <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1.5">
+                        <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">
                           Motivo <span className="text-rose-500">*</span>
                         </label>
                         <textarea
@@ -1239,11 +1326,11 @@ export function ModalPagamentoRapido({
                           onChange={e => setDetalhes(prev => ({ ...prev, partial_reason: e.target.value }))}
                           disabled={processando}
                           placeholder="Ex: Aluno esqueceu parte do valor..."
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-400/10 min-h-[60px]"
+                          className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-400/10 min-h-[60px]"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1.5">
+                        <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">
                           Próximo pagamento (Promessa) <span className="text-rose-500">*</span>
                         </label>
                         <input
@@ -1251,7 +1338,7 @@ export function ModalPagamentoRapido({
                           value={detalhes.promise_date}
                           onChange={e => setDetalhes(prev => ({ ...prev, promise_date: e.target.value }))}
                           disabled={processando}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-400/10"
+                          className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-400/10"
                         />
                       </div>
                     </div>
@@ -1275,7 +1362,7 @@ export function ModalPagamentoRapido({
           </div>
 
           {/* ── Footer ──────────────────────────────────────────────────── */}
-          <div className="border-t border-slate-100 bg-white px-6 py-4">
+          <div className="border-t border-border bg-card px-6 py-4">
             {concluido ? null : (
               <div className="flex gap-3">
                 <Button
@@ -1290,7 +1377,7 @@ export function ModalPagamentoRapido({
                   ref={confirmBtnRef}
                   onClick={submit}
                   disabled={!canConfirm || processando}
-                  className="flex-1 rounded-xl bg-[#E3B23C] text-white
+                  className="flex-1 rounded-xl bg-klasse-gold text-klasse-gold-900
                     hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {processando ? (
@@ -1332,7 +1419,6 @@ export function ModalPagamentoRapido({
           titularConta={recibo.titular_conta ?? null}
           iban={recibo.iban ?? null}
           kwikChave={recibo.kwik_chave ?? null}
-          onPrintReady={() => setPrintReadyCount((count) => count + 1)}
         />
       ))}
 

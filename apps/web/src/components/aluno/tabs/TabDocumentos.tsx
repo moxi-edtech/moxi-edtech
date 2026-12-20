@@ -1,14 +1,41 @@
 'use client';
+import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
-import { useState, useEffect } from "react";
-import { FileText, Download, Loader2, CheckCircle2, Wallet, Clock, AlertCircle, Upload, XCircle, ChevronRight, ShieldCheck } from "lucide-react";
-import { AlunoCard } from "@/components/aluno/shared/AlunoCard";
-import { useSearchParams } from "next/navigation";
+
+import { usePortalDrawerGuard, PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { useContext, useState, useEffect, useCallback, useRef, useLayoutEffect } from "react";
+import { usePortalLatestRead } from "@/components/portal/ui/usePortalLatestRead";
+import { FileText, Download, Clock, Upload, ChevronRight, History, Plus } from "lucide-react";
+import { PortalEmptyState } from "@/components/portal/ui/PortalEmptyState";
+import { PortalLoadingState } from "@/components/portal/ui/PortalLoadingState";
+import { PortalStatus } from "@/components/portal/ui/PortalStatus";
+import { PortalAction } from "@/components/portal/ui/PortalAction";
+import { usePathname, useSearchParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import { BOLETIM_SERVICE_CODE } from "@/lib/aluno/boletimAccess";
+import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { formatKwanza } from "@/lib/formatters";
+import { documentPaymentLabel, documentRequestLabel, type DocumentPaymentState, type DocumentRequestHistoryItem } from "@/lib/aluno/document-lifecycle";
+import { PortalSheet } from "@/components/portal/ui/PortalSheet";
+import { DocumentProgressTimeline } from "@/components/aluno/documentos/DocumentProgressTimeline";
+import { StudentProofHistory } from "@/components/aluno/financeiro-portal/StudentProofHistory";
 import { ServicePaymentDrawer } from "../layout/ServicePaymentDrawer";
 
 type DocumentoStatus = 'available' | 'pending_payment' | 'pending' | 'blocked' | 'granted' | 'canceled' | 'rejected';
+function documentNotice(doc: { status: DocumentoStatus; reject_reason?: string | null; pagamento_intent_id?: string | null; pagamento_estado?: DocumentPaymentState; valor: number; codigo: string }) {
+  switch (doc.status) {
+    case "available": return { title: "Disponível para solicitar", message: doc.valor > 0 ? "Solicita o documento e envia o comprovativo para continuar." : "Podes solicitar este documento gratuitamente." };
+    case "pending_payment": return { title: "Solicitação realizada", message: "O pedido foi criado. Envia o comprovativo para a secretaria validar o pagamento." };
+    case "pending": return doc.pagamento_estado === "confirmed" ? { title: "Pagamento confirmado", message: "O pagamento foi confirmado. Aguarda a disponibilização do documento." } : doc.pagamento_estado === "processing" ? { title: "Pagamento em processamento", message: "Aguarda a confirmação do pagamento." } : doc.pagamento_estado === "proof_review" ? { title: "Comprovativo recebido", message: "A aguardar validação da escola." } : {title:"Pedido em análise",message:"A aguardar resposta da secretaria."};
+    case "blocked": return { title: "Solicitação recebida", message: "Aguardando análise pela secretaria. Consulta aqui as atualizações do pedido." };
+    case "rejected": return { title: "Pedido rejeitado", message: doc.reject_reason?.trim() || (doc.pagamento_intent_id ? "Reenvia o comprovativo." : "Volta a solicitar o documento.") };
+    case "granted": return { title: "Documento disponível", message: DIGITAL_DOCUMENT_CODES.has(doc.codigo) ? "Disponível para descarregar ou imprimir." : "Consulta as orientações da secretaria para receber o documento." };
+    case "canceled": return { title: "Solicitação cancelada", message: "Este pedido foi cancelado. Contacta a secretaria se precisares de ajuda." };
+    default: return { title: "Estado por confirmar", message: "Consulta novamente o estado do pedido." };
+  }
+}
+
 
 interface DocumentoCatalogo {
   id: string;
@@ -19,14 +46,21 @@ interface DocumentoCatalogo {
   status: DocumentoStatus;
   pedido_id: string | null;
   pagamento_intent_id?: string | null;
+  pagamento_estado?: DocumentPaymentState;
+  pagamento_confirmado_em?: string | null;
+  solicitado_em?: string | null;
+  comprovativo_enviado_em?: string | null;
+  pode_emitir?: boolean;
   exige_pagamento_antes_de_liberar: boolean;
   reject_reason?: string | null;
+  pagamento_configurado?: boolean;
+  indisponivel_motivo?: string | null;
 }
 
 const DIGITAL_DOCUMENT_CODES = new Set([
-  'DOC_DECLARACAO_NOTAS',
   'DOC_DECLARACAO_FREQUENCIA',
-  'DOC_BOLETIM_TRIMESTRAL',
+  'DOC_DECLARACAO_NOTAS',
+  BOLETIM_SERVICE_CODE,
   'DOC_COMPROVANTE_MATRICULA',
   'DOC_CARTAO_ESTUDANTE',
   'DOC_FICHA_INSCRICAO',
@@ -34,395 +68,373 @@ const DIGITAL_DOCUMENT_CODES = new Set([
   'DOC_CERTIFICADO_HABILITACOES',
 ]);
 
-export function TabDocumentos() {
+export function TabDocumentos({ embedded = false, active = true, focusServiceCode = null, onOpenNotas, onOpenNotices }: { embedded?: boolean; active?: boolean; focusServiceCode?: string | null; onOpenNotas?: () => void; onOpenNotices?: () => void } = {}) {
   const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
+  const escolaSlug = getEscolaParamFromPath(pathname);
   const { error, success } = useToast();
   const studentId = searchParams?.get("aluno") ?? null;
-  const serviceCode = searchParams?.get("servico") ?? null;
-  const query = studentId ? `?studentId=${studentId}` : '';
+  const rawServiceCode = searchParams?.get("servico") ?? null;
+  // Deep links legados continuam a abrir o único boletim, sem iniciar nova cobrança antiga.
+  const requestedService = focusServiceCode ?? rawServiceCode;
+  const serviceCode = requestedService;
+  const academicYearId = searchParams?.get("ano_letivo_id") ?? null;
+  const queryParams = new URLSearchParams();
+  if (studentId) queryParams.set("studentId", studentId);
+  if (academicYearId) queryParams.set("ano_letivo_id", academicYearId);
+  const query = queryParams.toString() ? `?${queryParams.toString()}` : "";
 
+  const [issuedLink,setIssuedLink]=useState<{scope:string;url:string;name:string}|null>(null);
+  const operationLock=useRef(false);
+  const currentScope=useRef(query);
+  useLayoutEffect(()=>{currentScope.current=query},[query]);
   const [loading, setLoading] = useState<string | null>(null);
   const [docs, setDocs] = useState<DocumentoCatalogo[]>([]);
-  const [dadosPagamento, setDadosPagamento] = useState<any>(null);
+  const [history, setHistory] = useState<DocumentRequestHistoryItem[]>([]);
+  const [section,setSection]=useState<"requests"|"services">(serviceCode?"services":"requests");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLimit,setHistoryLimit] = useState(10);
+  const [progressId,setProgressId]=useState<string|null>(null);
+  const [loadedScope,setLoadedScope]=useState<string|null>(null);
+  const progressDoc=loadedScope===query?docs.find(doc=>doc.id===progressId):undefined;
+  const [dadosPagamento, setDadosPagamento] = useState<{ iban?: string; banco?: string; titular_conta?: string; kwik_chave?: string } | null>(null);
   const [fetching, setFetching] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   
   // Modal state
   const [selectedDoc, setSelectedDoc] = useState<DocumentoCatalogo | null>(null);
   const [showDrawer, setShowDrawer] = useState(false);
-  const visibleDocs = serviceCode ? docs.filter((doc) => doc.codigo === serviceCode) : docs;
+  const frameActive = useContext(PortalFrameActiveContext);
+  const navigation = usePortalDrawerNavigation();
+  const read = navigation?.read;
+  const catalogSequence = useRef(0);
+  const { begin, cancel, isCurrent, finish } = usePortalLatestRead();
+  const [catalogReading, setCatalogReading] = useState(false);
+  usePortalDrawerGuard(false, loading !== null);
+  const documentGroup = (status: DocumentoStatus) =>
+    ["pending_payment", "pending", "blocked", "rejected"].includes(status) ? 0 : status === "granted" ? 2 : status === "canceled" ? 3 : 1;
+  const visibleDocs = (loadedScope===query?docs:[]).slice().sort((a, b) => documentGroup(a.status) - documentGroup(b.status));
 
-  const fetchCatalogo = async () => {
+  const catalogPending = useRef(0);
+  const fetchCatalogo = useCallback(async (quiet = false, fresh = true) => {
+    const controller = begin();
+    if (!controller) return false;
+    setCatalogReading(true);
+    catalogPending.current += 1;
+    const sequence = ++catalogSequence.current;
     setCatalogError(null);
-    setFetching(true);
+    if (!quiet) setFetching(true);
     try {
-      const res = await fetch(`/api/aluno/documentos/catalogo${query}`);
+      const res = await (read ? read(`/api/aluno/documentos/catalogo${query}`, { fresh, signal: controller.signal }) : fetch(`/api/aluno/documentos/catalogo${query}`, { cache: "no-store", signal: controller.signal }));
       const json = await res.json();
+      if (sequence !== catalogSequence.current || !isCurrent(controller)) return false;
       if (!res.ok || !json.ok) throw new Error(json.error || "Não foi possível carregar a Secretaria Digital.");
       setDocs(json.documentos ?? []);
+      setLoadedScope(query);
+      setHistory(json.historico ?? []);
       setDadosPagamento(json.dados_pagamento ?? null);
+      return true;
     } catch (err) {
-      console.error("Failed to fetch catalog", err);
+      if (sequence !== catalogSequence.current || !isCurrent(controller)) return false;
+      if (!quiet) { setDocs([]); setHistory([]); }
       setCatalogError(err instanceof Error ? err.message : "Não foi possível carregar os serviços.");
+      return false;
     } finally {
-      setFetching(false);
+      catalogPending.current -= 1;
+      if (sequence === catalogSequence.current && finish(controller)) { setFetching(false); setCatalogReading(false); }
     }
-  };
+  }, [query, read, begin, isCurrent, finish]);
 
   useEffect(() => {
-    fetchCatalogo();
-  }, [studentId]);
+    setDocs([]); setLoadedScope(null); setIssuedLink(null);
+    setHistory([]); setHistoryOpen(false); setHistoryLimit(10); setProgressId(null);
+    setSelectedDoc(null);
+    setShowDrawer(false);
+    void fetchCatalogo(false, false);
+    return () => { catalogSequence.current += 1; cancel(); };
+  }, [fetchCatalogo, cancel]);
+
+  useEffect(()=>{setSection(serviceCode?"services":"requests");setProgressId(null);},[query,serviceCode]);
+  const focusedKey=useRef<string|null>(null);
+  useEffect(()=>{
+    if(!serviceCode){focusedKey.current=null;return;}
+    if(!active||loadedScope!==query||catalogError)return;
+    const key=JSON.stringify([query,serviceCode]);
+    if(focusedKey.current===key)return;
+    focusedKey.current=key;
+    const doc=docs.find(item=>item.codigo===serviceCode);
+    if(doc){setSection(doc.status==="available"?"services":"requests");setProgressId(doc.id);}
+  },[active,serviceCode,query,loadedScope,catalogError,docs]);
+
+  usePortalResourceRevalidation("/api/aluno/documentos/catalogo", () => { void fetchCatalogo(true, false); }, catalogReading || loading !== null || !active || showDrawer);
+
+  const hasPending = docs.some((item) => item.status === "pending" || item.status === "blocked" || item.status === "pending_payment");
+  useEffect(() => {
+    if (!hasPending || !frameActive || !active || showDrawer || loading !== null) return;
+    let stopped = false;
+    let inFlight = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const schedule = () => {
+      if (stopped || document.hidden) return;
+      timer = setTimeout(() => { timer = undefined; void refresh(); },
+        Math.min(30_000 * 2 ** failures, 300_000));
+    };
+    const refresh = async () => {
+      if (stopped || document.hidden || inFlight) return;
+      if (catalogPending.current > 0) { schedule(); return; }
+      inFlight = true;
+      try {
+        const succeeded = await fetchCatalogo(true);
+        failures = succeeded ? 0 : Math.min(failures + 1, 4);
+      } catch {
+        failures = Math.min(failures + 1, 4);
+      } finally {
+        inFlight = false;
+        schedule();
+      }
+    };
+    const onVisible = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      if (!document.hidden) void refresh();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    schedule();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) clearTimeout(timer);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [active, frameActive, hasPending, fetchCatalogo, showDrawer, loading]);
 
   const handleAction = async (doc: DocumentoCatalogo) => {
+    if(loadedScope!==query || catalogError || loading!==null || operationLock.current)return;
+    if (navigation && (showDrawer || loading !== null)) return;
+    if (doc.pagamento_configurado === false) {
+      error("Documento indisponível", doc.indisponivel_motivo ?? "A secretaria precisa definir o valor antes de o aluno fazer o pagamento.");
+      return;
+    }
     if (doc.status === 'granted') {
       if (DIGITAL_DOCUMENT_CODES.has(doc.codigo)) handleDownload(doc);
-      else window.location.assign('/aluno/avisos');
+      else {
+         if (onOpenNotices) { onOpenNotices(); return; }
+         const nav = new URLSearchParams();
+         if (studentId) nav.set("aluno", studentId);
+         if (academicYearId) nav.set("ano_letivo_id", academicYearId);
+         router.push(buildPortalHref(escolaSlug, `/aluno/avisos${nav.size ? `?${nav.toString()}` : ""}`));
+       }
+    } else if (doc.status === 'rejected' && doc.pagamento_intent_id) {
+      if (!doc.pagamento_intent_id) {
+        error("Comprovativo não localizado", "Contacte a secretaria. Não solicite outro boletim nem pague novamente.");
+        return;
+      }
+      setSelectedDoc(doc);
+      setShowDrawer(true);
     } else if (doc.status === 'available' || doc.status === 'rejected') {
       handleRequest(doc);
     } else if (doc.status === 'pending_payment') {
+      if (!doc.pagamento_intent_id) {
+        error("Pagamento não localizado", "Actualize o estado do pedido ou contacte a secretaria. Não faça outro pagamento.");
+        return;
+      }
       setSelectedDoc(doc);
       setShowDrawer(true);
     } else if (doc.status === 'pending' || doc.status === 'blocked') {
-      await fetchCatalogo();
-      success("Pedido em acompanhamento", "O estado foi actualizado. A secretaria será avisada quando houver uma decisão.");
+      setProgressId(doc.id);
+      void fetchCatalogo(true);
     }
   };
 
   const handleRequest = async (doc: DocumentoCatalogo) => {
+    if(operationLock.current)return;
+    operationLock.current=true;
     setLoading(doc.codigo);
     try {
       const res = await fetch(`/api/aluno/documentos/solicitar${query}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codigo: doc.codigo, ...(studentId ? { studentId } : {}) })
+        body: JSON.stringify({ codigo: doc.codigo, ...(studentId ? { studentId } : {}), ...(academicYearId ? { ano_letivo_id: academicYearId } : {}) })
       });
       
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Falha ao solicitar documento');
+      if(currentScope.current!==query)return;
+      navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas");
       
       if (json.pagamento_id) {
         setSelectedDoc({ ...doc, pagamento_intent_id: json.pagamento_id });
         setShowDrawer(true);
       } else if (json.status === 'granted') {
-        success("Documento gratuito disponível", "O documento foi emitido e já pode ser descarregado.");
+        success("Documento disponível", "Já podes consultar o documento.");
       } else if (json.status === 'blocked') {
-        success("Pedido gratuito enviado", "A secretaria precisa aprovar este documento antes da emissão.");
+        success("Solicitação realizada", "Aguardando aprovação pela secretaria.");
       } else {
-        success("Solicitação enviada", json.message || "Seu pedido foi registrado com sucesso.");
+        success("Solicitação realizada", "O pedido foi recebido. Acompanha o estado nesta página.");
       }
       
-      fetchCatalogo();
+      setSection("requests");
+      void fetchCatalogo(true);
     } catch (err: unknown) {
       error("Erro na solicitação", err instanceof Error ? err.message : "Não foi possível processar o pedido.");
     } finally {
+      operationLock.current=false;
       setLoading(null);
     }
   };
 
   const handleDownload = async (doc: DocumentoCatalogo) => {
+    if(operationLock.current)return;
+    operationLock.current=true;
     setLoading(doc.codigo);
     try {
-      const type = doc.codigo === 'DOC_CARTAO_ESTUDANTE' ? 'cartao' : doc.codigo === 'DOC_FICHA_INSCRICAO' ? 'ficha' : doc.codigo === 'DOC_HISTORICO_ESCOLAR' ? 'historico' : doc.codigo === 'DOC_CERTIFICADO_HABILITACOES' ? 'certificado' : ['DOC_DECLARACAO_NOTAS', 'DOC_BOLETIM_TRIMESTRAL'].includes(doc.codigo) ? 'boletim' : 'declaracao';
-      
-      const res = await fetch(`/api/aluno/documentos/emitir${query}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, serviceCode: doc.codigo, ...(studentId ? { studentId } : {}) })
-      });
-      
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Falha ao emitir documento');
-      
-      if (json.url) {
-        window.open(json.url, '_blank');
+      const isBoletim = doc.codigo === BOLETIM_SERVICE_CODE;
+      if (isBoletim) {
+        const res = await fetch(`/api/aluno/boletim/pdf${query}`, { cache: "no-store" });
+        if (!res.ok) {
+          const json = await res.json().catch(() => null) as { error?: string } | null;
+          throw new Error(json?.error || "Não foi possível descarregar o boletim.");
+        }
+        const blob = await res.blob();
+        if(currentScope.current!==query)return;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "boletim_de_notas.pdf";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+      } else {
+        const type = doc.codigo === 'DOC_CARTAO_ESTUDANTE' ? 'cartao' : doc.codigo === 'DOC_FICHA_INSCRICAO' ? 'ficha' : doc.codigo === 'DOC_HISTORICO_ESCOLAR' ? 'historico' : doc.codigo === 'DOC_CERTIFICADO_HABILITACOES' ? 'certificado' : 'declaracao';
+        const res = await fetch(`/api/aluno/documentos/emitir${query}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type, serviceCode: doc.codigo, ...(studentId ? { studentId } : {}), ...(academicYearId ? { ano_letivo_id: academicYearId } : {}) })
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || 'Falha ao emitir documento');
+        if(currentScope.current!==query)return;
+        if (typeof json.url !== "string") throw new Error("Documento indisponível.");
+        const destination=new URL(json.url,window.location.origin);
+        if(destination.origin!==window.location.origin)throw new Error("Endereço de documento inválido.");
+        setIssuedLink({scope:query,url:destination.href,name:doc.nome});
       }
     } catch (err: unknown) {
       error("Erro no download", err instanceof Error ? err.message : "Não conseguimos obter o documento.");
+      void fetchCatalogo(true);
     } finally {
+      operationLock.current=false;
       setLoading(null);
     }
   };
 
-  if (fetching) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-slate-400">
-        <Loader2 className="animate-spin mb-3 h-7 w-7 text-emerald" />
-        <p className="text-xs font-medium">A carregar os serviços da secretaria...</p>
-      </div>
-    );
-  }
+  if (fetching || (loadedScope!==query && !catalogError)) return <PortalLoadingState label="A carregar documentos" rows={3} className="pb-4" />;
 
   return (
-    <div className="space-y-6 pb-12">
+    <PortalPullToRefresh onRefresh={() => catalogPending.current ? undefined : fetchCatalogo(true)} busy={fetching} disabled={!active || showDrawer || Boolean(progressDoc) || loading !== null} className="min-w-0 space-y-4">
+      <div hidden={Boolean(navigation&&(progressDoc||showDrawer))} className="space-y-4">
       {/* Cabeçalho */}
-      <header className="px-1 space-y-1">
-        <h2 className="text-xl font-black text-slate-900 tracking-tight">Secretaria Digital</h2>
-        <p className="text-xs font-medium text-slate-500 leading-relaxed">
-          Solicita e descarrega documentos oficiais com acompanhamento de estado em tempo real.
-        </p>
-      </header>
+      {!embedded && <header className="space-y-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-primary">Secretaria Digital</h1>
+      </header>}
 
+      {issuedLink?.scope===query&&<div className="rounded-xl border border-border bg-card p-3"><p className="text-sm font-semibold">{issuedLink.name}</p><a href={issuedLink.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary underline"><Download aria-hidden="true" className="h-4 w-4"/>Abrir documento</a></div>}
       {catalogError ? (
-        <div className="rounded-3xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900" role="alert">
-          <p className="font-black">Não foi possível carregar os serviços.</p>
-          <p className="mt-1 text-xs">{catalogError} Os seus pedidos anteriores não foram alterados.</p>
-          <button type="button" onClick={() => void fetchCatalogo()} className="mt-3 rounded-xl bg-rose-700 px-4 py-2 text-xs font-black text-white">Tentar novamente</button>
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-foreground" role="alert">
+          <p className="font-semibold">Não foi possível carregar os documentos.</p>
+          <p className="mt-1 text-xs">{catalogError}</p>
+          <PortalAction onClick={() => void fetchCatalogo()} variant="outline" className="mt-2">Tentar novamente</PortalAction>
         </div>
       ) : null}
 
-      {visibleDocs.length === 0 ? (
-        <div className="p-10 text-center bg-white rounded-3xl border border-slate-100/80 shadow-sm space-y-3">
-          <AlertCircle className="mx-auto h-9 w-9 text-slate-300" />
-          <p className="text-sm font-bold text-slate-700">
-            {serviceCode ? "Este serviço já não está disponível na Secretaria Digital." : "Nenhum serviço de documentação disponível."}
-          </p>
+      {!catalogError && <>
+        <div role="group" aria-label="Secretaria Digital" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+          <button type="button" aria-pressed={section==="requests"} onClick={()=>setSection("requests")} className={`min-h-11 rounded-xl text-sm font-semibold ${section==="requests"?"bg-card text-primary shadow-sm":"text-muted-foreground"}`}>Meus pedidos</button>
+          <button type="button" aria-pressed={section==="services"} onClick={()=>setSection("services")} className={`min-h-11 rounded-xl text-sm font-semibold ${section==="services"?"bg-card text-primary shadow-sm":"text-muted-foreground"}`}>Serviços</button>
         </div>
-      ) : (
-        <div className="space-y-4">
-          {visibleDocs.map((doc) => (
-            <AlunoCard 
-              key={doc.id}
-              onClick={() => handleAction(doc)}
-              className="group relative transition-all duration-300 hover:shadow-md active:scale-[0.99] border border-slate-100/80 bg-white p-5 sm:p-6 rounded-3xl space-y-4"
-            >
-              <div className="flex items-start justify-between gap-4 sm:gap-6">
-                
-                {/* Lado Esquerdo: Ícone + Conteúdo */}
-                <div className="flex items-start gap-4 min-w-0 flex-1">
-                  <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition-colors shadow-sm ${
-                    doc.status === 'granted' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' :
-                    doc.status === 'pending_payment' ? 'bg-amber-50 text-amber-600 border border-amber-100' :
-                    doc.status === 'pending' || doc.status === 'blocked' ? 'bg-blue-50 text-blue-600 border border-blue-100' :
-                    doc.status === 'rejected' ? 'bg-rose-50 text-rose-600 border border-rose-100' :
-                    'bg-slate-50 text-slate-500 border border-slate-100'
-                  }`}>
-                    <FileText className="h-6 w-6" />
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-base font-bold text-slate-900 leading-snug">{doc.nome}</h3>
-                      <span className="text-[11px] font-black text-slate-600 bg-slate-50 border border-slate-100 px-2.5 py-0.5 rounded-full shrink-0">
-                        {doc.valor > 0 ? formatKwanza(doc.valor) : 'Gratuito'}
-                      </span>
-                    </div>
-
-                    {doc.descricao && (
-                      <p className="text-xs text-slate-500 leading-relaxed font-normal">
-                        {doc.descricao}
-                      </p>
-                    )}
-
-                    <div className="pt-1">
-                      <StatusBadge status={doc.status} />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Lado Direito: Botão de Ação */}
-                <div className="shrink-0 pt-0.5">
-                  {loading === doc.codigo ? (
-                    <div className="flex h-10 w-10 items-center justify-center">
-                      <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
-                    </div>
-                  ) : (
-                    <ActionButton status={doc.status} codigo={doc.codigo} gratuito={doc.valor <= 0} />
-                  )}
-                </div>
-              </div>
-
-              {/* Minimal Track & Trace Stepper (se o documento estiver em andamento) */}
-              {doc.status !== 'available' && (
-                <div className="pt-3 border-t border-slate-100">
-                  <TrackAndTraceStepper status={doc.status} />
-                </div>
-              )}
-
-              {/* Motivo de Rejeição (se houver) */}
-              {doc.status === 'rejected' && doc.reject_reason && (
-                <div className="mt-2 rounded-2xl bg-rose-50/70 p-3.5 text-xs font-medium text-rose-700 border border-rose-100/80 flex items-start gap-2.5">
-                  <AlertCircle size={15} className="shrink-0 mt-0.5" />
-                  <span className="leading-relaxed"><b>Motivo da Secretaria:</b> {doc.reject_reason}</span>
-                </div>
-              )}
-              {doc.status !== 'available' && doc.status !== 'granted' && (
-                <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
-                  <strong className="text-slate-800">Próximo passo: </strong>
-                  {doc.status === 'pending_payment' ? 'efetue o pagamento e envie o comprovativo.' : doc.status === 'pending' ? 'aguarde a validação do comprovativo pela secretaria.' : doc.status === 'blocked' ? 'a secretaria deve aprovar este pedido gratuito.' : doc.status === 'rejected' ? 'consulte o motivo e solicite novamente o documento.' : 'aguarde a actualização ou contacte a secretaria.'}
-                </p>
-              )}
-            </AlunoCard>
-          ))}
-        </div>
-      )}
-
-      {/* Card Informativo Espaçoso */}
-      <div className="rounded-3xl bg-slate-50/80 border border-slate-100 p-5 flex items-start gap-3.5">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white border border-slate-200/60 text-slate-500 shadow-sm">
-          <ShieldCheck size={18} />
-        </div>
-        <div className="space-y-1">
-          <p className="text-xs font-black uppercase tracking-wider text-slate-700">Autenticidade & Segurança</p>
-          <p className="text-xs text-slate-500 leading-relaxed">
-            Todos os documentos emitidos possuem um <strong>QR Code com assinatura digital</strong> para validação instantânea pelas instituições parceiras.
-          </p>
-        </div>
+        {section==="requests" ? <>
+          {[
+            {id:"active",label:"Em andamento",items:visibleDocs.filter(doc=>documentGroup(doc.status)===0)},
+            {id:"ready",label:"Disponíveis",items:visibleDocs.filter(doc=>doc.status==="granted")},
+            {id:"closed",label:"Encerrados",items:visibleDocs.filter(doc=>doc.status==="canceled")}
+          ].map(group=>group.items.length>0&&<section key={group.id} className="space-y-2"><h2 className="text-xs font-semibold text-muted-foreground">{group.label}</h2><ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">{group.items.map(doc=><li key={doc.id}><button type="button" aria-haspopup="dialog" disabled={loading!==null||showDrawer} onClick={()=>setProgressId(doc.id)} className="flex min-h-16 w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-primary"><FileText aria-hidden="true" className="h-4 w-4"/></span><span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold">{doc.nome}</span><span className="mt-1 block"><StatusBadge status={doc.status} pagamento={doc.pagamento_estado}/></span></span><ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground"/></button></li>)}</ul></section>)}
+          {!visibleDocs.some(doc=>doc.status!=="available")&&<PortalEmptyState icon={<FileText className="h-5 w-5"/>} title="Ainda não tens pedidos" description="Escolhe um serviço para solicitar um documento."/>}
+          {history.length>0&&<section className="rounded-xl border border-border bg-card">
+            <button type="button" aria-expanded={historyOpen} onClick={()=>setHistoryOpen(v=>!v)} className="flex min-h-12 w-full items-center justify-between px-3 text-sm font-semibold"><span className="inline-flex items-center gap-2"><History aria-hidden="true" className="h-4 w-4"/>Histórico dos pedidos</span><ChevronRight aria-hidden="true" className={`h-4 w-4 text-muted-foreground ${historyOpen?"rotate-90":""}`}/></button>
+            {historyOpen&&<div className="border-t border-border p-3"><ul className="divide-y divide-border" aria-label="Pedidos registados">{history.slice(0,historyLimit).map(item=><li key={item.id} className="py-3 text-sm"><p className="break-words font-semibold">{item.nome}</p><p className="text-xs text-muted-foreground">{new Date(item.solicitado_em).toLocaleDateString("pt-AO",{timeZone:"Africa/Luanda"})} · Protocolo {item.id.slice(0,8).toUpperCase()} · {documentRequestLabel(item.estado)}{item.pagamento!=="none"&&" · "+documentPaymentLabel(item.pagamento)}</p></li>)}</ul>{history.length>historyLimit&&<button type="button" onClick={()=>setHistoryLimit(v=>v+10)} className="min-h-11 text-sm font-semibold text-primary underline">Ver mais pedidos</button>}</div>}
+          </section>}
+          <PortalAction onClick={()=>setSection("services")} variant="primary" className="w-full"><Plus aria-hidden="true" className="h-4 w-4"/>Solicitar documento</PortalAction>
+        </>:<>
+          {visibleDocs.length===0?<PortalEmptyState icon={<FileText className="h-5 w-5"/>} title={serviceCode?"Serviço indisponível":"Sem documentos disponíveis"} description="Consulta outros serviços ou contacta a secretaria."/>:<ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">{visibleDocs.map(doc=><li key={doc.id}><button type="button" aria-haspopup="dialog" disabled={loading!==null||showDrawer} onClick={()=>setProgressId(doc.id)} className="flex min-h-16 w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"><FileText aria-hidden="true" className="h-5 w-5 shrink-0 text-primary"/><span className="min-w-0 flex-1"><span className="block break-words text-sm font-semibold">{doc.nome}</span><span className="text-xs text-muted-foreground">{doc.pagamento_configurado===false?"Indisponível":doc.status!=="available"?documentRequestLabel(doc.status):doc.valor>0?formatKwanza(doc.valor):"Gratuito"}</span></span><ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground"/></button></li>)}</ul>}
+        </>}
+      </>}
       </div>
-
-      <ServicePaymentDrawer 
-        open={showDrawer}
+      <PortalSheet open={Boolean(progressDoc)&&!showDrawer} onClose={()=>{if(loading===null)setProgressId(null)}} busy={loading!==null} inline={Boolean(navigation)} title={progressDoc?.nome??"Documento"} description={progressDoc?.status==="available"?"Serviço":"Estado do pedido"} size="expanded">
+        {progressDoc && <div className="space-y-3">
+          <div className="rounded-xl border border-border bg-card p-3 space-y-2"><StatusBadge status={progressDoc.status} pagamento={progressDoc.pagamento_estado}/>{progressDoc.descricao&&<p className="text-sm text-muted-foreground">{progressDoc.descricao}</p>}<p className="text-sm font-semibold">{progressDoc.pagamento_configurado===false?"Taxa indisponível":progressDoc.valor>0?formatKwanza(progressDoc.valor):"Gratuito"}</p><p className="text-sm text-muted-foreground">{progressDoc.pagamento_configurado===false?progressDoc.indisponivel_motivo??"Taxa ainda não disponível.":documentNotice(progressDoc).message}</p></div>
+          {progressDoc.status!=="available"&&<DocumentProgressTimeline input={{requestId:progressDoc.pedido_id,requestStatus:progressDoc.status,paymentRequired:progressDoc.valor>0||progressDoc.exige_pagamento_antes_de_liberar,paymentStatus:progressDoc.pagamento_estado??"none",requestedAt:progressDoc.solicitado_em,proofSubmittedAt:progressDoc.comprovativo_enviado_em,confirmedAt:progressDoc.pagamento_confirmado_em,canIssue:progressDoc.pode_emitir===true&&DIGITAL_DOCUMENT_CODES.has(progressDoc.codigo)}}/>}
+          {progressDoc.pedido_id&&<StudentProofHistory studentId={studentId} kind="service" obligationId={progressDoc.pedido_id}/>}
+          {progressDoc.codigo===BOLETIM_SERVICE_CODE&&progressDoc.status==="granted"&&(onOpenNotas?<button type="button" onClick={()=>{setProgressId(null);onOpenNotas()}} className="min-h-11 text-sm font-semibold text-primary underline">Ver notas</button>:<Link href={buildPortalHref(escolaSlug, `/aluno/academico${studentId||academicYearId?`?${new URLSearchParams({...(studentId?{aluno:studentId}:{}),...(academicYearId?{ano_letivo_id:academicYearId}:{})})}`:""}`)} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline">Ver notas</Link>)}
+          {progressDoc.pagamento_configurado!==false&&!["canceled","pending","blocked"].includes(progressDoc.status)&&<PortalAction disabled={loading!==null} onClick={()=>{const doc=progressDoc;setProgressId(null);void handleAction(doc)}} variant="primary" className="w-full" ariaLabel={`${progressDoc.status==="granted"?"Ver documento":progressDoc.status==="pending_payment"?"Pagar":progressDoc.status==="rejected"&&progressDoc.pagamento_intent_id?"Reenviar comprovativo":"Solicitar"}: ${progressDoc.nome}`}><ActionButton status={progressDoc.status} codigo={progressDoc.codigo} gratuito={progressDoc.valor<=0}/></PortalAction>}
+        </div>}
+      </PortalSheet>
+      <ServicePaymentDrawer
+        onPaid={() => { navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas"); success("Pagamento confirmado", "O pagamento foi registado. Vamos atualizar o estado do pedido."); void fetchCatalogo(true); }}
+        open={showDrawer && loadedScope===query}
         onClose={() => setShowDrawer(false)}
         onSuccess={() => {
-          success("Comprovativo enviado", "Aguarde a validação pela secretaria.");
-          fetchCatalogo();
+          navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas");
+          success("Comprovativo enviado", "A aguardar validação da escola.");
+          void fetchCatalogo(true);
         }}
         studentId={studentId}
+        academicYearId={academicYearId}
         dadosPagamento={dadosPagamento}
         documento={selectedDoc ? {
           codigo: selectedDoc.codigo,
           nome: selectedDoc.nome,
           valor: selectedDoc.valor,
-          intentId: selectedDoc.pagamento_intent_id
+          intentId: selectedDoc.pagamento_intent_id,
+          retry: selectedDoc.status === "rejected",
+          rejectReason: selectedDoc.reject_reason
         } : null}
       />
-    </div>
+    </PortalPullToRefresh>
   );
 }
 
-// Track & Trace Sobrio e Minimalista
-function TrackAndTraceStepper({ status }: { status: DocumentoStatus }) {
-  const steps = [
-    { label: "Solicitado", key: "requested" },
-    { label: "Análise", key: "review" },
-    { label: "Assinatura", key: "signing" },
-    { label: "Pronto", key: "ready" },
-  ];
-
-  let currentStepIndex = 0;
-  if (status === 'pending_payment') currentStepIndex = 1;
-  else if (status === 'pending' || status === 'blocked') currentStepIndex = 2;
-  else if (status === 'granted') currentStepIndex = 3;
-  else if (status === 'rejected') currentStepIndex = 1;
-
-  return (
-    <div className="space-y-1.5 pt-1">
-      <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400">
-        <span>Rastreamento do Pedido</span>
-        <span className="text-slate-700 font-bold">Passo {currentStepIndex + 1} de {steps.length}</span>
-      </div>
-      <div className="flex items-center gap-1.5">
-        {steps.map((step, idx) => {
-          const isPassed = idx <= currentStepIndex;
-          const isCurrent = idx === currentStepIndex;
-          return (
-            <div key={step.key} className="flex-1 flex flex-col items-center gap-1">
-              <div
-                className={`h-1.5 w-full rounded-full transition-all ${
-                  isPassed
-                    ? status === 'rejected' && isCurrent
-                      ? 'bg-rose-500'
-                      : 'bg-emerald-600'
-                    : 'bg-slate-100'
-                }`}
-              />
-              <span className={`text-[9px] font-bold tracking-tight text-center ${
-                isCurrent ? 'text-slate-900' : 'text-slate-400'
-              }`}>
-                {step.label}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function StatusBadge({ status }: { status: DocumentoStatus }) {
-  switch (status) {
-    case 'pending_payment':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-[10px] font-bold text-amber-700 border border-amber-200/60">
-          <Wallet size={11} /> Pagar para Liberar
-        </span>
-      );
-    case 'pending':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-[10px] font-bold text-blue-700 border border-blue-200/60">
-          <Clock size={11} /> Validando Comprovativo
-        </span>
-      );
-    case 'rejected':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-[10px] font-bold text-rose-700 border border-rose-200/60">
-          <XCircle size={11} /> Rejeitado
-        </span>
-      );
-    case 'blocked':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-[10px] font-bold text-blue-700 border border-blue-200/60">
-          <Clock size={11} /> Aguardando aprovação
-        </span>
-      );
-    case 'granted':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[10px] font-bold text-emerald-700 border border-emerald-200/60">
-          <CheckCircle2 size={11} /> Disponível para Download
-        </span>
-      );
-    default:
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-[10px] font-bold text-slate-600">
-          Disponível
-        </span>
-      );
-  }
+function StatusBadge({ status, pagamento }: { status: DocumentoStatus; pagamento?: DocumentPaymentState }) {
+  const states: Record<DocumentoStatus, { label: string; tone: "neutral" | "pending" | "success" | "danger" }> = {
+    available: { label: "Por solicitar", tone: "neutral" },
+    pending_payment: { label: "Pagamento pendente", tone: "pending" },
+    pending: { label: pagamento === "confirmed" ? "Em preparação" : pagamento === "proof_review" ? "Em verificação" : "Em análise", tone: "pending" },
+    blocked: { label: "Em análise", tone: "pending" },
+    granted: { label: "Documento disponível", tone: "success" },
+    canceled: { label: "Cancelado", tone: "neutral" },
+    rejected: { label: "Rejeitado", tone: "danger" },
+  };
+  const entry = states[status];
+  return <PortalStatus tone={entry.tone}>{entry.label}</PortalStatus>;
 }
 
 function ActionButton({ status, codigo, gratuito }: { status: DocumentoStatus; codigo: string; gratuito: boolean }) {
   switch (status) {
-    case 'granted':
-      if (!DIGITAL_DOCUMENT_CODES.has(codigo)) {
-        return (
-          <span className="inline-flex items-center gap-1.5 rounded-2xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm">
-            Contactar secretaria
-          </span>
-        );
-      }
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-2xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-emerald-700 active:scale-95">
-          <Download size={14} /> Baixar
-        </span>
-      );
-    case 'pending_payment':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-2xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-amber-600 active:scale-95">
-          <Upload size={14} /> Pagar
-        </span>
-      );
-    case 'pending':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-2xl bg-blue-50 px-3 py-2.5 text-xs font-bold text-blue-700">
-          <Clock size={14} /> Acompanhar
-        </span>
-      );
-    case 'blocked':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-bold text-slate-600">
-          <Clock size={14} /> Actualizar
-        </span>
-      );
-    case 'rejected':
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-2xl bg-rose-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-rose-700 active:scale-95">
-          <Upload size={14} /> Reenviar
-        </span>
-      );
+    case "granted":
+      return DIGITAL_DOCUMENT_CODES.has(codigo)
+        ? <><Download aria-hidden="true" className="h-4 w-4" /> Descarregar</>
+        : <>Ver instruções</>;
+    case "pending_payment":
+      return <><Upload aria-hidden="true" className="h-4 w-4" /> Pagar</>;
+    case "pending":
+      return <><Clock aria-hidden="true" className="h-4 w-4" /> Acompanhar</>;
+    case "blocked":
+      return <><Clock aria-hidden="true" className="h-4 w-4" /> Acompanhar</>;
+    case "rejected":
+      return <><Upload aria-hidden="true" className="h-4 w-4" /> Reenviar</>;
     default:
-      return (
-        <span className="inline-flex items-center gap-1 rounded-2xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-slate-800 active:scale-95">
-          {gratuito ? "Solicitar grátis" : "Solicitar"} <ChevronRight size={14} />
-        </span>
-      );
+      return <>{gratuito ? "Solicitar grátis" : "Solicitar"} <ChevronRight aria-hidden="true" className="h-4 w-4" /></>;
   }
 }

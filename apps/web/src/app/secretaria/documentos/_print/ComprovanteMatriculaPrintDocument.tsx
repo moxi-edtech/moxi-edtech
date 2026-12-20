@@ -1,6 +1,7 @@
-import QRCode from "react-qr-code";
+import QRCode from "@/components/ui/DocumentQRCode";
 import PrintTrigger from "@/app/secretaria/documentos/_print/PrintTrigger";
 import { getDocumentoEmitido } from "@/app/secretaria/documentos/_print/getDocumento";
+import { linhasCabecalhoDocumento } from "@/lib/pdf/cabecalhoDocumento";
 import styles from "@/app/secretaria/documentos/_print/print.module.css";
 import { getRequestOrigin, normalizeValidationBaseUrl } from "@/lib/serverUrl";
 import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
@@ -19,7 +20,7 @@ export async function ComprovanteMatriculaPrintDocument({
     return <div className="p-8">{data.error}</div>;
   }
 
-  const { doc, escolaNome, validationBaseUrl, logoUrl } = data;
+  const { doc, escolaNome, validationBaseUrl, logoUrl, escolaProvinciaCodigo, escolaMunicipioCodigo } = data;
   if (String(doc.tipo) !== "comprovante_matricula") {
     return <div className="p-8">Documento inválido para esta página.</div>;
   }
@@ -65,7 +66,7 @@ export async function ComprovanteMatriculaPrintDocument({
 
   return (
     <div className={`min-h-screen ${styles.printRoot} font-serif text-slate-900`}>
-      <PrintTrigger />
+      <PrintTrigger autoPrint={false} />
       <div className={`${styles.sheet} ${styles.comprovanteSheet} shadow-lg`}>
         <div className={`${styles.comprovanteContent} space-y-8 print:space-y-4`}>
           <header className="text-center space-y-2 border-b border-slate-200 pb-6 print:pb-3">
@@ -76,6 +77,9 @@ export async function ComprovanteMatriculaPrintDocument({
                 className="h-20 w-20 max-h-20 max-w-20 object-contain print:h-16 print:w-16 print:max-h-16 print:max-w-16"
               />
             </div>
+            {linhasCabecalhoDocumento({ escola: escolaNome, documento: "Comprovativo de Matrícula", natureza: "oficial", tutela: "ministerio", provinciaCodigo: escolaProvinciaCodigo, municipioCodigo: escolaMunicipioCodigo }).tutela.map((linha) => (
+              <p key={linha} className="text-xs font-semibold uppercase text-muted-foreground">{linha}</p>
+            ))}
             <p className="text-xs uppercase tracking-[0.2em] text-slate-500 font-bold">{escolaNome}</p>
             <h1 className="text-2xl font-bold uppercase tracking-tight print:text-xl">
               {isRematricula ? "Comprovativo de Rematrícula" : "Comprovativo de Matrícula"}

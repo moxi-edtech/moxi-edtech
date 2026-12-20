@@ -1,9 +1,12 @@
+import { effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '@/lib/academic-year/context'
 import { resolveProfessorAcademicContext } from '@/lib/professor/resolveProfessorAcademicContext'
+import { CanonicalPeriodReadError, verifyCanonicalPeriodsRead } from '@/lib/academico/verify-canonical-periods-read'
 
 const Query = z.object({
   turma_id: z.string().uuid(),
@@ -45,7 +48,7 @@ export async function GET(req: Request) {
       .eq('id', parsed.data.turma_id)
       .eq('escola_id', escolaId)
       .maybeSingle()
-    if (!turma) return NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404 })
+    if (!turma) return reportProfessor404(escolaId, "/api/professor/periodos", NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404 }))
 
     const professorContext = await resolveProfessorAcademicContext({
       supabase,
@@ -59,7 +62,7 @@ export async function GET(req: Request) {
 
     const { data: periodos, error: periodosError } = await supabase
       .from('periodos_letivos')
-      .select('id, numero, tipo, data_inicio, data_fim')
+      .select('id, numero, tipo, data_inicio, data_fim, trava_notas_em, peso, offering_id, source_template_id, source_item_id, source_version')
       .eq('escola_id', escolaId)
       .eq('ano_letivo_id', academicContext.anoLetivoId)
       .eq('tipo', 'TRIMESTRE')
@@ -71,8 +74,20 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: periodosError.message }, { status: 400 })
     }
 
-    return NextResponse.json({ ok: true, context: academicContext, items: periodos || [] })
+    await verifyCanonicalPeriodsRead(supabase, {
+      escolaId, anoLetivoId: academicContext.anoLetivoId,
+      yearBase: Number(academicContext.anoLetivoLabel.split('/')[0]),
+      periods: periodos ?? [],
+    })
+    return NextResponse.json({
+      ok: true, context: academicContext,
+      items: (periodos ?? []).map(({ id, numero, tipo, data_inicio, data_fim, trava_notas_em }: any) =>
+        ({ id, numero, tipo, data_inicio, data_fim, trava_notas_em, prazo_efectivo_em:effectiveGradeDeadline({data_fim,trava_notas_em}) })),
+    })
   } catch (e) {
+    if (e instanceof CanonicalPeriodReadError) {
+      return NextResponse.json({ ok: false, code: e.code, error: e.message }, { status: e.status });
+    }
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.code, message: e.message }, { status: e.status })
     }

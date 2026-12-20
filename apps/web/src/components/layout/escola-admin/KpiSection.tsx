@@ -1,12 +1,14 @@
 // apps/web/src/components/layout/escola-admin/KpiSection.tsx
 "use client";
 
-import { UsersRound, Users, UserCheck, Wallet, AlertCircle } from "lucide-react";
+import { UsersRound, Users, UserCheck, Wallet, AlertCircle, ClipboardCheck } from "lucide-react";
 import { KpiCard } from "@/components/dashboard/KpiCard";
+import { DashboardMetricDialogCard } from "@/components/shared/DashboardMetricDialogCard";
+import { OperationalMetricSkeleton } from "@/components/shared/OperationalMetricCard";
 import type { SetupStatus } from "./setupStatus";
 import type { KpiStats, OperationalSnapshot } from "./dashboard.types";
 import { useEscolaId } from "@/hooks/useEscolaId";
-import { buildPortalHref } from "@/lib/navigation";
+import { buildPortalHref, buildFinancialWorkspaceHref } from "@/lib/navigation";
 
 type Props = {
   escolaId:        string;
@@ -16,9 +18,11 @@ type Props = {
   error?:          string | null;
   setupStatus:     SetupStatus;
   operationalSnapshot?: OperationalSnapshot;
+  academicYearId?: string | null;
   financeiroHref?: string;
   portalBase?:     "admin" | "operacoes";
   alunoSeries?:    number[];
+  financialOnly?: boolean;
 };
 
 function toChartData(series?: number[]) {
@@ -38,22 +42,6 @@ function trendFromSeries(series?: number[]) {
   };
 }
 
-// ─── Skeleton card ────────────────────────────────────────────────────────────
-function KpiSkeleton() {
-  return (
-    <div className="flex h-28 flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex items-start justify-between">
-        <div className="space-y-2 flex-1">
-          <div className="h-2.5 w-16 bg-slate-100 animate-pulse rounded" />
-          <div className="h-7 w-20 bg-slate-100 animate-pulse rounded-md" />
-        </div>
-        <div className="h-10 w-10 bg-slate-100 animate-pulse rounded-xl" />
-      </div>
-      <div className="h-8 w-full bg-slate-50/50 animate-pulse rounded-b-xl mt-4" />
-    </div>
-  );
-}
-
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function KpiSection({
@@ -62,14 +50,21 @@ export default function KpiSection({
   mode = "admin",
   loading = false,
   error,
-  setupStatus,
   operationalSnapshot,
-  financeiroHref,
+  academicYearId,
   portalBase = "admin",
   alunoSeries,
+  financialOnly = false,
 }: Props) {
+  const detailScope = JSON.stringify([escolaId, academicYearId, mode]);
+  const financePair = mode === "operacoes" && financialOnly;
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
+
+  // Keep the loading skeleton in the same column structure as the final KPIs.
+  const gridClasses = mode === "operacoes"
+    ? "operations-kpi-grid grid"
+    : "grid min-w-0 grid-cols-2 gap-3 min-[1280px]:grid-cols-4 min-[1700px]:gap-4";
 
   if (error) {
     return (
@@ -82,20 +77,16 @@ export default function KpiSection({
 
   if (loading) {
     return (
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, i) => <KpiSkeleton key={i} />)}
+      <div className={gridClasses}>
+        {Array.from({ length: financePair ? 2 : 4 }).map((_, i) => <OperationalMetricSkeleton key={i} />)}
       </div>
     );
   }
 
   const s = stats ?? { turmas: 0, alunos: 0, professores: 0, avaliacoes: 0 };
-  const { turmasOk } = setupStatus;
 
   const portalHref = (path: string) => buildPortalHref(escolaParam, `/${portalBase}/${path}`);
-  const financeHref = financeiroHref ?? buildPortalHref(escolaParam, "/financeiro");
-  const financeRadarHref = mode === "operacoes"
-    ? buildPortalHref(escolaParam, "/operacoes/turmas-alunos")
-    : `${financeHref}/radar`;
+  const overdueHref = buildFinancialWorkspaceHref(escolaParam, "cobrancas", "/operacoes/dashboard", academicYearId);
   const op = operationalSnapshot ?? {
     mensalidadesPendentes: 0,
     mensalidadesInadimplentes: 0,
@@ -107,8 +98,9 @@ export default function KpiSection({
     documentosEmProcessamento: 0,
     turmasSemHorarioPublicado: 0,
   };
+  const propinasDisponiveis = Boolean(operationalSnapshot) && operationalSnapshot?.mensalidadesStatusDisponivel !== false;
   const alunosChartData = toChartData(alunoSeries);
-  const alunosTrend = trendFromSeries(alunoSeries) ?? { value: 0, isPositive: true };
+  const alunosTrend = trendFromSeries(alunoSeries);
   const kpis = mode === "operacoes"
     ? [
         {
@@ -116,10 +108,10 @@ export default function KpiSection({
           value: s.alunos,
           icon: Users,
           href: portalHref("alunos"),
-          variant: turmasOk ? ("brand" as const) : ("warning" as const),
+          variant: "brand" as const,
           trend: undefined,
           chartData: undefined,
-          description: "Base activa",
+          description: undefined,
         },
         {
           label: "Turmas",
@@ -129,27 +121,27 @@ export default function KpiSection({
           variant: "default" as const,
           trend: undefined,
           chartData: undefined,
-          description: "Em circulação",
+          description: undefined,
         },
         {
-          label: "Pendentes",
-          value: op.mensalidadesPendentes,
+          label: "Propinas pendentes",
+          value: propinasDisponiveis ? op.mensalidadesPendentes : undefined,
           icon: Wallet,
           href: buildPortalHref(escolaParam, "/operacoes/recebimentos"),
-          variant: op.mensalidadesPendentes > 0 ? ("warning" as const) : ("success" as const),
+          variant: !propinasDisponiveis ? ("default" as const) : op.mensalidadesPendentes > 0 ? ("warning" as const) : ("success" as const),
           trend: undefined,
           chartData: undefined,
-          description: "Cobranças por tratar",
+          description: propinasDisponiveis ? "Não vencidas · ano activo" : "Dados indisponíveis",
         },
         {
-          label: "Em Atraso",
-          value: op.mensalidadesInadimplentes,
+          label: "Propinas em atraso",
+          value: propinasDisponiveis ? op.mensalidadesInadimplentes : undefined,
           icon: UserCheck,
-          href: financeRadarHref,
-          variant: op.mensalidadesInadimplentes > 0 ? ("warning" as const) : ("success" as const),
+          href: overdueHref,
+          variant: !propinasDisponiveis ? ("default" as const) : op.mensalidadesInadimplentes > 0 ? ("warning" as const) : ("success" as const),
           trend: undefined,
           chartData: undefined,
-          description: "Cobrança crítica",
+          description: propinasDisponiveis ? "Ano activo" : "Dados indisponíveis",
         },
       ]
     : [
@@ -159,7 +151,7 @@ export default function KpiSection({
           icon: UsersRound,
           href: portalHref("turmas"),
           variant: "default" as const,
-          trend: { value: 12, isPositive: true },
+          trend: undefined,
           description: "Em operação este ano",
         },
         {
@@ -167,7 +159,7 @@ export default function KpiSection({
           value: s.alunos,
           icon: Users,
           href: portalHref("alunos"),
-          variant: turmasOk ? ("brand" as const) : ("warning" as const),
+          variant: "brand" as const,
           trend: alunosTrend,
           chartData: alunosChartData,
           description: "Matrículas confirmadas",
@@ -178,28 +170,25 @@ export default function KpiSection({
           icon: UserCheck,
           href: portalHref("professores"),
           variant: "default" as const,
-          trend: { value: 2, isPositive: false },
+          trend: undefined,
           description: "Corpo docente ativo",
         },
         {
-          label: "Financeiro",
-          value: `${s.financeiro ?? 0}%`,
-          icon: Wallet,
-          href: financeHref,
-          variant: s.financeiro && s.financeiro > 80 ? ("success" as const) : ("brand" as const),
-          trend: { value: 5, isPositive: true },
-          description: "Cobrança da competência",
+          label: "Registos de notas",
+          value: s.avaliacoes,
+          icon: ClipboardCheck,
+          href: portalHref("notas"),
+          variant: "default" as const,
+          trend: undefined,
+          description: "Ano lectivo activo",
         },
       ];
 
-  const gridClasses =
-    mode === "operacoes"
-      ? "grid grid-cols-2 gap-3 xl:grid-cols-4"
-      : "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4";
-
   return (
     <div className={gridClasses}>
-      {kpis.map((kpi) => (
+      {(financePair ? kpis.slice(2) : kpis).map((kpi) => mode === "operacoes" && (kpi.label === "Alunos" || kpi.label === "Turmas") ? (
+        <DashboardMetricDialogCard key={detailScope+":"+kpi.label} label={kpi.label} value={kpi.value} icon={kpi.icon} description={kpi.description} href={kpi.href}/>
+      ) : (
         <KpiCard
           key={kpi.label}
           label={kpi.label}
@@ -210,9 +199,10 @@ export default function KpiSection({
           trend={kpi.trend}
           chartData={kpi.chartData}
           description={kpi.description}
-          compact={mode === "operacoes"}
+          compact
         />
       ))}
+
     </div>
   );
 }

@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
-import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
+import { authorizePedagogicalOperation, authorizeEscolaAction } from "@/lib/escola/disciplinas";
+import { z } from "zod";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context";
+import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
+import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
+import { agruparMapaEstatistico, type TurmaMapaEstatisticoInput } from "@/lib/pdf/mapa-estatistico";
+
 
 export const dynamic = "force-dynamic";
 
@@ -28,37 +34,59 @@ export async function GET(req: Request) {
     const academicContext = await resolveAcademicYearContext(supabase, {
       userId: user.id,
       requestedAcademicYearId: url.searchParams.get("ano_letivo_id"),
+      requestedEscolaId: escolaId,
       operation: "READ",
     });
-    const authz = await authorizeEscolaAction(supabase as any, escolaId, user.id, ["configurar_escola"]);
+    const operation = await authorizePedagogicalOperation(supabase, escolaId, user.id, "reports.academic", []);
+    const authz = operation.pedagogical ? operation : await authorizeEscolaAction(supabase, escolaId, user.id, ["configurar_escola"]);
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
     }
 
     const turmaId = url.searchParams.get("turma_id");
     const periodoId = url.searchParams.get("periodo_letivo_id");
+    if ((turmaId && !z.string().uuid().safeParse(turmaId).success) || (periodoId && !z.string().uuid().safeParse(periodoId).success)) {
+      return NextResponse.json({ ok: false, error: "Selecção inválida." }, { status: 400 });
+    }
 
-    const [turmasRes, periodosRes] = await Promise.all([
-      supabase
-        .from("turmas")
-        .select("id, nome, turma_codigo, turno")
-        .eq("escola_id", escolaId)
-        .order("nome", { ascending: true })
-        .limit(200),
-      supabase
-        .from("periodos_letivos")
-        .select("id, numero, tipo")
-        .eq("escola_id", escolaId)
-        .order("numero", { ascending: true }),
+    async function readClasses(schoolId: string) {
+      const rows: Array<any> = [];
+      for (let offset = 0; offset < 200; offset += 50) {
+        const result = await supabase.from("turmas").select("id,nome,turma_codigo,turno,curso_id,classe_id,letra")
+          .eq("escola_id", schoolId).eq("session_id", academicContext.anoLetivoId)
+          .order("nome").order("id").range(offset, offset + 49);
+        if (result.error) return { data: [], error: result.error };
+        rows.push(...(result.data ?? []));
+        if ((result.data ?? []).length < 50) return { data: rows, error: null };
+      }
+      throw new Error("Refine a selecção de turmas para consultar este relatório.");
+    }
+
+    // Identidade da escola para o cabeçalho do mapa: derivada do tenant
+    // autorizado no servidor, nunca de nome/província enviados pelo cliente.
+    const [escolaRes, territorio] = await Promise.all([
+      supabase.from("escolas").select("nome, logo_url").eq("id", escolaId).maybeSingle(),
+      lerTerritorioEscola(supabase, escolaId),
+    ]);
+    const escola = {
+      nome: escolaRes.data?.nome ?? null,
+      logo_url: escolaRes.data?.logo_url ?? null,
+      provincia_codigo: territorio.provinciaCodigo,
+      municipio_codigo: territorio.municipioCodigo,
+    };
+
+    const [turmasRes, periodos] = await Promise.all([
+      readClasses(escolaId),
+      readVerifiedAcademicTrimesters(supabase, {
+        escolaId, anoLetivoId: academicContext.anoLetivoId,
+        yearBase: Number(academicContext.anoLetivoLabel.split("/")[0]),
+      }),
     ]);
 
     if (turmasRes.error) {
       return NextResponse.json({ ok: false, error: turmasRes.error.message }, { status: 500 });
     }
 
-    if (periodosRes.error) {
-      return NextResponse.json({ ok: false, error: periodosRes.error.message }, { status: 500 });
-    }
 
     const turmas: TurmaOption[] = (turmasRes.data ?? []).map((t: any) => ({
       id: String(t.id),
@@ -67,14 +95,93 @@ export async function GET(req: Request) {
       turno: t.turno ? String(t.turno) : null,
     }));
 
-    const periodos: PeriodoOption[] = (periodosRes.data ?? []).map((p: any) => ({
+    const periodoOptions: PeriodoOption[] = periodos.map((p) => ({
       id: String(p.id),
       numero: typeof p.numero === "number" ? p.numero : null,
       tipo: p.tipo ? String(p.tipo) : null,
     }));
 
+    if (periodoId) {
+      requireVerifiedTrimester(periodos, { id: periodoId });
+    }
+
+
+    // Mapa Estatístico do Aproveitamento (modelo «Estatística Compilada»):
+    // agrega todas as turmas do ano por área (curso) > classe > turma.
+    // Notas pelo mesmo RPC canónico do mapa por turma; sexo e estado da
+    // matrícula dos registos da escola. Sem dados inventados: turma sem
+    // notas lançadas sai com positivas/negativas em branco (null).
+    if (url.searchParams.get("estatistico") === "1") {
+      const turmaRows = turmasRes.data ?? [];
+      const [cursosRes, classesRes] = await Promise.all([
+        supabase.from("cursos").select("id,nome").eq("escola_id", escolaId),
+        supabase.from("classes").select("id,nome,numero").eq("ano_letivo_id", academicContext.anoLetivoId),
+      ]);
+      if (cursosRes.error || classesRes.error) {
+        return NextResponse.json({ ok: false, error: "Falha ao carregar cursos e classes." }, { status: 500 });
+      }
+      const cursoNome = new Map((cursosRes.data ?? []).map((c: any) => [String(c.id), String(c.nome ?? "Sem área")]));
+      const classeNome = new Map((classesRes.data ?? []).map((c: any) => [String(c.id), String(c.nome ?? (c.numero ? `${c.numero}.ª Classe` : "Sem classe"))]));
+
+      const matriculas: Array<any> = [];
+      const turmaIds = turmaRows.map((t: any) => String(t.id));
+      for (let offset = 0; turmaIds.length; offset += 1000) {
+        const res = await supabase.from("matriculas").select("id,turma_id,aluno_id,status", { count: "exact" })
+          .eq("escola_id", escolaId).in("turma_id", turmaIds)
+          .order("id").range(offset, offset + 999);
+        if (res.error) return NextResponse.json({ ok: false, error: "Falha ao carregar matrículas." }, { status: 500 });
+        matriculas.push(...(res.data ?? []));
+        if (matriculas.length >= (res.count ?? 0)) break;
+      }
+      const sexoPorAluno = new Map<string, string | null>();
+      const alunoIds = Array.from(new Set(matriculas.map((m) => String(m.aluno_id))));
+      for (let i = 0; i < alunoIds.length; i += 500) {
+        const res = await supabase.from("alunos").select("id,sexo").eq("escola_id", escolaId)
+          .in("id", alunoIds.slice(i, i + 500));
+        if (res.error) return NextResponse.json({ ok: false, error: "Falha ao carregar alunos." }, { status: 500 });
+        for (const a of res.data ?? []) sexoPorAluno.set(String((a as any).id), (a as any).sexo ?? null);
+      }
+      const sexoPorMatricula = new Map(matriculas.map((m) => [String(m.id), sexoPorAluno.get(String(m.aluno_id)) ?? null]));
+
+      const inputs: TurmaMapaEstatisticoInput[] = [];
+      for (let i = 0; i < turmaRows.length; i += 8) {
+        const lote = turmaRows.slice(i, i + 8);
+        const relatorios = await Promise.all(lote.map(async (turma: any) => {
+          const { data: report, error: rpcError } = await (supabase as any).rpc("gerar_mapa_aproveitamento_turma", {
+            p_escola_id: escolaId,
+            p_turma_id: turma.id,
+            p_periodo_letivo_id: periodoId || null,
+          });
+          if (rpcError) throw new Error(rpcError.message);
+          return report ?? { colunas: [], linhas: [] };
+        }));
+        lote.forEach((turma: any, j: number) => {
+          const report = relatorios[j];
+          inputs.push({
+            area: cursoNome.get(String(turma.curso_id)) ?? "Sem área",
+            classe: classeNome.get(String(turma.classe_id)) ?? "Sem classe",
+            turma: String(turma.letra || turma.nome || "Sem nome"),
+            matriculas: matriculas
+              .filter((m) => String(m.turma_id) === String(turma.id))
+              .map((m) => ({ sexo: sexoPorMatricula.get(String(m.id)) ?? null, status: m.status ?? null })),
+            colunas: report.colunas ?? [],
+            linhas: (report.linhas ?? []).map((l: any) => ({
+              matricula_id: String(l.matricula_id),
+              sexo: sexoPorMatricula.get(String(l.matricula_id)) ?? null,
+              notas: l.notas ?? {},
+            })),
+          });
+        });
+      }
+      return NextResponse.json({
+        ok: true, context: academicContext, escola,
+        filtros: { turmas, periodos: periodoOptions },
+        estatistico: { linhas: agruparMapaEstatistico(inputs) },
+      });
+    }
+
     if (!turmaId) {
-      return NextResponse.json({ ok: true, context: academicContext, filtros: { turmas, periodos }, report: null });
+      return NextResponse.json({ ok: true, context: academicContext, escola, filtros: { turmas, periodos: periodoOptions }, report: null });
     }
 
     await assertAcademicYearEntity(supabase, {
@@ -91,11 +198,14 @@ export async function GET(req: Request) {
     });
 
     if (rpcError) {
-      return NextResponse.json({ ok: false, error: rpcError.message, filtros: { turmas, periodos } }, { status: 500 });
+      return NextResponse.json({ ok: false, error: rpcError.message, filtros: { turmas, periodos: periodoOptions } }, { status: 500 });
     }
 
-    return NextResponse.json({ ok: true, context: academicContext, filtros: { turmas, periodos }, report: report ?? { colunas: [], linhas: [] } });
+    return NextResponse.json({ ok: true, context: academicContext, escola, filtros: { turmas, periodos: periodoOptions }, report: report ?? { colunas: [], linhas: [] } });
   } catch (error) {
+    if (error instanceof CanonicalPeriodReadError) {
+      return NextResponse.json({ ok: false, code: error.code, error: error.message }, { status: error.status });
+    }
     if (error instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: error.message, code: error.code }, { status: error.status });
     }

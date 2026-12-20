@@ -1,0 +1,58 @@
+name: Academic support — authority boundary
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/academic_support_authority.sql'
+      - 'supabase/ops/candidates/academic_support_http_conflict.sql'
+      - 'supabase/scripts/build_academic_support_conflict_migration.py'
+      - 'supabase/migrations/*_academic_support_http_conflict.sql'
+      - 'supabase/ops/tests/academic_support_authority_pg17.sql'
+      - 'supabase/scripts/build_academic_support_migration.py'
+      - 'supabase/migrations/*_academic_support_authority.sql'
+      - '.github/workflows/academic-support-authority.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generate-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: academic_support_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: academic_support_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Generate or verify exact migration
+        run: |
+          set -euo pipefail
+          python3 supabase/scripts/build_academic_support_migration.py
+          python3 supabase/scripts/build_academic_support_conflict_migration.py
+          node scripts/ci/check-supabase-migration-ledger.mjs
+      - name: PostgreSQL 17 authority and mutation boundary
+        run: |
+          set -euo pipefail
+          psql -XAt -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int/10000" | grep -qx 17
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_support_authority_pg17.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: academic-support-incremental-migration
+          path: |
+            supabase/migrations/*_academic_support_authority.sql
+            supabase/migrations/*_academic_support_http_conflict.sql
+          if-no-files-found: error

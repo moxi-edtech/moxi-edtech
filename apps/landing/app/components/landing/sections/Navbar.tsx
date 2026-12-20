@@ -1,6 +1,5 @@
 'use client'
 
-import { track } from '@vercel/analytics'
 import { useEffect } from 'react'
 
 interface NavLink {
@@ -63,7 +62,6 @@ export function Navbar({ appUrl, links, primaryCta, onMenuToggle }: NavbarProps)
               <a
                 key={link.href}
                 href={link.href}
-                onClick={() => track('nav_click', { section: 'navbar', label: link.label, type: 'link' })}
               >
                 {link.label}
               </a>
@@ -73,7 +71,6 @@ export function Navbar({ appUrl, links, primaryCta, onMenuToggle }: NavbarProps)
             <a
               href={primaryCta.href}
               className="nav-cta"
-              onClick={() => track('conversion_click', { section: 'navbar', label: primaryCta.label })}
             >
               {primaryCta.label}
             </a>
@@ -81,14 +78,12 @@ export function Navbar({ appUrl, links, primaryCta, onMenuToggle }: NavbarProps)
               href={`${appUrl}/login`}
               className="btn-s"
               style={{ padding: '8px 18px', fontSize: 13 }}
-              onClick={() => track('login_click', { section: 'navbar' })}
             >
               Entrar no sistema
             </a>
             <button
               className="hamburger"
               onClick={() => {
-                track('menu_toggle', { section: 'navbar' })
                 onMenuToggle()
               }}
               aria-label="Menu"

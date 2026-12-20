@@ -885,6 +885,103 @@ export type DBWithRPC = Omit<Database, "public"> & {
       };
     };
     Functions: Database["public"]["Functions"] & {
+      // Installed by 20280126000300_school_staff_session_guard.sql.
+      klasse_auth_session_live: { Args: Record<string, never>; Returns: boolean };
+      klasse_password_rotation_status: { Args: Record<string, never>; Returns: { required: boolean; session_stale: boolean } };
+      director_general_staff_directory_v1: { Args: { p_school: string; p_query: string; p_page: number; p_page_size: number }; Returns: Json };
+      institutional_staff_provision_available_v1: { Args: { p_school: string }; Returns: boolean };
+      klasse_touch_presence: { Args: Record<string, never>; Returns: undefined };
+      klasse_command_center_report: { Args: { p_section: string; p_offset: number; p_days?: number }; Returns: Json };
+      klasse_admin_active_users: { Args: { p_limit?: number; p_offset?: number; p_search?: string }; Returns: Json };
+      command_center_class_roster_summary: {
+        Args: {
+          p_escola_id: string;
+          p_classe_id: string;
+          p_ano_letivo_id: string;
+          p_ano_letivo: number;
+          p_historico?: boolean;
+          p_page?: number;
+          p_page_size?: number;
+        };
+        Returns: Json;
+      };
+      command_center_roster_operational_v1: {
+        Args: {
+          p_escola_id: string;
+          p_ano_letivo: number;
+          p_turma_id?: string | null;
+          p_classe_id?: string | null;
+          p_query?: string | null;
+          p_cursor_name?: string | null;
+          p_cursor_id?: string | null;
+          p_cursor_priority?: number | null;
+          p_limit?: number;
+          p_polo_id?: string | null;
+          p_sort?: "nome_asc" | "nome_desc" | "pendencias_primeiro";
+          p_filter?: "todos" | "documentos_sinalizados" | "propinas_vencidas" | "ambos";
+        };
+        Returns: Array<{
+          aluno_id: string | null;
+          nome: string | null;
+          numero_processo: string | null;
+          turma_id: string | null;
+          turma_nome: string | null;
+          numero_chamada: number | null;
+          total_filtrado: number;
+          cursor_name: string | null;
+          documentos_sinalizados: boolean;
+          propinas_vencidas: boolean;
+          pendencias_count: number;
+          rate_limited: boolean;
+        }>;
+      };
+      command_center_roster_keyset_v2: {
+        Args: {
+          p_escola_id: string;
+          p_ano_letivo: number;
+          p_turma_id?: string | null;
+          p_classe_id?: string | null;
+          p_query?: string | null;
+          p_cursor_name?: string | null;
+          p_cursor_id?: string | null;
+          p_limit?: number;
+          p_polo_id?: string | null;
+          p_sort?: "nome_asc" | "nome_desc";
+        };
+        Returns: Array<{
+          aluno_id: string;
+          nome: string;
+          numero_processo: string | null;
+          turma_id: string;
+          turma_nome: string;
+          numero_chamada: number | null;
+          total_filtrado: number;
+          cursor_name: string;
+        }>;
+      };
+      command_center_roster_keyset: {
+        Args: {
+          p_escola_id: string;
+          p_ano_letivo: number;
+          p_turma_id?: string | null;
+          p_classe_id?: string | null;
+          p_query?: string | null;
+          p_cursor_name?: string | null;
+          p_cursor_id?: string | null;
+          p_limit?: number;
+          p_polo_id?: string | null;
+        };
+        Returns: Array<{
+          aluno_id: string;
+          nome: string;
+          numero_processo: string | null;
+          turma_id: string;
+          turma_nome: string;
+          numero_chamada: number | null;
+          total_filtrado: number;
+          cursor_name: string;
+        }>;
+      };
       claim_ai_usage_slot: {
         Args: {
           p_school_id: string;
@@ -918,6 +1015,18 @@ export type DBWithRPC = Omit<Database, "public"> & {
           p_window_seconds: number;
           p_block_seconds: number;
         };
+        Returns: Json;
+      };
+      super_admin_mensalidades_transfer_revisao: {
+        Args: { p_escola_id: string; p_aluno_id: string };
+        Returns: Json;
+      };
+      super_admin_reconciliar_mensalidade_transferida: {
+        Args: { p_escola_id: string; p_mensalidade_id: string };
+        Returns: Json;
+      };
+      financeiro_estado_cobranca_mensalidade: {
+        Args: { p_escola_id: string; p_aluno_id: string; p_mensalidade_id: string };
         Returns: Json;
       };
       super_admin_reclassificar_aluno_turma: {

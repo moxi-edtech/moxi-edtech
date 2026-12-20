@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { describe, it } from 'node:test'
+import { PDFDocument } from 'pdf-lib'
+import { PAUTA_ROWS_PER_PAGE, renderPautaAnualPdf, renderPautaGeralPdf } from '../../src/lib/pedagogico/pauta-pdf'
+import type { PautaGeralPayload } from '../../src/lib/pedagogico/pauta-geral-types'
+import type { PautaAnualPayload } from '../../src/lib/pedagogico/pauta-anual-types'
+
+/**
+ * Pauta geral e pauta anual geradas no servidor com pdf-lib: o
+ * React-PDF falha no Worker em produção (como no horário, #796) e o
+ * processador nativo está desactivado. A3 paisagem, 18 alunos por
+ * página, cabeçalho ministerial e rodapé oficial do contrato comum.
+ */
+
+const DISCIPLINAS = [
+  'Língua Portuguesa', 'Matemática', 'Inglês', 'História', 'Geografia',
+  'Biologia', 'Química', 'Física', 'Educação Física', 'Filosofia',
+  'Economia', 'Contabilidade', 'Informática', 'Empreendedorismo',
+].map((nome, i) => ({ id: `d${i + 1}`, nome }))
+
+const metadata = {
+  provincia: 'Benguela',
+  municipio: 'Benguela',
+  escola: 'Colégio Makuntima Zinga',
+  anoLectivo: '2026/2027',
+  turma: '12.ª A',
+  curso: 'Ciências Económicas e Jurídicas',
+  classe: '12.ª',
+  turno: 'Manhã',
+  emissao: '19/12/2026 15:00',
+  diretorTurma: '',
+  subDirector: '',
+  diretorGeral: '',
+  local: 'Benguela',
+}
+
+function payloadGeral(totalAlunos: number): PautaGeralPayload {
+  return {
+    metadata: { ...metadata, trimestre: '1' },
+    disciplinas: DISCIPLINAS,
+    alunos: Array.from({ length: totalAlunos }, (_, i) => ({
+      aluno_id: `a${i + 1}`,
+      numero: i + 1,
+      nome: `Aluno Número ${i + 1} dos Santos Miguel`,
+      idade: 17,
+      sexo: i % 2 ? 'F' : 'M',
+      disciplinas: Object.fromEntries(
+        DISCIPLINAS.map((d) => [d.id, { mac: 12, npt: 14, mt: 13 }]),
+      ),
+      obs: '-',
+    })),
+  }
+}
+
+function payloadAnual(totalAlunos: number): PautaAnualPayload {
+  return {
+    metadata,
+    disciplinas: DISCIPLINAS,
+    alunos: Array.from({ length: totalAlunos }, (_, i) => ({
+      aluno_id: `a${i + 1}`,
+      numero: i + 1,
+      nome: `Aluno Número ${i + 1} dos Santos Miguel`,
+      idade: 17,
+      sexo: i % 2 ? 'F' : 'M',
+      disciplinas: Object.fromEntries(
+        DISCIPLINAS.map((d) => [d.id, { mt1: 12, mt2: 13, mt3: 14, mfd: 13 }]),
+      ),
+      resultado_final: 'Transita',
+    })),
+  }
+}
+
+async function verificarA3(bytes: Uint8Array, paginasEsperadas: number) {
+  assert.equal(Buffer.from(bytes.subarray(0, 4)).toString(), '%PDF')
+  const doc = await PDFDocument.load(bytes)
+  assert.equal(doc.getPageCount(), paginasEsperadas)
+  const { width, height } = doc.getPage(0).getSize()
+  assert.ok(Math.abs(width - 1190.55) < 1, `largura A3 paisagem: ${width}`)
+  assert.ok(Math.abs(height - 841.89) < 1, `altura A3 paisagem: ${height}`)
+}
+
+describe('pautas no servidor com pdf-lib', () => {
+  it('pauta geral: 60 alunos x 14 disciplinas em 4 páginas A3', async () => {
+    assert.equal(PAUTA_ROWS_PER_PAGE, 18)
+    await verificarA3(await renderPautaGeralPdf(payloadGeral(60)), 4)
+  })
+
+  it('pauta anual: 60 alunos x 14 disciplinas em 4 páginas A3', async () => {
+    await verificarA3(await renderPautaAnualPdf(payloadAnual(60)), 4)
+  })
+
+  it('sem alunos continua a gerar uma página', async () => {
+    await verificarA3(await renderPautaGeralPdf(payloadGeral(0)), 1)
+    await verificarA3(await renderPautaAnualPdf(payloadAnual(0)), 1)
+  })
+
+  it('servidor das pautas sem React-PDF nem processador nativo', () => {
+    for (const path of [
+      '../../src/lib/pedagogico/pauta-geral.ts',
+      '../../src/lib/pedagogico/pauta-anual.ts',
+      '../../src/lib/pedagogico/pauta-pdf.ts',
+    ]) {
+      const source = readFileSync(new URL(path, import.meta.url), 'utf8')
+      assert.ok(!source.includes('@react-pdf/renderer'), `${path} não usa React-PDF`)
+      assert.ok(!source.includes('native-processor-client'), `${path} não usa o nativo`)
+    }
+    const geral = readFileSync(new URL('../../src/lib/pedagogico/pauta-geral.ts', import.meta.url), 'utf8')
+    const anual = readFileSync(new URL('../../src/lib/pedagogico/pauta-anual.ts', import.meta.url), 'utf8')
+    assert.ok(geral.includes('renderPautaGeralPdf'))
+    assert.ok(anual.includes('renderPautaAnualPdf'))
+    // A3 é opção; o formato por omissão dos outros documentos é A4.
+    const template = readFileSync(new URL('../../src/lib/pdf/documentTemplate.ts', import.meta.url), 'utf8')
+    assert.ok(template.includes('pageSize = "A4"'))
+  })
+})

@@ -1,0 +1,35 @@
+import {
+  AlertTriangle,
+  Building2,
+  CalendarCheck,
+  CreditCard,
+  GraduationCap,
+  Landmark,
+  Layers,
+  MessageSquare,
+  Play,
+  Settings2,
+  ShieldCheck,
+  Users,
+  Wallet,
+  Workflow,
+  type LucideIcon,
+} from "lucide-react";
+import type { ConfigModuleIcon } from "@/lib/config/configModules";
+
+export const CONFIG_MODULE_ICONS: Record<ConfigModuleIcon, LucideIcon> = {
+  settings: Settings2,
+  calendar: CalendarCheck,
+  graduation: GraduationCap,
+  users: Users,
+  layers: Layers,
+  wallet: Wallet,
+  landmark: Landmark,
+  building: Building2,
+  "credit-card": CreditCard,
+  message: MessageSquare,
+  workflow: Workflow,
+  shield: ShieldCheck,
+  alert: AlertTriangle,
+  play: Play,
+};

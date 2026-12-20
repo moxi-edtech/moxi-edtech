@@ -1,0 +1,7 @@
+# Teacher proposal timetable conflict — deployment hold
+
+Production read-only diagnosis, 17 Dec 2026 21:36 BRT: Cloudflare trace 25c5dcffe8ce97bbb10e111af3bacd29, POST atribuir-professor HTTP 409 / PT409 / ASSIGN_RPC_ERROR. Supabase logged HORARIO_SYNC_CONFLICT: professor ocupado no horário do rascunho. Read-only overlap query confirmed Wednesday 11:35–12:20 in target draft and another published class, same tenant/year. The existing atomic writer correctly refused the write. No production DML or migration was performed.
+
+The proposal reader now predicts overlap using the same tenant, year, day and strict interval overlap, preserving the existing capability checks and returning only a boolean per existing candidate (no other class details). Candidates remain visible; the writer remains authoritative, including stale/concurrent writes. Reader candidate intentionally requires the installed hashes, preserves ACL/owner and does not alter policies.
+
+Promotion gate: install candidate in isolated homologation, exercise free and occupied teacher with two independent authenticated sessions, assert both canonical and legacy owners and timetable cells after success, assert all unchanged after 409, validate tenant-negative and revocation, inspect query plan/latency on representative load, check browser geometry and Saturday/cascade suites. Do not apply in production until separately authorised. Old reader remains compatible with new frontend via optional flag; frontend alone cannot provide the preview until candidate is installed.

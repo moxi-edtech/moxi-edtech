@@ -1,12 +1,13 @@
 "use client";
 
+import { useWorkspaceNavigate } from "@/components/super-admin/workspace-navigation";
 import { useMemo, useState, type ComponentType } from "react";
-import { ArrowRight, ArrowRightLeft, Check, Coins, Eye, Filter, Plus, Settings, Shield, Users, Wallet, AlertCircle, Zap, ShieldCheck } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
+import { ArrowRightLeft, Check, Eye, Filter, Plus, Settings, Shield, Users, Wallet } from "lucide-react";
+import WorkspaceStep from "@/components/super-admin/WorkspaceStep";
+import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 
 type RiskLevel = "low" | "medium" | "high";
-type ActionGroup = "Operação" | "Governança" | "Debug";
+type ActionGroup = "Operação" | "Administração" | "Debug";
 
 interface QuickAction {
   id: string;
@@ -23,19 +24,7 @@ interface QuickAction {
   badge?: string;
 }
 
-const RISK_CONFIG: Record<RiskLevel, { dot: string; bg: string; text: string }> = {
-  low: { dot: "bg-slate-400", bg: "bg-slate-50", text: "text-slate-600" },
-  medium: { dot: "bg-amber", bg: "bg-amber/5", text: "text-amber" },
-  high: { dot: "bg-rose-500", bg: "bg-rose-50", text: "text-rose-600" },
-};
-
-const GROUP_ICONS: Record<ActionGroup, ComponentType<{ className?: string }>> = {
-  "Operação": Zap,
-  "Governança": ShieldCheck,
-  "Debug": Settings,
-};
-
-const GROUP_ORDER: ActionGroup[] = ["Operação", "Governança", "Debug"];
+const GROUP_ORDER: ActionGroup[] = ["Operação", "Administração", "Debug"];
 
 function getRuntimeEnv(): "dev" | "staging" | "prod" {
   const publicEnv = (process.env.NEXT_PUBLIC_APP_ENV ?? "").toLowerCase();
@@ -58,7 +47,7 @@ function getDebugPolicy(env: "dev" | "staging" | "prod"): "enabled" | "degraded"
 }
 
 export default function QuickActionsSection() {
-  const router = useRouter();
+  const navigate = useWorkspaceNavigate();
   const [pendingAction, setPendingAction] = useState<QuickAction | null>(null);
   const env = getRuntimeEnv();
   const debugPolicy = getDebugPolicy(env);
@@ -78,16 +67,15 @@ export default function QuickActionsSection() {
         badge: "Crítico",
       },
       {
-        id: "op-comissoes-parceiros",
-        label: "Faturamento Parceiros",
-        icon: Coins,
-        href: "/super-admin/comissoes",
-        description: "Aprovar, bloquear e liquidar faturamento do funil comercial.",
+        id: "op-crm-interno",
+        label: "Comercial e equipa",
+        icon: Users,
+        href: "/super-admin/crm",
+        description: "Oportunidades e responsáveis comerciais.",
         group: "Operação",
-        risk_level: "medium",
+        risk_level: "low",
         requires_confirm: false,
-        audit_tag: "super_admin.ops.partner_commissions",
-        badge: "CRM",
+        audit_tag: "super_admin.ops.internal_crm",
       },
       {
         id: "op-planos-precos",
@@ -103,7 +91,7 @@ export default function QuickActionsSection() {
       },
       {
         id: "op-onboarding-pendente",
-        label: "Onboarding Pendente",
+        label: "Escolas por activar",
         icon: Filter,
         href: "/super-admin/escolas?onboarding=in_progress",
         description: "Desbloqueio de escolas sem onboarding concluído.",
@@ -128,7 +116,7 @@ export default function QuickActionsSection() {
         label: "Reclassificar Aluno",
         icon: ArrowRightLeft,
         href: "/super-admin/operacoes-alunos",
-        description: "Mover aluno entre turmas e alinhar mensalidades com auditoria.",
+        description: "Alterar turma e mensalidades.",
         group: "Operação",
         risk_level: "high",
         requires_confirm: false,
@@ -140,7 +128,7 @@ export default function QuickActionsSection() {
         icon: Plus,
         href: "/super-admin/escolas/nova",
         description: "Provisionar nova unidade no sistema.",
-        group: "Governança",
+        group: "Administração",
         risk_level: "medium",
         requires_confirm: false,
         audit_tag: "super_admin.gov.create_school",
@@ -150,8 +138,8 @@ export default function QuickActionsSection() {
         label: "Novo Utilizador",
         icon: Users,
         href: "/super-admin/usuarios/novo",
-        description: "Criar acesso institucional rastreável.",
-        group: "Governança",
+        description: "Criar utilizador.",
+        group: "Administração",
         risk_level: "low",
         requires_confirm: false,
         audit_tag: "super_admin.gov.create_user",
@@ -161,8 +149,8 @@ export default function QuickActionsSection() {
         label: "Auditar Global",
         icon: Settings,
         href: "/super-admin/diagnostics",
-        description: "Validar integridade de configuração global.",
-        group: "Governança",
+        description: "Verificar configurações da plataforma.",
+        group: "Administração",
         risk_level: "medium",
         requires_confirm: true,
         audit_tag: "super_admin.gov.audit_configs",
@@ -183,7 +171,7 @@ export default function QuickActionsSection() {
         label: "Seed de Dados",
         icon: Check,
         href: "/admin-seed",
-        description: "Executar carga de dados para QA.",
+        description: "Carregar dados de teste.",
         group: "Debug",
         risk_level: "high",
         requires_confirm: true,
@@ -222,7 +210,7 @@ export default function QuickActionsSection() {
     }
 
     if (action.href) {
-      router.push(action.href);
+      navigate(action.href);
       return;
     }
 
@@ -235,7 +223,7 @@ export default function QuickActionsSection() {
     setPendingAction(null);
 
     if (action.href) {
-      router.push(action.href);
+      navigate(action.href);
       return;
     }
 
@@ -243,138 +231,26 @@ export default function QuickActionsSection() {
   };
 
   return (
-    <section className="space-y-8">
-      <div>
-        <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
-          <Zap className="h-3 w-3 fill-current" />
-          <span>Central de Comando</span>
-        </div>
-        <h2 className="mt-2 text-3xl font-black tracking-tight text-slate-950">Atalhos Prioritários</h2>
-        <p className="mt-1 text-sm text-slate-500">Execução imediata baseada em domínios críticos.</p>
-      </div>
-
-      <div className="grid grid-cols-1 gap-10">
-        {groupedActions.map(({ group, items }, gIdx) => (
-          <motion.div 
-            key={group}
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.5, delay: gIdx * 0.1 }}
-            className="space-y-4"
-          >
-            <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-900">
-                {(() => {
-                  const Icon = GROUP_ICONS[group];
-                  return <Icon className="h-4 w-4" />;
-                })()}
-              </div>
-              <h3 className="text-sm font-black uppercase tracking-widest text-slate-900">{group}</h3>
+    <section className="space-y-4">
+      <div hidden={Boolean(pendingAction)} className="space-y-4">
+        {groupedActions.map(({ group, items }) => (
+          <section key={group} className="space-y-2">
+            <h3 className="text-sm font-semibold text-foreground">{group === "Debug" ? "Diagnóstico" : group}</h3>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {items.map(action => <AcaoRapidaCard key={action.id} dashboardCompact icon={<action.icon />} label={action.label} disabled={Boolean(action.disabledReason)} disabledReason={action.disabledReason} onClick={() => executeAction(action)} dialogOpen={false} />)}
             </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-              {items.map((action) => (
-                <motion.button
-                  key={action.id}
-                  whileHover={{ y: -4 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => executeAction(action)}
-                  disabled={Boolean(action.disabledReason)}
-                  className="group relative flex w-full flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 text-left transition-all hover:border-amber/30 hover:shadow-xl hover:shadow-amber/5 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {/* Background Accents */}
-                  <div className={`absolute -right-4 -top-4 h-16 w-16 rounded-full transition-all group-hover:scale-150 ${RISK_CONFIG[action.risk_level].bg}`} />
-
-                  <div className="relative z-10 flex w-full flex-col h-full justify-between">
-                    <div>
-                      <div className="flex items-center justify-between mb-4">
-                        <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${RISK_CONFIG[action.risk_level].bg} ${RISK_CONFIG[action.risk_level].text}`}>
-                          <action.icon className="h-5 w-5" />
-                        </div>
-                        {action.badge && (
-                          <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[8px] font-black uppercase tracking-wider text-white">
-                            {action.badge}
-                          </span>
-                        )}
-                      </div>
-
-                      <h4 className="text-base font-bold text-slate-950 group-hover:text-emerald transition-colors">
-                        {action.label}
-                      </h4>
-                      <p className="mt-2 text-xs leading-relaxed text-slate-500 line-clamp-2">
-                        {action.description}
-                      </p>
-                    </div>
-
-                    <div className="mt-6 flex items-center justify-between border-t border-slate-50 pt-4">
-                      <div className="flex items-center gap-1.5">
-                        <div className={`h-1.5 w-1.5 rounded-full ${RISK_CONFIG[action.risk_level].dot}`} />
-                        <span className={`text-[10px] font-bold uppercase tracking-wider ${RISK_CONFIG[action.risk_level].text}`}>
-                          Risco {action.risk_level}
-                        </span>
-                      </div>
-                      <div className="rounded-full bg-slate-950 p-1.5 text-white opacity-0 group-hover:opacity-100 transition-all transform translate-x-2 group-hover:translate-x-0">
-                        <ArrowRight className="h-3 w-3" />
-                      </div>
-                    </div>
-                  </div>
-                </motion.button>
-              ))}
-            </div>
-          </motion.div>
+          </section>
         ))}
       </div>
-
-      <AnimatePresence>
-        {pendingAction && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm"
-          >
-            <motion.div 
-              initial={{ scale: 0.9, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.9, y: 20 }}
-              className="w-full max-w-md rounded-[2.5rem] border border-white/20 bg-white p-8 shadow-2xl"
-            >
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 mb-6">
-                <AlertCircle className="h-6 w-6" />
-              </div>
-
-              <h4 className="text-xl font-black text-slate-950">Confirmar ação sensível</h4>
-              <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                Você está prestes a executar uma ação de <strong>risco {pendingAction.risk_level}</strong> no domínio de {pendingAction.group}.
-              </p>
-              
-              <div className="mt-6 rounded-2xl bg-slate-50 p-4 border border-slate-100">
-                <p className="text-sm font-bold text-slate-900">{pendingAction.label}</p>
-                <p className="mt-1 text-xs text-slate-500">{pendingAction.description}</p>
-                <div className="mt-3 inline-flex rounded-lg bg-white px-2 py-1 text-[10px] font-mono text-slate-400 border border-slate-200">
-                  TAG: {pendingAction.audit_tag}
-                </div>
-              </div>
-
-              <div className="mt-8 flex flex-col gap-3">
-                <button
-                  onClick={confirmPending}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-950 px-6 py-4 text-sm font-black text-white transition hover:bg-slate-800"
-                >
-                  <Check className="h-4 w-4" />
-                  Confirmar Execução
-                </button>
-                <button
-                  onClick={() => setPendingAction(null)}
-                  className="inline-flex w-full items-center justify-center rounded-2xl border border-slate-200 bg-white px-6 py-4 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {pendingAction && <WorkspaceStep title="Confirmar acção" onClose={() => setPendingAction(null)}>
+        <p className="text-sm font-medium text-foreground">{pendingAction.label}</p>
+        <p className="text-sm text-muted-foreground">{pendingAction.description}</p>
+        {pendingAction.risk_level === "high" && <p role="alert" className="text-sm text-destructive">Confirme antes de prosseguir.</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={() => setPendingAction(null)} className="rounded-xl border border-border px-3 py-2 text-sm">Cancelar</button>
+          <button type="button" onClick={confirmPending} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-klasse-gold-900">Confirmar</button>
+        </div>
+      </WorkspaceStep>}
     </section>
   );
 }

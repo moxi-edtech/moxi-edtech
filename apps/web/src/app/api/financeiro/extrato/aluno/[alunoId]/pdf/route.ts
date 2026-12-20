@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { rgb } from "pdf-lib";
 import { createInstitutionalPdf } from "@/lib/pdf/documentTemplate";
-import { buildSignatureLine, createQrImage } from "@/lib/pdf/qr";
+import { buildSignatureLine, drawValidationQr } from "@/lib/pdf/qr";
 import { requireFeature } from "@/lib/plan/requireFeature";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { requireApiTenantGuard } from "@/lib/api/requireApiTenantGuard";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
 
 interface PaymentRow {
   valor_pago: number | null;
@@ -163,9 +164,18 @@ export async function GET(
     const mensalidades = (mensalidadesData ?? []) as unknown as MensalidadeRow[];
 
     // 3. Gerar PDF
+    const territorio = await lerTerritorioEscola(supabase, escolaId);
     const verificationToken = randomUUID();
     const pdfBytes = (await createInstitutionalPdf({
       title: "Extrato Financeiro do Aluno",
+      cabecalho: {
+        tutela: "ministerio",
+        provinciaCodigo: territorio.provinciaCodigo,
+        municipioCodigo: territorio.municipioCodigo,
+        natureza: "oficial",
+        contexto: [{ rotulo: "Aluno", valor: aluno.nome ?? null }],
+      },
+      rodape: { documento: "Extrato Financeiro do Aluno", natureza: "oficial" },
       school: {
         name: escola?.nome ?? "Escola",
         nif: escola?.nif,
@@ -307,16 +317,10 @@ export async function GET(
 
         if (verificationUrl) {
           const qrSize = 80;
-          const qrImage = await createQrImage(pdfDoc, verificationUrl);
           const qrX = width - margin - qrSize;
           const qrY = Math.max(cursorY - qrSize - lineHeight, margin + 30);
 
-          page.drawImage(qrImage, {
-            x: qrX,
-            y: qrY,
-            width: qrSize,
-            height: qrSize,
-          });
+          drawValidationQr(page, verificationUrl, qrX, qrY, qrSize);
 
           const signatureY = qrY + qrSize + 10;
           page.drawText(

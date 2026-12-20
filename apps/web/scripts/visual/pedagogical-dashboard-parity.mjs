@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { mkdir,writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+const mod=process.env.PLAYWRIGHT_MODULE||"playwright";
+const {chromium}=await import(mod.startsWith("/")?pathToFileURL(mod).href:mod);
+const base=process.env.PEDAGOGICAL_FIXTURE_ORIGIN||"http://127.0.0.1:4178";
+const dir=process.env.PEDAGOGICAL_EVIDENCE_DIR||"apps/web/visual-evidence/pedagogical-dashboard";
+await mkdir(dir,{recursive:true});
+const names=[
+ ["Evento de hoje","Evento de hoje","Conselho pedagógico"],
+ ["Aulas por confirmar","Acompanhamento diário","Por confirmar"],
+ ["Planos por rever","Revisão de planos de aula","Equações"],
+ ["Reabertura de notas","Reabertura de notas","Por decidir"],
+ ["Foco da operação","Foco da operação","Turmas pendentes"],
+ ["Conclusão das notas","Conclusão das notas","10.ª A · Matemática"],
+ ["Quadro de Horários","Quadro de horários","Horários das turmas"],
+ ["Central de provas","Central de provas","Ainda não existem provas."],
+ ["Alunos","Alunos","564"],
+ ["Turmas","Turmas","22"],
+ ["Professores","Professores","31"],
+ ["Registos de notas","Registos de notas","240"],
+];
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
+const results=[];
+try{
+ for(const width of [1440,390]){
+  for(const role of ["admin","academic"]){
+   const context=await browser.newContext({viewport:{width,height:width===390?844:1000},reducedMotion:"reduce"});
+   // Test actual presentation components against synthetic APIs, never a live tenant.
+   await context.route("**/*",r=>r.request().url().startsWith(base+"/")?r.continue():r.abort());
+   const page=await context.newPage();
+   const errors=[];page.on("pageerror",e=>errors.push(e.message));
+   const diagnostics=[];
+   const record=message=>{if(diagnostics.length<80)diagnostics.push(message);};
+   page.on("console",message=>{if(message.type()==="error")record("console: "+message.text());});
+   page.on("response",response=>{if(response.status()>=400)record("HTTP "+response.status()+" "+response.url());});
+   page.on("requestfailed",request=>{if(request.url().startsWith(base+"/"))record("requestfailed: "+request.url()+" "+request.failure()?.errorText);});
+   const row={width,role,modals:[],errors,diagnostics};results.push(row);
+   try {
+    await page.goto(base+"/?module=dashboard&role="+role,{waitUntil:"domcontentloaded",timeout:45000});
+    await page.getByRole("heading",{name:"Visão geral académica",exact:true}).waitFor({timeout:45000});
+    await page.getByRole("button",{name:/Aulas por confirmar/}).first().waitFor({timeout:15000});
+    const metricGrid=page.getByTestId("academic-dashboard-metrics");
+    assert.equal(await metricGrid.getByRole("button").count(),4);
+    for(let i=0;i<4;i++)assert.match(await metricGrid.getByRole("button").nth(i).innerText(),new RegExp("^"+names[8+i][0]));
+    assert.equal(await page.getByRole("heading",{name:"Propinas",exact:true}).count(),role==="admin"?1:0);
+    if(role==="academic")assert.doesNotMatch(await page.locator("main").innerText(),/Recebimentos completos|Propinas pendentes|Propinas em atraso|Matriz financeira/);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,"dashboard horizontal overflow");
+    await page.screenshot({path:dir+"/"+role+"-"+width+".png",fullPage:true,animations:"disabled"});
+    for(const [name,title,content] of names){
+     const trigger=(names.slice(8).some(v=>v[0]===name)?metricGrid:page).getByRole("button",{name:new RegExp("^"+name,"i")}).first();
+     await trigger.click({timeout:10000});
+     const dialog=page.getByRole("dialog").last();
+     await dialog.waitFor({timeout:15000});
+     // Wait for the actual async body, not just the dialog/loading shell.
+     await dialog.getByText(content,{exact:false}).first().waitFor({timeout:20000});
+     assert.equal(await page.getByRole("dialog").count(),1,name+" nested dialog");
+     assert.match(await dialog.getByRole("heading").first().innerText(),new RegExp("^"+title+"$","i"));
+     const bounds=await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return {width:Math.round(b.width),height:Math.round(b.height),horizontalOverflow:b.left< -1||b.right>innerWidth+1};});
+     assert.equal(bounds.horizontalOverflow,false,name+" overflow");
+     await page.screenshot({path:dir+"/"+role+"-"+width+"-"+names.findIndex(v=>v[0]===name)+".png",animations:"disabled"});
+     await page.keyboard.press("Escape");
+     await page.getByRole("dialog").waitFor({state:"hidden",timeout:10000});
+     await trigger.evaluate(e=>{if(!e.isConnected)throw new Error("trigger lost");});
+     // Radix restores focus after its close callback; allow the animation frame.
+     await page.waitForFunction(el=>document.activeElement===el,await trigger.elementHandle(),{timeout:3000});
+     row.modals.push({name,title,bounds,closed:true,focusRestored:true});
+    }
+    const classListUrl=base+"/?module=turmas&role="+role+"&q=teste";
+    await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
+    const filter=page.getByRole("textbox",{name:"Pesquisar turma"});
+    await filter.fill("Manter filtro");
+    const timetableTrigger=page.getByRole("button",{name:"Horário de 10.ª A",exact:true});
+    await timetableTrigger.click();
+    const editor=page.getByRole("dialog");
+    await editor.locator("[data-timetable-slot]").first().waitFor();
+    assert.equal(await editor.getByRole("heading").first().textContent(),"10.ª A");
+    assert.equal(await editor.getByRole("button",{name:"Fechar",exact:true}).count(),1);
+    assert.equal(await editor.getByRole("button",{name:"Fechar editor",exact:true}).count(),0);
+    assert.equal(page.url(),classListUrl,"Turmas mantém a rota ao abrir o quadro");
+    await page.keyboard.press("Escape");
+    await editor.waitFor({state:"hidden"});
+    assert.equal(await filter.inputValue(),"Manter filtro");
+    await page.waitForFunction(el=>document.activeElement===el,await timetableTrigger.elementHandle(),{timeout:3000});
+    row.classTimetable={opened:true,routeUnchanged:true,filterPreserved:true,focusRestored:true};
+    if(role==="academic"){
+     await page.goto(base+"/?module=professores&area=professores",{waitUntil:"domcontentloaded"});
+     const turma=page.getByRole("combobox",{name:"Turma",exact:true});
+     await turma.selectOption({label:"10.ª A"},{timeout:30000});
+     const assignment=page.getByRole("region",{name:"Atribuir professores · 10.ª A"});
+     await assignment.getByText("Matemática",{exact:true}).first().waitFor({timeout:30000});
+     assert.equal(await turma.inputValue(),"00000000-0000-4000-8000-000000000001");
+     assert.equal(await page.getByRole("dialog").count(),0,"seleccionar turma não abre modal");
+     assert.equal(await page.getByText("Pesquisar turma",{exact:true}).count(),0);
+     assert.equal(await page.getByRole("button",{name:"Gerir atribuições docentes",exact:true}).count(),0);
+     assert.equal(await assignment.getByRole("button",{name:"Fechar",exact:true}).count(),0);
+    }
+    if(role==="academic"&&width===1440){
+     await page.goto(base+"/?module=discipline-inventory&role=academic",{waitUntil:"domcontentloaded"});
+     const list=page.locator("[data-discipline-list]");
+     await list.waitFor({timeout:15000});
+     assert.equal(await list.locator("[data-discipline-card]").count(),24);
+     const geometry=await list.evaluate(el=>{
+      const cards=Array.from(el.querySelectorAll("[data-discipline-card]"));
+      const rects=cards.map(c=>c.getBoundingClientRect());
+      return {scrollable:el.scrollHeight>el.clientHeight,overlap:rects.some((a,i)=>rects.slice(i+1).some(b=>a.left<b.right&&a.right>b.left&&a.top<b.bottom-1&&a.bottom>b.top+1)),clipped:cards.some(c=>{const name=c.querySelector("span");return !name||name.scrollWidth>name.clientWidth+1||name.getBoundingClientRect().bottom>c.getBoundingClientRect().bottom;})};
+     });
+     assert.deepEqual(geometry,{scrollable:true,overlap:false,clipped:false});
+     await page.screenshot({path:dir+"/discipline-inventory-1440.png",animations:"disabled"});
+    }
+    assert.deepEqual(errors,[],"browser runtime errors");
+   } catch(e){
+    row.error=String(e);
+    row.overflow=await page.evaluate(()=>Array.from(document.querySelectorAll("main *")).map(el=>({tag:el.tagName,classes:el.getAttribute("class"),left:Math.round(el.getBoundingClientRect().left),right:Math.round(el.getBoundingClientRect().right),scrollWidth:el.scrollWidth,clientWidth:el.clientWidth})).filter(el=>el.right>innerWidth+1||el.left< -1).slice(0,25)).catch(()=>[]);
+    row.body=await page.locator("body").innerText({timeout:2000}).then(body=>body.slice(0,2000)).catch(()=>null);
+    console.error("Dashboard fixture failure:",JSON.stringify(row));
+    await page.screenshot({path:dir+"/"+role+"-"+width+"-failure.png",animations:"disabled",timeout:3000}).catch(()=>{});
+    throw e;
+   } finally {await context.close();}
+   console.log(JSON.stringify(row));
+  }
+  const [dg,dp]=results.filter(r=>r.width===width);
+  assert.deepEqual(dg.modals.map(m=>[m.name,m.title,m.bounds.width]),dp.modals.map(m=>[m.name,m.title,m.bounds.width]),"shared dialog widths differ");
+ }
+} finally{
+ await browser.close();
+ await writeFile(dir+"/results.json",JSON.stringify(results,null,2));
+ const pairs=[1440,390].flatMap(width=>[["Dashboard",""],...names.map(([name],i)=>[name,"-"+i])].map(([name,suffix])=>
+  `<section><h2>${name} · ${width}px</h2><div class="pair"><figure><figcaption>Director-Geral</figcaption><a href="admin-${width}${suffix}.png"><img loading="lazy" src="admin-${width}${suffix}.png" alt="Director-Geral"></a></figure><figure><figcaption>Director Pedagógico</figcaption><a href="academic-${width}${suffix}.png"><img loading="lazy" src="academic-${width}${suffix}.png" alt="Director Pedagógico"></a></figure></div></section>`
+ )).join("");
+ await writeFile(dir+"/index.html",`<!doctype html><html lang="pt"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KLASSE · Paridade do dashboard</title><style>body{margin:24px;font:14px system-ui;color:#1f2937;background:#f8fafc}section{margin-block:24px}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}figure{margin:0}img{width:100%;border:1px solid #e2e8f0;border-radius:12px}figcaption{margin-bottom:8px;font-weight:600}</style><h1>Paridade académica · captura comparativa</h1><p>Componentes reais com dados fictícios; não representa sessões autenticadas em produção. Abrir as capturas para ampliar. Consultar results.json para os resultados.</p>${pairs}</html>`);
+
+}

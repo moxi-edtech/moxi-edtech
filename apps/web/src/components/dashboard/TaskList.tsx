@@ -1,70 +1,117 @@
-import { Check, UserCheck, X } from "lucide-react";
+"use client";
+
+import * as React from "react";
+
+
+import { useState } from "react";
+import { AlertCircle, Check, UserCheck, X } from "lucide-react";
 import { EstadoVazio } from "@/components/harmonia";
 
+export type DashboardTaskItem = {
+  id: string;
+  created_at: string;
+  aluno: { nome: string };
+  turma: { nome: string };
+};
+
+type TaskAction = (item: DashboardTaskItem) => Promise<void>;
+
+/**
+ * Presentation-only task list. No default approval/rejection action exists:
+ * a caller must provide a server-authorized, audited handler for each action.
+ * The current Secretaria dashboard does not mount this component.
+ */
 export function TaskList({
   items,
+  onApprove,
+  onReject,
 }: {
-  items: Array<{
-    id: string;
-    created_at: string;
-    aluno: { nome: string };
-    turma: { nome: string };
-  }>;
+  items: DashboardTaskItem[];
+  onApprove?: TaskAction;
+  onReject?: TaskAction;
 }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+    <div className="overflow-hidden rounded-xl border border-border bg-card">
       {items.length === 0 ? (
-        <div className="p-6">
-          <EstadoVazio tipo="notificacoes.nenhuma" />
-        </div>
+        <div className="p-6"><EstadoVazio tipo="notificacoes.nenhuma" /></div>
       ) : (
-        items.map((item) => <TaskItem key={item.id} item={item} />)
+        items.map((item) => (
+          <TaskItem
+            key={item.id}
+            item={item}
+            onApprove={onApprove}
+            onReject={onReject}
+          />
+        ))
       )}
     </div>
   );
 }
 
-function TaskItem({
-  item,
-}: {
-  item: {
-    created_at: string;
-    aluno: { nome: string };
-    turma: { nome: string };
-  };
+function TaskItem({ item, onApprove, onReject }: {
+  item: DashboardTaskItem;
+  onApprove?: TaskAction;
+  onReject?: TaskAction;
 }) {
+  const [pending, setPending] = useState<"approve" | "reject" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const execute = async (kind: "approve" | "reject", handler: TaskAction) => {
+    if (pending) return;
+    setPending(kind);
+    setActionError(null);
+    try {
+      // Only a caller can supply an authenticated endpoint/RPC. Never infer an
+      // operation from a task ID or claim success before the server confirms it.
+      await handler(item);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Não foi possível concluir a ação. Tente novamente.");
+    } finally {
+      setPending(null);
+    }
+  };
+
   return (
-    <div className="group flex items-center gap-4 p-4 border-b border-slate-100 last:border-0 hover:bg-slate-50 transition">
-      <div className="h-10 w-10 rounded-xl bg-[#E3B23C]/15 text-[#E3B23C] ring-1 ring-[#E3B23C]/25 flex items-center justify-center shrink-0">
+    <div className="flex min-w-0 flex-wrap items-center gap-4 border-b border-border p-4 transition-colors last:border-0 hover:bg-muted/50">
+      <div aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
         <UserCheck className="h-5 w-5" />
       </div>
-
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm font-medium text-slate-900 truncate">Matrícula registada</p>
-          <span className="text-[11px] text-slate-400 whitespace-nowrap">
-            {new Date(item.created_at).toLocaleDateString()}
-          </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-semibold text-foreground">Matrícula registada</p>
+          <span className="text-xs text-muted-foreground">{new Date(item.created_at).toLocaleDateString("pt-AO")}</span>
         </div>
-        <p className="text-xs text-slate-500 truncate mt-0.5">
-          Aluno <span className="font-medium text-slate-700">{item.aluno.nome}</span> • {item.turma.nome}
+        <p className="mt-1 text-xs text-muted-foreground">
+          Aluno <span className="font-medium text-foreground">{item.aluno.nome}</span> · {item.turma.nome}
         </p>
+        {actionError && <p role="alert" className="mt-2 flex items-center gap-1 text-xs text-destructive"><AlertCircle className="h-4 w-4" aria-hidden="true" />{actionError}</p>}
       </div>
-
-      <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition">
-        <button
-          className="h-9 w-9 rounded-lg border border-[#1F6B3B]/20 bg-white text-[#1F6B3B] hover:bg-[#1F6B3B]/5 hover:border-[#1F6B3B]/30 focus:outline-none focus:ring-4 focus:ring-[#1F6B3B]/20"
-          aria-label="Aprovar"
-        >
-          <Check className="h-4 w-4 mx-auto" />
-        </button>
-        <button
-          className="h-9 w-9 rounded-lg border border-rose-200 bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200 focus:outline-none focus:ring-4 focus:ring-rose-200/40"
-          aria-label="Rejeitar"
-        >
-          <X className="h-4 w-4 mx-auto" />
-        </button>
-      </div>
+      {(onApprove || onReject) && (
+        <div className="flex flex-wrap items-center gap-2" aria-busy={pending !== null}>
+          {onApprove && (
+            <button
+              type="button"
+              disabled={pending !== null}
+              onClick={() => void execute("approve", onApprove)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-klasse-green/30 bg-card px-3 text-sm font-semibold text-klasse-green transition-colors hover:bg-klasse-green/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 disabled:opacity-50"
+              aria-label={`Aprovar matrícula de ${item.aluno.nome}`}
+            >
+              <Check className="h-4 w-4" aria-hidden="true" />{pending === "approve" ? "A aprovar…" : "Aprovar"}
+            </button>
+          )}
+          {onReject && (
+            <button
+              type="button"
+              disabled={pending !== null}
+              onClick={() => void execute("reject", onReject)}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-destructive/30 bg-card px-3 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 disabled:opacity-50"
+              aria-label={`Rejeitar matrícula de ${item.aluno.nome}`}
+            >
+              <X className="h-4 w-4" aria-hidden="true" />{pending === "reject" ? "A rejeitar…" : "Rejeitar"}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

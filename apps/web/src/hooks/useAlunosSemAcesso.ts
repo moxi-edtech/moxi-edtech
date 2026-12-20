@@ -8,6 +8,7 @@ type AlunoSemAcesso = {
   codigo_ativacao: string | null;
   criado_em: string | null;
   telefone: string | null;
+  acesso_liberado: boolean;
 };
 
 export function useAlunosSemAcesso(escolaId: string | null) {

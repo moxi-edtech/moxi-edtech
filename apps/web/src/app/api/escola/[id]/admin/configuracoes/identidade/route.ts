@@ -4,6 +4,8 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { normalizePlanFeatureFlags } from "@/config/plans";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import type { Database } from "~types/supabase";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
+import { validarTerritorioEscola } from "@/lib/documentos/escolaTerritorio";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -117,11 +119,17 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       .limit(1)
       .maybeSingle();
 
+    const territorio = await lerTerritorioEscola(supabase, effectiveEscolaId);
     return withNoStore(
       NextResponse.json({
         ok: true,
         data: {
           ...data,
+          provincia_codigo: territorio.provinciaCodigo,
+          municipio_codigo: territorio.municipioCodigo,
+          provincia: territorio.provincia,
+          municipio: territorio.municipio,
+          territorio_disponivel: territorio.disponivel,
           dados_pagamento: normalizeDadosPagamento((data as { dados_pagamento?: unknown } | null)?.dados_pagamento),
         },
         limites: limitesNormalizados,
@@ -161,6 +169,12 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     const hasDadosPagamentoFields =
       form.has("banco") || form.has("titular_conta") || form.has("iban") || form.has("numero_conta") || form.has("kwik_chave");
 
+    const hasTerritorioFields = form.has("provincia_codigo") || form.has("municipio_codigo");
+    const missingIbanOnly = form.get("resolver_iban_em_falta") === "true";
+    if (missingIbanOnly && (!iban || file || removeLogo || corPrimaria || ["banco","titular_conta","numero_conta","kwik_chave"].some(key=>form.has(key)))) {
+      return withNoStore(NextResponse.json({ok:false,error:"Indique apenas o IBAN em falta."},{status:400}),start);
+    }
+    let previousBanking: Database["public"]["Tables"]["escolas"]["Row"]["dados_pagamento"] | undefined;
     let nextLogoUrl: string | null | undefined;
 
     if (removeLogo) {
@@ -218,27 +232,59 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         );
       }
 
-      const dadosPagamentoAtual = normalizeDadosPagamento(
-        (escolaAtual as { dados_pagamento?: unknown } | null)?.dados_pagamento
-      );
+      if (!escolaAtual) return withNoStore(NextResponse.json({ok:false,error:"Escola indisponível."},{status:404}),start);
+      previousBanking = escolaAtual.dados_pagamento;
+      const current = previousBanking && typeof previousBanking === "object" && !Array.isArray(previousBanking) ? previousBanking : {};
+      if (missingIbanOnly && normalizeDadosPagamento(current).iban) {
+        return withNoStore(NextResponse.json({ok:false,error:"O IBAN já foi registado. Actualize o estado da escola."},{status:409}),start);
+      }
+      // Preserve unknown fields and any field omitted by a contextual editor.
       patch.dados_pagamento = {
-        ...dadosPagamentoAtual,
-        banco,
-        titular_conta: titularConta,
-        iban,
-        numero_conta: numeroConta,
-        kwik_chave: kwikChave,
+        ...current,
+        ...(form.has("banco") ? {banco} : {}),
+        ...(form.has("titular_conta") ? {titular_conta: titularConta} : {}),
+        ...(form.has("iban") ? {iban} : {}),
+        ...(form.has("numero_conta") ? {numero_conta: numeroConta} : {}),
+        ...(form.has("kwik_chave") ? {kwik_chave: kwikChave} : {}),
       };
+    }
+
+    let territorioActual: Awaited<ReturnType<typeof lerTerritorioEscola>> | null = null;
+    if (hasTerritorioFields) {
+      territorioActual = await lerTerritorioEscola(supabase, escolaId);
+      if (!territorioActual.disponivel) {
+        return withNoStore(NextResponse.json({ ok: false, error: "A localização da escola ainda não está activada. Tente novamente após a actualização do sistema." }, { status: 409 }), start);
+      }
+      const validacao = validarTerritorioEscola({
+        provinciaCodigo: form.get("provincia_codigo"),
+        municipioCodigo: form.get("municipio_codigo"),
+        actual: territorioActual,
+        confirmarAlteracao: form.get("confirmar_alteracao_territorio") === "true",
+      });
+      if (!validacao.ok) {
+        return withNoStore(NextResponse.json({ ok: false, error: validacao.error }, { status: validacao.status }), start);
+      }
+      patch.provincia_codigo = validacao.territorio.provinciaCodigo;
+      patch.municipio_codigo = validacao.territorio.municipioCodigo;
     }
 
     if (Object.keys(patch).length === 0) {
       return withNoStore(NextResponse.json({ ok: false, error: "Nada para atualizar." }, { status: 400 }), start);
     }
 
-    const { data, error } = await supabase
-      .from("escolas")
-      .update(patch)
-      .eq("id", escolaId)
+    let update = supabase.from("escolas").update(patch).eq("id", escolaId);
+    if (hasTerritorioFields && territorioActual) {
+      update = territorioActual.provinciaCodigo == null
+        ? update.is("provincia_codigo", null)
+        : update.eq("provincia_codigo", territorioActual.provinciaCodigo);
+      update = territorioActual.municipioCodigo == null
+        ? update.is("municipio_codigo", null)
+        : update.eq("municipio_codigo", territorioActual.municipioCodigo);
+    }
+    if (hasDadosPagamentoFields) {
+      update = previousBanking == null ? update.is("dados_pagamento",null) : update.filter("dados_pagamento","eq",JSON.stringify(previousBanking));
+    }
+    const { data, error } = await update
       .select("id, nome, nif, endereco, logo_url, cor_primaria, plano_atual, created_at, status, aluno_portal_enabled, dados_pagamento")
       .maybeSingle();
 
@@ -252,17 +298,23 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     if (!data) {
       return withNoStore(
         NextResponse.json(
-          { ok: false, error: "Sem permissão para atualizar a identidade da escola." },
-          { status: 403 }
+          { ok: false, error: hasDadosPagamentoFields ? "Os dados bancários foram alterados ou estão indisponíveis. Actualize antes de guardar." : "Sem permissão para atualizar a identidade da escola." },
+          { status: hasDadosPagamentoFields ? 409 : 403 }
         ),
         start
       );
     }
+    const territorio = await lerTerritorioEscola(supabase, escolaId);
     return withNoStore(
       NextResponse.json({
         ok: true,
         data: {
           ...data,
+          provincia_codigo: territorio.provinciaCodigo,
+          municipio_codigo: territorio.municipioCodigo,
+          provincia: territorio.provincia,
+          municipio: territorio.municipio,
+          territorio_disponivel: territorio.disponivel,
           dados_pagamento: normalizeDadosPagamento((data as { dados_pagamento?: unknown } | null)?.dados_pagamento),
         },
       }),

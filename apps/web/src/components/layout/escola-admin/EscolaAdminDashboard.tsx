@@ -1,3 +1,4 @@
+import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 // apps/web/src/components/layout/escola-admin/EscolaAdminDashboard.tsx
 
 import EscolaAdminDashboardData from "./EscolaAdminDashboardData";
@@ -14,7 +15,7 @@ export default function EscolaAdminDashboard({
   mode = "admin",
 }: Props) {
   return (
-    <div className="p-8 max-w-6xl mx-auto w-full space-y-8">
+    <div className={`${PORTAL_PAGE_INSET} space-y-6 min-[1700px]:space-y-8`}>
       <EscolaAdminDashboardData escolaId={escolaId} escolaNome={escolaNome} mode={mode} />
     </div>
   );

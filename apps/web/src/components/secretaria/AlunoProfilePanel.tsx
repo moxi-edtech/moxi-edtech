@@ -15,8 +15,14 @@ import {
 } from "lucide-react";
 
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 
-type ProfileForm = {
+import { readStudentRecord, studentRecordFields, studentRecordPatch, type StudentRecordForm } from "@/lib/student-records/contract";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { readIntakeContext } from "@/lib/student-records/intake-context";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
+
+type ProfileForm = StudentRecordForm & {
   bi_numero: string;
   data_nascimento: string;
   telefone: string;
@@ -31,6 +37,8 @@ type ProfileForm = {
 };
 
 type AlunoProfileItem = Partial<ProfileForm> & {
+  student_record?: unknown;
+  intake_context?: { ano_letivo: number; source?: string; conflict?: boolean; source_count?: number; declaration: unknown } | null;
   responsavel_nome?: string | null;
   responsavel_contato?: string | null;
 };
@@ -42,6 +50,7 @@ type Props = {
 };
 
 const EMPTY_FORM: ProfileForm = {
+  ...readStudentRecord(null),
   bi_numero: "",
   data_nascimento: "",
   telefone: "",
@@ -57,6 +66,7 @@ const EMPTY_FORM: ProfileForm = {
 
 function toForm(item: AlunoProfileItem): ProfileForm {
   return {
+    ...readStudentRecord({ student_record_v1: item.student_record }),
     bi_numero: item.bi_numero || "",
     data_nascimento: item.data_nascimento || "",
     telefone: item.telefone || "",
@@ -77,12 +87,16 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
   const [savedForm, setSavedForm] = useState<ProfileForm>(EMPTY_FORM);
+  const [recordAvailable, setRecordAvailable] = useState(false);
+  const [intake, setIntake] = useState<AlunoProfileItem["intake_context"]>(null);
   const { toast } = useToast();
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    setIntake(null);
+    setRecordAvailable(false);
 
     void fetch(`/api/secretaria/alunos/${alunoId}`, {
       cache: "no-store",
@@ -98,6 +112,8 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         const next = toForm(payload.item as AlunoProfileItem);
         setForm(next);
         setSavedForm(next);
+        setIntake(payload.item.intake_context ?? null);
+        setRecordAvailable(payload.item.student_record != null);
       })
       .catch((fetchError) => {
         if (fetchError instanceof DOMException && fetchError.name === "AbortError") return;
@@ -118,6 +134,7 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
     [form, savedForm],
   );
   const hasChanges = changedEntries.length > 0;
+  useBalcaoDraftForm("profile", form, savedForm, { submitting: saving, enabled: !loading });
 
   const updateField = (field: keyof ProfileForm, value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -128,12 +145,15 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
 
     setSaving(true);
     try {
-      const updatePayload = Object.fromEntries(
-        changedEntries.map(([key, value]) => [
+      const updatePayload: Record<string, unknown> = Object.fromEntries(
+        changedEntries.filter(([key]) => !studentRecordFields.some(field => field === key)).map(([key, value]) => [
           key,
           value.trim() === "" ? null : value.trim(),
         ]),
       );
+
+      const recordPatch = recordAvailable ? studentRecordPatch(form, savedForm) : {};
+      if (Object.keys(recordPatch).length) updatePayload.student_record_patch = recordPatch;
 
       const response = await fetch(`/api/secretaria/alunos/${alunoId}`, {
         method: "PATCH",
@@ -166,10 +186,10 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
       });
       onSuccess?.();
       onDone?.();
-    } catch {
+    } catch (err) {
       toast({
-        title: "Erro de conexão",
-        message: "Não foi possível comunicar com o servidor.",
+        title: "Não foi possível guardar",
+        message: err instanceof Error && err.name === "ZodError" ? "Confira as datas e os dados complementares." : "Não foi possível comunicar com o servidor.",
         variant: "error",
       });
     } finally {
@@ -179,9 +199,9 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
 
   if (loading) {
     return (
-      <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white">
-        <Loader2 className="h-6 w-6 animate-spin text-slate-400" />
-        <p className="text-sm font-medium text-slate-500">A carregar ficha do aluno…</p>
+      <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <p className="text-sm font-medium text-muted-foreground">A carregar ficha do aluno…</p>
       </div>
     );
   }
@@ -197,15 +217,15 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-        <div className="border-b border-slate-100 pb-4">
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+      <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+        <div className="border-b border-border pb-4">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
             Perfil
           </p>
-          <h2 className="mt-1 text-base font-black text-slate-900">
+          <h2 className="mt-1 text-base font-black text-foreground">
             O que precisa atualizar?
           </h2>
-          <p className="mt-1 text-xs leading-5 text-slate-500">
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
             Altere apenas os dados que mudaram. O restante da ficha permanece intacto.
           </p>
         </div>
@@ -213,12 +233,12 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         <div className="mt-4">
 
         <div className="mb-4 flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50">
-            <Fingerprint className="h-4 w-4 text-slate-400" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted">
+            <Fingerprint className="h-4 w-4 text-muted-foreground" />
           </div>
           <div>
-            <h2 className="text-sm font-black text-slate-900">Identificação e contacto</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <h2 className="text-sm font-black text-foreground">Identificação e contacto</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Atualize somente os dados que mudaram.
             </p>
           </div>
@@ -279,14 +299,14 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="mb-4 flex items-start gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50">
-            <UserCheck className="h-4 w-4 text-slate-400" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted">
+            <UserCheck className="h-4 w-4 text-muted-foreground" />
           </div>
           <div>
-            <h2 className="text-sm font-black text-slate-900">Encarregado e família</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <h2 className="text-sm font-black text-foreground">Encarregado e família</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Contactos usados pela escola durante o atendimento.
             </p>
           </div>
@@ -355,15 +375,29 @@ export function AlunoProfilePanel({ alunoId, onSuccess, onDone }: Props) {
         </div>
       </div>
 
-      <div className="sticky bottom-3 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white/95 p-3 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-xs text-slate-500">
+      {recordAvailable && (
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4">
+          <h2 className="text-sm font-bold text-foreground">Identificação civil e encarregado</h2>
+          <StudentRecordFields value={form} onChange={updateField} disabled={saving} />
+        </div>
+      )}
+
+      {intake?.source && (
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3">
+          <h2 className="text-sm font-bold text-foreground">Percurso declarado · {intake.ano_letivo}</h2>
+          <p className="text-xs text-muted-foreground">{intake.conflict ? "Declarações divergentes: consulte as fontes de origem." : intake.source === "importacao" ? "Origem: importação" : intake.source === "multiplas" ? "Origens concordantes: admissão e importação" : "Origem: admissão"}</p>
+          {!intake.conflict && <IntakeContextFields value={readIntakeContext(intake.declaration)} />}
+        </div>
+      )}
+      <div className="sticky bottom-3 flex flex-col gap-3 rounded-xl border border-border bg-card/95 p-3 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs text-muted-foreground">
           {hasChanges ? `${changedEntries.length} alteração(ões) por guardar` : "Sem alterações pendentes"}
         </p>
         <button
           type="button"
           onClick={() => void handleSave()}
           disabled={saving || !hasChanges}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-klasse-gold px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-klasse-gold px-5 py-2.5 text-sm font-bold text-klasse-gold-900 shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           {saving ? "A guardar…" : "Guardar alterações"}
@@ -384,7 +418,7 @@ function Field({
 }) {
   return (
     <label className="space-y-1.5">
-      <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+      <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
         {icon}
         {label}
       </span>
@@ -394,4 +428,4 @@ function Field({
 }
 
 const inputClass =
-  "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
+  "w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold text-foreground outline-none transition placeholder:text-muted-foreground focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";

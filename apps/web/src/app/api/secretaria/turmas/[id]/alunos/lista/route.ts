@@ -3,22 +3,19 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { authorizeTurmasManage } from "@/lib/escola/disciplinas";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireFeature } from "@/lib/plan/requireFeature";
-import { applyKf2ListInvariants } from "@/lib/kf2";
+import { loadNominalRoster, NominalRosterError } from "@/lib/documentos/listaNominalService";
 import { renderListaNominalPdfBuffer } from "@/lib/documentos/listaNominalPdf";
+import { nominalContentDisposition, nominalExportFilename, parseNominalNameOrder } from "@/lib/documentos/nominalExportOptions";
+import { canExportSensitiveRosterFields } from "@/lib/documentos/rosterSensitivePermission";
 
-type TurmaRow = {
-  id: string;
-  nome: string | null;
-  classe_id?: string | null;
-  escola_id?: string | null;
-  turno?: string | null;
-  sala?: string | null;
-};
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const supabase = await supabaseServerTyped<any>();
     const headers = new Headers();
+    headers.set("Cache-Control", "private, no-store");
     const { data: userRes } = await supabase.auth.getUser();
     const user = userRes?.user;
 
@@ -58,11 +55,28 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const disciplinaId = searchParams.get("disciplina_id");
     const isAlbum = searchParams.get("album") === "true";
     const includeAllStatus = searchParams.get("all_status") === "true";
+    const order = parseNominalNameOrder(searchParams.get("order"));
+    if (!order) return NextResponse.json({ ok: false, error: "Ordenação alfabética inválida" }, { status: 400 });
+    const modeParam = searchParams.get("mode");
+    if (modeParam && modeParam !== "ano_letivo" && modeParam !== "operacional") {
+      return NextResponse.json({ ok: false, error: "Modo de lista inválido" }, { status: 400 });
+    }
+    const mode = modeParam === "ano_letivo" || modeParam === "operacional" ? modeParam : undefined;
+    const camposSensiveis = searchParams.get("sensiveis") === "true";
+    if (camposSensiveis) {
+      const authorised = await canExportSensitiveRosterFields(supabase, escolaId, user.id);
+      if (!authorised) {
+        return NextResponse.json({ ok: false, error: "Campos sensíveis reservados à Direcção" }, { status: 403 });
+      }
+    }
     const fallbackLogoUrl = `${new URL(req.url).origin}/insignia_med.png`;
 
     if (format === "pdf") {
-      await requireFeature("doc_qr_code", { requestedEscolaId: escolaId });
+      const enableQr = searchParams.get("qr") === "true";
+      if (enableQr || isAlbum || isAttendance || month) await requireFeature("doc_qr_code", { requestedEscolaId: escolaId });
 
+      let linhasExportadas = 0;
+      const exportMeta: { value?: { classeNome: string; turmaNome: string; anoLabel: string } } = {};
       const pdfBytes = await renderListaNominalPdfBuffer({
         supabase: supabase as any,
         escolaId,
@@ -73,80 +87,58 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         disciplinaId,
         isAlbum,
         includeAllStatus,
+        mode,
+        order,
+        onRoster: (meta) => { exportMeta.value = meta; },
+        enableQr,
+        camposSensiveis,
+        emissor: user.email ?? user.id,
+        onRowsCount: (count) => { linhasExportadas = count; },
         fallbackLogoUrl,
       });
+
+      if (!month && !isAttendance && !isAlbum) {
+        const { error: auditError } = await supabase.from("audit_logs").insert({
+          escola_id: escolaId, portal: "secretaria", acao: "LISTA_NOMINAL_PDF_EXPORTADA",
+          tabela: "turmas", entity: "turmas", entity_id: turmaId,
+          details: {
+            actor_id: user.id, turma_id: turmaId,
+            modo: mode ?? "conforme_sessao", ordem: order, ano: year,
+            linhas: linhasExportadas,
+            campos_sensiveis: camposSensiveis,
+            campos: camposSensiveis ? ["nascimento", "naturalidade", "bi"] : [],
+          },
+        });
+        if (auditError) {
+          return NextResponse.json({ ok: false, error: "Auditoria indisponível. Lista não emitida." }, { status: 503 });
+        }
+      }
 
       headers.set("Content-Type", "application/pdf");
       headers.set(
         "Content-Disposition",
-        `attachment; filename="mapa_frequencia_${turmaId}_${month || "lista"}.pdf"`
+        !month && !isAttendance && !isAlbum
+          ? nominalContentDisposition(nominalExportFilename({ scope: "turma", classe: exportMeta.value?.classeNome, turma: exportMeta.value?.turmaNome, ano: exportMeta.value?.anoLabel, extension: "pdf" }))
+          : `attachment; filename="lista_escola_${escolaId}_turma_${turmaId}_${year}_${new Date().toISOString().slice(0,10)}.pdf"`
       );
       return new NextResponse(pdfBytes as any, { headers });
     }
 
-    const { data: turma, error: turmaError } = await supabase
-      .from("turmas")
-      .select(
-        `
-        id,
-        nome,
-        escola_id,
-        classe_id,
-        turno,
-        sala
-      `
-      )
-      .eq("id", turmaId)
-      .eq("escola_id", escolaId)
-      .single<TurmaRow>();
-
-    if (turmaError || !turma) {
-      return NextResponse.json({ ok: false, error: "Turma não encontrada" }, { status: 404, headers });
-    }
-
-    const [{ data: escola }, { data: classe }] = await Promise.all([
-      supabase.from("escolas").select("id, nome").eq("id", escolaId).maybeSingle(),
-      turma.classe_id
-        ? supabase.from("classes").select("nome").eq("id", turma.classe_id).eq("escola_id", escolaId).maybeSingle()
-        : Promise.resolve({ data: null }),
-    ]);
-    const classeNome = (classe as any)?.nome || "—";
-
-    let matriculasQuery = supabase
-      .from("matriculas")
-      .select(
-        `
-        id,
-        numero_chamada,
-        status,
-        alunos (
-          id,
-          nome,
-          bi_numero,
-          sexo,
-          naturalidade,
-          provincia,
-          telefone,
-          responsavel,
-          telefone_responsavel
-        )
-      `
-      )
-      .eq("turma_id", turmaId)
-      .eq("escola_id", escolaId)
-      .in("status", ["ativo", "ativa"])
-      .order("numero_chamada", { ascending: true, nullsFirst: false })
-      .order("created_at", { ascending: true });
-
-    matriculasQuery = applyKf2ListInvariants(matriculasQuery, { defaultLimit: 50 });
-
-    const { data: matriculas, error: matriculasError } = await matriculasQuery;
-    if (matriculasError) {
-      return NextResponse.json({ ok: false, error: matriculasError.message }, { status: 500, headers });
-    }
+    // The JSON reader must share the paginated, RLS-scoped nominal service
+    // already used by PDF/XLSX, rather than treating its first 50 rows as total.
+    const roster = await loadNominalRoster({
+      supabase: supabase as any,
+      escolaId,
+      turmaId,
+      mode,
+      includeAllStatus,
+      order,
+      jsonFields: true,
+      extendedStudentFields: camposSensiveis,
+    });
 
     let numero = 1;
-    const alunosOrdenados = (matriculas ?? []).flatMap((m) => {
+    const alunosOrdenados = roster.sortedMatriculas.flatMap((m) => {
       const alunoData = (m as any)?.alunos;
       const alunosArray = Array.isArray(alunoData) ? alunoData : alunoData ? [alunoData] : [];
 
@@ -156,12 +148,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         aluno_id: a.id,
         nome: a.nome ?? "—",
         genero: a.sexo === "masculino" || a.sexo === "M" ? "M" : a.sexo === "feminino" || a.sexo === "F" ? "F" : "—",
-        bi: a.bi_numero ?? "—",
-        naturalidade: a.naturalidade ?? "—",
-        provincia: a.provincia ?? "—",
-        telefone: a.telefone ?? "—",
-        encarregado: a.responsavel ?? "—",
-        telefone_encarregado: a.telefone_responsavel ?? "—",
+        processo: a.numero_processo ?? "NÃO ATRIBUÍDO",
+        ...(camposSensiveis ? { bi: a.bi_numero ?? "—" } : {}),
+        ...(camposSensiveis ? {
+          naturalidade: a.naturalidade ?? "—",
+          provincia: a.provincia ?? "—",
+          telefone: a.telefone ?? "—",
+          encarregado: a.responsavel ?? "—",
+          telefone_encarregado: a.telefone_responsavel ?? "—",
+        } : {}),
         status_matricula: (m as any)?.status,
       }));
     });
@@ -170,21 +165,21 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       {
         ok: true,
         turma: {
-          id: turma.id,
-          nome: turma.nome,
+          id: roster.turma.id,
+          nome: roster.turma.nome,
           codigo: null,
-          classe: classeNome,
-          turno: turma.turno ?? null,
-          sala: turma.sala ?? null,
-          escola_nome: escola?.nome ?? null,
+          classe: roster.classeNome,
+          turno: roster.turma.turno ?? null,
+          sala: roster.turma.sala ?? null,
+          escola_nome: roster.escola.nome ?? null,
         },
         total: alunosOrdenados.length,
         alunos: alunosOrdenados,
       },
       { headers }
     );
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch (error) {
+    if (error instanceof NominalRosterError) return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+    return NextResponse.json({ ok: false, error: "Não foi possível consultar a lista" }, { status: 500 });
   }
 }

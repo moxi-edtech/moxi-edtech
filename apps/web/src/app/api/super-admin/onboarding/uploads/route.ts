@@ -1,27 +1,13 @@
 import { NextResponse } from "next/server";
-import { supabaseRouteClient } from "@/lib/supabaseServer";
-import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
+import { requireCrmRoute } from "@/lib/auth/requireCrmRoute";
 
 export const dynamic = "force-dynamic";
 
 async function requireSuperAdmin() {
-  const supabase = await supabaseRouteClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
-  const user = session?.user ?? null;
-  if (!user) {
-    return { ok: false as const, response: NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 }) };
-  }
-
-  const role = user.app_metadata?.role ?? user.user_metadata?.role ?? null;
-
-  if (!isSuperAdminRole(typeof role === "string" ? role : null)) {
-    return { ok: false as const, response: NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 }) };
-  }
-
-  return { ok: true as const, supabase };
+  const auth = await requireCrmRoute();
+  if (!auth.ok) return auth;
+  if (auth.area !== "admin") return {ok:false as const,response:NextResponse.json({ok:false,error:"Sem permissão."},{status:403})};
+  return auth;
 }
 
 export async function GET() {

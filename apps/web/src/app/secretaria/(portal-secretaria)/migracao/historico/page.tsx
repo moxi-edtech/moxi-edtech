@@ -1,4 +1,5 @@
 "use client";
+import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useState } from "react";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
@@ -31,11 +32,11 @@ export default function HistoricoImportacao() {
   }, []);
 
   if (loading) {
-    return <div className="p-6">Carregando histórico…</div>;
+    return <div className={PORTAL_PAGE_INSET}>Carregando histórico…</div>;
   }
 
   return (
-    <div className="p-6 space-y-4">
+    <div className={`${PORTAL_PAGE_INSET} space-y-4`}>
       <div>
         <DashboardHeader
           title="Histórico de Importações"
@@ -71,7 +72,7 @@ export default function HistoricoImportacao() {
                 </a>
                 <a
                   href={`/api/migracao/${encodeURIComponent(item.id)}/erros`}
-                  className="inline-flex items-center justify-center rounded-md px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200"
+                  className="inline-flex items-center justify-center rounded-md px-3 py-1.5 text-xs font-medium text-foreground bg-muted hover:bg-muted-foreground/15"
                 >
                   Ver erros
                 </a>

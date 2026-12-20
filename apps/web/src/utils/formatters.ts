@@ -3,6 +3,7 @@ type TurmaDisplayInput = {
   turma_nome?: string | null;
   turno?: string | null;
   turma_turno?: string | null;
+  curso_nome?: string | null;
 };
 
 type AnoLetivoDisplayInput = {
@@ -66,15 +67,24 @@ export const formatAnoLetivoDisplay = (anoLetivo?: AnoLetivoDisplayInput | numbe
       ? anoLetivo
       : { ano: anoLetivo };
 
-  const startFromDate = input.data_inicio ? new Date(input.data_inicio).getFullYear() : null;
-  const endFromDate = input.data_fim ? new Date(input.data_fim).getFullYear() : null;
+  // ISO civil dates represent the school calendar, not instants in the viewer's timezone.
+  const yearFromDate = (value?: string | null): number | null => {
+    if (!value) return null;
+    const isoYear = /^(\d{4})-\d{2}-\d{2}/.exec(value);
+    if (isoYear) return Number(isoYear[1]);
+    const parsed = new Date(value);
+    return Number.isFinite(parsed.getTime()) ? parsed.getUTCFullYear() : null;
+  };
+  const startFromDate = yearFromDate(input.data_inicio);
+  const endFromDate = yearFromDate(input.data_fim);
 
   if (Number.isFinite(startFromDate) && Number.isFinite(endFromDate) && startFromDate && endFromDate) {
     return `${startFromDate}/${endFromDate}`;
   }
 
+  if (input.ano == null || input.ano === "") return "—";
   const startYear = Number(input.ano);
-  if (!Number.isFinite(startYear)) return "—";
+  if (!Number.isInteger(startYear) || startYear < 1900 || startYear > 2100) return "—";
 
   return `${Math.trunc(startYear)}/${Math.trunc(startYear) + 1}`;
 };
@@ -104,7 +114,7 @@ export const formatTurmaDisplayName = (turma: TurmaDisplayInput) => {
         return `${levelPart} — Turma ${turmaLetra}${turnoSuffix}`;
       } else {
         // Cursos do Ensino Médio / Técnico (ex: TI, TG, ENF, AC, CONT, ELT, etc.)
-        const cursoSiglaOrNome = TURMA_CURSO_LABELS[prefix] ?? prefix;
+        const cursoSiglaOrNome = turma.curso_nome?.trim() || (TURMA_CURSO_LABELS[prefix] ?? prefix);
         return `${cursoSiglaOrNome} — ${levelPart} — Turma ${turmaLetra}${turnoSuffix}`;
       }
     }
@@ -172,7 +182,9 @@ export const formatTurmaName = (turma: any, includeCourse = false) => {
 
 const TURMA_CURSO_LABELS: Record<string, string> = {
   TI: "Téc. Informática",
-  CFB: "Ciências Físicas e Bio.",
+  CFB: "Ciências Físicas e Biológicas",
+  CCH: "Ciências Humanas",
+  CEJ: "Ciências Económico-Jurídicas",
   EP: "Ens. Primário",
   ESG: "Ens. Secundário Geral",
   TG: "Téc. Gestão",
@@ -187,7 +199,66 @@ const TURMA_CURSO_LABELS: Record<string, string> = {
   CJ: "Ciências Jurídicas e Económicas",
 };
 
-export const formatTurmaNomeHumano = (raw?: string | null, cursoNome?: string | null) => {
-  if (!raw) return "Sem nome";
-  return formatTurmaDisplayName({ nome: raw });
+type TurmaNomeHumanoInput = TurmaDisplayInput & {
+  turma_codigo?: string | null;
+  codigo?: string | null;
+  curso_nome?: string | null;
+  classe_nome?: string | null;
+  compact?: boolean;
+};
+
+// Labels for operational lists: use the school name, never display the raw internal code.
+export const formatTurmaNomeHumano = (
+  input?: TurmaNomeHumanoInput | string | null,
+  cursoNome?: string | null,
+) => {
+  const turma: TurmaNomeHumanoInput =
+    typeof input === "string" || input == null ? { nome: input, curso_nome: cursoNome } : input;
+  const code = turma.turma_codigo?.trim() || turma.codigo?.trim() || "";
+  const name = turma.nome?.trim() || turma.turma_nome?.trim() || "";
+  const raw = name && name !== "Sem Nome" && name !== "Sem nome" ? name : "";
+  const candidate = (raw || code).replace(/^Turma\s+(?=[A-Z0-9]+-)/i, "");
+  const parts = candidate.split("-").map(cleanTurmaToken);
+  const prefix = (parts[0] ?? "").toUpperCase();
+  const shift = TURMA_TURNO_LABELS[(parts[parts.length - 2] ?? "").toUpperCase()];
+  const level = parts.slice(1, -2).join("-");
+  const group = parts[parts.length - 1] ?? "";
+  const isLegacyCode = parts.length >= 4 && !!shift &&
+    /^[A-Z0-9]{2,}$/.test(prefix) &&
+    /^(?:\d{1,2}(?:\s*\.?\s*[ªº°]?\s*(?:Classe)?)?|Pré[ -]Escolar|Iniciação)$/iu.test(level) &&
+    /^[\p{L}\p{N}]{1,8}$/u.test(group);
+
+  if (isLegacyCode) {
+    const classLabel = turma.classe_nome?.trim() || normalizeTurmaLevelName(level);
+    if (turma.compact) return `${classLabel} — Turma ${group}`;
+    const course = turma.curso_nome?.trim();
+    const courseLabel = ["PRE", "EP", "ESG"].includes(prefix)
+      ? ""
+      : course || TURMA_CURSO_LABELS[prefix] || "";
+    const turno = TURMA_TURNO_LABELS[cleanTurmaToken(turma.turno ?? turma.turma_turno ?? "").toUpperCase()] || shift;
+    return [courseLabel, classLabel, `Turma ${group} (${turno})`].filter(Boolean).join(" — ");
+  }
+
+  // Preserve custom names, even when a separate internal code exists.
+  // Missing names or opaque legacy codes must not be rendered as identifiers.
+  if (!raw || (code && (raw === code || raw === `Turma ${code}`) && /^[A-Z0-9]+(?:[-_][A-Z0-9]+)*$/i.test(code))) return "Nome não definido";
+  return raw;
+};
+
+// Timetable labels use the existing human-name formatter with the full course
+// and class names already supplied by the timetable overview. IDs remain keys.
+export const formatHorarioTurmaNome = (turma: (TurmaNomeHumanoInput & {
+  turma_code?: string | null;
+  curso?: { nome?: string | null } | null;
+  classe?: { nome?: string | null } | null;
+}) | null | undefined) => {
+  if (!turma) return "Nome não definido";
+  return formatTurmaNomeHumano({
+    ...turma,
+    nome: turma.nome?.trim() || turma.turma_nome?.trim(),
+    turma_codigo: turma.turma_codigo || turma.turma_code,
+    curso_nome: turma.curso?.nome || turma.curso_nome,
+    classe_nome: turma.classe?.nome || turma.classe_nome,
+    compact: false,
+  });
 };

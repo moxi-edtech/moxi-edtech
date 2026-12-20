@@ -1,0 +1,899 @@
+{
+  "checked_at_utc": "2026-12-12T10:20:30Z",
+  "source_sha": "483cc50fe943535d7a101ad6e2e4ff2adc6300fb",
+  "pr": "https://github.com/moxi-edtech/moxi-edtech/pull/665",
+  "release_status": "NO_GO",
+  "scope": "Read-only installed catalog inspection. No mutation, no rollout activation, no hosted JWT session.",
+  "environments": [
+    {
+      "project_id": "hjmcxqchhqrjxdwrootk",
+      "environment": "homologation",
+      "catalog": {
+        "gates": {
+          "rows": 2,
+          "any_enabled": 2
+        },
+        "readers": [
+          {
+            "args": "p_school uuid",
+            "name": "klasse_pedagogical_backend_contract_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid, p_year uuid, p_filters jsonb",
+            "name": "klasse_pedagogical_students_page_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": false
+          },
+          {
+            "args": "p_school uuid, p_query text, p_page integer, p_limit integer",
+            "name": "klasse_pedagogical_teachers_page_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": false
+          },
+          {
+            "args": "p_school uuid, p_mode text, p_filters jsonb",
+            "name": "klasse_pedagogical_grade_read_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid, p_turma uuid, p_professors uuid[]",
+            "name": "klasse_pedagogical_teacher_turns_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": true
+          }
+        ],
+        "database": "postgres",
+        "jobs_columns": [
+          {
+            "type": "uuid",
+            "column": "escola_id"
+          },
+          {
+            "type": "text",
+            "column": "tipo"
+          },
+          {
+            "type": "text",
+            "column": "status"
+          },
+          {
+            "type": "uuid",
+            "column": "ano_letivo_id"
+          }
+        ],
+        "server_version": "17.12",
+        "pedagogical_flags": {
+          "pedagogical_exams_enabled": 2,
+          "pedagogical_grades_enabled": 2,
+          "pedagogical_classes_enabled": 2,
+          "pedagogical_lessons_enabled": 0,
+          "pedagogical_reports_enabled": 0,
+          "pedagogical_students_enabled": 0,
+          "pedagogical_reopening_enabled": 2,
+          "pedagogical_attendance_enabled": 0,
+          "pedagogical_timetables_enabled": 2,
+          "pedagogical_assignments_enabled": 2,
+          "pedagogical_preferences_enabled": 0,
+          "pedagogical_calendar_read_enabled": 0,
+          "pedagogical_academic_close_enabled": 0,
+          "pedagogical_exam_authoring_enabled": 0,
+          "pedagogical_timetable_sync_enabled": 2,
+          "pedagogical_calendar_manage_enabled": 0,
+          "pedagogical_teacher_regimes_enabled": 0,
+          "pedagogical_teacher_workload_enabled": 0,
+          "pedagogical_timetable_editor_enabled": 2,
+          "pedagogical_academic_documents_enabled": 0,
+          "pedagogical_assignment_changes_enabled": 2
+        },
+        "pedagogical_migrations": [
+          {
+            "name": "institutional_staff_rollout_prerequisite",
+            "version": "20261211140006"
+          },
+          {
+            "name": "institutional_membership_authority_pedagogical",
+            "version": "20261211142813"
+          },
+          {
+            "name": "institutional_director_staff_lifecycle",
+            "version": "20261211142840"
+          },
+          {
+            "name": "pedagogical_domain_fence",
+            "version": "20261211142920"
+          },
+          {
+            "name": "pedagogical_exam_authority",
+            "version": "20261211142930"
+          },
+          {
+            "name": "pedagogical_grade_authority",
+            "version": "20261211142941"
+          },
+          {
+            "name": "pedagogical_tuition_report_fence",
+            "version": "20261211142951"
+          },
+          {
+            "name": "pedagogical_assignment_authority",
+            "version": "20261211143013"
+          },
+          {
+            "name": "pedagogical_timetable_authority",
+            "version": "20261211143023"
+          },
+          {
+            "name": "pedagogical_assignment_change_authority",
+            "version": "20261211143033"
+          },
+          {
+            "name": "pedagogical_timetable_sync_authority",
+            "version": "20261211143053"
+          },
+          {
+            "name": "pedagogical_class_authority",
+            "version": "20261211143811"
+          },
+          {
+            "name": "pedagogical_timetable_editor_authority",
+            "version": "20261211143821"
+          },
+          {
+            "name": "pedagogical_dashboard_authority",
+            "version": "20261211143832"
+          },
+          {
+            "name": "pedagogical_class_metadata_rls_reconciliation",
+            "version": "20261211152320"
+          },
+          {
+            "name": "pedagogical_assessment_rls_reconciliation",
+            "version": "20261211152334"
+          },
+          {
+            "name": "pedagogical_curricular_execution_reconciliation",
+            "version": "20261211152349"
+          },
+          {
+            "name": "institutional_staff_global_rollout",
+            "version": "20261211165034"
+          },
+          {
+            "name": "pedagogical_direct_write_containment",
+            "version": "20261212013240"
+          },
+          {
+            "name": "pedagogical_domain_capability_gates",
+            "version": "20261212013303"
+          },
+          {
+            "name": "pedagogical_operation_scope_reconciliation",
+            "version": "20261212013310"
+          },
+          {
+            "name": "pedagogical_private_read_contracts",
+            "version": "20261212013337"
+          },
+          {
+            "name": "pedagogical_mixed_read_reconciliation",
+            "version": "20261212013344"
+          },
+          {
+            "name": "pedagogical_legacy_search_cursor_fix",
+            "version": "20261212013352"
+          },
+          {
+            "name": "pedagogical_sensitive_views",
+            "version": "20261212013422"
+          },
+          {
+            "name": "pedagogical_scoped_grade_reader",
+            "version": "20261212013429"
+          },
+          {
+            "name": "pedagogical_scoped_teacher_turns",
+            "version": "20261212013435"
+          },
+          {
+            "name": "pedagogical_reopening_profile_names",
+            "version": "20261212013442"
+          }
+        ],
+        "sensitive_column_select": [
+          {
+            "table": "teachers",
+            "column": "carga_contratual_minutos",
+            "authenticated_select": true
+          },
+          {
+            "table": "alunos",
+            "column": "email",
+            "authenticated_select": true
+          },
+          {
+            "table": "alunos",
+            "column": "responsavel_financeiro_nif",
+            "authenticated_select": true
+          },
+          {
+            "table": "profiles",
+            "column": "email",
+            "authenticated_select": true
+          },
+          {
+            "table": "teachers",
+            "column": "numero_bi",
+            "authenticated_select": true
+          },
+          {
+            "table": "teachers",
+            "column": "telefone_principal",
+            "authenticated_select": true
+          }
+        ]
+      },
+      "canonical_contracts": {
+        "functions": [
+          {
+            "args": "p_escola_id uuid, p_turma_id uuid, p_regime text, p_professor_id uuid, p_matriz_ids uuid[]",
+            "name": "public.assign_teacher_regime_atomic",
+            "body_md5": "483e5bbdb02bb215f5807e54467c213b",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_professor_id uuid, p_unidade text, p_limite integer, p_contratual_minutos integer",
+            "name": "public.configure_teacher_workload_atomic",
+            "body_md5": "bbadde7240d57029783252f04c34a63e",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_turma_id uuid, p_periodo_letivo_id uuid",
+            "name": "public.fechar_periodo_academico",
+            "body_md5": "5bafe88420338b61d5a3423620eef085",
+            "anon_execute": true,
+            "security_definer": false,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_turma_id uuid, p_periodo_letivo_id uuid",
+            "name": "public.gerar_mapa_aproveitamento_turma",
+            "body_md5": "72aa08f3dcd58f88f32ffdf6a006c86e",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_professor_id uuid",
+            "name": "public.get_teacher_workload_config",
+            "body_md5": "1181d18deddd79df533202fc1a8d57b0",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid",
+            "name": "public.klasse_institutional_membership_authority",
+            "body_md5": "44724c5627cac53ffb67f4dd99bfcda4",
+            "anon_execute": false,
+            "security_definer": false,
+            "pedagogical_guard": true,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid",
+            "name": "public.klasse_pedagogical_backend_contract_v1",
+            "body_md5": "7427bb925a3a1162e33b71ca604384c8",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": true,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid, p_year uuid, p_filters jsonb",
+            "name": "public.klasse_pedagogical_students_page_v1",
+            "body_md5": "54f011c17f5bd34ae2e81b56c7f6348d",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": true,
+            "authenticated_execute": false
+          },
+          {
+            "args": "p_school uuid, p_query text, p_page integer, p_limit integer",
+            "name": "public.klasse_pedagogical_teachers_page_v1",
+            "body_md5": "c9b467481672db33ba5fc97fe245a0a8",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": true,
+            "authenticated_execute": false
+          },
+          {
+            "args": "p_ids uuid[]",
+            "name": "public.publicar_calendario_avaliacoes",
+            "body_md5": "bd6d22a5205894fe7ca0ef72cb0afd4c",
+            "anon_execute": false,
+            "security_definer": false,
+            "pedagogical_guard": true,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_turma_id uuid, p_professor_novo_id uuid, p_scope text, p_expected jsonb",
+            "name": "public.replace_teacher_subjects_atomic",
+            "body_md5": "b1d53610eb56fe83d7ae18a609d3514b",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_turma_id uuid, p_professor_anterior_id uuid, p_professor_novo_id uuid",
+            "name": "public.replace_teacher_titular_atomic",
+            "body_md5": "510356baf473cddf623bd8b4ba75ed39",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          }
+        ],
+        "raw_read_fences": null
+      },
+      "writer_guards": {
+        "writer_baselines": [
+          {
+            "name": "assign_teacher_regime_atomic",
+            "signature": "p_escola_id uuid, p_turma_id uuid, p_regime text, p_professor_id uuid, p_matriz_ids uuid[]",
+            "md5_trimmed": "483e5bbdb02bb215f5807e54467c213b",
+            "guard_excerpt": "\nDECLARE v_actor uuid:=(SELECT auth.uid()); v_ano uuid; v_item uuid; v_ids uuid[]; v_total integer:=0;\n v_regime_actual text; v_titular_actual uuid;\nBEGIN\n IF v_actor IS NULL OR NOT EXISTS (SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id\n    AND eu.user_id=v_actor AND COALESCE(eu.papel,eu.role) IN ('admin','admin_escola','admin_secretaria','admin_secretario','admin_financeiro','diretor','staff_admin','secretaria','secretaria_financeiro'))\n THEN RAISE EXCEPTION 'TEACHER_REGIME_FORBIDDEN'; END IF;\n IF p_regime IS NULL OR p_regime NOT IN ('monodocencia','pluridocencia','misto') THEN RAISE EXCEPTION 'TEACHER_REGIME_INVALID'; END IF;\n PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('klasse:teacher-assign:'||p_escola_id::text,0));\n SELECT a.id INTO v_ano FROM public.anos_letivos a WHERE a.escola_id=p_escola_id AND a.ativo\n ORDER BY a.data_inicio DESC NULLS LAST,a.ano DESC,a.id LIMIT 1;\n SELECT tu.regime_docencia,tu.professor_titular_id INTO v_regime_actual,v_titular_actual\n FROM public.turmas tu WHER"
+          },
+          {
+            "name": "configure_teacher_workload_atomic",
+            "signature": "p_escola_id uuid, p_professor_id uuid, p_unidade text, p_limite integer, p_contratual_minutos integer",
+            "md5_trimmed": "1d4b04161bc298d5beeb5e1644ff6e11",
+            "guard_excerpt": "\nDECLARE v_profile uuid;\nBEGIN\n IF (SELECT auth.uid()) IS NULL OR NOT EXISTS (SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id\n AND eu.user_id=(SELECT auth.uid()) AND COALESCE(eu.papel,eu.role) IN ('admin','admin_escola','admin_secretaria','admin_secretario','admin_financeiro','diretor','staff_admin','secretaria','secretaria_financeiro'))\n THEN RAISE EXCEPTION 'TEACHER_LOAD_FORBIDDEN'; END IF;\n SELECT pr.profile_id INTO v_profile FROM public.professores pr WHERE pr.escola_id=p_escola_id AND pr.id=p_professor_id;\n IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_LOAD_NOT_FOUND'; END IF;\n PERFORM public.apply_teacher_workload_internal(p_escola_id,v_profile,p_unidade,p_limite,p_contratual_minutos);\nEND "
+          },
+          {
+            "name": "gerar_mapa_aproveitamento_turma",
+            "signature": "p_escola_id uuid, p_turma_id uuid, p_periodo_letivo_id uuid",
+            "md5_trimmed": "72aa08f3dcd58f88f32ffdf6a006c86e",
+            "guard_excerpt": "\nDECLARE\n  v_user_escola_id uuid := public.current_tenant_escola_id();\n  v_periodo_numero smallint;\n  v_colunas jsonb;\n  v_linhas jsonb;\nBEGIN\n  IF v_user_escola_id IS NULL OR v_user_escola_id <> p_escola_id THEN\n    RAISE EXCEPTION 'AUTH: Acesso negado. Violação de isolamento de Tenant.';\n  END IF;\n\n  IF NOT public.user_has_role_in_school(p_escola_id, ARRAY['admin_escola', 'secretaria', 'diretor_pedagogico']) THEN\n    RAISE EXCEPTION 'AUTH: Permissão insuficiente para gerar mapas estatísticos.';\n  END IF;\n\n  IF p_periodo_letivo_id IS NOT NULL THEN\n    SELECT pl.numero\n    INTO v_periodo_numero\n    FROM public.periodos_letivos pl\n    WHERE pl.id = p_periodo_letivo_id\n      AND pl.escola_id = p_escola_id;\n\n    IF v_periodo_numero IS NULL THEN\n      RAISE EXCEPTION 'VALIDATION: Período letivo não encontrado para a escola.';\n    END IF;\n  END IF;\n\n  CREATE TEMP TABLE tmp_base_notas ON COMMIT DROP AS\n  WITH base_raw AS (\n    SELECT\n      m.id AS matricula_id,\n      al.numero_processo,\n      al.nome_completo AS nome_aluno,\n      vbm.discip"
+          }
+        ],
+        "remaining_migrations": null,
+        "remaining_writer_helper": null
+      }
+    },
+    {
+      "project_id": "wjtifcpxxxotsbmvbgoq",
+      "environment": "production",
+      "catalog": {
+        "gates": {
+          "rows": 3,
+          "any_enabled": 3
+        },
+        "readers": [
+          {
+            "args": "p_school uuid, p_mode text, p_filters jsonb",
+            "name": "klasse_pedagogical_grade_read_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid",
+            "name": "klasse_pedagogical_backend_contract_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid, p_year uuid, p_filters jsonb",
+            "name": "klasse_pedagogical_students_page_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": false
+          },
+          {
+            "args": "p_school uuid, p_query text, p_page integer, p_limit integer",
+            "name": "klasse_pedagogical_teachers_page_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": false
+          },
+          {
+            "args": "p_school uuid, p_turma uuid, p_professors uuid[]",
+            "name": "klasse_pedagogical_teacher_turns_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid, p_job uuid, p_offset integer",
+            "name": "klasse_pedagogical_job_metadata_v1",
+            "schema": "public",
+            "definer": true,
+            "anon_execute": false,
+            "authenticated_execute": true
+          }
+        ],
+        "database": "postgres",
+        "jobs_columns": [
+          {
+            "type": "uuid",
+            "column": "escola_id"
+          },
+          {
+            "type": "text",
+            "column": "tipo"
+          },
+          {
+            "type": "text",
+            "column": "status"
+          },
+          {
+            "type": "uuid",
+            "column": "ano_letivo_id"
+          }
+        ],
+        "server_version": "17.6",
+        "pedagogical_flags": {
+          "pedagogical_exams_enabled": 3,
+          "pedagogical_grades_enabled": 3,
+          "pedagogical_classes_enabled": 3,
+          "pedagogical_lessons_enabled": 0,
+          "pedagogical_reports_enabled": 0,
+          "pedagogical_students_enabled": 0,
+          "pedagogical_reopening_enabled": 3,
+          "pedagogical_attendance_enabled": 0,
+          "pedagogical_timetables_enabled": 3,
+          "pedagogical_assignments_enabled": 3,
+          "pedagogical_preferences_enabled": 0,
+          "pedagogical_calendar_read_enabled": 0,
+          "pedagogical_academic_close_enabled": 0,
+          "pedagogical_exam_authoring_enabled": 0,
+          "pedagogical_timetable_sync_enabled": 3,
+          "pedagogical_calendar_manage_enabled": 0,
+          "pedagogical_teacher_regimes_enabled": 0,
+          "pedagogical_teacher_workload_enabled": 0,
+          "pedagogical_timetable_editor_enabled": 3,
+          "pedagogical_academic_documents_enabled": 0,
+          "pedagogical_assignment_changes_enabled": 3
+        },
+        "pedagogical_migrations": [
+          {
+            "name": "get_turma_disciplinas_pedagogico",
+            "version": "20261128053000"
+          },
+          {
+            "name": "institutional_staff_rollout_prerequisite",
+            "version": "20261211155724"
+          },
+          {
+            "name": "institutional_membership_authority",
+            "version": "20261211155732"
+          },
+          {
+            "name": "institutional_director_staff_lifecycle",
+            "version": "20261211155740"
+          },
+          {
+            "name": "pedagogical_domain_fence",
+            "version": "20261211155749"
+          },
+          {
+            "name": "pedagogical_exam_authority",
+            "version": "20261211155814"
+          },
+          {
+            "name": "pedagogical_grade_authority",
+            "version": "20261211155822"
+          },
+          {
+            "name": "pedagogical_tuition_report_fence",
+            "version": "20261211155830"
+          },
+          {
+            "name": "pedagogical_assignment_authority",
+            "version": "20261211155839"
+          },
+          {
+            "name": "pedagogical_timetable_authority",
+            "version": "20261211155903"
+          },
+          {
+            "name": "pedagogical_assignment_change_authority",
+            "version": "20261211155911"
+          },
+          {
+            "name": "pedagogical_timetable_sync_authority",
+            "version": "20261211155920"
+          },
+          {
+            "name": "pedagogical_class_authority",
+            "version": "20261211155929"
+          },
+          {
+            "name": "pedagogical_timetable_editor_authority",
+            "version": "20261211155951"
+          },
+          {
+            "name": "pedagogical_dashboard_authority",
+            "version": "20261211160000"
+          },
+          {
+            "name": "pedagogical_class_metadata_rls_reconciliation",
+            "version": "20261211160009"
+          },
+          {
+            "name": "pedagogical_assessment_rls_reconciliation",
+            "version": "20261211160018"
+          },
+          {
+            "name": "pedagogical_curricular_execution_reconciliation",
+            "version": "20261211160039"
+          },
+          {
+            "name": "institutional_staff_global_rollout",
+            "version": "20261211171217"
+          },
+          {
+            "name": "pedagogical_direct_write_containment",
+            "version": "20261212025946"
+          },
+          {
+            "name": "pedagogical_domain_capability_gates",
+            "version": "20261212030021"
+          },
+          {
+            "name": "pedagogical_operation_scope_reconciliation",
+            "version": "20261212030054"
+          },
+          {
+            "name": "pedagogical_private_read_contracts",
+            "version": "20261212030101"
+          },
+          {
+            "name": "pedagogical_mixed_read_reconciliation",
+            "version": "20261212030142"
+          },
+          {
+            "name": "pedagogical_legacy_search_cursor_fix",
+            "version": "20261212030148"
+          },
+          {
+            "name": "pedagogical_sensitive_views",
+            "version": "20261212030155"
+          },
+          {
+            "name": "pedagogical_scoped_grade_reader",
+            "version": "20261212030222"
+          },
+          {
+            "name": "pedagogical_scoped_teacher_turns",
+            "version": "20261212030229"
+          },
+          {
+            "name": "pedagogical_reopening_profile_names",
+            "version": "20261212030236"
+          },
+          {
+            "name": "pedagogical_raw_read_and_artifact_boundary",
+            "version": "20261212031025"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204001000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204021000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204022000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204023000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204024000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204025000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204026000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204027000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204028000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204029000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271204030000"
+          },
+          {
+            "name": "provas_pedagogicas",
+            "version": "20271205090400"
+          }
+        ],
+        "sensitive_column_select": [
+          {
+            "table": "teachers",
+            "column": "carga_contratual_minutos",
+            "authenticated_select": true
+          },
+          {
+            "table": "alunos",
+            "column": "email",
+            "authenticated_select": true
+          },
+          {
+            "table": "alunos",
+            "column": "responsavel_financeiro_nif",
+            "authenticated_select": true
+          },
+          {
+            "table": "profiles",
+            "column": "email",
+            "authenticated_select": true
+          },
+          {
+            "table": "teachers",
+            "column": "numero_bi",
+            "authenticated_select": true
+          },
+          {
+            "table": "teachers",
+            "column": "telefone_principal",
+            "authenticated_select": true
+          }
+        ]
+      },
+      "canonical_contracts": {
+        "functions": [
+          {
+            "args": "p_escola_id uuid, p_turma_id uuid, p_regime text, p_professor_id uuid, p_matriz_ids uuid[]",
+            "name": "public.assign_teacher_regime_atomic",
+            "body_md5": "483e5bbdb02bb215f5807e54467c213b",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_professor_id uuid, p_unidade text, p_limite integer, p_contratual_minutos integer",
+            "name": "public.configure_teacher_workload_atomic",
+            "body_md5": "bbadde7240d57029783252f04c34a63e",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_turma_id uuid, p_periodo_letivo_id uuid",
+            "name": "public.fechar_periodo_academico",
+            "body_md5": "5bafe88420338b61d5a3423620eef085",
+            "anon_execute": true,
+            "security_definer": false,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_turma_id uuid, p_periodo_letivo_id uuid",
+            "name": "public.gerar_mapa_aproveitamento_turma",
+            "body_md5": "72aa08f3dcd58f88f32ffdf6a006c86e",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_professor_id uuid",
+            "name": "public.get_teacher_workload_config",
+            "body_md5": "1181d18deddd79df533202fc1a8d57b0",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid",
+            "name": "public.klasse_institutional_membership_authority",
+            "body_md5": "44724c5627cac53ffb67f4dd99bfcda4",
+            "anon_execute": false,
+            "security_definer": false,
+            "pedagogical_guard": true,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid",
+            "name": "public.klasse_pedagogical_backend_contract_v1",
+            "body_md5": "7427bb925a3a1162e33b71ca604384c8",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": true,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_school uuid, p_year uuid, p_filters jsonb",
+            "name": "public.klasse_pedagogical_students_page_v1",
+            "body_md5": "54f011c17f5bd34ae2e81b56c7f6348d",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": true,
+            "authenticated_execute": false
+          },
+          {
+            "args": "p_school uuid, p_query text, p_page integer, p_limit integer",
+            "name": "public.klasse_pedagogical_teachers_page_v1",
+            "body_md5": "c9b467481672db33ba5fc97fe245a0a8",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": true,
+            "authenticated_execute": false
+          },
+          {
+            "args": "p_ids uuid[]",
+            "name": "public.publicar_calendario_avaliacoes",
+            "body_md5": "bd6d22a5205894fe7ca0ef72cb0afd4c",
+            "anon_execute": false,
+            "security_definer": false,
+            "pedagogical_guard": true,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_turma_id uuid, p_professor_novo_id uuid, p_scope text, p_expected jsonb",
+            "name": "public.replace_teacher_subjects_atomic",
+            "body_md5": "b1d53610eb56fe83d7ae18a609d3514b",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          },
+          {
+            "args": "p_escola_id uuid, p_turma_id uuid, p_professor_anterior_id uuid, p_professor_novo_id uuid",
+            "name": "public.replace_teacher_titular_atomic",
+            "body_md5": "510356baf473cddf623bd8b4ba75ed39",
+            "anon_execute": false,
+            "security_definer": true,
+            "pedagogical_guard": false,
+            "authenticated_execute": true
+          }
+        ],
+        "raw_read_fences": [
+          {
+            "table": "objects",
+            "policy": "pedagogical_official_artifact_fence",
+            "schema": "storage",
+            "command": "ALL",
+            "permissive": "RESTRICTIVE"
+          },
+          {
+            "table": "profiles",
+            "policy": "pedagogical_private_raw_read_fence",
+            "schema": "public",
+            "command": "SELECT",
+            "permissive": "RESTRICTIVE"
+          },
+          {
+            "table": "matriculas",
+            "policy": "pedagogical_private_raw_read_fence",
+            "schema": "public",
+            "command": "SELECT",
+            "permissive": "RESTRICTIVE"
+          },
+          {
+            "table": "alunos",
+            "policy": "pedagogical_private_raw_read_fence",
+            "schema": "public",
+            "command": "SELECT",
+            "permissive": "RESTRICTIVE"
+          },
+          {
+            "table": "teachers",
+            "policy": "pedagogical_private_raw_read_fence",
+            "schema": "public",
+            "command": "SELECT",
+            "permissive": "RESTRICTIVE"
+          },
+          {
+            "table": "pautas_lote_jobs",
+            "policy": "pedagogical_private_raw_read_fence",
+            "schema": "public",
+            "command": "SELECT",
+            "permissive": "RESTRICTIVE"
+          },
+          {
+            "table": "pautas_lote_itens",
+            "policy": "pedagogical_private_raw_read_fence",
+            "schema": "public",
+            "command": "SELECT",
+            "permissive": "RESTRICTIVE"
+          }
+        ]
+      },
+      "writer_guards": {
+        "writer_baselines": [
+          {
+            "name": "assign_teacher_regime_atomic",
+            "signature": "p_escola_id uuid, p_turma_id uuid, p_regime text, p_professor_id uuid, p_matriz_ids uuid[]",
+            "md5_trimmed": "483e5bbdb02bb215f5807e54467c213b",
+            "guard_excerpt": "\nDECLARE v_actor uuid:=(SELECT auth.uid()); v_ano uuid; v_item uuid; v_ids uuid[]; v_total integer:=0;\n v_regime_actual text; v_titular_actual uuid;\nBEGIN\n IF v_actor IS NULL OR NOT EXISTS (SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id\n    AND eu.user_id=v_actor AND COALESCE(eu.papel,eu.role) IN ('admin','admin_escola','admin_secretaria','admin_secretario','admin_financeiro','diretor','staff_admin','secretaria','secretaria_financeiro'))\n THEN RAISE EXCEPTION 'TEACHER_REGIME_FORBIDDEN'; END IF;\n IF p_regime IS NULL OR p_regime NOT IN ('monodocencia','pluridocencia','misto') THEN RAISE EXCEPTION 'TEACHER_REGIME_INVALID'; END IF;\n PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('klasse:teacher-assign:'||p_escola_id::text,0));\n SELECT a.id INTO v_ano FROM public.anos_letivos a WHERE a.escola_id=p_escola_id AND a.ativo\n ORDER BY a.data_inicio DESC NULLS LAST,a.ano DESC,a.id LIMIT 1;\n SELECT tu.regime_docencia,tu.professor_titular_id INTO v_regime_actual,v_titular_actual\n FROM public.turmas tu WHER"
+          },
+          {
+            "name": "configure_teacher_workload_atomic",
+            "signature": "p_escola_id uuid, p_professor_id uuid, p_unidade text, p_limite integer, p_contratual_minutos integer",
+            "md5_trimmed": "1d4b04161bc298d5beeb5e1644ff6e11",
+            "guard_excerpt": "\nDECLARE v_profile uuid;\nBEGIN\n IF (SELECT auth.uid()) IS NULL OR NOT EXISTS (SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id\n AND eu.user_id=(SELECT auth.uid()) AND COALESCE(eu.papel,eu.role) IN ('admin','admin_escola','admin_secretaria','admin_secretario','admin_financeiro','diretor','staff_admin','secretaria','secretaria_financeiro'))\n THEN RAISE EXCEPTION 'TEACHER_LOAD_FORBIDDEN'; END IF;\n SELECT pr.profile_id INTO v_profile FROM public.professores pr WHERE pr.escola_id=p_escola_id AND pr.id=p_professor_id;\n IF NOT FOUND THEN RAISE EXCEPTION 'TEACHER_LOAD_NOT_FOUND'; END IF;\n PERFORM public.apply_teacher_workload_internal(p_escola_id,v_profile,p_unidade,p_limite,p_contratual_minutos);\nEND "
+          },
+          {
+            "name": "gerar_mapa_aproveitamento_turma",
+            "signature": "p_escola_id uuid, p_turma_id uuid, p_periodo_letivo_id uuid",
+            "md5_trimmed": "72aa08f3dcd58f88f32ffdf6a006c86e",
+            "guard_excerpt": "\nDECLARE\n  v_user_escola_id uuid := public.current_tenant_escola_id();\n  v_periodo_numero smallint;\n  v_colunas jsonb;\n  v_linhas jsonb;\nBEGIN\n  IF v_user_escola_id IS NULL OR v_user_escola_id <> p_escola_id THEN\n    RAISE EXCEPTION 'AUTH: Acesso negado. Violação de isolamento de Tenant.';\n  END IF;\n\n  IF NOT public.user_has_role_in_school(p_escola_id, ARRAY['admin_escola', 'secretaria', 'diretor_pedagogico']) THEN\n    RAISE EXCEPTION 'AUTH: Permissão insuficiente para gerar mapas estatísticos.';\n  END IF;\n\n  IF p_periodo_letivo_id IS NOT NULL THEN\n    SELECT pl.numero\n    INTO v_periodo_numero\n    FROM public.periodos_letivos pl\n    WHERE pl.id = p_periodo_letivo_id\n      AND pl.escola_id = p_escola_id;\n\n    IF v_periodo_numero IS NULL THEN\n      RAISE EXCEPTION 'VALIDATION: Período letivo não encontrado para a escola.';\n    END IF;\n  END IF;\n\n  CREATE TEMP TABLE tmp_base_notas ON COMMIT DROP AS\n  WITH base_raw AS (\n    SELECT\n      m.id AS matricula_id,\n      al.numero_processo,\n      al.nome_completo AS nome_aluno,\n      vbm.discip"
+          }
+        ],
+        "remaining_migrations": null,
+        "remaining_writer_helper": null
+      }
+    }
+  ],
+  "authenticated_http": {
+    "run": "https://github.com/moxi-edtech/moxi-edtech/actions/runs/48962332501",
+    "sha": "483cc50fe943535d7a101ad6e2e4ff2adc6300fb",
+    "status": "success",
+    "runtime": "Disposable Supabase PostgreSQL 17, GoTrue and PostgREST",
+    "scope": [
+      "real password login and signed JWT",
+      "exact institutional membership and school",
+      "finance and enrollment writes denied to DP",
+      "staff authority denial",
+      "revocation, suspension and reactivation",
+      "student access binding"
+    ],
+    "limitations": [
+      "Reduced forward fixture; not the hosted production schema",
+      "Does not prove the twelve closed new domains or privacy reader activation",
+      "Delivery acknowledgements simulated; no actual email or WhatsApp sent"
+    ]
+  },
+  "readonly_catalog_query": "select jsonb_build_object(\n'database',current_database(),'server_version',current_setting('server_version'),\n'jobs_columns',(select jsonb_agg(jsonb_build_object('column',column_name,'type',data_type) order by ordinal_position) from information_schema.columns where table_schema='public' and table_name='pautas_lote_jobs' and column_name in ('escola_id','ano_letivo_id','tipo','status')),\n'gates',(select jsonb_build_object('rows',count(*),'any_enabled',count(*) filter(where enabled)) from klasse_presence_private.institutional_staff_rollout),\n'pedagogical_flags',(select jsonb_object_agg(k,n) from(select e.key k,count(*) filter(where e.value='true'::jsonb) n from klasse_presence_private.institutional_staff_rollout r cross join lateral jsonb_each(to_jsonb(r)) e where e.key like 'pedagogical_%' group by e.key)x),\n'readers',(select jsonb_agg(jsonb_build_object('schema',n.nspname,'name',p.proname,'args',pg_get_function_identity_arguments(p.oid),'authenticated_execute',has_function_privilege('authenticated',p.oid,'EXECUTE'),'anon_execute',has_function_privilege('anon',p.oid,'EXECUTE'),'definer',p.prosecdef)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.proname like 'klasse_pedagogical_%' or p.proname in('pedagogical_backend_contract_v1','institutional_authority_v1')),\n'sensitive_column_select',(select jsonb_agg(jsonb_build_object('table',table_name,'column',column_name,'authenticated_select',has_column_privilege('authenticated',format('%I.%I',table_schema,table_name),column_name,'SELECT'))) from information_schema.columns where table_schema='public' and table_name in('alunos','teachers','profiles') and column_name in('numero_bi','documento_identificacao','responsavel_financeiro_nif','carga_contratual_minutos','email','telefone_principal')),\n'pedagogical_migrations',(select jsonb_agg(jsonb_build_object('version',version,'name',name) order by version) from supabase_migrations.schema_migrations where name ilike '%pedagog%' or name ilike '%institutional%')\n) result;"
+}

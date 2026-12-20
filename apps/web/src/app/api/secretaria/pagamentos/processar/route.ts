@@ -1,5 +1,7 @@
+import { archivedStudentConflictResponse } from "@/lib/student-integrity/archived-conflict";
 import { NextResponse } from "next/server";
 import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperationalReceiptSnapshot";
+import { resolveCheckoutOriginMatricula } from "@/lib/financeiro/checkout-origin";
 import { z } from "zod";
 import { POST as processarPagamentoBalcao } from "../../balcao/pagamentos/route";
 import { requireRoleInSchool } from "@/lib/authz";
@@ -201,6 +203,11 @@ export async function POST(request: Request) {
   // needed when one checkout can otherwise commit a prefix of the cart.
   if (itensPagamento.length === 1) {
     const item = itensPagamento[0];
+    const itemMatriculaOrigemId = resolveCheckoutOriginMatricula({
+      tipo: item.tipo,
+      origemMatriculaId: item.origem_matricula_id,
+      matriculaId: parsed.data.matricula_id,
+    });
     const delegatedHeaders = new Headers(request.headers);
     delegatedHeaders.set("Idempotency-Key", `${requestId}:0`);
 
@@ -219,10 +226,9 @@ export async function POST(request: Request) {
         meta: {
           origem: parsed.data.origem ?? "secretaria_pagamentos_processar_compat",
           pedido_id: parsed.data.pedido_id ?? null,
-          matricula_id:
-            parsed.data.matricula_id
-            ?? (item.tipo === "mensalidade" ? item.origem_matricula_id : null)
-            ?? null,
+          matricula_id: itemMatriculaOrigemId ?? parsed.data.matricula_id ?? null,
+          // Validated by the canonical Balcão route against mensalidades.matricula_id.
+          matricula_origem_id: itemMatriculaOrigemId,
           descricao_item: item.nome ?? (item.tipo === "mensalidade" ? "Mensalidade" : "Serviço escolar"),
           itens: itensPagamento,
           emitir_recibo: true,
@@ -240,7 +246,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
   }
 
-  const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+  const escolaId = await resolveEscolaIdForUser(supabase, user.id, new URL(request.url).searchParams.get("escola_id"));
   if (!escolaId) {
     return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
   }
@@ -251,6 +257,7 @@ export async function POST(request: Request) {
     roles: [
       "secretaria",
       "secretaria_financeiro",
+      "financeiro",
       "admin_financeiro",
       "admin",
       "admin_escola",
@@ -265,6 +272,7 @@ export async function POST(request: Request) {
   try {
     academicContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: parsed.data.ano_letivo_id ?? undefined,
       operation: "WRITE",
     });
@@ -302,6 +310,8 @@ export async function POST(request: Request) {
   );
 
   if (batchError) {
+    const conflict=archivedStudentConflictResponse(batchError,escolaId,"balcao.payment.batch");
+    if(conflict)return conflict;
     console.error("[SECRETARIA-PAGAMENTOS-BATCH][RPC_ERROR]", {
       message: batchError.message,
       code: batchError.code ?? null,
@@ -338,15 +348,26 @@ export async function POST(request: Request) {
   // Receipt RPCs are themselves idempotent: on retry they return the existing
   // receipt instead of creating a duplicate. This closes the small gap between
   // the committed financial batch and HTTP response delivery.
-  const recibo = await emitBatchReceipt({
-    supabase,
-    escolaId,
-    items: itensPagamento,
-    metodo,
-    origin: parsed.data.origem,
-    lastPayment: ultimoPagamento,
-    alunoId: parsed.data.aluno_id,
-  });
+  // Settlement is already committed. Receipt generation is a separate
+  // outcome: even an unexpected RPC/network exception must not turn a
+  // settled checkout into HTTP 500 and tempt the staff to pay again.
+  let recibo: BatchReceiptResult;
+  try {
+    recibo = await emitBatchReceipt({
+      supabase,
+      escolaId,
+      items: itensPagamento,
+      metodo,
+      origin: parsed.data.origem,
+      lastPayment: ultimoPagamento,
+      alunoId: parsed.data.aluno_id,
+    });
+  } catch (receiptError) {
+    console.warn("[SECRETARIA-PAGAMENTOS-BATCH][RECEIPT_DEFERRED]", {
+      code: receiptError instanceof Error ? receiptError.name : "UNKNOWN",
+    });
+    recibo = { ok: false, error: "Pagamento confirmado; recibo em processamento." };
+  }
 
   if (!idempotent) {
     pagamentos.forEach((row, index) => {

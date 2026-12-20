@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import postgres from "postgres";
 
-import { supabaseServer } from "@/lib/supabaseServer";
-import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
-import { applyKf2ListInvariants } from "@/lib/kf2";
+import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -24,33 +22,6 @@ function resolveDbUrl() {
 }
 
 type CountRow = { total: number | string | null };
-
-async function assertSuperAdmin() {
-  const s = await supabaseServer();
-  const { data: sess } = await s.auth.getUser();
-  const user = sess?.user;
-  if (!user) {
-    return { ok: false as const, response: NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 }) };
-  }
-
-  let roleQuery = s
-    .from("profiles")
-    .select("role")
-    .eq("user_id", user.id);
-
-  roleQuery = applyKf2ListInvariants(roleQuery, {
-    defaultLimit: 1,
-    order: [{ column: "created_at", ascending: false }],
-  });
-
-  const { data: rows } = await roleQuery;
-  const role = (rows?.[0] as { role?: string } | undefined)?.role;
-  if (!isSuperAdminRole(role)) {
-    return { ok: false as const, response: NextResponse.json({ ok: false, error: "Somente Super Admin" }, { status: 403 }) };
-  }
-
-  return { ok: true as const };
-}
 
 async function collectCandidates(sql: postgres.Sql) {
   const [cronSucceededRows, cronFailedRows, auditRows] = await Promise.all([
@@ -81,7 +52,7 @@ async function collectCandidates(sql: postgres.Sql) {
 }
 
 export async function POST(req: Request) {
-  const auth = await assertSuperAdmin();
+  const auth = await requireSuperAdminRoute();
   if (!auth.ok) return auth.response;
 
   let sql: postgres.Sql | null = null;
@@ -91,11 +62,15 @@ export async function POST(req: Request) {
       execute?: boolean;
     };
 
+    if (!body || (body.execute !== undefined && typeof body.execute !== "boolean")) {
+      return NextResponse.json({ ok: false, error: "Modo de execução inválido" }, { status: 400 });
+    }
+
     sql = postgres(resolveDbUrl(), { max: 1, prepare: false });
 
     const before = await collectCandidates(sql);
 
-    if (!body.execute) {
+    if (body.execute !== true) {
       return NextResponse.json({
         ok: true,
         mode: "dry-run",
@@ -139,9 +114,8 @@ export async function POST(req: Request) {
       remaining_candidates: after,
       maintenance_note: "Para recuperar espaço físico no PostgreSQL, pode ser necessário executar manutenção adicional fora do fluxo HTTP.",
     });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível concluir a operação." }, { status: 500 });
   } finally {
     await sql?.end({ timeout: 1 }).catch(() => null);
   }

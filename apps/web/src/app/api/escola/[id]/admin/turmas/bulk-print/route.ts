@@ -3,13 +3,16 @@ import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
 import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server"
 import { inngest } from "@/inngest/client"
+import { MAX_TURMAS_POR_LOTE, MAX_LOTES_NOMINAIS_POR_HORA, uniqueTurmaIds, makeNominalBatchKey } from "@/lib/documentos/rosterBatchPolicy"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 
 const Body = z.object({
-  turma_ids: z.array(z.string().uuid()).min(1),
+  turma_ids: z.array(z.string().uuid()).min(1).max(MAX_TURMAS_POR_LOTE).refine(uniqueTurmaIds),
+  order: z.enum(["nome_asc", "nome_desc"]).optional(),
 })
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -25,18 +28,47 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const userEscolaId = await resolveEscolaIdForUser(supabase as any, user.id, requestedEscolaId)
-    const effectiveEscolaId = userEscolaId ?? requestedEscolaId
+    // Nunca usar a escola pedida como fallback quando o acesso falha.
+    if (!userEscolaId) {
+      return NextResponse.json({ ok: false, error: "Sem acesso à escola" }, { status: 403 })
+    }
+    const effectiveEscolaId = userEscolaId
 
     const authz = await authorizeTurmasManage(supabase as any, effectiveEscolaId, user.id)
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
 
+    const backend = await readPedagogicalBackendContract(supabase, effectiveEscolaId, user.id)
+    const { data: selectedTurmas, error: selectedError } = await supabase
+      .from("turmas")
+      .select("id,session_id")
+      .eq("escola_id", effectiveEscolaId)
+      .in("id", parsed.data.turma_ids)
+    if (selectedError || selectedTurmas?.length !== parsed.data.turma_ids.length) {
+      return NextResponse.json({ ok: false, error: "Turmas fora da escola" }, { status: 403 })
+    }
+    const sessions = new Set(selectedTurmas.map((row: { session_id?: string | null }) => row.session_id))
+    if (sessions.size !== 1 || !selectedTurmas[0]?.session_id) {
+      return NextResponse.json({ ok: false, error: "Seleccione uma sessão académica por lote" }, { status: 409 })
+    }
+
+    // Compatibilidade com clientes antigos. O UI novo usa a rota canónica.
     // In Fase 3, we orchestrate the bulk nominal list printing.
     // We'll use the same infra as pautas-lote but with tipo='lista_nominal'.
     
     const sortedTurmas = [...parsed.data.turma_ids].sort()
-    const idempotencyKey = `lista_nominal:${effectiveEscolaId}:${sortedTurmas.join(",")}`
+    const order = parsed.data.order ?? "nome_asc"
+    // Mesmo contrato v3 e mesmas preferências da API canónica: reprocessamento seguro.
+    const idempotencyKey = makeNominalBatchKey({
+      actorId: user.id,
+      academicYearId: selectedTurmas[0].session_id,
+      mode: undefined,
+      order,
+      month: undefined,
+      isAlbum: false,
+      includeAllStatus: false,
+    }, sortedTurmas)
 
     const { data: existingByKey } = await supabase
       .from("pautas_lote_jobs")
@@ -50,12 +82,26 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ ok: true, job_id: existingByKey.id, reused: true }, { status: 202 })
     }
 
+    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    const { count, error: rateError } = await supabase
+      .from("pautas_lote_jobs")
+      .select("id", { count: "exact", head: true })
+      .eq("escola_id", effectiveEscolaId)
+      .eq("created_by", user.id)
+      .eq("documento_tipo", "lista_nominal")
+      .gte("created_at", since)
+    if (rateError) return NextResponse.json({ ok: false, error: "Limite indisponível" }, { status: 503 })
+    if ((count ?? 0) >= MAX_LOTES_NOMINAIS_POR_HORA) {
+      return NextResponse.json({ ok: false, error: "Limite por hora atingido" }, { status: 429 })
+    }
+
     const { data: job, error: jobError } = await supabase
       .from("pautas_lote_jobs")
       .insert({
         escola_id: effectiveEscolaId,
         created_by: user.id,
         tipo: "lista_nominal",
+        ...(backend.documentJobsYear ? { ano_letivo_id: selectedTurmas[0].session_id } : {}),
         documento_tipo: "lista_nominal",
         status: "PROCESSING",
         total_turmas: parsed.data.turma_ids.length,
@@ -93,6 +139,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         turma_ids: parsed.data.turma_ids,
         tipo: "lista_nominal",
         documento_tipo: "lista_nominal",
+        mode: undefined,
+        order,
       },
     })
 

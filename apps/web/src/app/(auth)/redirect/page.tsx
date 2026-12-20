@@ -1,3 +1,4 @@
+import { readPasswordRotationStatus, passwordRotationRecoveryPath } from "@moxi/auth-middleware";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabaseServer";
@@ -83,9 +84,9 @@ export default async function RedirectPage() {
     redirect(safeUrlWithRedirect(resolveAuthLoginUrl(host), resolveReturnTo(host)));
   }
 
-  if (user.user_metadata?.must_change_password) {
-    redirect("/mudar-senha");
-  }
+  const rotation = await readPasswordRotationStatus(supabase);
+  if (rotation.required) redirect(passwordRotationRecoveryPath(rotation));
+  if (rotation.session_stale) redirect(new URL("/logout", resolveAuthLoginUrl(host)).toString());
 
   const { data: rows } = await supabase
     .from("profiles")

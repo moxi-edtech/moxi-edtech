@@ -61,6 +61,7 @@ export async function GET(
         numero_matricula,
         numero_chamada,
         ano_letivo,
+        ano_letivo_id,
         session_id,
         turma_id,
         turma_nome,
@@ -83,7 +84,7 @@ export async function GET(
     query = applyKf2ListInvariants(query, { defaultLimit: 50 });
 
     if (scope === "pending") {
-      return NextResponse.json({ ok: true, filters: { anoLetivoId, classeId, courseId, scope, turmaId: turmaId ?? null }, meta: { total: 0, pendentes: 0 }, matriculas: [] });
+      query = query.eq("status", "pendente");
     } else if (scope === "turma" && turmaId) {
       query = query.eq("turma_id", turmaId);
     }
@@ -98,17 +99,41 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Falha ao carregar matrículas" }, { status: 500 });
     }
 
+    // O total é calculado no banco com os mesmos filtros, sem limite de página.
+    // vw_matriculas_validas é security_invoker e continua sujeita ao RLS.
+    const buildCountQuery = () => {
+      let countQuery = supabase
+        .from("vw_matriculas_validas")
+        .select("id", { count: "exact", head: true })
+        .eq("escola_id", resolvedEscolaId)
+        .eq("session_id", anoLetivoId);
+      if (scope === "pending") countQuery = countQuery.eq("status", "pendente");
+      if (scope === "turma" && turmaId) countQuery = countQuery.eq("turma_id", turmaId);
+      if (classeId) countQuery = countQuery.eq("classe_id", classeId);
+      if (courseId) countQuery = countQuery.eq("curso_id", courseId);
+      return countQuery;
+    };
+
+    const [totalCount, pendingCount] = await Promise.all([
+      buildCountQuery(),
+      buildCountQuery().eq("status", "pendente"),
+    ]);
+    if (totalCount.error || pendingCount.error) {
+      console.error("[matriculas:count]", totalCount.error ?? pendingCount.error);
+      return NextResponse.json({ ok: false, error: "Falha ao calcular totais das matrículas" }, { status: 500 });
+    }
+
     const rows = data || [];
-    const total = rows.length;
-    const pendentes = 0;
+    const total = totalCount.count ?? 0;
+    const pendentes = pendingCount.count ?? 0;
 
     const matriculas = rows.map((row: any) => ({
       id: row.id,
       escola_id: row.escola_id,
-      ano_letivo_id: row.ano_letivo_id,
+      ano_letivo_id: row.ano_letivo_id ?? row.session_id,
       turma_id: row.turma_id,
       aluno_id: row.aluno_id,
-      status: row.status ?? 'ativa',
+      status: row.status ?? 'pendente',
       created_at: row.created_at,
       numero_matricula: row.numero_matricula,
       numero_chamada: row.numero_chamada,
@@ -131,7 +156,7 @@ export async function GET(
     return NextResponse.json({
       ok: true,
       filters: { escolaId: resolvedEscolaId, anoLetivoId, classeId, courseId: courseId ?? null, scope, turmaId: turmaId ?? null },
-      meta: { total, pendentes },
+      meta: { total, pendentes, pageTotal: rows.length },
       matriculas,
     });
   } catch (error) {

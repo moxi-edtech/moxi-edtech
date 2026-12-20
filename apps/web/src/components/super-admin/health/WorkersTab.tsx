@@ -6,9 +6,10 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/Button';
 import type { OutboxMetrics } from '@/app/super-admin/health/types';
 import { Database, Cpu, AlertTriangle } from 'lucide-react';
+import { WorkspaceLink } from '@/components/super-admin/workspace-navigation';
 
 interface WorkersTabProps {
-  outboxMetrics: OutboxMetrics;
+  outboxMetrics: OutboxMetrics | null;
   onRunWorker: () => void;
   onRecalcAggregates: () => void;
 }
@@ -26,43 +27,43 @@ export function WorkersTab({ outboxMetrics, onRunWorker, onRecalcAggregates }: W
           <CardDescription>Processamento assíncrono do sistema</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="space-y-4">
+          {outboxMetrics ? <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <div className="text-center p-4 bg-slate-50 rounded-lg">
-                <div className="text-2xl font-bold text-slate-700">{outboxMetrics.pending}</div>
-                <div className="text-sm text-slate-600">Pendentes</div>
+              <div className="text-center p-4 bg-muted rounded-xl">
+                <div className="text-2xl font-bold text-foreground">{outboxMetrics.pending}</div>
+                <div className="text-sm text-muted-foreground">Pendentes</div>
               </div>
-              <div className="text-center p-4 bg-yellow-50 rounded-lg">
-                <div className="text-2xl font-bold text-yellow-700">{outboxMetrics.retry}</div>
-                <div className="text-sm text-yellow-600">Retry</div>
+              <div className="text-center p-4 bg-yellow-50 dark:bg-yellow-950/30 rounded-xl">
+                <div className="text-2xl font-bold text-yellow-700 dark:text-yellow-300">{outboxMetrics.failed}</div>
+                <div className="text-sm text-yellow-600 dark:text-yellow-300">Em falha</div>
               </div>
-              <div className="text-center p-4 bg-red-50 rounded-lg">
-                <div className="text-2xl font-bold text-red-700">{outboxMetrics.failed}</div>
-                <div className="text-sm text-red-600">Falhas</div>
+              <div className="text-center p-4 bg-red-50 dark:bg-red-950/30 rounded-xl">
+                <div className="text-2xl font-bold text-red-700 dark:text-red-300">{outboxMetrics.dead}</div>
+                <div className="text-sm text-red-600 dark:text-red-300">Esgotado / bloqueado</div>
               </div>
-              <div className="text-center p-4 bg-green-50 rounded-lg">
-                <div className="text-2xl font-bold text-green-700">{outboxMetrics.processing}</div>
-                <div className="text-sm text-green-600">Processando</div>
+              <div className="text-center p-4 bg-green-50 dark:bg-green-950/30 rounded-xl">
+                <div className="text-2xl font-bold text-green-700 dark:text-green-300">{outboxMetrics.processing}</div>
+                <div className="text-sm text-green-600 dark:text-green-300">Processando</div>
               </div>
             </div>
             
-            <div className="text-sm text-gray-600">
+            <div className="text-sm text-muted-foreground">
               Evento mais antigo pendente: 
               <span className={`font-medium ml-1 ${
-                outboxMetrics.oldest_pending_minutes > 30 ? 'text-red-600' : 'text-green-600'
+                (outboxMetrics.oldest_pending_minutes ?? 0) > 30 ? 'text-red-600 dark:text-red-300' : 'text-green-600 dark:text-green-300'
               }`}>
-                {outboxMetrics.oldest_pending_minutes} minutos
+                {outboxMetrics.oldest_pending_minutes == null ? "—" : outboxMetrics.oldest_pending_minutes + " minutos"}
               </span>
             </div>
             
-            {outboxMetrics.oldest_pending_minutes > 30 && (
+            {(outboxMetrics.oldest_pending_minutes ?? 0) > 30 && (
               <Alert variant="destructive">
                 <AlertTriangle className="h-4 w-4" />
                 <AlertTitle>Outbox com eventos antigos</AlertTitle>
-                <AlertDescription>Considere executar o worker manualmente ou investigar possíveis bloqueios.</AlertDescription>
+                <AlertDescription>Investigue os bloqueios e a operação antes de executar qualquer reprocessamento.</AlertDescription>
               </Alert>
             )}
-          </div>
+          </div> : <p role="alert" className="text-sm text-muted-foreground">Métricas da fila indisponíveis.</p>}
         </CardContent>
       </Card>
 
@@ -82,38 +83,21 @@ export function WorkersTab({ outboxMetrics, onRunWorker, onRecalcAggregates }: W
               <div className="grid grid-cols-1 gap-2">
                 <Button variant="outline" className="justify-start" onClick={onRunWorker}>
                   <Cpu className="h-4 w-4 mr-2" />
-                  Executar Worker (processar 50 eventos)
+                  Executar Worker
                 </Button>
                 <Button variant="outline" className="justify-start" onClick={onRecalcAggregates}>
                   <Database className="h-4 w-4 mr-2" />
                   Recalcular Todos Aggregates
                 </Button>
                 <Button variant="outline" className="justify-start" asChild>
-                  <a href="/super-admin/outbox">
+                  <WorkspaceLink href="/super-admin/diagnostics/falhas">
                     <Database className="h-4 w-4 mr-2" />
                     Ver Detalhes da Outbox
-                  </a>
+                  </WorkspaceLink>
                 </Button>
               </div>
             </div>
             
-            <div className="pt-4 border-t">
-              <h4 className="font-medium mb-2">Configuração</h4>
-              <div className="space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-gray-600">Batch Size:</span>
-                  <span className="font-mono">50 eventos</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-600">Max Retries:</span>
-                  <span className="font-mono">5 tentativas</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-600">Auto-run:</span>
-                  <span className="font-mono">A cada 10 segundos</span>
-                </div>
-              </div>
-            </div>
           </div>
         </CardContent>
       </Card>

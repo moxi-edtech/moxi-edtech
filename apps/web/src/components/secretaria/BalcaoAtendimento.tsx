@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 import {
   ShoppingCart,
   Plus,
@@ -19,22 +20,34 @@ import {
   RefreshCw,
   FileText,
 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { buildContextualPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
+import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
 
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { useDebounce } from "@/hooks/useDebounce";
 import { createClient } from "@/lib/supabaseClient";
 import { useRematriculaBalcao, type RematriculaCardState, type RematriculaPaymentItem } from "@/hooks/useRematriculaBalcao";
+import { useRematriculaMensalidadesDestino } from "@/hooks/useRematriculaMensalidadesDestino";
 import { RematriculaBalcaoModal } from "@/components/secretaria/RematriculaBalcaoModal";
+import { RaaBalcaoResolutionPanel } from "@/components/secretaria/RaaBalcaoResolutionPanel";
+import { BalcaoHistoricalAcademicRecovery } from "@/components/secretaria/BalcaoHistoricalAcademicRecovery";
+import { BalcaoSituacaoAcademica, useBalcaoSituacaoAcademica } from "@/components/secretaria/BalcaoSituacaoAcademica";
+import { raaBalcaoEffectiveStatus, raaBalcaoPlan } from "@/lib/rematricula/raa-balcao-resolution";
+import type { RaaBalcaoAcademic } from "@/lib/rematricula/raa-balcao-regime-guidance";
 import { EnrollmentPostActionModal } from "@/components/secretaria/EnrollmentPostActionModal";
 import type { EnrollmentPostAction } from "@/components/secretaria/EnrollmentPostActions";
+import { BalcaoPercursoAcademico } from "@/components/secretaria/BalcaoPercursoAcademico";
 import { PagamentoDividaModal } from "@/components/secretaria/PagamentoDividaModal";
 import { getTipoDocumentoFromCodigo } from "@/lib/documentos/identificacao";
 import { OmniSearchInput } from "@/components/secretaria/OmniSearchInput";
 import { isTipoDocumentoEmitivel } from "@/lib/documentos/printUrl";
-import { emitirDocumento as emitirDocumentoViaApi, abrirParaImpressao } from "@/lib/documentos/emissaoClient";
+import { abrirParaImpressao } from "@/lib/documentos/emissaoClient";
 import { kwanza } from "@/lib/formatters";
+import { isOverdueRematriculaDebt } from "@/lib/rematricula/debt";
 import { resolveCheckoutPaymentState } from "@/lib/financeiro/checkout-payment-state";
+import { getBalcaoReceiptPaymentId, resolveBalcaoReceipt, type BalcaoReceiptStatus } from "@/lib/financeiro/balcao-receipt-status";
+import { findIssuedOperationalReceiptByPayment } from "@/lib/financeiro/recover-receipt-after-payment";
 import type { BalcaoActionId, BalcaoFocusAction } from "@/lib/balcao/action-registry";
 import Link from "next/link";
 
@@ -44,12 +57,15 @@ export type BalcaoView = "all" | "overview" | "payment" | "document" | "reenroll
 
 export interface BalcaoAtendimentoProps {
   escolaId: string;
+  draftScope?: string | null;
   selectedAlunoId?: string | null;
   showSearch?: boolean;
   embedded?: boolean;
   returnTo?: string | null;
   focusAction?: BalcaoFocusAction | null;
   view?: BalcaoView;
+  visible?: boolean;
+  refreshRevision?: number;
   onNavigateAction?: (actionId: BalcaoActionId) => void;
   onAlunoSelected?: (aluno: AlunoDossier | null) => void;
   /** Chamado após um pagamento concluído com sucesso. A página usa-o para
@@ -144,6 +160,15 @@ function isServicoRematricula(s: Servico): boolean {
 // prefixo DOC_.
 function getDocTipo(s: Servico): string | null {
   return getTipoDocumentoFromCodigo(s.documento_tipo ?? s.codigo);
+}
+
+
+function hrefEmissaoIndividual(alunoId: string | null, servico: Servico, anoLetivoId: string | null): string | null {
+  const tipo = getDocTipo(servico);
+  if (!alunoId || !isTipoDocumentoEmitivel(tipo)) return null;
+  const params = new URLSearchParams({ alunoId, tipo });
+  if (anoLetivoId) params.set("ano_letivo_id", anoLetivoId);
+  return `/secretaria/documentos?${params.toString()}`;
 }
 
 function getDocumentoResumo(servico: Servico): string {
@@ -249,10 +274,22 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
   const [aluno, setAluno] = useState<AlunoDossier | null>(null);
   const [mensalidades, setMensalidades] = useState<Mensalidade[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [lastVerifiedAt, setLastVerifiedAt] = useState<Date | null>(null);
+  const lastLoadedStudentRef = useRef<string | null>(null);
+  // A result from another student or an older revalidation can never win.
+  const requestGeneration = useRef(0);
 
   const load = useCallback(
-    async (alunoId: string) => {
+    async (alunoId: string): Promise<boolean> => {
+      const generation = ++requestGeneration.current;
+      if (lastLoadedStudentRef.current !== alunoId) {
+        setAluno(null);
+        setMensalidades([]);
+        setLastVerifiedAt(null);
+      }
       setLoading(true);
+      setLoadError(false);
       try {
         const supabase = createClient();
         let dossierRpc = "get_aluno_dossier";
@@ -307,7 +344,7 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
             .eq("escola_id", escolaId)
             .eq("aluno_id", alunoId)
             .lt("ano_letivo", targetAcademicYear)
-            .in("status", ["ativo", "ativa", "active", "pendente", "aprovado", "aprovada", "transferido"])
+            .in("status", ["ativo", "ativa", "active", "pendente", "aprovado", "aprovada", "transferido", "concluido", "concluida"])
             .order("ano_letivo", { ascending: false })
             .limit(1)
             .maybeSingle();
@@ -332,6 +369,7 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
             : null;
         }
 
+        if (generation !== requestGeneration.current) return false;
         setAluno({
           id: String(raw.aluno?.id ?? alunoId),
           nome: String(perfil.nome_completo ?? perfil.nome ?? raw.aluno?.nome ?? "Aluno"),
@@ -356,21 +394,23 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         const mensalidadeIds = rawMensalidades
           .map((m) => (m.id ? String(m.id) : ""))
           .filter(Boolean);
-        const { data: origins } = mensalidadeIds.length > 0
+        const { data: origins, error: originsError } = mensalidadeIds.length > 0
           ? await supabase
               .from("mensalidades")
               .select("id, matricula_id, turma_id, ano_letivo")
               .eq("escola_id", escolaId)
               .in("id", mensalidadeIds)
-          : { data: [] };
-        const originById = new Map((origins ?? []).map((origin) => [String(origin.id), origin]));
+          : { data: [], error: null };
+        if (originsError) throw originsError;
+        const originById = new Map((origins ?? []).map((origin) => [String(origin.id), origin] as const));
+        if (mensalidadeIds.some(id => !originById.has(id))) throw new Error("Não foi possível confirmar a origem das mensalidades.");
         const turmaIds = (origins ?? [])
           .map((origin) => origin.turma_id)
           .filter((id): id is string => Boolean(id));
         const { data: originTurmas } = turmaIds.length > 0
           ? await supabase.from("turmas").select("id, nome, turma_codigo").in("id", turmaIds)
           : { data: [] };
-        const turmaById = new Map((originTurmas ?? []).map((turma) => [String(turma.id), turma]));
+        const turmaById = new Map((originTurmas ?? []).map((turma) => [String(turma.id), turma] as const));
 
         const ms: Mensalidade[] = rawMensalidades
           .filter((m: any) => !m.status || ["pendente", "pago_parcial"].includes(String(m.status)))
@@ -386,7 +426,7 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
               id: String(m.id),
               nome: mes && ano ? `Mensalidade ${new Date(0, mes - 1).toLocaleString("pt-PT", { month: "short" })}/${ano}` : String(m.nome ?? "Mensalidade"),
               preco: Math.max(0, valor - pago),
-              atrasada: vencimento ? new Date(vencimento) < new Date() : Boolean(m.atrasada),
+              atrasada: vencimento ? isOverdueRematriculaDebt({ status: m.status, valor, valor_pago_total: pago, data_vencimento: String(vencimento) }) : Boolean(m.atrasada),
               referencia_mes: mes || undefined,
               referencia_ano: ano || undefined,
               origem_ano: origin?.ano_letivo ? String(origin.ano_letivo) : null,
@@ -402,23 +442,41 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
             const bKey = Number(b.referencia_ano ?? 0) * 100 + Number(b.referencia_mes ?? 0);
             return aKey - bKey;
           });
+        if (generation !== requestGeneration.current) return false;
         setMensalidades(ms);
+        lastLoadedStudentRef.current = alunoId;
+        setLastVerifiedAt(new Date());
+        setLoadError(false);
+        return true;
       } catch {
-        setAluno(null);
-        setMensalidades([]);
+        if (generation === requestGeneration.current) {
+          setLoadError(true);
+          // Keep the last confirmed snapshot visible (but inert) on refresh
+          // failure; never treat stale financial data as an updated saldo.
+          if (lastLoadedStudentRef.current !== alunoId) {
+            setAluno(null);
+            setMensalidades([]);
+          }
+        }
+        return false;
       } finally {
-        setLoading(false);
+        if (generation === requestGeneration.current) setLoading(false);
       }
     },
     [escolaId, academicYearId]
   );
 
   const clear = useCallback(() => {
+    requestGeneration.current += 1;
+    lastLoadedStudentRef.current = null;
     setAluno(null);
     setMensalidades([]);
+    setLastVerifiedAt(null);
+    setLoadError(false);
+    setLoading(false);
   }, []);
 
-  return { aluno, mensalidades, loading, load, clear };
+  return { aluno, mensalidades, loading, loadError, lastVerifiedAt, load, clear };
 }
 
 function useServicos(escolaId: string) {
@@ -612,14 +670,21 @@ function useCheckout({
   aluno: AlunoDossier | null;
   carrinho: ReturnType<typeof useCarrinho>;
   academicYearId: string | null;
-  onSuccess: () => void;
+  onSuccess: () => Promise<boolean>;
 }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [billingWindowIssue, setBillingWindowIssue] = useState<BillingWindowIssue | null>(null);
-  const [emittingDocId, setEmittingDocId] = useState<string | null>(null);
   const [printQueue, setPrintQueue] = useState<Array<{ label: string; url: string }>>([]);
+  const [receiptNotice, setReceiptNotice] = useState<{ scope: string; receipt: BalcaoReceiptStatus; paymentId: string | null } | null>(null);
+  const receiptScope = JSON.stringify([escolaId, aluno?.id, academicYearId]);
+  const confirmedReceipt = receiptNotice?.scope === receiptScope ? receiptNotice.receipt : null;
+  const receiptRecovery = useRef<AbortController | null>(null);
+  const [recoveringReceipt, setRecoveringReceipt] = useState(false);
+  useEffect(() => {
+    setRecoveringReceipt(false);
+    return () => { receiptRecovery.current?.abort(); receiptRecovery.current = null; };
+  }, [receiptNotice, receiptScope]);
   const checkoutRequestRef = useRef<{ fingerprint: string; key: string } | null>(null);
-  const documentRequestRef = useRef<Map<string, { fingerprint: string; key: string }>>(new Map());
   // Serviços que emitem documento e acabaram de ser pagos. O carrinho é limpo no
   // sucesso, e sem isto o item pago desaparecia do ecrã sem forma de emitir o
   // documento — que é exactamente o que faltava ao pagar uma declaração.
@@ -629,6 +694,17 @@ function useCheckout({
 
   const checkout = useCallback(async (): Promise<boolean> => {
     if (!aluno || !carrinho.prontoParaPagar) return false;
+    // Um rascunho antigo ainda pode conter serviços documentais no carrinho.
+    // Não permitir um segundo checkout para o mesmo serviço. O operador
+    // remove o item e processa-o na Central, preservando os restantes itens.
+    if (carrinho.itens.some((item) =>
+      item.tipo === "servico" && isTipoDocumentoEmitivel(getDocTipo(item))
+    )) {
+      error("Documentos são cobrados e emitidos na Central de Documentos. Remova-os do carrinho para continuar com os demais pagamentos.");
+      return false;
+    }
+    receiptRecovery.current?.abort();
+    setReceiptNotice(null);
     setIsSubmitting(true);
 
     try {
@@ -677,24 +753,39 @@ function useCheckout({
         throw new Error(json.error || "Erro ao processar pagamento");
       }
 
-      if (json.recibo?.print_url) {
-        // Antes isto era um `window.open` sem verificação nenhuma: com popups
-        // bloqueados o comprovativo de um pagamento já recebido desaparecia sem
-        // qualquer aviso. Agora, se não abrir, fica na fila de impressão.
-        const impressao = abrirParaImpressao(String(json.recibo.print_url));
-        if (!impressao.ok) {
-          setPrintQueue((prev) => [
-            { label: `Recibo — ${aluno.nome}`, url: impressao.url },
-            ...prev,
-          ]);
-        }
-      }
+      const receipt = resolveBalcaoReceipt(json.recibo);
       const documentosDoCheckout = carrinho.itens.filter(
         (item): item is Servico => item.tipo === "servico" && getDocTipo(item) !== null,
       );
       const settlement = resolveCheckoutPaymentState(json);
 
+      // Never expose a settled/approved display until the authoritative
+      // payment/saldo has been read back. A failed read is a recoverable
+      // outcome, not permission to replay the financial mutation.
+      const verified = await onSuccess();
+      if (!verified) {
+        setPagos([]);
+        setPendentes(documentosDoCheckout);
+        checkoutRequestRef.current = null;
+        carrinho.limpar();
+        error("Pagamento registado, mas não foi possível atualizar o saldo. Reabra o atendimento para conferir o estado antes de continuar.");
+        return true;
+      }
       if (settlement.state === "settled") {
+        setReceiptNotice({ scope: receiptScope, receipt, paymentId: getBalcaoReceiptPaymentId(json) });
+        if (receipt.state === "available") {
+          // Antes isto era um `window.open` sem verificação nenhuma: com popups
+          // bloqueados o comprovativo de um pagamento já recebido desaparecia sem
+          // qualquer aviso. Agora, se não abrir, fica na fila de impressão.
+          const impressao = abrirParaImpressao(receipt.url);
+          if (!impressao.ok) {
+            setPrintQueue((prev) => [
+              { label: `Recibo — ${aluno.nome}`, url: impressao.url },
+              ...prev,
+            ]);
+          }
+        }
+
         setPagos(documentosDoCheckout);
         setPendentes([]);
         success("Pagamento confirmado com sucesso.");
@@ -712,7 +803,6 @@ function useCheckout({
       setBillingWindowIssue(null);
       checkoutRequestRef.current = null;
       carrinho.limpar();
-      onSuccess();
       return true;
     } catch (err) {
       error(err instanceof Error ? err.message : "Nao foi possivel concluir o pagamento.");
@@ -720,7 +810,35 @@ function useCheckout({
     } finally {
       setIsSubmitting(false);
     }
-  }, [aluno, carrinho, escolaId, academicYearId, onSuccess, success, error]);
+  }, [aluno, carrinho, escolaId, academicYearId, receiptScope, onSuccess, success, error]);
+
+  const recoverReceipt = async () => {
+    const notice = receiptNotice;
+    if (!notice || notice.scope !== receiptScope || !notice.paymentId ||
+        notice.receipt.state !== "unavailable" || receiptRecovery.current) return;
+    const controller = new AbortController();
+    receiptRecovery.current = controller;
+    setRecoveringReceipt(true);
+    try {
+      const url = await findIssuedOperationalReceiptByPayment(notice.paymentId, {
+        escolaId, signal: controller.signal, attempts: 3,
+      });
+      if (controller.signal.aborted) return;
+      const receipt = resolveBalcaoReceipt({ ok: true, print_url: url });
+      if (receipt.state === "available") {
+        setReceiptNotice(current => current === notice ? { ...current, receipt } : current);
+      } else {
+        error("O recibo ainda está indisponível. Não repita o pagamento.");
+      }
+    } catch {
+      if (!controller.signal.aborted) error("Não foi possível consultar o recibo. Não repita o pagamento.");
+    } finally {
+      if (receiptRecovery.current === controller) {
+        receiptRecovery.current = null;
+        setRecoveringReceipt(false);
+      }
+    }
+  };
 
   const saveBillingWindow = useCallback(async (dataFim: string) => {
     if (!billingWindowIssue) return false;
@@ -741,72 +859,21 @@ function useCheckout({
     }
   }, [billingWindowIssue, error, success]);
 
-  const emitirDocumento = useCallback(
-    async (servico: Servico): Promise<string | null> => {
-      if (!aluno) return null;
-
-      const tipoDocumento = getDocTipo(servico);
-      if (!tipoDocumento) {
-        error(`O serviço "${servico.nome}" não tem um documento associado.`);
-        return null;
-      }
-      // `getTipoDocumentoFromCodigo` pode devolver tipos que a rota de emissão
-      // não aceita — "recibo" é o caso real, e existe no catálogo de serviços.
-      // Sem esta guarda o POST devolvia 400 e o operador via um erro genérico.
-      if (!isTipoDocumentoEmitivel(tipoDocumento)) {
-        error(`O serviço "${servico.nome}" é emitido pelo fluxo de pagamento, não pelo balcão.`);
-        return null;
-      }
-
-      const fingerprint = JSON.stringify({
-        escolaId,
-        alunoId: aluno.id,
-        servicoId: servico.id,
-        tipoDocumento,
-        anoLetivoId: academicYearId ?? null,
-      });
-      const previousRequest = documentRequestRef.current.get(servico.id);
-      const request =
-        previousRequest?.fingerprint === fingerprint
-          ? previousRequest
-          : { fingerprint, key: crypto.randomUUID() };
-      documentRequestRef.current.set(servico.id, request);
-
-      setEmittingDocId(servico.id);
-      try {
-        const resultado = await emitirDocumentoViaApi({
-          escolaId,
-          alunoId: aluno.id,
-          tipoDocumento,
-          idempotencyKey: request.key,
-          anoLetivoId: academicYearId,
-        });
-        if (!resultado.ok) {
-          // A chave permanece associada à tentativa: retry após timeout/500 não
-          // pode fabricar um segundo documento oficial.
-          error(resultado.error);
-          return null;
-        }
-        documentRequestRef.current.delete(servico.id);
-        return resultado.printUrl;
-      } finally {
-        setEmittingDocId(null);
-      }
-    },
-    [aluno, escolaId, academicYearId, error]
-  );
 
   return {
     isSubmitting,
-    emittingDocId,
     printQueue,
     setPrintQueue,
+    confirmedReceipt,
+    canRecoverReceipt: receiptNotice?.scope === receiptScope && Boolean(receiptNotice.paymentId),
+    recoveringReceipt,
+    recoverReceipt,
+    setReceiptNotice,
     pagos,
     setPagos,
     pendentes,
     setPendentes,
     checkout,
-    emitirDocumento,
     billingWindowIssue,
     setBillingWindowIssue,
     saveBillingWindow,
@@ -833,7 +900,7 @@ function StatusPill({ status }: { status: "em_dia" | "inadimplente" | "sem_matri
       Inadimplente
     </span>
   ) : status === "sem_matricula" ? (
-    <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600 uppercase tracking-wide">
+    <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-[10px] font-bold text-muted-foreground uppercase tracking-wide">
       Sem matricula
     </span>
   ) : (
@@ -843,17 +910,9 @@ function StatusPill({ status }: { status: "em_dia" | "inadimplente" | "sem_matri
   );
 }
 
-function Tag({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-[10px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full">
-      {children}
-    </span>
-  );
-}
-
 function SecaoLabel({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2 pl-1 font-mono">
+    <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2 pl-1 font-mono">
       {children}
     </p>
   );
@@ -868,9 +927,10 @@ function SecaoLabel({ children }: { children: React.ReactNode }) {
  */
 function CodigoEstado({ estado }: { estado: string }) {
   return (
-    <span className="mt-2 inline-block rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wide text-amber-800">
-      {estado}
-    </span>
+    <details className="mt-2 text-[11px] text-amber-900">
+      <summary className="cursor-pointer font-medium">Detalhes para suporte</summary>
+      <code className="mt-1 block break-all font-mono text-[10px]">{estado}</code>
+    </details>
   );
 }
 
@@ -893,167 +953,136 @@ type OperacaoCopy = {
 const ESTADO_OPERACAO: Record<RematriculaCardState | "CHECKING", OperacaoCopy> = {
   READY: {
     titulo: "Rematrícula escolar",
-    descricao: "O RAA autorizou a progressão e não há saldo em aberto. Selecione a turma destino e conclua.",
+    descricao: "Selecione a turma de destino.",
   },
   ACADEMIC_PENDING: {
-    titulo: "Notas ou dados académicos ainda pendentes",
-    descricao: "Conclua o fecho académico e verifique novamente.",
+    titulo: "Notas por concluir",
+    descricao: "Reveja as notas pendentes.",
   },
   ACADEMIC_REVIEW_REQUIRED: {
-    titulo: "Recurso académico pendente",
-    descricao: "O RAA exige concluir ou acompanhar o recurso antes de efetivar a rematrícula.",
+    titulo: "Recurso por resolver",
+    descricao: "Consulte o recurso pendente.",
   },
   ACADEMIC_CONDITIONAL_BLOCKED: {
-    titulo: "Inscrição condicional ainda bloqueada",
-    descricao: "O RAA reconhece a progressão condicional, mas a efetivação ainda depende da resolução indicada.",
+    titulo: "Inscrição condicional pendente",
+    descricao: "Consulte a pendência académica.",
   },
   ACADEMIC_ATTENDANCE_REVIEW_REQUIRED: {
-    titulo: "Retenção por faltas em validação",
-    descricao: "Reveja a frequência e a regra escolar antes de autorizar a nova matrícula na mesma classe.",
+    titulo: "Faltas por rever",
+    descricao: "Reveja a frequência do aluno.",
   },
   ACADEMIC_DISCIPLINARY_REVIEW_REQUIRED: {
-    titulo: "Decisão disciplinar necessária",
-    descricao: "A retenção por indisciplina exige decisão administrativa antes de qualquer nova matrícula.",
+    titulo: "Decisão disciplinar pendente",
+    descricao: "Consulte a decisão da direção.",
   },
   ACADEMIC_NOT_APPROVED: {
-    titulo: "Decisão RAA não autoriza progressão",
-    descricao: "A decisão académica vigente não permite efetivar a rematrícula para a etapa seguinte.",
+    titulo: "Progressão indisponível",
+    descricao: "Consulte o resultado académico.",
   },
   ACADEMIC_CYCLE_COMPLETED: {
-    titulo: "Ciclo académico concluído",
-    descricao: "Não há rematrícula para a classe seguinte; siga para o fecho e documentos finais.",
+    titulo: "Ciclo concluído",
+    descricao: "Consulte os documentos finais.",
   },
   RECONFIRMATION_REQUIRED: {
     titulo: "Pagar taxa de rematrícula",
-    descricao: "O aluno já está matriculado; cobra-se apenas a taxa, sem alterar turma ou classe.",
+    descricao: "Conclua apenas a taxa de rematrícula.",
   },
   DOCUMENT_PENDING: {
-    titulo: "Emitir comprovativo pendente",
-    descricao: "O pagamento e o recibo já foram confirmados; falta apenas emitir o comprovativo.",
+    titulo: "Comprovativo por emitir",
+    descricao: "Emita o comprovativo.",
   },
   ACADEMIC_HISTORY_PENDING: {
-    titulo: "Reconciliar histórico académico",
-    descricao: "A matrícula e o pagamento estão concluídos. Falta apenas registar o fecho académico da matrícula de origem.",
+    titulo: "Histórico por concluir",
+    descricao: "Conclua o registo académico de origem.",
   },
   FINALIST_PENDING: {
-    titulo: "Finalista: decidir continuidade",
-    descricao: "Cobrar a taxa e escolher entre continuar os estudos ou concluir.",
+    titulo: "Continuidade por definir",
+    descricao: "Confirme o próximo percurso do aluno.",
   },
   CHECKING: {
-    titulo: "A verificar se o aluno pode ser rematriculado…",
-    descricao: "Aguarde alguns segundos; esta leitura é automática.",
+    titulo: "A verificar rematrícula…",
+    descricao: "",
   },
   ALREADY_COMPLETED: {
-    titulo: "Rematrícula já concluída neste ano letivo",
-    descricao: "Não há nada a cobrar — o aluno já está matriculado.",
+    titulo: "Rematrícula concluída",
+    descricao: "Sem nova cobrança.",
   },
   DEBT_BLOCKED: {
-    titulo: "Saldo em aberto impede a rematrícula",
-    descricao: "Regularize todos os saldos da matrícula de origem antes de continuar.",
+    titulo: "Saldo em atraso",
+    descricao: "Regularize o saldo antes de continuar.",
   },
   PRICE_NOT_CONFIGURED: {
-    titulo: "Taxa de rematrícula sem valor definido",
-    descricao: "Defina o valor da taxa nas configurações da escola para ativar esta operação.",
+    titulo: "Taxa por configurar",
+    descricao: "Defina o valor da taxa.",
+  },
+  DESTINATION_ENROLLED: {
+    titulo: "Já matriculado",
+    descricao: "Consulte a matrícula de destino.",
   },
   SOURCE_RECORD_REQUIRED: {
-    titulo: "Falta a matrícula de origem",
-    descricao: "Não se encontra a matrícula anterior deste aluno; regularize o vínculo de origem antes de continuar.",
+    titulo: "Matrícula anterior em falta",
+    descricao: "Confirme a matrícula de origem.",
   },
   WINDOW_CLOSED: {
-    titulo: "O período de rematrícula está fechado",
-    descricao: "Abra uma janela de rematrícula para este ano letivo antes de iniciar novas operações.",
+    titulo: "Período encerrado",
+    descricao: "Reabertura pela direção.",
+  },
+  TARGET_YEAR_NOT_CONFIGURED: {
+    titulo: "Ano de destino por configurar",
+    descricao: "Configure o ano e as turmas.",
   },
   PAYMENT_IN_PROGRESS: {
-    titulo: "Pagamento de rematrícula já iniciado",
-    descricao: "Não será criada nova cobrança; confirme a liquidação no aviso acima.",
+    titulo: "Pagamento em curso",
+    descricao: "Verifique a liquidação. Não cobrar novamente.",
   },
   PENDING_ORDER_REVIEW: {
-    titulo: "Pagamento iniciado mas não liquidado",
-    descricao: "Resolva o pedido pendente no aviso acima antes de cobrar.",
+    titulo: "Pagamento por confirmar",
+    descricao: "Verifique o pedido antes de nova cobrança.",
   },
   RECONCILIATION_REQUIRED: {
-    titulo: "Pagamento recebido — falta concluir a matrícula",
-    descricao: "Registe a decisão académica no aviso acima para concluir.",
+    titulo: "Pagamento confirmado · matrícula pendente",
+    descricao: "Conclua a matrícula sem nova cobrança.",
   },
   LEGACY_REVIEW_REQUIRED: {
-    titulo: "Pedido antigo por resolver",
-    descricao: "Resolva o pedido no aviso acima antes de iniciar a rematrícula.",
+    titulo: "Pedido anterior por resolver",
+    descricao: "Resolva o pedido anterior.",
   },
   ERROR: {
-    titulo: "Não foi possível verificar a rematrícula",
-    descricao: "Consulte a mensagem acima. Se o erro persistir, tente novamente mais tarde.",
+    titulo: "Situação académica indisponível",
+    descricao: "Tente novamente.",
   },
 };
 
 function AlunoCard({ aluno, onTrocarAluno }: { aluno: AlunoDossier; onTrocarAluno: () => void }) {
-  const inadimplente = aluno.status_financeiro === "inadimplente";
-  const semMatricula = aluno.status_financeiro === "sem_matricula";
-
   return (
-    <div className="xl:col-span-4 rounded-2xl border border-slate-200 bg-white shadow-sm p-5 space-y-3.5 h-fit">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Avatar url={aluno.foto_url} nome={aluno.nome} size="lg" />
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-0.5 font-mono">Situacao</span>
-            <StatusPill status={aluno.status_financeiro} />
-          </div>
+    <section aria-label="Aluno em atendimento"
+      className="xl:col-span-4 h-fit space-y-3 rounded-xl border border-border bg-card p-4">
+      <div className="flex items-start gap-3">
+        <Avatar url={aluno.foto_url} nome={aluno.nome} size="lg" />
+        <div className="min-w-0 flex-1">
+          <h2 className="break-words text-sm font-semibold text-foreground">{aluno.nome}</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {[
+              aluno.numero_processo ? "Proc. " + aluno.numero_processo : null,
+              aluno.classe || null,
+              aluno.turma_codigo ? "Turma " + aluno.turma_codigo : null,
+            ].filter(Boolean).join(" · ")}
+          </p>
         </div>
+        <button type="button" onClick={onTrocarAluno}
+          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber">
+          <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" /> Trocar
+        </button>
       </div>
-
-      <div className="pt-0.5">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="text-base font-black text-slate-900 leading-snug break-words">{aluno.nome}</h2>
-          <button
-            type="button"
-            onClick={onTrocarAluno}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[10px] font-bold text-slate-500 hover:border-amber hover:text-slate-900"
-          >
-            <ArrowRightLeft className="h-3 w-3" />
-            Trocar
-          </button>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+        <StatusPill status={aluno.status_financeiro} />
+        {aluno.status_financeiro === "inadimplente" && (
+          <strong className="text-sm font-semibold tabular-nums text-rose-700">
+            {kwanza.format(aluno.divida_total)}
+          </strong>
+        )}
       </div>
-
-      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
-        <Tag>Proc. {aluno.numero_processo}</Tag>
-        {aluno.turma_codigo && <Tag>Turma {aluno.turma_codigo}</Tag>}
-        {aluno.curso_codigo && <Tag>Curso {aluno.curso_codigo}</Tag>}
-        {aluno.classe && <Tag>Classe {aluno.classe}</Tag>}
-      </div>
-
-      {inadimplente ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50/80 p-3.5">
-          <div className="flex items-center gap-2 mb-1">
-            <AlertCircle className="h-4 w-4 text-rose-600" />
-            <p className="text-[10px] font-bold uppercase tracking-widest text-rose-600 font-mono">
-              Divida acumulada
-            </p>
-          </div>
-          <p className="text-2xl font-black text-rose-700 font-sora">{kwanza.format(aluno.divida_total)}</p>
-        </div>
-      ) : semMatricula ? (
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center gap-3">
-          <div className="p-2 rounded-full bg-slate-200">
-            <Info className="h-4 w-4 text-slate-600" />
-          </div>
-          <div>
-            <p className="text-xs font-bold text-slate-700">Sem matricula neste ano</p>
-            <p className="text-[11px] text-slate-500">Nenhuma mensalidade foi lancada.</p>
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-emerald/20 bg-emerald/5 p-3.5 flex items-center gap-3">
-          <div className="p-2 rounded-full bg-emerald/10">
-            <CheckCircle className="h-4 w-4 text-emerald" />
-          </div>
-          <div>
-            <p className="text-xs font-bold text-emerald">Situacao regular</p>
-            <p className="text-[11px] text-emerald/70">Nenhuma pendencia.</p>
-          </div>
-        </div>
-      )}
-    </div>
+    </section>
   );
 }
 
@@ -1081,6 +1110,13 @@ function CommandCenterOverview({
 
   const rematriculaActionable = new Set<RematriculaCardState | "CHECKING">([
     "READY",
+    "ACADEMIC_PENDING",
+    "ACADEMIC_REVIEW_REQUIRED",
+    "ACADEMIC_CONDITIONAL_BLOCKED",
+    "ACADEMIC_ATTENDANCE_REVIEW_REQUIRED",
+    "ACADEMIC_DISCIPLINARY_REVIEW_REQUIRED",
+    "ACADEMIC_NOT_APPROVED",
+    "ACADEMIC_CYCLE_COMPLETED",
     "RECONFIRMATION_REQUIRED",
     "DOCUMENT_PENDING",
     "ACADEMIC_HISTORY_PENDING",
@@ -1096,26 +1132,32 @@ function CommandCenterOverview({
       ? {
           eyebrow: "Precisa de atenção",
           title: `${overdue.length} mensalidade${overdue.length === 1 ? "" : "s"} em atraso`,
-          description: "Regularize o saldo para evitar bloqueios em operações académicas.",
+          description: "",
           value: kwanza.format(overdueTotal),
           actionId: "payment" as BalcaoActionId,
-          actionLabel: "Regularizar",
+          actionLabel: "Ver mensalidades",
           tone: "danger" as const,
         }
       : rematriculaState && rematriculaActionable.has(rematriculaState)
         ? {
             eyebrow: "Próxima ação",
             title: rematriculaCopy?.titulo ?? "Rematrícula",
-            description: rematriculaCopy?.descricao ?? "Verifique o estado da rematrícula.",
+            description: "",
             value: null,
-            actionId: "reenrollment" as BalcaoActionId,
-            actionLabel: "Continuar",
+            actionId: (rematriculaState === "DEBT_BLOCKED" ? "payment" : "reenrollment") as BalcaoActionId,
+            actionLabel: rematriculaState === "DEBT_BLOCKED" ? "Ver saldo em atraso"
+              : rematriculaState === "READY" ? "Continuar rematrícula"
+              : rematriculaState === "RECONFIRMATION_REQUIRED" ? "Ver taxa"
+              : rematriculaState === "DOCUMENT_PENDING" ? "Ver comprovativo"
+              : "Ver situação académica",
             tone: "attention" as const,
           }
         : {
             eyebrow: "Situação atual",
-            title: "Nenhuma pendência crítica",
-            description: "O atendimento pode continuar normalmente.",
+            title: rematriculaState === "CHECKING" ? "A verificar situação…" :
+              rematriculaState === null ? "Situação académica indisponível" :
+              "Sem ação prioritária",
+            description: "",
             value: null,
             actionId: null,
             actionLabel: null,
@@ -1124,7 +1166,7 @@ function CommandCenterOverview({
 
   const financeValue =
     aluno.status_financeiro === "inadimplente"
-      ? kwanza.format(overdueTotal || aluno.divida_total)
+      ? (overdue.length > 0 ? "Em atraso" : kwanza.format(aluno.divida_total))
       : aluno.status_financeiro === "sem_matricula"
         ? "Sem matrícula"
         : "Em dia";
@@ -1162,113 +1204,67 @@ function CommandCenterOverview({
       description:
         overdue.length > 0
           ? `${overdue.length} cobrança${overdue.length === 1 ? "" : "s"} vencida${overdue.length === 1 ? "" : "s"}`
-          : "Nenhuma cobrança vencida",
+          : "",
       value: financeValue,
       tone: financeTone,
     },
     {
       id: "reenrollment",
-      title: "Rematrícula",
-      description: rematriculaCopy?.descricao ?? "Sem operação disponível neste momento.",
+      title: "Situação académica",
+      description: "",
       value: rematriculaValue,
       tone: rematriculaTone,
     },
     {
       id: "document",
       title: "Documentos",
-      description: "Emitir declarações e outros documentos do aluno",
+      description: "",
       value: documents.length > 0 ? `${documents.length} ${documents.length === 1 ? "disponível" : "disponíveis"}` : "Nenhum",
       tone: "neutral",
     },
   ];
-
-  const priorityClass =
-    priority.tone === "danger"
-      ? "border-rose-200 bg-rose-50/70"
-      : priority.tone === "attention"
-        ? "border-amber-200 bg-amber-50/70"
-        : "border-emerald-200 bg-emerald-50/60";
-
-  const priorityTitleClass =
-    priority.tone === "danger"
-      ? "text-rose-950"
-      : priority.tone === "attention"
-        ? "text-amber-950"
-        : "text-emerald-950";
+  const secondaryRows = rows.filter((row) => row.id !== priority.actionId);
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
-            Visão geral
-          </p>
-          <h2 className="mt-1 text-lg font-black text-slate-900">
-            O que precisa de atenção agora
-          </h2>
-        </div>
-        <button
-          type="button"
-          onClick={onTrocarAluno}
-          className="shrink-0 text-xs font-bold text-slate-500 transition hover:text-slate-900"
-        >
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-base font-semibold text-foreground">Resumo</h2>
+        <button type="button" onClick={onTrocarAluno}
+          className="text-xs font-medium text-muted-foreground hover:text-foreground">
           Trocar aluno
         </button>
       </div>
 
-      <div className={`rounded-xl border p-4 sm:p-5 ${priorityClass}`}>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      {priority.actionId && priority.actionLabel ? (
+        <section aria-label="Próxima ação" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
-              {priority.eyebrow}
-            </p>
-            <h3 className={`mt-1 text-base font-black ${priorityTitleClass}`}>
-              {priority.title}
-            </h3>
-            <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-600">
-              {priority.description}
-            </p>
+            <p className="text-xs font-medium text-muted-foreground">Próxima ação</p>
+            <p className="mt-1 text-sm font-semibold text-foreground">{priority.title}</p>
+            {priority.value && <p className="mt-1 text-sm font-medium tabular-nums text-foreground">{priority.value}</p>}
           </div>
+          <button type="button" onClick={() => onNavigate?.(priority.actionId!)}
+            className="min-h-10 rounded-xl bg-amber px-4 py-2.5 text-xs font-semibold text-white hover:brightness-95">
+            {priority.actionLabel}
+          </button>
+        </section>
+      ) : (
+        <p role="status" className="text-sm text-muted-foreground">{priority.title}</p>
+      )}
 
-          <div className="flex shrink-0 items-center gap-3">
-            {priority.value ? (
-              <strong className="text-base font-black text-slate-900">
-                {priority.value}
-              </strong>
-            ) : null}
-            {priority.actionId && priority.actionLabel ? (
-              <button
-                type="button"
-                onClick={() => onNavigate?.(priority.actionId!)}
-                className="rounded-xl bg-amber px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:brightness-95"
-              >
-                {priority.actionLabel}
-              </button>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      <div>
-        <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-          Situação do aluno
-        </p>
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          {rows.map((row, index) => (
+      <section aria-label="Áreas do atendimento">
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          {secondaryRows.map((row, index) => (
             <button
               key={row.id}
               type="button"
               onClick={() => onNavigate?.(row.id)}
               className={[
-                "flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition hover:bg-slate-50 sm:px-5",
-                index > 0 ? "border-t border-slate-100" : "",
+                "flex min-h-12 w-full items-center justify-between gap-4 px-4 py-3 text-left transition hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber sm:px-5",
+                index > 0 ? "border-t border-border" : "",
               ].join(" ")}
             >
               <div className="min-w-0">
-                <p className="text-sm font-bold text-slate-900">{row.title}</p>
-                <p className="mt-0.5 truncate text-xs text-slate-500">
-                  {row.description}
-                </p>
+                <p className="text-sm font-medium text-foreground">{row.title}</p>
               </div>
               <div className="flex shrink-0 items-center gap-3">
                 <span
@@ -1278,34 +1274,22 @@ function CommandCenterOverview({
                       ? "text-rose-700"
                       : row.tone === "success"
                         ? "text-emerald"
-                        : "text-slate-600",
+                        : "text-muted-foreground",
                   ].join(" ")}
                 >
                   {row.value}
                 </span>
-                <span aria-hidden="true" className="text-slate-300">
-                  →
-                </span>
+                <span aria-hidden="true" className="text-muted-foreground">›</span>
               </div>
             </button>
           ))}
         </div>
-      </div>
+      </section>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-        <p className="text-xs text-slate-400">
-          Proc. {aluno.numero_processo}
-          {aluno.classe ? ` · ${aluno.classe}` : ""}
-          {aluno.turma_codigo ? ` · Turma ${aluno.turma_codigo}` : ""}
-        </p>
-        <button
-          type="button"
-          onClick={() => onNavigate?.("profile")}
-          className="text-xs font-bold text-emerald transition hover:underline"
-        >
-          Ver perfil completo →
-        </button>
-      </div>
+      <button type="button" onClick={() => onNavigate?.("profile")}
+        className="text-xs font-medium text-emerald hover:underline">
+        Abrir ficha do aluno
+      </button>
     </div>
   );
 }
@@ -1325,13 +1309,26 @@ function Catalogo({
   rematriculaState,
   rematriculaPrice,
   rematriculaAnoLabel,
+  rematriculaContextYear,
   rematriculaAcademic,
+  rematriculaOrigemAno,
+  rematriculaCanWriteGrades,
+  rematriculaReconciliation,
+  rematriculaCohort,
+  raaMatriculaId,
+  raaAlunoId,
+  onLancarNota,
+  onLancarNotaHistorica,
+  onDocumentos,
+  raaDocumentsOpen,
+  onCloseRaaDocuments,
   reconcilingPedido,
   rematriculaError,
   onResolverPedido,
   onResolverReconciliacao,
   onCancelPendingPedido,
   onRefreshRematricula,
+  onStartEnrollment,
   onRematricula,
   onRegularize,
 }: {
@@ -1351,19 +1348,33 @@ function Catalogo({
   rematriculaState: RematriculaCardState | "CHECKING" | null;
   rematriculaPrice: number | null;
   rematriculaAnoLabel: string | null;
-  rematriculaAcademic: {
-    reason?: string;
-    disciplina_ids_pendentes?: string[];
-  } | null | undefined;
+  rematriculaContextYear: { id: string; ano: number; label: string } | null;
+  rematriculaAcademic: RaaBalcaoAcademic | null | undefined;
+  rematriculaOrigemAno: number | null;
+  rematriculaCanWriteGrades: boolean;
+  rematriculaReconciliation?: { can_link_existing_enrollment?: boolean } | null;
+  rematriculaCohort: { codigo: string; nome: string; modo: string } | null;
+  raaMatriculaId: string | null;
+  raaAlunoId: string | null;
+  onLancarNota: (trimestre?: 1 | 2 | 3 | null, disciplinaId?: string | null) => void;
+  onLancarNotaHistorica: (disciplinaId?: string | null) => void;
+  onDocumentos: () => void;
+  raaDocumentsOpen: boolean;
+  onCloseRaaDocuments: () => void;
   reconcilingPedido: boolean;
   rematriculaError: string | null;
   onResolverPedido: () => Promise<void>;
   onResolverReconciliacao: () => void;
   onCancelPendingPedido: () => Promise<void>;
   onRefreshRematricula: () => Promise<unknown>;
+  onStartEnrollment?: () => void;
   onRematricula: () => void;
   onRegularize: () => void;
 }) {
+  const assistHost=useOperationalResolution();
+  const pathname=usePathname();
+  const schoolParam=getEscolaParamFromPath(pathname);
+  const destinationPricesHref=assistHost?.available&&schoolParam&&rematriculaContextYear?.id?buildContextualPortalHref(schoolParam,"/financeiro/tabelas-mensalidade?"+new URLSearchParams({view:"precos",ano_letivo_id:rematriculaContextYear.id}).toString(),pathname):null;
   const atrasadas = useMemo(
     () => mensalidades
       .filter((m) => m.atrasada)
@@ -1390,21 +1401,40 @@ function Catalogo({
   );
 
   const servicoBtnCls = (busy: boolean) =>
-    `p-3 rounded-xl border border-slate-200/90 bg-slate-50/70 text-left transition-all hover:bg-white hover:border-amber hover:shadow-xs ${
+    `p-3 rounded-xl border border-border/90 bg-muted/70 text-left transition-all hover:bg-card hover:border-amber hover:shadow-xs ${
       busy ? "opacity-50 cursor-not-allowed" : ""
     }`;
 
   const operacaoCopy = rematriculaState ? ESTADO_OPERACAO[rematriculaState] : null;
+  // Settled payment plus an already enrolled destination is a linkage task,
+  // not an invitation to choose another turma or force academic grades.
+  const paidExistingDestination = view === "reenrollment" &&
+    rematriculaState === "RECONCILIATION_REQUIRED" &&
+    rematriculaReconciliation?.can_link_existing_enrollment === true;
+  // A paid or pre-enrolled destination must never hide a separate origin
+  // academic blocker. This changes presentation, not RAA eligibility.
+  const academicBlocker = raaBalcaoPlan(
+    raaBalcaoEffectiveStatus(rematriculaState, rematriculaAcademic),
+  );
+  const showAcademicResolution = !paidExistingDestination || Boolean(academicBlocker);
+  const historicalRecovery = rematriculaOrigemAno !== null &&
+    rematriculaContextYear !== null &&
+    rematriculaOrigemAno === rematriculaContextYear.ano - 1 &&
+    Boolean(raaMatriculaId);
   const selectedCount = selectedItemKeys.size;
 
+  // The active enrollment wizard owns destination, quote and confirmation.
+  // Do not repeat a second non-actionable "Pode continuar" card above it.
+  if (view === "reenrollment" && rematriculaState === "READY") return null;
+
   return (
-    <div className={`${view === "all" ? "xl:col-span-8" : "xl:col-span-12"} rounded-xl border border-slate-200 bg-white p-5 sm:p-6`}>
+    <div className={`${view === "all" ? "xl:col-span-8" : "xl:col-span-12"} ${view === "reenrollment" ? "text-foreground" : "rounded-xl border border-border bg-card p-5 sm:p-6"}`}>
       {view === "payment" ? (
-        <div className="mb-5 flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="mb-5 flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Pagamento</p>
-            <h2 className="mt-1 text-base font-black text-slate-900">O que será pago agora?</h2>
-            <p className="mt-1 text-xs leading-5 text-slate-500">Selecione mensalidades ou serviços. O total é calculado automaticamente.</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Pagamento</p>
+            <h2 className="mt-1 text-base font-black text-foreground">O que será pago agora?</h2>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">Selecione mensalidades ou serviços. O total é calculado automaticamente.</p>
           </div>
           {selectedCount > 0 ? (
             <a
@@ -1415,24 +1445,16 @@ function Catalogo({
             </a>
           ) : null}
         </div>
-      ) : view === "reenrollment" ? (
-        <div className="mb-5 border-b border-slate-100 pb-4">
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Rematrícula</p>
-          <h2 className="mt-1 text-base font-black text-slate-900">O que precisa concluir?</h2>
-          <p className="mt-1 text-xs leading-5 text-slate-500">
-            Confirme a situação académica, resolva bloqueios e avance para a cobrança quando estiver elegível.
-          </p>
-        </div>
       ) : view === "all" ? (
         <div className="mb-4 flex items-center gap-2">
           <Plus className="h-4 w-4 text-amber" />
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-500 font-mono">Adicionar item</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground font-mono">Adicionar item</p>
         </div>
       ) : null}
 
       {/* No painel de pagamentos o próprio Command Center já controla o scroll.
           Nos fluxos legados, preserva-se o limite interno anterior. */}
-      <div className={view === "payment" ? "space-y-5" : "space-y-6 xl:max-h-[620px] xl:overflow-y-auto xl:pr-2"}>
+      <div className={view === "payment" ? "space-y-5" : view === "reenrollment" ? "mt-5 space-y-5" : "space-y-6 xl:max-h-[620px] xl:overflow-y-auto xl:pr-2"}>
         {(view === "all" || view === "payment") && dividaHistorica.total > 0 && (
           <div
             data-balcao-action="payment"
@@ -1448,7 +1470,7 @@ function Catalogo({
             <button
               type="button"
               onClick={onRegularize}
-              className="shrink-0 rounded-xl bg-slate-950 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800"
+              className="shrink-0 rounded-xl bg-klasse-gold px-4 py-2.5 text-xs font-bold text-klasse-gold-900 transition hover:brightness-95"
             >
               Regularizar dívida
             </button>
@@ -1458,26 +1480,22 @@ function Catalogo({
           <div data-balcao-action="reenrollment">
             <div className={["mb-2 flex items-center gap-3", view === "reenrollment" ? "justify-end" : "justify-between"].join(" ")}>
               {view === "all" ? <SecaoLabel>Operações escolares</SecaoLabel> : null}
-              {rematriculaAnoLabel && (
-                <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">
+              {view !== "reenrollment" && rematriculaAnoLabel && (
+                <span className="rounded-full bg-muted px-2 py-1 text-[10px] font-bold text-muted-foreground">
                   Ano: {rematriculaAnoLabel}
                 </span>
               )}
             </div>
             {rematriculaState === "DEBT_BLOCKED" ? (
               <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4">
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-rose-600">Bloqueio financeiro</p>
-                <div className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <p className="text-sm font-black text-rose-950">Saldo vencido impede a rematrícula</p>
-                    <p className="mt-1 text-xs leading-5 text-rose-700">
-                      Regularize as mensalidades da matrícula de origem antes de escolher a turma destino.
-                    </p>
+                    <p className="text-sm font-black text-rose-950">Mensalidades vencidas</p>
                   </div>
                   <button
                     type="button"
                     onClick={onRegularize}
-                    className="shrink-0 rounded-xl bg-slate-950 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800"
+                    className="shrink-0 rounded-xl bg-klasse-gold px-4 py-2.5 text-xs font-bold text-klasse-gold-900 transition hover:brightness-95"
                   >
                     Regularizar dívida
                   </button>
@@ -1486,21 +1504,20 @@ function Catalogo({
             ) : null}
 
             {rematriculaState === "PRICE_NOT_CONFIGURED" ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-700">Configuração necessária</p>
-                <p className="mt-1 text-sm font-black text-amber-950">Taxa de rematrícula sem valor definido</p>
-                <p className="mt-1 text-xs leading-5 text-amber-800">
-                  Defina o valor da taxa para a classe destino antes de iniciar uma nova cobrança.
-                </p>
+              <div className="rounded-xl border border-border bg-card p-4">
+                <p className="text-sm leading-relaxed text-foreground">Reparei que ainda falta uma taxa de rematrícula válida para esta classe{rematriculaContextYear ? ` no ano ${rematriculaContextYear.label}` : ""}. Isso impede a confirmação da rematrícula.{!destinationPricesHref && " Peça ao responsável financeiro para configurar o valor."}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {destinationPricesHref&&<Link href={destinationPricesHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900">Configurar preço (nova aba)</Link>}
+                  <button type="button" onClick={()=>void onRefreshRematricula()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium text-foreground"><RefreshCw size={16}/> Verificar preço</button>
+                </div>
               </div>
             ) : null}
 
             {rematriculaState === "ALREADY_COMPLETED" ? (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald">Concluída</p>
-                <p className="mt-1 text-sm font-black text-emerald-950">Rematrícula já concluída</p>
-                <p className="mt-1 text-xs leading-5 text-emerald-800">
-                  O aluno já está matriculado em {rematriculaAnoLabel ?? "este ano letivo"}. Não faça uma nova cobrança.
+                <p className="text-sm font-bold text-emerald-950">Rematrícula concluída</p>
+                <p className="mt-1 text-xs text-emerald-800">
+                  {rematriculaAnoLabel ?? "Ano atual"} · Não cobrar novamente.
                 </p>
               </div>
             ) : null}
@@ -1509,9 +1526,8 @@ function Catalogo({
               <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
                 <strong className="block text-amber-950">Pedido antigo por resolver</strong>
                 <p className="mt-1">
-                  Existe um pedido de rematrícula anterior sem ano letivo associado. Vai ser ligado a{" "}
-                  {rematriculaAnoLabel ?? "o ano letivo atual"} e substituído por uma operação válida —
-                  o aluno <strong>não paga duas vezes</strong>.
+                  Pedido anterior sem ano letivo · Associe a{" "}
+                  {rematriculaAnoLabel ?? "o ano atual"}, sem cobrar novamente.
                 </p>
                 <CodigoEstado estado="LEGACY_REVIEW_REQUIRED" />
                 <button
@@ -1529,11 +1545,12 @@ function Catalogo({
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                   <div>
-                    <strong className="block">Pagamento recebido — falta concluir a matrícula</strong>
-                    <p className="mt-1 text-amber-900/80">
-                      Não cobre novamente. Escolha a turma/classe de destino e conclua a matrícula
-                      neste mesmo atendimento.
-                    </p>
+                    <strong className="block">{paidExistingDestination
+                      ? "Pagamento confirmado · matrícula por concluir"
+                      : "Pagamento confirmado · matrícula por concluir"}</strong>
+                    <p className="mt-1 text-amber-900/80">{paidExistingDestination
+                      ? "Concluir a matrícula existente, sem nova cobrança."
+                      : "Resolva as pendências para concluir, sem cobrar novamente."}</p>
                     <CodigoEstado estado="RECONCILIATION_REQUIRED" />
                   </div>
                 </div>
@@ -1543,7 +1560,8 @@ function Catalogo({
                   disabled={reconcilingPedido}
                   className="mt-3 inline-flex w-full items-center justify-center rounded-lg bg-amber-600 px-3 py-2 font-bold text-white hover:bg-amber-700 disabled:cursor-wait disabled:opacity-60"
                 >
-                  {reconcilingPedido ? "A concluir a matrícula…" : "Registar decisão e concluir a matrícula"}
+                  {reconcilingPedido ? "A reconciliar…" :
+                    paidExistingDestination ? "Concluir matrícula já paga" : "Resolver pendências e concluir"}
                 </button>
               </div>
             ) : null}
@@ -1554,8 +1572,7 @@ function Catalogo({
                   <div>
                     <strong className="block">Pagamento iniciado mas não liquidado</strong>
                     <p className="mt-1 text-amber-900/80">
-                      Ficou uma tentativa de pagamento aberta, sem dinheiro recebido nem comprovativo.
-                      Cancele-a aqui e cobre de novo — <strong>o aluno não paga duas vezes</strong>.
+                      Tentativa de pagamento em aberto. Cancele-a antes de iniciar outra cobrança.
                     </p>
                     <CodigoEstado estado="PENDING_ORDER_REVIEW" />
                   </div>
@@ -1575,10 +1592,9 @@ function Catalogo({
                 <div className="flex items-start gap-2">
                   <Loader2 className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                   <div>
-                    <strong className="block">Pagamento de rematrícula já iniciado</strong>
+                    <strong className="block">Pagamento em curso</strong>
                     <p className="mt-1 text-amber-900/80">
-                      Já existe um pagamento a decorrer, por isso não se cria outro. Confirme aqui se
-                      o dinheiro entrou; se ainda não entrou, aguarde a validação.
+                      Confirme a liquidação antes de continuar. Não inicie nova cobrança.
                     </p>
                     <CodigoEstado estado="PAYMENT_IN_PROGRESS" />
                   </div>
@@ -1594,142 +1610,93 @@ function Catalogo({
                 </button>
               </div>
             ) : null}
-            {rematriculaState === "WINDOW_CLOSED" ? (
-              <div className="mb-2 rounded-xl border border-slate-300 bg-slate-50 p-3.5 text-xs text-slate-700">
-                <strong className="block text-slate-900">Período de rematrícula fechado</strong>
-                <p className="mt-1">
-                  A escola ainda não tem uma janela de rematrícula aberta para{" "}
-                  {rematriculaAnoLabel ?? "este ano letivo"}. Abra-a antes de iniciar novas operações.
-                </p>
-                <CodigoEstado estado="WINDOW_CLOSED" />
-              </div>
-            ) : null}
-            {rematriculaState === "ACADEMIC_PENDING" ? (
+            {rematriculaState === "TARGET_YEAR_NOT_CONFIGURED" ? (
               <div className="mb-2 rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
-                <strong className="block">Rematrícula bloqueada: faltam notas ou dados académicos</strong>
-                <p className="mt-1 text-amber-900/80">
-                  Não existe bypass por “lançar depois”. Conclua os dados exigidos pelo RAA e verifique novamente.
+                <strong className="block">Ano letivo de destino não configurado</strong>
+                <p className="mt-1">
+                  Configure {rematriculaAnoLabel ?? "o ano seguinte"} e as turmas na Administração.
+                  Nenhuma cobrança foi criada.
                 </p>
-                <CodigoEstado estado="ACADEMIC_PENDING" />
-                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <Link href="/secretaria/notas" className="rounded-xl bg-amber-700 px-3 py-2 text-center font-bold text-white hover:bg-amber-800">
-                    Abrir notas
-                  </Link>
-                  <button type="button" onClick={() => void onRefreshRematricula()} className="rounded-xl border border-amber-300 bg-white px-3 py-2 font-bold text-amber-900 hover:bg-amber-100">
-                    Verificar novamente
-                  </button>
-                </div>
+                <CodigoEstado estado="TARGET_YEAR_NOT_CONFIGURED" />
               </div>
             ) : null}
-            {rematriculaState === "ACADEMIC_REVIEW_REQUIRED" ? (
-              <div className="mb-2 rounded-xl border border-sky-200 bg-sky-50 p-3.5 text-xs text-sky-950">
-                <strong className="block">Recurso académico em aberto</strong>
-                <p className="mt-1 text-sky-900/80">
-                  {rematriculaAcademic?.reason ?? "O RAA ainda não autorizou a efetivação da rematrícula."}
+            {view === "reenrollment" && rematriculaState === "SOURCE_RECORD_REQUIRED" && (
+              <div role="status" className="mb-3 rounded-xl border border-border bg-muted/20 p-4">
+                <p className="text-sm font-semibold text-foreground">Matrícula de origem por confirmar</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Confirme a matrícula de origem antes de lançar notas ou continuar.
                 </p>
-                {(rematriculaAcademic?.disciplina_ids_pendentes?.length ?? 0) > 0 ? (
-                  <p className="mt-2 font-semibold">
-                    Disciplinas pendentes: {rematriculaAcademic?.disciplina_ids_pendentes?.length}
-                  </p>
+                {onStartEnrollment ? (
+                  <button type="button" onClick={onStartEnrollment}
+                    className="mt-3 inline-flex min-h-10 items-center rounded-xl bg-amber px-4 py-2 text-xs font-semibold text-white hover:brightness-95">
+                    Abrir matrícula no Balcão
+                  </button>
+                ) : rematriculaAcademic?.source?.matricula_id ? (
+                  <button type="button" onClick={() => void onRefreshRematricula()}
+                    className="mt-3 inline-flex min-h-10 items-center rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted">
+                    Verificar matrícula novamente
+                  </button>
                 ) : null}
-                <CodigoEstado estado="ACADEMIC_REVIEW_REQUIRED" />
-                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <Link href="/secretaria/raa/reapreciacoes" className="rounded-xl bg-sky-700 px-3 py-2 text-center font-bold text-white hover:bg-sky-800">
-                    Abrir recursos
-                  </Link>
-                  <button type="button" onClick={() => void onRefreshRematricula()} className="rounded-xl border border-sky-200 bg-white px-3 py-2 font-bold text-sky-900 hover:bg-sky-100">
-                    Verificar novamente
+              </div>
+            )}
+            {view === "reenrollment" && showAcademicResolution && rematriculaCanWriteGrades &&
+              rematriculaAcademic?.source?.turma_id &&
+              rematriculaAcademic?.source?.ano_letivo_id &&
+              ["ativo", "ativa", "active", "pendente"].includes((rematriculaAcademic.source.status ?? "").toLowerCase()) &&
+              rematriculaAcademic?.regime?.escala !== "qualitativa" && (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">Notas individuais</p>
+                  </div>
+                  <button type="button" onClick={() => onLancarNota(null, rematriculaAcademic?.disciplina_ids_pendentes?.[0] ?? null)}
+                    className="inline-flex min-h-10 items-center rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted">
+                    {rematriculaAcademic?.disciplina_ids_pendentes?.length ? "Rever notas pendentes" : "Lançar nota"}
                   </button>
                 </div>
+              )}
+            {historicalRecovery && raaMatriculaId && view !== "reenrollment" && (
+              <div id="balcao-historical-recovery-existing">
+              <BalcaoHistoricalAcademicRecovery
+                key={raaMatriculaId}
+                matriculaId={raaMatriculaId}
+                turmaId={rematriculaAcademic?.source?.turma_id ?? null}
+                disciplinasPendentes={rematriculaAcademic?.disciplina_ids_pendentes ?? []}
+                onRecheck={onRefreshRematricula}
+                onLancarNotaHistorica={onLancarNotaHistorica}
+              />
               </div>
-            ) : null}
-            {rematriculaState === "ACADEMIC_CONDITIONAL_BLOCKED" ? (
-              <div className="mb-2 rounded-xl border border-violet-200 bg-violet-50 p-3.5 text-xs text-violet-950">
-                <strong className="block">Inscrição condicional reconhecida, mas ainda não efetivável</strong>
-                <p className="mt-1 text-violet-900/80">
-                  {rematriculaAcademic?.reason ?? "O RAA exige resolver a pendência académica antes da ativação da matrícula."}
-                </p>
-                {(rematriculaAcademic?.disciplina_ids_pendentes?.length ?? 0) > 0 ? (
-                  <p className="mt-2 font-semibold">
-                    Disciplinas pendentes: {rematriculaAcademic?.disciplina_ids_pendentes?.length}
-                  </p>
-                ) : null}
-                <CodigoEstado estado="ACADEMIC_CONDITIONAL_BLOCKED" />
-                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <Link href="/secretaria/raa/reapreciacoes" className="rounded-xl bg-violet-700 px-3 py-2 text-center font-bold text-white hover:bg-violet-800">
-                    Resolver pendência
-                  </Link>
-                  <button type="button" onClick={() => void onRefreshRematricula()} className="rounded-xl border border-violet-200 bg-white px-3 py-2 font-bold text-violet-900 hover:bg-violet-100">
-                    Verificar novamente
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            {rematriculaState === "ACADEMIC_ATTENDANCE_REVIEW_REQUIRED" ? (
-              <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
-                <strong className="block">Retenção por faltas — validar regra escolar</strong>
-                <p className="mt-1 text-amber-900/80">
-                  O aluno não pode ser rematriculado automaticamente. Confirme frequência e a regra aplicável antes de autorizar a repetição.
-                </p>
-                <CodigoEstado estado="ACADEMIC_ATTENDANCE_REVIEW_REQUIRED" />
-                <Link href="/secretaria/operacoes-academicas/fechamento-academico" className="mt-3 block rounded-xl bg-amber-700 px-3 py-2 text-center font-bold text-white hover:bg-amber-800">
-                  Rever frequência e decisão
-                </Link>
-              </div>
-            ) : null}
-            {rematriculaState === "ACADEMIC_DISCIPLINARY_REVIEW_REQUIRED" ? (
-              <div className="mb-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-950">
-                <strong className="block">Retenção por indisciplina — decisão administrativa</strong>
-                <p className="mt-1 text-rose-900/80">
-                  O Balcão não deve criar automaticamente uma nova matrícula enquanto a decisão disciplinar aplicável não estiver concluída.
-                </p>
-                <CodigoEstado estado="ACADEMIC_DISCIPLINARY_REVIEW_REQUIRED" />
-                <Link href="/secretaria/raa/indisciplina" className="mt-3 block rounded-xl bg-rose-700 px-3 py-2 text-center font-bold text-white hover:bg-rose-800">
-                  Abrir decisão disciplinar
-                </Link>
-              </div>
-            ) : null}
-            {rematriculaState === "ACADEMIC_NOT_APPROVED" ? (
-              <div className="mb-2 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900">
-                <strong className="block">Resultado académico não autoriza rematrícula</strong>
-                <p className="mt-1 text-rose-800/80">
-                  O Balcão não altera a decisão académica. Reveja o resultado no RAA e corrija somente dados comprovadamente incorretos.
-                </p>
-                <CodigoEstado estado="ACADEMIC_NOT_APPROVED" />
-                <Link href="/secretaria/fechamento-academico" className="mt-3 block rounded-xl bg-rose-700 px-3 py-2 text-center font-bold text-white hover:bg-rose-800">
-                  Abrir fechamento académico
-                </Link>
-              </div>
-            ) : null}
-            {rematriculaState === "ACADEMIC_CYCLE_COMPLETED" ? (
-              <div className="mb-2 rounded-xl border border-violet-200 bg-violet-50 p-3.5 text-xs text-violet-950">
-                <strong className="block">Ciclo concluído — não há rematrícula seguinte</strong>
-                <p className="mt-1 text-violet-900/80">
-                  O aluno terminou a etapa académica. O próximo passo é o fecho documental, não uma nova rematrícula.
-                </p>
-                <CodigoEstado estado="ACADEMIC_CYCLE_COMPLETED" />
-                <Link href="/secretaria/documentos-oficiais" className="mt-3 block rounded-xl bg-violet-700 px-3 py-2 text-center font-bold text-white hover:bg-violet-800">
-                  Abrir documentos oficiais
-                </Link>
-              </div>
+            )}
+            {/* Ordinary RAA actions never reopen a legally closed source year. */}
+            {showAcademicResolution && raaMatriculaId && raaAlunoId && !historicalRecovery ? (
+              <RaaBalcaoResolutionPanel
+                key={raaMatriculaId}
+                status={rematriculaState}
+                matriculaId={raaMatriculaId}
+                alunoId={raaAlunoId}
+                academic={rematriculaAcademic ?? null}
+                onLancarNota={onLancarNota}
+                canLancarNota={rematriculaCanWriteGrades}
+                onDocumentos={onDocumentos}
+                onRecheck={onRefreshRematricula}
+              />
             ) : null}
             {rematriculaError ? (
               <p role="alert" className="mb-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-800">
                 {rematriculaError}
               </p>
             ) : null}
-            {rematriculaState && operacaoCopy && rematriculaReady ? (
+            {view !== "reenrollment" && rematriculaState && operacaoCopy && rematriculaReady ? (
               <button
                 type="button"
                 onClick={onRematricula}
                 className="flex w-full items-center justify-between gap-4 rounded-xl border border-emerald/25 bg-emerald/5 p-4 text-left transition hover:bg-emerald/10"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-black text-slate-900">{operacaoCopy.titulo}</p>
-                  <p className="mt-0.5 text-xs leading-5 text-slate-500">{operacaoCopy.descricao}</p>
+                  <p className="text-sm font-black text-foreground">{operacaoCopy.titulo}</p>
+                  <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{operacaoCopy.descricao}</p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <span className="block text-sm font-black text-slate-900 font-sora">
+                  <span className="block text-sm font-black text-foreground font-sora">
                     {rematriculaPrice != null && rematriculaPrice > 0
                       ? kwanza.format(rematriculaPrice)
                       : "Sem taxa"}
@@ -1738,6 +1705,7 @@ function Catalogo({
                 </div>
               </button>
             ) : null}
+
           </div>
         )}
 
@@ -1750,7 +1718,7 @@ function Catalogo({
                   type="button"
                   onClick={() => atrasadas.forEach((mensalidade) => onAdicionarMensalidade(mensalidade))}
                   disabled={atrasadas.every((mensalidade) => selectedItemKeys.has(`mensalidade:${mensalidade.id}`))}
-                  className="text-[11px] font-bold text-emerald transition hover:underline disabled:cursor-default disabled:text-slate-300 disabled:no-underline"
+                  className="text-[11px] font-bold text-emerald transition hover:underline disabled:cursor-default disabled:text-muted-foreground disabled:no-underline"
                 >
                   {atrasadas.every((mensalidade) => selectedItemKeys.has(`mensalidade:${mensalidade.id}`))
                     ? "Todas selecionadas"
@@ -1777,19 +1745,19 @@ function Catalogo({
                   >
                     <div className="min-w-0 pr-3">
                       <div className="flex items-center gap-2">
-                        <p className={`truncate text-xs font-bold ${selected ? "text-slate-900" : "text-rose-900"}`}>{m.nome}</p>
+                        <p className={`truncate text-xs font-bold ${selected ? "text-foreground" : "text-rose-900"}`}>{m.nome}</p>
                         {selected ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald">
                             <CheckCircle className="h-3 w-3" /> Selecionada
                           </span>
                         ) : null}
                       </div>
-                      <p className={`mt-0.5 truncate text-[10px] font-medium ${selected ? "text-slate-400" : "text-rose-500"}`}>
+                      <p className={`mt-0.5 truncate text-[10px] font-medium ${selected ? "text-muted-foreground" : "text-rose-500"}`}>
                         {[m.origem_ano && `Ano ${m.origem_ano}`, m.origem_turma].filter(Boolean).join(" · ") ||
                           (!unlocked ? "Bloqueada até regularizar a anterior" : "Vencida")}
                       </p>
                     </div>
-                    <span className="shrink-0 text-xs font-black text-slate-900 font-sora">{kwanza.format(m.preco)}</span>
+                    <span className="shrink-0 text-xs font-black text-foreground font-sora">{kwanza.format(m.preco)}</span>
                   </button>
                 );
               })}
@@ -1814,24 +1782,24 @@ function Catalogo({
                       "flex items-center justify-between rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50",
                       selected
                         ? "border-emerald/30 bg-emerald/5"
-                        : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50",
+                        : "border-border bg-card hover:border-border hover:bg-muted",
                     ].join(" ")}
                   >
                     <div className="min-w-0 pr-3">
                       <div className="flex items-center gap-2">
-                        <p className="truncate text-xs font-bold text-slate-800">{m.nome}</p>
+                        <p className="truncate text-xs font-bold text-foreground">{m.nome}</p>
                         {selected ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald">
                             <CheckCircle className="h-3 w-3" /> Selecionada
                           </span>
                         ) : null}
                       </div>
-                      <p className="mt-0.5 truncate text-[10px] text-slate-400">
+                      <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
                         {[m.origem_ano && `Ano ${m.origem_ano}`, m.origem_turma].filter(Boolean).join(" · ") ||
                           (!unlocked ? "Bloqueada até regularizar a anterior" : "Disponível")}
                       </p>
                     </div>
-                    <span className="shrink-0 text-xs font-bold text-slate-900 font-sora">{kwanza.format(m.preco)}</span>
+                    <span className="shrink-0 text-xs font-bold text-foreground font-sora">{kwanza.format(m.preco)}</span>
                   </button>
                 );
               })}
@@ -1839,14 +1807,55 @@ function Catalogo({
           </div>
         )}
 
+        {view === "reenrollment" && raaDocumentsOpen && (
+          <section data-balcao-raa-documents className="mt-5 space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4"
+            aria-label="Documentos do aluno na rematrícula">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Documentos do aluno</h3>
+                <p className="mt-1 text-xs text-muted-foreground">Emita aqui ou adicione à cobrança.</p>
+              </div>
+              <button type="button" onClick={onCloseRaaDocuments}
+                className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground">
+                Fechar
+              </button>
+            </div>
+            {documentos.length === 0 ? (
+              <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">Nenhum documento disponível para esta escola.</p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {documentos.map((servico) => {
+                  const busy = emittingDocId === servico.id;
+                  const selected = selectedItemKeys.has("servico:" + servico.id);
+                  const paid = servico.preco > 0;
+                  return (
+                    <div key={servico.id} className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-border bg-background p-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground" title={servico.nome}>{servico.nome}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{paid ? kwanza.format(servico.preco) : "Gratuito"}</p>
+                      </div>
+                      <button type="button" disabled={busy || (paid && selected)}
+                        onClick={() => { if (paid) void onAdicionarServico(servico); else void onEmitirDocumento(servico); }}
+                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground disabled:opacity-60">
+                        {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> A abrir...</> :
+                          <><FileText className="h-4 w-4" /> Abrir emissão</>}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
         {(view === "all" || view === "document") && documentos.length > 0 && (
           <div data-balcao-action="document">
             {view === "document" ? (
-              <div className="mb-5 border-b border-slate-100 pb-4">
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Documentos</p>
-                <h2 className="mt-1 text-base font-black text-slate-900">O que precisa emitir?</h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Documentos gratuitos são emitidos imediatamente. Os pagos seguem para cobrança antes da emissão.
+              <div className="mb-5 border-b border-border pb-4">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Documentos</p>
+                <h2 className="mt-1 text-base font-black text-foreground">O que precisa emitir?</h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Selecione o documento para abrir o fluxo individual. O KLASSE valida o pagamento e permite reimpressão sem nova cobrança.
                 </p>
                 {selectedCount > 0 ? (
                   <a
@@ -1875,11 +1884,11 @@ function Catalogo({
                       onClick={() => void onAdicionarServico(servico)}
                       className={servicoBtnCls(busy)}
                     >
-                      <p className="truncate text-xs font-bold text-slate-800" title={servico.nome}>{servico.nome}</p>
+                      <p className="truncate text-xs font-bold text-foreground" title={servico.nome}>{servico.nome}</p>
                       <div className="mt-2 flex items-center justify-between gap-1">
-                        <span className="text-[11px] font-semibold text-slate-500 font-sora">{kwanza.format(servico.preco)}</span>
+                        <span className="text-[11px] font-semibold text-muted-foreground font-sora">{kwanza.format(servico.preco)}</span>
                         <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${paid ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald"}`}>
-                          {busy ? "..." : paid ? "Cobrar" : "Adicionar"}
+                          {busy ? "..." : "Abrir emissão"}
                         </span>
                       </div>
                     </button>
@@ -1891,13 +1900,13 @@ function Catalogo({
                     key={servico.id}
                     className={[
                       "flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between",
-                      selected ? "border-emerald/30 bg-emerald/5" : "border-slate-200 bg-white",
+                      selected ? "border-emerald/30 bg-emerald/5" : "border-border bg-card",
                     ].join(" ")}
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-black text-slate-900">{servico.nome}</p>
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${paid ? "bg-slate-100 text-slate-600" : "bg-emerald-50 text-emerald"}`}>
+                        <p className="text-sm font-black text-foreground">{servico.nome}</p>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${paid ? "bg-muted text-muted-foreground" : "bg-emerald-50 text-emerald"}`}>
                           {paid ? kwanza.format(servico.preco) : "Gratuito"}
                         </span>
                         {selected ? (
@@ -1906,7 +1915,7 @@ function Catalogo({
                           </span>
                         ) : null}
                       </div>
-                      <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
+                      <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">
                         {getDocumentoResumo(servico)}
                       </p>
                     </div>
@@ -1922,17 +1931,15 @@ function Catalogo({
                         "inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition disabled:cursor-not-allowed",
                         paid
                           ? selected
-                            ? "bg-slate-100 text-slate-400"
-                            : "bg-slate-950 text-white hover:bg-slate-800"
-                          : "border border-slate-200 bg-white text-slate-800 hover:bg-slate-50",
+                            ? "bg-muted text-muted-foreground"
+                            : "bg-klasse-gold text-klasse-gold-900 hover:brightness-95"
+                          : "border border-border bg-card text-foreground hover:bg-muted",
                       ].join(" ")}
                     >
                       {busy ? (
-                        <><Loader2 className="h-3.5 w-3.5 animate-spin" /> A emitir...</>
-                      ) : paid ? (
-                        selected ? "Adicionado" : "Adicionar para cobrança"
+                        <><Loader2 className="h-3.5 w-3.5 animate-spin" /> A abrir...</>
                       ) : (
-                        <><Printer className="h-3.5 w-3.5" /> Emitir agora</>
+                        <><FileText className="h-3.5 w-3.5" /> Abrir emissão</>
                       )}
                     </button>
                   </div>
@@ -1956,17 +1963,17 @@ function Catalogo({
                       "rounded-xl border p-3 text-left transition",
                       selected
                         ? "border-emerald/30 bg-emerald/5"
-                        : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50",
+                        : "border-border bg-card hover:border-border hover:bg-muted",
                     ].join(" ")}
                     title={selected ? "Já incluído no pagamento." : s.nome}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <p className="truncate text-xs font-bold text-slate-800">{s.nome}</p>
+                      <p className="truncate text-xs font-bold text-foreground">{s.nome}</p>
                       {selected ? <CheckCircle className="h-3.5 w-3.5 shrink-0 text-emerald" /> : null}
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-1">
-                      <span className="text-[11px] font-semibold text-slate-500 font-sora">{kwanza.format(s.preco)}</span>
-                      <span className={`text-[10px] font-bold ${selected ? "text-emerald" : "text-slate-400"}`}>
+                      <span className="text-[11px] font-semibold text-muted-foreground font-sora">{kwanza.format(s.preco)}</span>
+                      <span className={`text-[10px] font-bold ${selected ? "text-emerald" : "text-muted-foreground"}`}>
                         {selected ? "Selecionado" : "Adicionar"}
                       </span>
                     </div>
@@ -1978,16 +1985,16 @@ function Catalogo({
         )}
 
         {view === "payment" && mensalidades.length === 0 && extras.length === 0 ? (
-          <p className="py-8 text-center text-sm text-slate-400">Nenhuma cobrança disponível para este aluno.</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">Nenhuma cobrança disponível para este aluno.</p>
         ) : null}
         {view === "document" && documentos.length === 0 ? (
-          <p className="py-8 text-center text-sm text-slate-400">Nenhum documento configurado para este aluno.</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">Nenhum documento configurado para este aluno.</p>
         ) : null}
         {view === "reenrollment" && !rematriculaState ? (
-          <p className="py-8 text-center text-sm text-slate-400">A rematrícula não está disponível neste contexto.</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">A rematrícula não está disponível neste contexto.</p>
         ) : null}
         {view === "all" && mensalidades.length === 0 && servicos.length === 0 && (
-          <p className="text-sm text-slate-400 text-center py-8">Nenhum item disponivel para este aluno.</p>
+          <p className="text-sm text-muted-foreground text-center py-8">Nenhum item disponivel para este aluno.</p>
         )}
       </div>
     </div>
@@ -1997,15 +2004,15 @@ function Catalogo({
 function AuditTrail({ audit, aluno, onRefresh }: { audit: ReturnType<typeof useAuditTrail>; aluno: AlunoDossier | null; onRefresh: () => void }) {
   if (!audit.open) return null;
   return (
-    <div className="border-b border-slate-100">
+    <div className="border-b border-border">
       <div className="flex items-center justify-between px-6 py-3">
-        <p className="text-[10px] uppercase tracking-widest text-slate-400 font-mono">
+        <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-mono">
           {audit.scope === "aluno" ? "So este aluno" : "Todos"}
         </p>
         <div className="flex items-center gap-3">
           <button
             onClick={() => void audit.alternarScope()}
-            className="text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:text-slate-700"
+            className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:text-foreground"
           >
             {audit.scope === "aluno" ? "Ver todos" : "Ver aluno"}
           </button>
@@ -2016,19 +2023,19 @@ function AuditTrail({ audit, aluno, onRefresh }: { audit: ReturnType<typeof useA
       </div>
       <div className="max-h-52 overflow-y-auto px-6 pb-4 space-y-2">
         {!aluno ? (
-          <p className="text-xs text-slate-400">Seleccione um aluno para ver o historico.</p>
+          <p className="text-xs text-muted-foreground">Seleccione um aluno para ver o historico.</p>
         ) : audit.loading ? (
           <div className="space-y-2 py-2">
-            <Loader2 className="h-4 w-4 animate-spin text-slate-400 mx-auto" />
+            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground mx-auto" />
           </div>
         ) : audit.entries.length === 0 ? (
-          <p className="text-xs text-slate-400">Sem registos recentes.</p>
+          <p className="text-xs text-muted-foreground">Sem registos recentes.</p>
         ) : (
           audit.entries.map((e, i) => (
-            <div key={`${e.created_at}-${i}`} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+            <div key={`${e.created_at}-${i}`} className="rounded-lg border border-border bg-muted p-3">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold text-slate-800">{e.action || "Evento"}</p>
-                <p className="text-[10px] text-slate-400 flex-shrink-0 font-mono">
+                <p className="text-xs font-bold text-foreground">{e.action || "Evento"}</p>
+                <p className="text-[10px] text-muted-foreground flex-shrink-0 font-mono">
                   {e.created_at
                     ? new Date(e.created_at).toLocaleString("pt-PT", {
                         day: "2-digit",
@@ -2040,7 +2047,7 @@ function AuditTrail({ audit, aluno, onRefresh }: { audit: ReturnType<typeof useA
                     : "-"}
                 </p>
               </div>
-              {(e.entity || e.portal) && <p className="text-[10px] text-slate-500 mt-0.5">{[e.entity, e.portal].filter(Boolean).join(" · ")}</p>}
+              {(e.entity || e.portal) && <p className="text-[10px] text-muted-foreground mt-0.5">{[e.entity, e.portal].filter(Boolean).join(" · ")}</p>}
             </div>
           ))
         )}
@@ -2054,6 +2061,7 @@ function CarrinhoPanel({
   checkout,
   audit,
   aluno,
+  academicYearId,
   embedded = false,
   mode = "all",
   atalhoActivo = true,
@@ -2062,6 +2070,7 @@ function CarrinhoPanel({
   checkout: ReturnType<typeof useCheckout>;
   audit: ReturnType<typeof useAuditTrail>;
   aluno: AlunoDossier | null;
+  academicYearId: string | null;
   embedded?: boolean;
   mode?: "all" | "payment" | "document";
   /** Desligado enquanto há um modal aberto — ver o efeito abaixo. */
@@ -2084,7 +2093,7 @@ function CarrinhoPanel({
     limpar,
   } = carrinho;
 
-  const inputCls = `w-full bg-white border border-slate-200 rounded-xl py-2.5 px-3 text-sm font-semibold text-slate-900 outline-none transition-all focus:border-amber focus:ring-2 focus:ring-amber/20`;
+  const inputCls = `w-full bg-card border border-border rounded-xl py-2.5 px-3 text-sm font-semibold text-foreground outline-none transition-all focus:border-amber focus:ring-2 focus:ring-amber/20`;
 
   /**
    * Cmd/Ctrl+Enter finaliza o pagamento — o operador tem as duas mãos no teclado
@@ -2118,26 +2127,26 @@ function CarrinhoPanel({
   return (
     <div
       id={mode === "payment" ? "payment-checkout" : mode === "document" ? "document-checkout" : undefined}
-      className={`scroll-mt-24 rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col sticky top-6 ${
+      className={`scroll-mt-24 rounded-xl border border-border bg-card overflow-hidden flex flex-col sticky top-6 ${
         mode === "payment" || mode === "document" ? "shadow-sm" : "shadow-lg"
       } ${embedded ? "h-full min-h-[580px]" : "h-[calc(100vh-140px)]"}`}
     >
       {mode === "payment" || mode === "document" ? (
-        <div className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
+        <div className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
               {mode === "payment" ? "Pagamento" : "Emissão"}
             </p>
             <div className="mt-1 flex items-center gap-2">
-              <h3 className="text-base font-black text-slate-900">
+              <h3 className="text-base font-black text-foreground">
                 {mode === "payment"
                   ? "Rever e confirmar"
                   : itens.length > 1
-                    ? "Documentos para emitir"
-                    : "Documento para emitir"}
+                    ? "Documentos selecionados"
+                    : "Documento selecionado"}
               </h3>
               {itens.length > 0 ? (
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
                   {itens.length} {itens.length === 1 ? "item" : "itens"}
                 </span>
               ) : null}
@@ -2150,7 +2159,7 @@ function CarrinhoPanel({
                 audit.setOpen((open) => !open);
                 if (!audit.open) void audit.fetch(aluno?.id, aluno?.matricula_id);
               }}
-              className="text-xs font-bold text-slate-400 transition hover:text-slate-700"
+              className="text-xs font-bold text-muted-foreground transition hover:text-foreground"
             >
               {audit.open ? "Fechar histórico" : "Histórico"}
             </button>
@@ -2158,7 +2167,7 @@ function CarrinhoPanel({
               <button
                 type="button"
                 onClick={limpar}
-                className="text-xs font-bold text-slate-400 transition hover:text-rose-600"
+                className="text-xs font-bold text-muted-foreground transition hover:text-rose-600"
               >
                 Limpar
               </button>
@@ -2166,12 +2175,12 @@ function CarrinhoPanel({
           </div>
         </div>
       ) : (
-        <div className="bg-slate-900 px-6 py-4 flex items-center justify-between flex-shrink-0">
+        <div className="bg-klasse-dark px-6 py-4 flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-2">
             <ShoppingCart className="h-5 w-5 text-amber" />
             <span className="text-sm font-bold text-white font-sora">Resumo da venda</span>
             {itens.length > 0 && (
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber text-[10px] font-black text-slate-900 font-mono">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber text-[10px] font-black text-foreground font-mono">
                 {itens.length}
               </span>
             )}
@@ -2182,12 +2191,12 @@ function CarrinhoPanel({
                 audit.setOpen((o) => !o);
                 if (!audit.open) void audit.fetch(aluno?.id, aluno?.matricula_id);
               }}
-              className="text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:text-white transition-colors font-mono"
+              className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:text-white transition-colors font-mono"
             >
-              {audit.open ? "Fechar audit" : "Audit trail"}
+              {audit.open ? "Fechar histórico" : "Histórico"}
             </button>
             {itens.length > 0 && (
-              <button onClick={limpar} className="text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:text-white transition-colors font-mono">
+              <button onClick={limpar} className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground hover:text-white transition-colors font-mono">
                 Limpar
               </button>
             )}
@@ -2197,9 +2206,9 @@ function CarrinhoPanel({
 
       <AuditTrail audit={audit} aluno={aluno} onRefresh={() => void audit.fetch(aluno?.id, aluno?.matricula_id)} />
 
-      <div className={`flex-1 overflow-y-auto p-4 space-y-2 ${mode === "payment" || mode === "document" ? "bg-white" : "bg-slate-50/50"}`}>
+      <div className={`flex-1 overflow-y-auto p-4 space-y-2 ${mode === "payment" || mode === "document" ? "bg-card" : "bg-muted/50"}`}>
         {itens.length === 0 && checkout.pagos.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center gap-3 px-6 text-center text-slate-300">
+          <div className="h-full flex flex-col items-center justify-center gap-3 px-6 text-center text-muted-foreground">
             {mode === "payment" ? (
               <CreditCard className="h-9 w-9 opacity-30" />
             ) : mode === "document" ? (
@@ -2208,7 +2217,7 @@ function CarrinhoPanel({
               <ShoppingCart className="h-10 w-10 opacity-30" />
             )}
             <div>
-              <p className="text-sm font-bold text-slate-500">
+              <p className="text-sm font-bold text-muted-foreground">
                 {mode === "payment"
                   ? "Nenhuma cobrança selecionada"
                   : mode === "document"
@@ -2216,9 +2225,9 @@ function CarrinhoPanel({
                     : "Carrinho vazio"}
               </p>
               {mode === "payment" ? (
-                <p className="mt-1 text-xs text-slate-400">Escolha mensalidades ou serviços na lista ao lado.</p>
+                <p className="mt-1 text-xs text-muted-foreground">Escolha mensalidades ou serviços na lista ao lado.</p>
               ) : mode === "document" ? (
-                <p className="mt-1 text-xs leading-5 text-slate-400">
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   Documentos gratuitos são emitidos diretamente. Se escolher um documento pago, a cobrança aparece aqui.
                 </p>
               ) : null}
@@ -2226,44 +2235,38 @@ function CarrinhoPanel({
           </div>
         ) : (
           itens.map((item) => {
-            const podeImprimir = item.tipo === "servico" && Number(item.preco ?? 0) <= 0 && getDocTipo(item as Servico) !== null;
+            const hrefDocumento = item.tipo === "servico"
+              ? hrefEmissaoIndividual(aluno?.id ?? null, item, academicYearId)
+              : null;
+            const podeImprimir = Boolean(hrefDocumento) && item.tipo === "servico" && Number(item.preco ?? 0) <= 0;
 
             return (
               <div
                 key={`${item.id}-${item.tipo}`}
-                className={`flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 ${mode === "payment" ? "" : "shadow-xs"}`}
+                className={`flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-4 ${mode === "payment" ? "" : "shadow-xs"}`}
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-slate-800 leading-tight">{item.nome}</p>
-                  <p className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                  <p className="text-sm font-bold text-foreground leading-tight">{item.nome}</p>
+                  <p className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                     {mode === "payment"
                       ? (item.tipo === "mensalidade" ? "Mensalidade" : "Serviço")
                       : mode === "document" && item.tipo === "servico"
                         ? "Documento"
                         : item.tipo}
                   </p>
-                  {podeImprimir && (
-                    <button
-                      type="button"
-                      disabled={checkout.emittingDocId === item.id}
-                      onClick={async () => {
-                        const url = await checkout.emitirDocumento(item as Servico);
-                        if (!url) return;
-                        const impressao = abrirParaImpressao(url);
-                        if (!impressao.ok) checkout.setPrintQueue((prev) => [{ label: item.nome, url: impressao.url }, ...prev]);
-                      }}
-                      className="mt-1.5 text-[10px] font-semibold text-emerald hover:underline disabled:opacity-50"
-                    >
-                      {checkout.emittingDocId === item.id ? "A emitir…" : "Imprimir agora"}
-                    </button>
+                  {podeImprimir && hrefDocumento && (
+                    <Link href={hrefDocumento}
+                      className="mt-1.5 inline-block text-[10px] font-semibold text-emerald hover:underline">
+                      Abrir na Central de Documentos
+                    </Link>
                   )}
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  <p className="text-sm font-black text-slate-900 font-sora">{kwanza.format(item.preco)}</p>
+                  <p className="text-sm font-black text-foreground font-sora">{kwanza.format(item.preco)}</p>
                   <button
                     type="button"
                     onClick={() => remover(item.id, item.tipo)}
-                    className="rounded-lg p-1.5 text-slate-300 transition hover:bg-rose-50 hover:text-rose-500"
+                    className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-rose-50 hover:text-rose-500"
                     aria-label={`Remover ${item.nome}`}
                   >
                     <X className="h-3.5 w-3.5" />
@@ -2272,6 +2275,40 @@ function CarrinhoPanel({
               </div>
             );
           })
+        )}
+
+        {checkout.confirmedReceipt && (
+          <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+            <div role="status">
+              <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <CheckCircle className="h-4 w-4 text-emerald" aria-hidden="true" />
+                Pagamento confirmado
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {checkout.confirmedReceipt.state === "available"
+                  ? "Recibo disponível."
+                  : "Recibo indisponível. Consulte o histórico financeiro sem voltar a cobrar."}
+              </p>
+            </div>
+            {checkout.confirmedReceipt.state === "unavailable" && checkout.canRecoverReceipt && (
+              <button type="button" disabled={checkout.recoveringReceipt || checkout.isSubmitting}
+                onClick={() => void checkout.recoverReceipt()}
+                className="inline-flex min-h-10 items-center rounded-xl border border-border px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50">
+                {checkout.recoveringReceipt ? "A consultar recibo…" : "Consultar recibo"}
+              </button>
+            )}
+            {checkout.confirmedReceipt.state === "available" &&
+              !checkout.printQueue.some((item) => item.url === checkout.confirmedReceipt?.url) && (
+              <a
+                href={checkout.confirmedReceipt.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Abrir recibo
+              </a>
+            )}
+          </div>
         )}
 
         {checkout.pendentes.length > 0 && (
@@ -2295,8 +2332,8 @@ function CarrinhoPanel({
             </p>
             {checkout.pendentes.map((servico) => (
               <div key={servico.id} className="flex items-center justify-between gap-3">
-                <p className="min-w-0 truncate text-xs font-semibold text-slate-700">{servico.nome}</p>
-                <span className="flex-shrink-0 rounded-full border border-amber-200 bg-white px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                <p className="min-w-0 truncate text-xs font-semibold text-foreground">{servico.nome}</p>
+                <span className="flex-shrink-0 rounded-full border border-amber-200 bg-card px-2 py-0.5 text-[10px] font-bold text-amber-800">
                   Aguardando
                 </span>
               </div>
@@ -2314,7 +2351,7 @@ function CarrinhoPanel({
               <button
                 type="button"
                 onClick={() => checkout.setPagos([])}
-                className="text-slate-400 hover:text-slate-600 transition-colors"
+                className="text-muted-foreground hover:text-muted-foreground transition-colors"
                 aria-label="Fechar"
               >
                 <X className="h-3.5 w-3.5" />
@@ -2322,20 +2359,13 @@ function CarrinhoPanel({
             </div>
             {checkout.pagos.map((servico) => (
               <div key={servico.id} className="flex items-center justify-between gap-3">
-                <p className="text-xs font-semibold text-slate-700 min-w-0 truncate">{servico.nome}</p>
-                <button
-                  type="button"
-                  disabled={checkout.emittingDocId === servico.id}
-                  onClick={async () => {
-                    const url = await checkout.emitirDocumento(servico);
-                    if (!url) return;
-                    const impressao = abrirParaImpressao(url);
-                    if (!impressao.ok) checkout.setPrintQueue((prev) => [{ label: servico.nome, url: impressao.url }, ...prev]);
-                  }}
-                  className="flex-shrink-0 text-[10px] font-bold uppercase tracking-wider text-emerald hover:underline disabled:opacity-50"
+                <p className="text-xs font-semibold text-foreground min-w-0 truncate">{servico.nome}</p>
+                <Link
+                  href={hrefEmissaoIndividual(aluno?.id ?? null, servico, academicYearId) ?? "/secretaria/documentos"}
+                  className="flex-shrink-0 text-[10px] font-bold uppercase tracking-wider text-emerald hover:underline"
                 >
-                  {checkout.emittingDocId === servico.id ? "A emitir…" : "Emitir documento"}
-                </button>
+                  Abrir na Central
+                </Link>
               </div>
             ))}
           </div>
@@ -2369,7 +2399,7 @@ function CarrinhoPanel({
             </p>
             {checkout.printQueue.map((entrada, indice) => (
               <div key={`${entrada.url}-${indice}`} className="flex items-center justify-between gap-3">
-                <p className="text-xs font-semibold text-slate-700 min-w-0 truncate">{entrada.label}</p>
+                <p className="text-xs font-semibold text-foreground min-w-0 truncate">{entrada.label}</p>
                 <a
                   href={entrada.url}
                   target="_blank"
@@ -2386,25 +2416,25 @@ function CarrinhoPanel({
       </div>
 
       {(mode !== "document" || itens.length > 0) ? (
-      <div className="border-t border-slate-100 bg-white p-5 space-y-4 flex-shrink-0">
+      <div className="border-t border-border bg-card p-5 space-y-4 flex-shrink-0">
         <div className="flex items-end justify-between">
           <div>
             {mode === "payment" ? (
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Total selecionado</p>
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Total selecionado</p>
             ) : mode === "document" ? (
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Total a cobrar</p>
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Total a cobrar</p>
             ) : (
-              <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono">Total a pagar</p>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground font-mono">Total a pagar</p>
             )}
             {(mode === "payment" || mode === "document") && itens.length > 0 ? (
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {mode === "document"
                   ? "O documento será liberado depois da confirmação do pagamento."
                   : "Escolha a forma de pagamento abaixo."}
               </p>
             ) : null}
           </div>
-          <p className={`${mode === "payment" || mode === "document" ? "text-2xl" : "text-3xl"} font-black text-slate-900 font-sora`}>{kwanza.format(total)}</p>
+          <p className={`${mode === "payment" || mode === "document" ? "text-2xl" : "text-3xl"} font-black text-foreground font-sora`}>{kwanza.format(total)}</p>
         </div>
 
         <div className="grid grid-cols-5 gap-1.5">
@@ -2417,11 +2447,11 @@ function CarrinhoPanel({
                 className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 transition-all ${
                   (mode === "payment" || mode === "document")
                     ? active
-                      ? "border-amber bg-amber/10 font-bold text-slate-900"
-                      : "border-slate-200 bg-white text-slate-500 hover:border-amber/40 hover:bg-amber/5"
+                      ? "border-amber bg-amber/10 font-bold text-foreground"
+                      : "border-border bg-card text-muted-foreground hover:border-amber/40 hover:bg-amber/5"
                     : active
-                      ? "border-amber bg-amber/10 text-slate-900 font-bold"
-                      : "border-slate-200 text-slate-400 hover:border-slate-300"
+                      ? "border-amber bg-amber/10 text-foreground font-bold"
+                      : "border-border text-muted-foreground hover:border-border"
                 }`}
               >
                 <Icon className={`h-4 w-4 ${mode === "payment" || mode === "document" ? "text-current" : active ? "text-amber" : "text-current"}`} />
@@ -2433,7 +2463,7 @@ function CarrinhoPanel({
 
         {(metodo === "tpa" || metodo === "mcx" || metodo === "kiwk") && (
           <div className="space-y-2">
-            <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono">
+            <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground font-mono">
               Referência {metodo === "tpa" && <span className="text-rose-500">*</span>}
             </label>
             <input
@@ -2455,7 +2485,7 @@ function CarrinhoPanel({
 
         {metodo === "transfer" && (
           <div>
-            <label className="block text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1.5 font-mono">
+            <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5 font-mono">
               Comprovativo (URL) <span className="text-rose-500">*</span>
             </label>
             <input value={detalhes.evidencia_url} onChange={(e) => setDetalhes({ evidencia_url: e.target.value })} placeholder="https://..." className={inputCls} />
@@ -2463,9 +2493,9 @@ function CarrinhoPanel({
         )}
 
         {metodo === "cash" && (
-          <div className="bg-slate-50 rounded-xl border border-slate-200 p-4">
+          <div className="bg-muted rounded-xl border border-border p-4">
             <div className="flex items-center justify-between mb-2">
-              <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400 font-mono">Recebido</label>
+              <label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground font-mono">Recebido</label>
               {valorNum > total && <span className="text-xs font-bold text-emerald">Troco: {kwanza.format(troco)}</span>}
             </div>
             <div className="relative">
@@ -2476,7 +2506,7 @@ function CarrinhoPanel({
                 placeholder="0"
                 className={`${inputCls} pr-12 text-lg font-black font-sora`}
               />
-              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 font-mono">KZ</span>
+              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground font-mono">KZ</span>
             </div>
           </div>
         )}
@@ -2488,7 +2518,7 @@ function CarrinhoPanel({
           className={`flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold transition-all ${
             prontoParaPagar && !checkout.isSubmitting
               ? "bg-amber text-white shadow-sm hover:brightness-95"
-              : "cursor-not-allowed bg-slate-100 text-slate-400"
+              : "cursor-not-allowed bg-muted text-muted-foreground"
           }`}
         >
           {checkout.isSubmitting ? (
@@ -2515,15 +2545,11 @@ function CarrinhoPanel({
         </button>
 
         {!prontoParaPagar && !checkout.isSubmitting && disabledReason ? (
-          <p className="text-center text-xs font-medium text-slate-500">{disabledReason}</p>
+          <p className="text-center text-xs font-medium text-muted-foreground">{disabledReason}</p>
         ) : null}
 
         {prontoParaPagar && !checkout.isSubmitting && (
-          <p className="mt-1.5 text-center text-[10px] font-medium text-slate-400">
-            ou <kbd className="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px]">Ctrl</kbd>
-            {" + "}
-            <kbd className="rounded border border-slate-200 bg-slate-50 px-1 font-mono text-[10px]">Enter</kbd>
-          </p>
+          <span className="sr-only">Atalho: Ctrl + Enter para confirmar.</span>
         )}
       </div>
       ) : null}
@@ -2577,63 +2603,62 @@ function BillingWindowRepairPanel({
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/40 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="billing-window-title">
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-klasse-dark/40 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="billing-window-title">
+      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-card p-5 shadow-2xl sm:rounded-3xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald">Ação de recuperação</p>
-            <h2 id="billing-window-title" className="mt-1 text-xl font-black text-slate-900">Configurar janela da turma</h2>
-            <p className="mt-1 text-sm text-slate-500">A mensalidade {issue.competencia || "selecionada"} está fora do período permitido.</p>
+            <h2 id="billing-window-title" className="mt-1 text-xl font-black text-foreground">Configurar janela da turma</h2>
+            <p className="mt-1 text-sm text-muted-foreground">A mensalidade {issue.competencia || "selecionada"} está fora do período permitido.</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+          <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Turma</p>
-            <p className="mt-1 font-bold text-slate-800">{issue.turmaLabel}</p>
+          <div className="rounded-2xl border border-border bg-muted p-3">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Turma</p>
+            <p className="mt-1 font-bold text-foreground">{issue.turmaLabel}</p>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">Ano letivo</p>
-            <p className="mt-1 font-bold text-slate-800">{issue.anoLetivoLabel}</p>
+          <div className="rounded-2xl border border-border bg-muted p-3">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Ano letivo</p>
+            <p className="mt-1 font-bold text-foreground">{issue.anoLetivoLabel}</p>
           </div>
         </div>
 
         <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
           <p className="text-xs font-bold uppercase tracking-wide text-amber-700">Período atual</p>
           <p className="mt-1 text-sm font-semibold text-amber-950">{issue.dataInicio || "—"} até {issue.dataFim || "—"}</p>
-          <p className="mt-2 text-xs leading-5 text-amber-800">Para permitir esta cobrança, a data final deve ser igual ou posterior à data final atual. A alteração fica registada na configuração da turma.</p>
         </div>
 
-        <label className="mt-5 block text-sm font-bold text-slate-800" htmlFor="billing-window-end">Data final permitida</label>
+        <label className="mt-5 block text-sm font-bold text-foreground" htmlFor="billing-window-end">Data final permitida</label>
         <input
           id="billing-window-end"
           type="date"
           min={issue.dataFim}
           value={dataFim}
           onChange={(event) => setDataFim(event.target.value)}
-          className="mt-2 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none ring-emerald focus:ring-2"
+          className="mt-2 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground outline-none ring-emerald focus:ring-2"
         />
 
-        <div className="mt-5 rounded-2xl border border-slate-200 p-4">
+        <div className="mt-5 rounded-2xl border border-border p-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-bold text-slate-800">Prévia das mensalidades</p>
-              <p className="text-xs text-slate-500">Competências abrangidas pela janela</p>
+              <p className="text-sm font-bold text-foreground">Prévia das mensalidades</p>
+              <p className="text-xs text-muted-foreground">Competências abrangidas pela janela</p>
             </div>
             <span className="rounded-full bg-emerald/10 px-2.5 py-1 text-xs font-bold text-emerald">{months.length} meses</span>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             {months.length > 0 ? months.map((month) => (
-              <span key={month} className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-semibold capitalize text-slate-700">{month}</span>
-            )) : <span className="text-xs text-slate-500">Escolha uma data final válida para ver a prévia.</span>}
+              <span key={month} className="rounded-lg bg-muted px-2.5 py-1.5 text-xs font-semibold capitalize text-foreground">{month}</span>
+            )) : <span className="text-xs text-muted-foreground">Escolha uma data final válida para ver a prévia.</span>}
           </div>
         </div>
 
         <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} disabled={saving} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Cancelar</button>
+          <button type="button" onClick={onClose} disabled={saving} className="rounded-xl border border-border px-4 py-3 text-sm font-bold text-muted-foreground hover:bg-muted disabled:opacity-50">Cancelar</button>
           <button type="button" onClick={() => void handleSaveAndRetry()} disabled={saving || !dataFim || dataFim < issue.dataFim} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald px-4 py-3 text-sm font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
             Guardar e tentar novamente
@@ -2646,12 +2671,15 @@ function BillingWindowRepairPanel({
 
 export default function BalcaoAtendimento({
   escolaId,
+  draftScope = null,
   selectedAlunoId = null,
   showSearch = true,
   embedded = false,
   returnTo = null,
   focusAction = null,
   view = "all",
+  visible = true,
+  refreshRevision = 0,
   onNavigateAction,
   onAlunoSelected,
   onPagamentoConcluido,
@@ -2665,7 +2693,6 @@ export default function BalcaoAtendimento({
   const [searchListOpen, setSearchListOpen] = useState(false);
   const [searchActiveIndex, setSearchActiveIndex] = useState(-1);
   const workspaceRootRef = useRef<HTMLDivElement | null>(null);
-  const autoOpenedRematriculaRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (academicYearId) return;
@@ -2680,25 +2707,35 @@ export default function BalcaoAtendimento({
 
   const search = useAlunoSearch();
   const dossier = useAlunoDossier(escolaId, effectiveAcademicYearId);
+  const lastRevisionRef = useRef(refreshRevision);
+  const [refreshingRevision, setRefreshingRevision] = useState(false);
   const servicos = useServicos(escolaId);
   const carrinho = useCarrinho();
   // Itens escolhidos dentro da rematrícula pertencem ao pagamento dessa
   // operação, não ao carrinho genérico do balcão.
   const [itensRematricula, setItensRematricula] = useState<RematriculaPaymentItem[]>([]);
-  const [mensalidadesDestino, setMensalidadesDestino] = useState<RematriculaPaymentItem[]>([]);
+
 
   const rematricula = useRematriculaBalcao({
     escolaId,
+    draftScope,
     alunoId: dossier.aluno?.id ?? null,
     matriculaId: dossier.aluno?.matricula_id ?? null,
     academicYearId: effectiveAcademicYearId,
+    includeAcademicTimeline: view === "reenrollment",
     responsavelContato: dossier.aluno?.telefone_responsavel ?? null,
     itensPagamento: itensRematricula,
   });
+  const situacaoAcademica = useBalcaoSituacaoAcademica(
+    escolaId, dossier.aluno?.id ?? null, effectiveAcademicYearId, view === "reenrollment",
+  );
   const audit = useAuditTrail();
 
-  const [postAction, setPostAction] = useState<{ action: EnrollmentPostAction; turmaId?: string | null } | null>(null);
+  const [postAction, setPostAction] = useState<{ action: EnrollmentPostAction; turmaId?: string | null; originAnoLetivoId?: string | null; historicalMatriculaId?: string | null; initialTrimestre?: 1 | 2 | 3 | null; initialDisciplinaId?: string | null } | null>(null);
+  const [raaDocumentsOpen, setRaaDocumentsOpen] = useState(false);
   const [debtModalOpen, setDebtModalOpen] = useState(false);
+  const [debtSourceId, setDebtSourceId] = useState<string | null>(null);
+  const [percursoBusy, setPercursoBusy] = useState(false);
   const hasOverdueDebt = useMemo(
     () => dossier.mensalidades.some((item) => item.preco > 0 && item.atrasada),
     [dossier.mensalidades]
@@ -2711,12 +2748,13 @@ export default function BalcaoAtendimento({
     }
   }, [debtModalOpen, dossier.loading, hasOverdueDebt]);
 
-  const onCheckoutSuccess = useCallback(() => {
-    if (dossier.aluno?.id) {
-      void dossier.load(dossier.aluno.id);
-      void audit.fetch(dossier.aluno.id, dossier.aluno.matricula_id);
-    }
+  const onCheckoutSuccess = useCallback(async (): Promise<boolean> => {
+    if (!dossier.aluno?.id) return false;
+    const verified = await dossier.load(dossier.aluno.id);
+    if (!verified) return false;
+    void audit.fetch(dossier.aluno.id, dossier.aluno.matricula_id);
     onPagamentoConcluido?.();
+    return true;
   }, [dossier, audit, onPagamentoConcluido]);
 
   const checkout = useCheckout({
@@ -2726,6 +2764,16 @@ export default function BalcaoAtendimento({
     academicYearId: effectiveAcademicYearId,
     onSuccess: onCheckoutSuccess,
   });
+
+  // The actual React checkout state is the draft, not clicks or button labels.
+  // This also covers programmatic cart updates and attachment URL changes.
+  useBalcaoDraftForm("checkout", {
+    itens: carrinho.itens, metodo: carrinho.itens.length ? carrinho.metodo : "tpa",
+    detalhes: carrinho.itens.length ? carrinho.detalhes : { referencia: "", evidencia_url: "", gateway_ref: "" },
+    valorRecebido: carrinho.itens.length ? carrinho.valorRecebido : "",
+  }, {
+    itens: [], metodo: "tpa", detalhes: { referencia: "", evidencia_url: "", gateway_ref: "" }, valorRecebido: "",
+  }, { submitting: checkout.isSubmitting, enabled: view === "payment" || view === "document" || view === "all" });
 
   // Cada ação do Command Center tem um contexto transitório próprio. Sem este
   // reset, um item deixado em "Pagar" podia reaparecer no checkout de
@@ -2740,9 +2788,11 @@ export default function BalcaoAtendimento({
     checkout.setPagos([]);
     checkout.setPendentes([]);
     checkout.setPrintQueue([]);
+    checkout.setReceiptNotice(null);
     setItensRematricula([]);
-    setMensalidadesDestino([]);
     setDebtModalOpen(false);
+    setDebtSourceId(null);
+    setPercursoBusy(false);
     setPostAction(null);
     // Intencionalmente depende só da fronteira da ação. Os setters e callbacks
     // acima são estáveis; adicionar o objeto `carrinho` recriado por render
@@ -2767,61 +2817,24 @@ export default function BalcaoAtendimento({
     [dossier.mensalidades, selectedMensalidadeIds]
   );
 
-  useEffect(() => {
-    const turmaId = rematricula.selectedTurmaId;
-    if (!turmaId || !effectiveAcademicYearId) {
-      setMensalidadesDestino([]);
-      setItensRematricula((current) => current.filter((item) => !item.previsto));
-      return;
-    }
-
-    const controller = new AbortController();
-    setItensRematricula((current) => current.filter((item) => !item.previsto));
-
-    void (async () => {
-      try {
-        const params = new URLSearchParams({
-          escola_id: escolaId,
-          turma_id: turmaId,
-          session_id: effectiveAcademicYearId,
-        });
-        const response = await fetch(`/api/financeiro/orcamento/matricula?${params.toString()}`, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || payload?.ok !== true) {
-          setMensalidadesDestino([]);
-          return;
-        }
-
-        const rows = Array.isArray(payload?.data?.mensalidades) ? payload.data.mensalidades : [];
-        setMensalidadesDestino(rows
-          .filter((item: any) => typeof item?.competencia === "string" && Number(item?.valor ?? 0) > 0)
-          .map((item: any) => ({
-            id: `destino:${item.competencia}`,
-            tipo: "mensalidade" as const,
-            nome: `Propina ${item.competencia}`,
-            preco: Number(item.valor),
-            quantidade: 1,
-            competencia: String(item.competencia),
-            data_vencimento: String(item.data_vencimento ?? ""),
-            previsto: true,
-          })));
-      } catch (error) {
-        if (!(error instanceof DOMException && error.name === "AbortError")) {
-          setMensalidadesDestino([]);
-        }
-      }
-    })();
-
-    return () => controller.abort();
-  }, [effectiveAcademicYearId, escolaId, rematricula.selectedTurmaId]);
+  const mensalidadesDestino = useRematriculaMensalidadesDestino({
+    escolaId, alunoId: dossier.aluno?.id ?? null,
+    anoLetivoId: rematricula.anoLetivo?.id ?? effectiveAcademicYearId,
+    turmaId: rematricula.selectedTurmaId, setSelectedItems: setItensRematricula,
+  });
 
   const itensDisponiveisNaRematricula = useMemo<RematriculaPaymentItem[]>(() => [
-    ...mensalidadesDestino,
+    ...mensalidadesDestino.items,
     ...servicos.filter((servico) => ["DOC_CARTAO_ESTUDANTE", "SERV_UNIFORME"].includes(servico.codigo.trim().toUpperCase())),
-  ], [mensalidadesDestino, servicos]);
+  ], [mensalidadesDestino.items, servicos]);
+
+  useEffect(() => {
+    if (!visible || refreshRevision <= lastRevisionRef.current) return;
+    lastRevisionRef.current = refreshRevision;
+    if (!selectedAlunoId) return;
+    setRefreshingRevision(true);
+    void dossier.load(selectedAlunoId).finally(() => setRefreshingRevision(false));
+  }, [refreshRevision, visible, selectedAlunoId, dossier.load]);
 
   useEffect(() => {
     setItensRematricula([]);
@@ -2832,6 +2845,32 @@ export default function BalcaoAtendimento({
     search.clear();
     void dossier.load(selectedAlunoId);
   }, [selectedAlunoId, effectiveAcademicYearId]);
+
+  // Abre a cobrança na área visível. O botão de Situação académica não deve
+  // apenas deslizar até um aviso de calendário, nem deixar o wizard fora do ecrã.
+  useEffect(() => {
+    if (view !== "reenrollment" || !rematricula.modalOpen ||
+        !rematricula.anoLetivo || !rematricula.service) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = workspaceRootRef.current?.querySelector<HTMLElement>("#balcao-rematricula-wizard");
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+      target?.querySelector<HTMLInputElement>("input:not([disabled])")?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [view, rematricula.modalOpen, rematricula.anoLetivo?.id, rematricula.service?.id]);
+
+  // The document sub-flow remains inside Rematrícula. Switching students
+  // closes it without clearing the shared checkout or rematrícula draft.
+  useEffect(() => { setRaaDocumentsOpen(false); }, [selectedAlunoId]);
+  useEffect(() => {
+    if (view !== "reenrollment" || !raaDocumentsOpen) return;
+    const frame = window.requestAnimationFrame(() =>
+      workspaceRootRef.current?.querySelector<HTMLElement>('[data-balcao-raa-documents]')?.scrollIntoView({
+        behavior: "smooth", block: "nearest",
+      })
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [raaDocumentsOpen, view]);
 
   useEffect(() => {
     if (dossier.aluno?.id) void audit.fetch(dossier.aluno.id, dossier.aluno.matricula_id);
@@ -2848,6 +2887,7 @@ export default function BalcaoAtendimento({
       checkout.setPagos([]);
       checkout.setPendentes([]);
       checkout.setPrintQueue([]);
+      checkout.setReceiptNotice(null);
     }
     setItensRematricula([]);
     void dossier.load(alunoId);
@@ -2859,6 +2899,7 @@ export default function BalcaoAtendimento({
     checkout.setPagos([]);
     checkout.setPendentes([]);
     checkout.setPrintQueue([]);
+    checkout.setReceiptNotice(null);
     setItensRematricula([]);
     dossier.clear();
     search.clear();
@@ -2891,31 +2932,38 @@ export default function BalcaoAtendimento({
     [carrinho]
   );
 
+  const abrirEmissaoIndividual = useCallback(
+    (servico: Servico) => {
+      if (!dossier.aluno?.id) {
+        error("Selecione um aluno primeiro.");
+        return false;
+      }
+      const href = hrefEmissaoIndividual(dossier.aluno.id, servico, effectiveAcademicYearId);
+      if (!href) return false;
+      window.location.assign(href);
+      return true;
+    },
+    [dossier.aluno?.id, effectiveAcademicYearId, error],
+  );
+
   const handleAdicionarServico = useCallback(
     async (s: Servico) => {
       if (!dossier.aluno?.id) {
         error("Selecione um aluno primeiro.");
         return;
       }
+      if (abrirEmissaoIndividual(s)) return;
       carrinho.adicionar(s);
     },
-    [dossier.aluno, carrinho, error]
+    [dossier.aluno?.id, abrirEmissaoIndividual, carrinho, error],
   );
 
   const handleEmitirDocumento = useCallback(
     async (servico: Servico) => {
-      const url = await checkout.emitirDocumento(servico);
-      if (!url) return;
-
-      const impressao = abrirParaImpressao(url);
-      if (!impressao.ok) {
-        checkout.setPrintQueue((previous) => [
-          { label: servico.nome, url: impressao.url },
-          ...previous,
-        ]);
-      }
+      if (abrirEmissaoIndividual(servico)) return;
+      error("Este serviço é emitido pelo fluxo de pagamento, não pela emissão documental.");
     },
-    [checkout],
+    [abrirEmissaoIndividual, error],
   );
 
   useEffect(() => {
@@ -2938,32 +2986,30 @@ export default function BalcaoAtendimento({
   ]);
 
   useEffect(() => {
-    if (view !== "reenrollment" || !dossier.aluno?.id || rematricula.modalOpen) return;
-    if (!rematricula.service || !rematricula.anoLetivo) return;
-    if (!["READY", "RECONFIRMATION_REQUIRED", "DOCUMENT_PENDING", "ACADEMIC_HISTORY_PENDING", "FINALIST_PENDING"].includes(rematricula.cardState ?? "")) return;
+    setSearchListOpen(false);
+    setSearchActiveIndex(-1);
+  }, [view]);
 
-    const key = `${dossier.aluno.id}:${rematricula.cardState}`;
-    if (autoOpenedRematriculaRef.current === key) return;
-    autoOpenedRematriculaRef.current = key;
-    rematricula.openModal();
-  }, [
-    view,
-    dossier.aluno?.id,
-    rematricula.modalOpen,
-    rematricula.service,
-    rematricula.anoLetivo,
-    rematricula.cardState,
-    rematricula.openModal,
-  ]);
+  useEffect(() => {
+    if (view !== "reenrollment" || !rematricula.modalOpen) return;
+    // The existing wizard remains in this workspace. Scroll to the next step
+    // rather than replacing the selected pupil's evidence or losing context.
+    const handle = window.setTimeout(() => {
+      document.getElementById("balcao-rematricula-wizard")?.scrollIntoView({
+        behavior: "smooth", block: "start",
+      });
+    }, 80);
+    return () => window.clearTimeout(handle);
+  }, [view, rematricula.modalOpen]);
 
   return (
     <>
       <div ref={workspaceRootRef} className="w-full">
-      {searchOpen && (
+      {(searchOpen || view === "reenrollment") && (
         <>
           <div
             data-atalho-pagamento="off"
-            className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+            className={view === "reenrollment" ? "mb-4 rounded-2xl border border-border bg-card p-3 sm:p-4" : "mb-6 rounded-2xl border border-border bg-card p-4 shadow-xs"}
           >
             <OmniSearchInput
               query={search.searchTerm}
@@ -2985,21 +3031,140 @@ export default function BalcaoAtendimento({
               autoFocus
             />
           </div>
-          {searchListOpen && (
+          {searchListOpen && searchOpen && view !== "reenrollment" && (
             <div className="fixed inset-0 z-30" onClick={() => setSearchListOpen(false)} />
           )}
         </>
       )}
 
-      {dossier.loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-12 flex flex-col items-center justify-center gap-3 min-h-[300px]">
+      {dossier.aluno && (view === "payment" || view === "document" || view === "overview" || view === "all") ? (
+        <div role={dossier.loadError ? "alert" : "status"} aria-live="polite"
+          className="mb-3 flex min-h-9 flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+          {dossier.loadError ? "Falha ao confirmar dados atuais. Operações financeiras indisponíveis." : dossier.loading || refreshingRevision
+            ? "Atualizando dados... As operações aguardam confirmação do servidor." : "Dados financeiros atualizados"}
+          {dossier.lastVerifiedAt ? <time dateTime={dossier.lastVerifiedAt.toISOString()}>
+            Última atualização: {dossier.lastVerifiedAt.toLocaleTimeString("pt-PT", {hour:"2-digit",minute:"2-digit",second:"2-digit"})}
+          </time> : null}
+          {dossier.loadError && selectedAlunoId ? (
+            <button type="button" onClick={() => void dossier.load(selectedAlunoId)} className="rounded border px-2 py-1 font-semibold">Tentar novamente</button>
+          ) : null}
+        </div>
+      ) : null}
+      {view === "reenrollment" && dossier.aluno && (
+        <section aria-label="Aluno selecionado para situação académica"
+          className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-3 sm:p-4">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-bold text-foreground" aria-hidden="true">
+            {dossier.aluno.nome.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-sm font-semibold text-foreground">{dossier.aluno.nome}</h2>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+              {[dossier.aluno.turma_codigo, dossier.aluno.numero_processo && "Processo " + dossier.aluno.numero_processo].filter(Boolean).join(" · ") || "Ficha do aluno"}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">Situação do ano selecionado e histórico escolar verificado.</p>
+          </div>
+          <button type="button" onClick={handleTrocarAluno}
+            className="rounded-xl border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber/20">
+            Trocar aluno
+          </button>
+        </section>
+      )}
+      {view === "reenrollment" && dossier.aluno && (
+        <BalcaoSituacaoAcademica
+          snapshot={situacaoAcademica.data}
+          loading={situacaoAcademica.loading}
+          error={situacaoAcademica.error}
+          refresh={situacaoAcademica.refresh}
+          onNavigate={onNavigateAction}
+          onCurrentGrade={(row, disciplinaId) => {
+            if (!situacaoAcademica.data?.can_write_current_grades ||
+                !row.turma_id || !row.ano_letivo_id ||
+                row.ano_letivo_id !== effectiveAcademicYearId) return;
+            setPostAction({ action: "notas", turmaId: row.turma_id,
+              originAnoLetivoId: row.ano_letivo_id, initialDisciplinaId: disciplinaId ?? null });
+          }}
+          onHistoricalGrade={(row, disciplinaId) => {
+            const currentSnapshot = situacaoAcademica.data;
+            // UI uses exactly the server-authorized historical enrollment.
+            // Do not open a stale modal after switching school, student or year.
+            if (!row.matricula_id || !row.turma_id || !row.ano_letivo_id ||
+                !dossier.aluno || row.aluno_id !== dossier.aluno.id ||
+                row.escola_id !== escolaId ||
+                currentSnapshot?.aluno_id !== dossier.aluno.id ||
+                currentSnapshot.editable_historical_matricula_id !== row.matricula_id) {
+              error("A pauta histórica precisa de uma matrícula válida e autorização académica. Atualize a situação.");
+              return;
+            }
+            setPostAction({ action: "notas", turmaId: row.turma_id,
+              originAnoLetivoId: row.ano_letivo_id,
+              historicalMatriculaId: row.matricula_id,
+              initialDisciplinaId: disciplinaId ?? null });
+          }}
+          onRegularizeDebt={() => { setDebtSourceId(null); setDebtModalOpen(true); }}
+          percursoBusy={percursoBusy}
+          percurso={situacaoAcademica.data?.records?.length ? <BalcaoPercursoAcademico
+            key={[escolaId, dossier.aluno.id, effectiveAcademicYearId].join(":")}
+            snapshot={situacaoAcademica.data} mensalidades={dossier.mensalidades}
+            financialVerified={!dossier.loading && !dossier.loadError}
+            onBusyChange={setPercursoBusy}
+            onPay={(id) => { setDebtSourceId(id); setDebtModalOpen(true); }}
+            onUpdated={async () => { rematricula.invalidateTurmas(); await Promise.all([situacaoAcademica.refresh(), rematricula.refreshStatus()]); }}
+          /> : undefined}
+          hasFinancialPending={hasOverdueDebt}
+          pendingSourceMatriculaId={rematricula.academic?.source?.matricula_id ?? null}
+          pendingDisciplines={(rematricula.academic?.disciplina_ids_pendentes ?? []).map((id) => ({
+            id,
+            nome: rematricula.academic?.disciplina_names?.[id] ?? "",
+            status: rematricula.academic?.disciplina_statuses?.[id] ?? null,
+          }))}
+          onAcademicUpdated={async () => {
+            rematricula.invalidateTurmas();
+            await rematricula.refreshStatus();
+          }}
+          onClassCorrected={async () => {
+            // A changed class may change every pending monthly price. The selected
+            // checkout items are snapshots, so never allow a stale 8th-grade
+            // amount to survive a correction to 9th grade.
+            carrinho.limpar();
+            setItensRematricula([]);
+            const alunoId = dossier.aluno?.id;
+            if (!alunoId) return;
+            const verified = await dossier.load(alunoId);
+            if (!verified) {
+              error("Classe corrigida, mas não foi possível atualizar as propinas. Reabra o aluno antes de cobrar.");
+            }
+          }}
+          canContinueEnrollment={
+            rematricula.cardState === "READY" &&
+            rematricula.anoLetivo?.id === effectiveAcademicYearId &&
+            rematricula.academic?.source?.matricula_id === situacaoAcademica.data?.previous?.matricula_id &&
+            situacaoAcademica.data?.aluno_id === dossier.aluno.id
+          }
+          onContinueEnrollment={rematricula.openModal}
+          onResumePreparedReenrollment={
+            rematricula.cardState === "RECONFIRMATION_REQUIRED" &&
+            !rematricula.loading &&
+            rematricula.service !== null &&
+            rematricula.anoLetivo?.id === effectiveAcademicYearId &&
+            rematricula.destinoMatriculaId === situacaoAcademica.data?.current?.matricula_id &&
+            rematricula.destinoTurmaId === situacaoAcademica.data?.current?.turma_id &&
+            rematricula.academic?.source?.matricula_id === situacaoAcademica.data?.previous?.matricula_id &&
+            situacaoAcademica.data?.aluno_id === dossier.aluno.id
+              ? rematricula.openModal
+              : undefined
+          }
+        />
+      )}
+      {(dossier.loading || (visible && (refreshingRevision || refreshRevision > lastRevisionRef.current))) && !dossier.aluno ? (
+        <div className="rounded-xl border border-border bg-card p-12 flex flex-col items-center justify-center gap-3 min-h-[300px]">
           <Loader2 className="h-8 w-8 animate-spin text-amber" />
-          <p className="text-xs font-bold text-slate-600 font-mono">A carregar ficha do aluno...</p>
+          <p className="text-xs font-bold text-muted-foreground font-mono">A carregar ficha do aluno...</p>
         </div>
       ) : dossier.aluno ? (
         view === "payment" && debtModalOpen ? (
           <div className="min-h-[1px]" aria-hidden="true" />
         ) : view === "overview" ? (
+          <div inert={dossier.loading || dossier.loadError || refreshingRevision} aria-disabled={dossier.loading || dossier.loadError || refreshingRevision}>
           <CommandCenterOverview
             aluno={dossier.aluno}
             mensalidades={dossier.mensalidades}
@@ -3012,15 +3177,16 @@ export default function BalcaoAtendimento({
             onNavigate={onNavigateAction}
             onTrocarAluno={handleTrocarAluno}
           />
-        ) : view === "reenrollment" && rematricula.modalOpen ? (
-          <div className="min-h-[1px]" aria-hidden="true" />
+          </div>
         ) : (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div inert={dossier.loading || dossier.loadError || refreshingRevision}
+            aria-disabled={dossier.loading || dossier.loadError || refreshingRevision}
+            className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <div
               className={
                 view === "payment"
                   ? "lg:col-span-7"
-                  : view === "document" || view === "all"
+                  : view === "document" || view === "all" || (view === "reenrollment" && raaDocumentsOpen && selectedItemKeys.size > 0)
                     ? "lg:col-span-8"
                     : "lg:col-span-12"
               }
@@ -3034,7 +3200,7 @@ export default function BalcaoAtendimento({
                   onAdicionarMensalidade={handleAdicionarMensalidade}
                   onAdicionarServico={handleAdicionarServico}
                   onEmitirDocumento={handleEmitirDocumento}
-                  emittingDocId={checkout.emittingDocId}
+                  emittingDocId={null}
                   unlockedMensalidadeIds={unlockedMensalidadeIds}
                   selectedItemKeys={selectedItemKeys}
                   selectedTotal={carrinho.total}
@@ -3046,34 +3212,99 @@ export default function BalcaoAtendimento({
                     rematricula.cardState === "FINALIST_PENDING"
                   }
                   rematriculaState={
-                    servicos.some(isServicoRematricula)
-                      ? rematricula.cardState ?? (rematricula.apiError ? "ERROR" : "CHECKING")
+                    view === "reenrollment" || servicos.some(isServicoRematricula)
+                      ? dossier.aluno.matricula_id
+                        ? rematricula.cardState ?? (rematricula.apiError ? "ERROR" : "CHECKING")
+                        : view === "reenrollment"
+                          ? null // No prior enrollment is not an error in the selected year's real enrollment.
+                          : rematricula.cardState
                       : null
                   }
                   rematriculaPrice={rematricula.service?.valor_base ?? null}
-                  rematriculaAnoLabel={rematricula.anoLetivo?.label ?? null}
+                  rematriculaAnoLabel={rematricula.targetYearLabel ?? rematricula.anoLetivo?.label ?? null}
+                  rematriculaContextYear={rematricula.anoLetivo}
                   rematriculaAcademic={rematricula.academic}
+                  rematriculaOrigemAno={rematricula.academic?.source?.ano_letivo_ano ?? null}
+                  rematriculaCanWriteGrades={rematricula.canWriteGrades}
+                  rematriculaReconciliation={rematricula.reconciliation}
+                  rematriculaCohort={rematricula.cohort ?? null}
+                  raaMatriculaId={rematricula.academic?.source?.matricula_id ?? null}
+                  raaAlunoId={dossier.aluno.id}
+                  onLancarNotaHistorica={(disciplinaId) => {
+                    const source = rematricula.academic?.source;
+                    if (!source?.matricula_id || !source.turma_id || !source.ano_letivo_id) {
+                      error("Não foi possível identificar a matrícula histórica.");
+                      return;
+                    }
+                    setPostAction({
+                      action: "notas",
+                      turmaId: source.turma_id,
+                      originAnoLetivoId: source.ano_letivo_id,
+                      historicalMatriculaId: source.matricula_id,
+                      initialDisciplinaId: disciplinaId ?? null,
+                    });
+                  }}
+                  onLancarNota={(trimestre, disciplinaId) => {
+                    if (!rematricula.canWriteGrades) return;
+                    const source = rematricula.academic?.source;
+                    if (source && !["ativo", "ativa", "active", "pendente"].includes(source.status.toLowerCase())) {
+                      error("A matrícula de origem está encerrada academicamente. Solicite revisão à direção.");
+                      return;
+                    }
+                    if (rematricula.academic?.regime?.escala === "qualitativa") {
+                      error("Esta turma usa classificações qualitativas; consulte a pauta.");
+                      return;
+                    }
+                    if (!source?.turma_id || !source.ano_letivo_id) {
+                      error("Não foi possível identificar a turma e o ano de origem.");
+                      return;
+                    }
+                    setPostAction({
+                      action: "notas",
+                      turmaId: source.turma_id,
+                      originAnoLetivoId: source.ano_letivo_id,
+                      initialTrimestre: trimestre ?? null,
+                      initialDisciplinaId: disciplinaId ?? null,
+                    });
+                  }}
+                  onDocumentos={() => {
+                    if (view === "reenrollment") setRaaDocumentsOpen(true);
+                    else workspaceRootRef.current?.querySelector<HTMLElement>('[data-balcao-action="document"]')?.scrollIntoView({
+                      behavior: "smooth", block: "center",
+                    });
+                  }}
+                  raaDocumentsOpen={raaDocumentsOpen}
+                  onCloseRaaDocuments={() => setRaaDocumentsOpen(false)}
                   reconcilingPedido={rematricula.reconciling}
                   rematriculaError={rematricula.apiError}
                   onResolverPedido={rematricula.resolveLegacyPedido}
-                  onResolverReconciliacao={rematricula.openReconciliationModal}
+                  onResolverReconciliacao={rematricula.reconciliation?.can_link_existing_enrollment
+                    ? rematricula.resolveReconciliation
+                    : rematricula.openReconciliationModal}
                   onCancelPendingPedido={rematricula.cancelPendingPedido}
                   onRefreshRematricula={rematricula.refreshStatus}
+                  onStartEnrollment={onNavigateAction &&
+                    (view !== "reenrollment"
+                      ? !dossier.aluno.matricula_id
+                      : Boolean(situacaoAcademica.data && !situacaoAcademica.data.current &&
+                        !situacaoAcademica.data.previous))
+                    ? () => onNavigateAction("enrollment") : undefined}
                   onRematricula={rematricula.openModal}
                   onRegularize={() => setDebtModalOpen(true)}
                 />
               </div>
             </div>
 
-            {(view === "payment" || view === "document" || view === "all") && (
+            {(view === "payment" || view === "document" || view === "all" || (view === "reenrollment" && raaDocumentsOpen && selectedItemKeys.size > 0)) && (
               <div className={view === "payment" ? "lg:col-span-5" : "lg:col-span-4"}>
                 <CarrinhoPanel
                   carrinho={carrinho}
                   checkout={checkout}
                   audit={audit}
                   aluno={dossier.aluno}
+                  academicYearId={effectiveAcademicYearId}
                   embedded={embedded}
-                  mode={view === "payment" ? "payment" : view === "document" ? "document" : "all"}
+                  mode={view === "payment" ? "payment" : view === "document" || view === "reenrollment" ? "document" : "all"}
                   atalhoActivo={
                     !rematricula.modalOpen &&
                     !debtModalOpen &&
@@ -3086,23 +3317,31 @@ export default function BalcaoAtendimento({
           </div>
         )
       ) : (
-        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-12 text-center space-y-2">
-          <User className="h-10 w-10 text-slate-300 mx-auto" />
-          <p className="text-sm font-bold text-slate-700 font-sora">Nenhum aluno seleccionado</p>
-          <p className="text-xs text-slate-400">Utilize a barra de pesquisa acima para abrir a ficha de atendimento do aluno.</p>
+        <div className="rounded-xl border border-dashed border-border bg-muted/50 p-12 text-center space-y-2">
+          <User className="h-10 w-10 text-muted-foreground mx-auto" />
+          <p className="text-sm font-bold text-foreground font-sora">Nenhum aluno seleccionado</p>
+          <p className="text-xs text-muted-foreground">Utilize a barra de pesquisa acima para abrir a ficha de atendimento do aluno.</p>
         </div>
       )}
       </div>
 
-      {rematricula.modalOpen && rematricula.anoLetivo && dossier.aluno && (
+      {rematricula.modalOpen && rematricula.anoLetivo && rematricula.service && dossier.aluno && (
+        <div id={view === "reenrollment" ? "balcao-rematricula-wizard" : undefined} className={view === "reenrollment" ? "mt-4 scroll-mt-24" : undefined}>
         <RematriculaBalcaoModal
           open={rematricula.modalOpen}
           embedded={view === "reenrollment"}
           onClose={() => {
             rematricula.closeModal();
             setItensRematricula([]);
-            if (rematricula.result) {
-              void dossier.load(dossier.aluno!.id);
+            if (rematricula.result?.ok) {
+              void situacaoAcademica.refresh();
+              // The canonical rematrícula writer has already committed. Signal
+              // cross-panel invalidation immediately; no cached financial view
+              // may be presented as current while the latest balance loads.
+              onPagamentoConcluido?.();
+              void dossier.load(dossier.aluno!.id).then((verified) => {
+                if (!verified) error("Rematrícula registada. Não foi possível confirmar o saldo atualizado.");
+              });
             }
           }}
           alunoNome={dossier.aluno.nome}
@@ -3112,10 +3351,13 @@ export default function BalcaoAtendimento({
           responsavelContato={rematricula.responsavelContato}
           setResponsavelContato={rematricula.setResponsavelContato}
           anoLetivo={rematricula.anoLetivo}
+          cicloVida={rematricula.cicloVida}
           service={rematricula.service}
-          paymentRequired={rematricula.paymentRequired}
           itensPagamento={itensRematricula}
           itensDisponiveis={itensDisponiveisNaRematricula}
+          mensalidadesLoading={mensalidadesDestino.loading}
+          mensalidadesError={mensalidadesDestino.error}
+          onRetryMensalidades={mensalidadesDestino.retry}
           paymentAlreadyValidated={rematricula.cardState === "DOCUMENT_PENDING" || rematricula.cardState === "ACADEMIC_HISTORY_PENDING"}
           onAdicionarItem={(item) => setItensRematricula((previous) => (
             previous.some((selected) => selected.id === item.id && selected.tipo === item.tipo)
@@ -3136,6 +3378,8 @@ export default function BalcaoAtendimento({
           }
           turmas={rematricula.turmas}
           turmasLoading={rematricula.turmasLoading}
+          turmasError={rematricula.turmasError}
+          onRetryTurmas={rematricula.retryTurmas}
           progressao={rematricula.progressao}
           decisaoResultado={rematricula.decisaoResultado}
           setDecisaoResultado={rematricula.setDecisaoResultado}
@@ -3160,6 +3404,7 @@ export default function BalcaoAtendimento({
           submit={rematricula.submit}
           onPostAction={(action, turmaId) => setPostAction({ action, turmaId })}
         />
+        </div>
       )}
 
       {dossier.aluno && (
@@ -3171,6 +3416,20 @@ export default function BalcaoAtendimento({
           alunoId={dossier.aluno.id}
           alunoNome={dossier.aluno.nome}
           turmaId={postAction?.turmaId ?? null}
+          originAnoLetivoId={postAction?.originAnoLetivoId ?? null}
+          historicalMatriculaId={postAction?.historicalMatriculaId ?? null}
+          initialTrimestre={postAction?.initialTrimestre ?? null}
+          initialDisciplinaId={postAction?.initialDisciplinaId ?? null}
+          onAcademicSaved={() => {
+            rematricula.invalidateTurmas();
+            if (postAction?.historicalMatriculaId) {
+              window.dispatchEvent(new CustomEvent("klasse:historic-grade-saved", {
+                detail: { matriculaId: postAction.historicalMatriculaId },
+              }));
+            }
+            void rematricula.refreshStatus();
+            void situacaoAcademica.refresh();
+          }}
           onPayment={() => {
             setPostAction(null);
             const next = dossier.mensalidades[0];
@@ -3184,15 +3443,22 @@ export default function BalcaoAtendimento({
           open={debtModalOpen}
           embedded={view === "payment"}
           onOpenChange={setDebtModalOpen}
-          mensalidades={dossier.mensalidades.filter((item) => item.preco > 0 && item.atrasada)}
+          mensalidades={dossier.mensalidades.filter((item) => item.preco > 0 && item.atrasada && (!debtSourceId || item.origem_matricula_id === debtSourceId))}
           alunoId={dossier.aluno.id}
           anoLetivoId={effectiveAcademicYearId}
           onSuccess={() => {
-            void dossier.load(dossier.aluno!.id);
+            void dossier.load(dossier.aluno!.id).then((verified) => {
+              if (verified) onPagamentoConcluido?.();
+              else error("Pagamento registado. Não foi possível confirmar o saldo atualizado.");
+            });
             void rematricula.refresh();
+            void situacaoAcademica.refresh();
             void audit.fetch(dossier.aluno!.id, dossier.aluno!.matricula_id);
           }}
           onFullyPaid={() => {
+            setDebtModalOpen(false);
+            setDebtSourceId(null);
+            void situacaoAcademica.refresh();
             void rematricula.refresh();
             setShowReturnPrompt(true);
           }}
@@ -3205,12 +3471,12 @@ export default function BalcaoAtendimento({
         onRetry={checkout.checkout}
       />
       {showReturnPrompt && returnTo && (
-        <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-emerald-200 bg-white p-4 shadow-2xl">
+        <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-emerald-200 bg-card p-4 shadow-2xl">
           <div className="min-w-0">
             <p className="text-sm font-bold text-emerald-800">Dívida regularizada</p>
-            <p className="text-xs text-slate-500">Pode continuar a rematrícula sem perder o contexto.</p>
+            <p className="text-xs text-muted-foreground">Pode continuar a rematrícula sem perder o contexto.</p>
           </div>
-          <Link href={returnTo} className="shrink-0 rounded-xl bg-[#1F6B3B] px-3 py-2 text-xs font-bold text-white hover:brightness-110">
+          <Link href={returnTo} className="shrink-0 rounded-xl bg-klasse-green px-3 py-2 text-xs font-bold text-white hover:brightness-110">
             Continuar
           </Link>
         </div>

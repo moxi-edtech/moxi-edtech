@@ -1,22 +1,19 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import { AngolanPhoneInput } from "@/components/ui/AngolanPhoneInput";
+import { normalizeAngolanPhone } from "@/lib/phone/angola";
+import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
+import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import AuditPageView from "@/components/audit/AuditPageView";
+import { isInstitutionalStaffRole, isSuperAdminCanonicalStaffRole, SCHOOL_STAFF_DISPLAY_LABELS } from "@/lib/auth/institutional-staff";
+import { useInstitutionalStaffAvailability } from "@/hooks/useInstitutionalStaffAvailability";
+import { InstitutionalStaffAvailability } from "@/components/ui/InstitutionalStaffAvailability";
+import type { StaffAvailability } from "@/lib/auth/institutional-staff-availability";
 import type { Database } from "~types/supabase";
-import {
-  UserPlusIcon,
-  ExclamationTriangleIcon,
-  CheckCircleIcon,
-  EyeIcon,
-  EyeSlashIcon,
-  InformationCircleIcon,
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  BuildingLibraryIcon,
-  KeyIcon,
-} from "@heroicons/react/24/outline";
+import { UserPlus as UserPlusIcon, TriangleAlert as ExclamationTriangleIcon, CircleCheck as CheckCircleIcon, Eye as EyeIcon, EyeOff as EyeSlashIcon, Info as InformationCircleIcon, ArrowRight as ArrowRightIcon, Building2 as BuildingLibraryIcon, Key as KeyIcon } from "lucide-react";
 
 // Types
 interface Escola {
@@ -29,6 +26,7 @@ interface FormData {
   email: string;
   telefone: string;
   tempPassword: string;
+  mustChange: string;
   papel: string;
   escolaId: string;
 }
@@ -52,12 +50,14 @@ const ROLE_MAP: Record<string, Database["public"]["Enums"]["user_role"]> = {
 };
 
 const ROLE_DISPLAY_NAMES: Record<string, string> = {
-  admin_escola: "Diretor",
-  admin: "Administrador",
+  admin_financeiro: SCHOOL_STAFF_DISPLAY_LABELS.admin_financeiro,
+  diretor_pedagogico: SCHOOL_STAFF_DISPLAY_LABELS.diretor_pedagogico,
+  secretaria: SCHOOL_STAFF_DISPLAY_LABELS.secretaria,
+  diretor: SCHOOL_STAFF_DISPLAY_LABELS.diretor,
   financeiro: "Financeiro",
-  secretaria: "Secretário",
-  secretaria_financeiro: "Secretário + Financeiro",
-  admin_financeiro: "Admin + Financeiro",
+  admin_escola: SCHOOL_STAFF_DISPLAY_LABELS.admin_escola,
+  admin: SCHOOL_STAFF_DISPLAY_LABELS.admin,
+  secretaria_financeiro: "Secretaria + Financeiro",
   professor: "Professor",
   aluno: "Aluno",
 };
@@ -79,21 +79,27 @@ export default function Page() {
 
 function CriarUsuarioForm() {
   const router = useRouter();
+  const workspace = useSuperAdminWorkspace();
   const [formData, setFormData] = useState<FormData>({
     nome: "",
     email: "",
     telefone: "",
     tempPassword: "",
-    papel: "admin_escola",
+        mustChange: "yes",
+    papel: "",
     escolaId: "",
   });
   const [escolas, setEscolas] = useState<Escola[]>([]);
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const [escolasLoading, setEscolasLoading] = useState(true);
   const [escolasError, setEscolasError] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
+  const { status: institutionalStatus, retry: retryInstitutional } = useInstitutionalStaffAvailability(formData.escolaId, true, "global");
+  const institutionalAvailable = institutionalStatus === "available";
+  useWorkspaceGuard("new-user", loading, message?.type !== "success" && Boolean(formData.nome.trim() || formData.email.trim()));
 
   // Fetch escolas with error handling and retry
   const fetchEscolas = useCallback(async () => {
@@ -150,7 +156,11 @@ function CriarUsuarioForm() {
 
   // Handlers
   const handleInputChange = (field: keyof FormData, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
+    setFormData(prev => ({
+      ...prev, [field]: value,
+      ...(field === "escolaId" && isSuperAdminCanonicalStaffRole(prev.papel) ? { papel: "", tempPassword: "", mustChange: "yes" } : {}),
+      ...(field === "papel" && isSuperAdminCanonicalStaffRole(value) ? { tempPassword: "", mustChange: "yes" } : {}),
+    }));
     // Clear messages when user starts typing
     if (message) setMessage(null);
   };
@@ -159,7 +169,10 @@ function CriarUsuarioForm() {
     if (!formData.nome.trim()) return "Informe o nome completo";
     if (!formData.email.trim()) return "Informe o email";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) return "Email inválido";
+    if (normalizeAngolanPhone(formData.telefone) === undefined) return "Introduza um telefone com 9 dígitos.";
     if (!formData.escolaId) return "Selecione uma escola";
+    if (!Object.prototype.hasOwnProperty.call(ROLE_DISPLAY_NAMES, formData.papel)) return "Seleccione um cargo";
+    if (isInstitutionalStaffRole(formData.papel) && !institutionalAvailable) return "Perfil institucional indisponível nesta escola";
     
     if (formData.tempPassword) {
       const passwordError = validatePassword(formData.tempPassword);
@@ -171,6 +184,7 @@ function CriarUsuarioForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setMessage(null);
 
     const error = validateForm();
@@ -179,48 +193,61 @@ function CriarUsuarioForm() {
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     
     try {
+      const institutional = isSuperAdminCanonicalStaffRole(formData.papel);
       const roleEnum = ROLE_MAP[formData.papel];
       const payload = {
         nome: formData.nome.trim(),
         email: formData.email.trim().toLowerCase(),
-        telefone: formData.telefone.trim(),
+        telefone: normalizeAngolanPhone(formData.telefone) ?? null,
         papel: formData.papel,
         escolaId: formData.escolaId,
         roleEnum,
         tempPassword: formData.tempPassword || null,
       };
 
-      const res = await fetch("/api/super-admin/users/create", {
+      const res = await fetch(institutional ? `/api/super-admin/users/institutional?schoolId=${encodeURIComponent(formData.escolaId)}` : "/api/super-admin/users/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(institutional ? { nome: payload.nome, email: payload.email, telefone: payload.telefone, papel: payload.papel, tempPassword: payload.tempPassword, mustChange: formData.mustChange !== "no" } : payload),
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => null);
       
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error || "Falha ao criar usuário");
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || "Não foi possível criar o utilizador.");
       }
 
-      const tempPasswordText = json.tempPassword 
-        ? json.tempPassword
-        : '(usuário existente - senha mantida)';
-      
+      const emailStatus = json.emailStatus;
+      const deliveryFailed = emailStatus?.attempted && !emailStatus.ok;
+      const temporaryPassword = institutional ? json.senha_temp : json.tempPassword;
+      const manualPassword = temporaryPassword ? ` Senha de acesso: ${temporaryPassword}. Guarde-a agora e entregue-a de forma segura.` : "";
+      const deliveryMessage = institutional
+        ? (emailStatus?.ok === true ? " Aviso de acesso enviado por e-mail, sem a senha." : " Aviso de acesso não confirmado. Entregue a credencial de forma segura.")
+        : deliveryFailed
+        ? " O e-mail não foi enviado. Solicite um novo link ou reenvie o convite."
+        : emailStatus?.kind === "recovery"
+          ? " Link seguro enviado para definir a senha."
+          : emailStatus?.kind === "invite"
+            ? " Convite enviado; a senha existente foi mantida."
+            : "";
       setMessage({
-        type: "success",
-        text: `✅ Usuário criado com sucesso! Senha temporária: ${tempPasswordText}.`,
+        type: deliveryFailed || (institutional && emailStatus?.ok !== true) ? "error" : "success",
+        text: `Utilizador criado com sucesso.${deliveryMessage}${manualPassword}`,
       });
 
+      workspace?.markChanged();
       // Reset form on success
       setFormData({
         nome: "",
         email: "",
         telefone: "",
         tempPassword: "",
-        papel: "admin_escola",
+        mustChange: "yes",
+        papel: "",
         escolaId: "",
       });
       setCurrentStep(1);
@@ -229,6 +256,7 @@ function CriarUsuarioForm() {
       const message = error instanceof Error ? error.message : "Erro desconhecido";
       setMessage({ type: "error", text: `Erro: ${message}` });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -246,10 +274,10 @@ function CriarUsuarioForm() {
   const canProceedToNextStep = (): boolean => {
     switch (currentStep) {
       case 1:
-        return formData.nome.trim().length >= 2 && 
+        return normalizeAngolanPhone(formData.telefone) !== undefined && formData.nome.trim().length >= 2 &&
                /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email);
       case 2:
-        return !!formData.escolaId;
+        return !!formData.escolaId && Object.prototype.hasOwnProperty.call(ROLE_DISPLAY_NAMES, formData.papel) && (!isInstitutionalStaffRole(formData.papel) || institutionalAvailable);
       default:
         return true;
     }
@@ -260,44 +288,22 @@ function CriarUsuarioForm() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-moxinexa-light to-slate-50 py-8">
-      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
-        <div className="mb-8">
-          <button
-            type="button"
-            onClick={() => router.push('/super-admin')}
-            className="inline-flex items-center gap-2 text-sm text-gray-600 hover:text-moxinexa-teal transition-colors mb-6"
-          >
-            <ArrowLeftIcon className="w-4 h-4" />
-            Voltar ao Dashboard
-          </button>
-
-          <div className="text-center">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-moxinexa-teal rounded-full mb-4">
-              <UserPlusIcon className="w-8 h-8 text-white" />
-            </div>
-            <h1 className="text-3xl font-bold text-moxinexa-dark mb-2">
-              Criar Novo Usuário
-            </h1>
-            <p className="text-moxinexa-gray text-lg">
-              Adicione um novo usuário ao sistema com permissões específicas
-            </p>
-          </div>
-        </div>
+    <div className="min-w-0">
+      <div className="min-w-0">
+        {!workspace && <DashboardHeader title="Novo utilizador" />}
 
         {/* Progress Steps */}
-        <div className="mb-8">
+        <div className="mb-4">
           <div className="flex items-center justify-between max-w-md mx-auto">
             {STEP_CONFIG.map(({ number, title, icon: Icon }) => (
               <div key={number} className="flex flex-col items-center flex-1">
                 <div
-                  className={`w-12 h-12 rounded-full flex items-center justify-center border-2 transition-all ${
+                  className={`w-9 h-9 rounded-full flex items-center justify-center border-2 transition-all ${
                     number === currentStep
-                      ? "bg-moxinexa-teal text-white border-moxinexa-teal shadow-lg scale-110"
+                      ? "bg-klasse-green text-white border-klasse-green "
                       : number < currentStep
-                      ? "bg-green-500 text-white border-green-500 shadow-md"
-                      : "bg-white text-gray-400 border-gray-300"
+                      ? "bg-emerald/10 text-klasse-green dark:text-emerald-300 border-green-50 dark:border-green-900/60"
+                      : "bg-card text-muted-foreground border-border"
                   }`}
                 >
                   {number < currentStep ? (
@@ -308,7 +314,7 @@ function CriarUsuarioForm() {
                 </div>
                 <span
                   className={`text-xs mt-2 font-medium text-center ${
-                    number === currentStep ? "text-moxinexa-teal font-semibold" : "text-gray-500"
+                    number === currentStep ? "text-klasse-green dark:text-emerald-300 font-semibold" : "text-muted-foreground"
                   }`}
                 >
                   {title}
@@ -317,9 +323,9 @@ function CriarUsuarioForm() {
             ))}
           </div>
           <div className="relative max-w-md mx-auto -mt-7">
-            <div className="absolute top-1/2 left-0 right-0 h-1 bg-gray-200 -z-10 rounded-full">
+            <div className="absolute top-1/2 left-0 right-0 h-1 bg-muted -z-10 rounded-full">
               <div
-                className="h-full bg-moxinexa-teal transition-all duration-500 ease-out rounded-full"
+                className="h-full bg-klasse-green transition-all duration-500 ease-out rounded-full"
                 style={{ width: `${((currentStep - 1) / (STEP_CONFIG.length - 1)) * 100}%` }}
               />
             </div>
@@ -328,7 +334,7 @@ function CriarUsuarioForm() {
 
         <form
           onSubmit={handleSubmit}
-          className="bg-white rounded-2xl shadow-xl p-8 space-y-8 border border-gray-100"
+          className="bg-card rounded-xl p-4 sm:p-6 space-y-6 border border-border"
         >
           {/* Step 1: Basic Information */}
           {currentStep === 1 && (
@@ -347,6 +353,9 @@ function CriarUsuarioForm() {
               escolas={escolas}
               escolasLoading={escolasLoading}
               escolasError={escolasError}
+              institutionalAvailable={institutionalAvailable}
+              institutionalStatus={institutionalStatus}
+              onRetryInstitutional={retryInstitutional}
               onInputChange={handleInputChange}
               onRetryEscolas={fetchEscolas}
             />
@@ -365,7 +374,7 @@ function CriarUsuarioForm() {
           )}
 
           {/* Navigation Buttons */}
-          <div className="flex justify-between pt-8 border-t border-gray-200">
+          <div className="flex justify-between pt-4 border-t border-border">
             <Button
               type="button"
               onClick={prevStep}
@@ -382,7 +391,7 @@ function CriarUsuarioForm() {
                 type="button"
                 onClick={nextStep}
                 disabled={!canProceedToNextStep() || loading}
-                tone="teal"
+                tone="gold"
                 className="min-w-[120px]"
               >
                 <span>Continuar</span>
@@ -392,19 +401,19 @@ function CriarUsuarioForm() {
               <Button
                 type="submit"
                 disabled={loading}
-                tone="green"
+                tone="gold"
                 size="lg"
                 className="min-w-[160px] px-8"
               >
                 {loading ? (
                   <>
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <div className="w-4 h-4 border-2 border-background border-t-transparent rounded-full animate-spin" />
                     <span>Criando...</span>
                   </>
                 ) : (
                   <>
                     <UserPlusIcon className="w-5 h-5" />
-                    <span>Criar Usuário</span>
+                    <span>Criar utilizador</span>
                   </>
                 )}
               </Button>
@@ -417,8 +426,7 @@ function CriarUsuarioForm() {
           )}
         </form>
 
-        {/* Quick Tips */}
-        <QuickTips />
+
       </div>
     </div>
   );
@@ -435,16 +443,16 @@ function Step1({
   onInputChange: (field: keyof FormData, value: string) => void;
 }) {
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-4 animate-fadeIn">
       <StepHeader
-        title="Informações Básicas"
-        description="Insira os dados fundamentais do usuário"
+        title="Dados pessoais"
+        description=""
         icon={UserPlusIcon}
       />
 
-      <div className="grid md:grid-cols-2 gap-6">
+      <div className="grid md:grid-cols-2 gap-4">
         <FormField
-          label="Nome Completo *"
+          label="Nome completo *"
           value={formData.nome}
           onChange={(value) => onInputChange('nome', value)}
           disabled={loading}
@@ -453,7 +461,7 @@ function Step1({
         />
 
         <FormField
-          label="Email *"
+          label="E-mail *"
           type="email"
           value={formData.email}
           onChange={(value) => onInputChange('email', value)}
@@ -463,13 +471,7 @@ function Step1({
         />
       </div>
 
-      <FormField
-        label="Telefone"
-        value={formData.telefone}
-        onChange={(value) => onInputChange('telefone', value)}
-        disabled={loading}
-        placeholder="Ex: (11) 99999-9999"
-      />
+      <AngolanPhoneInput value={formData.telefone} onChange={value => onInputChange("telefone", value)} disabled={loading} />
     </div>
   );
 }
@@ -480,6 +482,9 @@ function Step2({
   escolas,
   escolasLoading,
   escolasError,
+  institutionalAvailable,
+  institutionalStatus,
+  onRetryInstitutional,
   onInputChange,
   onRetryEscolas,
 }: {
@@ -488,24 +493,27 @@ function Step2({
   escolas: Escola[];
   escolasLoading: boolean;
   escolasError: string | null;
+  institutionalAvailable: boolean;
+  institutionalStatus: StaffAvailability;
+  onRetryInstitutional: () => void;
   onInputChange: (field: keyof FormData, value: string) => void;
   onRetryEscolas: () => void;
 }) {
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-4 animate-fadeIn">
       <StepHeader
-        title="Escola e Função"
-        description="Defina a escola e o papel do usuário no sistema"
+        title="Escola e cargo"
+        description=""
         icon={BuildingLibraryIcon}
       />
 
-      <div className="grid md:grid-cols-2 gap-6">
+      <div className="grid md:grid-cols-2 gap-4">
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-moxinexa-dark">
+          <label className="block text-sm font-medium text-foreground">
             Escola *
           </label>
           <select
-            className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-moxinexa-teal focus:border-transparent transition-all disabled:bg-gray-50 disabled:cursor-not-allowed"
+            className="w-full border border-border rounded-xl p-3 focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold transition-all disabled:bg-muted disabled:cursor-not-allowed"
             value={formData.escolaId}
             onChange={(e) => onInputChange('escolaId', e.target.value)}
             disabled={loading || escolasLoading}
@@ -522,14 +530,14 @@ function Step2({
           </select>
           
           {!escolasLoading && !escolasError && escolas.length === 0 && (
-            <p className="text-sm text-amber-600 mt-1 flex items-center gap-1">
+            <p className="text-sm text-amber-600 dark:text-amber-300 mt-1 flex items-center gap-1">
               <InformationCircleIcon className="w-4 h-4" />
               Nenhuma escola encontrada
             </p>
           )}
           
           {escolasError && (
-            <div className="text-sm text-red-600 mt-1 flex items-center gap-2 flex-wrap">
+            <div className="text-sm text-red-600 dark:text-red-300 mt-1 flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1">
                 <ExclamationTriangleIcon className="w-4 h-4" />
                 {escolasError}
@@ -537,7 +545,7 @@ function Step2({
               <button
                 type="button"
                 onClick={onRetryEscolas}
-                className="text-red-600 underline decoration-dotted hover:text-red-700 text-sm"
+                className="text-red-600 dark:text-red-300 underline decoration-dotted hover:text-red-700 dark:hover:text-red-300 text-sm"
               >
                 Tentar novamente
               </button>
@@ -546,34 +554,26 @@ function Step2({
         </div>
 
         <div className="space-y-2">
-          <label className="block text-sm font-medium text-moxinexa-dark">
-            Papel *
+          <label className="block text-sm font-medium text-foreground">
+            Cargo *
           </label>
           <select
-            className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-moxinexa-teal focus:border-transparent transition-all disabled:bg-gray-50"
+            className="w-full border border-border rounded-xl p-3 focus:ring-2 focus:ring-klasse-gold/20 focus:border-transparent transition-all disabled:bg-muted"
             value={formData.papel}
             onChange={(e) => onInputChange('papel', e.target.value)}
             disabled={loading}
           >
+            <option value="" disabled>Seleccione um cargo</option>
             {Object.entries(ROLE_DISPLAY_NAMES).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
+              <option key={value} value={value} disabled={isInstitutionalStaffRole(value) && !institutionalAvailable}>
+                {label}{isInstitutionalStaffRole(value) && !institutionalAvailable ? (institutionalStatus === "checking" ? " — a verificar" : " — indisponível") : ""}
               </option>
             ))}
           </select>
+          <InstitutionalStaffAvailability status={institutionalStatus} retry={onRetryInstitutional} disabled={loading} />
         </div>
       </div>
 
-      <div className="bg-slate-50 border border-slate-200 rounded-lg p-4">
-        <div className="flex items-center gap-2 mb-2">
-          <InformationCircleIcon className="w-5 h-5 text-slate-600" />
-          <span className="font-medium text-slate-900">Credenciais do Portal</span>
-        </div>
-        <p className="text-slate-700 text-sm">
-          Para alunos, o login oficial é o número de processo com a sigla da escola e é
-          gerado na matrícula. Para outros papéis, o acesso é feito com o e-mail informado.
-        </p>
-      </div>
     </div>
   );
 }
@@ -594,25 +594,25 @@ function Step3({
   onTogglePassword: () => void;
 }) {
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div className="space-y-4 animate-fadeIn">
       <StepHeader
         title="Senha e Confirmação"
-        description="Defina uma senha temporária e revise os dados"
+        description=""
         icon={KeyIcon}
       />
 
       {/* Review Card */}
-      <div className="bg-gray-50 border border-gray-200 rounded-lg p-6">
-        <h3 className="font-semibold text-moxinexa-dark mb-4 flex items-center gap-2">
-          <CheckCircleIcon className="w-5 h-5 text-green-500" />
-          Resumo do Usuário
+      <div className="bg-muted border border-border rounded-xl p-6">
+        <h3 className="font-semibold text-foreground mb-4 flex items-center gap-2">
+          <CheckCircleIcon className="w-5 h-5 text-klasse-green dark:text-emerald-300" />
+          Resumo
         </h3>
         <div className="grid md:grid-cols-2 gap-4 text-sm">
           <ReviewItem label="Nome" value={formData.nome} />
           <ReviewItem label="Email" value={formData.email} />
-          <ReviewItem label="Telefone" value={formData.telefone || "Não informado"} />
+          <ReviewItem label="Telefone" value={normalizeAngolanPhone(formData.telefone) || "Não informado"} />
           <ReviewItem 
-            label="Papel" 
+            label="Cargo"
             value={ROLE_DISPLAY_NAMES[formData.papel] || formData.papel} 
           />
           <ReviewItem label="Escola" value={selectedEscolaName} />
@@ -621,13 +621,13 @@ function Step3({
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <label className="block text-sm font-medium text-moxinexa-dark">
-            Senha temporária (opcional)
+          <label className="block text-sm font-medium text-foreground">
+            {isSuperAdminCanonicalStaffRole(formData.papel) ? "Senha de acesso (opcional)" : "Senha temporária (opcional)"}
           </label>
           <button
             type="button"
             onClick={onTogglePassword}
-            className="text-gray-500 hover:text-moxinexa-teal transition-colors p-1"
+            className="text-muted-foreground hover:text-klasse-green dark:text-emerald-300 transition-colors p-1"
             disabled={loading}
           >
             {showPassword ? <EyeSlashIcon className="w-5 h-5" /> : <EyeIcon className="w-5 h-5" />}
@@ -639,10 +639,10 @@ function Step3({
           value={formData.tempPassword}
           onChange={(value) => onInputChange('tempPassword', value)}
           disabled={loading}
-          placeholder="Deixe em branco para gerar automaticamente"
+          placeholder={formData.papel === "aluno" || isSuperAdminCanonicalStaffRole(formData.papel) ? "Deixe em branco para gerar automaticamente" : "Deixe em branco para enviar um link seguro"}
         />
         
-        <div className="flex items-center gap-2 text-xs text-gray-500">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <InformationCircleIcon className="w-4 h-4 flex-shrink-0" />
           <span>Mín. 8 caracteres, com maiúscula, minúscula, número e caractere especial</span>
         </div>
@@ -651,6 +651,12 @@ function Step3({
           <div className="mt-4">
             <PasswordStrength password={formData.tempPassword} />
           </div>
+        )}
+        {isSuperAdminCanonicalStaffRole(formData.papel) && (
+          <label className="flex items-start gap-3 rounded-xl border border-border p-3 text-sm">
+            <input type="checkbox" className="mt-0.5 accent-klasse-gold" checked={formData.mustChange !== "no"} disabled={loading} onChange={e => onInputChange("mustChange", e.target.checked ? "yes" : "no")} />
+            <span><span className="font-medium text-foreground">Exigir alteração da senha no primeiro acesso</span><span className="block text-muted-foreground">Se desmarcado, o utilizador entra directamente com a senha atribuída.</span></span>
+          </label>
         )}
       </div>
     </div>
@@ -669,13 +675,11 @@ function StepHeader({
 }) {
   return (
     <div>
-      <h2 className="text-xl font-semibold text-moxinexa-dark mb-2 flex items-center gap-2">
+      <h2 className="text-xl font-semibold text-foreground mb-2 flex items-center gap-2">
         <Icon className="w-5 h-5" />
         {title}
       </h2>
-      <p className="text-moxinexa-gray text-sm">
-        {description}
-      </p>
+      {description && <p className="text-muted-foreground text-sm">{description}</p>}
     </div>
   );
 }
@@ -700,13 +704,13 @@ function FormField({
   return (
     <div className="space-y-2">
       {label && (
-        <label className="block text-sm font-medium text-moxinexa-dark">
+        <label className="block text-sm font-medium text-foreground">
           {label}
         </label>
       )}
       <input
         type={type}
-        className="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-moxinexa-teal focus:border-transparent transition-all disabled:bg-gray-50 disabled:cursor-not-allowed"
+        className="w-full border border-border rounded-xl p-3 focus:ring-2 focus:ring-klasse-gold/20 focus:border-transparent transition-all disabled:bg-muted disabled:cursor-not-allowed"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
@@ -728,7 +732,7 @@ function ReviewItem({
 }) {
   return (
     <div>
-      <span className="text-gray-600 text-xs uppercase tracking-wide">{label}:</span>
+      <span className="text-muted-foreground text-xs uppercase tracking-wide">{label}:</span>
       <p className={`font-medium ${mono ? 'font-mono text-sm' : ''}`}>
         {value}
       </p>
@@ -739,10 +743,10 @@ function ReviewItem({
 function MessageAlert({ type, text }: Message) {
   return (
     <div
-      className={`p-4 rounded-lg border flex items-center gap-3 animate-fadeIn ${
+      className={`p-4 rounded-xl border flex items-center gap-3 animate-fadeIn ${
         type === "success"
-          ? "bg-green-50 text-green-800 border-green-200"
-          : "bg-red-50 text-red-800 border-red-200"
+          ? "bg-green-50 dark:bg-green-950/30 text-green-800 dark:text-green-200 border-green-200 dark:border-green-900/60"
+          : "bg-red-50 dark:bg-red-950/30 text-red-800 dark:text-red-200 border-red-200 dark:border-red-900/60"
       }`}
     >
       {type === "success" ? (
@@ -751,23 +755,6 @@ function MessageAlert({ type, text }: Message) {
         <ExclamationTriangleIcon className="w-5 h-5 flex-shrink-0" />
       )}
       <span className="text-sm">{text}</span>
-    </div>
-  );
-}
-
-function QuickTips() {
-  return (
-    <div className="mt-8 bg-slate-50 border border-slate-200 rounded-2xl p-6">
-      <h3 className="font-semibold text-slate-900 mb-3 flex items-center gap-2">
-        <InformationCircleIcon className="w-5 h-5" />
-        Dicas Rápidas
-      </h3>
-      <ul className="text-slate-800 text-sm space-y-2">
-        <li>• Alunos usam número de processo como login no portal</li>
-        <li>• Se não definir senha, o sistema gerará uma automaticamente</li>
-        <li>• O usuário receberá instruções de acesso por email</li>
-        <li>• Você pode editar essas informações posteriormente</li>
-      </ul>
     </div>
   );
 }
@@ -793,21 +780,21 @@ function PasswordStrength({ password }: { password: string }) {
   const score = rules.filter(rule => rule.ok).length;
   
   const strengthConfig = {
-    0: { label: 'Muito fraca', color: 'bg-red-500' },
-    1: { label: 'Muito fraca', color: 'bg-red-500' },
-    2: { label: 'Fraca', color: 'bg-amber-500' },
-    3: { label: 'Média', color: 'bg-yellow-500' },
-    4: { label: 'Forte', color: 'bg-green-500' },
-    5: { label: 'Excelente', color: 'bg-moxinexa-teal' },
+    0: { label: 'Muito fraca', color: 'bg-red-50 dark:bg-red-950/30' },
+    1: { label: 'Muito fraca', color: 'bg-red-50 dark:bg-red-950/30' },
+    2: { label: 'Fraca', color: 'bg-amber-50 dark:bg-amber-950/30' },
+    3: { label: 'Média', color: 'bg-yellow-50 dark:bg-yellow-950/30' },
+    4: { label: 'Forte', color: 'bg-green-50 dark:bg-green-950/30' },
+    5: { label: 'Excelente', color: 'bg-klasse-green' },
   };
 
   const { label, color } = strengthConfig[score as keyof typeof strengthConfig] || strengthConfig[0];
 
   return (
-    <div className="bg-white border border-gray-200 rounded-lg p-4">
+    <div className="bg-card border border-border rounded-xl p-4">
       <div className="flex items-center justify-between text-sm mb-3">
-        <span className="text-gray-700 font-medium">Força da senha:</span>
-        <span className="font-semibold text-gray-800">{label}</span>
+        <span className="text-foreground font-medium">Força da senha:</span>
+        <span className="font-semibold text-foreground">{label}</span>
       </div>
       
       <div className="flex gap-1 mb-4" aria-hidden>
@@ -815,7 +802,7 @@ function PasswordStrength({ password }: { password: string }) {
           <div
             key={index}
             className={`h-2 flex-1 rounded-full transition-all duration-300 ${
-              index < score ? color : 'bg-gray-200'
+              index < score ? color : 'bg-muted'
             }`}
           />
         ))}
@@ -826,12 +813,12 @@ function PasswordStrength({ password }: { password: string }) {
           <li
             key={index}
             className={`flex items-center gap-2 ${
-              rule.ok ? 'text-green-600' : 'text-gray-500'
+              rule.ok ? 'text-green-600 dark:text-green-300' : 'text-muted-foreground'
             }`}
           >
             <div
               className={`w-2 h-2 rounded-full transition-colors ${
-                rule.ok ? 'bg-green-500' : 'bg-gray-300'
+                rule.ok ? 'bg-green-50 dark:bg-green-950/30' : 'bg-muted'
               }`}
             />
             {rule.msg}

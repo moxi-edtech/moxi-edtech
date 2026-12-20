@@ -1,12 +1,15 @@
 // apps/web/src/app/super-admin/health/hooks.ts
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabaseClient';
 import type { SystemHealth, EscolaMetricas, OutboxMetrics, InfraMetrics, Alerta } from './types';
 import { calcularSaudeEscola, gerarAlertasEscola } from '@/lib/super-admin/escola-saude-utils';
 import { runOutboxWorker, recalcAllAggregates, forceRefreshFinancialMVs } from './actions';
 import { useToast, useConfirm } from '@/components/feedback/FeedbackSystem';
+import { parseHealthQueue, queueStatus } from '@/lib/super-admin/health-queue';
+import { countValue } from '@/lib/super-admin/global-metrics';
+import type { BillingSummary } from '@/lib/super-admin/billing-summary';
 
 type EscolaMetaApiItem = {
   id: string;
@@ -30,73 +33,43 @@ type ApiEnvelope<T> = {
 };
 
 export function useHealthData() {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
+  const inFlight = useRef(false);
   const { success, error } = useToast();
   const confirm = useConfirm();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<string>('');
   
-  const [systemHealth, setSystemHealth] = useState<SystemHealth>({
-    status: 'healthy',
-    timestamp: new Date().toISOString(),
-    escolas_ativas: 0,
-    alunos_totais: 0,
-    professores_totais: 0,
-    outbox_pending: 0,
-    outbox_retry: 0,
-    aggregates_synced: 0,
-    aggregates_pending: 0,
-    mrr_total: 0,
-  });
-  
+  const [systemHealth, setSystemHealth] = useState<Partial<SystemHealth>>({ status: "unknown" });
   const [escolas, setEscolas] = useState<EscolaMetricas[]>([]);
-  const [outboxMetrics, setOutboxMetrics] = useState<OutboxMetrics>({
-    pending: 0,
-    processing: 0,
-    retry: 0,
-    failed: 0,
-    oldest_pending_minutes: 0
-  });
-  
-  const [infraMetrics, setInfraMetrics] = useState<InfraMetrics>({
-    db_size_mb: 0,
-    db_size_limit_mb: 500, // Free tier
-    storage_mb: 0,
-    storage_limit_mb: 1024,
-    api_calls_24h: null,
-    api_calls_limit: null,
-    bandwidth_mb: 0,
-    bandwidth_limit_mb: 5120,
-    top_tables: [],
-    cron_job_run_details_mb: 0,
-    cron_runs_total: 0,
-    cron_failed_total: 0,
-    cron_oldest_at: null,
-    cron_newest_at: null,
-    audit_logs_mb: 0,
-    audit_logs_total: 0,
-    audit_oldest_at: null,
-    audit_newest_at: null,
-    audit_by_portal: [],
-    recommendations: [],
-  });
-  
+  const [schoolsAvailable, setSchoolsAvailable] = useState(false);
+  const [outboxMetrics, setOutboxMetrics] = useState<OutboxMetrics | null>(null);
+  const [infraMetrics, setInfraMetrics] = useState<InfraMetrics | null>(null);
   const [alertas, setAlertas] = useState<Alerta[]>([]);
 
   const loadHealthData = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSystemHealth({ status: "unknown" });
+    setSchoolsAvailable(false);
+    setEscolas([]);
+    setOutboxMetrics(null);
+    setInfraMetrics(null);
+    setAlertas([]);
+    setLastUpdated("");
     try {
       setRefreshing(true);
       
       const { data: systemHealthDataRaw, error: systemHealthError } = await supabase.rpc('admin_get_system_health');
       if (systemHealthError) {
-        console.error('Erro ao carregar health summary:', systemHealthError);
+        console.error('HEALTH_SUMMARY_UNAVAILABLE');
       }
       const systemHealthData = systemHealthDataRaw as Partial<SystemHealth> & { last_updated?: string } | null;
 
       const { data: escolasComMetricasRaw, error: escolasMetricsError } = await supabase.rpc('admin_get_escola_health_metrics');
       if (escolasMetricsError) {
-        console.error('Erro ao carregar métricas por escola:', escolasMetricsError);
+        console.error('SCHOOL_METRICS_UNAVAILABLE');
       }
 
       const baseEscolas = ((escolasComMetricasRaw as Array<{
@@ -111,14 +84,16 @@ export function useHealthData() {
         mrr: number;
       }> | null) ?? []);
 
+      const expectedSchools = systemHealthError ? undefined : countValue(systemHealthData?.escolas_ativas);
+      const completeSchools = !escolasMetricsError && Array.isArray(escolasComMetricasRaw) && expectedSchools !== undefined && baseEscolas.length === expectedSchools && new Set(baseEscolas.map(item => item.id)).size === expectedSchools;
       const escolaIds = new Set(baseEscolas.map((item) => item.id));
       const [metaRes, onboardingRes] = await Promise.all([
         fetch('/api/super-admin/health/escolas-meta', { cache: 'no-store' }).then((res) =>
           res.json().catch(() => null).then((json) => ({ status: res.status, ok: res.ok, json }) as ApiEnvelope<EscolaMetaApiItem>),
-        ),
+        ).catch(() => ({ status: 0, ok: false, json: null })),
         fetch('/api/super-admin/escolas/onboarding/progress', { cache: 'no-store' }).then((res) =>
           res.json().catch(() => null).then((json) => ({ status: res.status, ok: res.ok, json }) as ApiEnvelope<OnboardingProgressApiItem>),
-        ),
+        ).catch(() => ({ status: 0, ok: false, json: null })),
       ]);
 
       const metaItems: EscolaMetaApiItem[] = Array.isArray(metaRes.json?.items) ? metaRes.json.items : [];
@@ -147,6 +122,7 @@ export function useHealthData() {
 
         const saude = calcularSaudeEscola({
           alunos_ativos: raw.alunos_ativos,
+          turmas_total: raw.turmas,
           onboarding_pct: onboardingPct,
           ultimo_acesso: raw.ultimo_acesso,
           sync_status: raw.sync_status,
@@ -181,64 +157,34 @@ export function useHealthData() {
           nota_interna: meta?.nota_interna ?? null,
         };
       });
-      setEscolas(escolasComMetricas);
+      setEscolas(completeSchools ? escolasComMetricas : []);
+      setSchoolsAvailable(completeSchools);
 
-      const [outboxRes, infraRes] = await Promise.all([
-        supabase
-          .from('outbox_events')
-          .select('status, created_at')
-          .in('status', ['pending', 'processing', 'failed']),
-        fetch('/api/super-admin/infra/usage', { cache: 'no-store' }).then((res) =>
-          res.json().catch(() => null).then((json) => ({ status: res.status, ok: res.ok, ...(json ?? {}) })),
-        ),
+      const read = async (url: string) => {
+        try { const res = await fetch(url, { cache: "no-store" }); const json = await res.json(); return res.ok && json?.ok ? json : null; }
+        catch { return null; }
+      };
+      const [outboxRes, infraRes, billingRes] = await Promise.all([
+        read("/api/super-admin/diagnostics?view=summary"),
+        read("/api/super-admin/infra/usage"),
+        read("/api/super-admin/billing/summary"),
       ]);
-
-      const outboxData = outboxRes.data;
-
-      const pending = outboxData?.filter(e => e.status === 'pending').length || 0;
-      const processing = outboxData?.filter(e => e.status === 'processing').length || 0;
-      const failed = outboxData?.filter(e => e.status === 'failed').length || 0;
-      const retry = failed; // We mapped retry to failed
-
-      const oldestPending = outboxData
-        ?.filter(e => e.status === 'pending')
-        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())[0];
-      const oldestPendingMinutes = oldestPending ? Math.floor((Date.now() - new Date(oldestPending.created_at).getTime()) / 60000) : 0;
-
-      setOutboxMetrics({ pending, processing, retry, failed, oldest_pending_minutes: oldestPendingMinutes });
-
-      if (infraRes?.ok && infraRes.metrics) {
-        setInfraMetrics(infraRes.metrics as InfraMetrics);
-      }
-
-      const alunosTotais = escolasComMetricas.reduce((sum, escola) => sum + escola.alunos_ativos, 0);
-      const professoresTotais = escolasComMetricas.reduce((sum, escola) => sum + escola.professores, 0);
-      const mrrTotal = escolasComMetricas.reduce((sum, escola) => sum + escola.mrr, 0);
-      const aggregatesSynced = escolasComMetricas.filter((escola) => escola.sync_status === 'synced').length;
-      const aggregatesPending = escolasComMetricas.filter((escola) => escola.sync_status !== 'synced').length;
-
-      let healthStatus: 'healthy' | 'degraded' | 'critical' = 'healthy';
-      if (failed > 5 || oldestPendingMinutes > 60) {
-        healthStatus = 'critical';
-      } else if (pending > 20 || retry > 10) {
-        healthStatus = 'degraded';
-      }
+      const queue = parseHealthQueue(outboxRes?.outbox);
+      setOutboxMetrics(queue);
+      if (infraRes?.metrics) setInfraMetrics(infraRes.metrics as InfraMetrics);
+      const billing = billingRes?.summary as BillingSummary | undefined;
+      const mrr = billing?.mrrKz;
+      const oldestPendingMinutes = queue?.oldest_pending_minutes ?? null;
       setSystemHealth({
-        status: healthStatus,
-        timestamp: systemHealthData?.last_updated ?? new Date().toISOString(),
-        escolas_ativas: systemHealthData?.escolas_ativas ?? escolasComMetricas.length,
-        alunos_totais: systemHealthData?.alunos_totais ?? alunosTotais,
-        professores_totais: systemHealthData?.professores_totais ?? professoresTotais,
-        outbox_pending: pending,
-        outbox_retry: retry,
-        aggregates_synced: systemHealthData?.aggregates_synced ?? aggregatesSynced,
-        aggregates_pending: systemHealthData?.aggregates_pending ?? aggregatesPending,
-        mrr_total: systemHealthData?.mrr_total ?? mrrTotal,
+        status: queueStatus(queue),
+        timestamp: new Date().toISOString(),
+        escolas_ativas: systemHealthError ? undefined : countValue(systemHealthData?.escolas_ativas),
+        alunos_totais: systemHealthError ? undefined : countValue(systemHealthData?.alunos_totais),
+        professores_totais: systemHealthError ? undefined : countValue(systemHealthData?.professores_totais),
+        mrr_total: typeof mrr === "number" && Number.isFinite(mrr) && mrr >= 0 ? mrr : undefined,
       });
-
-
       const novosAlertas: Alerta[] = [];
-      if (infraRes?.ok && infraRes.metrics?.db_size_mb >= infraRes.metrics?.db_size_limit_mb * 0.9) {
+      if (infraRes?.ok && typeof infraRes.metrics?.db_size_limit_mb === "number" && infraRes.metrics.db_size_limit_mb > 0 && infraRes.metrics?.db_size_mb >= infraRes.metrics.db_size_limit_mb * 0.9) {
         novosAlertas.push({
           id: 'infra-db-quota',
           nivel: 'critico',
@@ -247,7 +193,7 @@ export function useHealthData() {
           criado_em: new Date().toISOString(),
         });
       }
-      if (oldestPendingMinutes > 30) {
+      if (oldestPendingMinutes !== null && oldestPendingMinutes > 30) {
         novosAlertas.push({
           id: 'outbox-stuck',
           nivel: oldestPendingMinutes > 120 ? 'critico' : 'alto',
@@ -256,14 +202,15 @@ export function useHealthData() {
           criado_em: new Date().toISOString()
         });
       }
+      if (queue && (queue.failed > 0 || queue.dead > 0)) novosAlertas.push({ id: "outbox-errors", nivel: queue.dead > 0 ? "critico" : "alto", titulo: "Fila com ocorrências", descricao: queue.failed + " em falha · " + queue.dead + " esgotadas ou bloqueadas. Consulte os detalhes antes de reprocessar.", criado_em: new Date().toISOString() });
       setAlertas(novosAlertas);
 
       setLastUpdated(new Date().toLocaleTimeString('pt-AO'));
       
-    } catch (error) {
-      console.error('Erro ao carregar health data:', error);
-      // Aqui você pode adicionar um estado de erro para mostrar na UI
+    } catch {
+      console.error("HEALTH_SNAPSHOT_UNAVAILABLE");
     } finally {
+      inFlight.current = false;
       setLoading(false);
       setRefreshing(false);
     }
@@ -271,8 +218,6 @@ export function useHealthData() {
 
   useEffect(() => {
     loadHealthData();
-    const interval = setInterval(loadHealthData, 30000);
-    return () => clearInterval(interval);
   }, [loadHealthData]);
 
   const handleRecalcAggregates = async () => {
@@ -286,7 +231,8 @@ export function useHealthData() {
     if (!ok) return;
 
     try {
-      await recalcAllAggregates();
+      const result = await recalcAllAggregates();
+      if (!result.success) throw new Error("RECALC_FAILED");
       success("Recálculo iniciado", "Os indicadores globais estão a ser recalculados. Os dados serão actualizados em breve.");
       loadHealthData();
     } catch (err) {
@@ -296,8 +242,11 @@ export function useHealthData() {
   };
 
   const handleRunOutboxWorker = async () => {
+    const ok = await confirm({ title: "Executar processamento", message: "A execução pode afectar várias escolas. Confirme apenas após investigar as ocorrências.", confirmLabel: "Executar", variant: "danger" });
+    if (!ok) return;
     try {
       const result = await runOutboxWorker();
+      if (!result.success) throw new Error("WORKER_FAILED");
       if(result.data) {
         const data = result.data as Array<{ processed_count?: number; failed_count?: number }>;
         success("Worker executado", `O processamento foi concluído: ${data[0]?.processed_count || 0} eventos processados e ${data[0]?.failed_count || 0} falhas.`);
@@ -333,6 +282,7 @@ export function useHealthData() {
     lastUpdated,
     systemHealth,
     escolas,
+    schoolsAvailable,
     outboxMetrics,
     infraMetrics,
     alertas,

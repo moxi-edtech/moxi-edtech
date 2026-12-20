@@ -1,4 +1,5 @@
 "use client";
+import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import React, { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -38,10 +39,12 @@ export default function ConfirmarRematriculaPage() {
   const [summary, setSummary] = useState<{
     total_inserted: number;
     total_skipped: number;
+    total_finalizados: number;
+    pendencias_financeiras: Array<{ matricula_id: string | null; motivo: string }>;
     items: Array<{ origem: string; destino: string; inserted: number; skipped: number; blocked: BlockedItem[] }>;
+    conclusoes: Array<{ origem: string; finalizados: number; blocked: BlockedItem[] }>;
   } | null>(null);
   const [gerarMensalidades, setGerarMensalidades] = useState(false);
-  const [gerarTodas, setGerarTodas] = useState(true);
 
   // In a real implementation, the suggestions would be passed as props or fetched from a shared state
   const [sugestoes, setSugestoes] = useState<SuggestaoTurma[]>([]);
@@ -75,7 +78,6 @@ export default function ConfirmarRematriculaPage() {
           promocoes,
           concluir_turmas,
           gerar_mensalidades: gerarMensalidades,
-          gerar_todas: gerarTodas,
         }),
       });
 
@@ -90,7 +92,19 @@ export default function ConfirmarRematriculaPage() {
         skipped: r.skipped ?? 0,
         blocked: Array.isArray(r.blocked) ? r.blocked : [],
       }))
-      setSummary({ total_inserted: json.results?.total_inserted ?? 0, total_skipped: json.results?.total_skipped ?? 0, items })
+      const conclusoes = (json.results?.conclusoes || []).map((r: { origem_turma_id: string; finalizados?: number; blocked?: BlockedItem[] }) => ({
+        origem: sugestoes.find((s) => s.origem.id === r.origem_turma_id)?.origem?.nome || r.origem_turma_id,
+        finalizados: r.finalizados ?? 0,
+        blocked: Array.isArray(r.blocked) ? r.blocked : [],
+      }));
+      setSummary({
+        total_inserted: json.results?.total_inserted ?? 0,
+        total_skipped: json.results?.total_skipped ?? 0,
+        total_finalizados: json.results?.total_finalizados ?? 0,
+        pendencias_financeiras: Array.isArray(json.results?.pendencias_financeiras) ? json.results.pendencias_financeiras : [],
+        items,
+        conclusoes,
+      })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -118,7 +132,7 @@ export default function ConfirmarRematriculaPage() {
   }, []);
 
   return (
-    <div className="bg-white rounded-xl shadow border p-5">
+    <div className={`${PORTAL_PAGE_INSET} rounded-xl border border-border bg-card shadow-sm`}>
       <div className="mb-4">
         <DashboardHeader
           title="Confirmar Rematrícula em Massa"
@@ -135,14 +149,14 @@ export default function ConfirmarRematriculaPage() {
       {summary && (
         <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
           <div className="font-medium mb-2">Resultado</div>
-          <div>Total inseridos: {summary.total_inserted} • Ignorados: {summary.total_skipped}</div>
+          <div>Rematrículas efetivadas: {summary.total_inserted} • Fechamentos concluídos: {summary.total_finalizados} • Pendências: {summary.total_skipped}</div>
           {summary.items.length > 0 && (
             <ul className="mt-2 list-disc list-inside">
               {summary.items.map((it, idx) => (
                 <li key={idx}>
                   Origem {it.origem} → Destino {it.destino}: {it.inserted} inseridos, {it.skipped} ignorados
                   {it.blocked.length > 0 && (
-                    <span className="text-xs text-slate-600 ml-2">• bloqueios: {it.blocked.length}</span>
+                    <span className="text-xs text-muted-foreground ml-2">• bloqueios: {it.blocked.length}</span>
                   )}
                   {it.blocked.length > 0 && (
                     <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
@@ -178,6 +192,31 @@ export default function ConfirmarRematriculaPage() {
               ))}
             </ul>
           )}
+          {summary.conclusoes.map((c) => (
+            <div key={c.origem} className="mt-3 rounded-lg border border-border bg-card p-3 text-foreground">
+              <p className="text-sm font-semibold">Fechamento académico: {c.origem}</p>
+              <p className="text-xs text-muted-foreground">
+                {c.finalizados} matrícula(s) encerrada(s) pelo GradeEngine. {c.blocked.length} pendência(s) para revisão.
+              </p>
+              {c.blocked.length > 0 && (
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-xs">
+                  {c.blocked.slice(0, 10).map((item, idx) => (
+                    <li key={item.matricula_id ?? idx}>
+                      <span>{item.aluno_nome || item.aluno_id || "Aluno"}: {(item.motivos || []).join(", ")}</span>
+                      {item.aluno_id && (
+                        <Link
+                          href={buildPortalHref(escolaSlug, `/secretaria/balcao?alunoId=${encodeURIComponent(item.aluno_id)}&returnTo=${encodeURIComponent("/secretaria/rematricula/confirmar")}`)}
+                          className="ml-2 font-semibold underline underline-offset-2"
+                        >
+                          Rever no Balcão
+                        </Link>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
         </div>
       )}
       
@@ -216,19 +255,16 @@ export default function ConfirmarRematriculaPage() {
 
       <div className="flex justify-between items-center gap-4">
         <div className="flex items-center gap-4">
-          <label className="flex items-center gap-2 text-sm text-slate-700">
+          <label className="flex items-center gap-2 text-sm text-foreground">
             <input type="checkbox" checked={gerarMensalidades} onChange={(e)=>setGerarMensalidades(e.target.checked)} />
             Gerar mensalidades
           </label>
-          <label className="flex items-center gap-2 text-sm text-slate-700">
-            <input type="checkbox" checked={gerarTodas} onChange={(e)=>setGerarTodas(e.target.checked)} disabled={!gerarMensalidades} />
-            Para todo o ano letivo
-          </label>
+
         </div>
         <div className="flex gap-2">
           <button
             onClick={() => router.push(buildPortalHref(escolaSlug, '/secretaria/rematricula'))}
-            className="inline-flex justify-center rounded-md border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="inline-flex justify-center rounded-md border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted"
           >
             Voltar
           </button>

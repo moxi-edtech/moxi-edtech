@@ -1,6 +1,7 @@
+import { checkBoletimAccess } from "@/lib/aluno/boletimAccess";
 import { NextResponse } from "next/server";
 import { getAlunoContext } from "@/lib/alunoContext";
-import { resolveAuthorizedStudentIds, resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
+import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -18,15 +19,10 @@ export async function GET(request: Request) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
-    const { data: userRes } = await supabase.auth.getUser();
-    const authorizedIds = await resolveAuthorizedStudentIds({
-      supabase,
-      userId: ctx.userId,
-      escolaId: ctx.escolaId,
-      userEmail: userRes?.user?.email,
-    });
+    const authorizedIds = ctx.alunoIds;
 
     const selectedId = new URL(request.url).searchParams.get("studentId");
+    if (selectedId && !authorizedIds.includes(selectedId)) return NextResponse.json({ ok: false, error: "Aluno não autorizado" }, { status: 403 });
     const alunoId = resolveSelectedStudentId({ selectedId, authorizedIds, fallbackId: ctx.alunoId });
     if (!alunoId) return NextResponse.json({ ok: true, items: [] });
 
@@ -46,24 +42,14 @@ export async function GET(request: Request) {
     if (!matriculaId) return NextResponse.json({ ok: true, items: [] });
 
     // --- SEGURANÇA: Verificar se o boletim foi pago ---
-    const { data: permission } = await supabase
-      .from('servico_pedidos')
-      .select('status')
-      .eq('escola_id', ctx.escolaId)
-      .eq('aluno_id', alunoId)
-      .eq('servico_codigo', 'DOC_DECLARACAO_NOTAS')
-      .eq('status', 'granted')
-      .limit(1)
-      .maybeSingle();
-
-    if (!permission) {
-      return NextResponse.json({ ok: true, items: [], restricted: true });
-    }
-    // --------------------------------------------------
+    const access = await checkBoletimAccess(supabase, { escolaId: ctx.escolaId, alunoId, matriculaId });
+    if (access.error) return NextResponse.json({ ok: false, error: "Não foi possível verificar o pagamento do boletim." }, { status: 503 });
+    if (!access.granted) return NextResponse.json({ ok: true, items: [], restricted: true });
 
     const { data } = await supabase
       .from("notas")
       .select("valor, created_at, avaliacao:avaliacoes(nome, tipo, created_at)")
+          .not('valor', 'is', null)
       .eq("matricula_id", matriculaId)
       .eq("escola_id", ctx.escolaId)
       .order("created_at", { ascending: false })

@@ -1,3 +1,4 @@
+import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import Link from "next/link";
 
 type MenuItem = {
@@ -15,6 +16,10 @@ type ConfigSystemShellProps = {
   nextHref?: string;
   testHref?: string;
   embedded?: boolean;
+  /** Standalone settings workspace: compact header and no redundant enclosing card. */
+  compact?: boolean;
+  /** Only for workspaces where the global confirmation is secondary to local writes. */
+  compactSaveInOptions?: boolean;
   showInternalMenu?: boolean;
   backHref?: string;
   impact?: {
@@ -40,6 +45,8 @@ export default function ConfigSystemShell({
   nextHref,
   testHref,
   embedded = false,
+  compact = false,
+  compactSaveInOptions = false,
   showInternalMenu = true,
   backHref,
   impact,
@@ -57,29 +64,59 @@ export default function ConfigSystemShell({
   const hasStatusData = status.length > 0 || impactSummary.length > 0;
   const hasActionControls = Boolean(onSave || testHref);
   const showRightPanel = hasStatusData || hasActionControls;
+  const compactWorkspace = compact && !showInternalMenu;
+  const hasCompactOptions = Boolean(prevHref || nextHref || testHref || (compactSaveInOptions && onSave));
   return (
-    <div className={embedded ? "w-full h-full space-y-6" : "max-w-6xl mx-auto px-6 py-8 space-y-6"}>
-      <header className="flex flex-col gap-2">
+    <div className={compactWorkspace ? (embedded ? "w-full min-w-0 space-y-3" : `${PORTAL_PAGE_INSET} space-y-3`) : embedded ? "h-full w-full min-w-0 space-y-6" : `${PORTAL_PAGE_INSET} space-y-6`}>
+      <header className={compact ? "flex flex-col gap-1" : "flex flex-col gap-2"}>
         {!embedded && backHref && (
           <Link
             href={backHref}
-            className="text-xs font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-600"
+            className="text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground/80"
           >
             Voltar ao painel
           </Link>
         )}
-        <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
-        <p className="text-sm text-slate-600">{subtitle}</p>
+        <h1 className={compact ? "text-xl font-semibold text-foreground" : "text-2xl font-semibold text-foreground"}>{title}</h1>
+        {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       </header>
 
-      {embedded ? (
-        <main className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 w-full h-full">
+      {compactWorkspace ? (
+        <main className="w-full min-w-0 space-y-4">
+          {children}
+          {hasStatusData && (
+            <details className="rounded-xl border border-border bg-card p-3">
+              <summary className="cursor-pointer text-sm font-medium text-foreground">Estado e impacto</summary>
+              <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+                {[...status, ...impactSummary].map((item, index)=><li key={index}>{item}</li>)}
+              </ul>
+            </details>
+          )}
+          {onSave && !compactSaveInOptions && (
+            <div className="flex justify-end border-t border-border pt-3">
+              <button type="button" onClick={onSave} disabled={saveDisabled} className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50">{customSaveLabel || "Guardar alterações"}</button>
+            </div>
+          )}
+          {hasCompactOptions && (
+            <details className="rounded-xl border border-border bg-card p-3">
+              <summary className="cursor-pointer text-sm font-medium text-foreground">Opções de configuração</summary>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {prevHref && <Link href={prevHref} className="rounded-xl border border-border px-3 py-2 text-sm">Anterior</Link>}
+                {nextHref && <Link href={nextHref} className="rounded-xl border border-border px-3 py-2 text-sm">Próximo</Link>}
+                {compactSaveInOptions && onSave && <button type="button" onClick={onSave} disabled={saveDisabled} className="rounded-xl border border-border px-3 py-2 text-sm font-medium disabled:opacity-50">{customSaveLabel || "Confirmar configuração"}</button>}
+                {testHref && <Link href={testHref} className="rounded-xl border border-border px-3 py-2 text-sm">Testar fluxo</Link>}
+              </div>
+            </details>
+          )}
+        </main>
+      ) : embedded ? (
+        <main className="rounded-xl border border-border bg-card p-6 space-y-4 w-full h-full">
           {children}
           <div className="flex flex-wrap gap-3">
             {prevHref && (
               <Link
                 href={prevHref}
-                className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
               >
                 Anterior
               </Link>
@@ -87,7 +124,7 @@ export default function ConfigSystemShell({
             {nextHref && (
               <Link
                 href={nextHref}
-                className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+                className="inline-flex items-center gap-2 rounded-full bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95"
               >
                 Próximo
               </Link>
@@ -96,7 +133,7 @@ export default function ConfigSystemShell({
           <div className="flex flex-col gap-2">
             {onSave && (
               <button
-                className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-60"
                 onClick={onSave}
                 disabled={saveDisabled}
               >
@@ -131,7 +168,7 @@ export default function ConfigSystemShell({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="flex items-center gap-2 rounded-lg border border-slate-100 px-3 py-2 text-sm font-medium text-slate-700 hover:text-slate-900 hover:border-slate-200"
+                  className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:text-foreground hover:border-border"
                 >
                   {item.label}
                 </Link>
@@ -139,13 +176,13 @@ export default function ConfigSystemShell({
             </aside>
           ) : null}
 
-          <main className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+          <main className="rounded-xl border border-border bg-card p-6 space-y-4">
             {children}
             <div className="flex flex-wrap gap-3">
               {prevHref && (
                 <Link
                   href={prevHref}
-                  className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
                 >
                   Anterior
                 </Link>
@@ -153,7 +190,7 @@ export default function ConfigSystemShell({
               {nextHref && (
                 <Link
                   href={nextHref}
-                  className="inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-2 rounded-full bg-klasse-gold px-4 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95"
                 >
                   Próximo
                 </Link>
@@ -162,22 +199,22 @@ export default function ConfigSystemShell({
           </main>
 
           {showRightPanel ? (
-            <aside className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+            <aside className="rounded-xl border border-border bg-card p-4 space-y-4">
               {hasStatusData ? (
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-800">Barra de status</h3>
-                  <p className="text-xs text-slate-500">Impacto estimado das mudanças.</p>
+                  <h3 className="text-sm font-semibold text-foreground">Barra de status</h3>
+                  <p className="text-xs text-muted-foreground">Impacto estimado das mudanças.</p>
                 </div>
               ) : null}
               {status.length > 0 && (
-                <ul className="text-xs text-slate-600 space-y-2">
+                <ul className="text-xs text-foreground/80 space-y-2">
                   {status.map((item, index) => (
                     <li key={`${item}-${index}`}>{item}</li>
                   ))}
                 </ul>
               )}
               {impactSummary.length > 0 && (
-                <ul className="text-xs text-slate-600 space-y-2">
+                <ul className="text-xs text-foreground/80 space-y-2">
                   {impactSummary.map((item, index) => (
                     <li key={`${item}-${index}`}>{item}</li>
                   ))}
@@ -187,7 +224,7 @@ export default function ConfigSystemShell({
                 <div className="flex flex-col gap-2">
                   {onSave && (
                     <button
-                      className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                      className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-60"
                       onClick={onSave}
                       disabled={saveDisabled}
                     >

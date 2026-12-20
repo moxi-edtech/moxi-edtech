@@ -3,8 +3,7 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
-import { recordAuditServer } from "@/lib/audit";
-import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
+
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context";
 
 export const dynamic = "force-dynamic";
@@ -12,10 +11,12 @@ export const revalidate = 0;
 
 const BodySchema = z.object({
   turma_id: z.string().uuid(),
+  motivo: z.string().trim().min(10).max(300),
   ano_letivo_id: z.string().uuid(),
 });
 
-const ALLOWED_ROLES = K12_SECRETARIA_OPERACIONAL_ROLE_GROUP;
+// Must exactly match the role contract enforced by the SECURITY DEFINER RPC.
+const ALLOWED_ROLES = ["secretaria", "admin", "admin_escola", "staff_admin"] as const;
 
 export async function PUT(request: Request, { params }: { params: Promise<{ matriculaId: string }> }) {
   try {
@@ -93,26 +94,23 @@ export async function PUT(request: Request, { params }: { params: Promise<{ matr
       .rpc('transferir_aluno_turma', {
         p_matricula_origem_id: matriculaId,
         p_turma_destino_id: parsed.data.turma_id,
-        p_motivo: null,
-      })
-      .single();
+        p_motivo: parsed.data.motivo,
+      });
 
     if (rpcError) {
-      return NextResponse.json({ ok: false, error: rpcError.message }, { status: 400 });
+      const academicEvidence = rpcError.code === "P1050";
+      return NextResponse.json({
+        ok: false,
+        code: academicEvidence ? "TRANSFER_ACADEMIC_RECONCILIATION_REQUIRED" : rpcError.code,
+        error: academicEvidence
+          ? "Há histórico académico, pautas ou decisões da turma de origem. A transferência exige conciliação temporal; os registos não foram alterados."
+          : rpcError.message,
+      }, { status: academicEvidence ? 409 : 400 });
     }
 
-    if (!newMatriculaId) {
+    if (typeof newMatriculaId !== "string" || !z.string().uuid().safeParse(newMatriculaId).success) {
       return NextResponse.json({ ok: false, error: 'Formato de resposta inesperado do RPC.' }, { status: 500 });
     }
-
-    recordAuditServer({
-      escolaId,
-      portal: "secretaria",
-      acao: "MATRICULA_TRANSFERIDA",
-      entity: "matriculas",
-      entityId: matriculaId,
-      details: { turma_origem: matriculaData.turma_id, turma_destino: parsed.data.turma_id },
-    }).catch(() => null);
 
     return NextResponse.json({ ok: true, matricula_id: newMatriculaId });
   } catch (e) {

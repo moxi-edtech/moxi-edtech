@@ -1,3 +1,4 @@
+import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cookies } from "next/headers";
@@ -23,7 +24,7 @@ type ErrorRow = {
   raw_value: string | null;
 };
 
-async function getImportacao(importId: string): Promise<ImportItem | null> {
+async function getImportacao(importId: string, escolaId?: string): Promise<ImportItem | null> {
   const cookieStore = await cookies();
   const cookie = cookieStore.getAll().map(({ name, value }) => `${name}=${value}`).join('; ');
 
@@ -31,7 +32,7 @@ async function getImportacao(importId: string): Promise<ImportItem | null> {
     ? `https://${process.env.VERCEL_URL}`
     : `http://localhost:${process.env.PORT || 3000}`;
 
-  const res = await fetch(`${baseUrl}/api/migracao/${importId}`, {
+  const res = await fetch(`${baseUrl}/api/migracao/${importId}${escolaId ? `?escola_id=${encodeURIComponent(escolaId)}` : ""}`, {
     cache: 'no-store',
     headers: { cookie },
   });
@@ -40,7 +41,7 @@ async function getImportacao(importId: string): Promise<ImportItem | null> {
   return json?.item ?? null;
 }
 
-async function getErros(importId: string): Promise<ErrorRow[]> {
+async function getErros(importId: string, escolaId?: string): Promise<ErrorRow[]> {
   const cookieStore = await cookies();
   const cookie = cookieStore.getAll().map(({ name, value }) => `${name}=${value}`).join('; ');
 
@@ -48,7 +49,7 @@ async function getErros(importId: string): Promise<ErrorRow[]> {
     ? `https://${process.env.VERCEL_URL}`
     : `http://localhost:${process.env.PORT || 3000}`;
 
-  const res = await fetch(`${baseUrl}/api/migracao/${importId}/erros`, {
+  const res = await fetch(`${baseUrl}/api/migracao/${importId}/erros${escolaId ? `?escola_id=${encodeURIComponent(escolaId)}` : ""}`, {
     cache: 'no-store',
     headers: { cookie },
   });
@@ -57,9 +58,16 @@ async function getErros(importId: string): Promise<ErrorRow[]> {
   return json?.errors ?? [];
 }
 
-export default async function ImportacaoDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ImportacaoDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ escola_id?: string }>;
+}) {
   const { id: importId } = await params;
-  const [item, erros] = await Promise.all([getImportacao(importId), getErros(importId)]);
+  const escolaId = (await searchParams)?.escola_id;
+  const [item, erros] = await Promise.all([getImportacao(importId, escolaId), getErros(importId, escolaId)]);
   if (!item) {
     // Se o histórico não contém, ainda assim mostramos erros com cabeçalho simples
     if (erros.length === 0) return notFound();
@@ -75,10 +83,10 @@ export default async function ImportacaoDetailPage({ params }: { params: Promise
     : { total: 0, imported: 0, errors: erros.length, remaining: 0 };
 
   return (
-    <div className="space-y-6">
+    <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Link href="../" className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-teal-700">
+          <Link href="../" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-teal-700">
             <ArrowLeft size={16} /> Voltar
           </Link>
         </div>
@@ -94,59 +102,59 @@ export default async function ImportacaoDetailPage({ params }: { params: Promise
       />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="flex items-center gap-2 text-slate-700"><FileText size={18} /> Arquivo</div>
-          <div className="mt-1 text-slate-900 font-medium break-words">{item?.file_name ?? importId}</div>
-          <div className="mt-1 text-xs text-slate-500">ID: {importId}</div>
+        <div className="bg-card border border-border rounded-xl p-4">
+          <div className="flex items-center gap-2 text-foreground"><FileText size={18} /> Arquivo</div>
+          <div className="mt-1 text-foreground font-medium break-words">{item?.file_name ?? importId}</div>
+          <div className="mt-1 text-xs text-muted-foreground">ID: {importId}</div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="flex items-center gap-2 text-slate-700"><Table size={18} /> Registos</div>
-          <div className="mt-1 text-slate-900 font-medium">
+        <div className="bg-card border border-border rounded-xl p-4">
+          <div className="flex items-center gap-2 text-foreground"><Table size={18} /> Registos</div>
+          <div className="mt-1 text-foreground font-medium">
             {counts.imported} importados · {counts.errors} erros · {counts.remaining} restantes
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="flex items-center gap-2 text-slate-700"><List size={18} /> Status</div>
+        <div className="bg-card border border-border rounded-xl p-4">
+          <div className="flex items-center gap-2 text-foreground"><List size={18} /> Status</div>
           <div className="mt-1">
             <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
               item?.status === 'imported' ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' :
               item?.status === 'pending' ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200' :
               item?.status === 'failed' ? 'bg-red-50 text-red-700 ring-1 ring-red-200' :
-              'bg-slate-100 text-slate-700 ring-1 ring-slate-200'
+              'bg-muted text-foreground ring-1 ring-ring'
             }`}>
               {item?.status ?? '—'}
             </span>
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-1 text-xs text-muted-foreground">
             {item?.processed_at ? new Date(item.processed_at).toLocaleString() : item?.created_at ? new Date(item.created_at).toLocaleString() : ''}
           </div>
         </div>
       </div>
 
       <div>
-        <h2 className="text-base font-semibold text-slate-900 mb-3">Erros da importação</h2>
+        <h2 className="text-base font-semibold text-foreground mb-3">Erros da importação</h2>
         {erros.length === 0 ? (
           <div className="flex items-center gap-2 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
             Nenhum erro registrado para esta importação.
           </div>
         ) : (
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="min-w-full divide-y divide-slate-200">
-              <thead className="bg-slate-50">
+          <div className="overflow-x-auto border border-border rounded-xl">
+            <table className="min-w-full divide-y divide-border">
+              <thead className="bg-muted">
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Linha</th>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Coluna</th>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Mensagem</th>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Valor bruto</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Linha</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Coluna</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Mensagem</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Valor bruto</th>
                 </tr>
               </thead>
-              <tbody className="bg-white divide-y divide-slate-100">
+              <tbody className="bg-card divide-y divide-border">
                 {erros.map((e, idx) => (
-                  <tr key={`${e.row_number}-${idx}`} className="hover:bg-slate-50/60">
-                    <td className="px-3 py-2 text-sm text-slate-700">{e.row_number}</td>
-                    <td className="px-3 py-2 text-sm text-slate-700">{e.column_name ?? '—'}</td>
-                    <td className="px-3 py-2 text-sm text-slate-700">{e.message ?? '—'}</td>
-                    <td className="px-3 py-2 text-sm text-slate-500">{e.raw_value ?? '—'}</td>
+                  <tr key={`${e.row_number}-${idx}`} className="hover:bg-muted/60">
+                    <td className="px-3 py-2 text-sm text-foreground">{e.row_number}</td>
+                    <td className="px-3 py-2 text-sm text-foreground">{e.column_name ?? '—'}</td>
+                    <td className="px-3 py-2 text-sm text-foreground">{e.message ?? '—'}</td>
+                    <td className="px-3 py-2 text-sm text-muted-foreground">{e.raw_value ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>

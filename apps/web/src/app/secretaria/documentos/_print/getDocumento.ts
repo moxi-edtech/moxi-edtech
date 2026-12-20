@@ -1,8 +1,11 @@
 import "server-only";
 import { requireRoleInSchool } from "@/lib/authz";
+import { K12_DOCUMENTOS_ROLE_GROUP } from "@/lib/roles";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { resolveAuthorizedStudentIds } from "@/lib/portalAlunoAuth";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
+import { resolverTerritorioEscola } from "@/lib/documentos/escolaTerritorio";
 
 export type DocumentoSnapshot = {
   escola_nome?: string | null;
@@ -20,6 +23,8 @@ export type DocumentoSnapshot = {
   numero_sequencial?: number | null;
   hash_validacao?: string | null;
   escola_logo_url?: string | null;
+  escola_provincia_codigo?: string | null;
+  escola_municipio_codigo?: string | null;
   escola_banco?: string | null;
   escola_titular_conta?: string | null;
   escola_iban?: string | null;
@@ -33,6 +38,7 @@ export type DocumentoEmitido = {
   public_id: string;
   escola_id: string;
   aluno_id?: string | null;
+  mensalidade_id?: string | null;
   tipo: string;
   created_at: string;
   hash_validacao?: string | null;
@@ -63,7 +69,7 @@ function normalizeCustomLogoUrl(value: string | null | undefined) {
 
 export async function getDocumentoEmitido(
   docId: string,
-  opts?: { incrementPrintCount?: boolean; requireStudentOwnership?: boolean }
+  opts?: { requireStudentOwnership?: boolean }
 ) {
   const supabase = await supabaseServerTyped();
   const { data: auth } = await supabase.auth.getUser();
@@ -75,8 +81,9 @@ export async function getDocumentoEmitido(
 
   const { data: doc, error } = await supabase
     .from("documentos_emitidos")
-    .select("id, public_id, escola_id, aluno_id, tipo, created_at, dados_snapshot, numero_sequencial, hash_validacao, print_count, last_printed_at")
+    .select("id, public_id, escola_id, aluno_id, mensalidade_id, tipo, created_at, dados_snapshot, numero_sequencial, hash_validacao, print_count, last_printed_at")
     .eq("id", docId)
+    .is("revoked_at", null)
     .single();
 
   if (error || !doc) {
@@ -100,6 +107,15 @@ export async function getDocumentoEmitido(
     if (guard.error) return { error: "Sem permissão" } as const;
   }
 
+  if (!opts?.requireStudentOwnership && ["certificado", "historico", "declaracao_notas", "declaracao_frequencia", "cartao_estudante", "ficha_inscricao", "comprovante_matricula", "boletim_trimestral"].includes(doc.tipo)) {
+    const authz = await requireRoleInSchool({
+      supabase,
+      escolaId: doc.escola_id,
+      roles: [...K12_DOCUMENTOS_ROLE_GROUP],
+    });
+    if (authz.error) return { error: "Sem permissão" } as const;
+  }
+
   if (opts?.requireStudentOwnership) {
     const authorizedIds = await resolveAuthorizedStudentIds({
       supabase,
@@ -109,23 +125,6 @@ export async function getDocumentoEmitido(
     });
     if (!doc.aluno_id || !authorizedIds.includes(doc.aluno_id)) {
       return { error: "Sem permissão" } as const;
-    }
-  }
-
-  let printMeta: { print_count: number; last_printed_at: string | null } | null = null;
-  if (opts?.incrementPrintCount && doc.tipo === "recibo") {
-    const { data: printData } = await (supabase as any).rpc("increment_documento_print", {
-      p_doc_id: doc.id,
-      p_actor_id: user.id,
-      p_actor_email: user.email ?? null,
-    });
-
-    const printRow = Array.isArray(printData) ? printData[0] : printData;
-    if (printRow && typeof printRow.print_count === "number") {
-      printMeta = {
-        print_count: printRow.print_count,
-        last_printed_at: typeof printRow.last_printed_at === "string" ? printRow.last_printed_at : null,
-      };
     }
   }
 
@@ -144,7 +143,15 @@ export async function getDocumentoEmitido(
   const needsLiveBranding = !snapshotLogoUrl || !hasSnapshotPaymentBranding;
   const needsLiveSchoolName = !snapshot.escola_nome?.trim();
 
-  const [escolaInfoResult, brandingResult] = await Promise.all([
+  // Território do cabeçalho: snapshot da emissão tem precedência
+  // (documento histórico não muda se a escola mudar de localização);
+  // documentos antigos sem snapshot lêem o registo canónico actual.
+  // Nunca naturalidade/província do aluno.
+  const territorioSnapshot = resolverTerritorioEscola(
+    snapshot.escola_provincia_codigo,
+    snapshot.escola_municipio_codigo,
+  );
+  const [escolaInfoResult, brandingResult, territorioLive] = await Promise.all([
     needsLiveSchoolName
       ? supabase
           .from("vw_escola_info" as any)
@@ -157,7 +164,11 @@ export async function getDocumentoEmitido(
           p_escola_id: doc.escola_id,
         })
       : Promise.resolve({ data: null }),
+    territorioSnapshot.provinciaCodigo
+      ? Promise.resolve(territorioSnapshot)
+      : lerTerritorioEscola(supabase, doc.escola_id),
   ]);
+  const territorio = territorioSnapshot.provinciaCodigo ? territorioSnapshot : territorioLive;
 
   const escolaInfoRow = (escolaInfoResult?.data ?? null) as { nome?: string | null } | null;
   const brandingRow = brandingResult?.data ?? null;
@@ -179,16 +190,18 @@ export async function getDocumentoEmitido(
     } as Record<string, unknown>);
 
   return {
+    actor: { id: user.id },
     doc: {
       id: doc.id,
       public_id: doc.public_id,
       escola_id: doc.escola_id,
       aluno_id: doc.aluno_id ?? null,
+      mensalidade_id: doc.mensalidade_id ?? null,
       tipo: doc.tipo,
       created_at: doc.created_at,
       hash_validacao: doc.hash_validacao ?? null,
-      print_count: printMeta?.print_count ?? doc.print_count ?? 0,
-      last_printed_at: printMeta?.last_printed_at ?? doc.last_printed_at ?? null,
+      print_count: doc.print_count ?? 0,
+      last_printed_at: doc.last_printed_at ?? null,
       dados_snapshot: {
         ...snapshot,
         hash_validacao: snapshot.hash_validacao ?? doc.hash_validacao ?? null,
@@ -196,6 +209,8 @@ export async function getDocumentoEmitido(
       },
     },
     escolaNome: snapshot.escola_nome?.trim() || escolaInfoRow?.nome || "Escola",
+    escolaProvinciaCodigo: territorio.provinciaCodigo,
+    escolaMunicipioCodigo: territorio.municipioCodigo,
     validationBaseUrl: escolaRow?.validation_base_url ?? null,
     logoUrl: rawLogoUrl,
     dadosPagamento: rawPagamento

@@ -1,6 +1,8 @@
 // apps/web/src/components/secretaria/AdmissaoWizardClient.tsx
 "use client";
 
+import { cohortGroupLabel, compatibleCohortTurmas, initialCohortChoices, validCohortChoices, type CohortChoices, type CohortGroup } from "@/lib/admission/curricular-cohort";
+import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, Archive, Check, Edit3, ExternalLink, RefreshCw, Save } from "lucide-react";
@@ -8,12 +10,14 @@ import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { toContextualPortalPath } from "@/lib/navigation";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 import type { BalcaoActionId } from "@/lib/balcao/action-registry";
+import { resolveEnrollmentCandidateId } from "@/lib/balcao/enrollment-entry";
 import { FluxoPosAccao, ConfirmacaoContextual, Passo } from "@/components/harmonia";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import BalcaoAtendimento from "./BalcaoAtendimento";
 import { EnrollmentPostActionModal } from "./EnrollmentPostActionModal";
+import { AdmissionReceiptRecovery } from "./AdmissionReceiptRecovery";
+import { AdmissionCalendarResolution } from "./AdmissionCalendarResolution";
 import type { EnrollmentPostAction } from "./EnrollmentPostActions";
-import { emitirDocumento } from "@/lib/documentos/emissaoClient";
 
 /**
  * KLASSE Standard:
@@ -60,7 +64,7 @@ function useDebouncedValue<T>(value: T, delayMs: number) {
 type LocalDraftCache = {
   updatedAt: number;
   candidaturaId?: string | null;
-  identificacao?: DraftIdentificacao;
+  identificacao?: LocalDraftIdentificacao;
   fit?: { 
     cursoId?: string; 
     classeId?: string; 
@@ -70,17 +74,24 @@ type LocalDraftCache = {
   };
 };
 
+// Tab-scoped, user + polo + school isolated, expired and removed on logout.
+// The legacy unscoped localStorage key is intentionally discarded, not read.
+// Server-side candidature drafts remain the authoritative recovery mechanism.
 const LOCAL_DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
-const getDraftKey = (escolaId: string) => `admissao:draft:${escolaId}`;
+const getDraftKey = (escolaId: string, draftScope?: string | null) =>
+  draftScope ? `klasse:admissao:draft:${draftScope}:${escolaId}` : null;
 
-const readLocalDraft = (escolaId: string): LocalDraftCache | null => {
+const readLocalDraft = (escolaId: string, draftScope?: string | null): LocalDraftCache | null => {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(getDraftKey(escolaId));
+    window.localStorage.removeItem(`admissao:draft:${escolaId}`);
+    const key = getDraftKey(escolaId, draftScope);
+    if (!key) return null; // never read another user's unscoped private draft
+    const raw = window.sessionStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LocalDraftCache;
     if (!parsed?.updatedAt || Date.now() - parsed.updatedAt > LOCAL_DRAFT_TTL_MS) {
-      window.localStorage.removeItem(getDraftKey(escolaId));
+      window.sessionStorage.removeItem(key);
       return null;
     }
     return parsed;
@@ -89,11 +100,17 @@ const readLocalDraft = (escolaId: string): LocalDraftCache | null => {
   }
 };
 
-const writeLocalDraft = (escolaId: string, patch: Partial<LocalDraftCache>) => {
+const writeLocalDraft = (escolaId: string, patch: Partial<LocalDraftCache>, draftScope?: string | null) => {
   if (typeof window === "undefined") return;
-  const current = readLocalDraft(escolaId) ?? { updatedAt: Date.now() };
-  const next = { ...current, ...patch, updatedAt: Date.now() };
-  window.localStorage.setItem(getDraftKey(escolaId), JSON.stringify(next));
+  const key = getDraftKey(escolaId, draftScope);
+  if (!key) return;
+  try {
+    const current = readLocalDraft(escolaId, draftScope) ?? { updatedAt: Date.now() };
+    const next = { ...current, ...patch, updatedAt: Date.now() };
+    window.sessionStorage.setItem(key, JSON.stringify(next));
+  } catch {
+    // Failed ephemeral recovery storage must never block canonical autosave.
+  }
 };
 
 type JsonRecord = Record<string, unknown>;
@@ -102,41 +119,12 @@ function isJsonRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null;
 }
 
-type CandidaturaDraft = {
-  nome_candidato?: string | null;
-  dados_candidato?: {
-    telefone?: string | null;
-    bi_numero?: string | null;
-    tipo_documento?: string | null;
-    numero_documento?: string | null;
-    email?: string | null;
-    data_nascimento?: string | null;
-    sexo?: string | null;
-    nif?: string | null;
-    endereco?: string | null;
-    naturalidade?: string | null;
-    provincia?: string | null;
-    pai_nome?: string | null;
-    mae_nome?: string | null;
-    encarregado_relacao?: string | null;
-    responsavel_nome?: string | null;
-    responsavel_contato?: string | null;
-    encarregado_email?: string | null;
-    responsavel_financeiro_nome?: string | null;
-    responsavel_financeiro_nif?: string | null;
-    mesmo_que_encarregado?: boolean | null;
-    agregado_familiar_id?: string | null;
-  } | null;
-  curso_id?: string | null;
-  classe_id?: string | null;
-  turma_preferencial_id?: string | null;
-  percentagem_desconto?: number | null;
-  motivo_desconto?: string | null;
-  ano_letivo?: number | null;
-  status?: string | null;
-  cursos?: { nome?: string | null } | null;
-  classes?: { nome?: string | null } | null;
-};
+import { studentRecordChanges, studentRecordPatchSchema } from "@/lib/student-records/contract";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { intakeContextChanges, intakeContextSchema } from "@/lib/student-records/intake-context";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
+import { createDraftIdentificacao, toLocalDraftIdentificacao, restoreLocalDraftIdentificacao, type CandidaturaDraft, type DraftIdentificacao, type LocalDraftIdentificacao } from "@/lib/admission/draft-identification";
+
 
 type SimpleResult = {
   ok: boolean;
@@ -151,6 +139,7 @@ type SimpleResult = {
   aluno_id?: string;
   matricula_id?: string;
   numero_matricula?: string;
+  pagamento_id?: string | null;
   comprovante?: { ok: boolean; printUrl?: string; error?: string };
   recibo?: { ok: boolean; status?: 'available' | 'pending' | 'error'; print_url?: string; error?: string } | null;
   itens_pagamento?: Array<{ nome?: string; descricao?: string; preco?: number; valor?: number; quantidade?: number }>;
@@ -239,30 +228,6 @@ async function postJson<TResp>(
  * Step 1: Identificação
  * ========================= */
 
-type DraftIdentificacao = {
-  nome_candidato?: string;
-  telefone?: string;
-  bi_numero?: string;
-  tipo_documento?: string;
-  numero_documento?: string;
-  email?: string;
-  data_nascimento?: string;
-  sexo?: string;
-  nif?: string;
-  endereco?: string;
-  naturalidade?: string;
-  provincia?: string;
-  pai_nome?: string;
-  mae_nome?: string;
-  encarregado_relacao?: string;
-  responsavel_nome?: string;
-  responsavel_contato?: string;
-  encarregado_email?: string;
-  responsavel_financeiro_nome?: string;
-  responsavel_financeiro_nif?: string;
-  mesmo_que_encarregado?: boolean;
-  agregado_familiar_id?: string;
-};
 
 function Step1Identificacao(props: {
   onNext: () => void;
@@ -272,33 +237,14 @@ function Step1Identificacao(props: {
   initialData: CandidaturaDraft | null;
   hydrated: boolean;
   canEditDraft: boolean;
+  draftScope?: string | null;
 }) {
-  const { onNext, escolaId, candidaturaId, setCandidaturaId, initialData, hydrated, canEditDraft } = props;
+  const { draftScope, onNext, escolaId, candidaturaId, setCandidaturaId, initialData, hydrated, canEditDraft } = props;
 
-  const [form, setForm] = useState<DraftIdentificacao>({
-    nome_candidato: "",
-    telefone: "",
-    bi_numero: "",
-    tipo_documento: "",
-    numero_documento: "",
-    email: "",
-    data_nascimento: "",
-    sexo: "",
-    nif: "",
-    endereco: "",
-    naturalidade: "",
-    provincia: "",
-    pai_nome: "",
-    mae_nome: "",
-    encarregado_relacao: "",
-    responsavel_nome: "",
-    responsavel_contato: "",
-    encarregado_email: "",
-    responsavel_financeiro_nome: "",
-    responsavel_financeiro_nif: "",
-    mesmo_que_encarregado: false,
-  });
+  const [form, setForm] = useState<DraftIdentificacao>(() => createDraftIdentificacao());
 
+  const initialFormSnapshot = useRef(form).current;
+  const [persistedForm, setPersistedForm] = useState<DraftIdentificacao | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
@@ -307,39 +253,16 @@ function Step1Identificacao(props: {
   const [familySuggestion, setFamilySuggestion] = useState<{ id: string; nome: string; membros: string[] } | null>(null);
   const [familyLookupLoading, setFamilyLookupLoading] = useState(false);
   const debouncedResponsiblePhone = useDebouncedValue(form.responsavel_contato ?? "", 500);
+  useBalcaoDraftForm("enrollment.identification", form, persistedForm ?? initialFormSnapshot, {
+    submitting: saving, enabled: hydrated && canEditDraft,
+  });
 
   // hydrate initial
   useEffect(() => {
     if (!initialData) return;
-    setForm({
-      nome_candidato: initialData.nome_candidato ?? "",
-      telefone: initialData.dados_candidato?.telefone ?? "",
-      bi_numero: initialData.dados_candidato?.bi_numero ?? "",
-      tipo_documento:
-        initialData.dados_candidato?.tipo_documento ??
-        (initialData.dados_candidato?.bi_numero ? "BI" : ""),
-      numero_documento:
-        initialData.dados_candidato?.numero_documento ??
-        initialData.dados_candidato?.bi_numero ??
-        "",
-      email: initialData.dados_candidato?.email ?? "",
-      data_nascimento: initialData.dados_candidato?.data_nascimento ?? "",
-      sexo: initialData.dados_candidato?.sexo ?? "",
-      nif: initialData.dados_candidato?.nif ?? "",
-      endereco: initialData.dados_candidato?.endereco ?? "",
-      naturalidade: initialData.dados_candidato?.naturalidade ?? "",
-      provincia: initialData.dados_candidato?.provincia ?? "",
-      pai_nome: initialData.dados_candidato?.pai_nome ?? "",
-      mae_nome: initialData.dados_candidato?.mae_nome ?? "",
-      encarregado_relacao: initialData.dados_candidato?.encarregado_relacao ?? "",
-      responsavel_nome: initialData.dados_candidato?.responsavel_nome ?? "",
-      responsavel_contato: initialData.dados_candidato?.responsavel_contato ?? "",
-      encarregado_email: initialData.dados_candidato?.encarregado_email ?? "",
-      responsavel_financeiro_nome: initialData.dados_candidato?.responsavel_financeiro_nome ?? "",
-      responsavel_financeiro_nif: initialData.dados_candidato?.responsavel_financeiro_nif ?? "",
-      mesmo_que_encarregado: Boolean(initialData.dados_candidato?.mesmo_que_encarregado),
-      agregado_familiar_id: initialData.dados_candidato?.agregado_familiar_id ?? "",
-    });
+    const hydratedForm = createDraftIdentificacao(initialData);
+    setForm(hydratedForm);
+    setPersistedForm(hydratedForm);
   }, [initialData]);
 
   useEffect(() => {
@@ -350,7 +273,7 @@ function Step1Identificacao(props: {
     }
     let cancelled = false;
     setFamilyLookupLoading(true);
-    fetch(`/api/escola/${escolaId}/admin/financeiro/agregados-familiares`, { cache: "no-store" })
+    fetch(`/api/escola/${escolaId}/admin/financeiro/agregados-familiares?view=groups`, { cache: "no-store" })
       .then((response) => response.json())
       .then((json) => {
         if (cancelled || !json?.ok) return;
@@ -371,9 +294,10 @@ function Step1Identificacao(props: {
 
   useEffect(() => {
     if (!hydrated || initialData || !isUuid(escolaId)) return;
-    const cached = readLocalDraft(escolaId);
+    const cached = readLocalDraft(escolaId, draftScope);
     if (cached?.identificacao) {
-      setForm((prev) => ({ ...prev, ...cached.identificacao }));
+      const localIdentification = cached.identificacao;
+      setForm((prev) => restoreLocalDraftIdentificacao(prev, localIdentification));
       const hasAny = Object.values(cached.identificacao).some(
         (value) =>
           (typeof value === "string" && value.trim() !== "") ||
@@ -384,7 +308,7 @@ function Step1Identificacao(props: {
     if (!candidaturaId && cached?.candidaturaId && isUuid(String(cached.candidaturaId))) {
       setCandidaturaId(String(cached.candidaturaId));
     }
-  }, [hydrated, initialData, escolaId, candidaturaId, setCandidaturaId]);
+  }, [hydrated, initialData, escolaId, draftScope, candidaturaId, setCandidaturaId]);
 
   const debouncedForm = useDebouncedValue(form, 650);
 
@@ -393,6 +317,7 @@ function Step1Identificacao(props: {
 
   const extraHasData = useMemo(() => {
     return [
+      ...Object.values(form.studentRecord),
       form.data_nascimento,
       form.sexo,
       form.nif,
@@ -407,6 +332,7 @@ function Step1Identificacao(props: {
       form.encarregado_email,
     ].some((v) => (v ?? "").trim() !== "");
   }, [
+    form.studentRecord,
     form.data_nascimento,
     form.sexo,
     form.nif,
@@ -467,30 +393,35 @@ function Step1Identificacao(props: {
         ? numeroDocumentoRaw
         : undefined;
 
-    // IMPORTANT: no nulls; no empty strings
+    const { studentRecord, intakeContext, ...baseForm } = form;
+    const intakeChanges = intakeContextChanges(intakeContext, (persistedForm ?? initialFormSnapshot).intakeContext);
+    const changes = studentRecordChanges(studentRecord, (persistedForm ?? initialFormSnapshot).studentRecord);
+    // IMPORTANT: no nulls at root; null within the record patch clears a field.
     const clean = pickDefined({
       escolaId: safeUuid(escolaId), // must be uuid
       candidaturaId: safeUuid(candidaturaId),
       source: "walkin",
       ...pickDefined({
-        ...form,
+        ...baseForm,
         telefone,
         responsavel_contato: responsavelContato,
         email,
         numero_documento: numeroDocumento,
       }),
       bi_numero: biNumero,
+      student_record_patch: Object.keys(changes).length ? changes : undefined,
+      intake_context_patch: Object.keys(intakeChanges).length ? intakeChanges : undefined,
     });
 
     return clean;
-  }, [escolaId, candidaturaId, form]);
+  }, [escolaId, candidaturaId, form, persistedForm, initialFormSnapshot]);
 
   const canAutosave = useMemo(() => {
     if (!hydrated) return false;
     if (!isUuid(escolaId)) return false;
     if (!canEditDraft) return false;
     // only autosave if any field has content
-    const anyValue = Object.values(form).some((v) => (typeof v === 'string' && v.trim() !== "") || (typeof v === 'boolean' && v !== false));
+    const anyValue = Object.values(form.intakeContext).some(v => v.trim() !== "") || Object.values(form.studentRecord).some(v => v.trim() !== "") || Object.values(form).some((v) => (typeof v === 'string' && v.trim() !== "") || (typeof v === 'boolean' && v !== false));
     return anyValue;
   }, [hydrated, escolaId, form, canEditDraft]);
 
@@ -508,6 +439,14 @@ function Step1Identificacao(props: {
       // If it's auto and nothing meaningful, skip
       if (mode === "auto" && !canAutosave) return { ok: true as const, skipped: true as const };
 
+      if (!studentRecordPatchSchema.safeParse(studentRecordChanges(form.studentRecord, (persistedForm ?? initialFormSnapshot).studentRecord)).success) {
+        setError("Confira as datas e os dados complementares.");
+        return { ok: false as const };
+      }
+      if (!intakeContextSchema.safeParse(intakeContextChanges(form.intakeContext, (persistedForm ?? initialFormSnapshot).intakeContext)).success) {
+        setError("Confira os dados de ingresso.");
+        return { ok: false as const };
+      }
       const hash = JSON.stringify(payload);
       if (mode === "auto" && hash === lastHashRef.current) {
         return { ok: true as const, skipped: true as const };
@@ -525,6 +464,7 @@ function Step1Identificacao(props: {
       setSaving(false);
 
       if (!resp.ok) {
+        lastHashRef.current = "";
         // Keep candidaturaId (don’t nuke it) — nuking causes loops and UX pain
         setError(resp.error);
         return { ok: false as const };
@@ -534,10 +474,11 @@ function Step1Identificacao(props: {
         setCandidaturaId(resp.data.candidatura_id);
       }
 
+      setPersistedForm(form);
       setLastSavedAt(Date.now());
       return { ok: true as const };
     },
-    [canAutosave, canEditDraft, escolaId, payload, setCandidaturaId]
+    [canAutosave, canEditDraft, escolaId, payload, form, persistedForm, initialFormSnapshot, setCandidaturaId]
   );
 
   // autosave on debounced form change
@@ -551,9 +492,9 @@ function Step1Identificacao(props: {
     if (!hydrated || !isUuid(escolaId)) return;
     writeLocalDraft(escolaId, {
       candidaturaId,
-      identificacao: debouncedForm,
-    });
-  }, [debouncedForm, hydrated, escolaId, candidaturaId]);
+      identificacao: toLocalDraftIdentificacao(debouncedForm),
+    }, draftScope);
+  }, [debouncedForm, hydrated, escolaId, draftScope, candidaturaId]);
 
   const normalizePhone = (value: string) => {
     const trimmed = value.trim();
@@ -627,9 +568,9 @@ function Step1Identificacao(props: {
     <div className="space-y-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">1 de 3</p>
-          <h2 className="mt-1 text-base font-black text-slate-900">Identificação</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">1 de 3</p>
+          <h2 className="mt-1 text-base font-black text-foreground">Identificação</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
             Informe os dados essenciais do aluno. O rascunho é guardado automaticamente.
           </p>
           {localRestored && !initialData && (
@@ -638,7 +579,7 @@ function Step1Identificacao(props: {
             </p>
           )}
           {!canEditDraft && (
-            <p className="mt-1 text-xs text-amber-700">
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
               Esta candidatura já foi submetida e não pode ser editada.
             </p>
           )}
@@ -646,17 +587,17 @@ function Step1Identificacao(props: {
 
         <div className="flex items-center gap-2 text-sm">
           {saving ? (
-            <span className="inline-flex items-center gap-2 text-slate-500">
+            <span className="inline-flex items-center gap-2 text-muted-foreground">
               <RefreshCw className="h-4 w-4 animate-spin" />
               A guardar…
             </span>
           ) : lastSavedAt ? (
-            <span className="inline-flex items-center gap-2 text-slate-500">
+            <span className="inline-flex items-center gap-2 text-muted-foreground">
               <Check className="h-4 w-4" />
               Salvo
             </span>
           ) : (
-            <span className="inline-flex items-center gap-2 text-slate-400">
+            <span className="inline-flex items-center gap-2 text-muted-foreground">
               <Save className="h-4 w-4" />
               Rascunho
             </span>
@@ -694,7 +635,7 @@ function Step1Identificacao(props: {
           onChange={onChange}
           placeholder="Nome completo"
           disabled={!canEditDraft}
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+          className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
         />
         {fieldErrors.nome_candidato && (
           <p className="text-xs text-red-600">{fieldErrors.nome_candidato}</p>
@@ -704,7 +645,7 @@ function Step1Identificacao(props: {
           value={form.tipo_documento ?? ""}
           onChange={onChange}
           disabled={!canEditDraft}
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+          className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
         >
           <option value="">Tipo de documento</option>
           <option value="BI">BI</option>
@@ -723,7 +664,7 @@ function Step1Identificacao(props: {
           onChange={onChange}
           placeholder="Nº do documento"
           disabled={!canEditDraft}
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+          className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
         />
         {fieldErrors.numero_documento && (
           <p className="text-xs text-red-600">{fieldErrors.numero_documento}</p>
@@ -735,7 +676,7 @@ function Step1Identificacao(props: {
           onChange={onChange}
           placeholder="Telefone"
           disabled={!canEditDraft}
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+          className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
         />
         {fieldErrors.telefone && (
           <p className="text-xs text-red-600">{fieldErrors.telefone}</p>
@@ -747,15 +688,15 @@ function Step1Identificacao(props: {
           onChange={onChange}
           placeholder="Email"
           disabled={!canEditDraft}
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+          className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
         />
       </div>
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-sm font-bold text-slate-800">Dados complementares</p>
-            <p className="text-xs text-slate-500">Opcional. Pode completar agora ou mais tarde.</p>
+            <p className="text-sm font-bold text-foreground">Dados complementares</p>
+            <p className="text-xs text-muted-foreground">Opcional. Pode completar agora ou mais tarde.</p>
           </div>
           <button
             type="button"
@@ -763,7 +704,7 @@ function Step1Identificacao(props: {
               setExtraOpen((prev) => !prev);
               setExtraTouched(true);
             }}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-amber/40"
+            className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:border-amber/40"
           >
             {extraOpen ? "Ocultar" : "Completar"}
           </button>
@@ -777,14 +718,14 @@ function Step1Identificacao(props: {
               value={form.data_nascimento ?? ""}
               onChange={onChange}
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             <select
               name="sexo"
               value={form.sexo ?? ""}
               onChange={onChange}
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             >
               <option value="">Gênero</option>
               <option value="M">Masculino</option>
@@ -799,7 +740,7 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="Naturalidade"
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             <input
               type="text"
@@ -808,7 +749,7 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="Província"
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             <input
               type="text"
@@ -817,7 +758,7 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="Nome do pai"
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             <input
               type="text"
@@ -826,7 +767,7 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="Nome da mãe"
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             <input
               type="text"
@@ -835,7 +776,7 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="Nome do encarregado"
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             <input
               type="text"
@@ -844,7 +785,7 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="Contacto do encarregado"
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             <input
               type="text"
@@ -853,12 +794,12 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="Relação com o aluno"
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             {fieldErrors.responsavel_contato && (
               <p className="text-xs text-red-600">{fieldErrors.responsavel_contato}</p>
             )}
-            {familyLookupLoading ? <p className="text-xs text-slate-400">A procurar agregado familiar…</p> : null}
+            {familyLookupLoading ? <p className="text-xs text-muted-foreground">A procurar agregado familiar…</p> : null}
             {familySuggestion && form.agregado_familiar_id !== familySuggestion.id ? (
               <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3 md:col-span-2">
                 <p className="text-xs font-bold text-emerald-800">Encontrámos um agregado familiar: {familySuggestion.nome}</p>
@@ -879,7 +820,7 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="Email do encarregado"
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             <input
               type="text"
@@ -888,7 +829,7 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="Endereço"
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             <input
               type="text"
@@ -897,9 +838,9 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="NIF"
               disabled={!canEditDraft}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
-            <label className="flex items-center gap-2 text-xs text-slate-600">
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <input
                 type="checkbox"
                 name="mesmo_que_encarregado"
@@ -917,7 +858,7 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="Responsável financeiro (nome)"
               disabled={!canEditDraft || Boolean(form.mesmo_que_encarregado)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
             <input
               type="text"
@@ -926,18 +867,24 @@ function Step1Identificacao(props: {
               onChange={onChange}
               placeholder="NIF do responsável financeiro"
               disabled={!canEditDraft || Boolean(form.mesmo_que_encarregado)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+              className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             />
+            <div className="md:col-span-2">
+              <StudentRecordFields value={form.studentRecord} disabled={!canEditDraft}
+                onChange={(field, value) => setForm(prev => ({ ...prev, studentRecord: { ...prev.studentRecord, [field]: value } }))} />
+            </div>
           </div>
         ) : null}
       </div>
 
+      <IntakeContextFields value={form.intakeContext} disabled={!canEditDraft}
+        onChange={(key, value) => setForm(prev => ({ ...prev, intakeContext: { ...prev.intakeContext, [key]: value } }))} />
       <div className="flex items-center justify-end gap-3">
         <button
           type="button"
           onClick={handleNext}
           disabled={!isUuid(escolaId) || saving}
-          className="rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+          className="rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-amber-950 shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
         >
           Continuar para turma
         </button>
@@ -952,6 +899,7 @@ function Step1Identificacao(props: {
 
 type RefItem = { id: string; nome: string; curso_id?: string | null };
 type TurmaVaga = {
+  opcoes_curriculares_turma?: CohortChoices;
   id: string;
   nome: string;
   turma_codigo?: string | null;
@@ -969,19 +917,31 @@ function Step2FitAcademico(props: {
   onNext: () => void;
   escolaId: string;
   candidaturaId: string | null;
-  setTurmaId: (id: string) => void;
+  setTurmaId: (id: string | null) => void;
+  setCohortChoices: (choices: CohortChoices | null) => void;
+  confirmedCohortChoices: CohortChoices | null;
+  confirmedTurmaId: string | null;
+  confirmedCursoId: string | null;
+  confirmedClasseId: string | null;
   setCursoId: (id: string | null) => void;
   setClasseId: (id: string | null) => void;
   initialData: CandidaturaDraft | null;
   canEditDraft: boolean;
   hydrated: boolean;
+  draftScope?: string | null;
 }) {
   const {
+    draftScope,
     onBack,
     onNext,
     escolaId,
     candidaturaId,
     setTurmaId,
+    setCohortChoices,
+    confirmedCohortChoices,
+    confirmedTurmaId,
+    confirmedCursoId,
+    confirmedClasseId,
     setCursoId,
     setClasseId,
     initialData,
@@ -992,58 +952,69 @@ function Step2FitAcademico(props: {
   const [cursos, setCursos] = useState<RefItem[]>([]);
   const [classes, setClasses] = useState<RefItem[]>([]);
   const [turmas, setTurmas] = useState<TurmaVaga[]>([]);
+  const [cohortGroups, setCohortGroups] = useState<CohortGroup[]>([]);
+  const [cohortChoices, setLocalCohortChoices] = useState<CohortChoices>({});
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
+  const requestScopeRef = useRef(0);
+  const restoredTurmaRef = useRef(confirmedTurmaId);
+  const restoredCursoRef = useRef(confirmedCursoId);
+  const restoredClasseRef = useRef(confirmedClasseId);
   const [classesComPreco, setClassesComPreco] = useState<string[]>([]);
 
   const [sel, setSel] = useState({
-    cursoId: "",
-    classeId: "",
-    turmaId: "",
+    cursoId: confirmedCursoId ?? "",
+    classeId: confirmedClasseId ?? "",
+    turmaId: confirmedTurmaId ?? "",
     percentagemDesconto: 0,
     motivoDesconto: "",
   });
 
   const [loadingCfg, setLoadingCfg] = useState(false);
   const [loadingVagas, setLoadingVagas] = useState(false);
+  const [persistedFit, setPersistedFit] = useState<typeof sel | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [localRestored, setLocalRestored] = useState(false);
+  useBalcaoDraftForm("enrollment.academic", sel, persistedFit ?? {
+    cursoId: "", classeId: "", turmaId: "", percentagemDesconto: 0, motivoDesconto: "",
+  }, { submitting: saving, enabled: hydrated && canEditDraft });
 
   // hydrate initial
   useEffect(() => {
     if (!initialData) return;
-    setSel({
-      cursoId: initialData.curso_id ?? "",
-      classeId: initialData.classe_id ?? "",
-      turmaId: initialData.turma_preferencial_id ?? "",
+    const hydratedFit = {
+      cursoId: restoredCursoRef.current ?? initialData.curso_id ?? "",
+      classeId: restoredClasseRef.current ?? initialData.classe_id ?? "",
+      turmaId: restoredTurmaRef.current ?? initialData.turma_preferencial_id ?? "",
       percentagemDesconto: initialData.percentagem_desconto ?? 0,
       motivoDesconto: initialData.motivo_desconto ?? "",
-    });
-    setCursoId(initialData.curso_id ?? null);
-    setClasseId(initialData.classe_id ?? null);
-    if (initialData.turma_preferencial_id) {
-      setTurmaId(initialData.turma_preferencial_id);
-    }
+    };
+    setSel(hydratedFit);
+    setPersistedFit(hydratedFit);
+    setCursoId(hydratedFit.cursoId || null);
+    setClasseId(hydratedFit.classeId || null);
+    if (hydratedFit.turmaId) setTurmaId(hydratedFit.turmaId);
   }, [initialData, setClasseId, setCursoId, setTurmaId]);
 
   useEffect(() => {
     if (!hydrated || initialData || !isUuid(escolaId)) return;
-    const cached = readLocalDraft(escolaId);
+    const cached = readLocalDraft(escolaId, draftScope);
     if (cached?.fit) {
       setSel((prev) => ({
         ...prev,
-        cursoId: cached.fit?.cursoId ?? prev.cursoId,
-        classeId: cached.fit?.classeId ?? prev.classeId,
-        turmaId: cached.fit?.turmaId ?? prev.turmaId,
+        cursoId: restoredCursoRef.current ?? cached.fit?.cursoId ?? prev.cursoId,
+        classeId: restoredClasseRef.current ?? cached.fit?.classeId ?? prev.classeId,
+        turmaId: restoredTurmaRef.current ?? cached.fit?.turmaId ?? prev.turmaId,
         percentagemDesconto: cached.fit?.percentagemDesconto ?? prev.percentagemDesconto,
         motivoDesconto: cached.fit?.motivoDesconto ?? prev.motivoDesconto,
       }));
       const hasAny = Boolean(cached.fit?.cursoId || cached.fit?.classeId || cached.fit?.turmaId);
       if (hasAny) setLocalRestored(true);
-      if (cached.fit?.cursoId) setCursoId(cached.fit.cursoId);
-      if (cached.fit?.classeId) setClasseId(cached.fit.classeId);
-      if (cached.fit?.turmaId) setTurmaId(cached.fit.turmaId);
+      if (restoredCursoRef.current ?? cached.fit?.cursoId) setCursoId(restoredCursoRef.current ?? cached.fit?.cursoId ?? null);
+      if (restoredClasseRef.current ?? cached.fit?.classeId) setClasseId(restoredClasseRef.current ?? cached.fit?.classeId ?? null);
+      if (restoredTurmaRef.current ?? cached.fit?.turmaId) setTurmaId(restoredTurmaRef.current ?? cached.fit?.turmaId ?? null);
     }
-  }, [hydrated, initialData, escolaId, setClasseId, setCursoId, setTurmaId]);
+  }, [hydrated, initialData, escolaId, draftScope, setClasseId, setCursoId, setTurmaId]);
 
   // load cursos/classes
   useEffect(() => {
@@ -1069,51 +1040,65 @@ function Step2FitAcademico(props: {
     })();
   }, [escolaId]);
 
-  // load turmas/vagas
+  // load turmas/vagas (scope-bound; stale responses cannot restore a turma).
+  const requestedScope = [escolaId, initialData?.ano_letivo ?? "", sel.cursoId, sel.classeId].join(":");
+  const scopeReady = loadedScope === requestedScope && !loadingVagas;
   useEffect(() => {
-    if (!isUuid(escolaId)) {
-      setError("Contexto inválido: escolaId não é UUID.");
-      return;
-    }
-
-    if (!safeUuid(sel.cursoId)) {
-      setTurmas([]);
-      return;
-    }
-
-    (async () => {
-      setLoadingVagas(true);
-      setError(null);
-      const params = new URLSearchParams({ escolaId });
-      if (initialData?.ano_letivo) {
-        params.set("ano", String(initialData.ano_letivo));
-      }
-      params.set("cursoId", sel.cursoId);
-      if (safeUuid(sel.classeId)) {
-        params.set("classeId", sel.classeId);
-      }
-      const res = await fetch(`/api/secretaria/admissoes/vagas?${params.toString()}`);
-      const json = await res.json().catch(() => ({}));
+    const requestId = ++requestScopeRef.current;
+    const controller = new AbortController();
+    setLoadedScope(null);
+    setTurmas([]);
+    setCohortGroups([]);
+    setLocalCohortChoices({});
+    if (!isUuid(escolaId) || !safeUuid(sel.cursoId)) {
       setLoadingVagas(false);
-
-      if (!res.ok) {
-        setError(json?.error ?? "Falha ao carregar turmas.");
-        return;
-      }
-
-      const rows = Array.isArray(json?.items) ? json.items : Array.isArray(json) ? json : [];
-      const metaClasses = Array.isArray(json?.meta?.classesComPreco)
-        ? json.meta.classesComPreco
-        : [];
-      setTurmas(rows);
-      setClassesComPreco(metaClasses);
-      if (initialData?.turma_preferencial_id) {
-        const turma = rows.find((row) => row.id === initialData.turma_preferencial_id);
-        if (turma?.curso_id) setCursoId(turma.curso_id);
-        if (turma?.classe_id) setClasseId(turma.classe_id);
+      return () => controller.abort();
+    }
+    setLoadingVagas(true);
+    setError(null);
+    (async () => {
+      try {
+        const params = new URLSearchParams({ escolaId, cursoId: sel.cursoId });
+        if (initialData?.ano_letivo) params.set("ano", String(initialData.ano_letivo));
+        if (safeUuid(sel.classeId)) {
+          params.set("classeId", sel.classeId);
+          params.set("curricular", "1");
+        }
+        const res = await fetch("/api/secretaria/admissoes/vagas?" + params.toString(), {
+          cache: "no-store", signal: controller.signal,
+        });
+        const json = await res.json().catch(() => ({}));
+        if (controller.signal.aborted || requestId !== requestScopeRef.current) return;
+        if (!res.ok) throw new Error("Não foi possível carregar as turmas.");
+        const rows: TurmaVaga[] = Array.isArray(json?.items) ? json.items : [];
+        const groups = json?.meta?.grupos_curriculares;
+        if (safeUuid(sel.classeId) && !Array.isArray(groups)) throw new Error("Não foi possível carregar as opções curriculares.");
+        const resolvedGroups: CohortGroup[] = Array.isArray(groups) ? groups : [];
+        const preferred = rows.find(row => row.id === sel.turmaId);
+        const restored = confirmedCohortChoices ?? preferred?.opcoes_curriculares_turma;
+        setCohortGroups(resolvedGroups);
+        setLocalCohortChoices(initialCohortChoices(resolvedGroups, restored));
+        setTurmas(rows);
+        setClassesComPreco(Array.isArray(json?.meta?.classesComPreco) ? json.meta.classesComPreco : []);
+        setLoadedScope(requestedScope);
+      } catch (cause) {
+        if (!controller.signal.aborted && requestId === requestScopeRef.current) {
+          setError(cause instanceof Error ? cause.message : "Não foi possível carregar as turmas.");
+        }
+      } finally {
+        if (!controller.signal.aborted && requestId === requestScopeRef.current) setLoadingVagas(false);
       }
     })();
-  }, [escolaId, initialData?.ano_letivo, initialData?.turma_preferencial_id, sel.cursoId, sel.classeId, setClasseId, setCursoId]);
+    return () => controller.abort();
+    // The selected turma is a restoration hint, not a fetch dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedScope]);
+
+  const cohortComplete = validCohortChoices(cohortGroups, cohortChoices);
+  const compatibleTurmas = useMemo(() => scopeReady && safeUuid(sel.classeId)
+    ? compatibleCohortTurmas(turmas, cohortGroups, cohortChoices) : [],
+    [scopeReady, sel.classeId, turmas, cohortGroups, cohortChoices]);
+  const selectedCompatibleTurma = compatibleTurmas.find(row => row.id === sel.turmaId);
 
   const updateDraft = useCallback(
     async (patch: { 
@@ -1157,23 +1142,50 @@ function Step2FitAcademico(props: {
 
       if (!resp.ok) {
         setError(resp.error);
+      } else {
+        setPersistedFit(current => ({ ...current ?? sel, ...{
+          cursoId: patch.curso_id ?? sel.cursoId,
+          classeId: patch.classe_id ?? sel.classeId,
+          turmaId: patch.turma_preferencial_id ?? sel.turmaId,
+          percentagemDesconto: patch.percentagem_desconto ?? sel.percentagemDesconto,
+          motivoDesconto: patch.motivo_desconto ?? sel.motivoDesconto,
+        }}));
       }
     },
-    [escolaId, candidaturaId, canEditDraft]
+    [escolaId, candidaturaId, canEditDraft, sel]
   );
 
   const onSelectCurso = (cursoId: string) => {
-    setSel((p) => ({ ...p, cursoId, turmaId: "" }));
+    setSel((p) => ({ ...p, cursoId, classeId: "", turmaId: "" }));
+    setTurmaId(null);
+    setCursoId(cursoId || null);
+    setClasseId(null);
+    setCohortChoices(null);
+    setLocalCohortChoices({});
   };
 
   const onSelectClasse = (classeId: string) => {
     setSel((p) => ({ ...p, classeId, turmaId: "" }));
+    setTurmaId(null);
+    setClasseId(classeId || null);
+    setCohortChoices(null);
+    setLocalCohortChoices({});
+  };
+
+  const onSelectCohort = (key: string, id: string) => {
+    setLocalCohortChoices(prev => ({ ...prev, [key]: id }));
+    setSel(prev => ({ ...prev, turmaId: "" }));
+    setTurmaId(null);
+    setCohortChoices(null);
   };
 
   const onSelectTurma = async (turmaId: string) => {
+    const candidate = compatibleTurmas.find(row => row.id === turmaId);
+    if (!candidate || saving || !canEditDraft) return;
+    setCohortChoices({ ...cohortChoices });
     setSel((p) => ({ ...p, turmaId }));
     setTurmaId(turmaId);
-    const turma = turmas.find((row) => row.id === turmaId);
+    const turma = candidate;
     const cursoId = turma?.curso_id || null;
     const classeId = turma?.classe_id || null;
     setCursoId(cursoId);
@@ -1201,7 +1213,7 @@ function Step2FitAcademico(props: {
     });
   };
 
-  const canAdvance = safeUuid(sel.turmaId) && safeUuid(candidaturaId);
+  const canAdvance = Boolean(safeUuid(sel.turmaId) && safeUuid(candidaturaId) && selectedCompatibleTurma && cohortComplete && !saving && !error && scopeReady);
 
   useEffect(() => {
     if (!hydrated || !isUuid(escolaId)) return;
@@ -1214,8 +1226,8 @@ function Step2FitAcademico(props: {
         percentagemDesconto: sel.percentagemDesconto,
         motivoDesconto: sel.motivoDesconto,
       },
-    });
-  }, [hydrated, escolaId, candidaturaId, sel.cursoId, sel.classeId, sel.turmaId, sel.percentagemDesconto, sel.motivoDesconto]);
+    }, draftScope);
+  }, [hydrated, escolaId, draftScope, candidaturaId, sel.cursoId, sel.classeId, sel.turmaId, sel.percentagemDesconto, sel.motivoDesconto]);
 
   const classesFromTurmas = useMemo(() => {
     const map = new Map<string, RefItem>();
@@ -1248,14 +1260,13 @@ function Step2FitAcademico(props: {
     <div className="space-y-5">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">2 de 3</p>
-          <h2 className="mt-1 text-base font-black text-slate-900">Turma e condições</h2>
-          <p className="mt-1 text-sm text-slate-500">Escolha o curso, a classe e a turma de destino.</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">2 de 3</p>
+          <h2 className="mt-1 text-base font-black text-foreground">Turma e condições</h2>
         </div>
 
         <div className="flex items-center gap-2 text-sm">
           {saving ? (
-            <span className="inline-flex items-center gap-2 text-slate-500">
+            <span className="inline-flex items-center gap-2 text-muted-foreground">
               <RefreshCw className="h-4 w-4 animate-spin" />
               A guardar…
             </span>
@@ -1276,7 +1287,7 @@ function Step2FitAcademico(props: {
       )}
 
       {localRestored && !initialData && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 p-4">
           <p className="text-sm font-semibold text-emerald-700">
             Dados restaurados localmente após queda ou retorno.
           </p>
@@ -1288,7 +1299,7 @@ function Step2FitAcademico(props: {
           value={sel.cursoId}
           onChange={(e) => onSelectCurso(e.target.value)}
           disabled={loadingCfg || !safeUuid(candidaturaId) || !canEditDraft}
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+          className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
         >
           <option value="">Filtrar por curso</option>
           {cursos.map((c) => (
@@ -1302,7 +1313,7 @@ function Step2FitAcademico(props: {
           value={sel.classeId}
           onChange={(e) => onSelectClasse(e.target.value)}
           disabled={loadingCfg || !safeUuid(candidaturaId) || !canEditDraft}
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
+          className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
         >
           <option value="">Filtrar por classe</option>
           {classOptions.map((c) => (
@@ -1313,11 +1324,31 @@ function Step2FitAcademico(props: {
         </select>
       </div>
 
+      {scopeReady && safeUuid(sel.classeId) && cohortGroups.map(group => (
+        <fieldset key={group.key} disabled={!canEditDraft || saving} className="space-y-2">
+          <legend className="text-sm font-semibold text-foreground">{cohortGroupLabel(group.key)}</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {group.options.map(option => {
+              const active = cohortChoices[group.key] === option.id;
+              return (
+                <label key={option.id} className={["flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 text-sm font-medium transition",
+                  active ? "border-amber/60 bg-amber/10 ring-1 ring-amber/25" : "border-border bg-card hover:border-amber/40"].join(" ")}>
+                  <input type="radio" name={"cohort-" + group.key} checked={active}
+                    onChange={() => onSelectCohort(group.key, option.id)} className="h-4 w-4 accent-klasse-gold" />
+                  <span>{option.nome}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
+
+      {safeUuid(sel.classeId) && (loadingVagas || (scopeReady && cohortComplete)) && (
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-700">Turmas disponíveis</h3>
+          <h3 className="text-sm font-semibold text-foreground">{cohortGroups.length ? "Turmas compatíveis" : "Turmas disponíveis"}</h3>
           {loadingVagas ? (
-            <span className="inline-flex items-center gap-2 text-xs text-slate-500">
+            <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
               A carregar…
             </span>
@@ -1325,63 +1356,70 @@ function Step2FitAcademico(props: {
         </div>
 
         <div className="space-y-2">
-          {turmas.map((t) => {
+          {compatibleTurmas.map((t) => {
             const active = sel.turmaId === t.id;
             return (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => void onSelectTurma(t.id)}
-                disabled={!canEditDraft}
+                disabled={!canEditDraft || saving}
                 className={[
                   "w-full rounded-xl border p-3 text-left text-sm transition",
                   active
                     ? "border-amber/60 bg-amber/10 ring-1 ring-amber/25"
-                    : "border-slate-200 hover:border-amber/40",
+                    : "border-border hover:border-amber/40",
                   !canEditDraft ? "cursor-not-allowed opacity-60" : "",
                 ].join(" ")}
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-slate-900">
+                    <p className="truncate font-semibold text-foreground">
                       {t.turma_codigo ? `${t.turma_codigo} · ${t.nome}` : t.nome}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-muted-foreground">
                       {t.curso_nome ? `${t.curso_nome} · ` : ""}
                       {t.classe_nome ? `${t.classe_nome} · ` : ""}
                       {t.turno ? `Turno: ${t.turno}` : "Turno: —"}
                     </p>
                   </div>
-                  <div className="shrink-0 text-xs text-slate-600">
+                  <div className="shrink-0 text-xs text-muted-foreground">
                     Vagas: {t.vagas_disponiveis ?? "—"}
                   </div>
                 </div>
               </button>
             );
           })}
-      {!loadingVagas && turmas.length === 0 ? (
-        <p className="text-sm text-slate-500">
-          {sel.cursoId
-            ? sel.classeId
-              ? "Preço de matrícula não configurado — peça ao administrador."
-              : classesComPreco.length === 0
-                ? "Preço de matrícula não configurado para este curso — peça ao administrador."
-                : "Selecione a classe para ver turmas disponíveis."
-            : "Selecione um curso para ver turmas disponíveis."}
-        </p>
-      ) : null}
+          {!loadingVagas && compatibleTurmas.length === 0 && !error ? (
+            <p className="text-sm text-muted-foreground">
+              {cohortGroups.length ? "Sem turmas compatíveis." : "Sem turmas disponíveis."}
+            </p>
+          ) : null}
         </div>
       </div>
+      )}
 
-      <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-5">
+      <div className="space-y-4 rounded-xl border border-border bg-muted/60 p-5">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Opcional</p>
-          <h3 className="mt-1 text-sm font-black text-slate-900">Desconto da matrícula</h3>
-          <p className="mt-1 text-xs text-slate-500">Use apenas quando existir uma condição financeira autorizada.</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Opcional</p>
+          <h3 className="mt-1 text-sm font-black text-foreground">Bolsa e descontos</h3>
+          <p className="mt-1 text-xs text-muted-foreground">Use apenas quando existir uma condição financeira autorizada.</p>
         </div>
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-4">
+          <input type="checkbox" className="mt-1 h-4 w-4 accent-klasse-gold"
+            checked={sel.percentagemDesconto === 100 && sel.motivoDesconto === "Bolsa integral"}
+            disabled={!canEditDraft || saving}
+            onChange={(event) => void onUpdateFinanceiro(event.target.checked
+              ? { percentagemDesconto: 100, motivoDesconto: "Bolsa integral" }
+              : { percentagemDesconto: 0, motivoDesconto: "" })} />
+          <span>
+            <span className="block text-sm font-semibold text-foreground">Bolsa integral de estudo</span>
+            <span className="block text-xs text-muted-foreground">Isenta 100% das propinas do ano letivo. Não elimina a taxa de matrícula nem outros serviços.</span>
+          </span>
+        </label>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-1">
-            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
               Desconto (%)
             </label>
             <input
@@ -1393,13 +1431,13 @@ function Step2FitAcademico(props: {
                 const val = Math.min(100, Math.max(0, Number(e.target.value)));
                 onUpdateFinanceiro({ percentagemDesconto: val });
               }}
-              disabled={!canEditDraft}
-              className="w-full rounded-xl border-slate-200 bg-white px-3 py-2 text-sm focus:ring-4 focus:ring-slate-100 focus:border-slate-400 disabled:opacity-60"
+              disabled={!canEditDraft || saving || (sel.percentagemDesconto === 100 && sel.motivoDesconto === "Bolsa integral")}
+              className="w-full rounded-xl border-border bg-card px-3 py-2 text-sm focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
               placeholder="Ex: 15"
             />
           </div>
           <div className="space-y-1">
-            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
               Motivo do Desconto
             </label>
             <select
@@ -1407,8 +1445,8 @@ function Step2FitAcademico(props: {
               onChange={(e) => {
                 onUpdateFinanceiro({ motivoDesconto: e.target.value });
               }}
-              disabled={!canEditDraft}
-              className="w-full rounded-xl border-slate-200 bg-white px-3 py-2 text-sm focus:ring-4 focus:ring-slate-100 focus:border-slate-400 disabled:opacity-60"
+              disabled={!canEditDraft || saving || (sel.percentagemDesconto === 100 && sel.motivoDesconto === "Bolsa integral")}
+              className="w-full rounded-xl border-border bg-card px-3 py-2 text-sm focus:ring-4 focus:ring-amber/20 focus:border-amber disabled:opacity-60"
             >
               <option value="">Sem desconto</option>
               <option value="Irmãos">Irmãos na Instituição</option>
@@ -1419,8 +1457,8 @@ function Step2FitAcademico(props: {
             </select>
           </div>
         </div>
-        <p className="text-[11px] text-slate-500">
-          O desconto será aplicado automaticamente às propinas geradas para esta matrícula.
+        <p className="text-[11px] text-muted-foreground">
+          A bolsa integral é registada na matrícula do ano selecionado. Para outro ano letivo, a escola deve confirmar uma nova atribuição.
         </p>
       </div>
 
@@ -1428,16 +1466,21 @@ function Step2FitAcademico(props: {
         <button
           type="button"
           onClick={onBack}
-          className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
+          className="rounded-xl bg-card px-4 py-2 text-sm font-semibold text-foreground shadow-sm ring-1 ring-border hover:bg-muted"
         >
           Voltar
         </button>
 
         <button
           type="button"
-          onClick={onNext}
+          onClick={() => {
+            if (!canAdvance || !selectedCompatibleTurma) return;
+            setTurmaId(selectedCompatibleTurma.id);
+            setCohortChoices({ ...cohortChoices });
+            onNext();
+          }}
           disabled={!canAdvance}
-          className="rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+          className="rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-amber-950 shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
         >
           Rever cobrança
         </button>
@@ -1461,8 +1504,8 @@ const isActiveMatriculaStatus = (status: unknown) =>
 function ConflictField({ label, value }: { label: string; value: unknown }) {
   return (
     <div className="min-w-0">
-      <p className="text-[11px] font-semibold uppercase text-slate-400">{label}</p>
-      <p className="mt-1 break-words text-sm font-semibold text-slate-800">
+      <p className="text-[11px] font-semibold uppercase text-muted-foreground">{label}</p>
+      <p className="mt-1 break-words text-sm font-semibold text-foreground">
         {formatConflictValue(value)}
       </p>
     </div>
@@ -1478,6 +1521,7 @@ function AdmissionDuplicateDialog({
   onArchiveDuplicate,
   archiveLoading,
   actionError,
+  elevated = false,
 }: {
   open: boolean;
   conflict: AdmissionDuplicateConflict | null;
@@ -1487,6 +1531,7 @@ function AdmissionDuplicateDialog({
   onArchiveDuplicate: () => void;
   archiveLoading: boolean;
   actionError: string | null;
+  elevated?: boolean;
 }) {
   const existing = conflict?.existing_matricula ?? null;
   const current = conflict?.current_candidatura ?? null;
@@ -1496,14 +1541,14 @@ function AdmissionDuplicateDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto border-none p-0 shadow-2xl sm:rounded-2xl">
-        <DialogHeader className="border-b border-slate-200 bg-slate-50 px-6 py-5">
-          <DialogTitle className="text-xl font-bold text-slate-900">
+      <DialogContent overlayClassName={elevated ? "z-[110]" : undefined} className={`max-h-[90vh] max-w-3xl overflow-y-auto border-none bg-card p-0 text-foreground shadow-2xl sm:rounded-2xl ${elevated ? "z-[110]" : ""}`}>
+        <DialogHeader className="border-b border-border bg-muted/50 px-6 py-5">
+          <DialogTitle className="text-xl font-bold text-foreground">
             {isDraftConflict
               ? "Já existe admissão em andamento"
               : "Já existe matrícula para este documento"}
           </DialogTitle>
-          <DialogDescription className="text-sm text-slate-600">
+          <DialogDescription className="text-sm text-muted-foreground">
             {isDraftConflict
               ? "Este registo coincide com um rascunho existente. Retome esse rascunho para finalizar a matrícula sem duplicar dados."
               : "Este registo coincide com uma matrícula ativa. Escolha a ação correta para continuar."}
@@ -1512,7 +1557,7 @@ function AdmissionDuplicateDialog({
 
         <div className="space-y-5 px-6 py-5">
           <div className="grid gap-4 md:grid-cols-2">
-            <section className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
+            <section className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/60 p-4">
               <div className="mb-4 flex items-center gap-2">
                 <span className="rounded-lg bg-emerald-100 p-2 text-emerald-700">
                   <Check className="h-4 w-4" />
@@ -1537,9 +1582,9 @@ function AdmissionDuplicateDialog({
               </div>
             </section>
 
-            <section className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+            <section className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/60 p-4">
               <div className="mb-4 flex items-center gap-2">
-                <span className="rounded-lg bg-amber-100 p-2 text-amber-700">
+                <span className="rounded-lg bg-amber-100 p-2 text-amber-700 dark:text-amber-300">
                   <AlertCircle className="h-4 w-4" />
                 </span>
                 <h3 className="text-sm font-bold text-amber-900">Admissão atual</h3>
@@ -1561,12 +1606,12 @@ function AdmissionDuplicateDialog({
           ) : null}
         </div>
 
-        <DialogFooter className="gap-2 border-t border-slate-200 bg-white px-6 py-4 sm:justify-between sm:space-x-0">
+        <DialogFooter className="gap-2 border-t border-border bg-card px-6 py-4 sm:justify-between sm:space-x-0">
           <button
             type="button"
             onClick={onArchiveDuplicate}
             disabled={archiveLoading}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-card px-4 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 disabled:opacity-60"
           >
             <Archive className="h-4 w-4" />
             {archiveLoading ? "A arquivar..." : "Arquivar duplicada"}
@@ -1576,7 +1621,7 @@ function AdmissionDuplicateDialog({
             <button
               type="button"
               onClick={onCorrectAdmission}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-amber/40"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:border-amber/40"
             >
               <Edit3 className="h-4 w-4" />
               Corrigir dados
@@ -1584,7 +1629,7 @@ function AdmissionDuplicateDialog({
             <button
               type="button"
               onClick={onOpenExisting}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-white hover:brightness-95"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-amber-950 hover:brightness-95"
             >
               <ExternalLink className="h-4 w-4" />
               {isDraftConflict ? "Retomar rascunho existente" : "Abrir aluno existente"}
@@ -1601,6 +1646,7 @@ function Step3Pagamento(props: {
   onReset: () => void;
   candidaturaId: string | null;
   turmaId: string | null;
+  cohortChoices: CohortChoices | null;
   escolaId: string;
   secretariaBase: string;
   cursoId: string | null;
@@ -1623,6 +1669,7 @@ function Step3Pagamento(props: {
     onReset,
     candidaturaId,
     turmaId,
+    cohortChoices,
     escolaId,
     secretariaBase,
     cursoId,
@@ -1653,6 +1700,7 @@ function Step3Pagamento(props: {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [postAction, setPostAction] = useState<EnrollmentPostAction | null>(null);
   const [result, setResult] = useState<SimpleResult | null>(null);
+  const [postActionDocumentError, setPostActionDocumentError] = useState<string | null>(null);
   const [duplicateConflict, setDuplicateConflict] = useState<AdmissionDuplicateConflict | null>(null);
   const [duplicateActionError, setDuplicateActionError] = useState<string | null>(null);
   const [archiveLoading, setArchiveLoading] = useState(false);
@@ -1669,7 +1717,6 @@ function Step3Pagamento(props: {
   }>>([]);
   const [mensalidadesSelecionadas, setMensalidadesSelecionadas] = useState<string[]>([]);
   const [priceLoading, setPriceLoading] = useState(false);
-  const postActionDocumentRequestRef = useRef<Map<string, string>>(new Map());
   const router = useRouter();
   const contextualHref = useCallback((path: string) => {
     const contextualPath = toContextualPortalPath(path, secretariaBase);
@@ -1901,7 +1948,12 @@ function Step3Pagamento(props: {
     }
 
     setDuplicateConflict(null);
-    router.push(`${secretariaBase}/admissoes`);
+    if (embedded) {
+      onReset();
+      onActionChange?.("admissions");
+    } else {
+      router.push(`${secretariaBase}/admissoes`);
+    }
   };
 
   const handleFinalizarMatricula = async () => {
@@ -1930,6 +1982,7 @@ function Step3Pagamento(props: {
     const convertPayload = pickDefined({
       candidatura_id: candidaturaId,
       turma_id: turmaId,
+      opcoes_curriculares_turma: cohortChoices ?? undefined,
       metodo_pagamento: payment.metodo_pagamento,
       comprovativo_url: payment.comprovativo_url,
       referencia: payment.referencia,
@@ -1948,6 +2001,10 @@ function Step3Pagamento(props: {
     setLoading(false);
     if (!convertResp.ok) {
       const responseCode = typeof convertResp.raw?.code === "string" ? convertResp.raw.code : null;
+      if (responseCode === "CURRICULAR_COHORT_CHOICE_MISMATCH") {
+        setResult({ ok: false, error: "Reveja a disciplina optativa e a turma.", code: responseCode });
+        return;
+      }
       if (responseCode === "ADMISSION_ALREADY_MATRICULATED" || responseCode === "ADMISSION_EXISTING_DRAFT") {
         const existingMatricula = isJsonRecord(convertResp.raw?.existing_matricula)
           ? (convertResp.raw.existing_matricula as ExistingMatriculaConflict)
@@ -1980,10 +2037,17 @@ function Step3Pagamento(props: {
             { candidatura_id: candidaturaId }
           );
           if (!reopenResp.ok) {
-            return setResult({
+            const calendarIssue = responseCode === "ACADEMIC_CALENDAR_NOT_CONFIGURED" || responseCode === "ACADEMIC_CALENDAR_YEAR_MISMATCH";
+            setResult({
               ok: false,
-              error: "A conversão falhou e a candidatura não pôde ser reaberta automaticamente. Atualize a página e retome o rascunho.",
+              error: "A candidatura foi preservada, mas não foi possível reabrir automaticamente.",
+              details: convertResp.error,
+              code: responseCode ?? undefined,
+              action: calendarIssue
+                ? { id: "open_academic_calendar", label: "Rever calendário MED" }
+                : { id: "review_admission", label: "Rever matrícula" },
             });
+            return;
           }
           setBaseCanEditDraft(true);
           setEditOverride(true);
@@ -2005,11 +2069,13 @@ function Step3Pagamento(props: {
       }
       return setResult({ ok: false, error: convertResp.error });
     }
+    // Keep the success screen and its receipt actions visible until the user
+    // explicitly continues. The Balcão success callback switches to "desk"
+    // and would otherwise unmount the receipt before it could be printed.
     setResult({
       ...convertResp.data,
       message: convertResp.data.message ?? "Matrícula concluída pela secretaria.",
     });
-    onCompleted?.(convertResp.data.aluno_id);
   };
 
   const handleSaveForLater = async () => {
@@ -2050,47 +2116,18 @@ function Step3Pagamento(props: {
               anoLetivo: anoLetivo || "2025/2026",
             }}
             onEscolher={async (passo: Passo) => {
-              const targetAlunoId = result.aluno_id || candidaturaId;
-              const targetEscolaId = escolaId;
-
               if (passo.id === "emitir_boletim") {
+                setPostActionDocumentError(null);
                 if (result.comprovante?.printUrl) {
-                  window.open(result.comprovante.printUrl, "_blank");
-                } else if (targetEscolaId && targetAlunoId) {
-                  // Fallback: emitir manualmente se a auto-emissão falhou
-                  try {
-                    const academicYearId = new URLSearchParams(window.location.search).get(ACADEMIC_YEAR_PARAM);
-                    const fingerprint = JSON.stringify({
-                      escolaId: targetEscolaId,
-                      alunoId: targetAlunoId,
-                      tipoDocumento: "comprovante_matricula",
-                      anoLetivoId: academicYearId,
-                    });
-                    const idempotencyKey =
-                      postActionDocumentRequestRef.current.get(fingerprint) ?? crypto.randomUUID();
-                    postActionDocumentRequestRef.current.set(fingerprint, idempotencyKey);
-
-                    const emissao = await emitirDocumento({
-                      escolaId: targetEscolaId,
-                      alunoId: targetAlunoId,
-                      tipoDocumento: "comprovante_matricula",
-                      idempotencyKey,
-                      anoLetivoId: academicYearId,
-                    });
-                    if (emissao.ok) {
-                      postActionDocumentRequestRef.current.delete(fingerprint);
-                      window.open(emissao.printUrl, "_blank");
-                    } else {
-                      console.error("Erro ao emitir documento:", emissao.error);
-                      // Se falhar o atalho, vai para o hub como fallback seguro.
-                      // A mesma chave fica retida para um retry desta intenção.
-                      router.push(`${secretariaBase}/documentos?alunoId=${targetAlunoId}&tipo=comprovante_matricula`);
-                    }
-                  } catch (err) {
-                    router.push(`${secretariaBase}/documentos?alunoId=${targetAlunoId}&tipo=comprovante_matricula`);
-                  }
+                  // Documento já emitido: a impressão nunca gera outra cobrança.
+                  window.open(result.comprovante.printUrl, "_blank", "noopener,noreferrer");
                 } else {
-                  router.push(`${secretariaBase}/documentos?tipo=comprovante_matricula`);
+                  // O atalho do pós-matrícula não tem um motor de emissão próprio.
+                  const params = new URLSearchParams({ tipo: "comprovante_matricula" });
+                  if (result.aluno_id) params.set("alunoId", result.aluno_id);
+                  const academicYearId = new URLSearchParams(window.location.search).get(ACADEMIC_YEAR_PARAM);
+                  if (academicYearId) params.set(ACADEMIC_YEAR_PARAM, academicYearId);
+                  router.push(`${secretariaBase}/documentos?${params.toString()}`);
                 }
               } else if (passo.id === "registar_propina") {
                 if (embedded && onActionChange) onActionChange("payment");
@@ -2110,41 +2147,61 @@ function Step3Pagamento(props: {
             }}
           />
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-black uppercase tracking-widest text-slate-500">Resumo dos itens pagos</p>
-            <div className="mt-3 divide-y divide-slate-200">
+          {postActionDocumentError && (
+            <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+              {postActionDocumentError}
+            </div>
+          )}
+          <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+            <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Resumo dos itens pagos</p>
+            <div className="mt-3 divide-y divide-border">
               {(result.itens_pagamento ?? []).map((item, index) => (
                 <div key={`${item.nome ?? item.descricao ?? 'item'}-${index}`} className="flex items-center justify-between gap-4 py-2 text-sm">
-                  <span className="text-slate-600">{item.nome ?? item.descricao ?? 'Serviço escolar'}{Number(item.quantidade ?? 1) > 1 ? ` × ${item.quantidade}` : ''}</span>
-                  <strong className="text-slate-900">{formatAoa(Number(item.preco ?? item.valor ?? 0) * Number(item.quantidade ?? 1))}</strong>
+                  <span className="text-muted-foreground">{item.nome ?? item.descricao ?? 'Serviço escolar'}{Number(item.quantidade ?? 1) > 1 ? ` × ${item.quantidade}` : ''}</span>
+                  <strong className="text-foreground">{formatAoa(Number(item.preco ?? item.valor ?? 0) * Number(item.quantidade ?? 1))}</strong>
                 </div>
               ))}
             </div>
-            <div className="mt-3 flex items-center justify-between border-t border-slate-300 pt-3 text-sm font-black">
+            <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-sm font-black">
               <span>{result.itens_pagamento?.length ?? 0} item(ns) · {Math.max((result.itens_pagamento?.length ?? 0) - 1, 0)} serviço(s) · Total</span><span>{formatAoa(result.valor_total)}</span>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               {result.comprovante?.printUrl && <a href={result.comprovante.printUrl} target="_blank" rel="noreferrer" className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-black text-white">Abrir comprovante</a>}
-              {result.recibo?.ok && result.recibo.print_url && <a href={result.recibo.print_url} target="_blank" rel="noreferrer" className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-black text-white">Abrir recibo</a>}
+              {result.recibo?.ok && result.recibo.print_url && <a href={result.recibo.print_url} target="_blank" rel="noreferrer" className="rounded-xl bg-foreground px-4 py-2 text-xs font-black text-background">Abrir recibo</a>}
               <button
                 type="button"
                 onClick={() => {
-                  if (embedded && onActionChange) onActionChange("desk");
-                  else router.push(`${secretariaBase}/matriculas`);
+                  if (embedded) {
+                    if (onCompleted) onCompleted(result.aluno_id);
+                    else onActionChange?.("desk");
+                  } else {
+                    router.push(`${secretariaBase}/matriculas`);
+                  }
                 }}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-black text-slate-700"
+                className="rounded-xl border border-border px-4 py-2 text-xs font-black text-foreground"
               >
                 {embedded ? "Continuar atendimento" : "Fechar"}
               </button>
             </div>
-            {result.recibo?.status === 'pending' && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">Pagamento registado. O recibo financeiro será disponibilizado após a liquidação.</p>}
-            {result.recibo?.status === 'error' && <p className="mt-3 rounded-xl bg-rose-50 p-3 text-xs text-rose-800">Não foi possível emitir o recibo financeiro. Tente novamente pela área de documentos.</p>}
+            {result.recibo?.status === 'pending' && (
+              <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                Pagamento registado. O recibo está em preparação e pode ser consultado sem repetir o pagamento.
+              </p>
+            )}
+            {result.recibo?.status === 'error' && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                O pagamento foi registado. A emissão do recibo pode ser recuperada sem repetir a operação.
+              </p>
+            )}
+            {result.pagamento_id && !result.recibo?.ok && (
+              <AdmissionReceiptRecovery pagamentoId={result.pagamento_id} escolaId={escolaId} />
+            )}
           </div>
 
           <Dialog open={showPaymentModal} onOpenChange={setShowPaymentModal}>
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto p-0 border-none shadow-2xl rounded-2xl">
-              <DialogHeader className="p-6 bg-slate-50 border-b border-slate-200">
-                <DialogTitle className="text-xl font-bold text-slate-900">Registar Pagamento de Matrícula</DialogTitle>
+            <DialogContent overlayClassName={embedded ? "z-[110]" : undefined} className={`max-w-4xl max-h-[90vh] overflow-y-auto border-none bg-card p-0 text-foreground shadow-2xl rounded-2xl ${embedded ? "z-[110]" : ""}`}>
+              <DialogHeader className="p-6 bg-muted/50 border-b border-border">
+                <DialogTitle className="text-xl font-bold text-foreground">Registar Pagamento de Matrícula</DialogTitle>
               </DialogHeader>
               <div className="p-0 min-h-[500px]">
                 {result.aluno_id && (
@@ -2161,6 +2218,7 @@ function Step3Pagamento(props: {
 
           {result.aluno_id && (
             <EnrollmentPostActionModal
+              elevated={embedded}
               open={Boolean(postAction)}
               onOpenChange={(open) => { if (!open) setPostAction(null); }}
               action={postAction}
@@ -2181,17 +2239,44 @@ function Step3Pagamento(props: {
     return (
       <div className="space-y-4">
         <div>
-          <h2 className="text-lg font-semibold text-emerald">Resultado</h2>
-          <p className="text-sm font-semibold text-red-600">Erro: {result.error}</p>
+          <h2 className="text-lg font-semibold text-foreground">Não foi possível concluir</h2>
+          <p className="text-sm font-semibold text-red-700 dark:text-red-300">{result.error}</p>
         </div>
+        {embedded && result.action?.id === "open_academic_calendar" && (
+          <AdmissionCalendarResolution
+            escolaId={escolaId}
+            anoLetivo={anoLetivo ?? null}
+            issue={result.code === "ACADEMIC_CALENDAR_YEAR_MISMATCH"
+              ? "ACADEMIC_CALENDAR_YEAR_MISMATCH"
+              : "ACADEMIC_CALENDAR_NOT_CONFIGURED"}
+            message={result.details || result.error}
+            onReviewTurma={() => { setResult(null); onBack(); }}
+            onResume={() => setResult(null)}
+          />
+        )}
+        {embedded && (result.code === "FINANCIAL_ENTRY_DATE_CONFLICT" || result.code === "FINANCIAL_START_OUTSIDE_ACADEMIC_CALENDAR") && (
+          <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-foreground dark:border-amber-500/40 dark:bg-amber-500/10">
+            <p className="font-semibold">A candidatura continua guardada. Reveja a turma e as condições financeiras aqui no Balcão.</p>
+            <button type="button" onClick={() => { setResult(null); onBack(); }}
+              className="mt-3 rounded-lg border border-border bg-card px-3 py-2 font-semibold text-foreground hover:bg-muted">
+              Rever turma
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setResult(null)}
-            className="rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-white hover:brightness-95"
+            onClick={() => {
+              setResult(null);
+              if (result.code === "CURRICULAR_COHORT_CHOICE_MISMATCH") {
+                if (resumeMode) void onEditDados();
+                else onBack();
+              }
+            }}
+            className="rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-amber-950 hover:brightness-95"
           >
-            Tentar novamente
+            {result.code === "CURRICULAR_COHORT_CHOICE_MISMATCH" ? "Rever turma" : "Tentar novamente"}
           </button>
           {result.action?.id === "review_admission" && (
             <button
@@ -2202,7 +2287,7 @@ function Step3Pagamento(props: {
               {result.action.label}
             </button>
           )}
-          {result.action?.id === "open_academic_calendar" && (
+          {result.action?.id === "open_academic_calendar" && !embedded && (
             <button
               type="button"
               onClick={() => window.open(`/escola/${escolaId}/admin/configuracoes/calendario`, "_blank", "noopener,noreferrer")}
@@ -2217,15 +2302,15 @@ function Step3Pagamento(props: {
               if (embedded && onActionChange) onActionChange("desk");
               else router.push(`${secretariaBase}/admissoes`);
             }}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-amber/40"
+            className="rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:border-amber/40"
           >
             {embedded ? "Voltar à visão geral" : "Voltar ao radar"}
           </button>
         </div>
 
         {!result.ok && (
-          <details className="rounded-xl bg-slate-100 px-4 py-3 text-xs text-slate-600">
-            <summary className="cursor-pointer font-semibold text-slate-600">Detalhes técnicos</summary>
+          <details className="rounded-xl bg-muted px-4 py-3 text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-semibold text-muted-foreground">Detalhes técnicos</summary>
             <pre className="mt-2 whitespace-pre-wrap">{JSON.stringify(result, null, 2)}</pre>
           </details>
         )}
@@ -2249,36 +2334,37 @@ function Step3Pagamento(props: {
         onArchiveDuplicate={archiveDuplicateAdmission}
         archiveLoading={archiveLoading}
         actionError={duplicateActionError}
+        elevated={embedded}
       />
 
       {resumeMode && (
-        <div className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+        <div className="rounded-xl bg-card p-4 shadow-sm ring-1 ring-border">
           <div className="flex items-start justify-between gap-4">
             <div>
               <h3 className="text-sm font-semibold text-emerald">Resumo do Candidato</h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 Dados bloqueados até ação explícita de edição.
               </p>
             </div>
             <button
               type="button"
               onClick={onEditDados}
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-amber/40"
+              className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:border-amber/40"
             >
               Editar Dados
             </button>
           </div>
 
           <div className="mt-4 grid gap-3 text-sm md:grid-cols-2">
-            <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-              <p className="text-[10px] uppercase text-slate-400">Nome</p>
-              <p className="font-semibold text-slate-800">
+            <div className="rounded-lg border border-border bg-card px-3 py-2">
+              <p className="text-[10px] uppercase text-muted-foreground">Nome</p>
+              <p className="font-semibold text-foreground">
                 {initialData?.nome_candidato || "—"}
               </p>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-              <p className="text-[10px] uppercase text-slate-400">Documento</p>
-              <p className="font-semibold text-slate-800">
+            <div className="rounded-lg border border-border bg-card px-3 py-2">
+              <p className="text-[10px] uppercase text-muted-foreground">Documento</p>
+              <p className="font-semibold text-foreground">
                 {[
                   initialData?.dados_candidato?.tipo_documento,
                   initialData?.dados_candidato?.numero_documento ?? initialData?.dados_candidato?.bi_numero,
@@ -2287,15 +2373,15 @@ function Step3Pagamento(props: {
                   .join(" • ") || "—"}
               </p>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-              <p className="text-[10px] uppercase text-slate-400">Curso</p>
-              <p className="font-semibold text-slate-800">
+            <div className="rounded-lg border border-border bg-card px-3 py-2">
+              <p className="text-[10px] uppercase text-muted-foreground">Curso</p>
+              <p className="font-semibold text-foreground">
                 {initialData?.cursos?.nome || "—"}
               </p>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-              <p className="text-[10px] uppercase text-slate-400">Classe</p>
-              <p className="font-semibold text-slate-800">
+            <div className="rounded-lg border border-border bg-card px-3 py-2">
+              <p className="text-[10px] uppercase text-muted-foreground">Classe</p>
+              <p className="font-semibold text-foreground">
                 {initialData?.classes?.nome || "—"}
               </p>
             </div>
@@ -2303,25 +2389,25 @@ function Step3Pagamento(props: {
         </div>
       )}
       <div>
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">3 de 3</p>
-        <h2 className="mt-1 text-base font-black text-slate-900">Cobrança</h2>
-        <p className="mt-1 text-sm text-slate-500">Reveja o total, escolha a forma de pagamento e confirme a matrícula.</p>
+        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">3 de 3</p>
+        <h2 className="mt-1 text-base font-black text-foreground">Cobrança</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Reveja o total, escolha a forma de pagamento e confirme a matrícula.</p>
       </div>
 
       <div className="grid gap-3">
         {servicos.length > 0 && (
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="rounded-xl border border-border bg-card p-4">
             <div className="mb-3">
-              <p className="text-sm font-semibold text-slate-800">Serviços a pagar com a matrícula</p>
-              <p className="text-xs text-slate-500">Opcional. O preço é confirmado novamente no servidor.</p>
+              <p className="text-sm font-semibold text-foreground">Serviços a pagar com a matrícula</p>
+              <p className="text-xs text-muted-foreground">Opcional. O preço é confirmado novamente no servidor.</p>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               {servicos.map((service) => {
                 const checked = servicosSelecionados.includes(service.id);
                 return (
-                  <label key={service.id} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${checked ? "border-emerald/30 bg-emerald/5" : "border-slate-200"}`}>
-                    <input type="checkbox" checked={checked} onChange={() => { setServicosSelecionados((current) => checked ? current.filter((id) => id !== service.id) : [...current, service.id]); if (!checked) setPayment((current) => ({ ...current, parcial: false, amount: "" })); }} className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald" />
-                    <span className="min-w-0 text-sm"><span className="block font-semibold text-slate-800">{service.nome}</span><span className="block text-xs text-slate-500">{service.descricao || service.codigo}</span><span className="mt-1 block font-semibold text-emerald">{service.preco.toLocaleString("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 })}</span></span>
+                  <label key={service.id} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${checked ? "border-emerald/30 bg-emerald/5" : "border-border"}`}>
+                    <input type="checkbox" checked={checked} onChange={() => { setServicosSelecionados((current) => checked ? current.filter((id) => id !== service.id) : [...current, service.id]); if (!checked) setPayment((current) => ({ ...current, parcial: false, amount: "" })); }} className="mt-1 h-4 w-4 rounded border-border text-emerald" />
+                    <span className="min-w-0 text-sm"><span className="block font-semibold text-foreground">{service.nome}</span><span className="block text-xs text-muted-foreground">{service.descricao || service.codigo}</span><span className="mt-1 block font-semibold text-emerald">{service.preco.toLocaleString("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 })}</span></span>
                   </label>
                 );
               })}
@@ -2330,10 +2416,10 @@ function Step3Pagamento(props: {
         )}
 
         {mensalidadesPreview.length > 0 && (
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="rounded-xl border border-border bg-card p-4">
             <div className="mb-3">
-              <p className="text-sm font-semibold text-slate-800">Mensalidades a pagar agora</p>
-              <p className="text-xs text-slate-500">
+              <p className="text-sm font-semibold text-foreground">Mensalidades a pagar agora</p>
+              <p className="text-xs text-muted-foreground">
                 Opcional. Se marcar um mês, os meses anteriores também são incluídos para respeitar a ordem das propinas.
               </p>
             </div>
@@ -2343,20 +2429,20 @@ function Step3Pagamento(props: {
                 const label = new Intl.DateTimeFormat("pt-AO", { month: "long", year: "numeric", timeZone: "UTC" })
                   .format(new Date(Date.UTC(item.ano, item.mes - 1, 1)));
                 return (
-                  <label key={item.competencia} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${checked ? "border-emerald/30 bg-emerald/5" : "border-slate-200"}`}>
+                  <label key={item.competencia} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${checked ? "border-emerald/30 bg-emerald/5" : "border-border"}`}>
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleMensalidade(item.competencia)}
-                      className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald"
+                      className="mt-1 h-4 w-4 rounded border-border text-emerald"
                     />
                     <span className="min-w-0 text-sm">
-                      <span className="block font-semibold capitalize text-slate-800">{label}</span>
-                      <span className="block text-xs text-slate-500">Vence em {new Intl.DateTimeFormat("pt-AO").format(new Date(`${item.data_vencimento}T00:00:00Z`))}</span>
+                      <span className="block font-semibold capitalize text-foreground">{label}</span>
+                      <span className="block text-xs text-muted-foreground">Vence em {new Intl.DateTimeFormat("pt-AO").format(new Date(`${item.data_vencimento}T00:00:00Z`))}</span>
                       <span className="mt-1 block font-semibold text-emerald">
                         {Number(item.valor).toLocaleString("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 })}
                       </span>
-                      {index === 0 ? <span className="mt-1 block text-[10px] font-bold uppercase tracking-wide text-slate-400">Primeira competência</span> : null}
+                      {index === 0 ? <span className="mt-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Primeira competência</span> : null}
                     </span>
                   </label>
                 );
@@ -2366,7 +2452,7 @@ function Step3Pagamento(props: {
         )}
 
         <div>
-          <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Forma de pagamento</p>
+          <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Forma de pagamento</p>
           <div className="grid grid-cols-3 gap-2">
             {[
               ["CASH", "Numerário"],
@@ -2387,8 +2473,8 @@ function Step3Pagamento(props: {
                   className={[
                     "rounded-xl border px-3 py-2.5 text-xs font-bold transition",
                     active
-                      ? "border-amber bg-amber/10 text-slate-900"
-                      : "border-slate-200 bg-white text-slate-500 hover:border-amber/40 hover:bg-amber/5",
+                      ? "border-amber bg-amber/10 text-foreground"
+                      : "border-border bg-card text-muted-foreground hover:border-amber/40 hover:bg-amber/5",
                   ].join(" ")}
                 >
                   {label}
@@ -2398,21 +2484,21 @@ function Step3Pagamento(props: {
           </div>
         </div>
 
-        <label className={`flex items-center gap-2 text-xs text-slate-600 ${servicosSelecionados.length > 0 || mensalidadesSelecionadas.length > 0 ? "opacity-50" : ""}`}>
+        <label className={`flex items-center gap-2 text-xs text-muted-foreground ${servicosSelecionados.length > 0 || mensalidadesSelecionadas.length > 0 ? "opacity-50" : ""}`}>
           <input
             type="checkbox"
             name="parcial"
             checked={payment.parcial}
             onChange={onChange}
             disabled={servicosSelecionados.length > 0 || mensalidadesSelecionadas.length > 0}
-            className="h-4 w-4 rounded border-slate-300 text-emerald focus:ring-amber/40"
+            className="h-4 w-4 rounded border-border text-emerald focus:ring-amber/40"
           />
           Pagamento parcial
         </label>
 
         {payment.parcial ? (
           <div>
-            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
               Valor recebido
             </label>
             <input
@@ -2421,14 +2507,14 @@ function Step3Pagamento(props: {
               value={payment.amount}
               onChange={onChange}
               placeholder="Valor pago"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
+              className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
             />
           </div>
         ) : (
-          <div className="flex items-end justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+          <div className="flex items-end justify-between gap-4 rounded-xl border border-border bg-muted/60 p-4">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Total a pagar</p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Total a pagar</p>
+              <p className="mt-1 text-xs text-muted-foreground">
                 {priceLoading
                   ? "A calcular o valor da turma…"
                   : extrasTotal > 0 || mensalidadesTotal > 0
@@ -2436,7 +2522,7 @@ function Step3Pagamento(props: {
                     : "Valor da matrícula"}
               </p>
             </div>
-            <strong className="text-xl font-black text-slate-950">
+            <strong className="text-xl font-black text-foreground">
               {priceHint
                 ? (totalComExtras || Number(priceHint)).toLocaleString("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 })
                 : priceLoading
@@ -2448,7 +2534,7 @@ function Step3Pagamento(props: {
 
         {payment.metodo_pagamento === "TPA" ? (
           <div>
-            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
               Referência TPA *
             </label>
             <input
@@ -2457,14 +2543,14 @@ function Step3Pagamento(props: {
               value={payment.referencia}
               onChange={onChange}
               placeholder="Referência do talão"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
+              className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
             />
           </div>
         ) : null}
 
         {payment.metodo_pagamento === "TRANSFERENCIA" ? (
           <div>
-            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
               Comprovativo *
             </label>
             <input
@@ -2473,7 +2559,7 @@ function Step3Pagamento(props: {
               value={payment.comprovativo_url}
               onChange={onChange}
               placeholder="URL do comprovativo"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
+              className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
             />
           </div>
         ) : null}
@@ -2486,7 +2572,7 @@ function Step3Pagamento(props: {
             type="button"
             onClick={onBack}
             disabled={loading}
-            className="rounded-xl px-3 py-2.5 text-sm font-bold text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+            className="rounded-xl px-3 py-2.5 text-sm font-bold text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
           >
             Voltar
           </button>
@@ -2496,7 +2582,7 @@ function Step3Pagamento(props: {
               type="button"
               onClick={() => void handleSaveForLater()}
               disabled={loading || !isUuid(candidaturaId)}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+              className="rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-muted-foreground transition hover:bg-muted disabled:opacity-50"
             >
               Guardar para depois
             </button>
@@ -2504,7 +2590,7 @@ function Step3Pagamento(props: {
               type="button"
               onClick={() => void handleFinalizarMatricula()}
               disabled={loading || Boolean(checkoutBlockedReason)}
-              className="rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+              className="rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-amber-950 shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
             >
               {loading
                 ? "A processar…"
@@ -2515,7 +2601,7 @@ function Step3Pagamento(props: {
           </div>
         </div>
         {!loading && checkoutBlockedReason ? (
-          <p className="text-right text-xs font-medium text-slate-500">{checkoutBlockedReason}</p>
+          <p className="text-right text-xs font-medium text-muted-foreground">{checkoutBlockedReason}</p>
         ) : null}
       </div>
     </div>
@@ -2532,6 +2618,8 @@ export default function AdmissaoWizardClient({
   initialCandidaturaId,
   embedded = false,
   modalContext = false,
+  newCandidateOnly = false,
+  draftScope,
   onSuccess,
   onActionChange,
 }: {
@@ -2540,6 +2628,8 @@ export default function AdmissaoWizardClient({
   initialCandidaturaId?: string | null;
   embedded?: boolean;
   modalContext?: boolean;
+  newCandidateOnly?: boolean;
+  draftScope?: string | null;
   onSuccess?: (alunoId?: string) => void;
   onActionChange?: (actionId: BalcaoActionId) => void;
 }) {
@@ -2548,8 +2638,9 @@ export default function AdmissaoWizardClient({
   const confirm = useConfirm();
   const pathname = usePathname();
   const [step, setStep] = useState(1);
-  const [candidaturaId, setCandidaturaId] = useState<string | null>(initialCandidaturaId || null);
+  const [candidaturaId, setCandidaturaId] = useState<string | null>(newCandidateOnly ? null : (initialCandidaturaId || null));
   const [turmaId, setTurmaId] = useState<string | null>(null);
+  const [cohortChoices, setCohortChoices] = useState<CohortChoices | null>(null);
   const [cursoId, setCursoId] = useState<string | null>(null);
   const [classeId, setClasseId] = useState<string | null>(null);
   const [initialData, setInitialData] = useState<CandidaturaDraft | null>(null);
@@ -2588,10 +2679,17 @@ export default function AdmissaoWizardClient({
   );
 
   const [modalResumeId, setModalResumeId] = useState<string | null>(null);
+  // Distinguish an effect that has never run from the valid “new enrollment” null ID.
   const lastCandidaturaIdRef = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
-    const candId = modalContext ? (modalResumeId || initialCandidaturaId) : (initialCandidaturaId || (searchParams ? searchParams.get("candidaturaId") : null));
+    const candId = resolveEnrollmentCandidateId({
+      newCandidateOnly,
+      modalContext,
+      resumedId: modalResumeId,
+      initialId: initialCandidaturaId,
+      queryId: searchParams?.get("candidaturaId"),
+    });
     
     if (candId === lastCandidaturaIdRef.current) return;
     lastCandidaturaIdRef.current = candId;
@@ -2609,6 +2707,7 @@ export default function AdmissaoWizardClient({
             setCursoId(json.item?.curso_id ?? null);
             setClasseId(json.item?.classe_id ?? null);
             setTurmaId(json.item?.turma_preferencial_id ?? null);
+            setCohortChoices(null);
             const status = String(json.item?.status ?? '').toLowerCase();
             const canEdit = status === 'rascunho' || status === '';
             const resumeStatuses = ['matriculado', 'aprovada', 'aguardando_pagamento'];
@@ -2631,13 +2730,14 @@ export default function AdmissaoWizardClient({
       setCursoId(null);
       setClasseId(null);
       setTurmaId(null);
+      setCohortChoices(null);
       setBaseCanEditDraft(true);
       setResumeMode(false);
       setEditOverride(false);
       setHydrated(true);
       setHydratingLead(false);
     }
-  }, [initialCandidaturaId, modalContext, modalResumeId, searchParams]);
+  }, [initialCandidaturaId, modalContext, modalResumeId, newCandidateOnly, searchParams]);
 
   const handleEditDados = async () => {
     setWizardError(null);
@@ -2679,14 +2779,15 @@ export default function AdmissaoWizardClient({
   }, [escolaId]);
 
   useEffect(() => {
-    if (hydrated && !candidaturaId) void loadDrafts();
-  }, [candidaturaId, hydrated, loadDrafts]);
+    // In the workspace a fresh application is the default: recovery is opt-in.
+    if (!newCandidateOnly && hydrated && !candidaturaId) void loadDrafts();
+  }, [candidaturaId, hydrated, loadDrafts, newCandidateOnly]);
 
   const handleResume = (id: string) => {
     if (!isUuid(id)) return;
 
-    if (modalContext) {
-      // Dentro do modal, retomar o rascunho sem navegar a página de origem.
+    if (modalContext || newCandidateOnly) {
+      // Dentro do workspace, retomar apenas por escolha explícita, sem navegar.
       setModalResumeId(id);
       return;
     }
@@ -2725,9 +2826,9 @@ export default function AdmissaoWizardClient({
         throw new Error(json?.error ?? "Falha ao excluir rascunho.");
       }
       setDraftItems((prev) => prev.filter((item) => item.id !== id));
-      const cached = readLocalDraft(escolaId);
+      const cached = readLocalDraft(escolaId, draftScope);
       if (cached?.candidaturaId === id) {
-        writeLocalDraft(escolaId, { candidaturaId: null, identificacao: {}, fit: {} });
+        writeLocalDraft(escolaId, { candidaturaId: null, identificacao: toLocalDraftIdentificacao(createDraftIdentificacao()), fit: {} }, draftScope);
       }
       success("Rascunho excluído", "O registo foi removido com sucesso.");
     } catch (err: any) {
@@ -2755,7 +2856,7 @@ export default function AdmissaoWizardClient({
         throw new Error(json?.error ?? "Falha ao excluir rascunhos.");
       }
       setDraftItems([]);
-      writeLocalDraft(escolaId, { candidaturaId: null, identificacao: {}, fit: {} });
+      writeLocalDraft(escolaId, { candidaturaId: null, identificacao: toLocalDraftIdentificacao(createDraftIdentificacao()), fit: {} }, draftScope);
       success("Rascunhos limpos", "Todos os rascunhos foram removidos com sucesso.");
     } catch (err: any) {
       setDraftsError(err.message || "Falha ao excluir rascunhos.");
@@ -2766,6 +2867,7 @@ export default function AdmissaoWizardClient({
     setStep(1);
     setCandidaturaId(null);
     setTurmaId(null);
+    setCohortChoices(null);
     setCursoId(null);
     setClasseId(null);
     setInitialData(null);
@@ -2776,7 +2878,7 @@ export default function AdmissaoWizardClient({
     setWizardError(null);
     
     // O modal não deve mutar a URL da página sob o atendimento.
-    if (modalContext) {
+    if (modalContext || newCandidateOnly) {
       setModalResumeId(null);
       return;
     }
@@ -2795,27 +2897,27 @@ export default function AdmissaoWizardClient({
         window.history.replaceState(null, "", url.pathname);
       }
     }
-  }, [embedded, modalContext]);
+  }, [embedded, modalContext, newCandidateOnly]);
 
   if (!hydrated || hydratingLead) {
     return (
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-3">
-          <div className="h-7 w-44 animate-pulse rounded-lg bg-slate-200" />
-          <div className="h-9 w-32 animate-pulse rounded-xl bg-slate-200" />
+          <div className="h-7 w-44 animate-pulse rounded-lg bg-muted" />
+          <div className="h-9 w-32 animate-pulse rounded-xl bg-muted" />
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 h-4 w-40 animate-pulse rounded bg-slate-200" />
+        <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <div className="mb-4 h-4 w-40 animate-pulse rounded bg-muted" />
           <div className="grid gap-3 md:grid-cols-2">
-            <div className="h-10 animate-pulse rounded-xl bg-slate-100" />
-            <div className="h-10 animate-pulse rounded-xl bg-slate-100" />
-            <div className="h-10 animate-pulse rounded-xl bg-slate-100" />
-            <div className="h-10 animate-pulse rounded-xl bg-slate-100" />
+            <div className="h-10 animate-pulse rounded-xl bg-muted" />
+            <div className="h-10 animate-pulse rounded-xl bg-muted" />
+            <div className="h-10 animate-pulse rounded-xl bg-muted" />
+            <div className="h-10 animate-pulse rounded-xl bg-muted" />
           </div>
           <div className="mt-5 flex items-center justify-end gap-3">
-            <div className="h-9 w-24 animate-pulse rounded-xl bg-slate-200" />
-            <div className="h-9 w-28 animate-pulse rounded-xl bg-slate-200" />
+            <div className="h-9 w-24 animate-pulse rounded-xl bg-muted" />
+            <div className="h-9 w-28 animate-pulse rounded-xl bg-muted" />
           </div>
         </div>
       </div>
@@ -2824,13 +2926,13 @@ export default function AdmissaoWizardClient({
 
   return (
     <div className="space-y-4">
-      {!candidaturaId && !dismissedResumePrompt && draftItems.length > 0 && (
+      {!newCandidateOnly && !candidaturaId && !dismissedResumePrompt && draftItems.length > 0 && (
         <div className="flex flex-col gap-3 rounded-xl border border-amber/40 bg-amber/10 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-semibold text-emerald">
               Tem uma candidatura em andamento
             </p>
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-xs text-muted-foreground">
               {draftItems.length === 1
                 ? `${draftItems[0].nome_candidato || "A candidatura"} ficou guardada como rascunho. Deseja continuar de onde parou?`
                 : `Encontrámos ${draftItems.length} candidaturas guardadas. Deseja continuar de onde parou?`}
@@ -2857,25 +2959,25 @@ export default function AdmissaoWizardClient({
             <button
               type="button"
               onClick={() => setDismissedResumePrompt(true)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted"
             >
               Iniciar nova
             </button>
           </div>
         </div>
       )}
-      {draftsError && !showDrafts && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+      {!newCandidateOnly && draftsError && !showDrafts && (
+        <div className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
           Não foi possível verificar candidaturas em andamento agora. Tente novamente em “Retomar rascunho”.
         </div>
       )}
       <div className={["flex items-start gap-3", embedded ? "justify-end" : "justify-between"].join(" ")}>
         {!embedded ? (
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
               Admissão
             </p>
-            <h1 className="mt-1 text-lg font-black text-slate-900">
+            <h1 className="mt-1 text-lg font-black text-foreground">
               Nova admissão
             </h1>
           </div>
@@ -2887,14 +2989,14 @@ export default function AdmissaoWizardClient({
               setShowDrafts((prev) => !prev);
               if (!showDrafts) void loadDrafts();
             }}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-amber/40"
+            className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:border-amber/40"
           >
             Retomar rascunho
           </button>
           {showDrafts && (
-            <div className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 bg-white shadow-xl p-3 z-30">
+            <div className="absolute right-0 mt-2 w-72 rounded-xl border border-border bg-card shadow-xl p-3 z-30">
               <div className="flex items-center justify-between mb-2">
-                <p className="text-[11px] font-semibold text-slate-500 uppercase">Rascunhos</p>
+                <p className="text-[11px] font-semibold text-muted-foreground uppercase">Rascunhos</p>
                 {draftItems.length > 0 && (
                   <button
                     type="button"
@@ -2906,19 +3008,19 @@ export default function AdmissaoWizardClient({
                 )}
               </div>
               {draftsLoading && (
-                <p className="text-xs text-slate-500">A carregar rascunhos…</p>
+                <p className="text-xs text-muted-foreground">A carregar rascunhos…</p>
               )}
               {draftsError && (
                 <p className="text-xs text-rose-600">{draftsError}</p>
               )}
               {!draftsLoading && !draftsError && draftItems.length === 0 && (
-                <p className="text-xs text-slate-500">Nenhum rascunho encontrado.</p>
+                <p className="text-xs text-muted-foreground">Nenhum rascunho encontrado.</p>
               )}
               <div className="space-y-2">
                 {draftItems.map((item) => (
                   <div
                     key={item.id}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                    className="w-full rounded-lg border border-border px-3 py-2 text-xs"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
@@ -2926,10 +3028,10 @@ export default function AdmissaoWizardClient({
                         onClick={() => handleResume(item.id)}
                         className="text-left flex-1"
                       >
-                        <p className="font-semibold text-slate-700">
+                        <p className="font-semibold text-foreground">
                           {item.nome_candidato || "Sem nome"}
                         </p>
-                        <p className="text-[10px] text-slate-400">
+                        <p className="text-[10px] text-muted-foreground">
                           {item.status || "rascunho"}
                         </p>
                       </button>
@@ -2949,7 +3051,7 @@ export default function AdmissaoWizardClient({
         </div>
       </div>
       {!embedded ? (
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-muted-foreground">
           Fluxo rascunho → submetida → aprovada → matriculado.
         </p>
       ) : (
@@ -2964,10 +3066,10 @@ export default function AdmissaoWizardClient({
                 className={[
                   "rounded-full px-2.5 py-1 text-[10px] font-bold",
                   active
-                    ? "bg-amber text-white shadow-sm"
+                    ? "bg-amber text-amber-950 shadow-sm"
                     : done
-                      ? "bg-emerald-50 text-emerald"
-                      : "bg-slate-100 text-slate-400",
+                      ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald"
+                      : "bg-muted text-muted-foreground",
                 ].join(" ")}
               >
                 {label}
@@ -2978,15 +3080,16 @@ export default function AdmissaoWizardClient({
       )}
 
       <div className={embedded
-        ? "rounded-xl border border-slate-200 bg-white p-5 sm:p-6"
-        : "rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200"}>
+        ? "rounded-xl border border-border bg-card p-5 sm:p-6"
+        : "rounded-xl bg-card p-6 shadow-sm ring-1 ring-border"}>
         {wizardError && (
-          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <div className="mb-4 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300">
             {wizardError}
           </div>
         )}
         {step === 1 ? (
           <Step1Identificacao
+            draftScope={newCandidateOnly ? undefined : draftScope}
             onNext={() => setStep(2)}
             escolaId={escolaId}
             candidaturaId={candidaturaId}
@@ -2997,11 +3100,17 @@ export default function AdmissaoWizardClient({
           />
         ) : step === 2 ? (
           <Step2FitAcademico
+            draftScope={newCandidateOnly ? undefined : draftScope}
             onBack={() => setStep(1)}
             onNext={() => setStep(3)}
             escolaId={escolaId}
             candidaturaId={candidaturaId}
             setTurmaId={setTurmaId}
+            setCohortChoices={setCohortChoices}
+            confirmedCohortChoices={cohortChoices}
+            confirmedTurmaId={turmaId}
+            confirmedCursoId={cursoId}
+            confirmedClasseId={classeId}
             setCursoId={setCursoId}
             setClasseId={setClasseId}
             initialData={initialData}
@@ -3014,6 +3123,7 @@ export default function AdmissaoWizardClient({
             onReset={handleReset}
             candidaturaId={candidaturaId}
             turmaId={turmaId}
+            cohortChoices={cohortChoices}
             escolaId={escolaId}
             secretariaBase={secretariaBase}
             cursoId={cursoId}

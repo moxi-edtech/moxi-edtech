@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { User, Lock, Mail, Phone, MapPin, Save, Loader2 } from "lucide-react";
 import { AlunoCard } from "@/components/aluno/shared/AlunoCard";
-import { SectionTitle } from "@/components/aluno/shared/SectionTitle";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/feedback/FeedbackSystem";
@@ -123,62 +122,59 @@ export function TabPerfil() {
 
   if (loading) {
     return (
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-4">
         <TableSkeleton rows={4} cols={1} />
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-md:space-y-4">
       <header>
-        <SectionTitle>Meu Perfil</SectionTitle>
-        <p className="text-xs text-slate-500">Gerencie seus dados de contato e segurança.</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-primary">Perfil</h1>
       </header>
-
-      <PushSettings escolaId={dados.escola_id} />
 
       {/* Atualização Cadastral */}
       <AlunoCard>
-        <div className="flex items-center gap-2 mb-4 border-b border-slate-100 pb-3">
-          <User className="h-4 w-4 text-amber" />
-          <h2 className="text-sm font-semibold text-slate-900">Atualização Cadastral</h2>
+        <div className="mb-3 flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald/10 text-emerald dark:text-emerald-300"><User className="h-4 w-4" aria-hidden="true" /></span>
+          <h2 className="text-sm font-semibold text-foreground">Dados pessoais</h2>
         </div>
         
         <form onSubmit={handleSalvarDados} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Nome do Aluno</label>
-            <Input value={dados.nome} disabled className="bg-slate-50" />
-            <p className="mt-1 text-[10px] text-slate-400">O nome só pode ser alterado pela secretaria.</p>
+            <label htmlFor="aluno-perfil-nome" className="mb-1 block text-xs font-semibold text-foreground">Nome do Aluno</label>
+            <Input id="aluno-perfil-nome" value={dados.nome} disabled className="bg-muted/40" />
+            <p className="mt-1 text-xs text-muted-foreground">O nome só pode ser alterado pela Direção da escola.</p>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Login do Portal</label>
-              <Input value={dados.loginPortal || dados.emailAuth || "—"} disabled className="bg-slate-50 font-mono" />
-              <p className="mt-1 text-[10px] text-slate-400">
-                O login de acesso é gerido pela secretaria e não muda quando atualiza o email de contato.
+              <label htmlFor="aluno-perfil-login" className="mb-1 block text-xs font-semibold text-foreground">Login do Portal</label>
+              <Input id="aluno-perfil-login" value={dados.loginPortal || dados.emailAuth || "—"} disabled className="bg-muted/40 font-mono" />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Gerido pela secretaria.
               </p>
             </div>
             <div>
-              <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
+              <label htmlFor="aluno-perfil-email" className="mb-1 flex items-center gap-1 text-xs font-semibold text-foreground">
                 <Mail className="h-3 w-3" /> Email de Contato
               </label>
-              <Input 
+              <Input id="aluno-perfil-email" 
                 type="email" 
                 value={dados.email} 
                 onChange={(e) => setDados({ ...dados, email: e.target.value })} 
                 placeholder="seu.email@exemplo.com"
               />
-              <p className="mt-1 text-[10px] text-slate-400">
-                Usado para comunicação da escola. Não altera o login do portal.
+              <p className="mt-1 text-xs text-muted-foreground">
+                Não altera o login do portal.
               </p>
             </div>
             <div>
-              <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
+              <label htmlFor="aluno-perfil-telefone" className="mb-1 flex items-center gap-1 text-xs font-semibold text-foreground">
                 <Phone className="h-3 w-3" /> Telefone / WhatsApp
               </label>
-              <Input 
+              <Input id="aluno-perfil-telefone" 
                 type="tel" 
                 value={dados.telefone} 
                 onChange={(e) => setDados({ ...dados, telefone: e.target.value })} 
@@ -188,10 +184,10 @@ export function TabPerfil() {
           </div>
 
           <div>
-            <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
+            <label htmlFor="aluno-perfil-morada" className="mb-1 flex items-center gap-1 text-xs font-semibold text-foreground">
               <MapPin className="h-3 w-3" /> Endereço
             </label>
-            <Input 
+            <Input id="aluno-perfil-morada" 
               value={dados.endereco} 
               onChange={(e) => setDados({ ...dados, endereco: e.target.value })} 
               placeholder="Sua morada completa"
@@ -209,15 +205,15 @@ export function TabPerfil() {
 
       {/* Redefinição de Senha */}
       <AlunoCard>
-        <div className="flex items-center gap-2 mb-4 border-b border-slate-100 pb-3">
-          <Lock className="h-4 w-4 text-amber" />
-          <h2 className="text-sm font-semibold text-slate-900">Segurança da Conta</h2>
+        <div className="mb-3 flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald/10 text-emerald dark:text-emerald-300"><Lock className="h-4 w-4" aria-hidden="true" /></span>
+          <h2 className="text-sm font-semibold text-foreground">Segurança da conta</h2>
         </div>
         
         <form onSubmit={handleSalvarSenha} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">Senha Atual</label>
-            <Input
+            <label htmlFor="aluno-perfil-senha-atual" className="mb-1 block text-xs font-semibold text-foreground">Senha Atual</label>
+            <Input id="aluno-perfil-senha-atual"
               type="password"
               value={senhaAtual}
               onChange={(e) => setSenhaAtual(e.target.value)}
@@ -228,8 +224,8 @@ export function TabPerfil() {
 
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Nova Senha</label>
-              <Input 
+              <label htmlFor="aluno-perfil-senha" className="mb-1 block text-xs font-semibold text-foreground">Nova Senha</label>
+              <Input id="aluno-perfil-senha" 
                 type="password" 
                 value={senha} 
                 onChange={(e) => setSenha(e.target.value)} 
@@ -238,8 +234,8 @@ export function TabPerfil() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Confirmar Nova Senha</label>
-              <Input 
+              <label htmlFor="aluno-perfil-confirmacao" className="mb-1 block text-xs font-semibold text-foreground">Confirmar Nova Senha</label>
+              <Input id="aluno-perfil-confirmacao" 
                 type="password" 
                 value={confirmarSenha} 
                 onChange={(e) => setConfirmarSenha(e.target.value)} 
@@ -249,7 +245,7 @@ export function TabPerfil() {
             </div>
           </div>
 
-          <ul className="grid gap-1 text-[10px] text-slate-500 md:grid-cols-2">
+          <ul className="grid gap-1 text-xs text-muted-foreground md:grid-cols-2">
             {passwordRules(senha).map((rule) => (
               <li key={rule.message} className={rule.ok ? "text-emerald-600" : undefined}>
                 {rule.ok ? "✓" : "•"} {rule.message}
@@ -258,13 +254,14 @@ export function TabPerfil() {
           </ul>
 
           <div className="pt-2">
-            <Button type="submit" disabled={savingSenha || !senhaAtual || !senha} variant="outline" className="w-full md:w-auto text-slate-700">
+            <Button type="submit" disabled={savingSenha || !senhaAtual || !senha} variant="outline" className="w-full md:w-auto text-foreground">
               {savingSenha ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Lock className="h-4 w-4 mr-2" />}
               Alterar Senha
             </Button>
           </div>
         </form>
       </AlunoCard>
+      <PushSettings escolaId={dados.escola_id} />
     </div>
   );
 }

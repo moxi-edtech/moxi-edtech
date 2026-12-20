@@ -1,0 +1,80 @@
+name: KLASSE ID — open Realtime sessions and Storage
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/identity_*.sql'
+      - 'supabase/ops/tests/identity_transport_*'
+      - 'supabase/ops/tests/identity_core_http_fixture.sql'
+      - 'supabase/ops/tests/school_staff_authority_fixture.sql'
+      - 'supabase/ops/candidates/institutional*'
+      - 'supabase/ops/candidates/pedagogical_domain_fence.sql'
+      - 'supabase/ops/tests/pedagogical_domain_fence_fixture.sql'
+      - 'supabase/migrations/2028012600*.sql'
+      - '.github/workflows/identity-transport-http.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  authenticated-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start empty disposable Supabase PostgreSQL 17
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/school-staff-http"
+          cd "$RUNNER_TEMP/school-staff-http"
+          if test -f supabase/config.toml; then supabase stop --no-backup; fi
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/; s/5432([0-9])/5532\1/g' supabase/config.toml
+          supabase start
+      - name: Install fixture and exact forward candidates (no historical replay)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/school-staff-http"
+          db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/school_staff_authority_fixture.sql"
+          sed -n '/^CREATE OR REPLACE FUNCTION public.safe_auth_uid()/,/^\$\$;/p' "$GITHUB_WORKSPACE/supabase/migrations/20260310000024_update_safe_auth_uid.sql" | psql "$db" -X -v ON_ERROR_STOP=1
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20271112060000_balcao_secretaria_role_aliases.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/20280111000000_password_rotation_authority.sql"
+          for migration in 20280126000000_school_staff_authority_guard.sql 20280126000100_school_staff_lifecycle.sql 20280126000200_school_staff_effective_read_scope.sql 20280126000300_school_staff_session_guard.sql 20280126000400_student_access_identity_reconciliation.sql 20280126000500_student_registration_pending_conflict.sql; do
+            psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/migrations/$migration"
+          done
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/20280128000000_institutional_membership_authority.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_director_staff_lifecycle.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/pedagogical_domain_fence_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/pedagogical_domain_fence.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/institutional_membership_authority.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/identity_core_http_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_core.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_assignment_batch.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_legacy_revocation.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_legacy_role_revocation.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_admin_read.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_role_controls.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst,'reload schema';"
+      - name: Install exact Storage and Realtime boundary in disposable stack
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/school-staff-http"
+          db="$(supabase status -o json | python3 -c 'import sys,json; print(json.load(sys.stdin)["DB_URL"])')"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/identity_transport_fixture.sql"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/candidates/identity_storage_realtime_scope.sql"
+      - name: Real signed JWT and original live sockets through suspend and reactivate
+        run: |
+          cd "$RUNNER_TEMP/school-staff-http"
+          node "$GITHUB_WORKSPACE/supabase/ops/tests/identity_transport_http.mjs"
+      - name: Stop disposable services
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/school-staff-http"
+          supabase stop --no-backup

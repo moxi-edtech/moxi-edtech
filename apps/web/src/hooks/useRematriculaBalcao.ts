@@ -1,5 +1,8 @@
 import { classifyRematriculaResponse } from "@/lib/secretaria/rematricula-result";
-import { useState, useCallback, useEffect } from "react";
+import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
+import { useState, useCallback, useEffect, useRef } from "react";
+import type { StudentLifecycle } from "@/lib/matriculas/student-lifecycle";
+import type { RaaBalcaoTimeline } from "@/lib/rematricula/raa-balcao-timeline";
 
 // ─── Exported Types ──────────────────────────────────────────────────────────
 
@@ -24,7 +27,9 @@ export type RematriculaCardState =
   | "PENDING_ORDER_REVIEW"
   | "RECONCILIATION_REQUIRED"
   | "WINDOW_CLOSED"
+  | "TARGET_YEAR_NOT_CONFIGURED"
   | "SOURCE_RECORD_REQUIRED"
+  | "DESTINATION_ENROLLED"
   | "ERROR";
 
 export interface TurmaOption {
@@ -114,8 +119,12 @@ export type ResultadoDecisaoBalcao = "aprovado" | "reprovado" | "concluido";
 
 interface StatusResponse {
   ok: boolean;
+  cicloVida?: StudentLifecycle | null;
+  academic_timeline?: RaaBalcaoTimeline | null;
+  academic_timeline_ano_letivo_ano?: number | null;
+  academic_permissions?: { can_write_grades: boolean };
+  destino_matricula_id?: string | null;
   status: RematriculaCardState;
-  payment_required?: boolean;
   service: { id: string; nome: string; valor_base: number; pricing_origin?: "classe" | "fallback" } | null;
   debt: { total: number; count: number } | null;
   academic?: {
@@ -125,6 +134,19 @@ interface StatusResponse {
     mode?: "regular" | "conditional" | "repeat" | null;
     reason: string;
     disciplina_ids_pendentes?: string[];
+    disciplina_names?: Record<string, string>;
+    disciplina_statuses?: Record<string, string>;
+    source?: {
+      matricula_id: string;
+      ano_letivo_ano?: number;
+      turma_id: string | null;
+      ano_letivo_id: string | null;
+      status: string;
+    } | null;
+    /** Official regime of the origin enrolment, never the destination. */
+    regime?: import("@/lib/rematricula/raa-balcao-regime-guidance").RaaBalcaoRegime | null;
+    /** Optional decree findings; null means no individual legal adjudication. */
+    decreto?: import("@/lib/rematricula/raa-balcao-regime-guidance").RaaBalcaoAcademic["decreto"];
     guidance?: {
       titulo?: string;
       mensagem?: string;
@@ -146,6 +168,7 @@ interface StatusResponse {
     printUrl: string;
   } | null;
   ano_letivo: { id: string; ano: number; label: string } | null;
+  target_ano_label?: string | null;
   destino_turma_id?: string | null;
   destino_turma?: TurmaOption | null;
   reclassificacao?: {
@@ -154,7 +177,11 @@ interface StatusResponse {
     status: string;
     destino_turma_id?: string | null;
   } | null;
-  reconciliation?: { can_cancel: boolean; reason: string } | null;
+  reconciliation?: {
+    can_cancel: boolean;
+    reason: string;
+    can_link_existing_enrollment?: boolean;
+  } | null;
   cohort?: { codigo: string; nome: string; modo: string } | null;
   window?: {
     configured: boolean;
@@ -208,6 +235,22 @@ const ERROR_MESSAGES: Record<string, string> = {
     "O período de rematrícula não está aberto para este ano letivo.",
   FINALISTA_PROGRESSION_INVALID:
     "O finalista deve seguir para a classe imediatamente seguinte.",
+  ENROLLMENT_RAA_DECISION_REQUIRED:
+    "O RAA ainda não definiu o resultado académico. Abra Situação académica para regularizar a origem.",
+  ENROLLMENT_RAA_UNAVAILABLE:
+    "Não foi possível validar a decisão do RAA. Consulte Situação académica e tente novamente.",
+  ENROLLMENT_RAA_CONFIRMATION_BLOCKED:
+    "A matrícula ainda depende de uma pendência académica indicada pelo RAA.",
+  ENROLLMENT_RAA_GRADE_UNRESOLVED:
+    "Configure a classe oficial da turma antes de confirmar a matrícula.",
+  ENROLLMENT_RAA_DESTINATION_MISMATCH:
+    "A turma escolhida não corresponde ao resultado académico do RAA. Escolha o destino correto.",
+  ENROLLMENT_TRANSITION_ORIGIN_INVALID:
+    "A matrícula de origem não pertence a este aluno ou escola.",
+  ENROLLMENT_TRANSITION_YEAR_INVALID:
+    "Verifique os anos letivos de origem e destino.",
+  ENROLLMENT_TARGET_NOT_FOUND:
+    "A turma de destino não foi encontrada nesta escola.",
   DECISAO_MOTIVO_REQUIRED:
     "Informe o motivo da decisão administrativa antes de concluir.",
   ASSISTED_TRANSITION_COHORT_REQUIRED:
@@ -227,26 +270,38 @@ export function useRematriculaBalcao(opts: {
   alunoId: string | null;
   matriculaId: string | null;
   academicYearId: string | null;
+  includeAcademicTimeline?: boolean;
+  /** Only authenticated, tenant/polo-bound workspace scopes may persist drafts. */
+  draftScope?: string | null;
   responsavelContato?: string | null;
   itensPagamento?: RematriculaPaymentItem[];
 }) {
-  const draftKey = `klasse:rematricula:draft:${opts.escolaId}:${opts.alunoId ?? "-"}:${opts.matriculaId ?? "-"}:${opts.academicYearId ?? "-"}`;
+  const draftKey = opts.draftScope && opts.alunoId && opts.matriculaId
+    ? `klasse:rematricula:draft:${opts.draftScope}:${opts.escolaId}:${opts.alunoId}:${opts.matriculaId}:${opts.academicYearId ?? "-"}`
+    : null;
   // ── Status data ─────────────────────────────────────────────────────────
   const [cardState, setCardState] = useState<RematriculaCardState | null>(null);
   const [loading, setLoading] = useState(false);
   const [service, setService] = useState<StatusResponse["service"]>(null);
-  const [paymentRequired, setPaymentRequired] = useState(true);
   const [debt, setDebt] = useState<StatusResponse["debt"]>(null);
   const [academic, setAcademic] = useState<StatusResponse["academic"]>(null);
+  const [cicloVida, setCicloVida] = useState<StudentLifecycle | null>(null);
+  const [academicTimeline, setAcademicTimeline] = useState<RaaBalcaoTimeline | null>(null);
+  const [academicTimelineYear, setAcademicTimelineYear] = useState<number | null>(null);
+  const [destinoMatriculaId, setDestinoMatriculaId] = useState<string | null>(null);
+  const [canWriteGrades, setCanWriteGrades] = useState(false);
   const [pedido, setPedido] = useState<StatusResponse["pedido"]>(null);
   const [comprovante, setComprovante] =
     useState<StatusResponse["comprovante"]>(null);
   const [anoLetivo, setAnoLetivo] =
     useState<StatusResponse["ano_letivo"]>(null);
+  const [targetYearLabel, setTargetYearLabel] = useState<string | null>(null);
+  const [rematriculaWindow, setRematriculaWindow] = useState<StatusResponse["window"] | null>(null);
   const [destinoTurmaId, setDestinoTurmaId] = useState<string | null>(null);
   const [destinoTurma, setDestinoTurma] = useState<StatusResponse["destino_turma"]>(null);
   const [reconciling, setReconciling] = useState(false);
   const [cohort, setCohort] = useState<StatusResponse["cohort"]>(null);
+  const [reconciliation, setReconciliation] = useState<StatusResponse["reconciliation"]>(null);
 
   // ── Turmas ──────────────────────────────────────────────────────────────
   const [turmas, setTurmas] = useState<TurmaOption[]>([]);
@@ -257,6 +312,9 @@ export function useRematriculaBalcao(opts: {
   const [decisaoObservacao, setDecisaoObservacao] = useState("");
   const [turmasLoading, setTurmasLoading] = useState(false);
   const [turmasFetchedFor, setTurmasFetchedFor] = useState<ResultadoDecisaoBalcao | null>(null);
+  const [turmasError, setTurmasError] = useState<string | null>(null);
+  const turmasRequestGeneration = useRef(0);
+  const statusRequestGeneration = useRef(0);
 
   // ── Modal wizard ────────────────────────────────────────────────────────
   const [modalOpen, setModalOpen] = useState(false);
@@ -272,16 +330,65 @@ export function useRematriculaBalcao(opts: {
   const [apiError, setApiError] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
   const [responsavelContato, setResponsavelContato] = useState("");
+  useBalcaoDraftForm("reenrollment", {
+    turma: selectedTurmaId, metodo,
+    detalhes, decisaoResultado, decisaoFonte, decisaoMotivo, decisaoObservacao,
+    itensPagamento: opts.itensPagamento ?? [],
+  }, {
+    turma: null, metodo: "cash", detalhes: DETALHES_VAZIOS,
+    decisaoResultado: "aprovado", decisaoFonte: "raa", decisaoMotivo: "", decisaoObservacao: "",
+    itensPagamento: [],
+  }, { submitting, enabled: Boolean(opts.alunoId) && !result?.ok });
+
+
+  // Academic edits may change the eligible class without changing the pupil
+  // or source enrollment ID. Discard both cached options and in-flight results.
+  const invalidateTurmas = useCallback(() => {
+    turmasRequestGeneration.current += 1;
+    setTurmasFetchedFor(null);
+    setTurmas([]);
+    setTurmasError(null);
+    setTurmasLoading(false);
+    setProgressao(null);
+    setSelectedTurmaId(null);
+    setStep(1);
+  }, []);
+
+  // Não reutilizar pedido, taxa, matrícula ou decisão de outro aluno.
+  // Uma resposta parcial/erro também deve limpar o snapshot anterior.
+  const clearStatusSnapshot = useCallback(() => {
+    setCardState(null);
+    setService(null);
+    setDebt(null);
+    setAcademic(null);
+    setCicloVida(null);
+    setAcademicTimeline(null);
+    setAcademicTimelineYear(null);
+    setDestinoMatriculaId(null);
+    setCanWriteGrades(false);
+    setPedido(null);
+    setComprovante(null);
+    setAnoLetivo(null);
+    setTargetYearLabel(null);
+    setRematriculaWindow(null);
+    setDestinoTurmaId(null);
+    setDestinoTurma(null);
+    setCohort(null);
+    setReconciliation(null);
+  }, []);
 
   // ────────────────────────────────────────────────────────────────────────
   // Fetch rematrícula eligibility status
   // ────────────────────────────────────────────────────────────────────────
   const fetchStatus = useCallback(async (destinationTurmaId?: string | null) => {
     if (!opts.alunoId || !opts.matriculaId) {
-      setCardState(null);
+      statusRequestGeneration.current += 1;
+      clearStatusSnapshot();
+      setLoading(false);
       return;
     }
 
+    const requestGeneration = ++statusRequestGeneration.current;
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -292,42 +399,58 @@ export function useRematriculaBalcao(opts: {
         params.set("ano_letivo_id", opts.academicYearId);
       }
       if (destinationTurmaId) params.set("destino_turma_id", destinationTurmaId);
+      if (opts.includeAcademicTimeline) params.set("include_academic_timeline", "1");
 
       const res = await fetch(
         `/api/secretaria/balcao/rematriculas/status?${params.toString()}`,
+        { cache: "no-store" },
       );
       const data: StatusResponse = await res.json();
+      if (requestGeneration !== statusRequestGeneration.current) return;
 
       if (res.ok && data.ok) {
         setApiError(null);
         setCardState(data.status);
         setService(data.service);
-        const requiresPayment = data.payment_required !== false;
-        setPaymentRequired(requiresPayment);
-        if (!requiresPayment) setStep(1);
         setDebt(data.debt);
         setAcademic(data.academic ?? null);
+        setCicloVida(data.cicloVida ?? null);
+        setAcademicTimeline(data.academic_timeline ?? null);
+        setAcademicTimelineYear(data.academic_timeline_ano_letivo_ano ?? null);
+        setDestinoMatriculaId(data.destino_matricula_id ?? null);
+        setCanWriteGrades(data.academic_permissions?.can_write_grades === true);
         setPedido(data.pedido);
         setComprovante(data.comprovante);
         setAnoLetivo(data.ano_letivo);
+        setTargetYearLabel(data.target_ano_label ?? data.ano_letivo?.label ?? null);
+        setRematriculaWindow(data.window ?? null);
         setDestinoTurmaId(data.destino_turma_id ?? null);
         setDestinoTurma(data.destino_turma ?? null);
         setCohort(data.cohort ?? null);
+        setReconciliation(data.reconciliation ?? null);
+        return { ok: true, status: data.status, academic: data.academic };
       } else {
+        clearStatusSnapshot();
         setCardState("ERROR");
         setApiError((data as any)?.error ?? "Não foi possível verificar a elegibilidade da matrícula.");
+        return { ok: false };
       }
     } catch (e) {
+      if (requestGeneration !== statusRequestGeneration.current) return;
       console.error("[useRematriculaBalcao] Error fetching status:", e);
+      clearStatusSnapshot();
+      setCardState("ERROR");
       setApiError("Não foi possível atualizar o estado da rematrícula. Verifique a ligação e tente novamente.");
+      return { ok: false };
     } finally {
-      setLoading(false);
+      if (requestGeneration === statusRequestGeneration.current) setLoading(false);
     }
-  }, [opts.alunoId, opts.matriculaId, opts.academicYearId]);
+  }, [opts.alunoId, opts.matriculaId, opts.academicYearId, opts.includeAcademicTimeline, clearStatusSnapshot]);
 
   // Auto-fetch on aluno/matricula change
   useEffect(() => {
-    fetchStatus();
+    clearStatusSnapshot();
+    void fetchStatus();
     // Reset modal state when student changes
     setModalOpen(false);
     setReconciliationMode(false);
@@ -335,12 +458,20 @@ export function useRematriculaBalcao(opts: {
     setSelectedTurmaId(null);
     setResult(null);
     setApiError(null);
+    turmasRequestGeneration.current += 1;
     setTurmasFetchedFor(null);
     setTurmas([]);
+    setTurmasError(null);
     setProgressao(null);
     setCohort(null);
     setAcademic(null);
-    setPaymentRequired(true);
+    setCicloVida(null);
+    setAcademicTimeline(null);
+    setAcademicTimelineYear(null);
+    setDestinoMatriculaId(null);
+    setCanWriteGrades(false);
+    setTargetYearLabel(null);
+    setRematriculaWindow(null);
     setDecisaoResultado("aprovado");
     setDecisaoFonte("raa");
     setDecisaoMotivo("");
@@ -349,7 +480,7 @@ export function useRematriculaBalcao(opts: {
     setResponsavelContato(opts.responsavelContato ?? "");
 
     try {
-      const raw = sessionStorage.getItem(draftKey);
+      const raw = draftKey ? sessionStorage.getItem(draftKey) : null;
       if (raw) {
         const draft = JSON.parse(raw) as {
           step?: number;
@@ -377,10 +508,10 @@ export function useRematriculaBalcao(opts: {
     } catch {
       // Storage indisponível (por exemplo, modo privado): o fluxo continua sem rascunho.
     }
-  }, [draftKey, fetchStatus]);
+  }, [draftKey, fetchStatus, clearStatusSnapshot]);
 
   useEffect(() => {
-    if (!opts.alunoId || !opts.matriculaId || result) return;
+    if (!draftKey || !opts.alunoId || !opts.matriculaId || result) return;
     try {
       sessionStorage.setItem(draftKey, JSON.stringify({
         step,
@@ -415,11 +546,14 @@ export function useRematriculaBalcao(opts: {
   const fetchTurmas = useCallback(async (
     decision: ResultadoDecisaoBalcao = decisaoResultado,
     allowManualDecision = false,
+    force = false,
   ) => {
     if (!anoLetivo?.id || !opts.alunoId) return;
-    if (turmasFetchedFor === decision && !allowManualDecision) return;
+    if (turmasFetchedFor === decision && !allowManualDecision && !force) return;
 
+    const requestGeneration = ++turmasRequestGeneration.current;
     setTurmasLoading(true);
+    setTurmasError(null);
     try {
       const params = new URLSearchParams({
         session_id: anoLetivo.id,
@@ -429,10 +563,32 @@ export function useRematriculaBalcao(opts: {
       if (allowManualDecision) params.set("decisao_resultado", decision);
       const res = await fetch(
         `/api/secretaria/turmas-simples?${params.toString()}`,
+        { cache: "no-store" },
       );
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (requestGeneration !== turmasRequestGeneration.current) return;
+      if (!res.ok || data.ok !== true || !Array.isArray(data.items)) {
+        setTurmas([]);
+        setProgressao(null);
+        setTurmasFetchedFor(null);
+        setTurmasError(data.error || "Não foi possível carregar as turmas de destino.");
+        return;
+      }
+      // Revalidate only after fresh options arrive. Status refreshes and
+      // callback identity changes must not erase the user-selected destination.
+      const available = (data.items as TurmaPayload[]).filter((turma) =>
+        turma.capacidade_maxima == null ||
+        Number(turma.ocupacao_atual ?? 0) < Number(turma.capacidade_maxima));
+      // No unnecessary click when there is exactly one eligible destination.
+      // No default is chosen for multiple classes, full classes or blocked RAA.
+      setSelectedTurmaId(current =>
+        current && available.some((turma) => turma.id === current)
+          ? current
+          : available.length === 1 &&
+            ["aprovado", "condicional", "reprovado"].includes(data.progressao?.estado ?? "")
+            ? available[0].id : null);
       setProgressao(data.progressao ?? null);
-      if (data.items && Array.isArray(data.items)) {
+      if (Array.isArray(data.items)) {
         setTurmas(
           data.items.map((t: TurmaPayload) => ({
             id: t.id,
@@ -449,9 +605,13 @@ export function useRematriculaBalcao(opts: {
         setTurmasFetchedFor(decision);
       }
     } catch (e) {
+      if (requestGeneration !== turmasRequestGeneration.current) return;
       console.error("[useRematriculaBalcao] Error fetching turmas:", e);
+      setTurmas([]);
+      setTurmasFetchedFor(null);
+      setTurmasError("Falha de comunicação ao consultar as turmas. Tente novamente.");
     } finally {
-      setTurmasLoading(false);
+      if (requestGeneration === turmasRequestGeneration.current) setTurmasLoading(false);
     }
   }, [anoLetivo?.id, decisaoResultado, opts.alunoId, opts.matriculaId, turmasFetchedFor]);
 
@@ -466,7 +626,6 @@ export function useRematriculaBalcao(opts: {
       // Carregar as opções aqui evita deixar o modal sem escolha e o pedido
       // concedido sem matrícula no novo ano.
     }
-    setSelectedTurmaId(null);
     void fetchTurmas(decisaoResultado);
   }, [cardState, decisaoResultado, destinoTurmaId, fetchTurmas, modalOpen]);
 
@@ -478,8 +637,16 @@ export function useRematriculaBalcao(opts: {
     setModalOpen(true);
     setResult(null);
     setApiError(null);
-    if (!selectedTurmaId && ["RECONFIRMATION_REQUIRED", "DOCUMENT_PENDING", "ACADEMIC_HISTORY_PENDING"].includes(cardState ?? "")) {
+    // Matrícula de destino já preparada: usa a turma confirmada no servidor
+    // e entra directamente na cobrança, sem repetir a escolha académica.
+    if (cardState === "RECONFIRMATION_REQUIRED" && destinoTurmaId) {
       setSelectedTurmaId(destinoTurmaId);
+      setStep(2);
+    } else {
+      setStep(1);
+      if (!selectedTurmaId && ["DOCUMENT_PENDING", "ACADEMIC_HISTORY_PENDING"].includes(cardState ?? "")) {
+        setSelectedTurmaId(destinoTurmaId);
+      }
     }
     if (["RECONFIRMATION_REQUIRED", "DOCUMENT_PENDING", "ACADEMIC_HISTORY_PENDING"].includes(cardState ?? "")) {
       setDecisaoResultado("aprovado");
@@ -644,7 +811,7 @@ export function useRematriculaBalcao(opts: {
         }
         setResult(data);
         setStep(4);
-        try { sessionStorage.removeItem(draftKey); } catch {}
+        try { if (draftKey) sessionStorage.removeItem(draftKey); } catch {}
         return;
       }
       const res = await fetch("/api/secretaria/balcao/rematriculas", {
@@ -681,7 +848,7 @@ export function useRematriculaBalcao(opts: {
         // Completed or a known partial completion such as DOCUMENT_PENDING.
         setResult(data);
         setStep(4);
-        try { sessionStorage.removeItem(draftKey); } catch {}
+        try { if (draftKey) sessionStorage.removeItem(draftKey); } catch {}
       } else {
         // Map error code to human message, fall back to raw error
         const code = data.code as string | undefined;
@@ -706,7 +873,7 @@ export function useRematriculaBalcao(opts: {
           if (reconciliationOutcome !== "error") {
             setResult(reconciliationData);
             setStep(4);
-            try { sessionStorage.removeItem(draftKey); } catch {}
+            try { if (draftKey) sessionStorage.removeItem(draftKey); } catch {}
             return;
           }
         }
@@ -749,15 +916,22 @@ export function useRematriculaBalcao(opts: {
 
     // Data from status endpoint
     service,
-    paymentRequired,
     debt,
     academic,
+    cicloVida,
+    academicTimeline,
+    academicTimelineYear,
+    destinoMatriculaId,
+    canWriteGrades,
     pedido,
     comprovante,
     anoLetivo,
+    targetYearLabel,
+    rematriculaWindow,
     destinoTurmaId,
     destinoTurma,
     cohort,
+    reconciliation,
     reconciling,
     resolveLegacyPedido,
     resolveReconciliation,
@@ -765,8 +939,11 @@ export function useRematriculaBalcao(opts: {
     cancelPendingPedido,
 
     // Turmas
+    invalidateTurmas,
     turmas,
     turmasLoading,
+    turmasError,
+    retryTurmas: () => fetchTurmas(decisaoResultado, reconciliationMode, true),
     progressao,
     decisaoResultado,
     setDecisaoResultado,

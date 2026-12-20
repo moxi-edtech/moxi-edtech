@@ -29,11 +29,12 @@ export async function GET() {
   if (error) return noStore({ ok: false, error: error.message }, { status: 500 });
 
   const activityIds = (data ?? []).map((item: any) => item.id);
-  const planIds = Array.from(new Set((data ?? []).map((item: any) => item.plano_aula_id).filter(Boolean)));
-  const { data: plans } = planIds.length
-    ? await (supabase as any).from("planos_aula").select("id, data, tema, subtema, objetivos, competencias, conteudos, metodologia, recursos, atividades, avaliacao, tarefa_casa, anotacoes_alunos_avaliados, observacoes").eq("escola_id", ctx.escolaId).eq("status", "aprovado").in("id", planIds)
-    : { data: [] };
-  const planMap = new Map((plans ?? []).map((plan: any) => [plan.id, plan]));
+  const { data: plans, error: planError } = activityIds.length && ctx.matriculaId
+    ? await (supabase as any).rpc("student_lesson_plan_projection", {p_school:ctx.escolaId,p_matricula:ctx.matriculaId,p_activities:activityIds})
+    : { data: [], error: null };
+  // Do not fall back to a direct read of private plans, even during rollout.
+  if (planError) console.warn("student_lesson_plan_projection unavailable", planError.code);
+  const planMap = new Map((Array.isArray(plans) ? plans : []).map((plan: any) => [plan.activity_id, {id:plan.id,data:plan.data,tema:plan.tema,subtema:plan.subtema,objetivos:plan.objetivos,conteudos:plan.conteudos}]));
   const { data: submissions } = activityIds.length
     ? await (supabase as any)
         .from("atividade_entregas")
@@ -50,6 +51,6 @@ export async function GET() {
   }
   return noStore({
     ok: true,
-    items: (data ?? []).map((item: any) => ({ ...item, plano_aula: item.plano_aula_id ? planMap.get(item.plano_aula_id) ?? null : null, ultima_entrega: latestByActivity.get(item.id) ?? null })),
+    items: (data ?? []).map((item: any) => ({ ...item, plano_aula: item.plano_aula_id ? planMap.get(item.id) ?? null : null, ultima_entrega: latestByActivity.get(item.id) ?? null })),
   });
 }

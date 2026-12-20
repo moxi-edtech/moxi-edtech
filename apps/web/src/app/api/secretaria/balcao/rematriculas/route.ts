@@ -1,4 +1,7 @@
+import { readPriorYears } from "@/lib/rematricula/prior-years";
 import { NextResponse } from "next/server";
+import { POST as processarPagamentoSecretaria } from "../../pagamentos/processar/route";
+import { processRematriculaPayment } from "@/lib/rematricula/process-payment";
 import { z } from "zod";
 import { requireRoleInSchool } from "@/lib/authz";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -13,11 +16,10 @@ import { recordAuditServer } from "@/lib/audit";
 import type { Database } from "~types/supabase";
 import { normalizeAnoLetivo } from "@/lib/financeiro/tabela-preco";
 import { resolveValorConfirmacao } from "@/lib/financeiro/resolve-confirmacao";
-import { resolveRematriculaWindow } from "@/lib/secretaria/rematricula-window";
 import { classifyRematriculaAcademicEligibility } from "@/lib/rematricula/eligibility";
-import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
-import { canUseFinancialSuspension, canUseOneOffStudentPayments } from "@/lib/school-profile/finance-capabilities";
+import { isPreschoolPrimaryBridge, isPrimarySecondaryBridge } from "@/lib/rematricula/primary-secondary-bridge";
 import { summarizeOverdueRematriculaDebt } from "@/lib/rematricula/debt";
+import { isSourceYearStillInEarlyTrimester } from "@/lib/rematricula/raa-balcao-early-trimester";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -83,14 +85,32 @@ async function registrarHistoricoOrigem(
     matriculaOrigemId: string;
     conditional: boolean;
     disciplinaIdsPendentes: string[];
+    resultadoEsperado: "aprovado" | "reprovado";
   },
 ) {
-  const { error } = await supabase.rpc("finalizar_origem_academica", {
+  // The ratified legal history has already closed the academic source.
+  // Never call the RAA closure RPC on it again: doing so would attempt to
+  // reopen a frozen snapshot, or overwrite a documentary decision.
+  const { data: history, error: lookupError } = await supabase
+    .from("historico_anos")
+    .select("matricula_id,ano_letivo_id,resultado_final,snapshot_status")
+    .eq("escola_id", input.escolaId)
+    .eq("matricula_id", input.matriculaOrigemId)
+    .maybeSingle();
+  if (lookupError) return { ok: false as const, error: lookupError.message };
+  if (history?.snapshot_status === "fechado") {
+    if (history.matricula_id !== input.matriculaOrigemId ||
+        history.resultado_final !== input.resultadoEsperado) {
+      return { ok: false as const, error: "Histórico legal fechado com resultado divergente." };
+    }
+    return { ok: true as const };
+  }
+  const { data, error } = await supabase.rpc("finalizar_origem_academica", {
     p_escola_id: input.escolaId,
     p_matricula_id: input.matriculaOrigemId,
     // historico_anos mantém o contrato físico legado; a nuance condicional
     // vive no snapshot RAA + lifecycle das dependências académicas.
-    p_resultado_final: "aprovado",
+    p_resultado_final: input.resultadoEsperado,
     p_fonte: "raa",
     p_motivo: input.conditional
       ? "Progressão condicional autorizada pelo RAA"
@@ -100,8 +120,8 @@ async function registrarHistoricoOrigem(
       : null,
   });
 
-  if (error) {
-    return { ok: false as const, error: error.message };
+  if (error || data?.ok === false) {
+    return { ok: false as const, error: error?.message ?? data?.error ?? "Falha no registo académico da origem." };
   }
   return { ok: true as const };
 }
@@ -140,14 +160,10 @@ export async function POST(request: Request) {
 
     const escolaId = await resolveEscolaIdForUser(supabase, user.id);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
-    const operatingProfile = await resolveSchoolOperatingProfile(supabase as any, escolaId);
-    const financialSuspensionEnabled = canUseFinancialSuspension(operatingProfile);
-    const studentPaymentEnabled = canUseOneOffStudentPayments(operatingProfile);
-
     const authz = await requireRoleInSchool({
       supabase,
       escolaId,
-      roles: ["secretaria", "secretaria_financeiro", "admin_financeiro", "admin", "admin_escola", "staff_admin"],
+      roles: ["secretaria", "admin_secretaria", "admin_secretario", "secretaria_financeiro", "admin_financeiro", "admin", "admin_escola", "staff_admin", "diretor"],
     });
     if (authz.error) return authz.error;
 
@@ -169,7 +185,7 @@ export async function POST(request: Request) {
     if (!body.destino_turma_id) {
       return NextResponse.json({ ok: false, error: "Seleccione a turma destino antes de concluir.", code: "REMATRICULA_DESTINATION_REQUIRED" }, { status: 400 });
     }
-    if (studentPaymentEnabled && !body.metodo) {
+    if (!body.metodo) {
       return NextResponse.json({ ok: false, error: "Seleccione o método de pagamento.", code: "PAYMENT_METHOD_REQUIRED" }, { status: 400 });
     }
 
@@ -187,18 +203,6 @@ export async function POST(request: Request) {
           escolaId,
           anoLetivoId: academicContext.anoLetivoId,
         });
-      }
-      const rematriculaWindow = await resolveRematriculaWindow(
-        supabase,
-        escolaId,
-        Number(academicContext.anoLetivoLabel.slice(0, 4)),
-      );
-      if (!rematriculaWindow.open) {
-        return NextResponse.json({
-          ok: false,
-          error: "O período de rematrícula não está aberto para este ano letivo.",
-          code: "REMATRICULA_WINDOW_CLOSED",
-        }, { status: 409 });
       }
     } catch (error) {
       return errorResponse(error);
@@ -267,10 +271,20 @@ export async function POST(request: Request) {
       }
       matricula = matriculaAnterior;
     }
+    // O prazo de rematrícula não bloqueia a operação: o RPC aplica o RAA,
+    // papel/tenant, turma, pagamentos e regista a conclusão fora de época.
+    if (await isSourceYearStillInEarlyTrimester(supabase, escolaId, matricula)) {
+      return NextResponse.json({
+        ok: false, code: "ACADEMIC_YEAR_IN_PROGRESS",
+        error: "O ano de origem ainda está no 1.º ou 2.º trimestre. Consulte o progresso académico.",
+      }, { status: 409 });
+    }
     const origemMatriculaId = String(matricula.id);
+    const priorYears = await readPriorYears(supabase, escolaId, body.aluno_id, targetAnoLetivoAno);
+    if (priorYears.pending) return NextResponse.json({ ok: false, code: "REMATRICULA_ACADEMIC_PENDING", error: "Conclua os anos anteriores no percurso académico." }, { status: 409 });
     let { data: matriculaDestino } = await supabase
       .from("matriculas")
-      .select("id, turma_id")
+      .select("id, turma_id, status, ativo")
       .eq("escola_id", escolaId)
       .eq("aluno_id", body.aluno_id)
       .eq("ano_letivo", targetAnoLetivoAno)
@@ -286,12 +300,22 @@ export async function POST(request: Request) {
           .eq("status", "aguardando_destino")
           .maybeSingle()
       : { data: null };
+    // An existing destination enrollment is immutable in a simple
+    // reconfirmation. Never let a stale draft or crafted request switch turma
+    // and silently turn a fee payment into a second academic progression.
+    if (matriculaDestino?.turma_id && !reclassificacao &&
+        body.destino_turma_id && body.destino_turma_id !== matriculaDestino.turma_id) {
+      return NextResponse.json({
+        ok: false, code: "REMATRICULA_TARGET_ALREADY_ENROLLED",
+        error: "O aluno já tem turma no ano de destino. Atualize a ficha e confirme apenas a taxa.",
+      }, { status: 409 });
+    }
     // Clientes com um rascunho anterior podiam ainda enviar "concluído" sem
     // destino. Se a promoção já criou a matrícula 2026, a fonte de verdade é
     // essa matrícula: o atendimento passa a ser apenas financeiro.
     if (matriculaDestino?.turma_id && !body.destino_turma_id) {
       body.destino_turma_id = matriculaDestino.turma_id;
-      if (studentPaymentEnabled && !body.metodo) {
+      if (!body.metodo) {
         return NextResponse.json({
           ok: false,
           error: "Esta matrícula já foi promovida. Actualize o atendimento e seleccione apenas o método de pagamento da taxa.",
@@ -299,18 +323,31 @@ export async function POST(request: Request) {
         }, { status: 409 });
       }
     }
+    // A reserved destination has a turma but is NOT yet an active matrícula.
+    // It must pass through finalizar_rematricula_balcao after payment; simply
+    // marking its order as granted would leave the student pending indefinitely.
+    const destinoJaAtivo = Boolean(
+      matriculaDestino?.ativo === true &&
+      ["ativo", "ativa", "active"].includes(String(matriculaDestino.status ?? "").toLowerCase()),
+    );
     const reconfirmacaoApenas = Boolean(
-      matriculaDestino?.turma_id &&
+      destinoJaAtivo && matriculaDestino?.turma_id &&
       !reclassificacao &&
       String(matriculaDestino.turma_id) === String(body.destino_turma_id ?? ""),
     );
 
+    // The deployed schema has nivel_ensino; the generated Supabase type
+    // still omits it. Limit this cast to the two validated, tenant-scoped
+    // turma reads until schema types are regenerated.
+    const turmaReader = supabase as unknown as {
+      from: (table: "turmas") => any;
+    };
     const [{ data: turmaOrigem }, { data: turmaDestino }] = await Promise.all([
       matricula.turma_id
-        ? supabase.from("turmas").select("id, classe_id, curso_id").eq("escola_id", escolaId).eq("id", matricula.turma_id).maybeSingle()
+        ? turmaReader.from("turmas").select("id, classe_id, curso_id, nivel_ensino").eq("escola_id", escolaId).eq("id", matricula.turma_id).maybeSingle()
         : Promise.resolve({ data: null }),
       body.destino_turma_id
-        ? supabase.from("turmas").select("id, classe_id, curso_id").eq("escola_id", escolaId).eq("id", body.destino_turma_id).maybeSingle()
+        ? turmaReader.from("turmas").select("id, classe_id, curso_id, nivel_ensino, status_validacao").eq("escola_id", escolaId).eq("id", body.destino_turma_id).maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
     const classeIds = [turmaOrigem?.classe_id, turmaDestino?.classe_id].filter((id): id is string => Boolean(id));
@@ -318,8 +355,12 @@ export async function POST(request: Request) {
       ? await supabase.from("classes").select("id, nome, numero").eq("escola_id", escolaId).in("id", classeIds)
       : { data: [] };
     const classeById = new Map((classes || []).map((classe: any) => [classe.id, classe]));
-    const numeroOrigem = classeNumero(classeById.get(turmaOrigem?.classe_id));
+    const classeOrigem = classeById.get(turmaOrigem?.classe_id);
+    const numeroOrigem = classeNumero(classeOrigem);
     const numeroDestino = classeNumero(classeById.get(turmaDestino?.classe_id));
+    const preEscolarOrigem = (numeroOrigem === 0 || numeroOrigem == null)
+      && classeOrigem?.nome === "Pré-Escolar"
+      && turmaOrigem?.nivel_ensino === "pre_escolar";
     // A matrícula destino preexistente já passou por uma operação anterior.
     // Para uma nova rematrícula, porém, a autoridade académica é sempre o RAA.
     const { data: raaAtual, error: raaAtualError } = await (supabase as any).rpc(
@@ -365,6 +406,23 @@ export async function POST(request: Request) {
       }, { status: 409 });
     }
 
+    // Null is the canonical class number for Pré-Escolar; it is not a
+    // universal bypass for arbitrary unknown classes or inter-course moves.
+    if (preEscolarOrigem && (academicEligibility.mode === "repeat"
+        || numeroDestino !== 1 || turmaDestino?.nivel_ensino !== "primario")) {
+      return NextResponse.json({
+        ok: false,
+        error: "Pré-Escolar só pode prosseguir para a 1.ª classe do Ensino Primário.",
+        code: "REMATRICULA_PROGRESSION_INVALID",
+      }, { status: 409 });
+    }
+    if ((numeroOrigem == null || numeroOrigem === 0) && !preEscolarOrigem) {
+      return NextResponse.json({
+        ok: false,
+        error: "Não foi possível identificar a classe de origem para a progressão.",
+        code: "REMATRICULA_PROGRESSION_INVALID",
+      }, { status: 409 });
+    }
     if (numeroOrigem !== null && numeroDestino !== null) {
       if (academicEligibility.mode === "repeat") {
         if (numeroDestino !== numeroOrigem) {
@@ -384,89 +442,36 @@ export async function POST(request: Request) {
         }
       }
     }
-    if (turmaOrigem?.curso_id && turmaDestino?.curso_id && turmaOrigem.curso_id !== turmaDestino.curso_id && !(numeroOrigem === 0 && numeroDestino === 1)) {
-      return NextResponse.json({ ok: false, error: "A turma destino pertence a outro curso.", code: "REMATRICULA_PROGRESSION_INVALID" }, { status: 409 });
-    }
-
-    if (!studentPaymentEnabled) {
-      const result = await (supabase as any).rpc("finalizar_rematricula_balcao", {
-        p_escola_id: escolaId,
-        p_aluno_id: body.aluno_id,
-        p_matricula_origem_id: origemMatriculaId,
-        p_ano_letivo_id: academicContext.anoLetivoId,
-        p_destino_turma_id: body.destino_turma_id,
-        p_pedido_id: null,
-      });
-      const finalizacao = result.data;
-      if (result.error || !finalizacao?.ok) {
-        return NextResponse.json({
-          ok: false,
-          error: result.error?.message || finalizacao?.erro || "Falha ao concluir a rematrícula.",
-          code: "REMATRICULA_FINALIZATION_FAILED",
-        }, { status: 409 });
-      }
-
-      const matriculaDestinoId = String(finalizacao.matricula_id ?? "");
-      if (!matriculaDestinoId) {
-        return NextResponse.json({
-          ok: false,
-          error: "A rematrícula foi processada sem matrícula destino identificável.",
-          code: "REMATRICULA_RECONCILIATION_REQUIRED",
-        }, { status: 409 });
-      }
-
-      if (!reconfirmacaoApenas) {
-        const historico = await registrarHistoricoOrigem(supabase as any, {
-          escolaId,
-          matriculaOrigemId: origemMatriculaId,
-          conditional: academicEligibility.mode === "conditional",
-          disciplinaIdsPendentes: academicEligibility.disciplinaIdsPendentes,
-        });
-        if (!historico.ok) {
-          return NextResponse.json({
-            ok: false,
-            status: "pending",
-            error: "A rematrícula foi concluída, mas o histórico académico precisa de reconciliação.",
-            code: "ACADEMIC_HISTORY_PENDING",
-            rematricula: { matricula_id: matriculaDestinoId },
-            details: historico.error,
-          }, { status: 202 });
-        }
-      }
-
-      const comprovante = await emitirComprovanteMatricula({
-        supabase,
-        escolaId,
-        matriculaId: matriculaDestinoId,
-        dataHoraEfetivacao: new Date().toISOString(),
-        tipoOperacao: "rematricula",
-        createdBy: user.id,
-        audit: { portal: "secretaria", acao: "REMATRICULA_PUBLICA_CONFIRMADA" },
-      });
-
-      recordAuditServer({
-        escolaId,
-        portal: "secretaria",
-        acao: "REMATRICULA_SEM_PAGAMENTO_CONFIRMADA",
-        entity: "matriculas",
-        entityId: matriculaDestinoId,
-        details: {
-          origem_matricula_id: origemMatriculaId,
-          destino_turma_id: body.destino_turma_id,
-          finance_model: operatingProfile.financeModel,
-          raa_decision: raaAtual?.decision ?? null,
-        },
-      }).catch(() => undefined);
-
+    // Cross-course progression is valid only for the school-confirmed 6th ->
+    // 7th primary/secondary bridge. The RAA and sequential-class guards above
+    // still decide the actual student's eligibility.
+    const primarySecondaryBridge = isPrimarySecondaryBridge({
+      sourceClass: numeroOrigem,
+      destinationClass: numeroDestino,
+      sourceLevel: turmaOrigem?.nivel_ensino,
+      destinationLevel: turmaDestino?.nivel_ensino,
+      mode: academicEligibility.mode,
+    });
+    const preschoolPrimaryBridge = isPreschoolPrimaryBridge({
+      sourceClassName: classeOrigem?.nome,
+      sourceLevel: turmaOrigem?.nivel_ensino,
+      destinationClass: numeroDestino,
+      destinationLevel: turmaDestino?.nivel_ensino,
+      mode: academicEligibility.mode,
+    });
+    if (turmaOrigem?.curso_id && turmaDestino?.curso_id &&
+        turmaOrigem.curso_id !== turmaDestino.curso_id &&
+        !preschoolPrimaryBridge && !primarySecondaryBridge) {
       return NextResponse.json({
-        ok: true,
-        status: "completed",
-        payment_required: false,
-        payment: null,
-        pedido_id: null,
-        rematricula: finalizacao,
-        comprovante: comprovante.ok ? comprovante : null,
-      });
+        ok: false,
+        error: numeroOrigem != null && numeroDestino != null && numeroDestino !== numeroOrigem + 1
+          ? `A matrícula de origem é da ${numeroOrigem}.ª classe. Reveja a classe anterior antes de escolher a ${numeroDestino}.ª.`
+          : "A turma destino pertence a outro curso.",
+        code: "REMATRICULA_PROGRESSION_INVALID",
+      }, { status: 409 });
+    }
+    if (["arquivado","inativo","cancelado"].includes(String(turmaDestino?.status_validacao ?? "").toLowerCase())) {
+      return NextResponse.json({ok:false,error:"Escolha uma turma ativa no ano de destino.",code:"REMATRICULA_DESTINATION_INACTIVE"}, {status:409});
     }
 
     const { data: service, error: serviceError } = await (supabase as any)
@@ -487,6 +492,36 @@ export async function POST(request: Request) {
     const confirmationExempt = Boolean(service?.ativo && targetPricing.origem === "classe" && valorConfirmacao === 0);
     if (!service || !service.ativo || (valorConfirmacao <= 0 && !confirmationExempt)) {
       return NextResponse.json({ ok: false, error: "O emolumento de rematrícula ainda não está configurado.", code: "REMATRICULA_PRICE_NOT_CONFIGURED" }, { status: 409 });
+    }
+
+    // Recovery takes precedence over a stale basket. A confirmed order already
+    // associated with a reserved destination MUST NOT be charged again or
+    // rejected because previously selected monthly fees are now paid.
+    if (matriculaDestino?.id && !destinoJaAtivo) {
+      const { data: pedidosJaConcedidos, error: pedidosConcedidosError } = await (supabase as any)
+        .from("servico_pedidos")
+        .select("id, contexto")
+        .eq("escola_id", escolaId)
+        .eq("aluno_id", body.aluno_id)
+        .eq("servico_codigo", SERVICE_CODE)
+        .eq("status", "granted")
+        .order("created_at", { ascending: false })
+        .limit(30);
+      if (pedidosConcedidosError) throw pedidosConcedidosError;
+      const pedidoDaReserva = (pedidosJaConcedidos ?? []).find((item: any) =>
+        String(item.contexto?.origem_matricula_id ?? "") === origemMatriculaId &&
+        String(item.contexto?.ano_letivo_id ?? "") === academicContext.anoLetivoId &&
+        String(item.contexto?.destino_turma_id ?? "") === body.destino_turma_id &&
+        String(item.contexto?.matricula_destino_id ?? "") === String(matriculaDestino?.id ?? ""),
+      );
+      if (pedidoDaReserva) {
+        return NextResponse.json({
+          ok: false,
+          code: "REMATRICULA_RECONCILIATION_REQUIRED",
+          error: "O pedido já está pago. A concluir a matrícula existente sem nova cobrança.",
+          pedido_id: pedidoDaReserva.id,
+        }, { status: 409 });
+      }
     }
 
     let mensalidadesDestinoSelecionadas: any[] = [];
@@ -588,7 +623,7 @@ export async function POST(request: Request) {
 
       const { data: destinoAtualizado } = await supabase
         .from("matriculas")
-        .select("id, turma_id")
+        .select("id, turma_id, status, ativo")
         .eq("escola_id", escolaId)
         .eq("id", matriculaDestinoPreparadaId)
         .maybeSingle();
@@ -674,7 +709,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "O pagamento não possui itens com valor válido.", code: "PAYMENT_ITEMS_EMPTY" }, { status: 409 });
     }
 
-    const { data: pedidosExistentes } = await (supabase as any)
+    const { data: pedidosExistentes, error: pedidosExistentesError } = await (supabase as any)
       .from("servico_pedidos")
       .select("id, status, reason_code, reason_detail, contexto")
       .eq("escola_id", escolaId)
@@ -682,6 +717,9 @@ export async function POST(request: Request) {
       .eq("servico_codigo", SERVICE_CODE)
       .in("status", ["pending_payment", "granted"])
       .order("created_at", { ascending: false });
+    // Se não conseguimos consultar pedidos existentes, nunca presumir
+    // "não foi pago" e abrir outra cobrança.
+    if (pedidosExistentesError) throw pedidosExistentesError;
     const pedidosDoAno = (pedidosExistentes ?? []).filter(
       (pedido: any) => pedido.contexto?.ano_letivo_id === academicContext.anoLetivoId
         || Number(pedido.contexto?.ano_letivo) === Number(academicContext.anoLetivoLabel.slice(0, 4)),
@@ -699,14 +737,22 @@ export async function POST(request: Request) {
     }
     if (pedidoExistente?.status === "granted") {
       const matriculaDestinoId = (pedidoExistente.contexto as any)?.matricula_destino_id;
-      if (!matriculaDestinoId) {
-        // The payment may have granted the service before the academic
-        // matrícula was finalized. Never issue a second charge or fabricate
-        // a destination from the origin matrícula; reconcile the paid order.
+      if (!matriculaDestinoId || !matriculaDestino?.id ||
+          String(matriculaDestinoId) !== String(matriculaDestino.id)) {
+        // Um pedido concedido não prova que a matrícula de destino foi
+        // concluída para este aluno/escola/ano. Reconciliar sem recobrar.
         return NextResponse.json({
           ok: false,
-          error: "Pagamento já recebido; a matrícula será concluída sem nova cobrança.",
+          error: "Pagamento já confirmado; verifique o vínculo da matrícula de destino sem criar uma nova cobrança.",
           code: "REMATRICULA_RECONCILIATION_REQUIRED",
+          pedido_id: pedidoExistente.id,
+        }, { status: 409 });
+      }
+      if (!destinoJaAtivo) {
+        return NextResponse.json({
+          ok: false,
+          code: "REMATRICULA_RECONCILIATION_REQUIRED",
+          error: "O pagamento já existe; a matrícula ainda não foi ativada.",
           pedido_id: pedidoExistente.id,
         }, { status: 409 });
       }
@@ -716,6 +762,7 @@ export async function POST(request: Request) {
           matriculaOrigemId: origemMatriculaId,
           conditional: academicEligibility.mode === "conditional",
           disciplinaIdsPendentes: academicEligibility.disciplinaIdsPendentes,
+          resultadoEsperado: academicEligibility.mode === "repeat" ? "reprovado" : "aprovado",
         });
         if (!historico.ok) {
           return NextResponse.json({
@@ -791,18 +838,21 @@ export async function POST(request: Request) {
       // prosseguir com o método escolhido no atendimento actual.
       let pagamentoAssociado = false;
       if (!pedidoExistente.contexto?.reason_code && !pedidoExistente.reason_code) {
-        const { data: intents } = await (supabase as any)
+        const { data: intents, error: intentsError } = await (supabase as any)
           .from("pagamento_intents")
           .select("id")
           .eq("escola_id", escolaId)
           .eq("servico_pedido_id", pedidoExistente.id)
           .limit(1);
-        const { data: pagamentos } = await (supabase as any)
+        const { data: pagamentos, error: pagamentosError } = await (supabase as any)
           .from("pagamentos")
           .select("id, meta")
           .eq("escola_id", escolaId)
           .eq("aluno_id", body.aluno_id)
           .limit(50);
+        // Nunca cancelar pedido/recomeçar cobrança quando as provas de
+        // pagamento não puderam ser consultadas.
+        if (intentsError || pagamentosError) throw intentsError ?? pagamentosError;
         pagamentoAssociado = Boolean(
           (intents ?? []).length > 0 ||
           (pagamentos ?? []).some((pagamento: any) =>
@@ -826,14 +876,12 @@ export async function POST(request: Request) {
     // Regra financeira obrigatória: nenhuma rematrícula nova/reconfirmação
     // pode avançar enquanto existir saldo pendente na matrícula de origem.
     // A taxa de rematrícula é um serviço separado e não liquida mensalidades.
-    const { data: mensalidadesOrigem, error: mensalidadesError } = financialSuspensionEnabled
-      ? await supabase
-          .from("mensalidades")
-          .select("status, valor_previsto, valor, valor_pago_total, data_vencimento, mes_referencia, ano_referencia")
-          .eq("escola_id", escolaId)
-          .eq("aluno_id", body.aluno_id)
-          .eq("matricula_id", origemMatriculaId)
-      : { data: [], error: null };
+    const { data: mensalidadesOrigem, error: mensalidadesError } = await supabase
+      .from("mensalidades")
+      .select("status, valor_previsto, valor, valor_pago_total, data_vencimento, mes_referencia, ano_referencia")
+      .eq("escola_id", escolaId)
+      .eq("aluno_id", body.aluno_id)
+      .in("matricula_id", priorYears.ids.length ? priorYears.ids : [origemMatriculaId]);
     if (mensalidadesError) throw mensalidadesError;
 
     // O gate financeiro bloqueia apenas dívida vencida da matrícula de origem.
@@ -878,6 +926,7 @@ export async function POST(request: Request) {
         matricula_id: origemMatriculaId,
         servico_escola_id: service.id,
         status: paymentRequired ? "pending_payment" : "granted",
+        reason_code: paymentRequired ? "PAYMENT_IN_PROGRESS" : null,
         servico_codigo: SERVICE_CODE,
         servico_nome: service.nome,
         valor_cobrado: totalPagamento,
@@ -903,19 +952,18 @@ export async function POST(request: Request) {
       })
       .select("id, contexto")
       .single();
+    if (pedidoError?.code === "23505") {
+      return NextResponse.json({
+        ok: false,
+        code: "PAYMENT_IN_PROGRESS",
+        error: "Já existe uma operação de rematrícula para este aluno e ano. Atualize o atendimento antes de cobrar.",
+      }, { status: 409 });
+    }
     if (pedidoError) throw pedidoError;
 
     let paymentJson: any = { data: null };
     if (paymentRequired) {
-      const paymentUrl = new URL("/api/secretaria/pagamentos/processar", request.url);
-      const paymentResponse = await fetch(paymentUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Idempotency-Key": idempotencyKey,
-        cookie: request.headers.get("cookie") ?? "",
-      },
-      body: JSON.stringify({
+      const result = await processRematriculaPayment(processarPagamentoSecretaria, request, idempotencyKey, {
         aluno_id: body.aluno_id,
         matricula_id: origemMatriculaId,
         ano_letivo_id: academicContext.anoLetivoId,
@@ -929,13 +977,21 @@ export async function POST(request: Request) {
         },
         itens: paymentItems,
         mensalidades_competencias: body.mensalidades_competencias,
-      }),
       });
-      paymentJson = await paymentResponse.json().catch(() => null);
-      if (!paymentResponse.ok || !paymentJson?.ok) {
-        await (supabase as any).from("servico_pedidos").update({ status: "canceled", reason_code: "PAYMENT_FAILED", reason_detail: paymentJson?.error || "Falha no pagamento" }).eq("id", pedido.id).eq("escola_id", escolaId);
-        return NextResponse.json({ ok: false, error: paymentJson?.error || "Falha ao registar o pagamento.", code: "PAYMENT_REQUIRED" }, { status: 400 });
+      if (result.kind !== "accepted") {
+        const uncertain = result.kind === "uncertain";
+        const code = uncertain ? "PAYMENT_SETTLEMENT_REQUIRED" : "PAYMENT_FAILED";
+        const error = uncertain
+          ? "O registo do pagamento precisa de conferência. Verifique o caixa antes de cobrar novamente."
+          : "Não foi possível registar o pagamento. Confira os dados no caixa antes de tentar de novo.";
+        const { error: updateError } = await (supabase as any).from("servico_pedidos")
+          .update({ status: uncertain ? "pending_payment" : "canceled", reason_code: code, reason_detail: error })
+          .eq("id", pedido.id).eq("escola_id", escolaId).eq("status", "pending_payment")
+          .eq("reason_code", "PAYMENT_IN_PROGRESS");
+        if (updateError) console.error("[REMATRICULA-BALCAO][PAYMENT_STATE]", updateError.code);
+        return NextResponse.json({ ok: false, error, code, pedido_id: pedido.id }, { status: uncertain ? 503 : result.status });
       }
+      paymentJson = result.payload;
 
       // No balcão, dinheiro em numerário foi efetivamente recebido pela
       // secretaria. A taxa não pode permanecer como pendente por ausência de
@@ -943,9 +999,9 @@ export async function POST(request: Request) {
       // matrícula, nunca nova cobrança.
       if (body.metodo === "cash") {
         const paymentStatus = String(paymentJson?.data?.status ?? "").toLowerCase();
-        if (paymentStatus && !["settled", "confirmed", "paid", "succeeded", "confirmado", "recebido", "pago"].includes(paymentStatus)) {
+        if (!["settled", "confirmed", "paid", "succeeded", "confirmado", "recebido", "pago"].includes(paymentStatus)) {
           await (supabase as any).from("servico_pedidos").update({
-            status: "canceled",
+            status: "pending_payment",
             reason_code: "CASH_SETTLEMENT_FAILED",
             reason_detail: "O recebimento em numerário não foi liquidado pelo financeiro.",
           }).eq("id", pedido.id).eq("escola_id", escolaId);
@@ -1126,6 +1182,7 @@ export async function POST(request: Request) {
         matriculaOrigemId: origemMatriculaId,
         conditional: academicEligibility.mode === "conditional",
         disciplinaIdsPendentes: academicEligibility.disciplinaIdsPendentes,
+        resultadoEsperado: academicEligibility.mode === "repeat" ? "reprovado" : "aprovado",
       });
       if (!historico.ok) {
         const contextoAtual = {

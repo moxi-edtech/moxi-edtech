@@ -62,6 +62,7 @@ export async function GET(request: Request) {
 
     const academicContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
+      requestedEscolaId: escolaId,
       requestedAcademicYearId: searchParams.get("ano_letivo_id"),
       operation: "READ",
     });
@@ -116,6 +117,7 @@ export async function GET(request: Request) {
       {
         ok: true,
         items: data ?? [],
+        smsEnabled: process.env.KLASSE_CONNECT_ENABLED === "true" && process.env.KLASSE_CONNECT_QUEUE_ENABLED === "true" && process.env.KLASSE_CONNECT_FINANCE_ENABLED === "true",
         pagination: {
           page,
           limit,

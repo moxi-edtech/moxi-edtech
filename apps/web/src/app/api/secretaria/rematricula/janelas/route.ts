@@ -3,12 +3,15 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { requireRoleInSchool } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";
 
 const StaffPermissions = ["criar_matricula", "gerenciar_turmas", "configurar_escola"];
 
 const CreateSchema = z.object({
+  balcao_reopen: z.literal(true).optional(),
+  ano_letivo_id: z.string().uuid().optional(),
   ano_letivo: z.coerce.number().int().min(2000).max(2100),
   data_inicio: z.string().datetime(),
   data_fim: z.string().datetime(),
@@ -17,6 +20,9 @@ const CreateSchema = z.object({
 });
 
 const PatchSchema = z.object({
+  balcao_reopen: z.literal(true).optional(),
+  ano_letivo_id: z.string().uuid().optional(),
+  expected_updated_at: z.string().datetime().optional(),
   id: z.string().uuid(),
   ano_letivo: z.coerce.number().int().min(2000).max(2100).optional(),
   data_inicio: z.string().datetime().optional(),
@@ -31,6 +37,9 @@ const DeleteSchema = z.object({
 
 class IntakePolicyError extends Error {
   readonly status = 409;
+}
+class WindowPermissionError extends Error {
+  readonly status = 403;
 }
 
 async function requireAccess(req: Request) {
@@ -59,59 +68,25 @@ function assertWindowDates(dataInicio: string, dataFim: string) {
   const inicio = new Date(dataInicio);
   const fim = new Date(dataFim);
   if (!Number.isFinite(inicio.getTime()) || !Number.isFinite(fim.getTime())) {
-    throw new Error("Datas inválidas");
+    throw new IntakePolicyError("Datas inválidas.");
   }
   if (fim <= inicio) {
-    throw new Error("A data final precisa ser posterior à data inicial");
+    throw new IntakePolicyError("A data final precisa ser posterior à data inicial.");
   }
 }
 
-async function assertCoupledFutureIntake(access: { supabase: any; escolaId: string }, anoLetivo: number) {
-  const [{ data: activeYear, error: activeYearError }, { data: school, error: schoolError }] = await Promise.all([
-    access.supabase
-      .from("anos_letivos")
-      .select("ano, data_inicio")
-      .eq("escola_id", access.escolaId)
-      .eq("ativo", true)
-      .maybeSingle(),
-    access.supabase
-      .from("escolas")
-      .select("config_portal_admissao")
-      .eq("id", access.escolaId)
-      .maybeSingle(),
-  ]);
-
-  if (activeYearError) throw activeYearError;
-  if (schoolError) throw schoolError;
-  const activeYearStartsAt = activeYear?.data_inicio
-    ? new Date(`${activeYear.data_inicio}T00:00:00`)
-    : null;
-  const activeYearNotStarted = Boolean(
-    activeYearStartsAt && Number.isFinite(activeYearStartsAt.getTime()) && activeYearStartsAt > new Date(),
-  );
-
-  if (
-    activeYear?.ano !== undefined &&
-    anoLetivo <= Number(activeYear.ano) &&
-    !(anoLetivo === Number(activeYear.ano) && activeYearNotStarted)
-  ) {
-    throw new IntakePolicyError("A rematrícula só pode ser aberta para um ano posterior ao ano letivo ativo.");
+async function writeWindow(access: {supabase: any; escolaId: string}, action: string, payload: Record<string, unknown>, expected?: string) {
+  const {data,error}=await access.supabase.rpc("klasse_governance_write_v1", {
+    p_escola_id:access.escolaId,p_action:action,p_payload:payload,p_expected:expected ?? null,
+  });
+  if(error||!data?.ok){
+    const status=error?.code==="42501"?403:["PT409","40001","23505"].includes(error?.code)?409:
+      ["22023","22P02","22007","22008","23514"].includes(error?.code)?400:503;
+    return NextResponse.json({ok:false,error:status===403?"Sem autorização para esta operação.":
+      status===409?"A janela ou os requisitos mudaram. Actualize e confirme a preparação do ano.":
+      status===400?"Confirme o ano, as datas e a justificação.":"Não foi possível guardar a janela."},{status});
   }
-
-  // Durante a preparação pré-início, alunos já matriculados no ano anterior
-  // podem rematricular-se para o ano ativo sem depender da candidatura formal
-  // de novos alunos. Esses fluxos são independentes para a escola.
-  if (anoLetivo === Number(activeYear?.ano) && activeYearNotStarted) {
-    return;
-  }
-
-  const config = school?.config_portal_admissao;
-  const formalYear = config && typeof config === "object" && !Array.isArray(config)
-    ? Number((config as Record<string, unknown>).ano_letivo_formais_aberto)
-    : NaN;
-  if (!Number.isInteger(formalYear) || formalYear !== anoLetivo) {
-    throw new IntakePolicyError("Abra primeiro as candidaturas formais do mesmo ano; candidaturas e rematrículas usam uma única janela.");
-  }
+  return NextResponse.json(data);
 }
 
 export async function GET(req: Request) {
@@ -137,10 +112,15 @@ export async function GET(req: Request) {
     if (janelasError) throw janelasError;
     if (anosError) throw anosError;
 
-    return NextResponse.json({ ok: true, items: janelas ?? [], anos: anos ?? [] });
+    const canRecover = !(await requireRoleInSchool({
+      supabase: access.supabase,
+      escolaId: access.escolaId,
+      roles: ["admin", "admin_escola", "staff_admin", "admin_secretaria", "diretor"],
+    })).error;
+    return NextResponse.json({ ok: true, items: janelas ?? [], anos: anos ?? [], can_reopen: canRecover });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: err instanceof IntakePolicyError ? err.status : 500 });
+    return NextResponse.json({ ok: false, error: message }, { status: err instanceof IntakePolicyError || err instanceof WindowPermissionError ? err.status : 500 });
   }
 }
 
@@ -155,49 +135,12 @@ export async function POST(req: Request) {
     }
 
     assertWindowDates(parsed.data.data_inicio, parsed.data.data_fim);
+    if (parsed.data.ativa && Date.parse(parsed.data.data_fim) <= Date.now()) throw new IntakePolicyError("Defina uma data final futura para activar a janela.");
 
-    const { data: anoRow, error: anoError } = await access.supabase
-      .from("anos_letivos")
-      .select("ano")
-      .eq("escola_id", access.escolaId)
-      .eq("ano", parsed.data.ano_letivo)
-      .maybeSingle();
-
-    if (anoError) throw anoError;
-    if (!anoRow) {
-      return NextResponse.json({ ok: false, error: "Ano letivo não existe para esta escola" }, { status: 400 });
-    }
-
-    if (parsed.data.ativa) {
-      await assertCoupledFutureIntake({ supabase: access.supabase as any, escolaId: access.escolaId }, parsed.data.ano_letivo);
-    }
-
-    const { data, error } = await (access.supabase as any)
-      .from("rematricula_janelas")
-      .insert({
-        escola_id: access.escolaId,
-        ano_letivo: parsed.data.ano_letivo,
-        data_inicio: parsed.data.data_inicio,
-        data_fim: parsed.data.data_fim,
-        ativa: parsed.data.ativa,
-        observacao: parsed.data.observacao || null,
-        created_by: access.userId,
-        updated_by: access.userId,
-      })
-      .select("id, escola_id, ano_letivo, data_inicio, data_fim, ativa, observacao, created_at, updated_at")
-      .single();
-
-    if (error) {
-      const message = error.code === "23505"
-        ? "Já existe uma janela ativa para este ano letivo. Desative ou edite a janela atual."
-        : error.message;
-      return NextResponse.json({ ok: false, error: message }, { status: error.code === "23505" ? 409 : 500 });
-    }
-
-    return NextResponse.json({ ok: true, item: data });
+    return writeWindow(access,"window_create",parsed.data);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: err instanceof IntakePolicyError ? err.status : 500 });
+    return NextResponse.json({ ok: false, error: message }, { status: err instanceof IntakePolicyError || err instanceof WindowPermissionError ? err.status : 500 });
   }
 }
 
@@ -215,11 +158,11 @@ export async function PATCH(req: Request) {
       assertWindowDates(parsed.data.data_inicio, parsed.data.data_fim);
     }
 
-    let existingWindow: { ano_letivo: number; ativa: boolean } | null = null;
-    if (parsed.data.ano_letivo !== undefined || parsed.data.ativa === true) {
+    let existingWindow: { id: string; ano_letivo: number; ativa: boolean; data_inicio: string; data_fim: string; observacao: string | null; updated_at: string } | null = null;
+    {
       const { data: currentWindow, error: currentWindowError } = await (access.supabase as any)
         .from("rematricula_janelas")
-        .select("ano_letivo, ativa")
+        .select("id, ano_letivo, ativa, data_inicio, data_fim, observacao, updated_at")
         .eq("id", parsed.data.id)
         .eq("escola_id", access.escolaId)
         .maybeSingle();
@@ -227,55 +170,19 @@ export async function PATCH(req: Request) {
       if (!currentWindow) return NextResponse.json({ ok: false, error: "Janela não encontrada" }, { status: 404 });
       existingWindow = currentWindow;
     }
-
-    if (parsed.data.ano_letivo !== undefined) {
-      const { data: anoRow, error: anoError } = await access.supabase
-        .from("anos_letivos")
-        .select("ano")
-        .eq("escola_id", access.escolaId)
-        .eq("ano", parsed.data.ano_letivo)
-        .maybeSingle();
-
-      if (anoError) throw anoError;
-      if (!anoRow) {
-        return NextResponse.json({ ok: false, error: "Ano letivo não existe para esta escola" }, { status: 400 });
-      }
+    if (!existingWindow) return NextResponse.json({ ok: false, error: "Janela não encontrada." }, { status: 404 });
+    assertWindowDates(parsed.data.data_inicio ?? existingWindow.data_inicio, parsed.data.data_fim ?? existingWindow.data_fim);
+    if (parsed.data.ativa === true && new Date(parsed.data.data_fim ?? existingWindow.data_fim).getTime() <= Date.now()) {
+      throw new IntakePolicyError("A janela já terminou. Defina uma nova data final antes de a activar.");
     }
 
-    const effectiveYear = parsed.data.ano_letivo ?? existingWindow?.ano_letivo;
-    const effectiveActive = parsed.data.ativa ?? existingWindow?.ativa;
-    if (effectiveYear !== undefined && effectiveActive) {
-      await assertCoupledFutureIntake({ supabase: access.supabase as any, escolaId: access.escolaId }, effectiveYear);
+    if (parsed.data.balcao_reopen && (!parsed.data.expected_updated_at || parsed.data.ano_letivo !== undefined || parsed.data.ativa !== true || !parsed.data.data_fim)) {
+      throw new IntakePolicyError("A reabertura exige a versão consultada, uma nova data final e o mesmo ano.");
     }
-
-    const patch: Record<string, unknown> = {
-      updated_at: new Date().toISOString(),
-      updated_by: access.userId,
-    };
-    for (const key of ["ano_letivo", "data_inicio", "data_fim", "ativa", "observacao"] as const) {
-      if (parsed.data[key] !== undefined) patch[key] = parsed.data[key] || null;
-    }
-
-    const { data, error } = await (access.supabase as any)
-      .from("rematricula_janelas")
-      .update(patch)
-      .eq("id", parsed.data.id)
-      .eq("escola_id", access.escolaId)
-      .select("id, escola_id, ano_letivo, data_inicio, data_fim, ativa, observacao, created_at, updated_at")
-      .maybeSingle();
-
-    if (error) {
-      const message = error.code === "23505"
-        ? "Já existe uma janela ativa para este ano letivo. Desative ou edite a janela atual."
-        : error.message;
-      return NextResponse.json({ ok: false, error: message }, { status: error.code === "23505" ? 409 : 500 });
-    }
-    if (!data) return NextResponse.json({ ok: false, error: "Janela não encontrada" }, { status: 404 });
-
-    return NextResponse.json({ ok: true, item: data });
+    return writeWindow(access,"window_update",parsed.data,parsed.data.expected_updated_at ?? existingWindow.updated_at);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: err instanceof IntakePolicyError ? err.status : 500 });
+    return NextResponse.json({ ok: false, error: message }, { status: err instanceof IntakePolicyError || err instanceof WindowPermissionError ? err.status : 500 });
   }
 }
 
@@ -289,16 +196,11 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ ok: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos" }, { status: 400 });
     }
 
-    const { error, count } = await (access.supabase as any)
-      .from("rematricula_janelas")
-      .delete({ count: "exact" })
-      .eq("id", parsed.data.id)
-      .eq("escola_id", access.escolaId);
-
-    if (error) throw error;
-    if (!count) return NextResponse.json({ ok: false, error: "Janela não encontrada" }, { status: 404 });
-
-    return NextResponse.json({ ok: true });
+    const {data:current,error}=await (access.supabase as any).from("rematricula_janelas")
+      .select("updated_at").eq("id",parsed.data.id).eq("escola_id",access.escolaId).maybeSingle();
+    if(error)throw error;
+    if(!current)return NextResponse.json({ok:false,error:"Janela não encontrada"},{status:404});
+    return writeWindow(access,"window_delete",parsed.data,current.updated_at);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Erro interno";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

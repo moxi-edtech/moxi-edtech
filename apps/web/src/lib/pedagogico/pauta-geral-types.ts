@@ -4,9 +4,9 @@ export type PautaGeralDisciplina = {
 }
 
 export type PautaGeralDisciplinaNotas = {
-  mac: number | "-"
-  npt: number | "-"
-  mt: number | "-"
+  mac: number | "-" | "NF"
+  npt: number | "-" | "NF"
+  mt: number | "-" | "NF"
 }
 
 export type PautaGeralAlunoRow = {
@@ -21,6 +21,9 @@ export type PautaGeralAlunoRow = {
 
 export type PautaGeralMetadata = {
   provincia: string
+  municipio?: string
+  provinciaCodigo?: string | null
+  municipioCodigo?: string | null
   escola: string
   anoLectivo: string
   turma: string

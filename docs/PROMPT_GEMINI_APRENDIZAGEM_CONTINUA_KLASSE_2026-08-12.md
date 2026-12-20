@@ -1,5 +1,9 @@
 # Prompt para Gemini — Aprendizagem contínua no KLASSE
 
+## Entrada obrigatória
+
+Antes de executar este prompt histórico, lê `AGENTS.md` completo e `docs/product/graciosidade.md`. Segue o protocolo de entrada, valida o estado actual da branch e dos contratos antes de usar as referências históricas, e transmite a mesma obrigação a subagentes. Não substitui os gates do repositório.
+
 ## Contexto
 
 O KLASSE tem agora o backend inicial para aprendizagem contínua. A tua tarefa é implementar a experiência de professor e aluno sobre esse contrato.

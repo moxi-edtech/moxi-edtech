@@ -5,6 +5,7 @@ import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
 import { buildPautaAnualPayload, renderPautaAnualBuffer } from "@/lib/pedagogico/pauta-anual"
 import { requireFeature } from "@/lib/plan/requireFeature"
 import { HttpError } from "@/lib/errors"
+import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -36,17 +37,24 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       throw err
     }
 
+    const context = await resolveAcademicYearContext(supabase, {
+      userId: user.id,
+      requestedAcademicYearId: new URL(req.url).searchParams.get("ano_letivo_id"),
+      operation: "READ",
+    })
+    await assertAcademicYearEntity(supabase, { table: "turmas", entityId: turmaId, escolaId, anoLetivoId: context.anoLetivoId })
     const payload = await buildPautaAnualPayload({ supabase, escolaId, turmaId })
     const pdfBuffer = await renderPautaAnualBuffer(payload)
     const headers = new Headers({
       "Content-Type": "application/pdf",
-      "X-Klasse-Pdf-Template": "PautaAnualV1",
+      "X-Klasse-Pdf-Template": "PautaAnualPdfLib",
       "X-Klasse-Pdf-Kind": "anual",
       "Content-Disposition": `attachment; filename=Pauta_Anual_${payload.metadata.turma}.pdf`,
     })
 
     return new NextResponse(pdfBuffer as any, { status: 200, headers })
   } catch (e) {
+    if (e instanceof AcademicYearContextError) return NextResponse.json({ ok: false, code: e.code, error: e.message }, { status: e.status })
     const message = e instanceof Error ? e.message : String(e)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }

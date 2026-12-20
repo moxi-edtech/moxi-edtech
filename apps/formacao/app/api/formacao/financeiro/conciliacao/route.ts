@@ -1,3 +1,4 @@
+import { privateProofLink } from "@/lib/private-proof";
 import { NextResponse } from "next/server";
 import { requireFormacaoRoles } from "@/lib/route-auth";
 import type { FormacaoSupabaseClient } from "@/lib/db-types";
@@ -45,7 +46,7 @@ export async function GET() {
       valor_pago: Number(typed.valor_informado ?? 0),
       metodo: "comprovativo",
       status: typed.status,
-      evidence_url: typed.comprovativo_url,
+      evidence_url: privateProofLink("payment", typed.id, typed.comprovativo_url),
       reference: typed.fatura_item_id,
       aluno_id: typed.formando_user_id,
     };

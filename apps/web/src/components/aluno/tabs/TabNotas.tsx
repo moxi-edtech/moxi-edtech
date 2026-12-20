@@ -1,55 +1,99 @@
 "use client";
+import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
-import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { Button } from "@/components/ui/Button";
-import { AlunoCard } from "@/components/aluno/shared/AlunoCard";
-import { SectionTitle } from "@/components/aluno/shared/SectionTitle";
-import { Lock as LockIcon, FileText, ChevronRight, AlertCircle, Loader2, Calculator } from "lucide-react";
+
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
+import { ArrowRight, FileText, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { SimuladorNotasModal } from "@/components/aluno/academico/SimuladorNotasModal";
+import { PortalFrameActiveContext, usePortalResourceRevalidation, usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator";
+import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 import { AcademicCarryoversCard } from "@/components/aluno/academico/AcademicCarryoversCard";
+import { BoletimGradeGrid } from "@/components/aluno/academico/BoletimGradeGrid";
+import { ServicePaymentDrawer } from "@/components/aluno/layout/ServicePaymentDrawer";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { BOLETIM_SERVICE_CODE } from "@/lib/aluno/boletimAccess";
+import { accessPresentation } from "@/lib/aluno/gradesPresentation";
+import type { DocumentPaymentState } from "@/lib/aluno/document-lifecycle";
 
 type Disciplina = {
   id: string;
   nome: string;
-  nota_t1?: number | null;
-  nota_t2?: number | null;
-  nota_t3?: number | null;
-  nota_final?: number | null;
-  faltas?: number;
+  avaliacoes: Array<{ nome: string; tipo: string; trimestre: number; nota: number }>;
+  periodosAtivos?: number[] | null;
+  classificacoes?: Array<{ trimestre: number; nota: number | null; status: "disponivel" | "pendente" }>;
 };
 
 type BoletimResponse = {
   ok: boolean;
   is_liberado: boolean;
   nome_aluno?: string | null;
+  matricula_encontrada?: boolean;
+  error?: string;
   disciplinas: Disciplina[];
+  context?: { anoLetivoLabel?: string | null; mode?: "CURRENT" | "HISTORICAL_READ" } | null;
 };
 
-type ListaDisciplina = { id: string; nome: string };
+type BoletimServico = { codigo: string; nome?: string; valor: number; status: string; pagamento_estado?: DocumentPaymentState; pagamento_configurado?: boolean; reject_reason?: string | null; pedido_id?: string | null; pagamento_intent_id?: string | null };
+
 type MelhoriaSessao = { id: string; data_inicio: string; data_fim: string; estado: string; observacoes?: string | null };
 
-function fmtNota(v?: number | null) {
-  return typeof v === "number" ? v.toFixed(1) : "—";
+
+function AcademicRequestPanel({ inline, title, description, busy, onClose, onRestoreFocus, children }: {
+  inline: boolean; title: string; description: string; busy: boolean; onClose: () => void; onRestoreFocus: (event: Event) => void; children: ReactNode;
+}) {
+  if (inline) return <PortalSheet inline open title={title} description={description} busy={busy} onClose={onClose}>{children}</PortalSheet>;
+  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
+    <DialogContent closeButton={false} onCloseAutoFocus={onRestoreFocus} className="max-h-[85dvh] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto rounded-xl bg-background p-5 text-foreground">
+      <DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription>{children}
+    </DialogContent>
+  </Dialog>;
 }
 
-function finalStatus(nota?: number | null) {
-  if (typeof nota !== "number") return { label: "Pendente", cls: "bg-slate-100 text-slate-700" };
-  return nota >= 10
-    ? { label: "Aprovado", cls: "bg-emerald-100 text-emerald-700" }
-    : { label: "Reprovado", cls: "bg-red-100 text-red-700" };
-}
-
-export function TabNotas() {
+export function TabNotas({ embedded = false, onOpenDocuments }: { embedded?: boolean; onOpenDocuments?: (serviceCode?: string | null) => void } = {}) {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const escolaSlug = getEscolaParamFromPath(usePathname());
   const studentId = useMemo(() => searchParams?.get("aluno") ?? null, [searchParams]);
+  const academicYearId = searchParams?.get("ano_letivo_id") ?? null;
+  const bulletinParams = new URLSearchParams();
+  if (studentId) bulletinParams.set("studentId", studentId);
+  if (academicYearId) bulletinParams.set("ano_letivo_id", academicYearId);
+  const bulletinQuery = bulletinParams.toString() ? `?${bulletinParams.toString()}` : "";
+  const [academicStatusScope, setAcademicStatusScope] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [isLiberado, setIsLiberado] = useState(false);
+  const [catalogPaid, setBoletimPago] = useState(false);
+  const [catalogScope, setCatalogScope] = useState<string | null>(null);
+  const paymentRequest = useRef<AbortController | null>(null);
+  const boletimPago = catalogScope === bulletinQuery && catalogPaid;
+  const [matriculaEncontrada, setMatriculaEncontrada] = useState(true);
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [boletimServico, setBoletimServico] = useState<BoletimServico | null>(null);
+  const [paymentDetails, setPaymentDetails] = useState<{ iban?: string; banco?: string; titular_conta?: string; kwik_chave?: string } | null>(null);
+  const [paymentIntentId, setPaymentIntentId] = useState<string | null>(null);
+  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [curriculumRefresh, setCurriculumRefresh] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [disciplinas, setDisciplinas] = useState<Disciplina[]>([]);
-  const [listaDisciplinas, setListaDisciplinas] = useState<ListaDisciplina[]>([]);
-  const [loadingLista, setLoadingLista] = useState(true);
-  const [isSimuladorOpen, setIsSimuladorOpen] = useState(false);
+  const [academicYear, setAcademicYear] = useState<string | null>(null);
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
+  const [historicalRead, setHistoricalRead] = useState(false);
+  // Curriculum is independently authorized by the existing /disciplinas API.
+  // It NEVER includes protected grades and remains visible while the bulletin is locked.
+  const [curriculum, setCurriculum] = useState<Disciplina[]>([]);
+  const [curriculumScope, setCurriculumScope] = useState<string | null>(null);
+  const [curriculumYear, setCurriculumYear] = useState<string | null>(null);
+  const [curriculumLoading, setCurriculumLoading] = useState(true);
+  const [curriculumError, setCurriculumError] = useState<string | null>(null);
+  const dialogOpener = useRef<HTMLElement | null>(null);
+  const restoreDialogFocus = (event: Event) => { event.preventDefault(); dialogOpener.current?.focus(); };
   const [reapreciacaoDisc, setReapreciacaoDisc] = useState<Disciplina | null>(null);
   const [reapreciacaoMotivo, setReapreciacaoMotivo] = useState("");
   const [reapreciacaoSaving, setReapreciacaoSaving] = useState(false);
@@ -61,8 +105,14 @@ export function TabNotas() {
   const [melhoriaLoading, setMelhoriaLoading] = useState(false);
   const [melhoriaSaving, setMelhoriaSaving] = useState(false);
   const [melhoriaMessage, setMelhoriaMessage] = useState<string | null>(null);
+  const navigation = usePortalDrawerNavigation();
+  const frameActive = useContext(PortalFrameActiveContext);
+  const read = navigation?.read;
+  usePortalResourceRevalidation("/api/aluno/minhas-notas", () => setRefreshVersion(v => v + 1), paymentOpen || paymentBusy || reapreciacaoSaving || melhoriaSaving);
+  usePortalDrawerGuard(Boolean((reapreciacaoDisc && reapreciacaoMotivo.trim()) || (melhoriaDisc && melhoriaMotivo.trim())), paymentBusy || reapreciacaoSaving || melhoriaSaving);
+  const closeReapreciacao = () => { if (reapreciacaoSaving || (reapreciacaoMotivo.trim() && !window.confirm("Descartar o pedido não enviado?"))) return; setReapreciacaoDisc(null); setReapreciacaoMotivo(""); };
+  const closeMelhoria = () => { if (melhoriaSaving || (melhoriaMotivo.trim() && !window.confirm("Descartar o pedido não enviado?"))) return; setMelhoriaDisc(null); setMelhoriaMotivo(""); };
 
-  const query = studentId ? `?aluno=${studentId}` : "";
 
   const solicitarReapreciacao = async () => {
     if (!reapreciacaoDisc || reapreciacaoMotivo.trim().length < 10) {
@@ -75,6 +125,7 @@ export function TabNotas() {
       const response = await fetch("/api/aluno/raa/reapreciacao", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ disciplina_id: reapreciacaoDisc.id, motivo: reapreciacaoMotivo.trim(), idempotency_key: `aluno-raa-${reapreciacaoDisc.id}` }) });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível enviar o pedido.");
+      navigation?.notifyChanged("/api/aluno/raa", "/api/aluno/home/raa-status");
       setReapreciacaoMessage(`Pedido ${json.item?.protocolo_publico ?? "registado"}. Prazo: ${json.item?.prazo_em ? new Date(json.item.prazo_em).toLocaleString("pt-PT") : "48 horas"}.`);
       setReapreciacaoMotivo("");
     } catch (error) {
@@ -115,6 +166,7 @@ export function TabNotas() {
       const response = await fetch("/api/aluno/raa/melhoria", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exame_sessao_id: melhoriaSessaoId, disciplina_id: melhoriaDisc.id, motivo: melhoriaMotivo.trim() }) });
       const json = await response.json().catch(() => null);
       if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível enviar o pedido.");
+      navigation?.notifyChanged("/api/aluno/raa", "/api/aluno/home/raa-status");
       setMelhoriaMessage("Pedido de melhoria registado. A secretaria fará a análise.");
       setMelhoriaMotivo("");
     } catch (error) {
@@ -124,258 +176,431 @@ export function TabNotas() {
     }
   };
 
+  const descarregarBoletim = async () => {
+    if (!boletimPago || !safeIsLiberado || downloading) return;
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const response = await fetch(`/api/aluno/boletim/pdf${bulletinQuery}`, { cache: "no-store" });
+      if (!response.ok) {
+        const json = await response.json().catch(() => null) as { error?: string } | null;
+        throw new Error(json?.error || "Não foi possível gerar o boletim.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "boletim_de_notas.pdf";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+    } catch (error: unknown) {
+      setDownloadError(error instanceof Error ? error.message : "Falha ao descarregar o boletim.");
+      setRefreshVersion((version) => version + 1);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  useEffect(() => {
+    setLoading(true);
+    setIsLiberado(false);
+    setBoletimPago(false);
+    setCatalogScope(null);
+    setPaymentBusy(false);
+    setDisciplinas([]);
+    setAcademicYear(null);
+    setLoadedScope(null);
+    setHistoricalRead(false);
+    setReapreciacaoDisc(null);
+    setMelhoriaDisc(null);
+    setBoletimServico(null);
+    setPaymentDetails(null);
+    setPaymentIntentId(null);
+    setPaymentOpen(false);
+    setPaymentError(null);
+    setAccessError(null);
+    return () => { paymentRequest.current?.abort(); paymentRequest.current = null; };
+  }, [studentId, bulletinQuery]);
+
+  // Pausa a aba oculta e limita consultas; após desbloqueio reduz o ritmo.
+  useEffect(() => {
+    if (!frameActive) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (disposed || document.hidden) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (document.hidden || disposed) return;
+        setRefreshVersion((current) => current + 1);
+        schedule();
+      }, isLiberado ? 120_000 : accessError ? 120_000 : 30_000);
+    };
+    const onVisible = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      if (!document.hidden) {
+        setRefreshVersion((current) => current + 1);
+        schedule();
+      }
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    schedule();
+    return () => {
+      disposed = true;
+      if (timer !== undefined) clearTimeout(timer);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [isLiberado, studentId, accessError, frameActive]);
+
   useEffect(() => {
     const ctrl = new AbortController();
-    fetch(`/api/aluno/boletim${studentId ? `?studentId=${studentId}` : ""}`, { cache: "no-store", signal: ctrl.signal })
-      .then((r) => r.json() as Promise<BoletimResponse>)
-      .then((json) => {
-          setDisciplinas(json.disciplinas ?? []);
-          setIsLiberado(json.is_liberado);
-      })
-      .catch((error) => {
-        if (error?.name !== "AbortError") {
+    let active = true;
+    if (refreshVersion === 0) setLoading(true);
+    else setRefreshing(true);
+    setAccessError(null);
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/aluno/minhas-notas${bulletinQuery}`, { cache: "no-store", signal: ctrl.signal });
+        const json = await res.json() as BoletimResponse;
+        if (!res.ok || !json.ok) throw new Error(json.error || "Não foi possível consultar as notas publicadas.");
+        if (!active) return;
+        setMatriculaEncontrada(json.matricula_encontrada !== false);
+        setIsLiberado(json.is_liberado);
+        setLoadedScope(bulletinQuery);
+        setHistoricalRead(json.context?.mode === "HISTORICAL_READ");
+        const published = json.is_liberado ? json.disciplinas ?? [] : [];
+        setDisciplinas(published);
+        const label = json.context?.anoLetivoLabel?.trim() || null;
+        setAcademicYear(label);
+        if (json.matricula_encontrada !== false) {
+          try {
+          const catalogResponse = await (read ? read(`/api/aluno/documentos/catalogo${bulletinQuery}`, { signal: ctrl.signal, fresh: refreshVersion > 0 }) : fetch(`/api/aluno/documentos/catalogo${bulletinQuery}`, { cache: "no-store", signal: ctrl.signal }));
+          const catalog = await catalogResponse.json() as { ok?: boolean; error?: string; boletim_pago?: boolean; documentos?: BoletimServico[]; dados_pagamento?: { iban?: string; banco?: string; titular_conta?: string; kwik_chave?: string } };
+          if (!catalogResponse.ok || !catalog.ok) throw new Error(catalog.error || "Não foi possível consultar a taxa do boletim.");
+          if (!active) return;
+          const servicos = catalog.documentos ?? [];
+          // Um único serviço pode iniciar um novo pagamento. A declaração de notas
+          // antiga só é aceite como pagamento já concluído (na API), nunca cobrada de novo.
+          const servico = servicos.find((item) => item.codigo === BOLETIM_SERVICE_CODE);
+          setBoletimServico(servico ?? null);
+          setPaymentDetails(catalog.dados_pagamento ?? null);
+          setPaymentIntentId(servico?.pagamento_intent_id ?? null);
+          setBoletimPago(catalog.boletim_pago === true);
+          setCatalogScope(bulletinQuery);
+          } catch {
+            if (!active) return;
+            // A autorização de consulta vem do servidor, não do catálogo.
+            // Sem confirmação do catálogo, manter o PDF indisponível.
+            setBoletimPago(false);
+            setCatalogScope(null);
+            setBoletimServico(null);
+            setPaymentIntentId(null);
+            setPaymentDetails(null);
+          }
+        }
+      } catch (error: unknown) {
+        if (active && !(error instanceof DOMException && error.name === "AbortError")) {
+          setAccessError(error instanceof Error ? error.message : "Não foi possível carregar o boletim.");
+          setIsLiberado(false);
+          setLoadedScope(null);
+          setHistoricalRead(false);
           setDisciplinas([]);
         }
-      })
-      .finally(() => setLoading(false));
-    return () => ctrl.abort();
-  }, [studentId]);
+      } finally {
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    };
+    void load();
+    return () => { active = false; ctrl.abort(); };
+  }, [studentId, bulletinQuery, refreshVersion, read]);
 
   useEffect(() => {
-    const ctrl = new AbortController();
-    setLoadingLista(true);
-    fetch("/api/aluno/disciplinas", { cache: "no-store", signal: ctrl.signal })
-      .then((r) => r.json() as Promise<{ disciplinas?: ListaDisciplina[] }>)
-      .then((json) => setListaDisciplinas(json.disciplinas ?? []))
-      .catch((error) => {
-        if (error?.name !== "AbortError") {
-          setListaDisciplinas([]);
+    const controller = new AbortController();
+    let active = true;
+    setCurriculumLoading(true);
+    setCurriculum([]);
+    setCurriculumScope(null);
+    setCurriculumYear(null);
+    setCurriculumError(null);
+    void (async () => {
+      try {
+        const url = `/api/aluno/disciplinas${bulletinQuery}`;
+        const response = await (read ? read(url, { signal: controller.signal, fresh: curriculumRefresh > 0 }) : fetch(url, { cache: "no-store", signal: controller.signal }));
+        const json = await response.json() as {
+          ok?: boolean; error?: string; disciplinas?: Array<{ id: string; nome: string; periodos_ativos?: number[] | null }>;
+          context?: { anoLetivoLabel?: string | null };
+        };
+        if (!response.ok || !json.ok) throw new Error(json.error || "Não foi possível consultar as disciplinas.");
+        if (!active) return;
+        const subjects = Array.isArray(json.disciplinas) ? json.disciplinas : [];
+        // Defensive whitelist: no assessment field is ever copied from this API.
+        const permitted = subjects.filter((d) => typeof d.id === "string" && typeof d.nome === "string")
+          .map((d) => ({
+            id: d.id, nome: d.nome, avaliacoes: [],
+            periodosAtivos: Array.isArray(d.periodos_ativos)
+              ? d.periodos_ativos.filter((p) => Number.isInteger(p) && p >= 1 && p <= 3) : null,
+            classificacoes: [],
+          }));
+        setCurriculum(permitted);
+        setCurriculumYear(json.context?.anoLetivoLabel ?? null);
+        setCurriculumScope(bulletinQuery);
+      } catch (e) {
+        if (active && !controller.signal.aborted) {
+          setCurriculumError(e instanceof Error ? e.message : "Não foi possível consultar as disciplinas.");
         }
-      })
-      .finally(() => setLoadingLista(false));
-    return () => ctrl.abort();
-  }, []);
+      } finally {
+        if (active) setCurriculumLoading(false);
+      }
+    })();
+    return () => { active = false; controller.abort(); };
+  }, [bulletinQuery, curriculumRefresh, read]);
 
+  // Fail closed synchronously on student/year change, before effects clear prior state.
+  const safeIsLiberado = loadedScope === bulletinQuery && isLiberado;
+  const safeDisciplinas = safeIsLiberado ? disciplinas : [];
+  const visibleLoading = loading || (loadedScope !== bulletinQuery && !accessError);
+  const safeCurriculum = curriculumScope === bulletinQuery ? curriculum : [];
+  // Grades may have no assessments yet. Keep curriculum rows visible while
+  // merging only the grade API's explicitly authorized scores.
+  const byId = new Map(safeDisciplinas.map((disc) => [disc.id, disc]));
+  const curriculumIds = new Set(safeCurriculum.map((disc) => disc.id));
+  const gridSubjects = safeIsLiberado
+    ? [...safeCurriculum.map((disc) => ({
+        ...disc,
+        ...(byId.get(disc.id) ?? {}),
+        // Only the authorized curriculum decides whether a subject is taught.
+        periodosAtivos: disc.periodosAtivos,
+      })),
+      ...safeDisciplinas.filter((disc) => !curriculumIds.has(disc.id))]
+    : safeCurriculum;
+  const gridYearLabel = academicYear ?? (curriculumScope === bulletinQuery ? curriculumYear : null);
+  const catalogReady = catalogScope === bulletinQuery;
+  const rawStatus = catalogReady ? boletimServico?.status : undefined;
+  const paymentState = catalogReady ? boletimServico?.pagamento_estado : undefined;
+  const moneyStatus = rawStatus === "blocked" ? "pending"
+    : rawStatus === "available" || rawStatus === "pending_payment" || rawStatus === "pending" || rawStatus === "rejected" || rawStatus === "granted" ? rawStatus : "unknown";
+  const paymentConfigured = catalogReady && boletimServico?.pagamento_configurado !== false && Number.isFinite(Number(boletimServico?.valor)) && Number(boletimServico?.valor) > 0;
+  const serviceUnconfigured = catalogReady && (!boletimServico || (moneyStatus === "available" && !paymentConfigured));
+  const access = accessPresentation(moneyStatus, boletimServico?.reject_reason);
+  const docsParams = new URLSearchParams({ servico: BOLETIM_SERVICE_CODE });
+  if (studentId) docsParams.set("aluno", studentId);
+  if (academicYearId) docsParams.set("ano_letivo_id", academicYearId);
+  const docsUrl = buildPortalHref(escolaSlug, `/aluno/documentos?${docsParams.toString()}`);
+  const openDocuments = () => {
+    if (onOpenDocuments) onOpenDocuments(BOLETIM_SERVICE_CODE);
+    else router.push(docsUrl);
+  };
+  const navParams = new URLSearchParams();
+  if (studentId) navParams.set("aluno", studentId);
+  if (academicYearId) navParams.set("ano_letivo_id", academicYearId);
+  const navQuery = navParams.size ? `?${navParams.toString()}` : "";
+  const startBoletimPayment = async () => {
+    if (!boletimServico || !catalogReady || boletimPago || !paymentConfigured || paymentRequest.current || paymentBusy || historicalRead || paymentOpen || reapreciacaoDisc || melhoriaDisc) return;
+    setPaymentError(null);
+    if (moneyStatus === "pending_payment" || moneyStatus === "rejected") {
+      if (!paymentIntentId) {
+        setPaymentError("Não foi possível recuperar o pagamento original. Contacta a secretaria; não voltes a pagar.");
+        return;
+      }
+      setPaymentOpen(true);
+      return;
+    }
+    if (moneyStatus !== "available") return;
+    const controller = new AbortController();
+    paymentRequest.current = controller;
+    setPaymentBusy(true);
+    try {
+      const response = await fetch(`/api/aluno/documentos/solicitar${bulletinQuery}`, {
+        signal: controller.signal,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ codigo: BOLETIM_SERVICE_CODE, ...(studentId ? { studentId } : {}), ...(academicYearId ? { ano_letivo_id: academicYearId } : {}) }),
+      });
+      const json = await response.json().catch(() => null);
+      if (controller.signal.aborted) return;
+      if (!response.ok || !json?.ok) throw new Error(json?.error || "Não foi possível iniciar o pagamento.");
+      if (json.status !== "pending_payment" || !json.pagamento_id) {
+        setCatalogScope(null);
+        setRefreshVersion(v => v + 1);
+        openDocuments();
+        return;
+      }
+      navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro");
+      setPaymentIntentId(json.pagamento_id);
+      setBoletimServico(current => current ? { ...current, status: "pending_payment", pagamento_intent_id: json.pagamento_id } : current);
+      setPaymentOpen(true);
+      setRefreshVersion(v => v + 1);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setPaymentError(error instanceof Error ? error.message : "Falha ao iniciar o pagamento.");
+        setCatalogScope(null);
+        setRefreshVersion(v => v + 1);
+      }
+    } finally {
+      if (paymentRequest.current === controller) { paymentRequest.current = null; setPaymentBusy(false); }
+    }
+  };
+  const focus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+  const canDownload = boletimPago && safeIsLiberado;
+  const missingIntent = (moneyStatus === "pending_payment" || moneyStatus === "rejected") && (!paymentIntentId || !paymentConfigured);
+  const canPay = !historicalRead && paymentConfigured && (moneyStatus === "available" || ((moneyStatus === "pending_payment" || moneyStatus === "rejected") && !missingIntent));
+  const actionLabel = !catalogReady || boletimPago || (moneyStatus === "unknown" && !serviceUnconfigured) ? "Actualizar estado"
+    : serviceUnconfigured ? "Boletim indisponível"
+    : historicalRead ? "Boletim indisponível"
+    : missingIntent ? "Contacta a secretaria"
+    : access.action;
+  const actionDisabled = paymentBusy || paymentOpen || Boolean(reapreciacaoDisc || melhoriaDisc)
+    || (catalogReady && !boletimPago && (serviceUnconfigured || historicalRead || missingIntent));
+  const actionMessage = !catalogReady ? "Estado do boletim por confirmar."
+    : boletimPago ? "Pagamento confirmado. A aguardar disponibilização das notas."
+    : serviceUnconfigured ? boletimServico ? "A escola ainda não definiu a taxa deste serviço." : "A escola ainda não disponibilizou este serviço."
+    : historicalRead ? "Não é possível solicitar um boletim neste ano lectivo."
+    : missingIntent ? "Pagamento original por confirmar. Não voltes a pagar."
+    : moneyStatus === "available" ? `Taxa: ${new Intl.NumberFormat("pt-AO",{style:"currency",currency:"AOA"}).format(Number(boletimServico?.valor))}`
+    : moneyStatus === "pending" ? (paymentState === "proof_review" ? "Comprovativo recebido. Em análise." : paymentState === "confirmed" ? "Pagamento confirmado. Pedido em análise." : paymentState === "processing" ? "Pagamento em processamento." : "Pedido em análise.")
+    : moneyStatus === "rejected" ? (paymentState === "rejected" ? "Comprovativo rejeitado. Não voltes a pagar." : "Pagamento não concluído. Não voltes a pagar sem confirmar o estado.")
+    : moneyStatus === "pending_payment" ? "A aguardar comprovativo de pagamento."
+    : access.title;
+  const handleBoletimAction = () => {
+    if (actionDisabled || paymentRequest.current) return;
+    if (!catalogReady || boletimPago || moneyStatus === "unknown") { setPaymentError(null); setRefreshVersion(v => v + 1); return; }
+    if (canPay && !boletimPago) { void startBoletimPayment(); return; }
+    openDocuments();
+  };
   return (
-    <div className="space-y-6 pb-8">
-      <AcademicCarryoversCard studentId={studentId} />
+    <PortalPullToRefresh onRefresh={() => { setRefreshing(true); setCurriculumLoading(true); setRefreshVersion(value => value + 1); setCurriculumRefresh(value => value + 1); }} busy={loading || refreshing || curriculumLoading} disabled={paymentOpen || paymentBusy || downloading || Boolean(reapreciacaoDisc || melhoriaDisc) || reapreciacaoSaving || melhoriaSaving} className={embedded ? "mx-auto min-w-0 max-w-4xl space-y-5 pb-3 text-foreground" : "mx-auto min-w-0 max-w-4xl space-y-6 pb-6 text-foreground"} data-testid="aluno-pauta-editorial">
+      {!embedded && <header className="space-y-3">
+        <p className="text-sm font-medium text-primary">KLASSE / Portal do aluno</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-primary sm:text-3xl">As tuas notas</h1>
+        <p className="text-base leading-7 text-muted-foreground">Acompanha as avaliações que já foram lançadas.</p>
+        {academicYear !== null && <p className="text-sm text-muted-foreground">Ano letivo {academicYear}</p>}
+        <nav aria-label="Navegação académica" className="flex flex-wrap gap-x-5 gap-y-2 border-b border-border pt-2 text-sm">
+          <Link aria-current="page" href={buildPortalHref(escolaSlug, `/aluno/academico${navQuery}`)} className={`inline-flex min-h-11 items-center border-b-2 border-primary font-semibold text-primary ${focus}`}>Notas</Link>
+          <Link href={buildPortalHref(escolaSlug, `/aluno/disciplinas${navQuery}`)} className={`inline-flex min-h-11 items-center text-foreground ${focus}`}>Disciplinas</Link>
+          <Link href={buildPortalHref(escolaSlug, `/aluno/documentos${navQuery}`)} className={`inline-flex min-h-11 items-center text-foreground ${focus}`}>Documentos</Link>
+        </nav>
+      </header>}
+      {visibleLoading ? <section aria-label="A carregar as tuas notas" role="status" aria-live="polite" className="space-y-2 motion-safe:animate-pulse">
+        <span className="sr-only">A carregar as tuas notas</span><div aria-hidden="true" className="h-5 w-36 rounded-lg bg-muted"/><div aria-hidden="true" className="h-24 rounded-xl bg-muted"/>
+      </section> : accessError ? <section role="alert" className="space-y-2 rounded-xl border border-destructive/40 bg-card p-4">
+        <h2 className="text-lg font-semibold">Não foi possível consultar as tuas notas</h2>
+        <p className="text-sm leading-6 text-muted-foreground">{accessError}</p>
+        <button type="button" onClick={() => setRefreshVersion(v => v+1)} className={`min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground ${focus}`}>Tentar novamente</button>
+      </section> : !matriculaEncontrada ? <section className="rounded-xl border border-border bg-card p-4">
+        <h2 className="font-semibold">Sem matrícula neste ano letivo</h2>
+        <p className="mt-1 text-sm leading-5 text-muted-foreground">Contacta a secretaria para confirmar a tua matrícula.</p>
+      </section> : <div className="space-y-4">
+        <BoletimGradeGrid
+          scope={bulletinQuery}
+          subjects={gridSubjects}
+          locked={!safeIsLiberado}
+          mode="grades"
+          canDownloadOfficial={boletimPago}
+          officialAction={!canDownload ? (
+            <button type="button" data-testid="boletim-context-action" disabled={actionDisabled} onClick={handleBoletimAction}
+              className={`inline-flex min-h-11 items-center gap-1.5 klasse-portal-cta rounded-xl px-2.5 text-xs font-semibold sm:px-3 sm:text-sm disabled:cursor-not-allowed disabled:opacity-60 ${focus}`}>
+              {paymentBusy ? <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 motion-safe:animate-spin" /> : <FileText aria-hidden="true" className="h-4 w-4 shrink-0" />}
+              {paymentBusy ? "A preparar…" : actionLabel}
+            </button>
+          ) : null}
+          officialStatus={!canDownload ? actionMessage : null}
+          actionError={paymentError}
+          yearLabel={gridYearLabel}
+          loadingSubjects={!safeIsLiberado && curriculumLoading}
+          subjectsError={!safeIsLiberado ? curriculumError : null}
+          historicalRead={historicalRead}
+          downloading={downloading}
+          downloadError={downloadError}
+          onDownload={() => void descarregarBoletim()}
+          onReapreciacao={!historicalRead ? (disc) => {
+            if (reapreciacaoDisc || melhoriaDisc || paymentOpen) return;
+            dialogOpener.current = document.activeElement as HTMLElement | null;
+            setReapreciacaoDisc(disc);
+            setReapreciacaoMessage(null);
+          } : undefined}
+          onMelhoria={!historicalRead ? (disc) => {
+            if (reapreciacaoDisc || melhoriaDisc || paymentOpen) return;
+            dialogOpener.current = document.activeElement as HTMLElement | null;
+            void abrirMelhoria(disc);
+          } : undefined}
+        />
 
-      <div className="space-y-4">
-        <header className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <SectionTitle>Meu Boletim</SectionTitle>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsSimuladorOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-full text-xs font-bold transition-all border border-emerald-200 shadow-sm active:scale-95"
-              >
-                <Calculator size={14} className="text-emerald-600" /> Simulador de Aprovação
-              </button>
-              {!loading && !isLiberado && (
-                  <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-700 rounded-full text-[10px] font-black uppercase tracking-tight border border-amber-100">
-                      <LockIcon size={12} /> Acesso Restrito
-                  </span>
-              )}
-            </div>
-        </header>
-
-        {loading ? (
-          <div className="h-48 animate-pulse rounded-[2.5rem] bg-slate-100" />
-        ) : (
-          <section className="space-y-3">
-            {!isLiberado && (
-              <div className="relative mb-6 overflow-hidden rounded-3xl border border-amber-200/90 bg-gradient-to-br from-amber-50 via-white to-amber-50/40 p-5 sm:p-6 shadow-sm">
-                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                  <div className="flex items-start gap-4">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 border border-amber-200/60 shadow-sm">
-                      <LockIcon size={20} className="stroke-[2.2]" />
-                    </div>
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
-                          Pauta de Avaliação Publicada
-                        </h3>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/80 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200/50">
-                          Emolumento de Secretaria
-                        </span>
-                      </div>
-                      <p className="text-xs font-normal text-slate-600 leading-relaxed max-w-xl">
-                        As pautas do ano letivo foram lançadas. Regularize a taxa de emissão para visualizar as notas trimestrais detalhadas e descarregar o Boletim Oficial com validação digital via QR Code.
-                      </p>
-                    </div>
-                  </div>
-
-                  <Link 
-                    href={`/aluno/documentos${query}`}
-                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-2xl bg-slate-900 px-5 py-3 text-xs font-bold text-white shadow-sm hover:bg-slate-800 active:scale-98 transition-all shrink-0"
-                  >
-                    <span>Regularizar e Desbloquear</span>
-                    <ChevronRight size={15} className="text-slate-400" />
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            <div className="grid gap-3">
-              {disciplinas.map((disc) => {
-                const status = finalStatus(disc.nota_final);
-                return (
-                  <details key={disc.id} className="group rounded-[1.5rem] border border-slate-200 bg-white p-4 shadow-sm transition-all open:ring-2 open:ring-emerald/10">
-                    <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-bold text-slate-900">
-                        <div className="flex items-center gap-3">
-                            <div className="h-8 w-8 rounded-lg bg-slate-50 flex items-center justify-center text-slate-400 group-open:bg-emerald-50 group-open:text-emerald transition-colors">
-                                <FileText size={16} />
-                            </div>
-                            <span>{disc.nome}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                             {!isLiberado && <LockIcon size={12} className="text-slate-300" />}
-                             <ChevronRight size={16} className="text-slate-300 transition-transform group-open:rotate-90" />
-                        </div>
-                    </summary>
-
-                    {isLiberado ? (
-                        <div className="mt-5 grid grid-cols-1 gap-3 text-sm md:grid-cols-3">
-                            <div className="rounded-2xl bg-slate-50 p-4 border border-slate-100">
-                                <p className="text-[10px] font-black uppercase text-slate-400 mb-2 tracking-widest">1º Trimestre</p>
-                                <div className="space-y-1.5 font-medium text-slate-700">
-                                    <div className="flex justify-between"><span>MAC:</span> <span>{fmtNota(disc.nota_t1)}</span></div>
-                                    <div className="flex justify-between"><span>NPP:</span> <span>{fmtNota(disc.nota_t1)}</span></div>
-                                    <div className="flex justify-between border-t border-slate-200 pt-1.5 mt-1.5">
-                                        <span className="font-bold">Média:</span> <span className="font-bold text-slate-900">{fmtNota(disc.nota_t1)}</span>
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="rounded-2xl bg-slate-50 p-4 border border-slate-100">
-                                <p className="text-[10px] font-black uppercase text-slate-400 mb-2 tracking-widest">2º Trimestre</p>
-                                <div className="space-y-1.5 font-medium text-slate-700">
-                                    <div className="flex justify-between"><span>MAC:</span> <span>{fmtNota(disc.nota_t2)}</span></div>
-                                    <div className="flex justify-between"><span>NPP:</span> <span>{fmtNota(disc.nota_t2)}</span></div>
-                                    <div className="flex justify-between border-t border-slate-200 pt-1.5 mt-1.5">
-                                        <span className="font-bold">Média:</span> <span className="font-bold text-slate-900">{fmtNota(disc.nota_t2)}</span>
-                                    </div>
-                                </div>
-                            </div>
-                            <div className="rounded-2xl bg-slate-50 p-4 border border-slate-100">
-                                <p className="text-[10px] font-black uppercase text-slate-400 mb-2 tracking-widest">3º Trimestre</p>
-                                <div className="space-y-1.5 font-medium text-slate-700">
-                                    <div className="flex justify-between"><span>MAC:</span> <span>{fmtNota(disc.nota_t3)}</span></div>
-                                    <div className="flex justify-between"><span>NPP:</span> <span>{fmtNota(disc.nota_t3)}</span></div>
-                                    <div className="flex justify-between border-t border-slate-200 pt-1.5 mt-1.5">
-                                        <span className="font-bold">Média:</span> <span className="font-bold text-slate-900">{fmtNota(disc.nota_t3)}</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="md:col-span-3 mt-2 flex items-center justify-between px-2">
-                                <div className="flex flex-col">
-                                    <p className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Nota Final</p>
-                                    <p className="text-xl font-black text-slate-900">{fmtNota(disc.nota_final)}</p>
-                                </div>
-                                <span className={`rounded-xl px-4 py-1.5 text-xs font-black uppercase tracking-tight shadow-sm ${status.cls}`}>{status.label}</span>
-                            </div>
-                            {typeof disc.nota_final === "number" && disc.nota_final < 10 && (
-                              <button type="button" onClick={() => { setReapreciacaoDisc(disc); setReapreciacaoMessage(null); }} className="md:col-span-3 text-left text-xs font-bold text-emerald-700 hover:underline">
-                                Solicitar reapreciação desta disciplina →
-                              </button>
-                            )}
-                            {typeof disc.nota_final === "number" && disc.nota_final >= 10 && (
-                              <button type="button" onClick={() => void abrirMelhoria(disc)} className="md:col-span-3 text-left text-xs font-bold text-slate-700 hover:underline">
-                                Solicitar melhoria de nota →
-                              </button>
-                            )}
-                        </div>
-                    ) : (
-                        <div className="mt-4 p-4 text-center bg-slate-50/80 rounded-xl border border-dashed border-slate-200">
-                            <LockIcon size={20} className="mx-auto text-slate-400 mb-1.5" />
-                            <p className="text-xs font-semibold text-slate-600">Efetue o pagamento do boletim para liberar as notas detalhadas.</p>
-                            <Link href={`/aluno/documentos${query}`} className="mt-2 inline-flex items-center gap-1 text-xs font-black text-emerald-700 hover:underline">
-                                Ir para Secretaria Digital →
-                            </Link>
-                        </div>
-                    )}
-                  </details>
-                );
-              })}
-              {disciplinas.length === 0 && <p className="text-sm text-slate-500 text-center py-8">Sem disciplinas no boletim.</p>}
-            </div>
-          </section>
-        )}
-      </div>
-
-      <div className="space-y-4">
-        <SectionTitle>Minhas Disciplinas</SectionTitle>
-        {loadingLista ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="h-20 animate-pulse rounded-2xl bg-slate-100" />
-            <div className="h-20 animate-pulse rounded-2xl bg-slate-100" />
-          </div>
-        ) : listaDisciplinas.length === 0 ? (
-          <AlunoCard>
-            <p className="text-sm text-slate-500">Nenhuma disciplina encontrada.</p>
-          </AlunoCard>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {listaDisciplinas.map((disc) => (
-              <AlunoCard key={disc.id} className="border-slate-100">
-                <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-slate-50 flex items-center justify-center text-slate-400">
-                        <FileText size={20} />
-                    </div>
-                    <div>
-                        <p className="text-sm font-bold text-slate-900">{disc.nome}</p>
-                        <p className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Disciplina Activa</p>
-                    </div>
-                </div>
-              </AlunoCard>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {isLiberado && (
-        <div className="flex justify-end pt-2">
-            <Button asChild tone="green" className="min-h-10 w-full sm:w-auto px-5 rounded-xl font-black text-xs shadow-sm">
-                <a href={`/api/aluno/boletim/pdf${studentId ? `?studentId=${studentId}` : ""}`} target="_blank" rel="noreferrer">
-                    <Download className="mr-2 h-4 w-4" /> Descarregar Boletim Oficial (PDF)
-                </a>
-            </Button>
-        </div>
-      )}
-
-      <SimuladorNotasModal
-        isOpen={isSimuladorOpen}
-        onClose={() => setIsSimuladorOpen(false)}
-        disciplinas={disciplinas}
+      </div>}
+      <ServicePaymentDrawer
+        open={paymentOpen && catalogReady && !boletimPago && !historicalRead}
+        onClose={() => setPaymentOpen(false)}
+        onSuccess={() => { navigation?.notifyChanged("/api/aluno/documentos/catalogo", "/api/aluno/financeiro", "/api/aluno/minhas-notas"); setPaymentOpen(false); if (!navigation) setRefreshVersion(v => v + 1); }}
+        studentId={studentId}
+        academicYearId={academicYearId}
+        dadosPagamento={paymentDetails}
+        documento={boletimServico && paymentIntentId ? {
+          codigo: BOLETIM_SERVICE_CODE,
+          nome: boletimServico.nome || "Boletim de notas",
+          valor: Number(boletimServico.valor),
+          intentId: paymentIntentId,
+          retry: moneyStatus === "rejected",
+          rejectReason: boletimServico.reject_reason,
+        } : null}
       />
-
-      {reapreciacaoDisc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="aluno-raa-title">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl">
-            <h2 id="aluno-raa-title" className="font-semibold text-slate-900">Solicitar reapreciação — {reapreciacaoDisc.nome}</h2>
-            <p className="mt-1 text-xs text-slate-500">O pedido será vinculado ao seu ano letivo, turma e disciplina. O prazo de resposta é contado a partir do registo.</p>
-            {reapreciacaoMessage && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{reapreciacaoMessage}</p>}
-            <textarea value={reapreciacaoMotivo} onChange={(event) => setReapreciacaoMotivo(event.target.value)} rows={5} className="mt-4 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" placeholder="Explique o motivo do pedido." />
-            <div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setReapreciacaoDisc(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600">Fechar</button><button type="button" disabled={reapreciacaoSaving} onClick={() => void solicitarReapreciacao()} className="rounded-lg bg-emerald px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{reapreciacaoSaving ? "A enviar..." : "Enviar pedido"}</button></div>
-          </div>
-        </div>
+      {safeIsLiberado && refreshing && <p role="status" className="text-xs text-muted-foreground">A verificar novas avaliações…</p>}
+      {safeIsLiberado && !historicalRead && matriculaEncontrada && <section aria-label="Situação académica" className="border-t border-border pt-4">
+        <button type="button" aria-haspopup="dialog" aria-expanded={academicStatusScope === bulletinQuery} onClick={() => setAcademicStatusScope(bulletinQuery)} className="flex min-h-11 w-full items-center justify-between rounded-xl border border-border bg-card px-4 text-left text-sm font-semibold text-primary">Situação académica <ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
+        <PortalSheet open={academicStatusScope === bulletinQuery} inline={Boolean(navigation)} onClose={() => setAcademicStatusScope(null)} title="Situação académica" description="Contexto da matrícula e dependências de anos anteriores." size="expanded">
+          {academicStatusScope === bulletinQuery && <>
+            <p className="text-sm text-muted-foreground">Matrícula encontrada{gridYearLabel ? ` · ${gridYearLabel}` : ""}. Consulta as dependências abaixo; este resumo não certifica a aprovação.</p>
+            <AcademicCarryoversCard key={bulletinQuery} studentId={studentId} />
+          </>}
+        </PortalSheet>
+      </section>}
+      {safeIsLiberado && !historicalRead && reapreciacaoDisc && (
+        <AcademicRequestPanel inline={Boolean(navigation)} busy={reapreciacaoSaving} onClose={closeReapreciacao} onRestoreFocus={restoreDialogFocus} title={`Solicitar reapreciação — ${reapreciacaoDisc.nome}`} description="Explica por que pretendes rever esta avaliação.">
+            {reapreciacaoMessage && <p role="status" aria-live="polite" className="rounded-lg bg-muted p-3 text-sm text-foreground">{reapreciacaoMessage}</p>}
+            <label htmlFor="aluno-raa-motivo" className="text-sm font-medium">Motivo da reapreciação</label>
+            <textarea id="aluno-raa-motivo" required minLength={10} value={reapreciacaoMotivo} disabled={reapreciacaoSaving}
+              onChange={(event) => setReapreciacaoMotivo(event.target.value)}
+              rows={4} className="w-full rounded-lg border border-input bg-background px-3 py-3 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              placeholder="Descreve o motivo (mínimo de 10 caracteres)" />
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={closeReapreciacao} disabled={reapreciacaoSaving} className="min-h-11 rounded-lg border border-border px-4 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring">Cancelar</button>
+              <button type="button" disabled={reapreciacaoSaving} onClick={() => void solicitarReapreciacao()}
+                className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">{reapreciacaoSaving ? "A enviar..." : "Enviar pedido"}</button>
+            </div>
+        </AcademicRequestPanel>
       )}
-
-      {melhoriaDisc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true" aria-labelledby="aluno-melhoria-title">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl">
-            <h2 id="aluno-melhoria-title" className="font-semibold text-slate-900">Solicitar melhoria — {melhoriaDisc.nome}</h2>
-            <p className="mt-1 text-xs text-slate-500">A melhoria usa uma sessão oficial de recurso e preserva a maior nota entre a anterior e a obtida.</p>
-            {melhoriaMessage && <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">{melhoriaMessage}</p>}
-            {melhoriaLoading ? <p className="mt-4 text-sm text-slate-500">A carregar sessões...</p> : melhoriaSessoes.length > 0 && <><label className="mt-4 block text-sm font-medium text-slate-700">Sessão de recurso</label><select value={melhoriaSessaoId} onChange={(event) => setMelhoriaSessaoId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">{melhoriaSessoes.map((sessao) => <option key={sessao.id} value={sessao.id}>{new Date(sessao.data_inicio).toLocaleDateString("pt-PT")} — {new Date(sessao.data_fim).toLocaleDateString("pt-PT")} ({sessao.estado})</option>)}</select><textarea value={melhoriaMotivo} onChange={(event) => setMelhoriaMotivo(event.target.value)} rows={4} className="mt-4 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" placeholder="Explique o motivo do pedido." /></>}
-            <div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setMelhoriaDisc(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600">Fechar</button><button type="button" disabled={melhoriaSaving || melhoriaLoading || melhoriaSessoes.length === 0} onClick={() => void solicitarMelhoria()} className="rounded-lg bg-emerald px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{melhoriaSaving ? "A enviar..." : "Enviar pedido"}</button></div>
-          </div>
-        </div>
+      {safeIsLiberado && !historicalRead && melhoriaDisc && (
+        <AcademicRequestPanel inline={Boolean(navigation)} busy={melhoriaSaving} onClose={closeMelhoria} onRestoreFocus={restoreDialogFocus} title={`Solicitar melhoria — ${melhoriaDisc.nome}`} description="Seleciona uma sessão de recurso e explica o pedido.">
+            {melhoriaMessage && <p role="status" aria-live="polite" className="rounded-lg bg-muted p-3 text-sm text-foreground">{melhoriaMessage}</p>}
+            {melhoriaLoading ? <p role="status" className="text-sm text-muted-foreground">A carregar sessões...</p> : melhoriaSessoes.length > 0 && <>
+              <label htmlFor="aluno-melhoria-sessao" className="text-sm font-medium">Sessão de recurso</label>
+              <select id="aluno-melhoria-sessao" value={melhoriaSessaoId} disabled={melhoriaSaving} onChange={(event) => setMelhoriaSessaoId(event.target.value)}
+                className="min-h-11 w-full rounded-lg border border-input bg-background px-3 text-base text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                {melhoriaSessoes.map((sessao) => <option key={sessao.id} value={sessao.id}>
+                  {new Date(sessao.data_inicio).toLocaleDateString("pt-PT")} — {new Date(sessao.data_fim).toLocaleDateString("pt-PT")} ({sessao.estado})
+                </option>)}
+              </select>
+              <label htmlFor="aluno-melhoria-motivo" className="text-sm font-medium">Motivo da melhoria</label>
+              <textarea id="aluno-melhoria-motivo" required minLength={10} value={melhoriaMotivo} disabled={melhoriaSaving}
+                onChange={(event) => setMelhoriaMotivo(event.target.value)} rows={4}
+                className="w-full rounded-lg border border-input bg-background px-3 py-3 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                placeholder="Descreve o motivo (mínimo de 10 caracteres)" />
+            </>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={closeMelhoria} disabled={melhoriaSaving} className="min-h-11 rounded-lg border border-border px-4 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring">Cancelar</button>
+              <button type="button" disabled={melhoriaSaving || melhoriaLoading || melhoriaSessoes.length === 0}
+                onClick={() => void solicitarMelhoria()} className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+                {melhoriaSaving ? "A enviar..." : "Enviar pedido"}
+              </button>
+            </div>
+        </AcademicRequestPanel>
       )}
-    </div>
+    </PortalPullToRefresh>
   );
-}
-
-function Download({ className, ...props }: any) {
-    return <svg {...props} className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a2 2 0 002 2h12a2 2 0 002-2v-1M7 10l5 5m0 0l5-5m-5 5V3" /></svg>
 }

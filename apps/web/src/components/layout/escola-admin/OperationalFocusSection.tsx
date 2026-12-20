@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {useEffect,useState} from "react";
 import {
   AlertTriangle,
   Banknote,
@@ -16,15 +17,13 @@ import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import type { OperationalSnapshot } from "./dashboard.types";
 
-type Props = {
-  escolaId: string;
-  snapshot: OperationalSnapshot;
-};
+export type AcademicFocusItem = {key:"provas"|"turmas"|"horarios"|"documentos"|"fechos"|"planos"|"reabertura";label:string;count:number|null;description:string;href:string};
+type Props = {escolaId:string;snapshot:OperationalSnapshot;academicItems?:never} | {escolaId:string;snapshot?:never;academicItems:AcademicFocusItem[]};
 
 type FocusCard = {
   key: string;
   label: string;
-  value: number;
+  value: number | null;
   description: string;
   href: string;
   cta: string;
@@ -34,31 +33,51 @@ type FocusCard = {
 
 function FocusMetricCard({ card }: { card: FocusCard }) {
   const Icon = card.icon;
-  const isZero = card.value === 0;
+  const isZero = card.value === 0 || card.value === null;
 
   return (
     <Link
       href={card.href}
       title={card.description}
-      className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5 transition hover:border-slate-300 hover:shadow-md"
+      className="flex flex-col justify-between rounded-xl border border-border bg-card p-3.5 transition hover:border-border hover:shadow-md"
     >
       <div className="flex min-w-0 items-center gap-2">
         <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg ${card.tone}`}>
           <Icon className="h-4 w-4" />
         </div>
-        <span className="truncate text-xs font-semibold text-slate-600">{card.label}</span>
+        <span className="truncate text-xs font-semibold text-foreground/80">{card.label}</span>
       </div>
 
       <div className="mt-3">
-        <span className={`text-2xl font-black ${isZero ? "text-slate-400" : "text-slate-900"}`}>
-          {card.value}
+        <span className={`text-2xl font-black ${isZero ? "text-muted-foreground" : "text-foreground"}`}>
+          {card.value ?? "—"}
         </span>
       </div>
     </Link>
   );
 }
 
-export default function OperationalFocusSection({ escolaId, snapshot }: Props) {
+export default function OperationalFocusSection(props: Props) {
+  if (props.academicItems) return <AcademicOperationalFocus escolaId={props.escolaId} items={props.academicItems}/>;
+  return <GeneralOperationalFocus escolaId={props.escolaId} snapshot={props.snapshot}/>;
+}
+function AcademicOperationalFocus({escolaId,items}:{escolaId:string;items:AcademicFocusItem[]}){
+    const hasSchedules=items.some(item=>item.key==="horarios");
+    const [scheduleCount,setScheduleCount]=useState<number|null>(null);
+    useEffect(()=>{
+      setScheduleCount(null);
+      if(!hasSchedules)return;
+      const controller=new AbortController();
+      fetch(`/api/escolas/${encodeURIComponent(escolaId)}/horarios/overview`,{cache:"no-store",signal:controller.signal})
+      .then(async response=>{const body=await response.json();if(!response.ok||!body.ok||!Array.isArray(body.items)||body.items.some((row:{horario_status?:string})=>!["sem_horario","rascunho","publicado"].includes(row.horario_status??"")))return;
+        if(!controller.signal.aborted)setScheduleCount(body.items.filter((row:{horario_status:string})=>row.horario_status!=="publicado").length);
+      }).catch(()=>{});
+      return()=>controller.abort();
+    },[escolaId,hasSchedules]);
+    const icons={provas:ClipboardCheck,turmas:Layers3,horarios:CalendarClock,documentos:FileClock,fechos:AlertTriangle,planos:ClipboardCheck,reabertura:FileClock};
+    return <FocusGrid cards={items.map(item=>{const count=item.key==="horarios"?scheduleCount:item.count;return {key:item.key,label:item.label,value:count,description:item.description,href:item.href,cta:"Consultar",icon:icons[item.key],tone:count===null?"bg-muted text-muted-foreground":count>0?"bg-amber/15 text-amber-600":"bg-emerald/10 text-emerald"};})}/>;
+}
+function GeneralOperationalFocus({ escolaId, snapshot }: {escolaId:string;snapshot:OperationalSnapshot}) {
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
   const horarioQuadroHref = snapshot.primeiraTurmaSemHorarioPublicadoId
@@ -71,8 +90,10 @@ export default function OperationalFocusSection({ escolaId, snapshot }: Props) {
       label: snapshot.mensalidadesCompetencia
         ? `Cobranças Pendentes (${snapshot.mensalidadesCompetencia})`
         : "Cobranças Pendentes",
-      value: snapshot.mensalidadesPendentes,
-      description: "Mensalidades em aberto na competência operacional seleccionada.",
+      value: snapshot.mensalidadesStatusDisponivel === false ? null : snapshot.mensalidadesPendentes,
+      description: snapshot.mensalidadesCompetencia
+        ? "Mensalidades em aberto na competência operacional seleccionada."
+        : "Propinas não vencidas, no ano lectivo activo.",
       href: buildPortalHref(escolaParam, "/operacoes/turmas-alunos"),
       cta: "Ver mensalidades",
       icon: Banknote,
@@ -111,7 +132,7 @@ export default function OperationalFocusSection({ escolaId, snapshot }: Props) {
     {
       key: "inadimplencia",
       label: "Em Atraso",
-      value: snapshot.mensalidadesInadimplentes,
+      value: snapshot.mensalidadesStatusDisponivel === false ? null : snapshot.mensalidadesInadimplentes,
       description: "Casos que já exigem contacto activo ou negociação com o encarregado.",
       href: buildPortalHref(escolaParam, "/operacoes/turmas-alunos"),
       cta: "Ver carteira",
@@ -150,11 +171,15 @@ export default function OperationalFocusSection({ escolaId, snapshot }: Props) {
     },
   ];
 
+  return <FocusGrid cards={cards}/>;
+}
+function FocusGrid({cards}:{cards:FocusCard[]}) {
   return (
     // Vive dentro do modal "Fila operacional", por isso não repete título próprio.
     <section className="space-y-3">
       <SecaoLabel>Foco da operação</SecaoLabel>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {!cards.length && <p className="text-sm text-muted-foreground">Nenhuma pendência disponível.</p>}
         {cards.map((card) => (
           <FocusMetricCard key={card.key} card={card} />
         ))}

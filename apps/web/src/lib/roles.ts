@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 export const PAPEIS_ESCOLA_VALIDOS = [
   'diretor',
+  'diretor_pedagogico',
   'admin_escola',
   'admin',
   'staff_admin',
@@ -24,6 +25,10 @@ export type PapelEscola = (typeof PAPEIS_ESCOLA_VALIDOS)[number]
 export const papelEscolaSchema = z.enum(PAPEIS_ESCOLA_VALIDOS)
 
 export const allowedPapeisSet = new Set<string>(PAPEIS_ESCOLA_VALIDOS)
+
+// Institutional staff roles use the existing canonical staff lifecycle.
+export const K12_INSTITUTIONAL_ROLES = ['diretor', 'diretor_pedagogico'] as const
+export type K12InstitutionalRole = (typeof K12_INSTITUTIONAL_ROLES)[number]
 
 export const K12_ADMIN_ROLE_GROUP = [
   'admin',
@@ -61,6 +66,13 @@ export const K12_SECRETARIA_OPERACIONAL_ROLE_GROUP = [
   'admin',
   'admin_escola',
   'staff_admin',
+] as const satisfies readonly PapelEscola[]
+
+// Escopo documental: não ampliar as permissões dos demais módulos da Secretaria.
+export const K12_DOCUMENTOS_ROLE_GROUP = [
+  ...K12_SECRETARIA_OPERACIONAL_ROLE_GROUP,
+  'admin_secretaria',
+  'diretor',
 ] as const satisfies readonly PapelEscola[]
 
 export const K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP = [

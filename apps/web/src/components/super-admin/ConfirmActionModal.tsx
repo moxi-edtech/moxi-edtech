@@ -1,5 +1,6 @@
 "use client"
 
+import { useSuperAdminWorkspace, useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useState } from "react"
 import { Button } from "@/components/ui/Button"
 import { useToast } from "@/components/feedback/FeedbackSystem"
@@ -16,12 +17,14 @@ export default function ConfirmActionModal({ action, escolaId, escolaNome, onClo
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const { success, error } = useToast()
+  const workspace = useSuperAdminWorkspace()
+  useWorkspaceGuard("school-confirm", busy, Boolean(reason))
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl border border-gray-200">
-        <h3 className="text-lg font-semibold text-gray-900 mb-2">Confirmar ação</h3>
-        <p className="text-sm text-gray-600">
+    <div role={workspace ? "region" : "dialog"} aria-modal={workspace ? undefined : true} aria-label="Confirmar ação" className={workspace ? "flex justify-center py-4" : "fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4"}>
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm sm:p-5">
+        <h3 className="text-lg font-semibold text-foreground mb-2">Confirmar ação</h3>
+        <p className="text-sm text-foreground/80">
           {action === 'suspend' && (
             <>Deseja realmente suspender a escola <strong>{escolaNome}</strong>? Usuários perderão o acesso até reativação.</>
           )}
@@ -30,25 +33,26 @@ export default function ConfirmActionModal({ action, escolaId, escolaNome, onClo
           )}
           {action === 'delete' && (
             <>
-              <span className="text-red-600 font-semibold">Atenção:</span> Esta ação elimina a escola <strong>{escolaNome}</strong>.
+              <span className="text-destructive font-semibold">Atenção:</span> Esta ação elimina a escola <strong>{escolaNome}</strong>.
               Dependendo de vínculos existentes, pode ser aplicada exclusão definitiva ou marcação como excluída.
             </>
           )}
         </p>
         {action === 'suspend' && (
           <div className="mt-4">
-            <label className="block text-sm text-gray-700 mb-1">Motivo (opcional)</label>
+            <label htmlFor="confirmacao-motivo" className="block text-sm text-foreground mb-1">Motivo (opcional)</label>
             <textarea
+              id="confirmacao-motivo"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Ex: Inadimplência, auditoria em andamento, solicitação da escola, etc."
               rows={3}
-              className="w-full px-3 py-2 rounded-md border border-gray-300 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-slate-500"
+              className="w-full bg-background text-foreground px-3 py-2 rounded-xl border border-border focus:outline-none focus:ring-4 focus:ring-klasse-gold/20 focus:border-klasse-gold"
             />
           </div>
         )}
         <div className="mt-5 flex items-center justify-end gap-2">
-          <Button onClick={onClose} variant="outline" tone="gray" size="sm">Cancelar</Button>
+          <Button disabled={busy} onClick={onClose} variant="outline" tone="gray" size="sm">Cancelar</Button>
           <Button
             disabled={busy}
             onClick={async () => {

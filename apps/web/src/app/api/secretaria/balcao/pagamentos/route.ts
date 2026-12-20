@@ -1,3 +1,5 @@
+import { archivedStudentConflictResponse } from "@/lib/student-integrity/archived-conflict";
+import { operationDiagnostics } from "@/lib/command-center/operation-failure";
 import { NextResponse } from "next/server";
 import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperationalReceiptSnapshot";
 import { z } from "zod";
@@ -7,7 +9,6 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { recordAuditServer } from "@/lib/audit";
 import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
 import type { Database, Json } from "~types/supabase";
-import type { PostgrestError } from "@supabase/supabase-js";
 import { isBillingCompetencyAllowed, resolveTurmaBillingWindow } from "@/lib/financeiro/turma-billing-window";
 import { resolveRegimeAcademico } from "@/lib/academico/regime-academico";
 
@@ -81,6 +82,8 @@ function normalizeReceiptType(meta: Record<string, unknown>): "pagamento" | "mat
 }
 
 export async function POST(request: Request) {
+  const diagnostic = operationDiagnostics("balcao.payment");
+  let phase: "authorization" | "validation" | "payment" | "receipt" = "authorization";
   try {
     const idempotencyKey =
       request.headers.get("Idempotency-Key") ?? request.headers.get("idempotency-key");
@@ -100,7 +103,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, new URL(request.url).searchParams.get("escola_id"));
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
     }
@@ -110,6 +113,7 @@ export async function POST(request: Request) {
       roles: [
         "secretaria",
         "secretaria_financeiro",
+      "financeiro",
         "admin_financeiro",
         "admin",
         "admin_escola",
@@ -120,6 +124,8 @@ export async function POST(request: Request) {
       return authz.error;
     }
 
+    diagnostic.authorized(escolaId);
+    phase = "validation";
     const body = await request.json().catch(() => null);
     const parsed = payloadSchema.safeParse(body);
     if (!parsed.success) {
@@ -133,13 +139,51 @@ export async function POST(request: Request) {
       );
     }
 
+    const payload = parsed.data;
+    const meta = asRecord(payload.meta);
+    const isDocumentoIndividual = meta.origem === "documentos_emissao_individual";
+    if (isDocumentoIndividual) {
+      const pedidoId = getStringField(meta, "pedido_id");
+      const intentId = getStringField(meta, "pagamento_intent_id");
+      const codigo = getStringField(meta, "servico_codigo");
+      if (!pedidoId || !intentId || !codigo || !payload.ano_letivo_id || payload.mensalidade_id) {
+        return NextResponse.json({ ok: false, error: "Pedido e intenção documental obrigatórios." }, { status: 400 });
+      }
+      const { data: pedido, error: pedidoError } = await supabase.from("servico_pedidos")
+        .select("id, aluno_id, escola_id, matricula_id, servico_codigo, valor_cobrado, status, contexto")
+        .eq("id", pedidoId).eq("escola_id", escolaId).eq("aluno_id", payload.aluno_id).maybeSingle();
+      const { data: intent, error: intentError } = await supabase.from("pagamento_intents")
+        .select("id, escola_id, aluno_id, servico_pedido_id, amount, status")
+        .eq("id", intentId).eq("escola_id", escolaId).eq("aluno_id", payload.aluno_id).maybeSingle();
+      if (pedidoError || intentError) {
+        return NextResponse.json({ ok: false, error: "Não foi possível validar a solicitação." }, { status: 503 });
+      }
+      const contextoPedido = asRecord(pedido?.contexto);
+      if (!pedido || !intent || !pedido.matricula_id ||
+          (contextoPedido.ano_letivo_id != null && contextoPedido.ano_letivo_id !== payload.ano_letivo_id) ||
+          pedido.servico_codigo !== codigo || intent.servico_pedido_id !== pedido.id ||
+          Number(pedido.valor_cobrado) <= 0 ||
+          Number(pedido.valor_cobrado) !== payload.valor ||
+          Number(intent.amount) !== payload.valor ||
+          !["pending_payment", "granted"].includes(pedido.status) ||
+          ["settled", "canceled", "failed", "pending"].includes(intent.status)) {
+        return NextResponse.json({
+          ok: false, code: "DOCUMENT_PAYMENT_CONTEXT_MISMATCH",
+          error: "Esta cobrança não corresponde ao serviço solicitado. Atualize o estado do documento.",
+        }, { status: 409 });
+      }
+      const { data: matriculaPagamento } = await supabase.from("matriculas")
+        .select("session_id").eq("escola_id", escolaId).eq("aluno_id", payload.aluno_id).eq("id", pedido.matricula_id).maybeSingle();
+      if (matriculaPagamento?.session_id !== payload.ano_letivo_id) {
+        return NextResponse.json({ ok: false, error: "A cobrança pertence a outro ano letivo." }, { status: 409 });
+      }
+    }
     const { data: existingPagamento } = await supabase
       .from("pagamentos")
       .select("id, status, meta, aluno_id, mensalidade_id, valor_pago, metodo")
       .eq("escola_id", escolaId)
       .contains("meta", { idempotency_key: idempotencyKey })
       .maybeSingle();
-    const payload = parsed.data;
     // Repetir a mesma chave deve retomar também a emissão do recibo, não apenas
     // devolver o pagamento antigo. Reutilização com payload diferente é conflito.
     if (existingPagamento && (
@@ -153,7 +197,24 @@ export async function POST(request: Request) {
         error: "Esta chave pertence a outro pagamento.",
       }, { status: 409 });
     }
-    const meta = asRecord(payload.meta);
+    if (isDocumentoIndividual && existingPagamento && (
+      getStringField(asRecord(existingPagamento.meta), "pedido_id") !== getStringField(meta, "pedido_id") ||
+      getStringField(asRecord(existingPagamento.meta), "pagamento_intent_id") !== getStringField(meta, "pagamento_intent_id")
+    )) {
+      return NextResponse.json({ ok: false, code: "IDEMPOTENCY_KEY_CONFLICT", error: "A chave pertence a outro serviço documental." }, { status: 409 });
+    }
+    if (isDocumentoIndividual && !existingPagamento) {
+      const { data: previous } = await supabase.from("pagamentos")
+        .select("id").eq("escola_id", escolaId)
+        .eq("pagamento_intent_id", getStringField(meta, "pagamento_intent_id")!)
+        .neq("status", "voided").limit(1).maybeSingle();
+      if (previous) {
+        return NextResponse.json({
+          ok: false, code: "PAYMENT_ALREADY_RECORDED",
+          error: "Esta cobrança já foi registada. Atualize o estado antes de tentar novamente.",
+        }, { status: 409 });
+      }
+    }
     const mensalidadeItem = (meta.itens as unknown[] | undefined)?.find((item) => asRecord(item).tipo === "mensalidade");
     const receiptItems = normalizeReceiptItems(meta, {
       descricao: getStringField(meta, "descricao_item") || "Propina",
@@ -165,8 +226,9 @@ export async function POST(request: Request) {
     try {
       academicContext = await resolveAcademicYearContext(supabase as any, {
         userId: user.id,
+      requestedEscolaId: escolaId,
         requestedAcademicYearId: payload.ano_letivo_id,
-        operation: "WRITE",
+        operation: isDocumentoIndividual ? "READ" : "WRITE",
       });
     } catch (err) {
       if (err instanceof AcademicYearContextError) {
@@ -295,6 +357,7 @@ export async function POST(request: Request) {
     const metodo = payload.metodo === "kiwk" ? "kwik" : payload.metodo;
     
     // 1. Registro Financeiro
+    phase = "payment";
     const { data: pagamento, error: pgError } = existingPagamento
       ? { data: existingPagamento, error: null }
       : await supabase.rpc("financeiro_registrar_pagamento_secretaria", {
@@ -306,34 +369,23 @@ export async function POST(request: Request) {
       p_reference: payload.reference ?? undefined,
       p_evidence_url: payload.evidence_url ?? undefined,
       p_gateway_ref: payload.gateway_ref ?? undefined,
-      p_meta: { ...meta, idempotency_key: idempotencyKey },
+      // Serviço sem mensalidade: o ano selecionado foi validado pelo servidor.
+      // Não confiar em meta.matricula_id do cliente (pode ser a origem da
+      // rematrícula, e uma reconciliação pode ter atualizado essa origem).
+      // O recibo seleciona a classe do mesmo ano letivo, nunca por updated_at.
+      p_meta: {
+        ...meta,
+        ...(payload.mensalidade_id ? {} : { ano_letivo_id: academicContext.anoLetivoId }),
+        idempotency_key: idempotencyKey,
+      },
     });
 
     if (pgError) {
-      const err = pgError as PostgrestError & {
-        details?: string | null;
-        hint?: string | null;
-        code?: string;
-      };
-      console.error("[BALCAO-PAGAMENTOS][RPC_ERROR]", {
-        message: err.message,
-        code: err.code,
-        details: err.details,
-        hint: err.hint,
-      });
-      return NextResponse.json(
-        {
-          ok: false,
-          error: err.message || "Falha ao registrar pagamento",
-          pg: {
-            code: err.code ?? null,
-            details: err.details ?? null,
-            hint: err.hint ?? null,
-          },
-        },
-        { status: 400 }
-      );
+      const conflict=archivedStudentConflictResponse(pgError,escolaId,"balcao.payment");
+      if(conflict)return conflict;
+      return diagnostic.failure(pgError, phase, 400, "Não foi possível registar o pagamento.");
     }
+    phase = "receipt";
 
     // 2. Emissão Fiscal Síncrona (O Papel na Mão)
     const pagamentoRow = pagamento as PagamentoRow | null;
@@ -432,7 +484,7 @@ export async function POST(request: Request) {
     }).catch(() => null);
 
     const intentId = getStringField(meta, "pagamento_intent_id");
-    if (intentId) {
+    if (intentId && !isDocumentoIndividual) {
       await confirmPagamentoIntent({
         supabase,
         intentId: String(intentId),
@@ -453,26 +505,7 @@ export async function POST(request: Request) {
       fiscal: fiscalResult
     });
   } catch (e) {
-    const err = e as Partial<PostgrestError> & { details?: string; hint?: string; code?: string };
-    const message = e instanceof Error ? e.message : String(e);
-    console.error("[BALCAO-PAGAMENTOS] POST erro:", {
-      message,
-      code: err?.code ?? null,
-      details: err?.details ?? null,
-      hint: err?.hint ?? null,
-    });
-    return NextResponse.json(
-      {
-        ok: false,
-        error: message,
-        pg: {
-          code: err?.code ?? null,
-          details: err?.details ?? null,
-          hint: err?.hint ?? null,
-        },
-      },
-      { status: 500 }
-    );
+    return diagnostic.failure(e, phase, 500, "Não foi possível concluir o pagamento.");
   }
 }
 
@@ -511,10 +544,9 @@ async function confirmPagamentoIntent({
   }
 
   const normalizedMetodo = metodo === "kwik" ? "kiwk" : metodo;
-  // No balcão físico, se a secretária está processando TPA/Transfer, ela já viu o comprovativo.
-  // Portanto, liquidamos imediatamente para permitir a emissão do documento.
-  const isBalcaoEmissao = meta.origem === "documentos_emissao";
-  const newStatus = (normalizedMetodo === "cash" || isBalcaoEmissao) ? "settled" : "pending";
+  // A origem fornecida pelo cliente NUNCA pode liquidar TPA/transferência.
+  // Só cash confirmado no balcão ou conciliação financeira posterior liquida.
+  const newStatus = normalizedMetodo === "cash" ? "settled" : "pending";
 
   await supabase
     .from("pagamento_intents")

@@ -1,7 +1,10 @@
 import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { listAlunos } from "@/lib/services/alunos.service";
 import AlunosListClient from "@/components/escola-admin/AlunosListClient";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_ADMIN_SECRETARIA_ROLE_GROUP } from "@/lib/roles";
 import { notFound } from "next/navigation";
 import type { Database } from "~types/supabase";
 
@@ -18,26 +21,38 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   // Resolve UUID from slug or param
   const escolaId = await resolveEscolaIdForUser(s, user.id, idParam);
   if (!escolaId) return notFound();
+  const { error: roleError } = await requireRoleInSchool({ supabase: s, escolaId, roles: [...K12_ADMIN_SECRETARIA_ROLE_GROUP] });
+  if (roleError) return notFound();
 
   // Fetch initial alumnos for SSR
+  const anoAtivo = await resolveAcademicYearScope(s, { escolaId: escolaId });
+
   const { items: initialAlunos, page } = await listAlunos(s, escolaId, { status: 'active', limit: 30 }, {
     includeFinanceiro: true,
+      academicYearId: anoAtivo.id,
     includeResumo: true,
+    includeDocumento: true,
   });
 
   // Fetch initial turmas for the filter dropdown
-  const { data: turmasData } = await s
-    .from('turmas')
-    .select('id, nome, turma_codigo, ano_letivo, curso_id')
-    .eq('escola_id', escolaId)
-    .order('nome', { ascending: true })
-    .limit(100);
+  const turmasQuery = s
+    .from("turmas")
+    .select("id, nome, turma_codigo, ano_letivo, curso_id, classe_id, turno, classes ( nome )")
+    .eq("escola_id", escolaId)
+    .eq("session_id", anoAtivo.id)
+    .eq("ano_letivo", Number(anoAtivo.ano))
+    .order("nome", { ascending: true })
+    .limit(200);
+  const { data: turmasData } = await turmasQuery;
 
   const initialTurmas = (turmasData || []).map((t: any) => ({
     id: t.id,
     nome: t.nome,
     turma_codigo: t.turma_codigo,
     ano_letivo: t.ano_letivo,
+    classe_id: t.classe_id ?? null,
+    classe_nome: (Array.isArray(t.classes) ? t.classes[0] : t.classes)?.nome ?? null,
+    turno: t.turno ?? null,
   }));
 
   const initialCursor = page.nextCursor ? `${page.nextCursor.created_at},${page.nextCursor.id}` : null;
@@ -47,6 +62,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       escolaId={escolaId} 
       initialAlunos={initialAlunos as any} 
       initialTurmas={initialTurmas}
+      initialAno={anoAtivo?.ano ?? null}
       initialCursor={initialCursor}
     />
   );

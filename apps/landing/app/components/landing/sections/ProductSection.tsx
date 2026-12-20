@@ -70,16 +70,14 @@ export function ProductSection() {
     <section className="features z section-bg section-bg-product section-accent" id="produto">
       <div className="container">
         <FadeIn className="product-intro product-intro--slide">
-          <div className="sec-eyebrow">O que muda no dia a dia</div>
-          <h2 className="sec-title product-title-main">Menos tarefas espalhadas. Mais escola a funcionar.</h2>
-          <p className="sec-sub">O KLASSE transforma os processos que mais consomem tempo em fluxos claros, acompanháveis e integrados.</p>
+          <h2 className="sec-title product-title-main">Gestão académica e financeira</h2>
+          <p className="sec-sub">Organize matrículas, documentos escolares, avaliações e propinas no mesmo sistema.</p>
         </FadeIn>
 
         <FadeIn className="product-film" direction="up">
           <div className="product-film-copy">
-            <div className="sec-eyebrow">Feito para a rotina real</div>
-            <h3>Menos troca de contexto. Mais tempo para a escola.</h3>
-            <p>O KLASSE aproxima as pessoas e os processos que já fazem parte do dia a dia da instituição.</p>
+            <h3>O KLASSE no dia a dia da escola</h3>
+            <p>Consulte matrículas, propinas e indicadores académicos e financeiros no sistema.</p>
           </div>
           <div className="product-film-frame">
             <video
@@ -88,7 +86,6 @@ export function ProductSection() {
               loop
               playsInline
               preload="auto"
-              poster="/assets/implementation-wide.png"
               aria-label="Demonstração visual do KLASSE em uso"
               onLoadedData={(event) => {
                 void event.currentTarget.play().catch(() => undefined)
@@ -99,7 +96,6 @@ export function ProductSection() {
             >
               <source src="/assets/klasse-login-hero.mp4" type="video/mp4" />
             </video>
-            <span className="product-film-live"><i /> produto em movimento</span>
           </div>
         </FadeIn>
 

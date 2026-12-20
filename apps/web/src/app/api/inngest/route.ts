@@ -5,7 +5,9 @@ import { fechamentoAcademicoRun } from "@/inngest/functions/fechamento-academico
 import { fiscalSaftExport } from "@/inngest/functions/fiscal-saft-export"
 import { fiscalFinanceiroReprocess } from "@/inngest/functions/fiscal-financeiro-reprocess"
 import { pushNotificationWorker } from "@/inngest/functions/push-notifications"
+import { crmEmailNotificationWorker } from "@/inngest/functions/crm-email-notifications"
 import { adminRecalcAllAggregates } from "@/inngest/functions/admin-recalc-all-aggregates"
+import { schoolWelcomeWorker } from "@/inngest/functions/school-welcome"
 
 if (process.env.NODE_ENV !== "production" && !process.env.INNGEST_SIGNING_KEY) {
   process.env.INNGEST_DEV = "1"
@@ -20,7 +22,9 @@ const functions = [
   fiscalSaftExport, 
   fiscalFinanceiroReprocess,
   pushNotificationWorker,
-  adminRecalcAllAggregates
+  crmEmailNotificationWorker,
+  adminRecalcAllAggregates,
+  schoolWelcomeWorker
 ]
 
 export const { GET, POST, PUT } = serve({

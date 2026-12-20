@@ -1,16 +1,17 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import { Clock, Plus, Wand2, AlertCircle } from "lucide-react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { useToast } from "@/components/feedback/FeedbackSystem";
-import { 
-  Dialog, 
-  DialogContent, 
-  DialogHeader, 
-  DialogTitle, 
-  DialogDescription,
-  DialogFooter
+import { useOfflineStatus } from "@/hooks/useOfflineStatus";
+import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
+import { SlotsConfig, TurnoTemplateForm, type HorarioSlot } from "@/components/escola/horarios/SlotsConfig";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription
 } from "@/components/ui/dialog";
 
 interface Slot {
@@ -26,20 +27,17 @@ interface Slot {
 interface StepSlotsProps {
   escolaId: string;
   onComplete: () => void;
+  initialTurno?: string | null;
+  initialDay?: number;
+  initialSlotId?: string;
+  standaloneEditor?: boolean;
+  onBusyChange?: (busy:boolean)=>void;
 }
 
 const TURNOS = [
-  { id: "matinal", label: "Matinal" },
-  { id: "tarde", label: "Vespertino" },
-  { id: "noite", label: "Noturno" },
-];
-
-const DIAS = [
-  { id: 1, label: "Segunda" },
-  { id: 2, label: "Terça" },
-  { id: 3, label: "Quarta" },
-  { id: 4, label: "Quinta" },
-  { id: 5, label: "Sexta" },
+  { id: "matinal", label: "Manhã" },
+  { id: "tarde", label: "Tarde" },
+  { id: "noite", label: "Noite" },
 ];
 
 type SlotApiError = { error?: string; detail?: { inicio?: string; fim?: string; conflicting_with?: { inicio?: string; fim?: string } } };
@@ -57,156 +55,149 @@ function formatSlotSaveError(json: SlotApiError) {
   if (json?.error === "SLOT_TIME_RANGE_INVALID") {
     return "Horário inválido: a hora de início deve ser anterior à hora de fim.";
   }
-  return json?.error || "Falha ao salvar slots.";
+  return json?.error || "Não foi possível guardar os tempos.";
 }
 
-function toMinutes(value: string) {
-  const [hours, minutes] = value.split(":").map(Number);
-  return hours * 60 + minutes;
-}
-
-export function StepSlots({ escolaId, onComplete: _onComplete }: StepSlotsProps) {
+export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, initialSlotId, standaloneEditor=false, onBusyChange }: StepSlotsProps) {
+  const { online } = useOfflineStatus();
   const [slots, setSlots] = useState<Slot[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTurno, setActiveTurno] = useState("matinal");
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [activeTurno, setActiveTurno] = useState(initialTurno || "matinal");
+  const [templateOpen,setTemplateOpen] = useState(false);
+  const [template,setTemplate] = useState({inicio:initialTurno==="tarde"?"13:00":initialTurno==="noite"?"18:00":"07:00",aulas:6,minutos:45,pausaApos:3,pausaMinutos:15,intervaloEntre:5,dias:[1,2,3,4,5]});
+  const [loadError,setLoadError] = useState(false);
+  const [loadMessage,setLoadMessage] = useState("");
+  const [advancedOpen,setAdvancedOpen]=useState(false);
+  const [advancedSlots,setAdvancedSlots]=useState<HorarioSlot[]>([]);
+  const [advancedError,setAdvancedError]=useState<string|null>(null);
+  const confirm=useConfirm();
   const { success, error } = useToast();
 
-  const [newSlot, setNewSlot] = useState({
-    inicio: "07:15",
-    fim: "08:05",
-    is_intervalo: false,
-    ordem: 1
-  });
   const [savingSlot, setSavingSlot] = useState(false);
+  const mutation = useRef(false);
 
-  const activeSlots = slots.filter((slot) => slot.turno_id === activeTurno && slot.dia_semana === 1).sort((a, b) => a.ordem - b.ordem);
-  const localConflicts = activeSlots.flatMap((slot, index) => activeSlots.slice(index + 1).filter((other) => toMinutes(slot.inicio) < toMinutes(other.fim) && toMinutes(other.inicio) < toMinutes(slot.fim)).map((other) => `${slot.ordem}º tempo (${slot.inicio}-${slot.fim}) sobrepõe o ${other.ordem}º (${other.inicio}-${other.fim})`));
-  const newSlotConflict = activeSlots.find((slot) => toMinutes(newSlot.inicio) < toMinutes(slot.fim) && toMinutes(slot.inicio) < toMinutes(newSlot.fim));
-  const newSlotInvalid = toMinutes(newSlot.inicio) >= toMinutes(newSlot.fim);
+  const turnSlots = slots.filter(slot=>slot.turno_id===activeTurno);
+  const firstDay = Math.min(...turnSlots.map(slot=>slot.dia_semana));
+  const activeSlots = turnSlots.filter(slot=>slot.dia_semana===firstDay).sort((a,b)=>a.ordem-b.ordem);
 
-  const fetchSlots = useCallback(async () => {
-    setLoading(true);
+  const fetchSlots = useCallback(async (signal?: AbortSignal): Promise<Slot[]> => {
+    setLoading(true);setLoadError(false);setLoadMessage("");
     try {
-      const res = await fetch(`/api/escolas/${escolaId}/horarios/slots`);
+      const res = await fetch(`/api/escolas/${escolaId}/horarios/slots`, { cache: "no-store", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
       const json = await res.json();
-      if (json.ok) setSlots(json.items || []);
-    } catch (_e) {
-      error("Falha ao carregar horários.");
+      if (!res.ok || json.ok !== true || !Array.isArray(json.items)) throw new Error(json.error||"Não foi possível carregar os tempos");
+      const items: Slot[] = json.items.map((slot: HorarioSlot) => ({ ...slot, is_intervalo: slot.is_intervalo ?? false }));
+      if (!signal?.aborted) setSlots(items);
+      return items;
+    } catch (e) {
+      if (!signal?.aborted) {setLoadError(true);setLoadMessage(e instanceof Error ? e.message : "Não foi possível carregar os tempos.");}
+      throw e;
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, [escolaId, error]);
+  }, [escolaId]);
 
   useEffect(() => {
-    void fetchSlots();
+    const controller = new AbortController();
+    void fetchSlots(controller.signal).catch(() => {});
+    return () => controller.abort();
   }, [fetchSlots]);
 
-  const handleAutoGenerate = async () => {
-    const defaults = [
-      { ordem: 1, inicio: "07:15", fim: "08:05" },
-      { ordem: 2, inicio: "08:05", fim: "08:55" },
-      { ordem: 3, inicio: "08:55", fim: "09:45" },
-      { ordem: 4, inicio: "10:00", fim: "10:50", is_intervalo: true },
-      { ordem: 5, inicio: "10:50", fim: "11:40" },
-    ];
-
-    const payload = defaults.map(d => ({
-      ...d,
-      turno_id: activeTurno,
-      dia_semana: 1, // Base para geração
-      is_intervalo: d.is_intervalo || false
-    }));
-
-    // Replicar para todos os dias da semana
-    const fullPayload: SlotPayload[] = [];
-    for (let d = 1; d <= 5; d++) {
-      payload.forEach(p => fullPayload.push({ ...p, dia_semana: d }));
-    }
-
-    setSavingSlot(true);
-    try {
-      const res = await fetch(`/api/escolas/${escolaId}/horarios/slots`, {
-        method: "POST",
-        body: JSON.stringify({ slots: fullPayload }),
-      });
-      const json = await res.json();
-      if (json.ok) {
-        success("Grade padrão gerada para toda a semana!");
-        await fetchSlots();
-      } else {
-        error(formatSlotSaveError(json));
-      }
-    } catch (_e) {
-      error("Erro na rede.");
-    } finally {
-      setSavingSlot(false);
+  const verifySaved = async (expected: Array<Omit<Slot, "id"> & {id?: string}>, idMap: Record<string,string> = {}) => {
+    const actual = await fetchSlots();
+    if (!expected.every(wanted => actual.some(row => (!wanted.id || row.id === (idMap[wanted.id] ?? wanted.id) || !slots.some(old => old.id === wanted.id)) && row.turno_id === wanted.turno_id && row.dia_semana === wanted.dia_semana && row.ordem === wanted.ordem && row.inicio.slice(0,5) === wanted.inicio.slice(0,5) && row.fim.slice(0,5) === wanted.fim.slice(0,5) && Boolean(row.is_intervalo) === Boolean(wanted.is_intervalo)))) {
+      setLoadError(true); throw new Error("A gravação não foi confirmada. Actualize os tempos antes de repetir.");
     }
   };
 
-  const handleAddSlot = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingSlot(true);
-    
-    // Adiciona para todos os dias da semana para simplificar o Wizard
-    const payload = DIAS.map(dia => ({
-      ...newSlot,
-      turno_id: activeTurno,
-      dia_semana: dia.id
-    }));
-
-    try {
-      const res = await fetch(`/api/escolas/${escolaId}/horarios/slots`, {
-        method: "POST",
-        body: JSON.stringify({ slots: payload }),
-      });
-      const json = await res.json();
-      if (json.ok) {
-        success("Tempo adicionado!");
-        setShowAddModal(false);
-        await fetchSlots();
-      } else {
-        error(formatSlotSaveError(json));
-      }
-    } catch (_e) {
-      error("Erro na rede.");
-    } finally {
-      setSavingSlot(false);
+  const openedTarget=useRef(false);
+  const openAdvanced=useCallback(()=>{
+    if(loading||loadError||savingSlot||!online)return;
+    setAdvancedSlots(slots.map(slot=>({...slot})));setAdvancedError(null);setAdvancedOpen(true);
+    return true;
+  },[loading,loadError,savingSlot,online,slots]);
+  useEffect(()=>{
+    if((initialDay==null&&!standaloneEditor)||openedTarget.current)return;
+    if(openAdvanced())openedTarget.current=true;
+  },[initialDay,standaloneEditor,openAdvanced]);
+  const advancedDirty=JSON.stringify(advancedSlots)!==JSON.stringify(slots);
+  const closeAdvanced=async()=>{
+    if(savingSlot)return;
+    if((advancedOpen||standaloneEditor)&&advancedDirty&&!(await confirm({title:"Alterações por guardar",message:"Pretende fechar sem guardar a estrutura dos tempos?",confirmLabel:"Fechar sem guardar"})))return;
+    setAdvancedOpen(false);
+    if(standaloneEditor)onComplete();
+  };
+  const saveAdvanced=async()=>{
+    if(mutation.current||savingSlot||!advancedDirty)return;
+    if(!online){setAdvancedError("Sem ligação. Volte a ligar-se para guardar os tempos.");return;}
+    const originalIds=new Set(slots.map(s=>s.id));
+    const updatedIds=new Set(advancedSlots.map(s=>s.id));
+    // The existing endpoint is an upsert, not a deletion API. Never advertise a
+    // successful removal or regenerate existing IDs behind published schedules.
+    if(slots.some(s=>!updatedIds.has(s.id))){
+      setAdvancedError("Não é possível remover tempos guardados nesta página.");
+      return;
     }
+    const normalize=(value:string)=>value.slice(0,5);
+    const originalById=new Map(slots.map(slot=>[slot.id,slot]));
+    const changed=advancedSlots.filter(slot=>{
+      const prev=originalById.get(slot.id);
+      return !prev||prev.turno_id!==slot.turno_id||prev.dia_semana!==slot.dia_semana||prev.ordem!==slot.ordem||normalize(prev.inicio)!==normalize(slot.inicio)||normalize(prev.fim)!==normalize(slot.fim)||Boolean(prev.is_intervalo)!==Boolean(slot.is_intervalo);
+    }).map(slot => ({ ...slot, is_intervalo: slot.is_intervalo ?? false }));
+    if(!changed.length){setAdvancedOpen(false);return;}
+    mutation.current=true;setSavingSlot(true);onBusyChange?.(true);setAdvancedError(null);
+    let saved=false;
+    try{
+      if(changed.some(slot=>originalIds.has(slot.id))){
+        const accepted=await confirm({title:"Alterar tempos existentes?",message:"Esta alteração afecta os horários das turmas deste turno.",confirmLabel:"Guardar tempos"});
+        if(!accepted)return;
+      }
+      const previous=changed.flatMap(slot=>{const prev=originalById.get(slot.id);return prev?[prev]:[]});
+      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed.map(slot=>originalIds.has(slot.id)?slot:{...slot,id:undefined}),...(previous.length?{previous_slots:previous}:{})})});
+      const json=await res.json().catch(()=>({}));
+      if(!res.ok||!json.ok){setAdvancedError(formatSlotSaveError(json));return;}
+      await verifySaved(changed,json.slot_id_map??{});saved=true;success("Estrutura de tempos guardada.");setAdvancedOpen(false);
+    }catch(e){setAdvancedError(e instanceof Error?e.message:"Falha ao guardar os tempos.");}
+    finally{mutation.current=false;setSavingSlot(false);onBusyChange?.(false);if(saved&&(initialDay!==undefined||standaloneEditor))onComplete();}
+  };
+
+  const handleAutoGenerate = async (items: SlotPayload[]) => {
+    if (mutation.current || loading || loadError || savingSlot || !online || turnSlots.length || !items.length) return;
+    mutation.current=true;setSavingSlot(true); onBusyChange?.(true);
+    try {
+      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:items.map(item=>({...item,id:undefined}))})});
+      const json=await res.json().catch(()=>({}));
+      if(!res.ok||!json.ok){error(formatSlotSaveError(json));return;}
+      await verifySaved(items);
+      success("Tempos configurados", "A estrutura foi guardada para os dias seleccionados.");
+      setTemplateOpen(false);
+    }catch{error("Erro na rede. Não foi possível confirmar a gravação.");}finally{mutation.current=false;setSavingSlot(false); onBusyChange?.(false);}
   };
 
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="flex items-center justify-between mb-8">
-        <div className="flex items-center gap-4">
-          <div className="p-4 rounded-2xl bg-white shadow-sm border border-slate-100">
-            <Clock className="h-8 w-8 text-amber" />
-          </div>
-          <div>
-            <h2 className="text-xl font-black text-slate-900 tracking-tight">Grade de Tempos</h2>
-            <p className="text-sm text-slate-500">Defina os horários de início e fim de cada tempo de aula.</p>
-          </div>
+    <div className={standaloneEditor?undefined:"space-y-4"}>
+      {!standaloneEditor&&<>
+      {!online && <p role="status" className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Sem ligação. Os tempos só podem ser alterados online.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-foreground">Tempos de aula</h2>
+          <p className="text-sm text-muted-foreground">Defina o início, fim e intervalos de cada turno.</p>
         </div>
-        <Button 
-          tone="gold" 
-          variant="outline" 
-          onClick={() => setShowAddModal(true)} 
-          className="gap-2 font-black border-2"
-        >
-          <Plus className="w-4 h-4" /> Novo Tempo
-        </Button>
+        <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" className="min-h-11" disabled={loading||loadError||savingSlot||!online} onClick={openAdvanced}>Editar tempos por dia</Button></div>
       </div>
 
-      <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm mb-6">
-        <div className="flex border-b border-slate-100 p-2 gap-2 bg-slate-50/50">
+      <div className="bg-card rounded-xl border border-border overflow-hidden">
+        <div className="flex border-b border-border p-2 gap-2 bg-muted/50">
           {TURNOS.map(t => (
             <button
               key={t.id}
-              onClick={() => setActiveTurno(t.id)}
-              className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${
-                activeTurno === t.id 
-                  ? "bg-white text-amber shadow-sm ring-1 ring-slate-200"
-                  : "text-slate-400 hover:text-slate-600"
+              disabled={savingSlot}
+              onClick={() => {setActiveTurno(t.id);setTemplateOpen(false);setTemplate(v=>({...v,inicio:t.id==="tarde"?"13:00":t.id==="noite"?"18:00":"07:00"}));}}
+              aria-pressed={activeTurno === t.id}
+              className={`min-h-11 flex-1 py-2 px-2 rounded-xl text-sm font-semibold transition-all ${
+                activeTurno === t.id
+                  ? "bg-card text-foreground ring-1 ring-border"
+                  : "text-muted-foreground hover:text-muted-foreground"
               }`}
             >
               {t.label}
@@ -214,45 +205,56 @@ export function StepSlots({ escolaId, onComplete: _onComplete }: StepSlotsProps)
           ))}
         </div>
 
-        <div className="p-6">
-          {loading ? (
+        <div className="p-3 sm:p-4">
+          {loadError ? <div role="alert" className="text-sm text-red-700">Não foi possível carregar os tempos. <button type="button" onClick={()=>void fetchSlots().catch(()=>{})} className="inline-flex min-h-11 items-center underline">Tentar novamente</button></div> : loading ? (
             <div className="space-y-4">
-              {[1, 2, 3].map(i => <div key={i} className="h-12 w-full rounded-xl bg-slate-50 animate-pulse" />)}
+              {[1, 2, 3].map(i => <div key={i} className="h-12 w-full rounded-xl bg-muted animate-pulse" />)}
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black uppercase tracking-widest text-slate-900">Configuração de {TURNOS.find(t => t.id === activeTurno)?.label}</h3>
-                <Button variant="outline" size="sm" onClick={handleAutoGenerate} disabled={savingSlot} className="gap-2 text-[10px] font-black uppercase tracking-widest border-2">
-                  <Wand2 className="w-3.5 h-3.5" /> Gerar Padrão (MED)
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-medium text-foreground">{turnSlots.length ? "Tempos de " + (["", "segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"][firstDay] || "referência") : "Turno sem tempos"}{turnSlots.length > 0 && <span className="ml-2 text-xs text-muted-foreground">· consulte os restantes dias na edição</span>}</h3>
+                {!turnSlots.length&&<Button variant="outline" size="sm" onClick={()=>setTemplateOpen(true)} disabled={savingSlot||!online} className="min-h-11 gap-2"><Wand2 className="h-4 w-4"/> Configurar semana</Button>}
               </div>
 
-              <div className="rounded-2xl border border-slate-100 overflow-hidden">
+              {templateOpen&&!turnSlots.length&&<TurnoTemplateForm
+                turno={activeTurno}
+                config={template}
+                onConfigChange={config=>setTemplate(v=>({...v,...config}))}
+                dias={template.dias}
+                onDiasChange={dias=>setTemplate(v=>({...v,dias}))}
+                diasMode="dias"
+                note="Aplique apenas a um turno ainda sem tempos. Os horários existentes não serão substituídos."
+                submitLabel="Guardar estrutura do turno"
+                submitting={savingSlot}
+                disabled={!online}
+                onSubmit={result=>void handleAutoGenerate(result.items)}
+              />}
+              <div className="rounded-xl border border-border overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                  <thead className="bg-muted/40 text-xs font-medium text-muted-foreground">
                     <tr>
-                      <th className="px-4 py-3">Ordem</th>
-                      <th className="px-4 py-3">Início</th>
-                      <th className="px-4 py-3">Fim</th>
-                      <th className="px-4 py-3">Tipo</th>
+                      <th className="px-3 py-2">Ordem</th>
+                      <th className="px-3 py-2">Início</th>
+                      <th className="px-3 py-2">Fim</th>
+                      <th className="px-3 py-2">Tipo</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50">
+                  <tbody className="divide-y divide-border">
                     {activeSlots.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="px-4 py-10 text-center text-slate-400 italic">
+                        <td colSpan={4} className="px-4 py-10 text-center text-muted-foreground italic">
                           Nenhum horário definido para este turno.
                         </td>
                       </tr>
                     ) : (
                       activeSlots.map(s => (
-                        <tr key={s.id} className="hover:bg-slate-50/50 transition-all">
-                          <td className="px-4 py-3 font-bold text-slate-900">{s.ordem}º Tempo</td>
-                          <td className="px-4 py-3 font-medium text-slate-600">{s.inicio}</td>
-                          <td className="px-4 py-3 font-medium text-slate-600">{s.fim}</td>
-                          <td className="px-4 py-3">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest ${s.is_intervalo ? 'bg-amber-50 text-amber-600 border border-amber-100' : 'bg-emerald-50 text-emerald-600 border border-emerald-100'}`}>
+                        <tr key={s.id} className="hover:bg-muted/50 transition-all">
+                          <td className="px-3 py-2 font-bold text-foreground">{s.ordem}º Tempo</td>
+                          <td className="px-3 py-2 font-medium text-muted-foreground">{s.inicio}</td>
+                          <td className="px-3 py-2 font-medium text-muted-foreground">{s.fim}</td>
+                          <td className="px-3 py-2">
+                            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${s.is_intervalo ? 'bg-muted text-muted-foreground' : 'bg-muted/40 text-foreground'}`}>
                               {s.is_intervalo ? 'Intervalo' : 'Aula'}
                             </span>
                           </td>
@@ -267,69 +269,22 @@ export function StepSlots({ escolaId, onComplete: _onComplete }: StepSlotsProps)
         </div>
       </div>
 
-      <Dialog open={showAddModal} onOpenChange={setShowAddModal}>
-        <DialogContent className="sm:max-w-[400px] rounded-3xl">
-          <DialogHeader>
-              <DialogTitle className="text-2xl font-black text-slate-900 tracking-tight">Novo Tempo</DialogTitle>
-            <DialogDescription className="font-medium text-slate-500">
-              O horário será aplicado de Segunda a Sexta no turno {TURNOS.find(t => t.id === activeTurno)?.label}.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleAddSlot} className="space-y-4 py-4">
-            {(newSlotInvalid || newSlotConflict || localConflicts.length > 0) && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700"><div className="flex items-center gap-2 font-black"><AlertCircle className="h-4 w-4" /> Ajuste os conflitos antes de salvar</div>{newSlotInvalid && <p className="mt-1">A hora de início deve ser anterior à hora de fim.</p>}{newSlotConflict && <p className="mt-1">O novo tempo sobrepõe o {newSlotConflict.ordem}º tempo ({newSlotConflict.inicio}-{newSlotConflict.fim}).</p>}{localConflicts.map((conflict) => <p key={conflict} className="mt-1">{conflict}</p>)}</div>}
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5 ml-1">Ordem (Posição)</label>
-                <input
-                  type="number"
-                  required
-                  min={1}
-                  value={newSlot.ordem}
-                  onChange={e => setNewSlot(v => ({ ...v, ordem: parseInt(e.target.value) }))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 text-sm font-bold focus:border-amber focus:outline-none transition-all"
-                />
+      <div className="mt-4 flex justify-end"><Button type="button" tone="gold" className="min-h-11" onClick={onComplete} disabled={loading||loadError||savingSlot||!online||!turnSlots.some(s=>!s.is_intervalo)}>Concluir configuração</Button></div>
+      </>}
+      {(advancedOpen||standaloneEditor) && <Dialog open={advancedOpen||standaloneEditor} onOpenChange={open=>{if(!open)void closeAdvanced()}}>
+        <DialogContent closeButton={false} onInteractOutside={e=>e.preventDefault()} className="flex max-h-[86vh] w-[92vw] max-w-6xl flex-col gap-0 overflow-hidden rounded-xl bg-card p-0">
+          <DialogHeader className="shrink-0 border-b border-border p-4 text-left"><div className="flex justify-between items-center gap-3"><div><DialogTitle>Editar tempos por dia</DialogTitle><DialogDescription>Altere os tempos e intervalos da estrutura semanal. As alterações só são enviadas ao guardar.</DialogDescription></div><Button variant="outline" className="min-h-11" disabled={savingSlot} onClick={()=>void closeAdvanced()}>Fechar</Button></div></DialogHeader>
+          <div className="min-h-0 overflow-y-auto p-4">
+            {advancedError&&<p role="alert" className="mb-3 rounded-xl border border-destructive/30 p-3 text-sm text-destructive">{advancedError}</p>}
+            {!advancedOpen ? (
+              <div className="space-y-2 text-sm">
+                {loadError ? <><p role="alert">{loadMessage}</p><Button variant="outline" onClick={()=>void fetchSlots().catch(()=>{})}>Tentar novamente</Button></> : <p role="status">{online?"A carregar tempos…":"Sem ligação."}</p>}
               </div>
-              <div className="flex items-end">
-                <label className="flex items-center gap-2 cursor-pointer py-2.5">
-                  <input
-                    type="checkbox"
-                    checked={newSlot.is_intervalo}
-                    onChange={e => setNewSlot(v => ({ ...v, is_intervalo: e.target.checked }))}
-                    className="w-5 h-5 rounded border-slate-300 text-amber focus:ring-amber"
-                  />
-                  <span className="text-xs font-bold text-slate-700">É Intervalo?</span>
-                </label>
-              </div>
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5 ml-1">Hora Início</label>
-                <input
-                  type="time"
-                  required
-                  value={newSlot.inicio}
-                  onChange={e => setNewSlot(v => ({ ...v, inicio: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 text-sm font-bold focus:border-amber focus:outline-none transition-all"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5 ml-1">Hora Fim</label>
-                <input
-                  type="time"
-                  required
-                  value={newSlot.fim}
-                  onChange={e => setNewSlot(v => ({ ...v, fim: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-2.5 text-sm font-bold focus:border-amber focus:outline-none transition-all"
-                />
-              </div>
-            </div>
-
-            <DialogFooter className="mt-6">
-              <Button type="button" variant="ghost" onClick={() => setShowAddModal(false)} className="font-bold">Cancelar</Button>
-              <Button type="submit" tone="gold" loading={savingSlot} disabled={newSlotInvalid || Boolean(newSlotConflict) || localConflicts.length > 0} className="font-black px-8">Salvar Tempo</Button>
-            </DialogFooter>
-          </form>
+            ) : <fieldset disabled={savingSlot} aria-busy={savingSlot}><SlotsConfig value={advancedSlots} onChange={setAdvancedSlots} onSave={saveAdvanced} initialTurno={activeTurno} initialDay={initialDay} initialSlotId={initialSlotId} persistedIds={new Set(slots.map(s=>s.id))}/></fieldset>}
+          </div>
         </DialogContent>
-      </Dialog>
+      </Dialog>}
     </div>
   );
 }
+

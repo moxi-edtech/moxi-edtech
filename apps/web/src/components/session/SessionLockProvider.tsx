@@ -4,12 +4,12 @@ import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState
 import { Lock, LogOut, ShieldCheck } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabaseClient";
+import { IDLE_TIMEOUT_OPTIONS, normalizeIdleTimeout, getAutoLockMs } from "@/lib/auth/session-idle-policy";
 
 const LOCK_EVENT = "klasse:lock-screen";
 const CONFIG_EVENT = "klasse:session-config";
 const LOCK_STORAGE_KEY = "klasse:screen-lock:v1";
 const LAST_ACTIVITY_KEY = "klasse:last-activity:v1";
-const DEFAULT_AUTO_LOCK_MINUTES = 15;
 const WARNING_BEFORE_LOCK_MS = 60 * 1000;
 const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "touchstart", "scroll"];
 
@@ -29,7 +29,6 @@ function isLockExcludedPath(pathname: string | null) {
     path.startsWith("/redirect") ||
     path.startsWith("/forgot-password") ||
     path.startsWith("/reset-password") ||
-    path.startsWith("/mudar-senha") ||
     path.includes("/print") ||
     path.startsWith("/admissoes")
   );
@@ -56,11 +55,12 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
   const [busy, setBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const lastActivityRef = useRef(Date.now());
+  const presenceAttemptRef = useRef<{ userId: string; time: number } | null>(null);
+  const presenceInFlightRef = useRef(false);
   const excluded = isLockExcludedPath(pathname);
 
   const autoLockMs = useMemo(() => {
-    const minutes = user?.idleTimeoutMinutes ?? DEFAULT_AUTO_LOCK_MINUTES;
-    return minutes * 60 * 1000;
+    return getAutoLockMs(user?.idleTimeoutMinutes);
   }, [user?.idleTimeoutMinutes]);
 
   const lock = useCallback(() => {
@@ -108,6 +108,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
       if (updateError) throw updateError;
       setUser(prev => prev ? { ...prev, idleTimeoutMinutes: minutes } : null);
       setShowConfig(false);
+      setWarningVisible(false);
     } catch (err: any) {
       console.error("Erro ao atualizar timeout:", err);
     } finally {
@@ -136,7 +137,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
         id: authUser.id,
         email: authUser.email ?? null,
         name: metadata.full_name || metadata.name || authUser.email || "Utilizador",
-        idleTimeoutMinutes: metadata.idle_timeout ?? DEFAULT_AUTO_LOCK_MINUTES,
+        idleTimeoutMinutes: normalizeIdleTimeout(metadata.idle_timeout),
       });
 
       try {
@@ -161,7 +162,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
         id: authUser.id,
         email: authUser.email ?? null,
         name: metadata.full_name || metadata.name || authUser.email || "Utilizador",
-        idleTimeoutMinutes: metadata.idle_timeout ?? DEFAULT_AUTO_LOCK_MINUTES,
+        idleTimeoutMinutes: normalizeIdleTimeout(metadata.idle_timeout),
       });
     });
 
@@ -190,19 +191,41 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
   }, []);
 
   useEffect(() => {
+    if (autoLockMs === null) setWarningVisible(false);
     if (excluded || !user || locked) return;
 
     const markActivity = () => {
       if (locked) return;
       const now = Date.now();
       lastActivityRef.current = now;
-      try {
-        localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
-      } catch {}
+      // Reuse the existing activity listener; no heartbeat timer or Realtime channel.
+      if (document.visibilityState === "visible" && !presenceInFlightRef.current) {
+        const key = `klasse:presence:v1:${user.id}`;
+        let last = presenceAttemptRef.current?.userId === user.id ? presenceAttemptRef.current.time : 0;
+        if (now - last >= 120_000) {
+          try { last = Math.max(last, Number(localStorage.getItem(key)) || 0); } catch {}
+          if (now - last < 120_000) presenceAttemptRef.current = { userId: user.id, time: last };
+        }
+        if (now - last >= 120_000) {
+          presenceAttemptRef.current = { userId: user.id, time: now };
+          try { localStorage.setItem(key, String(now)); } catch {}
+          presenceInFlightRef.current = true;
+          void (async () => {
+            try { await supabase.rpc("klasse_touch_presence"); } catch { /* telemetry must not block work */ }
+            finally { presenceInFlightRef.current = false; }
+          })();
+        }
+      }
+      if (autoLockMs !== null) {
+        try {
+          localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+        } catch {}
+      }
     };
 
     ACTIVITY_EVENTS.forEach((eventName) => window.addEventListener(eventName, markActivity, { passive: true }));
-    const interval = window.setInterval(() => {
+    // Presence remains active even when automatic screen locking is disabled.
+    const interval = autoLockMs === null ? null : window.setInterval(() => {
       if (locked) return;
       const last = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || lastActivityRef.current);
       const idleFor = Date.now() - last;
@@ -216,9 +239,9 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
     markActivity();
     return () => {
       ACTIVITY_EVENTS.forEach((eventName) => window.removeEventListener(eventName, markActivity));
-      window.clearInterval(interval);
+      if (interval !== null) window.clearInterval(interval);
     };
-  }, [excluded, lock, locked, user, autoLockMs]);
+  }, [excluded, lock, locked, user, autoLockMs, supabase]);
 
   async function handleUnlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -249,59 +272,52 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
   async function handleLogout() {
     setBusy(true);
     try {
-      try {
-        await supabase.auth.signOut({ scope: "local" });
-      } finally {
-        await fetch("/api/auth/logout", {
-          method: "POST",
-          credentials: "include",
-          cache: "no-store",
-        }).catch(() => null);
+      await supabase.auth.signOut({ scope: "local" }).catch(() => null);
+      const result = await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+      }).catch(() => null);
+      if (!result?.ok) {
+        setError("Não foi possível encerrar a sessão. Tente sair novamente.");
+        return;
       }
       try {
         localStorage.removeItem(LOCK_STORAGE_KEY);
       } catch {}
-      window.location.replace("/");
+      window.location.replace(window.location.hostname === "app.klasse.ao" ? "https://auth.klasse.ao/logout" : "/login");
     } finally {
       setBusy(false);
     }
   }
 
-  const TIMEOUT_OPTIONS = [
-    { label: "5 min", value: 5 },
-    { label: "15 min", value: 15 },
-    { label: "30 min", value: 30 },
-    { label: "1 hora", value: 60 },
-    { label: "4 horas", value: 240 },
-  ];
-
   return (
     <>
       {children}
       {locked && user ? (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/85 px-4 backdrop-blur-md">
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-klasse-dark/85 px-4 backdrop-blur-md">
+          <div className="w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-2xl">
             <div className="flex items-start gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald/10 text-emerald">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald/10 text-emerald">
                 <Lock className="h-6 w-6" />
               </div>
               <div>
-                <p className="text-xs font-black uppercase tracking-widest text-slate-400">Sessão protegida</p>
-                <h1 className="mt-1 text-xl font-black text-slate-950">Tela bloqueada</h1>
-                <p className="mt-1 text-sm text-slate-500">Confirme a senha para continuar a operação.</p>
+                <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Sessão protegida</p>
+                <h1 className="mt-1 text-xl font-black text-foreground">Tela bloqueada</h1>
+                <p className="mt-1 text-sm text-muted-foreground">Confirme a senha para continuar a operação.</p>
               </div>
             </div>
 
-            <div className="mt-5 rounded-xl border border-slate-100 bg-slate-50 p-3">
+            <div className="mt-5 rounded-xl border border-border bg-muted p-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm font-bold text-slate-900">{user.name}</p>
-                  <p className="text-xs text-slate-500">{user.email}</p>
+                  <p className="text-sm font-bold text-foreground">{user.name}</p>
+                  <p className="text-xs text-muted-foreground">{user.email}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowConfig(!showConfig)}
-                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+                  className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-muted-foreground transition-colors"
                   title="Configurações de sessão"
                 >
                   <ShieldCheck className="h-4 w-4" />
@@ -311,19 +327,20 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
 
             {showConfig && (
               <div className="mt-4 rounded-xl border border-emerald/20 bg-emerald/5 p-4 animate-in fade-in slide-in-from-top-2">
-                <p className="text-xs font-bold uppercase tracking-widest text-emerald-900 mb-3">Tempo para bloqueio</p>
+                <p className="text-xs font-bold uppercase tracking-widest text-klasse-green dark:text-emerald-300 mb-3">Bloqueio automático</p>
                 <div className="flex flex-wrap gap-2">
-                  {TIMEOUT_OPTIONS.map((opt) => (
+                  {IDLE_TIMEOUT_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
                       disabled={busy}
+                      aria-pressed={user.idleTimeoutMinutes === opt.value}
                       onClick={() => updateIdleTimeout(opt.value)}
                       className={`
                         flex-1 min-w-[70px] rounded-lg px-2 py-2 text-xs font-bold transition-all
                         ${user.idleTimeoutMinutes === opt.value
                           ? "bg-emerald text-white shadow-md shadow-emerald/20"
-                          : "bg-white text-slate-600 border border-slate-200 hover:border-emerald/40 hover:text-emerald"
+                          : "bg-card text-muted-foreground border border-border hover:border-emerald/40 hover:text-emerald"
                         }
                       `}
                     >
@@ -331,7 +348,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
                     </button>
                   ))}
                 </div>
-                <p className="mt-2 text-[10px] text-emerald-800/70 italic">
+                <p className="mt-2 text-[10px] text-klasse-green/80 dark:text-emerald-300 italic">
                   * Alteração salva no seu perfil.
                 </p>
               </div>
@@ -339,13 +356,13 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
 
             <form className="mt-5 space-y-3" onSubmit={handleUnlock}>
               <label className="block">
-                <span className="mb-1 block text-xs font-bold uppercase tracking-widest text-slate-500">Senha</span>
+                <span className="mb-1 block text-xs font-bold uppercase tracking-widest text-muted-foreground">Senha</span>
                 <input
                   autoFocus
                   type="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald focus:ring-4 focus:ring-emerald/10"
+                  className="w-full rounded-xl border border-border bg-card px-3 py-3 text-sm outline-none focus:border-emerald focus:ring-4 focus:ring-emerald/10"
                   placeholder="Digite a sua senha"
                 />
               </label>
@@ -366,7 +383,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
               type="button"
               onClick={handleLogout}
               disabled={busy}
-              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+              className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-border px-4 py-3 text-sm font-bold text-foreground transition hover:bg-muted"
             >
               <LogOut className="h-4 w-4" />
               Sair da conta
@@ -375,14 +392,14 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
         </div>
       ) : null}
       {warningVisible && !locked && user ? (
-        <div className="fixed bottom-4 right-4 z-[9998] w-[min(420px,calc(100vw-2rem))] rounded-2xl border border-amber-200 bg-white p-4 shadow-2xl">
+        <div className="fixed bottom-4 right-4 z-[9998] w-[min(420px,calc(100vw-2rem))] rounded-xl border border-amber-200 dark:border-amber-900 bg-card p-4 shadow-2xl">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
               <Lock className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-black text-slate-950">Sessão prestes a bloquear</p>
-              <p className="mt-1 text-xs leading-5 text-slate-500">
+              <p className="text-sm font-black text-foreground">Sessão prestes a bloquear</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
                 Sem atividade recente. A tela será bloqueada em menos de 1 minuto.
               </p>
             </div>
@@ -398,7 +415,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
             <button
               type="button"
               onClick={lock}
-              className="inline-flex items-center justify-center rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+              className="inline-flex items-center justify-center rounded-xl border border-border px-3 py-2 text-xs font-bold text-foreground transition hover:bg-muted"
             >
               Bloquear agora
             </button>
@@ -408,33 +425,34 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
 
       {/* Standalone Config Modal (Unlocked) */}
       {showConfig && !locked && user ? (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/40 px-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-klasse-dark/40 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-2xl animate-in zoom-in-95 duration-200">
             <div className="flex items-start gap-4 mb-5">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald/10 text-emerald">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald/10 text-emerald">
                 <ShieldCheck className="h-6 w-6" />
               </div>
               <div>
-                <h1 className="text-xl font-black text-slate-950">Sessão</h1>
-                <p className="text-sm text-slate-500">Ajuste o tempo de inatividade.</p>
+                <h1 className="text-xl font-black text-foreground">Sessão</h1>
+                <p className="text-sm text-muted-foreground">Ajuste o tempo de inatividade.</p>
               </div>
             </div>
 
             <div className="space-y-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-widest text-slate-400 mb-3">Tempo para bloqueio</p>
+                <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-3">Bloqueio automático</p>
                 <div className="flex flex-wrap gap-2">
-                  {TIMEOUT_OPTIONS.map((opt) => (
+                  {IDLE_TIMEOUT_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
                       disabled={busy}
+                      aria-pressed={user.idleTimeoutMinutes === opt.value}
                       onClick={() => updateIdleTimeout(opt.value)}
                       className={`
                         flex-1 min-w-[80px] rounded-xl px-2 py-2.5 text-xs font-bold transition-all
                         ${user.idleTimeoutMinutes === opt.value
                           ? "bg-emerald text-white shadow-md shadow-emerald/20"
-                          : "bg-slate-50 text-slate-600 border border-slate-200 hover:border-emerald/40 hover:text-emerald"
+                          : "bg-muted text-muted-foreground border border-border hover:border-emerald/40 hover:text-emerald"
                         }
                       `}
                     >
@@ -448,7 +466,7 @@ export default function SessionLockProvider({ children }: { children: ReactNode 
                 <button
                   type="button"
                   onClick={() => setShowConfig(false)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+                  className="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground transition hover:bg-muted"
                 >
                   Fechar
                 </button>

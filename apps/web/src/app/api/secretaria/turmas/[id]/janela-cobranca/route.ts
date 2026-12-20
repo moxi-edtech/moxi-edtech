@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import { requireRoleInSchool } from "@/lib/authz";
 import { resolveRegimeAcademico } from "@/lib/academico/regime-academico";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 
@@ -19,7 +20,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
     if (!user) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
 
     const { id: turmaId } = await params;
-    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id);
+    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, new URL(_request.url).searchParams.get("escolaId"));
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 400 });
 
     const { data, error } = await (supabase as any)
@@ -54,6 +55,11 @@ export async function PUT(request: Request, { params }: RouteContext) {
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 400 });
 
+    if (body.escolaId || body.sessionId) {
+      const access = await requireRoleInSchool({ supabase: supabase as any, escolaId, roles: ["admin", "admin_escola", "staff_admin", "admin_financeiro", "financeiro"], productContext: "k12" });
+      if (access.error) return access.error;
+      if (!body.escolaId || !body.sessionId) return NextResponse.json({ ok: false, error: "Informe escola e ano lectivo." }, { status: 400 });
+    }
     const { data: turma, error: turmaError } = await (supabase as any)
       .from("turmas")
       .select("id, is_classe_exame, ano_letivo_id")
@@ -61,6 +67,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
       .eq("id", turmaId)
       .maybeSingle();
     if (turmaError) throw turmaError;
+    if (body.sessionId && turma?.ano_letivo_id !== body.sessionId) return NextResponse.json({ ok: false, error: "Turma fora do ano seleccionado." }, { status: 409 });
     if (!turma) return NextResponse.json({ ok: false, error: "Turma não encontrada." }, { status: 404 });
 
     const regime = await resolveRegimeAcademico(supabase, turmaId);
@@ -70,15 +77,18 @@ export async function PUT(request: Request, { params }: RouteContext) {
 
     const { data: ano, error: anoError } = await (supabase as any)
       .from("anos_letivos")
-      .select("id, data_inicio, data_fim")
+      .select("id, data_inicio, data_fim, ativo")
       .eq("escola_id", escolaId)
       .eq("id", turma.ano_letivo_id)
       .maybeSingle();
     if (anoError) throw anoError;
+    if (body.sessionId && ano?.ativo !== true) return NextResponse.json({ ok: false, error: "O ano seleccionado não está activo." }, { status: 409 });
     if (!ano?.data_inicio || !ano?.data_fim) {
       return NextResponse.json({ ok: false, error: "O ano letivo não tem datas completas configuradas." }, { status: 409 });
     }
-    if (dataInicio < String(ano.data_inicio).slice(0, 10) || dataFim < String(ano.data_fim).slice(0, 10) || dataFim < dataInicio) {
+    const validDate = (value: string) => { const date = new Date(value + "T00:00:00Z"); return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value; };
+    if (!validDate(dataInicio) || !validDate(dataFim)) return NextResponse.json({ ok: false, error: "Datas inválidas." }, { status: 400 });
+    if (dataInicio < String(ano.data_inicio).slice(0, 10) || dataInicio > String(ano.data_fim).slice(0, 10) || dataFim < String(ano.data_fim).slice(0, 10) || dataFim < dataInicio) {
       return NextResponse.json({ ok: false, error: "A janela deve começar dentro do ano letivo e terminar no fim do ano letivo ou depois dele." }, { status: 422 });
     }
 

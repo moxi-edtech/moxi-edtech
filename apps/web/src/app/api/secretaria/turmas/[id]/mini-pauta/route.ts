@@ -1,3 +1,5 @@
+import { readMarkedDocumentOffers, loadMarkedDocumentRows, raaDocumentKey } from "@/lib/pedagogico/raa-document-contract"
+import { loadDocumentCurricularSelections, documentSubjectEligible } from "@/lib/academico/matricula-curricular"
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -12,6 +14,9 @@ import {
   resolveModeloAvaliacao,
 } from '@/lib/academico/avaliacao-utils'
 import { ACTIVE_MATRICULA_STATUSES } from '@/lib/matriculas/status'
+import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
+import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
+
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -101,22 +106,26 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       .eq('ano', turma.ano_letivo)
       .maybeSingle()
 
-    const { data: periodosRows } = anoLetivo?.id
-      ? await supabase
-          .from('periodos_letivos')
-          .select('id, numero')
-          .eq('escola_id', escolaId)
-          .eq('ano_letivo_id', anoLetivo.id)
-          .eq('tipo', 'TRIMESTRE')
-          .order('numero', { ascending: true })
-      : { data: [] as any[] }
+    if (!anoLetivo?.id && Number(turma.ano_letivo) >= 2026) {
+      throw new CanonicalPeriodReadError("A turma não tem ano letivo oficial configurado.");
+    }
+    const periodosRows = anoLetivo?.id
+      ? await readVerifiedAcademicTrimesters(supabase, {
+          escolaId, anoLetivoId: anoLetivo.id, yearBase: Number(turma.ano_letivo),
+        })
+      : []
+    if (parsed.data.periodoNumero) {
+      requireVerifiedTrimester(periodosRows, { numero: parsed.data.periodoNumero })
+    }
 
+    const marked = (await readMarkedDocumentOffers(supabase, escolaId, turmaId, turmaDisciplina.id)).has(turmaDisciplina.id)
     const modelo = await resolveModeloAvaliacao({
       supabase,
       escolaId,
       cursoId: turma.curso_id,
       classeId: turma.classe_id,
       matriz,
+      turmaDisciplinaId: turmaDisciplina.id,
     })
 
     const componentesAtivos = buildComponentesAtivos(modelo.componentes)
@@ -149,7 +158,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     }
 
     const matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
-    const matriculaIds = matriculaRows.map((row: any) => row.id)
+    if (marked && matriculaRows.length >= 1000) throw new Error('Turma excede o limite de emissão segura.')
+    const selections = marked ? await loadDocumentCurricularSelections(supabase, escolaId, matriculaRows.map((row:any)=>row.id)) : new Map()
+    const eligibleRows = marked ? matriculaRows.filter((row:any)=>documentSubjectEligible(selections,row.id,parsed.data.disciplinaId)) : matriculaRows
+    const matriculaIds = eligibleRows.map((row: any) => row.id)
+    const freshRows = await loadMarkedDocumentRows(supabase, escolaId, turmaId, marked ? [turmaDisciplina.id] : [], matriculaIds)
 
     const notasPorMatricula = new Map<
       string,
@@ -161,7 +174,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }
     >()
 
-    if (matriculaIds.length > 0) {
+    if (!marked && matriculaIds.length > 0) {
       const { data: notasRows, error: notasError } = await supabase
         .from('notas')
         .select('valor, matricula_id, avaliacoes ( trimestre, turma_disciplina_id, tipo, nome, peso )')
@@ -228,15 +241,16 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     let diretorNome: string | null = null
     if (turma.diretor_turma_id) {
       const { data: diretor } = await supabase
-        .from('escola_users')
-        .select('user_id')
+        .from('professores')
+        .select('profile_id')
         .eq('id', turma.diretor_turma_id)
+        .eq('escola_id', escolaId)
         .maybeSingle()
-      if (diretor?.user_id) {
+      if (diretor?.profile_id) {
         const { data: profile } = await supabase
           .from('profiles')
           .select('nome')
-          .eq('user_id', diretor.user_id)
+          .eq('user_id', diretor.profile_id)
           .maybeSingle()
         diretorNome = (profile as any)?.nome ?? null
       }
@@ -279,7 +293,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         trimestresAtivos: periodoSelecionado ? [periodoSelecionado] : trimestresAtivos,
         mostrarTrimestresInativos: !periodoSelecionado,
       },
-      alunos: matriculaRows.map((row: any, index: number) => {
+      alunos: eligibleRows.map((row: any, index: number) => {
+        if (marked) {
+          const term = (n:number) => {
+            const fresh = freshRows.get(raaDocumentKey(row.id,turmaDisciplina.id,n))
+            if (!fresh) throw new Error('RAA_DOCUMENT_SCOPE_INCOMPLETE')
+            const selected = parsed.data.periodoNumero
+            return { mac: !selected || selected===n ? fresh.mac : null, npp:null, npt: !selected || selected===n ? fresh.npt : null, mt: !selected || selected===n ? fresh.mt : null }
+          }
+          const sexo = row?.alunos?.profiles?.sexo
+          return { id: row.alunos?.id, numero: row.numero_chamada ?? index+1, nome: row.alunos?.nome ?? 'Sem nome', genero: sexo==='F'||sexo==='f'?'F':'M', trim1:term(1), trim2:term(2), trim3:term(3), mfd: parsed.data.periodoNumero ? null : freshRows.get(raaDocumentKey(row.id,turmaDisciplina.id,3))?.mfd_percurso ?? null, obs:'' }
+        }
         const stats = notasPorMatricula.get(row.id)
         const t1 = usarTrimestres ? calcularNota(stats, 1) : null
         const t2 = usarTrimestres ? calcularNota(stats, 2) : null
@@ -311,6 +335,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     return NextResponse.json({ ok: true, payload })
   } catch (e) {
+    if (e instanceof CanonicalPeriodReadError) {
+      return NextResponse.json({ ok: false, code: e.code, error: e.message }, { status: e.status });
+    }
     const message = e instanceof Error ? e.message : String(e)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }

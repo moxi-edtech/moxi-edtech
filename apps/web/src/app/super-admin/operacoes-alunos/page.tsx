@@ -10,7 +10,7 @@ export default function Page() {
       <AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="student_reclassification" />
       <DashboardHeader
         title="Operações de Alunos"
-        description="Reclassificação de turma com atualização de propinas, pagamentos e auditoria."
+        description="Reclassifique alunos e actualize a situação financeira."
       />
       <StudentReclassificationTool />
     </>

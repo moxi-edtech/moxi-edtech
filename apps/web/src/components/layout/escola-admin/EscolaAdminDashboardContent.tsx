@@ -5,23 +5,25 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertCircle, ArrowRight, Wallet, TrendingUp, RefreshCw } from "lucide-react";
 import { motion, AnimatePresence, Variants } from "framer-motion";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import KpiSection      from "./KpiSection";
 import NoticesSection  from "./NoticesSection";
 import OperationalFeedSection from "./OperationalFeedSection";
-import AcademicSection from "./AcademicSection";
 import PostWizardChecklist from "./PostWizardChecklist";
+import { OperationsDashboardHeading, OperationsDashboardOverview, OperationsDashboardAcademicSections } from "./OperationsDashboardSections";
+import AcademicDashboardMetrics, { type AcademicCounts } from "./AcademicDashboardMetrics";
+import GradeProgressCard from "../operacoes/GradeProgressCard";
 import QuickActionsSection from "./QuickActionsSection";
 import ChartsSection   from "./ChartsSection";
 import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub";
 import { EstadoVitalBanner } from "./EstadoVitalBanner";
 import RadarFinanceiroCard from "./RadarFinanceiroCard";
 import SecaoLabel from "@/components/shared/SecaoLabel";
-import { RadarOperacional, type OperationalAlert } from "@/components/feedback/FeedbackSystem";
 import { EstadoVazio } from "@/components/harmonia";
 import { useEscolaId } from "@/hooks/useEscolaId";
-import { buildPortalHref } from "@/lib/navigation";
-import PricingConfigurationModal from "@/components/financeiro/PricingConfigurationModal";
+import { buildPortalHref, buildContextualPortalHref } from "@/lib/navigation";
+import { feeConfigurationReviews, type OperationalFeeConfiguration } from "@/lib/setupStateContract";
+import { PortalSheet } from "@/components/portal/ui/PortalSheet";
 
 import type {
   KpiStats,
@@ -42,19 +44,24 @@ type Props = {
   mode?:                "admin" | "operacoes";
   escolaNome?:          string;
   anoLetivo?:           string;
+  academicYearId?:      string | null;
   loading?:             boolean;
   error?:               string | null;
   notices?:             Aviso[];
   charts?:              DashboardCharts;
   stats:                KpiStats;
+  academicCounts?:     AcademicCounts | null;
   pendingTurmasCount?:  number | null;
   operationalSnapshot?: OperationalSnapshot;
   curriculoPendencias?: CurriculoPendencias;
   setupStatus:          SetupStatus;
-  missingPricingCount?: number;
+  missingPricingCount?: number | null;
+  feeConfiguration?: OperationalFeeConfiguration | null;
   financeiroHref?:      string;
   inadimplenciaTop?:    InadimplenciaTopRow[];
   pagamentosRecentes?:  PagamentoRecenteRow[];
+  pagamentosRecentesDisponivel?: boolean;
+  inadimplenciaDisponivel?: boolean;
   receitaResumo?: {
     previsto: number;
     realizado: number;
@@ -153,21 +160,21 @@ function FinanceCard({ icon, iconBg, title, subtitle, linkHref, linkLabel, child
   children:   React.ReactNode;
 }) {
   return (
-    <motion.div variants={itemVariants} className={`flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md`}>
-      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+    <motion.div variants={itemVariants} className={`flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:shadow-md`}>
+      <div className="flex items-center justify-between border-b border-border px-5 py-4">
         <div className="flex items-center gap-3">
           <div className={`p-2 rounded-lg ${iconBg}`}>{icon}</div>
           <div>
             <SecaoLabel className="text-emerald">Financeiro</SecaoLabel>
-            <h3 className="mt-1 text-sm font-bold tracking-tight text-slate-900">{title}</h3>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{subtitle}</p>
+            <h3 className="mt-1 text-sm font-bold tracking-tight text-foreground">{title}</h3>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{subtitle}</p>
           </div>
         </div>
         <Link href={linkHref} className="text-[11px] font-bold uppercase tracking-wider text-emerald hover:underline">
           {linkLabel}
         </Link>
       </div>
-      <div className="px-5 divide-y divide-slate-100 flex-1">{children}</div>
+      <div className="px-5 divide-y divide-border flex-1">{children}</div>
     </motion.div>
   );
 }
@@ -186,7 +193,7 @@ function StatusPill({ status }: { status: string | null }) {
   if (s === "failed" || s === "falhado") {
     return <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">Falhado</span>;
   }
-  return <span className="text-xs text-slate-400">{status ? status[0].toUpperCase() + status.slice(1) : "—"}</span>;
+  return <span className="text-xs text-muted-foreground">{status ? status[0].toUpperCase() + status.slice(1) : "—"}</span>;
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
@@ -196,28 +203,34 @@ export default function EscolaAdminDashboardContent({
   mode = "admin",
   escolaNome,
   anoLetivo,
+  academicYearId,
   loading,
   error,
   notices = [],
   charts,
   stats,
+  academicCounts,
   pendingTurmasCount,
   operationalSnapshot,
   curriculoPendencias,
   setupStatus,
-  missingPricingCount = 0,
+  missingPricingCount = null,
+  feeConfiguration = null,
   financeiroHref,
   inadimplenciaTop = [],
   pagamentosRecentes = [],
+  pagamentosRecentesDisponivel = true,
+  inadimplenciaDisponivel = true,
   receitaResumo,
   caixaResumo,
   estadoVital,
 }: Props) {
   const [mounted, setMounted] = useState(false);
   const router = useRouter();
+  const pathname=usePathname();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [dynamicPacingTarget, setDynamicPacingTarget] = useState(70);
-  const [pricingModalOpen, setPricingModalOpen] = useState(false);
+  const [revenueDetailsOpen, setRevenueDetailsOpen] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -232,19 +245,6 @@ export default function EscolaAdminDashboardContent({
     setIsRefreshing(true);
     router.refresh();
     setTimeout(() => setIsRefreshing(false), 800);
-  };
-
-  const handleRadarAction = (alert: OperationalAlert) => {
-    if (alert.id === "precos-pendentes") {
-      setPricingModalOpen(true);
-      return;
-    }
-    if (alert.link) router.push(alert.link);
-  };
-
-  const closePricingModal = () => {
-    setPricingModalOpen(false);
-    router.refresh();
   };
 
   const { escolaSlug } = useEscolaId();
@@ -296,96 +296,13 @@ export default function EscolaAdminDashboardContent({
     return () => clearTimeout(timer);
   }, [percentualReceitaBar]);
 
-  const radarAlerts: OperationalAlert[] = [];
-  if (typeof pendingTurmasCount === "number" && pendingTurmasCount > 0) {
-    radarAlerts.push({
-      id: "turmas-pendentes",
-      severity: pendingTurmasCount >= 5 ? "critical" : "warning",
-      categoria: "academico",
-      titulo: `${pendingTurmasCount} turma${pendingTurmasCount > 1 ? "s" : ""} pendente${pendingTurmasCount > 1 ? "s" : ""} de validação`,
-      descricao: "Revise turmas para liberar matrículas e financeiro.",
-      count: pendingTurmasCount,
-      link: buildPortalHref(escolaParam, `/${portalBase}/turmas?status=pendente`),
-      link_label: "Ver turmas",
-    });
-  }
-  if (missingPricingCount > 0) {
-    radarAlerts.push({
-      id: "precos-pendentes",
-      severity: "warning",
-      categoria: "financeiro",
-      titulo: `${missingPricingCount} turma${missingPricingCount > 1 ? "s" : ""} sem preço completo`,
-      descricao: "Defina matrícula e mensalidade aqui, sem sair do radar.",
-      link: buildPortalHref(escolaParam, `/${portalBase}/configuracoes/mensalidades`),
-      link_label: "Configurar preços",
-    });
-  }
+  // The canonical Assist/Estado da escola owns the actual findings. Only a
+  // discreet entry point remains when there is something to check.
+  const assistReview=(pendingTurmasCount??0)>0||missingPricingCount===null||missingPricingCount>0||feeConfigurationReviews(feeConfiguration).length>0;
+  const assistHref=buildContextualPortalHref(escolaParam,"/admin/configuracoes/sistema"+(academicYearId?"?ano_letivo_id="+encodeURIComponent(academicYearId):""),pathname);
 
-  return (
-    <motion.div
-      initial="hidden"
-      animate="visible"
-      variants={containerVariants}
-      className="space-y-8 pb-12"
-    >
-
-      {/* ── 1. HEADER ────────────────────────────────────────────────────────── */}
-      <motion.div variants={itemVariants} className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-black leading-none tracking-tight text-slate-900">
-            {dashboardTitle}
-          </h1>
-          <div className="mt-2 flex items-center gap-2">
-            <p className="text-sm font-medium text-slate-500">{saudacao}</p>
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5">
-                <div className="h-1.5 w-1.5 rounded-full bg-emerald animate-pulse" />
-                <span className="text-[9px] font-black uppercase tracking-[0.2em] text-emerald">Live</span>
-              </div>
-              <button
-                onClick={handleRefresh}
-                disabled={isRefreshing}
-                className={`flex items-center justify-center p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-all ${
-                  isRefreshing ? "animate-spin text-emerald" : ""
-                }`}
-                title="Atualizar dados"
-              >
-                <RefreshCw className="h-3 w-3" />
-              </button>
-            </div>
-            {escolaNome && <p className="text-sm font-medium text-slate-400">· {escolaNome}</p>}
-          </div>
-        </div>
-      </motion.div>
-
-      {/* ── 1.1 ESTADO VITAL (Organismo Vivo) ────────────────────────────────── */}
-      {estadoVital && (
-        <motion.div variants={itemVariants}>
-          <EstadoVitalBanner estado={estadoVital} />
-        </motion.div>
-      )}
-
-      {/* ── 2. RADAR ─────────────────────────────────────────────────────────── */}
-      <motion.div variants={itemVariants}>
-        <RadarOperacional
-          alerts={radarAlerts}
-          role={mode === "operacoes" ? "secretaria" : "admin"}
-          variant={mode === "operacoes" ? "compact" : "default"}
-          onAction={handleRadarAction}
-        />
-      </motion.div>
-
-      <PricingConfigurationModal
-        open={pricingModalOpen}
-        escolaId={escolaParam}
-        onClose={closePricingModal}
-      />
-
-      {/* Foco da operação e Fila operacional vivem agora no OperacoesPainelHub,
-          abertos por modal — mantêm-se acessíveis sem pesar na página. */}
-
-      {/* ── 3. KPIs ──────────────────────────────────────────────────────────── */}
-      <motion.div variants={itemVariants}>
+  const kpiSection = (
+    <motion.div variants={itemVariants}>
         <KpiSection
           escolaId={escolaId}
           stats={stats}
@@ -394,24 +311,25 @@ export default function EscolaAdminDashboardContent({
           error={error}
           setupStatus={setupStatus}
           operationalSnapshot={operationalSnapshot}
+          academicYearId={academicYearId}
           financeiroHref={financeiroHref}
           portalBase={portalBase}
           alunoSeries={charts?.alunosPorMes}
+          financialOnly={isOperacoes}
         />
       </motion.div>
-
-      {/* ── 4. DESEMPENHO FINANCEIRO (COMPETÊNCIA E CAIXA) ─────────────────────── */}
-      {hasMovimentoReceita && (
-        <motion.section variants={itemVariants} className="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-md">
-          <div className="flex flex-col md:flex-row items-start justify-between gap-6 mb-8 relative z-10">
+  );
+  const revenueSection = (
+    <motion.section variants={itemVariants} className="relative min-w-0 overflow-hidden rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md min-[1700px]:p-6">
+          <div className="relative z-10 mb-5 flex flex-col items-start justify-between gap-4 min-[1700px]:mb-8 min-[1700px]:gap-6 md:flex-row">
             <div className="space-y-4 flex-1">
               <div className="space-y-1">
-                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Recebido no Mês (Caixa)</p>
+                <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Recebido no Mês (Caixa)</p>
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
-                  <div className="text-2xl font-black tracking-tight text-slate-900">
+                  <div className="text-2xl font-black tracking-tight text-foreground">
                     {mounted ? moeda.format(realizadoReceita) : "—"}
                   </div>
-                  <span className="text-sm font-medium text-slate-400">
+                  <span className="text-sm font-medium text-muted-foreground">
                     {hasMetaReceita
                       ? `de ${mounted ? moeda.format(previstoReceita) : "—"} previstos`
                       : "sem previsão definida"}
@@ -427,16 +345,16 @@ export default function EscolaAdminDashboardContent({
 
               <div className="flex flex-wrap items-center gap-6">
                  <div className="space-y-1">
-                   <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Cobrança da Competência</p>
+                   <p className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground">Cobrança da Competência</p>
                    <div className="flex items-center gap-2">
-                     <span className="text-sm font-black text-slate-700">{mounted ? moeda.format(pagoCompetencia) : "—"}</span>
-                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{percentualCompetencia}%</span>
+                     <span className="text-sm font-black text-foreground">{mounted ? moeda.format(pagoCompetencia) : "—"}</span>
+                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">{percentualCompetencia}%</span>
                    </div>
                  </div>
-                 <div className="grid grid-cols-1 gap-1 text-[10px] text-slate-500 sm:grid-cols-3 sm:gap-3">
-                   <span>Mensalidades: <strong className="text-slate-700">{mounted ? moeda.format(caixaMensalidades) : "—"}</strong></span>
-                   <span>Dívidas antigas: <strong className="text-slate-700">{mounted ? moeda.format(caixaDividasAnteriores) : "—"}</strong></span>
-                   <span>Serviços: <strong className="text-slate-700">{mounted ? moeda.format(caixaServicos) : "—"}</strong></span>
+                 <div className="grid grid-cols-1 gap-1 text-[10px] text-muted-foreground sm:grid-cols-3 sm:gap-3">
+                   <span>Mensalidades: <strong className="text-foreground">{mounted ? moeda.format(caixaMensalidades) : "—"}</strong></span>
+                   <span>Dívidas antigas: <strong className="text-foreground">{mounted ? moeda.format(caixaDividasAnteriores) : "—"}</strong></span>
+                   <span>Serviços: <strong className="text-foreground">{mounted ? moeda.format(caixaServicos) : "—"}</strong></span>
                  </div>
                  {isAcimaDaMeta && (
                    <div className="flex items-center gap-2 p-2 rounded-xl bg-amber-50 border border-amber-100 max-w-xs">
@@ -463,13 +381,13 @@ export default function EscolaAdminDashboardContent({
           </div>
 
           <div className="relative mt-2">
-            <div className="h-2 overflow-hidden rounded-full bg-slate-50 border border-slate-100">
+            <div className="h-2 overflow-hidden rounded-full bg-muted border border-border">
               <motion.div
                 initial={{ width: 0 }}
                 animate={{ width: `${progress}%` }}
                 transition={{ duration: 1.5, ease: [0.16, 1, 0.3, 1] }}
                 className={`h-full rounded-full ${
-                  hasMovimentoReceita ? "bg-emerald" : "bg-slate-300"
+                  hasMovimentoReceita ? "bg-emerald" : "bg-border"
                 }`}
               />
             </div>
@@ -477,12 +395,12 @@ export default function EscolaAdminDashboardContent({
             {/* Pacing marker (Target based on days of the month elapsed) */}
             {hasMetaReceita && mounted && (
               <div 
-                className="absolute top-0 bottom-0 w-0.5 bg-slate-200 z-10 flex flex-col items-center"
+                className="absolute top-0 bottom-0 w-0.5 bg-border z-10 flex flex-col items-center"
                 style={{ left: `${dynamicPacingTarget}%` }}
               >
-                <div className="w-1.5 h-1.5 rounded-full bg-slate-400 -mt-0.5" />
-                <div className="absolute top-3 bg-white border border-slate-100 px-1 py-0.5 rounded shadow-sm">
-                  <span className="text-[8px] font-black text-slate-400 whitespace-nowrap">
+                <div className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50 -mt-0.5" />
+                <div className="absolute top-3 bg-card border border-border px-1 py-0.5 rounded shadow-sm">
+                  <span className="text-[8px] font-black text-muted-foreground whitespace-nowrap">
                     HOJE {dynamicPacingTarget}%
                   </span>
                 </div>
@@ -490,12 +408,144 @@ export default function EscolaAdminDashboardContent({
             )}
           </div>
           
-          <div className="mt-5 flex items-center justify-between text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+          <div className="mt-5 flex items-center justify-between text-[9px] font-bold text-muted-foreground uppercase tracking-wider">
             <p>0% Iniciado</p>
-            <p className="text-slate-900">Actual: {displayPercentualReceita}%</p>
+            <p className="text-foreground">Actual: {displayPercentualReceita}%</p>
             <p>100% Meta Final</p>
           </div>
         </motion.section>
+  );
+
+  return (
+    <motion.div
+      initial="hidden"
+      animate="visible"
+      variants={containerVariants}
+      className={isOperacoes ? "operations-dashboard-flow w-full min-w-0 max-w-full pb-10" : "min-w-0 space-y-5 pb-8 min-[1700px]:space-y-8 min-[1700px]:pb-12"} style={isOperacoes ? { containerType: "inline-size" } : undefined}
+    >
+
+      {/* ── 1. HEADER ────────────────────────────────────────────────────────── */}
+      <motion.div variants={itemVariants}>
+        {isOperacoes ? <OperationsDashboardHeading title="Direção" description={escolaNome || "Visão geral da escola"}/> : <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-black leading-none tracking-tight text-foreground min-[1700px]:text-3xl">
+            {dashboardTitle}
+          </h1>
+          <div className="mt-2 flex flex-wrap items-center gap-2 min-[1700px]:flex-nowrap">
+            <p className="text-sm font-medium text-muted-foreground">{saudacao}</p>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5">
+                <div className="h-1.5 w-1.5 rounded-full bg-emerald animate-pulse" />
+                <span className="text-[9px] font-black uppercase tracking-[0.2em] text-emerald">Live</span>
+              </div>
+              <button
+                onClick={handleRefresh}
+                disabled={isRefreshing}
+                className={`flex items-center justify-center p-1 rounded-full text-muted-foreground hover:text-foreground/80 hover:bg-muted transition-all ${
+                  isRefreshing ? "animate-spin text-emerald" : ""
+                }`}
+                title="Atualizar dados"
+              >
+                <RefreshCw className="h-3 w-3" />
+              </button>
+            </div>
+            {escolaNome && <p className="text-sm font-medium text-muted-foreground">· {escolaNome}</p>}
+          </div>
+        </div>
+        </div>}
+      </motion.div>
+
+      {/* Na secretaria, contexto e pendências formam uma única região de leitura.
+          Não alteramos os componentes, os links ou o modo Administração. */}
+      <div className={isOperacoes ? "min-w-0 space-y-4 empty:hidden" : "contents"}>
+        {estadoVital && (
+          <motion.div variants={itemVariants} className="min-w-0">
+            <EstadoVitalBanner estado={estadoVital} compact={isOperacoes} calendarHref={isOperacoes ? buildPortalHref(escolaParam, "/operacoes/calendario") : undefined} />
+          </motion.div>
+        )}
+        {assistReview&&<div className="flex min-w-0 flex-wrap justify-end"><Link href={assistHref} className="inline-flex min-w-0 max-w-full min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 rounded-xl"><span className="min-w-0 break-words">Assist · Ver pendências</span> <ArrowRight size={16} className="shrink-0"/></Link></div>}
+      </div>
+
+      {/* Foco da operação e Fila operacional vivem agora no OperacoesPainelHub,
+          abertos por modal — mantêm-se acessíveis sem pesar na página. */}
+
+      {isOperacoes ? (
+        <OperacoesPainelHub
+          escolaId={escolaId}
+          dashboardLayout
+          operationalSnapshot={operationalSnapshot}
+          charts={charts}
+          onRefreshDashboard={handleRefresh}
+          dashboardRefreshing={isRefreshing}
+          afterCounters={
+            <>
+              <OperationsDashboardAcademicSections
+                progress={academicYearId && !error ? <GradeProgressCard escolaId={escolaId} portalBase="operacoes"/> : undefined}
+                quickActions={<QuickActionsSection escolaId={escolaId} setupStatus={setupStatus} portalBase={portalBase} />}
+                metrics={<AcademicDashboardMetrics counts={error || loading ? null : academicCounts ?? null}
+                  scope={JSON.stringify([escolaId, academicYearId, mode])}
+                  links={{alunos:buildPortalHref(escolaParam,"/operacoes/alunos"),turmas:buildPortalHref(escolaParam,"/operacoes/turmas"),professores:buildPortalHref(escolaParam,"/operacoes/professores"),avaliacoes:buildPortalHref(escolaParam,"/operacoes/notas")}}/>}
+              />
+              <OperationsDashboardOverview title="Propinas" description="Propinas do ano activo · pendentes não vencidas">
+                {kpiSection}
+              </OperationsDashboardOverview>
+              {hasMovimentoReceita && (
+                <section aria-label="Recebido neste mês" className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-medium text-muted-foreground">Recebido neste mês (caixa)</h2>
+                    <button type="button" aria-haspopup="dialog" aria-expanded={revenueDetailsOpen} onClick={() => setRevenueDetailsOpen(true)} className="text-sm font-medium text-emerald underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      Ver detalhes
+                    </button>
+                  </div>
+                  <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">{mounted ? moeda.format(realizadoReceita) : "—"}</p>
+                  {hasMetaReceita ? (
+                    <>
+                      <div role="progressbar" aria-label="Recebido em relação ao previsto" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, displayPercentualReceita))} aria-valuetext={displayPercentualReceita + "% do previsto"} className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div className="h-full rounded-full bg-emerald" style={{ width: Math.max(0, Math.min(100, displayPercentualReceita)) + "%" }} />
+                      </div>
+                      <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+                        <span>{displayPercentualReceita}% do previsto</span>
+                        <span>{mounted ? moeda.format(previstoReceita) : "—"}</span>
+                      </div>
+                    </>
+                  ) : <p className="mt-2 text-sm text-muted-foreground">Sem previsão definida</p>}
+                  {hasMetaReceita && rawPercentualReceita > 100 && <p className="mt-2 text-xs text-muted-foreground">Caixa acima do previsto; pode incluir dívidas antigas, adiantamentos ou serviços.</p>}
+                </section>
+              )}
+              <PortalSheet open={revenueDetailsOpen && hasMovimentoReceita} onClose={() => setRevenueDetailsOpen(false)} size="medium" title="Detalhes financeiros do mês" description="Recebimentos em caixa e cobrança da competência">
+                {hasMovimentoReceita && (
+                  <dl className="divide-y divide-border rounded-xl border border-border bg-card px-4">
+                    {[
+                      ["Recebido no mês (caixa)", realizadoReceita],
+                      ["Previsto no mês", hasMetaReceita ? previstoReceita : null],
+                      ["Cobrança da competência", pagoCompetencia],
+                      ["Mensalidades", caixaMensalidades],
+                      ["Dívidas antigas", caixaDividasAnteriores],
+                      ["Serviços", caixaServicos],
+                    ].map(([label, value]) => (
+                      <div key={label} className="flex flex-wrap items-baseline justify-between gap-2 py-3 text-sm">
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="font-semibold tabular-nums text-foreground">{typeof value === "number" && mounted ? moeda.format(value) : "—"}</dd>
+                      </div>
+                    ))}
+                    {hasMetaReceita && (
+                      <div className="flex flex-wrap justify-between gap-2 py-3 text-sm">
+                        <dt className="text-muted-foreground">Competência liquidada</dt>
+                        <dd className="font-semibold">{percentualCompetencia}%</dd>
+                      </div>
+                    )}
+                    {hasMetaReceita && rawPercentualReceita > 100 && <div className="py-3 text-sm text-muted-foreground">O caixa pode incluir propinas de meses anteriores, adiantamentos ou serviços.</div>}
+                  </dl>
+                )}
+              </PortalSheet>
+            </>
+          }
+        />
+      ) : (
+        <>
+          {kpiSection}
+          {hasMovimentoReceita && revenueSection}
+        </>
       )}
 
       {/* ── 5. CHARTS (admin) — em operações abre no hub ─────────────────────── */}
@@ -513,7 +563,7 @@ export default function EscolaAdminDashboardContent({
 
       {/* ── 6. FINANCE CARDS (admin) — em operações vive no hub ──────────────── */}
       {!isOperacoes && (
-      <section className="grid gap-6 lg:grid-cols-2">
+      <section className="grid gap-4 min-[1280px]:grid-cols-2 min-[1700px]:gap-6">
         <FinanceCard
           iconBg="bg-emerald-50 text-emerald"
           icon={<Wallet className="h-4 w-4" />}
@@ -523,7 +573,9 @@ export default function EscolaAdminDashboardContent({
           linkLabel="Ver histórico"
         >
           <AnimatePresence mode="popLayout">
-            {pagamentosRecentes.length === 0 ? (
+            {!pagamentosRecentesDisponivel ? (
+              <p role="status" className="py-8 text-center text-sm text-muted-foreground">Não foi possível consultar os pagamentos. Abra o histórico ou actualize a página.</p>
+            ) : pagamentosRecentes.length === 0 ? (
               <div className="py-8">
                 <EstadoVazio tipo="notificacoes.nenhuma" />
               </div>
@@ -534,21 +586,21 @@ export default function EscolaAdminDashboardContent({
                   initial={{ opacity: 0, x: -10 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: idx * 0.05 }}
-                  className="flex items-center justify-between gap-3 py-2.5 group/row transition-colors hover:bg-slate-50/50"
+                  className="flex items-center justify-between gap-3 py-2.5 group/row transition-colors hover:bg-muted/50"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-slate-900 truncate group-hover/row:text-emerald transition-colors">
+                    <p className="text-sm font-bold text-foreground truncate group-hover/row:text-emerald transition-colors">
                       {p.aluno_nome?.trim() || "Aluno não identificado"}
                     </p>
-                    <p className="text-[11px] font-medium text-slate-400">{formatMetodoPagamento(p.metodo)}</p>
+                    <p className="text-[11px] font-medium text-muted-foreground">{formatMetodoPagamento(p.metodo)}</p>
                   </div>
                   <div className="flex items-center gap-4 flex-shrink-0">
                     <StatusPill status={p.status} />
                     <div className="text-right">
-                      <p className="text-sm font-black text-slate-900">
+                      <p className="text-sm font-black text-foreground">
                         {mounted ? moeda.format(Number(p.valor_pago ?? 0)) : "—"}
                       </p>
-                      <p className="text-[10px] font-bold text-slate-400">
+                      <p className="text-[10px] font-bold text-muted-foreground">
                         {mounted && p.created_at
                           ? new Date(p.created_at).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })
                           : "—"}
@@ -562,6 +614,7 @@ export default function EscolaAdminDashboardContent({
 
         <RadarFinanceiroCard
           items={inadimplenciaTop}
+          available={inadimplenciaDisponivel}
           linkHref={radarFinanceiroHref}
           isOperacoes={isOperacoes}
         />
@@ -569,27 +622,26 @@ export default function EscolaAdminDashboardContent({
       )}
 
       {/* ── 7. OPERAÇÃO (só em modo operações) ───────────────────────────────── */}
-      {isOperacoes && (
-        <motion.div variants={itemVariants}>
-          <OperacoesPainelHub
-            escolaId={escolaId}
-            operationalSnapshot={operationalSnapshot}
-            charts={charts}
-          />
-        </motion.div>
-      )}
+      {!isOperacoes && <motion.div variants={itemVariants}>
+        <OperacoesPainelHub
+          escolaId={escolaId}
+          operationalSnapshot={operationalSnapshot}
+          charts={charts}
+          onlyReopen
+        />
+      </motion.div>}
 
       {/* ── 8. BOTTOM GRID (gestão) ──────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-3 lg:items-start">
-        <div className="space-y-8 lg:col-span-2">
-          <motion.div variants={itemVariants}>
+      <div className="grid min-w-0 grid-cols-1 gap-5 min-[1280px]:grid-cols-3 min-[1280px]:items-start min-[1700px]:gap-8">
+        <div className="min-w-0 space-y-5 min-[1280px]:col-span-2 min-[1700px]:space-y-8">
+          {!isOperacoes && <motion.div variants={itemVariants}>
             <QuickActionsSection escolaId={escolaId} setupStatus={setupStatus} portalBase={portalBase} />
-          </motion.div>
+          </motion.div>}
           <motion.div variants={itemVariants}>
             <NoticesSection escolaId={escolaId} notices={notices} portalBase={portalBase} />
           </motion.div>
         </div>
-        <div className="space-y-8">
+        <div className="min-w-0 space-y-5 min-[1700px]:space-y-8">
           <motion.div variants={itemVariants}>
             <PostWizardChecklist
               setupStatus={setupStatus}

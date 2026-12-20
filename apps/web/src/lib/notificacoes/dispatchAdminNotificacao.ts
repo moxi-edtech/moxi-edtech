@@ -3,13 +3,15 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import { buildAdminNotificacao, type AdminNotificacaoKey } from "./admin";
-import { getSupabaseServerClient } from "@/lib/supabase-server";
+import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { K12_ADMIN_ROLE_GROUP, K12_OPERACOES_PRIMARY_ROLE } from "@/lib/roles";
 
 type AdminRecipient = {
   user_id: string;
   role: string;
 };
+
+import { signalCommittedPushNotifications } from "./signalCommittedPushNotifications";
 
 type DispatchParams = {
   supabase?: SupabaseClient<Database> | null;
@@ -45,8 +47,8 @@ export async function dispatchAdminNotificacao({
   actorRole = null,
   agrupamentoTTLHoras = 24,
 }: DispatchParams) {
-  const client = supabase ?? getSupabaseServerClient();
-  if (!client) {
+  const client = supabase ?? await supabaseServerTyped<Database>().catch(() => null);
+  if (!client || (!supabase && !(await client.auth.getUser()).data.user)) {
     console.warn("[dispatchAdminNotificacao] Supabase client indisponível.");
     return { ok: false, reason: "client_unavailable" };
   }
@@ -141,6 +143,10 @@ export async function dispatchAdminNotificacao({
     console.error("[dispatchAdminNotificacao] insert error:", insertError.message);
     return { ok: false, reason: "insert_error" };
   }
+
+  // This runs only after the notification rows were committed; failures are
+  // non-blocking because the five-minute recovery worker scans the database.
+  await signalCommittedPushNotifications({ escolaId, eventoId: evento.id });
 
   return { ok: true, notified: inserts.length };
 }

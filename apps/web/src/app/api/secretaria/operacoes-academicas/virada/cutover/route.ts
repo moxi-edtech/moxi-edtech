@@ -39,6 +39,44 @@ export async function POST(request: Request) {
     const parsed = Body.safeParse(body);
     if (!parsed.success) return NextResponse.json({ ok: false, error: "Dados inválidos" }, { status: 400 });
 
+    const { data: target, error: targetError } = await supabase.from("anos_letivos")
+      .select("ano").eq("escola_id", escolaId).eq("id", parsed.data.to_session_id).maybeSingle();
+    if (targetError) throw targetError;
+    if (!target) return NextResponse.json({ ok: false, error: "Ano de destino inválido." }, { status: 404 });
+    const { data: released, error: releaseError } = await (supabase as any).rpc("academic_year_transition_is_released", {
+      p_escola_id: escolaId, p_ano_base: target.ano, p_from_session_id: parsed.data.from_session_id,
+    });
+    if (releaseError) throw releaseError;
+    if (released !== true) return NextResponse.json({
+      ok: false, code: "ACADEMIC_YEAR_RELEASE_REQUIRED", error: "Aguarde a liberação da virada pelo KLASSE.",
+    }, { status: 409 });
+
+    // Verify the destination MED year before any cutover/RAA mutation.
+    // The database activation trigger repeats this check transactionally.
+    const rpcLoose = supabase.rpc.bind(supabase) as unknown as (
+      fn: string,
+      args?: Record<string, unknown>
+    ) => Promise<LooseRpcResult>;
+    const { data: medReadiness, error: medError } = await rpcLoose("med_year_cutover_preflight", {
+      p_escola_id: escolaId,
+      p_ano_letivo_id: parsed.data.to_session_id,
+    });
+    if (medError) {
+      return NextResponse.json({
+        ok: false, code: "MED_YEAR_PREFLIGHT_FAILED",
+        error: "Não foi possível validar o calendário oficial do ano de destino.",
+      }, { status: 409 });
+    }
+    const med = medReadiness as { ok?: boolean; code?: string; ano_base?: number } | null;
+    if (med?.ok !== true) {
+      return NextResponse.json({
+        ok: false, code: med?.code ?? "MED_YEAR_NOT_READY",
+        error: "Prepare o calendário MED, os trimestres e os vínculos dos cursos antes de ativar o ano.",
+        next_action: "Configurar o calendário oficial do ano de destino.",
+        calendar_readiness: med,
+      }, { status: 409 });
+    }
+
     const health = await buildCutoverHealthReport(supabase, escolaId);
     if (health.status === "BLOCKED" && parsed.data.cutover_mode !== "retroactive_pending") {
       return NextResponse.json(
@@ -52,11 +90,6 @@ export async function POST(request: Request) {
         { status: 409 }
       );
     }
-
-    const rpcLoose = supabase.rpc.bind(supabase) as unknown as (
-      fn: string,
-      args?: Record<string, unknown>
-    ) => Promise<LooseRpcResult>;
 
     const rpcName = parsed.data.cutover_mode === "retroactive_pending"
       ? "cutover_ano_letivo_retroativo"

@@ -1,39 +1,41 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useMemo } from "react";
+import { usePathname } from "next/navigation";
 import AppShell from "@/components/layout/klasse/AppShell";
-import { professorNavItems } from "@/lib/professorNav";
+import { getProfessorNavItems } from "@/lib/professorNav";
 import { ProfessorBottomNav } from "@/components/professor/layout/ProfessorBottomNav";
-import { useEscolaId } from "@/hooks/useEscolaId";
+import { ProfessorDirectionProvider, useProfessorDirection } from "./ProfessorDirectionContext";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 
 export default function ProfessorPortalLayout({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
   const pathname = usePathname() ?? "";
-  const { escolaId, escolaSlug } = useEscolaId();
-  const escolaParam = getEscolaParamFromPath(pathname) ?? escolaSlug ?? escolaId;
+  const escolaParam = getEscolaParamFromPath(pathname);
 
-  useEffect(() => {
-    if (!escolaParam || !pathname.startsWith("/professor")) return;
-    router.replace(buildPortalHref(escolaParam, pathname));
-  }, [escolaParam, pathname, router]);
+  return <ProfessorDirectionProvider escola={escolaParam}><ProfessorPortalShell escolaParam={escolaParam} pathname={pathname}>{children}</ProfessorPortalShell></ProfessorDirectionProvider>;
+}
 
+function ProfessorPortalShell({ children, escolaParam, pathname }: { children: React.ReactNode; escolaParam: string | null; pathname: string }) {
+  const { state } = useProfessorDirection();
+  const canDirect = state.status === "ready" && state.items.length > 0;
   const mobileNavItems = useMemo(
     () =>
-      professorNavItems.map((item) => ({
+      getProfessorNavItems(canDirect).map((item) => ({
         ...item,
         href: buildPortalHref(escolaParam, item.path),
       })),
-    [escolaParam],
+    [escolaParam, canDirect],
   );
 
   return (
-    <AppShell
-      mobileNav={<ProfessorBottomNav items={mobileNavItems} activePath={pathname} />}
-      hideSidebarOnMobile
-    >
-      {children}
-    </AppShell>
+    <div className="klasse-portal-theme klasse-academic-mobile">
+      <AppShell
+        mobileNav={escolaParam ? <ProfessorBottomNav items={mobileNavItems} activePath={pathname} /> : null}
+        canDirectClass={canDirect}
+        hideSidebarOnMobile
+      >
+        {children}
+      </AppShell>
+    </div>
   );
 }

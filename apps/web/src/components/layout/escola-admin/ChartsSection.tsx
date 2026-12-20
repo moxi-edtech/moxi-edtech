@@ -21,8 +21,8 @@ import type { PagamentosResumo } from "./definitions";
 
 const KLASSE_GREEN  = klasseColors.green.DEFAULT;
 const KLASSE_GOLD   = klasseColors.gold.DEFAULT;
-const SLATE_GRID    = "rgba(148, 163, 184, 0.08)";
-const SLATE_TICK    = "#94a3b8";
+const SLATE_GRID    = "var(--border)";
+const SLATE_TICK    = "var(--muted-foreground)";
 
 // ─── Shared chart defaults ────────────────────────────────────────────────────
 
@@ -40,10 +40,10 @@ function ChartTooltip({
   if (!active || !payload?.length) return null;
 
   return (
-    <div className="rounded-lg border border-slate-700 bg-slate-950/95 px-3 py-2 text-xs shadow-lg">
-      {label ? <p className="mb-1 font-semibold text-slate-100">{label}</p> : null}
+    <div className="rounded-lg border border-border bg-klasse-dark/95 px-3 py-2 text-xs shadow-lg">
+      {label ? <p className="mb-1 font-semibold text-white/90">{label}</p> : null}
       {payload.map((item) => (
-        <p key={`${item.name}-${item.value}`} className="font-medium text-slate-300">
+        <p key={`${item.name}-${item.value}`} className="font-medium text-white/80">
           <span className="mr-2 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
           {item.name}: {Number(item.value ?? 0).toLocaleString("pt-AO")}
         </p>
@@ -70,24 +70,24 @@ function ChartCard({
   isOperacoes?: boolean;
 }) {
   return (
-    <div className={`min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md`}>
-      <div className="flex items-center gap-3 px-5 py-4 border-b border-slate-100">
+    <div className={`min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:shadow-md`}>
+      <div className="flex items-center gap-3 border-b border-border px-4 py-3 min-[1700px]:px-5 min-[1700px]:py-4">
         <div className={`p-2 rounded-lg ${iconBg}`}>{icon}</div>
         <div>
-          <h3 className="text-sm font-bold text-slate-900">{title}</h3>
-          <p className="text-xs text-slate-400">{subtitle}</p>
+          <h3 className="text-sm font-bold text-foreground">{title}</h3>
+          <p className="text-xs text-muted-foreground">{subtitle}</p>
         </div>
       </div>
-      <div className="p-5">{children}</div>
+      <div className="p-4 min-[1700px]:p-5">{children}</div>
     </div>
   );
 }
 
-function EmptyState() {
+function EmptyState({ message = "Sem dados disponíveis" }: { message?: string } = {}) {
   return (
-    <div className="flex flex-col h-full items-center justify-center gap-2 text-slate-300">
+    <div className="flex flex-col h-full items-center justify-center gap-2 text-muted-foreground">
       <BarChart3 className="h-10 w-10" />
-      <p className="text-sm font-medium text-slate-400">Sem dados disponíveis</p>
+      <p className="text-sm font-medium text-muted-foreground">{message}</p>
     </div>
   );
 }
@@ -143,7 +143,7 @@ export default function ChartsSection({ meses, alunosPorMes, pagamentos, pagamen
   const isOperacoes = mode === "operacoes";
 
   return (
-    <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-5">
+    <div className="grid min-w-0 grid-cols-1 gap-4 min-[1280px]:grid-cols-2 min-[1700px]:gap-5">
 
       {/* Matrículas por mês */}
       <ChartCard
@@ -153,7 +153,7 @@ export default function ChartsSection({ meses, alunosPorMes, pagamentos, pagamen
         subtitle={isOperacoes ? "Ritmo operacional do ano letivo" : "Evolução do ano letivo"}
         isOperacoes={isOperacoes}
       >
-        <div className="h-56 min-w-0">
+        <div className="h-48 min-w-0 min-[1700px]:h-56">
           {hasLineData ? (
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <LineChart data={lineData} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
@@ -172,7 +172,7 @@ export default function ChartsSection({ meses, alunosPorMes, pagamentos, pagamen
                   name="Alunos matriculados"
                   stroke={KLASSE_GREEN}
                   strokeWidth={2.5}
-                  dot={{ r: 3, fill: KLASSE_GREEN, stroke: "#ffffff", strokeWidth: 2 }}
+                  dot={{ r: 3, fill: KLASSE_GREEN, stroke: "var(--card)", strokeWidth: 2 }}
                   activeDot={{ r: 5 }}
                 />
               </LineChart>
@@ -190,12 +190,12 @@ export default function ChartsSection({ meses, alunosPorMes, pagamentos, pagamen
         isOperacoes={isOperacoes}
       >
         <div className="mb-4 flex items-center justify-end">
-          <div className={`inline-flex border border-slate-200 bg-slate-50 p-1 rounded-lg`}>
+          <div className={`inline-flex border border-border bg-muted p-1 rounded-lg`}>
             <button
               type="button"
               onClick={() => setBillingView("quantidade")}
               className={`rounded-md px-3 py-1.5 text-[11px] font-bold transition ${
-                billingView === "quantidade" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+                billingView === "quantidade" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
               }`}
             >
               Faturas
@@ -204,15 +204,15 @@ export default function ChartsSection({ meses, alunosPorMes, pagamentos, pagamen
               type="button"
               onClick={() => setBillingView("valor")}
               className={`rounded-md px-3 py-1.5 text-[11px] font-bold transition ${
-                billingView === "valor" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+                billingView === "valor" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
               }`}
             >
               Valor AOA
             </button>
           </div>
         </div>
-        <div className="h-56 min-w-0">
-          {resumo ? (
+        <div className="h-48 min-w-0 min-[1700px]:h-56">
+          {(billingView === "valor" ? pagamentosValores != null : resumo != null) ? (
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart data={barData} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
                 <CartesianGrid stroke={SLATE_GRID} vertical={false} />
@@ -241,7 +241,7 @@ export default function ChartsSection({ meses, alunosPorMes, pagamentos, pagamen
                 />
               </BarChart>
             </ResponsiveContainer>
-          ) : <EmptyState />}
+          ) : <EmptyState message="Indicadores indisponíveis" />}
         </div>
       </ChartCard>
 

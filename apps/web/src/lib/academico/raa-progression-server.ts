@@ -13,6 +13,58 @@ const canonicalStatuses = new Set<RaaAcademicStatus>([
   "pendente_formula",
 ])
 
+type CanonicalRaaLink = {
+  id: string
+  disciplina_id: string
+  carga_horaria_semanal: number | null
+  classificacao: string | null
+}
+
+/** inherit_school leaves avaliacao_disciplina_id empty by design.
+ * Resolve the subject from the curriculum matrix, as the grade writer does.
+ * Missing curriculum links must fail closed, never skip assessed subjects.
+ */
+async function loadCanonicalRaaLinks(
+  supabase: any, escolaId: string, turmaId: string,
+): Promise<CanonicalRaaLink[]> {
+  const { data: links, error: linksError } = await supabase
+    .from("turma_disciplinas")
+    .select("id,avaliacao_disciplina_id,curso_matriz_id,carga_horaria_semanal,classificacao,conta_para_media_med")
+    .eq("escola_id", escolaId).eq("turma_id", turmaId).limit(150)
+  if (linksError) throw new Error("Não foi possível carregar as disciplinas da turma.")
+  if ((links ?? []).length >= 150) {
+    throw new Error("A turma excede o limite de disciplinas verificáveis; revise o currículo antes da decisão.")
+  }
+  const matrixIds = Array.from(new Set((links ?? [])
+    .map((row: any) => row.curso_matriz_id).filter(Boolean))) as string[]
+  const { data: matrices, error: matricesError } = matrixIds.length
+    ? await supabase.from("curso_matriz")
+        .select("id,disciplina_id,avaliacao_disciplina_id,conta_para_media_med")
+        .eq("escola_id", escolaId).in("id", matrixIds)
+    : { data: [], error: null }
+  if (matricesError) throw new Error("Não foi possível confirmar a matriz curricular.")
+  const matrixById = new Map<string, any>((matrices ?? [])
+    .map((row: any) => [row.id, row]))
+  return (links ?? []).flatMap((row: any): CanonicalRaaLink[] => {
+    const matrix = matrixById.get(row.curso_matriz_id)
+    // Legacy links with an explicit assessment subject do not require a matrix.
+    if (!matrix && !row.avaliacao_disciplina_id) {
+      throw new Error("Matriz curricular em falta para a disciplina.")
+    }
+    if (row.conta_para_media_med === false ||
+        (row.conta_para_media_med == null && matrix?.conta_para_media_med === false)) return []
+    const canonicalId = row.avaliacao_disciplina_id ??
+      matrix?.avaliacao_disciplina_id ?? matrix?.disciplina_id
+    if (!canonicalId) throw new Error("Disciplina curricular sem identificador canónico.")
+    return [{
+      id: row.id,
+      disciplina_id: String(canonicalId),
+      carga_horaria_semanal: row.carga_horaria_semanal,
+      classificacao: row.classificacao,
+    }]
+  })
+}
+
 export class RaaProgressionUnavailableError extends Error {
   readonly code: "RAA_PROGRESSION_POLICY_NOT_CONFIGURED" | "ACADEMIC_RESULT_INVALID"
 
@@ -161,22 +213,28 @@ export async function resolveDecretoDecision(
   regime: RegimeAcademico,
   disciplinaIds: string[],
 ) {
+  // The technical legal policy is resolved in PostgreSQL. Do not recompute
+  // it using the general-education decree or a frontend fallback.
+  if (regime.politica_academica === "pendente_homologacao_tecnica") return null
+  if (regime?.nivel_ensino === "eja" && regime.escala === "qualitativa") {
+    const { data, error } = await supabase.rpc("resolve_raa_eja_oficial", {
+      p_escola_id: escolaId, p_matricula_id: matriculaId,
+    })
+    if (error || !data?.decreto) throw new Error("Não foi possível confirmar a avaliação qualitativa oficial.")
+    return data.decreto as RaaDecretoResult
+  }
   const codigoRegime = decretoRegime(regime)
   if (!codigoRegime || disciplinaIds.length === 0) return null
 
-  const [{ data: pauta, error: pautaError }, { data: links, error: linksError }, { data: catalogo, error: catalogoError }] = await Promise.all([
-    supabase
-      .from("vw_boletim_por_matricula")
-      .select("disciplina_id, disciplina_nome, nota_final")
-      .eq("escola_id", escolaId)
-      .eq("matricula_id", matriculaId)
-      .in("disciplina_id", disciplinaIds),
-    supabase
-      .from("turma_disciplinas")
-      .select("id, avaliacao_disciplina_id, carga_horaria_semanal, classificacao, curso_matriz_id")
-      .eq("escola_id", escolaId)
-      .eq("turma_id", turmaId)
-      .in("avaliacao_disciplina_id", disciplinaIds),
+  const [canonical, linkRows, { data: catalogo, error: catalogoError }] = await Promise.all([
+    Promise.all(disciplinaIds.map(async (disciplinaId) => {
+      const { data, error } = await supabase.rpc("resolve_estado_resultado", {
+        p_matricula_id: matriculaId, p_disciplina_id: disciplinaId,
+      })
+      if (error || !data?.status || !canonicalStatuses.has(data.status)) throw new Error("Não foi possível confirmar o resultado oficial da disciplina.")
+      return { disciplina_id: disciplinaId, nota_final: data.nota ?? null, status: data.status }
+    })),
+    loadCanonicalRaaLinks(supabase, escolaId, turmaId),
     supabase
       .from("disciplinas_catalogo")
       .select("id, nome, area, carga_horaria_semana")
@@ -184,38 +242,15 @@ export async function resolveDecretoDecision(
       .in("id", disciplinaIds),
   ])
 
-  if (pautaError || linksError || catalogoError) return null
+  if (catalogoError) throw new Error("Não foi possível confirmar o currículo da matrícula.")
+  const { data: absences, error: absencesError } = await supabase.rpc("raa_faltas_atuais", {
+    p_escola_id: escolaId, p_matricula_id: matriculaId,
+  })
+  if (absencesError || !absences?.faltas_por_turma_disciplina) throw new Error("Não foi possível confirmar as faltas e justificações oficiais.")
+  const faltasPorTurmaDisciplina = new Map<string, number[]>(Object.entries(absences.faltas_por_turma_disciplina))
 
-  const linkRows = (links ?? []) as Array<{ id?: string; avaliacao_disciplina_id?: string; carga_horaria_semanal?: number | null; classificacao?: string | null; curso_matriz_id?: string | null }>
-  const turmaDisciplinaIds = linkRows.map((row) => row.id).filter((id): id is string => Boolean(id))
-  const { data: aulas } = turmaDisciplinaIds.length > 0
-    ? await supabase.from("aulas").select("id, turma_disciplina_id").eq("escola_id", escolaId).in("turma_disciplina_id", turmaDisciplinaIds)
-    : { data: [] }
-  const aulaRows = (aulas ?? []) as Array<{ id: string; turma_disciplina_id: string }>
-  const aulaIds = aulaRows.map((row) => row.id)
-  const { data: frequencias } = aulaIds.length > 0
-    ? await supabase.from("frequencias").select("aula_id, periodo_letivo_id, status").eq("escola_id", escolaId).eq("matricula_id", matriculaId).in("aula_id", aulaIds)
-    : { data: [] }
-  const frequenciaRows = (frequencias ?? []) as Array<{ aula_id: string; periodo_letivo_id: string | null; status: string }>
-  const periodoIds = Array.from(new Set(frequenciaRows.map((row) => row.periodo_letivo_id).filter((id): id is string => Boolean(id))))
-  const { data: periodos } = periodoIds.length > 0
-    ? await supabase.from("periodos_letivos").select("id, numero, tipo").eq("escola_id", escolaId).in("id", periodoIds)
-    : { data: [] }
-  const periodoNumero = new Map<string, number>((periodos ?? []).map((row: any) => [String(row.id), Number(row.numero)]))
-  const aulaDisciplina = new Map<string, string>(aulaRows.map((row) => [row.id, row.turma_disciplina_id]))
-  const faltasPorTurmaDisciplina = new Map<string, number[]>()
-  for (const row of frequenciaRows) {
-    if (!['falta', 'ausente'].includes(String(row.status).toLowerCase())) continue
-    const turmaDisciplinaId = aulaDisciplina.get(row.aula_id)
-    const trimestre = row.periodo_letivo_id ? periodoNumero.get(row.periodo_letivo_id) : null
-    if (!turmaDisciplinaId || !trimestre || trimestre < 1 || trimestre > 3) continue
-    const faltas = faltasPorTurmaDisciplina.get(turmaDisciplinaId) ?? [0, 0, 0]
-    faltas[trimestre - 1] += 1
-    faltasPorTurmaDisciplina.set(turmaDisciplinaId, faltas)
-  }
-
-  const pautaById = new Map<string, any>((pauta ?? []).map((row: any) => [String(row.disciplina_id), row]))
-  const linkById = new Map<string, any>(linkRows.map((row) => [String(row.avaliacao_disciplina_id), row]))
+  const pautaById = new Map<string, any>(canonical.map((row: any) => [String(row.disciplina_id), row]))
+  const linkById = new Map<string, CanonicalRaaLink>(linkRows.map((row) => [row.disciplina_id, row]))
   const catalogoById = new Map<string, any>((catalogo ?? []).map((row: any) => [String(row.id), row]))
   const disciplinas = disciplinaIds.map((id) => {
     const row = pautaById.get(id)
@@ -239,7 +274,8 @@ export async function resolveDecretoDecision(
   const legal = resolveRaaDecretoEligibility({
     regime: codigoRegime,
     disciplinas,
-    dadosCompletos: disciplinas.every((d) => d.notaFinal != null),
+    dadosCompletos: disciplinas.every((d) => d.notaFinal != null) && canonical.every((d) => !["pendente_dados", "pendente_formula"].includes(d.status)),
+    indisciplinaGrave: canonical.some((d) => d.status === "reprovado_por_indisciplina"),
   })
   return legal
 }
@@ -248,6 +284,7 @@ export async function resolveRaaProgressionForMatricula(
   supabase: any,
   escolaId: string,
   matricula: { id: string; aluno_id?: string | null; turma_id: string },
+  options: { canonicalOnly?: boolean } = {},
 ): Promise<RaaProgressionServerResult> {
   const { data: databaseResult, error: databaseError } = await supabase.rpc(
     "resolve_raa_progression_for_matricula",
@@ -256,9 +293,11 @@ export async function resolveRaaProgressionForMatricula(
 
   if (!databaseError && databaseResult) {
     const decision = databaseResult.decision as RaaProgressionResult["decision"]
-    const regime = databaseResult.regime as RegimeAcademico
+    const regime = (databaseResult.regime ?? await resolveRegimeAcademico(supabase, matricula.turma_id)) as RegimeAcademico
     const databaseDisciplinas = (databaseResult.disciplinas ?? []) as Array<{ disciplina_id: string; status: RaaAcademicStatus }>
-    const legal = await resolveDecretoDecision(
+    // The database has already resolved eligibility. Re-reading classifications
+    // would incorrectly require a paid boletim to rematriculate.
+    const legal = options.canonicalOnly || databaseResult.grade_details_restricted === true ? null : await resolveDecretoDecision(
       supabase,
       escolaId,
       matricula.id,
@@ -299,7 +338,13 @@ export async function resolveRaaProgressionForMatricula(
       progression: finalProgression,
       decreto: legal,
       efetivacaoMatriculaBloqueada,
-      orientacao: buildGuidance(
+      orientacao: regime.politica_academica === "pendente_homologacao_tecnica" ? {
+        estado: "pendente",
+        titulo: "Regime técnico-profissional por homologar",
+        mensagem: "É necessário confirmar as regras de avaliação do curso antes de decidir a progressão ou a conclusão.",
+        proximo_passo: "Conferir o currículo e as componentes profissionais aplicáveis.",
+        acoes: [],
+      } : buildGuidance(
         finalProgression,
         legal,
         matricula.id,
@@ -325,14 +370,10 @@ export async function resolveRaaProgressionForMatricula(
     throw databaseError
   }
 
-  const [{ data: links, error: linksError }, { data: config, error: configError }] = await Promise.all([
-    supabase
-      .from("turma_disciplinas")
-      .select("avaliacao_disciplina_id")
-      .eq("escola_id", escolaId)
-      .eq("turma_id", matricula.turma_id)
-      .not("avaliacao_disciplina_id", "is", null)
-      .limit(100),
+  if (options.canonicalOnly) throw new RaaProgressionUnavailableError('ACADEMIC_RESULT_INVALID', 'A decisão académica oficial está indisponível.')
+
+  const [links, { data: config, error: configError }] = await Promise.all([
+    loadCanonicalRaaLinks(supabase, escolaId, matricula.turma_id),
     supabase
       .from("configuracoes_pedagogicas")
       .select("permitir_inscricao_condicional, permitir_progressao_com_recurso")
@@ -340,7 +381,6 @@ export async function resolveRaaProgressionForMatricula(
       .maybeSingle(),
   ])
 
-  if (linksError) throw new Error("Não foi possível carregar as disciplinas da turma.")
   if (configError || !config) {
     throw new RaaProgressionUnavailableError(
       "RAA_PROGRESSION_POLICY_NOT_CONFIGURED",
@@ -348,7 +388,7 @@ export async function resolveRaaProgressionForMatricula(
     )
   }
 
-  const disciplinaIds = Array.from(new Set((links ?? []).map((row: any) => row.avaliacao_disciplina_id).filter(Boolean))) as string[]
+  const disciplinaIds = Array.from(new Set(links.map((row) => row.disciplina_id)))
   const canonicalResults = await Promise.all(
     disciplinaIds.map(async (disciplinaId) => {
       const { data, error } = await supabase.rpc("resolve_estado_resultado", {
@@ -368,6 +408,12 @@ export async function resolveRaaProgressionForMatricula(
   }
 
   const regime = await resolveRegimeAcademico(supabase, matricula.turma_id)
+  if (regime.politica_academica === "pendente_homologacao_tecnica") {
+    throw new RaaProgressionUnavailableError(
+      "RAA_PROGRESSION_POLICY_NOT_CONFIGURED",
+      "A política de avaliação e conclusão técnico-profissional ainda não foi homologada.",
+    )
+  }
   const { data: frequencias, error: frequenciasError } = await supabase
     .from("frequencia_status_periodo")
     .select("faltas, aulas_previstas, frequencia_min_percent")

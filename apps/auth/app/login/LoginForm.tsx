@@ -102,10 +102,10 @@ export default function LoginForm({ redirectTo }: Props) {
             <span className="text-sm font-medium text-white/85 md:text-[#17211d]/60">Lembrar-me</span>
           </label>
           <a
-            href="/forgot-password"
+            href={`${(process.env.NEXT_PUBLIC_KLASSE_K12_URL || "https://app.klasse.ao").replace(/\/+$/, "")}/forgot-password`}
             className="text-sm font-semibold text-white underline-offset-4 hover:underline md:text-[#073b2c]"
           >
-            Recuperar acesso
+            Esqueci a minha senha
           </a>
         </div>
 

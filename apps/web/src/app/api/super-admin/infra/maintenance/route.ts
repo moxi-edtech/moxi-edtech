@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import postgres from "postgres";
 
-import { supabaseServer } from "@/lib/supabaseServer";
-import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
-import { applyKf2ListInvariants } from "@/lib/kf2";
+import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -23,35 +21,8 @@ function resolveDbUrl() {
   return dbUrl;
 }
 
-async function assertSuperAdmin() {
-  const s = await supabaseServer();
-  const { data: sess } = await s.auth.getUser();
-  const user = sess?.user;
-  if (!user) {
-    return { ok: false as const, response: NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 }) };
-  }
-
-  let roleQuery = s
-    .from("profiles")
-    .select("role")
-    .eq("user_id", user.id);
-
-  roleQuery = applyKf2ListInvariants(roleQuery, {
-    defaultLimit: 1,
-    order: [{ column: "created_at", ascending: false }],
-  });
-
-  const { data: rows } = await roleQuery;
-  const role = (rows?.[0] as { role?: string } | undefined)?.role;
-  if (!isSuperAdminRole(role)) {
-    return { ok: false as const, response: NextResponse.json({ ok: false, error: "Somente Super Admin" }, { status: 403 }) };
-  }
-
-  return { ok: true as const };
-}
-
 export async function POST(req: Request) {
-  const auth = await assertSuperAdmin();
+  const auth = await requireSuperAdminRoute();
   if (!auth.ok) return auth.response;
 
   let sql: postgres.Sql | null = null;
@@ -143,9 +114,8 @@ export async function POST(req: Request) {
       message: "VACUUM executado em cron.job_run_details e public.audit_logs.",
       note: "VACUUM melhora saúde e reaproveitamento interno, mas pode não reduzir o tamanho físico imediatamente.",
     });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Erro interno";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível concluir a operação." }, { status: 500 });
   } finally {
     await sql?.end({ timeout: 1 }).catch(() => null);
   }

@@ -11,6 +11,7 @@ export function useOfflineSync() {
 
     runSync();
     window.addEventListener("online", runSync);
-    return () => window.removeEventListener("online", runSync);
+    const timer = window.setInterval(runSync, 30000);
+    return () => { window.removeEventListener("online", runSync); window.clearInterval(timer); };
   }, []);
 }

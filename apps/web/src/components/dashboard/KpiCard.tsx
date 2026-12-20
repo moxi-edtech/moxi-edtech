@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
 import { motion } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
 import { TrendingUp, TrendingDown, ArrowRight } from "lucide-react";
@@ -20,6 +21,8 @@ type KpiCardProps = {
   description?: string;
   href?: string;
   compact?: boolean;
+  /** Compact layout for laptop-sized dashboard viewports; desktop styling remains unchanged. */
+  responsiveDensity?: boolean;
 };
 
 export function KpiCard({
@@ -32,16 +35,17 @@ export function KpiCard({
   description,
   href,
   compact = false,
+  responsiveDensity = false,
 }: KpiCardProps) {
   const styles = {
     default: {
-      box: "bg-white border-slate-200",
-      icon: "bg-slate-100 text-slate-600",
-      value: "text-slate-900",
-      chart: "#94a3b8", // slate-400
+      box: "bg-card border-border",
+      icon: "bg-muted text-muted-foreground",
+      value: "text-foreground",
+      chart: "var(--muted-foreground)",
     },
     brand: {
-      box: "bg-white border-slate-200",
+      box: "bg-card border-border",
       icon: "bg-emerald/10 text-emerald ring-1 ring-emerald/20",
       value: "text-emerald",
       chart: klasseColors.green.DEFAULT,
@@ -50,21 +54,28 @@ export function KpiCard({
       box: "bg-amber/5 border-amber/30",
       icon: "bg-amber/15 text-amber ring-1 ring-amber/25",
       value: "text-amber",
-      chart: "#D4AF37", // amber
+      chart: klasseColors.gold.DEFAULT,
     },
     success: {
-      box: "bg-white border-slate-200",
-      icon: "bg-emerald-100 text-emerald-700",
-      value: "text-emerald-700",
-      chart: "#15803d", // green-700
+      box: "bg-card border-border",
+      icon: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+      value: "text-emerald-700 dark:text-emerald-300",
+      chart: "var(--chart-2)",
     },
   }[variant];
+
+  if (compact) {
+    if (href) {
+      return <OperationalMetricCard label={label} value={value} icon={Icon} needsAttention={variant === "warning"} description={description} href={href} />;
+    }
+    return <OperationalMetricCard label={label} value={value} icon={Icon} needsAttention={variant === "warning"} description={description} />;
+  }
 
   const Content = (
     <>
       <div className="flex items-start justify-between relative z-10">
         <div className={compact ? "space-y-0.5" : "space-y-1"}>
-          <span className={`font-bold uppercase tracking-widest text-slate-400 ${compact ? "text-[10px]" : "text-[11px]"}`}>
+          <span className={`font-bold uppercase tracking-widest text-muted-foreground ${compact ? "text-[10px]" : "text-[11px]"}`}>
             {label}
           </span>
           <div className={`flex items-baseline ${compact ? "gap-1.5" : "gap-2"}`}>
@@ -89,16 +100,16 @@ export function KpiCard({
             )}
           </div>
           {description && (
-            <p className={`text-slate-400 font-medium leading-none ${compact ? "text-[9px]" : "text-[10px]"}`}>
+            <p className={`text-muted-foreground font-medium leading-none ${compact ? "text-[9px]" : "text-[10px]"}`}>
               {description}
             </p>
           )}
         </div>
         <div className={`flex flex-col items-end ${compact ? "gap-1.5" : "gap-2"}`}>
           <div
-            className={`${compact ? "h-9 w-9 rounded-lg shadow-sm" : "h-10 w-10 rounded-lg shadow-sm"} flex items-center justify-center ${styles.icon}`}
+            className={`${compact ? "h-9 w-9 rounded-lg shadow-sm" : responsiveDensity ? "h-9 w-9 rounded-lg shadow-sm min-[1700px]:h-10 min-[1700px]:w-10" : "h-10 w-10 rounded-lg shadow-sm"} flex items-center justify-center ${styles.icon}`}
           >
-            <Icon className={compact ? "h-4.5 w-4.5" : "h-5 w-5"} />
+            <Icon className={compact ? "h-4.5 w-4.5" : responsiveDensity ? "h-4 w-4 min-[1700px]:h-5 min-[1700px]:w-5" : "h-5 w-5"} />
           </div>
           {href && (
             <div className="flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-tighter text-emerald opacity-0 transition-opacity group-hover:opacity-100">
@@ -129,7 +140,9 @@ export function KpiCard({
   const containerClasses = `group relative min-w-0 overflow-hidden border flex flex-col justify-between transition ${
     compact
       ? "min-h-[112px] rounded-xl p-4 shadow-sm hover:shadow-md"
-      : "min-h-[132px] rounded-xl p-5 hover:shadow-md shadow-sm"
+       : responsiveDensity
+        ? "min-h-[116px] rounded-xl p-4 shadow-sm hover:shadow-md min-[1700px]:min-h-[132px] min-[1700px]:p-5"
+        : "min-h-[132px] rounded-xl p-5 hover:shadow-md shadow-sm"
   } ${styles.box}`;
 
   if (href) {

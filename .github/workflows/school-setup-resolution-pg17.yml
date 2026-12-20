@@ -1,0 +1,188 @@
+name: School setup resolution (incremental PG17)
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20280128000300_school_setup_resolution_snapshot.sql'
+      - 'supabase/ops/tests/*school_setup_resolution_pg17*'
+      - 'supabase/ops/candidates/pedagogical_assignment_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_manual_assignment_contention_v1.sql'
+      - 'supabase/ops/tests/pedagogical_assignment_contention.py'
+      - 'supabase/ops/tests/*pedagogical_assignment*'
+      - 'supabase/ops/candidates/pedagogical_timetable_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_sync_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_editor_authority.sql'
+      - 'supabase/ops/candidates/timetable_shared_revision_contract.sql'
+      - 'supabase/ops/candidates/pedagogical_class_authority.sql'
+      - 'supabase/ops/candidates/pedagogical_dashboard_authority.sql'
+      - 'supabase/ops/tests/*pedagogical_dashboard*'
+      - 'supabase/ops/tests/*pedagogical_classes*'
+      - 'supabase/ops/tests/*pedagogical_timetable*'
+      - 'supabase/ops/tests/pedagogical_teaching_path_assertions.sql'
+      - 'supabase/ops/tests/pedagogical_timetable_window_roles_assertions.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_joint_lesson_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_first_assignment_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_working_version_p0.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
+      - 'supabase/ops/candidates/joint_assignment_director_authority_v1.sql'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql'
+      - 'supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql'
+      - 'supabase/ops/candidates/teacher_proposals_saved_draft_first_assignment_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_teacher_sync_scoped_publication_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_teacher_replace_saved_draft_v1.sql'
+      - 'supabase/ops/candidates/teacher_proposal_conflict_lesson_label_v1.sql'
+      - 'supabase/ops/tests/pedagogical_teacher_replace_saved_draft_assertions.sql'
+      - 'supabase/ops/tests/pedagogical_joint_first_assignment_assertions.sql'
+      - 'supabase/ops/tests/pedagogical_joint_first_assignment_pedagogico_assertions.sql'
+      - 'supabase/ops/candidates/pedagogical_assignment_change_authority.sql'
+      - 'supabase/ops/tests/*pedagogical_assignment_changes*'
+      - 'supabase/ops/candidates/teacher_assignment_autonomy.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_window_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_timetable_window_reader_v1.sql'
+      - 'supabase/ops/tests/teacher_assignment_autonomy_*.sql'
+      - 'supabase/ops/candidates/horario_temporal_revision_*_v1.sql'
+      - 'supabase/ops/tests/*horario_temporal_revision*'
+      - '.github/workflows/school-setup-resolution-pg17.yml'
+  workflow_dispatch:
+  workflow_call: {}
+permissions:
+  contents: read
+jobs:
+  incremental:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: setup_resolution_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: setup_resolution_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact owner-authorized incremental scope for PRs 612 and 618
+        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 612 || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/curriculum-resolution-integration' && (github.event.pull_request.base.ref == 'feat/curriculum-self-service' || (github.event.pull_request.number == 618 && github.event.pull_request.base.ref == 'main'))))
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/verify_school_setup_incremental_scope.py
+      - name: Incremental migration and exact price targets
+        run: |
+          set -euo pipefail
+          psql -XAt -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
+          bash supabase/ops/tests/run_school_setup_resolution_pg17.sh
+          bash supabase/ops/tests/run_pedagogical_assignment.sh
+          bash supabase/ops/tests/run_pedagogical_timetable.sh
+          bash supabase/ops/tests/run_pedagogical_assignment_changes.sh
+          bash supabase/ops/tests/run_pedagogical_timetable_sync.sh
+          bash supabase/ops/tests/run_pedagogical_classes.sh
+          bash supabase/ops/tests/run_pedagogical_timetable_editor.sh
+          bash supabase/ops/tests/run_pedagogical_dashboard.sh
+          # Only the disposable fixture lacks this production metadata column.
+          psql -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.horario_versoes ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now()'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/timetable_shared_revision_contract.sql
+          python3 supabase/ops/tests/pedagogical_timetable_shared_concurrency.py
+
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_catalog_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_assignment_autonomy.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_assertions.sql
+
+          # Exact production baseline and conflict reader, disposable only.
+          # The disposable fixture does not contain every historical production predecessor.
+          # Seed only the installed writer definitions from #752, without replaying its preflight.
+          # The NEW candidate below still runs its full exact-production digest guard.
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.horario_versoes ADD COLUMN IF NOT EXISTS updated_by uuid'
+          python3 supabase/ops/tests/teacher_timetable_conflict_catalog_fixture.py | psql -X -v ON_ERROR_STOP=1
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_proposals_timetable_conflicts_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/teacher_assignment_autonomy_conflict_assertions.sql
+
+          # Scoped room creation: exact production columns in the disposable fixture only.
+          psql -X -v ON_ERROR_STOP=1 -c 'ALTER TABLE public.salas ADD COLUMN IF NOT EXISTS tipo text, ADD COLUMN IF NOT EXISTS capacidade integer'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_create_room_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_room_assertions.sql
+
+          # Explicit joint lessons reuse the actual production writer and guard.
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_joint_catalog_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_joint_lesson_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_joint_assertions.sql
+
+          # Persisted per-offering timetable window shared by editor and writers.
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_window_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_timetable_window_reader_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_window_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_window_roles_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_teaching_path_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_first_assignment_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_first_assignment_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_proposals_saved_draft_first_assignment_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_first_assignment_pedagogico_assertions.sql
+
+          # Reproduce the installed guard's 409, then verify the scoped change on the same fixture.
+          psql -X -v ON_ERROR_STOP=1 -v expect_legacy_failure=true -f supabase/ops/tests/pedagogical_timetable_scoped_teacher_sync_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_teacher_sync_scoped_publication_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_timetable_scoped_teacher_sync_assertions.sql
+          # A busy replacement must roll back; a free replacement preserves working version + official history.
+          psql -X -v ON_ERROR_STOP=1 -v expect_coexistence_block=true -f supabase/ops/tests/pedagogical_teacher_replace_saved_draft_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_teacher_replace_saved_draft_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_teacher_replace_saved_draft_assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_proposal_conflict_lesson_label_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_first_assignment_pedagogico_assertions.sql
+
+      - name: Timetable temporal revision P0 (disposable PG17)
+        run: bash supabase/ops/tests/run_horario_temporal_revision_p0.sh
+
+      - name: Joint assignment publishes the effective working timetable (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_working_version_p0.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_working_version_p0_assert.sql
+
+      - name: Coordinated joint lesson repair (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+
+      - name: Rebind retired slots without changing clocks (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -v expect_active_fix=false -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql
+
+      - name: Distinguish teacher assignment contention from stale state (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          ORLANDO_LEGACY=1 python3 supabase/ops/tests/pedagogical_assignment_contention.py
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_manual_assignment_contention_v1.sql
+          python3 supabase/ops/tests/pedagogical_assignment_contention.py
+
+      - name: Joint assignment with institutional director and pedagogical roles (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/joint_assignment_director_authority_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql

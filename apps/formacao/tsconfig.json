@@ -9,6 +9,7 @@
     "paths": {
       "@/*": ["./*"],
       "~types/*": ["../../types/*"],
+      "@moxi/auth-middleware": ["../../packages/auth-middleware/src/index.ts"],
       "@moxi/tenant-sdk": ["../../packages/tenant-sdk/src/index.ts"],
       "@moxi/tenant-sdk/*": ["../../packages/tenant-sdk/src/*"]
     },

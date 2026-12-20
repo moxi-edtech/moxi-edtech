@@ -105,6 +105,7 @@ export function getTemplatePreview(id: EmailTemplateId, args: any = {}) {
 }
 
 type SendArgs = {
+  idempotencyKey?: string
   to: string | string[]
   cc?: string | string[]
   bcc?: string | string[]
@@ -115,6 +116,7 @@ type SendArgs = {
 }
 
 export async function sendMail({
+  idempotencyKey,
   to,
   cc,
   bcc,
@@ -122,7 +124,7 @@ export async function sendMail({
   html,
   text,
   attachments,
-}: SendArgs): Promise<{ ok: true } | { ok: false; error: string }> {
+}: SendArgs): Promise<{ ok: true; id?: string | null } | { ok: false; error: string }> {
   const config = getResendConfig()
   if (!config) {
     return { ok: false, error: 'Resend not configured (set RESEND_API_KEY).' }
@@ -132,7 +134,7 @@ export async function sendMail({
     const resend = getResendClient(config.apiKey)
     const resolvedHtml = await Promise.resolve(html)
     const resolvedText = text ? await Promise.resolve(text) : htmlToText(resolvedHtml)
-    const { error } = await resend.emails.send({
+    const { data, error } = await resend.emails.send({
       from: config.from,
       to: Array.isArray(to) ? to : [to],
       cc: cc ? (Array.isArray(cc) ? cc : [cc]) : undefined,
@@ -141,9 +143,9 @@ export async function sendMail({
       html: resolvedHtml,
       text: resolvedText,
       attachments,
-    })
+    }, idempotencyKey ? { idempotencyKey } : undefined)
     if (error) return { ok: false, error: error.message }
-    return { ok: true }
+    return { ok: true, id: data?.id ?? null }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
@@ -407,17 +409,22 @@ export async function buildLifecycleReminderEmail(args: {
   title: string
   previewText: string
   centroNome: string
+  organizationLabel?: string
   message: string
   actionUrl?: string | null
   actionLabel?: string | null
   contactEmail?: string | null
   contactWhatsapp?: string | null
+  omitAction?: boolean
+  logoUrl?: string
 }) {
-  const safeActionUrl = sanitizeEmailUrl(args.actionUrl ?? null, resolveEmailLoginUrl())
+  const safeActionUrl = args.omitAction ? null : sanitizeEmailUrl(args.actionUrl ?? null, resolveEmailLoginUrl())
   const element = createElement(KlasseLifecycleReminderEmail, {
+    logoUrl: sanitizeEmailUrl(args.logoUrl, null) ?? undefined,
     title: args.title,
     previewText: args.previewText,
     centroNome: args.centroNome,
+    organizationLabel: args.organizationLabel,
     message: args.message,
     actionUrl: safeActionUrl,
     actionLabel: args.actionLabel ?? null,

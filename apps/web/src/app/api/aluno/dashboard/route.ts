@@ -1,3 +1,4 @@
+import { checkBoletimAccess } from "@/lib/aluno/boletimAccess";
 import { NextResponse } from "next/server";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { applyKf2ListInvariants } from "@/lib/kf2";
@@ -66,11 +67,21 @@ type DatabaseWithHorarioVersoes = Database & {
 };
 
 export async function GET() {
+  const startedAt = performance.now();
   try {
     const { supabase, ctx } = await getAlunoContext();
+    const contextMs = performance.now() - startedAt;
     if (!ctx) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     const { escolaId, matriculaId, turmaId, anoLetivo } = ctx;
 
+    // O contexto da sessão é resolvido uma vez. Consultas independentes arrancam
+    // juntas; regras RLS e a autorização do boletim permanecem em cada consulta.
+    const turmaNomePromise = escolaId && turmaId
+      ? supabase.from("turmas").select("nome").eq("escola_id", escolaId).eq("id", turmaId)
+          .maybeSingle().then(({ data }) => data?.nome ?? null)
+      : Promise.resolve(null);
+
+    const proximaAulaPromise = (async (): Promise<ProximaAulaRow | null> => {
     // Próxima aula (lê apenas versão publicada do quadro oficial)
     let proxima_aula: ProximaAulaRow | null = null;
     try {
@@ -123,22 +134,37 @@ export async function GET() {
       }
     } catch {}
 
-    // Última nota lançada (placeholder: depende de schema de notas)
+      return proxima_aula;
+    })();
+
+    const notasPromise = (async () => {
+    // A Dashboard não pode contornar o pagamento protegido nos restantes endpoints.
     let ultima_nota: NotaRow | null = null;
+    let notas_acesso_indisponivel = false;
     try {
-      if (matriculaId && escolaId) {
-        const { data: ns } = await supabase
+      if (matriculaId && escolaId && ctx.alunoId) {
+        const access = await checkBoletimAccess(supabase, { escolaId, alunoId: ctx.alunoId, matriculaId });
+        if (access.error) notas_acesso_indisponivel = true;
+        if (access.granted) {
+          const { data: ns } = await supabase
           .from('notas')
           .select('valor, created_at')
+          .not('valor', 'is', null)
           .eq('escola_id', escolaId)
           .eq('matricula_id', matriculaId)
           .order('created_at', { ascending: false })
           .limit(1);
-        ultima_nota = ns?.[0] ?? null;
+          ultima_nota = ns?.[0] ?? null;
+        }
       }
-    } catch {}
+    } catch { notas_acesso_indisponivel = true; }
 
-    // Status financeiro (baseado em mensalidades do aluno)
+      return { ultima_nota, notas_acesso_indisponivel };
+    })();
+
+    const financeiroPromise = (async (): Promise<StatusFinanceiro> => {
+    // Apenas mensalidades vencidas são pendências acionáveis; parcelas futuras
+    // continuam na área financeira e não geram avisos de atraso.
     let status_financeiro: StatusFinanceiro = { emDia: true, pendentes: 0 };
     try {
       const { data: matriculaData, error: matriculaError } = escolaId && matriculaId
@@ -153,12 +179,14 @@ export async function GET() {
       if (matriculaError) throw matriculaError;
 
       if (matriculaData && escolaId) {
+        const todayLuanda = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Luanda', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
         let mensalidadesQuery = supabase
           .from('mensalidades')
-          .select('status')
+          .select('status, data_vencimento')
           .eq('escola_id', escolaId)
           .eq('aluno_id', matriculaData.aluno_id)
-          .not('status', 'in', '(pago,isento,cancelado)');
+          .in('status', ['pendente', 'atrasado'])
+          .lt('data_vencimento', todayLuanda);
         if (matriculaId) mensalidadesQuery = mensalidadesQuery.eq('matricula_id', matriculaId);
         if (typeof anoLetivo === 'number') {
           mensalidadesQuery = mensalidadesQuery.or(`ano_letivo.eq.${anoLetivo},ano_referencia.eq.${anoLetivo}`);
@@ -182,6 +210,10 @@ export async function GET() {
       status_financeiro = { emDia: false, pendentes: 0, error: 'Falha ao carregar' };
     }
 
+      return status_financeiro;
+    })();
+
+    const avisosPromise = (async () => {
     // Avisos recentes (até 3)
     let avisos_recentes: Array<{ id: string; titulo: string | null; resumo: string | null; origem: string | null; data: string | null }> = [];
     try {
@@ -203,37 +235,60 @@ export async function GET() {
       }
     } catch {}
 
-    return NextResponse.json({
+      return avisos_recentes;
+    })();
+
+    const dadosPagamentoPromise = (async (): Promise<DadosPagamento | null> => {
+      try {
+        if (!escolaId) return null;
+        const { data: escola } = await supabase
+          .from("escolas")
+          .select("dados_pagamento")
+          .eq("id", escolaId)
+          .maybeSingle();
+        if (!escola?.dados_pagamento) return null;
+        const raw = escola.dados_pagamento as Record<string, unknown>;
+        return {
+          iban: typeof raw.iban === "string" ? raw.iban : undefined,
+          banco: typeof raw.banco === "string" ? raw.banco : undefined,
+          titular: typeof raw.titular === "string" ? raw.titular : undefined,
+          titular_conta: typeof raw.titular_conta === "string" ? raw.titular_conta : undefined,
+          kwik_chave: typeof raw.kwik_chave === "string" ? raw.kwik_chave : undefined,
+        };
+      } catch (e) {
+        console.error("Erro ao buscar dados de pagamento:", e);
+        return null;
+      }
+    })();
+
+    const [turma_nome, proxima_aula, notas, status_financeiro, avisos_recentes, dados_pagamento] =
+      await Promise.all([
+        turmaNomePromise, proximaAulaPromise, notasPromise, financeiroPromise,
+        avisosPromise, dadosPagamentoPromise,
+      ]);
+    const totalMs = performance.now() - startedAt;
+    const response = NextResponse.json({
       ok: true,
       proxima_aula,
-      ultima_nota,
+      ano_letivo: anoLetivo,
+      turma_nome,
+      ultima_nota: notas.ultima_nota,
+      notas_acesso_indisponivel: notas.notas_acesso_indisponivel,
       status_financeiro,
       avisos_recentes,
-      dados_pagamento: await (async () => {
-        try {
-          if (!escolaId) return null;
-          const { data: escola } = await supabase
-            .from("escolas")
-            .select("dados_pagamento")
-            .eq("id", escolaId)
-            .maybeSingle();
-
-          if (escola?.dados_pagamento) {
-            const raw = escola.dados_pagamento as Record<string, unknown>;
-            return {
-              iban: typeof raw.iban === "string" ? raw.iban : undefined,
-              banco: typeof raw.banco === "string" ? raw.banco : undefined,
-              titular: typeof raw.titular === "string" ? raw.titular : undefined,
-              titular_conta: typeof raw.titular_conta === "string" ? raw.titular_conta : undefined,
-              kwik_chave: typeof raw.kwik_chave === "string" ? raw.kwik_chave : undefined,
-            } as DadosPagamento;
-          }
-        } catch (e) {
-          console.error("Erro ao buscar dados de pagamento:", e);
-        }
-        return null;
-      })(),
+      dados_pagamento,
     });
+    // Não inclui IDs, dados pessoais ou conteúdo académico nos diagnósticos.
+    response.headers.set("Server-Timing", `context;dur=${contextMs.toFixed(1)},data;dur=${(totalMs - contextMs).toFixed(1)},total;dur=${totalMs.toFixed(1)}`);
+    if (totalMs >= 1000) {
+      console.info(JSON.stringify({
+        event: "aluno_dashboard_slow",
+        context_ms: Math.round(contextMs),
+        data_ms: Math.round(totalMs - contextMs),
+        total_ms: Math.round(totalMs),
+      }));
+    }
+    return response;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });

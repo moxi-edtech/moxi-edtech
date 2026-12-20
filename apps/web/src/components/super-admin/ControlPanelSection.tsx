@@ -36,48 +36,44 @@ export default function ControlPanelSection({
   activities: Activity[];
 }) {
   const financeRisk = calcFinanceRisk(charts);
-  const healthScore = health?.scoreMedio ?? 100;
-  const criticalAlerts = health?.escolasEmRisco ?? 0;
+  const healthScore = health?.scoreMedio;
+  const criticalAlerts = health?.escolasEmRisco;
 
   const cards = [
     {
       title: "Saúde Sistémica",
-      value: `${healthScore}%`,
-      owner: "Owner: SRE",
-      action: "Ação: Priorizar tenants com score < 70.",
+      value: healthScore == null ? "—" : `${healthScore}%`,
+
       icon: Shield,
     },
     {
-      title: "Compliance",
-      value: criticalAlerts === 0 ? "OK" : "Atenção",
-      owner: "Owner: Segurança",
-      action: "Ação: Executar auditoria de permissões hoje.",
+      title: "Segurança",
+      value: criticalAlerts == null ? "—" : criticalAlerts === 0 ? "Sem alertas" : "Atenção",
+
       icon: Settings,
     },
     {
       title: "Alertas Críticos",
-      value: String(criticalAlerts),
-      owner: "Owner: Operações",
-      action: "Ação: Filtrar e escalar alertas P1 agora.",
+      value: criticalAlerts == null ? "—" : String(criticalAlerts),
+
       icon: Filter,
     },
     {
       title: "Risco Financeiro",
-      value: `${financeRisk}%`,
-      owner: "Owner: Financeiro",
-      action: "Ação: Revisar escolas com inadimplência > 20%.",
+      value: charts ? `${financeRisk}%` : "—",
+
       icon: Wallet,
     },
   ];
 
   return (
-    <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+    <section className="space-y-4 rounded-xl border border-border bg-card p-6 shadow-sm">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-950">Zona 1 — Controle</h2>
-          <p className="text-sm text-slate-500">Saúde sistémica, compliance, alertas críticos e risco financeiro.</p>
+          <h2 className="text-xl font-bold text-foreground">Estado da plataforma</h2>
+
         </div>
-        <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-sm text-slate-600">
+        <span className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-sm text-foreground/80">
           <BarChart3 className="h-4 w-4" />
           Painel de Controle
         </span>
@@ -85,14 +81,14 @@ export default function ControlPanelSection({
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => (
-          <article key={card.title} className="rounded-xl border border-slate-200 p-4 transition hover:ring-1 hover:ring-amber/25">
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-sm text-slate-600">
+          <article key={card.title} className="rounded-xl border border-border p-4 transition hover:ring-1 hover:ring-amber/25">
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-sm text-foreground/80">
               <card.icon className="h-4 w-4" />
               {card.title}
             </div>
-            <p className="text-2xl font-bold text-slate-950">{card.value}</p>
-            <p className="mt-2 text-sm text-slate-600">{card.owner}</p>
-            <p className="text-sm text-slate-500">{card.action}</p>
+            <p className="text-2xl font-bold text-foreground">{card.value}</p>
+
+
           </article>
         ))}
       </div>

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAlunoContext } from "@/lib/alunoContext";
-import { resolveAuthorizedStudentIds, resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
+import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
 import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
 import { canUseFinanceChargeMessages } from "@/lib/school-profile/finance-capabilities";
 
@@ -19,22 +19,17 @@ export async function GET(request: Request) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
-    const profile = await resolveSchoolOperatingProfile(supabase as any, ctx.escolaId);
-    if (!canUseFinanceChargeMessages(profile)) {
-      return NextResponse.json({ ok: true, alert: null });
-    }
-
-    const { data: userRes } = await supabase.auth.getUser();
-    const authorizedIds = await resolveAuthorizedStudentIds({
-      supabase,
-      userId: ctx.userId,
-      escolaId: ctx.escolaId,
-      userEmail: userRes?.user?.email,
-    });
+    const authorizedIds = ctx.alunoIds;
 
     const selectedId = new URL(request.url).searchParams.get("studentId");
     const alunoId = resolveSelectedStudentId({ selectedId, authorizedIds, fallbackId: ctx.alunoId });
     if (!alunoId) return NextResponse.json({ ok: true, alert: null });
+
+    // Alertas de propina só existem em escolas com propina recorrente.
+    const profile = await resolveSchoolOperatingProfile(supabase as any, ctx.escolaId);
+    if (!canUseFinanceChargeMessages(profile)) {
+      return NextResponse.json({ ok: true, alert: null });
+    }
 
     const hoje = new Date().toISOString().slice(0, 10);
     const { data } = await supabase

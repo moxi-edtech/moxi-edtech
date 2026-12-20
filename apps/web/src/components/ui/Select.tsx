@@ -1,5 +1,6 @@
-import { useId } from 'react';
+import * as React from 'react';
 import type { SelectHTMLAttributes, ReactNode } from 'react';
+import { fieldControlClass, fieldErrorClass, fieldFocusClass, fieldLabelClass } from './fieldStyles';
 
 type Option = { value: string; label: string };
 type Props = SelectHTMLAttributes<HTMLSelectElement> & {
@@ -9,19 +10,21 @@ type Props = SelectHTMLAttributes<HTMLSelectElement> & {
 };
 
 export function Select({ label, id, error, className = '', options, children, ...props }: Props) {
-  const reactId = useId();
+  const reactId = React.useId();
   const selectId = id ?? reactId;
+  const errorId = `${selectId}-error`;
+  const describedBy = [props["aria-describedby"], error ? errorId : null].filter(Boolean).join(" ") || undefined;
   const selectEl = (
     <select
       id={selectId}
-      className={`w-full p-3 border rounded-lg transition-colors ${
-        error ? 'border-red-500 focus:ring-red-500 focus:border-red-500' : 'border-gray-300 focus:ring-teal-500 focus:border-teal-500'
-      } ${className}`}
       {...props}
+      aria-invalid={error ? true : props["aria-invalid"]}
+      aria-describedby={describedBy}
+      className={`${fieldControlClass} ${error ? fieldErrorClass : fieldFocusClass} ${className}`}
     >
       {options && options.length > 0
         ? options.map((opt) => (
-            <option key={opt.value} value={opt.value}>
+            <option key={opt.value} value={opt.value} className="bg-card text-foreground">
               {opt.label}
             </option>
           ))
@@ -29,13 +32,15 @@ export function Select({ label, id, error, className = '', options, children, ..
     </select>
   );
 
-  if (!label) return selectEl;
+  if (!label && !error) return selectEl;
+
+  if (!label) return <div className="w-full">{selectEl}{error && <p id={errorId} className="mt-1.5 text-sm text-red-600 dark:text-red-400">{error}</p>}</div>;
 
   return (
     <div className="w-full">
-      <label htmlFor={selectId} className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>
+      <label htmlFor={selectId} className={fieldLabelClass}>{label}</label>
       {selectEl}
-      {error && <p className="mt-1.5 text-sm text-red-600">{error}</p>}
+      {error && <p id={errorId} className="mt-1.5 text-sm text-red-600 dark:text-red-400">{error}</p>}
     </div>
   );
 }

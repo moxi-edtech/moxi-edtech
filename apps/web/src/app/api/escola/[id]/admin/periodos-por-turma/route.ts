@@ -1,3 +1,4 @@
+import { effectiveGradeDeadline } from "@/lib/academico/grade-period-context";
 // @kf2 allow-scan
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -5,6 +6,7 @@ import { supabaseServerTyped } from '@/lib/supabaseServer';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import type { Database } from '~types/supabase';
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '@/lib/academic-year/context';
+import { CanonicalPeriodReadError, verifyCanonicalPeriodsRead } from '@/lib/academico/verify-canonical-periods-read';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -73,7 +75,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
     const { data: periodos, error: periodosError } = await supabase
       .from('periodos_letivos')
-      .select('id, numero, tipo, data_inicio, data_fim')
+      .select('id, numero, tipo, data_inicio, data_fim, trava_notas_em, peso, offering_id, source_template_id, source_item_id, source_version')
       .eq('escola_id', effectiveEscolaId)
       .eq('ano_letivo_id', academicContext.anoLetivoId)
       .eq('tipo', 'TRIMESTRE')
@@ -85,8 +87,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return NextResponse.json({ ok: false, error: periodosError.message }, { status: 400 });
     }
 
-    return NextResponse.json({ ok: true, context: academicContext, items: periodos || [] });
+    await verifyCanonicalPeriodsRead(supabase, {
+      escolaId: effectiveEscolaId, anoLetivoId: academicContext.anoLetivoId,
+      yearBase: Number(academicContext.anoLetivoLabel.split('/')[0]),
+      periods: periodos ?? [],
+    });
+    return NextResponse.json({
+      ok: true, context: academicContext,
+      items: (periodos ?? []).map(({ id, numero, tipo, data_inicio, data_fim, trava_notas_em }) =>
+        ({ id, numero, tipo, data_inicio, data_fim, trava_notas_em, prazo_efectivo_em:effectiveGradeDeadline({data_fim,trava_notas_em}) })),
+    });
   } catch (e: unknown) {
+    if (e instanceof CanonicalPeriodReadError) {
+      return NextResponse.json({ ok: false, code: e.code, error: e.message }, { status: e.status });
+    }
     if (e instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: e.code, message: e.message }, { status: e.status });
     }

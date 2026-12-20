@@ -8,6 +8,7 @@ import { BoletimBatchV1, type BoletimSnapshot } from '@/templates/pdf/ministerio
 import { notaParaExtensoPTAO } from '@/lib/academico/extenso'
 
 type NotaTrimestre = {
+  componentes?: Record<string, number | null>
   mac: number | null
   npt: number | null
   mt: number | null
@@ -16,6 +17,9 @@ type NotaTrimestre = {
 export type MiniPautaPayload = {
   metadata: {
     provincia: string
+    municipio?: string
+    provinciaCodigo?: string | null
+    municipioCodigo?: string | null
     escola: string
     anoLectivo: string
     turma: string
@@ -28,6 +32,9 @@ export type MiniPautaPayload = {
     qrCodeDataUrl?: string
     trimestresAtivos?: Array<1 | 2 | 3>
     mostrarTrimestresInativos?: boolean
+    conferencia?: boolean
+    componentesPorTrimestre?: Partial<Record<1 | 2 | 3, string[]>>
+    notaCorte?: number | null
   }
   alunos: Array<{
     id: string
@@ -100,14 +107,19 @@ export const useOfficialDocs = () => {
     return blob
   }
 
-  const gerarBoletimBatch = async (turmaId: string, alunosIds: string[] = []) => {
+  const gerarBoletimBatch = async (turmaId: string, alunosIds: string[] = [], anoLetivoId?: string) => {
+    if (!anoLetivoId) throw new Error('Seleccione o ano lectivo antes de gerar boletins.')
     const res = await fetch('/api/secretaria/documentos/boletim/batch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ turma_id: turmaId, alunos_ids: alunosIds }),
+      body: JSON.stringify({ turma_id: turmaId, alunos_ids: alunosIds, ano_letivo_id: anoLetivoId }),
     })
     const json = await res.json().catch(() => null)
-    if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao carregar boletins')
+    const failures = Array.isArray(json?.failures) ? json.failures : []
+    if (!json || (!json.ok && !(json.snapshots?.length > 0))) {
+      const detalhe = failures.length ? ` (${failures.length} aluno(s) sem boletim: ${failures.map((f: any) => f.motivo).filter(Boolean).join(' ')})` : ''
+      throw new Error(`${json?.error || 'Falha ao carregar boletins'}${detalhe}`)
+    }
 
     const snapshots = ((json?.snapshots || []) as BoletimSnapshot[]).map((item) => {
       const mediaFinal = typeof item.media_final === 'number' ? item.media_final : null
@@ -120,7 +132,10 @@ export const useOfficialDocs = () => {
     })
 
     const blob = await pdf(<BoletimBatchV1 snapshots={snapshots} />).toBlob()
-    downloadBlob(blob, `Boletins_${turmaId}_${Date.now()}.pdf`)
+    downloadBlob(blob, `${failures.length ? 'Boletins_INCOMPLETO' : 'Boletins'}_${turmaId}_${Date.now()}.pdf`)
+    if (failures.length) {
+      throw new Error(`Lote incompleto: ${snapshots.length} boletim(ns) gerado(s), ${failures.length} falha(s). Repetir o lote reutiliza os já emitidos.`)
+    }
     return blob
   }
 

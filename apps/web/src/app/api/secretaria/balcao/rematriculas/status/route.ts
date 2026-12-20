@@ -1,4 +1,7 @@
+import { readPriorYears } from "@/lib/rematricula/prior-years";
+import { authorizeBalcaoAcademicWrite, authorizeBalcaoPendingAcademicWrite } from "@/lib/academico/authorize-balcao-academic-write";
 import { NextResponse } from "next/server";
+import { canLinkPaidOrderToExistingEnrollment } from "@/lib/rematricula/reconciliation-existing-enrollment";
 import { requireRoleInSchool } from "@/lib/authz";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -7,14 +10,16 @@ import {
   resolveAcademicYearContext,
 } from "@/lib/academic-year/context";
 import { resolveValorConfirmacao } from "@/lib/financeiro/resolve-confirmacao";
-import { resolveOpenRematriculaWindow, resolveRematriculaWindow } from "@/lib/secretaria/rematricula-window";
+import { resolveRematriculaWindow } from "@/lib/secretaria/rematricula-window";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
 import { resolveRaaProgressionForMatricula } from "@/lib/academico/raa-progression-server";
 import { classifyRematriculaAcademicEligibility } from "@/lib/rematricula/eligibility";
-import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
-import { canUseFinancialSuspension, canUseOneOffStudentPayments } from "@/lib/school-profile/finance-capabilities";
 import { summarizeOverdueRematriculaDebt } from "@/lib/rematricula/debt";
-import { resolveBalcaoRematriculaTargetYear, shouldBlockClosedRematriculaWindow } from "@/lib/rematricula/balcao-target-year";
+import { carregarCicloVidaAluno } from "@/lib/matriculas/load-student-lifecycle";
+import { loadRaaBalcaoAcademicTimeline } from "@/lib/rematricula/raa-balcao-timeline-server";
+import { isSourceYearStillInEarlyTrimester } from "@/lib/rematricula/raa-balcao-early-trimester";
+import { authorizeTurmasManage } from "@/lib/escola/disciplinas";
+import { resolveBalcaoRematriculaTargetYear } from "@/lib/rematricula/balcao-target-year";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -40,6 +45,7 @@ export async function GET(request: Request) {
     const matricula_id = searchParams.get("matricula_id");
     const ano_letivo_id = searchParams.get("ano_letivo_id");
     const destino_turma_id = searchParams.get("destino_turma_id");
+    const includeAcademicTimeline = searchParams.get("include_academic_timeline") === "1";
 
     if (!aluno_id || !matricula_id) {
       return NextResponse.json(
@@ -67,15 +73,13 @@ export async function GET(request: Request) {
       );
     }
 
-    const operatingProfile = await resolveSchoolOperatingProfile(supabase as any, escolaId);
-    const financialSuspensionEnabled = canUseFinancialSuspension(operatingProfile);
-    const studentPaymentEnabled = canUseOneOffStudentPayments(operatingProfile);
-
     const authz = await requireRoleInSchool({
       supabase,
       escolaId,
       roles: [
         "secretaria",
+        "admin_secretaria",
+        "admin_secretario",
         "secretaria_financeiro",
         "admin_financeiro",
         "admin",
@@ -91,13 +95,16 @@ export async function GET(request: Request) {
       requestedAcademicYearId: ano_letivo_id,
       operation: "READ",
     });
-    const sourceAnoLetivoAno = Number(academicContext.anoLetivoLabel.slice(0, 4));
+    // O ano seleccionado no contexto é a sessão destino do atendimento.
+    // Ex.: ano=2026 corresponde a 2026/2027 conforme o calendário MED.
+    // Não saltar para 2027/2028 em função de matricula.ano_letivo+1.
+    const targetAnoLetivoAno = resolveBalcaoRematriculaTargetYear({
+      selectedAcademicYear: Number(academicContext.anoLetivoLabel.slice(0, 4)),
+    });
 
-    // Operações já existentes do ano académico seleccionado têm precedência
-    // sobre a sugestão do próximo ano. A janela controla novas operações;
-    // não deve esconder uma rematrícula já paga/pendente que precisa de
-    // leitura, retomada ou reconciliação.
-    const { data: rematriculaPedidosAtivos } = await supabase
+    // Pedidos desta sessão permanecem recuperáveis mesmo depois de a janela
+    // fechar, sem criar uma nova cobrança ou associá-los a outro ano.
+    const { data: rematriculaPedidosAtivos, error: pedidosAtivosError } = await supabase
       .from("servico_pedidos")
       .select("id, status, created_at, reason_code, reason_detail, valor_cobrado, contexto")
       .eq("escola_id", escolaId)
@@ -105,82 +112,42 @@ export async function GET(request: Request) {
       .eq("servico_codigo", "SERV_REMATRICULA")
       .in("status", ["pending_payment", "granted"])
       .order("created_at", { ascending: false });
-    const pedidoDoAnoAcademicoAtual = (rematriculaPedidosAtivos ?? []).find(
-      (pedido: any) => pedido.contexto?.ano_letivo_id === academicContext.anoLetivoId
-        || Number(pedido.contexto?.ano_letivo) === sourceAnoLetivoAno,
-    );
-
-    const openTargetWindow = await resolveOpenRematriculaWindow(supabase, escolaId, sourceAnoLetivoAno);
-
-    // O ano-alvo é o ano seguinte ao da matrícula do aluno, não o ano activo da
-    // escola mais um. Para um aluno atrasado as duas contas divergem: com a
-    // escola em 2026 e a última matrícula em 2025, o balcão anunciava
-    // "2027/2028" — um ano que não existe e que nenhuma janela cobre, enquanto
-    // o ano para que ele realmente precisa de se rematricular é 2026. Para quem
-    // já está no ano activo o resultado é o mesmo de antes (2026 + 1 = 2027),
-    // pelo que só os alunos atrasados mudam de comportamento.
-    const { data: ultimaMatriculaDoAluno } = await supabase
-      .from("matriculas")
-      .select("ano_letivo")
-      .eq("escola_id", escolaId)
-      .eq("aluno_id", aluno_id)
-      .not("ano_letivo", "is", null)
-      .in("status", MATRICULA_STATUS_REAIS)
-      .order("ano_letivo", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    const anoLetivoDoAluno = Number(ultimaMatriculaDoAluno?.ano_letivo ?? 0);
-
-    const targetAnoLetivoAno = resolveBalcaoRematriculaTargetYear({
-      sourceAcademicYear: sourceAnoLetivoAno,
-      latestStudentAcademicYear: anoLetivoDoAluno,
-      openWindowAcademicYear: openTargetWindow?.ano_letivo ?? null,
-      hasCurrentAcademicYearOperation: Boolean(pedidoDoAnoAcademicoAtual),
-    });
-    const targetScope = await resolveAnoLetivoScope(supabase, escolaId, { ano: targetAnoLetivoAno });
-    const targetAnoLetivoId = targetScope?.id ?? academicContext.anoLetivoId;
+    // A leitura da cobrança é obrigatória: falhar a consulta não é
+    // equivalente a "sem pagamento", pois permitiria nova cobrança indevida.
+    if (pedidosAtivosError) throw pedidosAtivosError;
+    const targetScope = await resolveAnoLetivoScope(supabase, escolaId, { anoLetivoId: academicContext.anoLetivoId });
+    // Nunca associar o ano destino ao ID do ano de origem. Isso criava um
+    // contexto contraditório (ex.: etiqueta 2027/2028, sessão real 2026/2027).
+    if (!targetScope) {
+      return NextResponse.json({
+        ok: true,
+        status: "TARGET_YEAR_NOT_CONFIGURED",
+        service: null,
+        debt: null,
+        academic: null,
+        pedido: null,
+        comprovante: null,
+        ano_letivo: null,
+        target_ano_label: `${targetAnoLetivoAno}/${targetAnoLetivoAno + 1}`,
+        destino_turma_id: null,
+        reclassificacao: null,
+        reconciliation: null,
+        window: { configured: false, open: false },
+        context: academicContext,
+      });
+    }
+    const targetAnoLetivoId = targetScope.id;
     const targetAnoLetivoLabel = `${targetAnoLetivoAno}/${targetAnoLetivoAno + 1}`;
     const pedidosDoAno = (rematriculaPedidosAtivos ?? []).filter(
       (pedido: any) => pedido.contexto?.ano_letivo_id === targetAnoLetivoId
         || Number(pedido.contexto?.ano_letivo) === Number(targetAnoLetivoAno),
     );
-    const rematriculaWindow = openTargetWindow
-      ? { configured: true, open: true, window: openTargetWindow }
-      : await resolveRematriculaWindow(supabase, escolaId, targetAnoLetivoAno);
-
-    if (shouldBlockClosedRematriculaWindow({
-      windowOpen: rematriculaWindow.open,
-      hasExistingOperationForTarget: pedidosDoAno.length > 0,
-    })) {
-      return NextResponse.json({
-        ok: true,
-        status: "WINDOW_CLOSED",
-        service: null,
-        debt: { total: 0, count: 0 },
-        pedido: null,
-        comprovante: null,
-        ano_letivo: {
-          id: targetAnoLetivoId,
-          ano: targetAnoLetivoAno,
-          label: targetAnoLetivoLabel,
-        },
-        destino_turma_id: null,
-        reclassificacao: null,
-        reconciliation: null,
-        window: {
-          configured: rematriculaWindow.configured,
-          open: false,
-          data_inicio: rematriculaWindow.window?.data_inicio ?? null,
-          data_fim: rematriculaWindow.window?.data_fim ?? null,
-        },
-        context: academicContext,
-      });
-    }
+    const rematriculaWindow = await resolveRematriculaWindow(supabase, escolaId, targetAnoLetivoAno);
 
     // ── A origem pode ser do ano anterior; a matrícula destino só nasce após o pagamento ──
     let { data: matriculaOrigem } = await supabase
       .from("matriculas")
-      .select("id, ano_letivo, status, turma_id")
+      .select("id, ano_letivo, status, turma_id, session_id, status_fecho_origem")
       .eq("escola_id", escolaId)
       .eq("id", matricula_id)
       .eq("aluno_id", aluno_id)
@@ -197,10 +164,11 @@ export async function GET(request: Request) {
         { status: 404 },
       );
     }
+    const matriculaSelecionada = matriculaOrigem;
     if (Number(matriculaOrigem.ano_letivo ?? 0) >= targetAnoLetivoAno) {
       const { data: matriculaAnteriorPorAno } = await supabase
         .from("matriculas")
-        .select("id, ano_letivo, status, turma_id")
+        .select("id, ano_letivo, status, turma_id, session_id, status_fecho_origem")
         .eq("escola_id", escolaId)
         .eq("aluno_id", aluno_id)
         .lt("ano_letivo", targetAnoLetivoAno)
@@ -227,7 +195,7 @@ export async function GET(request: Request) {
       const { data: matriculaAnteriorPorCohort } = cohortOrigin?.matricula_origem_id
         ? await supabase
             .from("matriculas")
-            .select("id, ano_letivo, status, turma_id")
+            .select("id, ano_letivo, status, turma_id, session_id, status_fecho_origem")
             .eq("escola_id", escolaId)
             .eq("aluno_id", aluno_id)
             .eq("id", cohortOrigin.matricula_origem_id)
@@ -237,7 +205,24 @@ export async function GET(request: Request) {
       if (!matriculaAnterior) {
         return NextResponse.json({
           ok: true,
-          status: "SOURCE_RECORD_REQUIRED",
+          status: Number(matriculaOrigem.ano_letivo) === targetAnoLetivoAno
+            ? "DESTINATION_ENROLLED" : "SOURCE_RECORD_REQUIRED",
+          destino_matricula_id: Number(matriculaOrigem.ano_letivo) === targetAnoLetivoAno
+            ? matriculaOrigem.id : null,
+          academic_timeline: includeAcademicTimeline && Number(matriculaOrigem.ano_letivo) === targetAnoLetivoAno
+            ? await loadRaaBalcaoAcademicTimeline(supabase, escolaId, matriculaOrigem) : null,
+          academic_timeline_ano_letivo_ano: Number(matriculaOrigem.ano_letivo) === targetAnoLetivoAno
+            ? matriculaOrigem.ano_letivo : null,
+          academic: Number(matriculaOrigem.ano_letivo) === targetAnoLetivoAno ? {
+            decision: null, eligible: false, code: "ACADEMIC_RESULT_PENDING",
+            reason: "Matrícula ativa no ano selecionado.",
+            source: {
+              matricula_id: matriculaOrigem.id, turma_id: matriculaOrigem.turma_id,
+              ano_letivo_id: matriculaOrigem.session_id,
+              ano_letivo_ano: matriculaOrigem.ano_letivo,
+              status: matriculaOrigem.status,
+            },
+          } : null,
           service: null,
           debt: { total: 0, count: 0 },
           pedido: null,
@@ -271,6 +256,12 @@ export async function GET(request: Request) {
     // explícitos e orientados pelo próprio RAA.
     let academicDecision: any = null;
     let academicGuidance: any = null;
+    let academicDisciplineStatuses: Array<{ disciplina_id: string; status: string }> = [];
+    let academicRegime: {
+      nivel_ensino: string; classe_num: number | null; ano_numero: number | null;
+      modulo_numero: number | null; eh_classe_exame: boolean; escala: "quantitativa_primario" | "quantitativa_secundario" | "qualitativa";
+    } | null = null;
+    let academicDecreto: import("@/lib/academico/raa-decreto-eligibility").RaaDecretoResult | null = null;
     let academicEligibility = classifyRematriculaAcademicEligibility(null);
     if (matriculaOrigem.turma_id) {
       try {
@@ -281,6 +272,19 @@ export async function GET(request: Request) {
         });
         academicDecision = academic.progression.decision;
         academicGuidance = academic.orientacao;
+        academicDisciplineStatuses = academic.disciplinas;
+        // The source-enrolment's actual RAA regime and legal findings, not the
+        // destination class or any front-end guess. Never infer a decree when
+        // its evaluation was unavailable.
+        academicRegime = {
+          nivel_ensino: academic.regime.nivel_ensino,
+          classe_num: academic.regime.classe_num,
+          ano_numero: academic.regime.ano_numero,
+          modulo_numero: academic.regime.modulo_numero,
+          eh_classe_exame: academic.regime.eh_classe_exame,
+          escala: academic.regime.escala,
+        };
+        academicDecreto = academic.decreto;
         academicEligibility = classifyRematriculaAcademicEligibility({
           decision: academic.progression.decision,
           destino: academic.progression.destino,
@@ -300,12 +304,40 @@ export async function GET(request: Request) {
       }
     }
 
+    // A matrícula de destino pode ser a matrícula do ano que o aluno está a
+    // frequentar. O seu progresso aparece sem alterar a matrícula de origem
+    // que o RAA usa para autorizar a próxima operação.
+    const timelineMatricula = Number(matriculaSelecionada.ano_letivo) === targetAnoLetivoAno
+      ? matriculaSelecionada : matriculaOrigem;
+    const academicTimeline = includeAcademicTimeline
+      ? await loadRaaBalcaoAcademicTimeline(supabase, escolaId, timelineMatricula)
+      : null;
+    const academicTimelineAno = academicTimeline ? timelineMatricula.ano_letivo : null;
+
+    const trimestreInicialEmCurso = await isSourceYearStillInEarlyTrimester(supabase, escolaId, matriculaOrigem);
+    const { data: originYear, error: originYearError } = await supabase
+      .from("anos_letivos").select("ativo")
+      .eq("escola_id", escolaId).eq("id", matriculaOrigem.session_id).maybeSingle();
+    if (originYearError) throw originYearError;
+    // A legally closed source is read-only regardless of staff permissions.
+    const sourceWritable = originYear?.ativo === true &&
+      matriculaOrigem.status_fecho_origem == null &&
+      ["ativo", "ativa", "active", "pendente"].includes(matriculaOrigem.status.toLowerCase());
+    const canWriteSourceGrades = sourceWritable && (matriculaOrigem.status === "pendente"
+      ? await authorizeBalcaoPendingAcademicWrite(supabase, escolaId, user.id)
+      : await authorizeBalcaoAcademicWrite(supabase, escolaId, user.id));
+    const gradePermissions = !sourceWritable
+      ? { allowed: false } : canWriteSourceGrades
+        ? { allowed: true } : matriculaOrigem.status === "pendente"
+          ? { allowed: false } : await authorizeTurmasManage(supabase, escolaId, user.id)
+          .catch(() => ({ allowed: false }));
+
     // A matrícula destino criada pela promoção é a matrícula operacional do
     // aluno. No Balcão ela é preservada: a operação seguinte cobra somente a
     // taxa de rematrícula, sem seleccionar nem alterar turma/classe.
     const { data: matriculaDestino } = await supabase
       .from("matriculas")
-      .select("id, turma_id")
+      .select("id, turma_id, status, ativo")
       .eq("escola_id", escolaId)
       .eq("aluno_id", aluno_id)
       .eq("ano_letivo", targetAnoLetivoAno)
@@ -323,16 +355,16 @@ export async function GET(request: Request) {
           .maybeSingle()
       : { data: null };
 
-    const { data: mensalidadesFinanceiras } = financialSuspensionEnabled
-      ? await supabase
+    const priorYears = await readPriorYears(supabase, escolaId, aluno_id, targetAnoLetivoAno);
+    const { data: mensalidadesFinanceiras, error: debtError } = await supabase
       .from("mensalidades")
       .select("status, valor_previsto, valor, valor_pago_total, data_vencimento, mes_referencia, ano_referencia")
       .eq("escola_id", escolaId)
       .eq("aluno_id", aluno_id)
-      .eq("matricula_id", matriculaOrigem.id)
-      : { data: [] };
-    // Bloqueio somente quando a escola habilitou suspensão financeira e
-    // somente para mensalidades já vencidas da matrícula de origem.
+      .in("matricula_id", priorYears.ids.length ? priorYears.ids : [matriculaOrigem.id]);
+    if (debtError) throw debtError;
+    // O bloqueio financeiro considera somente mensalidades vencidas da origem.
+    // Valores futuros não impedem a confirmação da rematrícula.
     const overdueDebt = summarizeOverdueRematriculaDebt(mensalidadesFinanceiras ?? []);
     const mensalidadesEmAberto = overdueDebt.rows;
     const dividaTotal = overdueDebt.total;
@@ -356,15 +388,13 @@ export async function GET(request: Request) {
     const targetClasse = Array.isArray((targetTurma as any)?.classes)
       ? (targetTurma as any).classes[0]
       : (targetTurma as any)?.classes;
-    const targetPricing = studentPaymentEnabled
-      ? await resolveValorConfirmacao(supabase, {
+    const targetPricing = await resolveValorConfirmacao(supabase, {
       escolaId,
       anoLetivo: targetAnoLetivoAno,
       cursoId: targetTurma?.curso_id,
       classeId: targetTurma?.classe_id,
       valorGlobal: service?.valor_base,
-    })
-      : { valor: 0, origem: "school_profile", tabela: null };
+    });
 
     // ── Check existing pedido ─────────────────────────────────────────────
     const pedidosExistentes = rematriculaPedidosAtivos ?? [];
@@ -380,19 +410,21 @@ export async function GET(request: Request) {
     // Pedido pendente sem intent nem pagamento associado é uma operação
     // abandonada, não um pagamento em andamento.
     let pedidoTemPagamentoAssociado = false;
+    let pedidoPagamentoLiquidado = false;
     if (pedidoExistente?.status === "pending_payment") {
-      const { data: intents } = await supabase
+      const { data: intents, error: intentsError } = await supabase
         .from("pagamento_intents")
         .select("id, status, reference, evidence_url")
         .eq("escola_id", escolaId)
         .eq("servico_pedido_id", pedidoExistente.id)
         .limit(1);
-      const { data: pagamentos } = await supabase
+      const { data: pagamentos, error: pagamentosError } = await supabase
         .from("pagamentos")
-        .select("id, meta")
+        .select("id, status, meta")
         .eq("escola_id", escolaId)
         .eq("aluno_id", aluno_id)
         .limit(50);
+      if (intentsError || pagamentosError) throw intentsError ?? pagamentosError;
       pedidoTemPagamentoAssociado = Boolean(
         (intents ?? []).length > 0 ||
         (pagamentos ?? []).some((pagamento: any) =>
@@ -403,6 +435,10 @@ export async function GET(request: Request) {
       const pagamentosDoPedido = (pagamentos ?? []).filter((pagamento: any) =>
         pagamento.meta?.pedido_id === pedidoExistente.id ||
         pagamento.meta?.servico_pedido_id === pedidoExistente.id,
+      );
+      pedidoPagamentoLiquidado = pagamentosDoPedido.some((pagamento: any) =>
+        ["settled", "confirmed", "paid", "succeeded", "confirmado", "recebido", "pago"]
+          .includes(String(pagamento.status ?? "").toLowerCase()),
       );
       const tentativaReiniciavel = Boolean((intents ?? []).length) && (intents ?? []).every((intent: any) =>
         String(intent.status).toLowerCase() === "draft" &&
@@ -436,7 +472,15 @@ export async function GET(request: Request) {
 
     // ── Determine status ──────────────────────────────────────────────────
     let status = "READY";
-    const pedidoTemMatriculaDestino = Boolean(pedidoExistente?.contexto?.matricula_destino_id);
+    // A referência no pedido só comprova a progressão se corresponder à
+    // matrícula de destino do próprio aluno, da própria escola e do ano alvo.
+    // Nunca declarar conclusão financeira/academica a partir de uma referência
+    // órfã, nem do comprovativo de uma matrícula diferente.
+    const pedidoDestinoId = pedidoExistente?.contexto?.matricula_destino_id;
+    const pedidoTemMatriculaDestino = Boolean(
+      pedidoDestinoId && matriculaDestino?.id &&
+      String(pedidoDestinoId) === String(matriculaDestino.id),
+    );
     const historicoAcademicoPendente =
       pedidoExistente?.status === "granted" &&
       pedidoTemMatriculaDestino &&
@@ -450,24 +494,36 @@ export async function GET(request: Request) {
     // não pode voltar a READY nem desaparecer da operação da secretaria.
     // Mantê-la na fila de reconciliação permite escolher a turma e completar
     // a progressão sem cobrar novamente.
-    const pagamentoSemProgressao = pedidoExistente?.status === "granted" && !pedidoTemMatriculaDestino && !comprovanteData;
-    const pedidoConcluido = pedidoExistente?.status === "granted" && (pedidoTemMatriculaDestino || Boolean(comprovanteData));
-    if (historicoAcademicoPendente) {
+    const destinoConfirmado = Boolean(
+      matriculaDestino?.ativo === true &&
+      ["ativo", "ativa", "active"].includes(String(matriculaDestino.status ?? "").toLowerCase()),
+    );
+    // A granted order pointing to a reserved, inactive destination is not a
+    // completed reenrollment. Surface reconciliation rather than false success.
+    const pedidoConcluido = pedidoExistente?.status === "granted" && pedidoTemMatriculaDestino && destinoConfirmado;
+    const pagamentoSemProgressao = pedidoExistente?.status === "granted" && !pedidoConcluido;
+    // A document is never the primary next action while its destination is
+    // still inactive. First activate the paid reservation, then issue papers.
+    if (pagamentoSemProgressao) {
+      status = "RECONCILIATION_REQUIRED";
+    } else if (historicoAcademicoPendente) {
       status = "ACADEMIC_HISTORY_PENDING";
     } else if (comprovantePendente) {
       status = "DOCUMENT_PENDING";
-    } else if (pagamentoSemProgressao) {
-      status = "RECONCILIATION_REQUIRED";
     } else if (pedidoConcluido) {
       status = "ALREADY_COMPLETED";
     } else if (pedidoExistente?.status === "pending_payment") {
       status = pedidoLegado
         ? "LEGACY_REVIEW_REQUIRED"
-        : pedidoExistente.reason_code === "REMATRICULA_RECONCILIATION_REQUIRED" && pedidoTemPagamentoAssociado
+        : pedidoPagamentoLiquidado
           ? "RECONCILIATION_REQUIRED"
         : !pedidoTemPagamentoAssociado
           ? "PENDING_ORDER_REVIEW"
         : "PAYMENT_IN_PROGRESS";
+    } else if (priorYears.pending) {
+      status = "ACADEMIC_PENDING";
+    } else if (trimestreInicialEmCurso) {
+      status = "ACADEMIC_PENDING";
     } else if (!academicEligibility.eligible) {
       status = academicEligibility.code === "ACADEMIC_RESULT_PENDING"
         ? "ACADEMIC_PENDING"
@@ -484,23 +540,73 @@ export async function GET(request: Request) {
                   : "ACADEMIC_NOT_APPROVED";
     } else if (dividaTotal > 0) {
       status = "DEBT_BLOCKED";
+    } else if (!service || !service.ativo || (targetPricing.valor <= 0 && targetPricing.origem !== "classe")) {
+      // Não mostrar CTA ativo se o wizard não puder abrir por falta do serviço.
+      // Isenção explícita por classe (preço 0) continua permitida.
+      status = "PRICE_NOT_CONFIGURED";
     } else if (matriculaDestino?.turma_id && !reclassificacao) {
       status = "RECONFIRMATION_REQUIRED";
     } else if (reclassificacao) {
       status = "FINALIST_PENDING";
-    } else if (studentPaymentEnabled && (!service || !service.ativo || (targetPricing.valor <= 0 && targetPricing.origem !== "classe"))) {
-      status = "PRICE_NOT_CONFIGURED";
     }
+
+    // A paid order already pointing at an enrolled destination is not a
+    // missing-class problem. This hint only exposes the existing POST path.
+    const pedidoPagoComReserva = pedidoExistente?.status === "granted" &&
+      pedidoTemMatriculaDestino && !destinoConfirmado &&
+      Boolean(pedidoExistente?.contexto?.recibo_doc_id);
+    const podeAssociarMatriculaExistente = status === "RECONCILIATION_REQUIRED" &&
+      (pedidoPagoComReserva || canLinkPaidOrderToExistingEnrollment({
+        requestStatus: pedidoExistente?.status,
+        paymentSettled: pedidoPagamentoLiquidado,
+        requestTargetYearId: pedidoExistente?.contexto?.ano_letivo_id,
+        selectedTargetYearId: targetAnoLetivoId,
+        requestTurmaId: pedidoExistente?.contexto?.destino_turma_id,
+        existingEnrollmentId: matriculaDestino?.id,
+        existingTurmaId: matriculaDestino?.turma_id,
+        sourceEnrollmentId: matriculaOrigem.id,
+      }));
 
     // ── Extract turma_id from granted pedido contexto ─────────────────────
     const pedidoTurmaId =
       pedidoExistente?.contexto?.destino_turma_id ?? undefined;
 
+    // Estados do cartão descrevem condições operacionais, não substituem o
+    // vínculo da matrícula ou a decisão oficial do histórico académico.
+    const cicloVida = await carregarCicloVidaAluno(supabase, escolaId, aluno_id).catch(() => null);
+    // Deliver subject names with the RAA status itself. The case list must not
+    // depend on unrelated exam-session queries to render real discipline names.
+    const pendentes = [...new Set(academicEligibility.disciplinaIdsPendentes)];
+    const nomesPendentes: Record<string, string> = {};
+    const pendenteSet = new Set(pendentes);
+    // The canonical RAA resolver already identified these statuses. Do not
+    // infer missing evaluations or trimesters from dates or catalog metadata.
+    const estadosPendentes = Object.fromEntries(
+      academicDisciplineStatuses
+        .filter((item) => pendenteSet.has(item.disciplina_id))
+        .map((item) => [item.disciplina_id, item.status]),
+    );
+    if (pendentes.length > 0 && pendentes.length <= 100) {
+      const { data: catalogo, error: namesError } = await supabase
+        .from("disciplinas_catalogo").select("id,nome")
+        .eq("escola_id", escolaId).in("id", pendentes).limit(100);
+      if (!namesError) {
+        for (const disciplina of catalogo ?? []) {
+          if (typeof disciplina.nome === "string" && disciplina.nome.trim()) {
+            nomesPendentes[disciplina.id] = disciplina.nome.trim();
+          }
+        }
+      }
+    }
     return NextResponse.json({
       ok: true,
       status,
-      payment_required: studentPaymentEnabled,
-      service: studentPaymentEnabled && service
+      cicloVida,
+      academic_timeline: academicTimeline,
+      academic_timeline_ano_letivo_ano: academicTimelineAno,
+      academic_permissions: { can_write_grades: gradePermissions.allowed === true },
+      destino_matricula_id: matriculaDestino?.id ?? null,
+      service: service
         ? {
             id: service.id,
             nome: service.nome,
@@ -521,6 +627,26 @@ export async function GET(request: Request) {
         mode: academicEligibility.mode,
         reason: academicEligibility.reason,
         disciplina_ids_pendentes: academicEligibility.disciplinaIdsPendentes,
+        disciplina_names: nomesPendentes,
+        disciplina_statuses: estadosPendentes,
+        source: {
+          matricula_id: matriculaOrigem.id,
+          ano_letivo_ano: matriculaOrigem.ano_letivo,
+          turma_id: matriculaOrigem.turma_id ?? null,
+          ano_letivo_id: matriculaOrigem.session_id ?? null,
+          status: matriculaOrigem.status,
+        },
+        regime: academicRegime,
+        decreto: academicDecreto ? {
+          decision: academicDecreto.decision,
+          motivo: academicDecreto.motivo,
+          baseLegal: academicDecreto.baseLegal,
+          elegivelRecurso: academicDecreto.elegivelRecurso,
+          exameExtraordinario: academicDecreto.exameExtraordinario,
+          efetivacaoMatriculaBloqueada: academicDecreto.efetivacaoMatriculaBloqueada,
+          disciplinasNegativas: academicDecreto.disciplinasNegativas,
+          disciplinasPendentes: academicDecreto.disciplinasPendentes,
+        } : null,
         guidance: academicGuidance,
       },
       pedido: pedidoExistente
@@ -542,9 +668,13 @@ export async function GET(request: Request) {
           }
         : pedidoExistente?.reason_code === "REMATRICULA_RECONCILIATION_REQUIRED"
           ? {
-              can_cancel: true,
+              can_cancel: !pedidoPagamentoLiquidado,
+              can_link_existing_enrollment: podeAssociarMatriculaExistente,
               reason: pedidoExistente.reason_detail ?? "A matrícula precisa de reconciliação",
             }
+        : status === "RECONCILIATION_REQUIRED"
+          ? { can_cancel: false, can_link_existing_enrollment: podeAssociarMatriculaExistente,
+              reason: "Pagamento confirmado; regularizar matrícula de destino." }
         : status === "PENDING_ORDER_REVIEW"
           ? {
               can_cancel: true,
@@ -554,6 +684,8 @@ export async function GET(request: Request) {
       window: {
         configured: rematriculaWindow.configured,
         open: rematriculaWindow.open,
+        autorizacao_individual: false,
+        rematricula_fora_epoca_permitida: true,
         data_inicio: rematriculaWindow.window?.data_inicio ?? null,
         data_fim: rematriculaWindow.window?.data_fim ?? null,
       },

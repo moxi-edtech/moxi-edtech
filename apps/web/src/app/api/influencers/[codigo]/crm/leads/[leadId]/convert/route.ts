@@ -18,7 +18,9 @@ function getConvertLeadErrorMessage(errorCode: string | undefined) {
     case "invalid_trial_days":
       return "O trial precisa estar entre 0 e 30 dias.";
     case "invalid_taxa_ativacao":
-      return "A taxa de ativação precisa ser maior que zero para liberar a ativação.";
+      return "A taxa de activação deve ser igual ou superior a zero.";
+    case "intake_requires_admin_activation":
+      return "O portal de acompanhamento já existe. A equipa KLASSE deve confirmar a adesão comercial.";
     case "lead_not_found_or_access_denied":
       return "Lead não encontrado para este parceiro.";
     default:
@@ -71,7 +73,7 @@ export async function POST(
     if (error || !data?.ok) {
       return NextResponse.json(
         { ok: false, error: getConvertLeadErrorMessage(data?.error || error?.message) },
-        { status: 400 },
+        { status: data?.error === "intake_requires_admin_activation" ? 409 : 400 },
       );
     }
 

@@ -1,10 +1,12 @@
 export type AlunoServicoFinanceiro = {
   id: string;
   pagamento_id: string;
+  pedido_id?: string | null;
+  appypay_intent_id?: string | null;
   protocolo: string;
   nome: string;
   valor: number;
-  status: "pago" | "pendente" | "em_verificacao" | "rejeitado" | "cancelado" | "erro";
+  status: "pago" | "aprovado" | "pendente" | "em_verificacao" | "rejeitado" | "cancelado" | "erro";
   estado_label: string;
   mensagem_estado: string;
   proximo_passo: string;
@@ -35,6 +37,7 @@ function serviceContext(status: ServiceStatus, isDocumentService: boolean) {
   return {
     estado_label: {
       pago: "Pagamento confirmado",
+      aprovado: "Serviço aprovado",
       pendente: "Pagamento pendente",
       em_verificacao: "Em validação",
       rejeitado: "Comprovativo rejeitado",
@@ -43,6 +46,7 @@ function serviceContext(status: ServiceStatus, isDocumentService: boolean) {
     }[status],
     mensagem_estado: {
       pago: "O pagamento foi registado pela escola.",
+      aprovado: "O pedido foi aprovado pela escola.",
       pendente: "O serviço foi solicitado, mas o pagamento ainda não foi concluído.",
       em_verificacao: "O comprovativo foi recebido e aguarda validação da secretaria.",
       rejeitado: "A secretaria não validou este comprovativo.",
@@ -50,7 +54,8 @@ function serviceContext(status: ServiceStatus, isDocumentService: boolean) {
       erro: "O pagamento não foi concluído correctamente.",
     }[status],
     proximo_passo: {
-      pago: "Nenhuma ação necessária.",
+      pago: isDocumentService ? "Consulta o documento na Secretaria Digital." : "Nenhuma ação necessária.",
+      aprovado: isDocumentService ? "Consulta o documento na Secretaria Digital." : "Nenhuma ação necessária.",
       pendente: isDocumentService ? "Abra a Secretaria Digital para concluir o pagamento." : "Contacte a secretaria para concluir o pagamento.",
       em_verificacao: "Aguarde a validação da secretaria.",
       rejeitado: isDocumentService ? "Reveja o motivo e envie um novo comprovativo." : "Contacte a secretaria para corrigir este serviço.",
@@ -61,9 +66,9 @@ function serviceContext(status: ServiceStatus, isDocumentService: boolean) {
 }
 
 function serviceAction(status: ServiceStatus, serviceCode: string | null) {
-  if (!serviceCode || status === "pago" || status === "em_verificacao" || !serviceCode.startsWith("DOC_")) return null;
+  if (!serviceCode || status === "em_verificacao" || !serviceCode.startsWith("DOC_")) return null;
   return {
-    label: status === "rejeitado" ? "Reenviar comprovativo" : status === "pendente" ? "Concluir pagamento" : "Solicitar novamente",
+    label: status === "pago" || status === "aprovado" ? "Consultar documento" : status === "rejeitado" ? "Reenviar comprovativo" : status === "pendente" ? "Concluir pagamento" : "Solicitar novamente",
     href: `/aluno/documentos?servico=${encodeURIComponent(serviceCode)}`,
   };
 }
@@ -94,6 +99,7 @@ export function extractServicosFromPagamentos(
       return [{
         id: `${pagamento.id}-${index}`,
         pagamento_id: pagamento.id,
+        pedido_id: typeof meta.servico_pedido_id === 'string' ? meta.servico_pedido_id : null,
         protocolo: pagamento.id.slice(0, 8).toUpperCase(),
         nome: nome.trim(),
         valor,
@@ -110,18 +116,23 @@ export function extractServicosFromPagamentos(
 }
 
 export function extractServicosFromPedidos(
-  pedidos: Array<{ id: string; status?: string | null; servico_codigo?: string | null; servico_nome?: string | null; valor_cobrado?: number | null; created_at?: string | null }>,
+  pedidos: Array<{ id: string; status?: string | null; servico_codigo?: string | null; servico_nome?: string | null; valor_cobrado?: number | null; created_at?: string | null; pagamento_intents?: Array<{ id: string; status: string; created_at?: string | null }> | null }>,
 ): AlunoServicoFinanceiro[] {
   return pedidos.flatMap((pedido) => {
     const nome = pedido.servico_nome?.trim();
     if (!nome) return [];
     const servicoCodigo = pedido.servico_codigo ?? null;
-    const status = serviceState(String(pedido.status ?? ""), "pedido");
+    const intents = [...(pedido.pagamento_intents ?? [])].sort((a,b)=>(b.created_at ?? "").localeCompare(a.created_at ?? "") || b.id.localeCompare(a.id));
+    const latest = intents[0];
+    const paid = intents.some(item=>item.status==="settled") && (pedido.status==="granted" || latest?.status==="settled");
+    const status: ServiceStatus = paid ? "pago" : pedido.status === "granted" ? "aprovado" : latest?.status === "failed" ? "erro" : latest?.status === "pending" ? "em_verificacao" : serviceState(String(pedido.status ?? ""), "pedido");
     const isDocumentService = Boolean(servicoCodigo?.startsWith("DOC_"));
     const { estado_label, mensagem_estado, proximo_passo } = serviceContext(status, isDocumentService);
     return [{
       id: `pedido-${pedido.id}`,
       pagamento_id: pedido.id,
+      pedido_id: pedido.id,
+      appypay_intent_id: status === "pendente" && latest?.status === "draft" ? latest.id : null,
       protocolo: pedido.id.slice(0, 8).toUpperCase(),
       nome,
       valor: Number(pedido.valor_cobrado ?? 0),

@@ -1,18 +1,20 @@
-import { renderToBuffer, renderToStream, type DocumentProps } from "@react-pdf/renderer"
+import { assertLegacyDocumentContract } from "@/lib/pedagogico/raa-document-contract"
+import { Readable } from "node:stream"
+import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "~types/supabase"
-import { createElement, type ReactElement } from "react"
 import { applyKf2ListInvariants } from "@/lib/kf2"
 import { resolveModeloAvaliacao } from "@/lib/academico/avaliacao-utils"
 import { calculateMfdTransicao } from "@/lib/academico/raa-formulas"
 import { resolveTransitionRules } from "@/lib/pedagogico/transition-engine"
+import { resolveRegimeAcademico } from "@/lib/academico/regime-academico"
 import { ACTIVE_MATRICULA_STATUSES } from "@/lib/matriculas/status"
 import type {
   PautaAnualPayload,
   PautaAnualDisciplinaNotas,
   PautaAnualAlunoRow,
 } from "@/lib/pedagogico/pauta-anual-types"
-import { PautaAnualV1 } from "@/templates/pdf/ministerio/PautaAnualV1"
+import { renderPautaAnualPdf } from "@/lib/pedagogico/pauta-pdf"
 
 type Client = SupabaseClient<Database>
 
@@ -58,16 +60,19 @@ export async function buildPautaAnualPayload({
   supabase,
   escolaId,
   turmaId,
+  loadSelections,
 }: {
   supabase: Client
   escolaId: string
   turmaId: string
+  loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
 }): Promise<PautaAnualPayload> {
   const { metadata, disciplinas, cursoId, classeId, matrizSample } = await buildPautaAnualBase({
     supabase,
     escolaId,
     turmaId,
   })
+  await assertLegacyDocumentContract(supabase, escolaId, turmaId)
   const modelo = await resolveModeloAvaliacao({
     supabase,
     escolaId,
@@ -97,13 +102,18 @@ export async function buildPautaAnualPayload({
     .in("status", ACTIVE_MATRICULA_STATUSES)
     .order("numero_chamada", { ascending: true, nullsFirst: false })
 
-  matriculasQuery = applyKf2ListInvariants(matriculasQuery, { defaultLimit: 1000 })
-
-  const { data: matriculas, error: matriculasError } = await matriculasQuery
-  if (matriculasError) throw new Error(matriculasError.message)
-
-  const matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
+  // Official output must include every enrolment, including classes exceeding
+  // a single REST page. Fail explicitly rather than emitting a truncated pauta.
+  const matriculaRows: any[] = []
+  for (let offset = 0; ; offset += 50) {
+    const { data, error } = await matriculasQuery.order("id", { ascending: true }).range(offset, offset + 49)
+    if (error) throw new Error(error.message)
+    matriculaRows.push(...(data ?? []).filter((row: any) => row?.alunos))
+    if ((data?.length ?? 0) < 50) break
+    if (offset >= 9950) throw new Error("Turma excede o limite de emissão síncrona. Solicite emissão em lote.")
+  }
   const matriculaIds = matriculaRows.map((row: any) => row.id)
+  const curricularSelections = loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds, true)
 
   const alunoInfo = new Map<
     string,
@@ -120,6 +130,33 @@ export async function buildPautaAnualPayload({
       sexo: sexoRaw === "F" ? "F" : "M",
     })
   })
+
+  const regime = await resolveRegimeAcademico(supabase, turmaId)
+  if (regime.nivel_ensino === "eja" && regime.escala === "qualitativa") {
+    if ([...curricularSelections.values()].some(s=>s.revision)) throw new Error("Selecção curricular EJA ainda indisponível para emissão oficial.")
+    const alunos: PautaAnualAlunoRow[] = []
+    // Bounded concurrency: this is an official class document, not a dashboard.
+    for (let offset = 0; offset < matriculaRows.length; offset += 5) {
+      const batch = await Promise.all(matriculaRows.slice(offset, offset + 5).map(async (row: any) => {
+        const { data, error } = await (supabase as any).rpc("resolve_raa_eja_oficial", {
+          p_escola_id: escolaId, p_matricula_id: row.id,
+        })
+        if (error || !data || data.decision === "pendente") throw new Error("A pauta EJA exige avaliação qualitativa e frequência oficial completas para todos os alunos.")
+        const info = alunoInfo.get(row.alunos.id)!
+        const notas: Record<string, PautaAnualDisciplinaNotas> = {}
+        for (const discipline of disciplinas) {
+          const evidence = data.disciplinas?.find((item: any) => item.disciplina_id === discipline.id)
+          if (typeof evidence?.suficiente !== "boolean") throw new Error("Avaliação EJA incompleta. A pauta não foi publicada.")
+          notas[discipline.id] = { mt1: "-", mt2: "-", mt3: "-", mfd: evidence.suficiente ? "S" : "NS" }
+        }
+        const titles: Record<string, string> = { transitou: "TRANSITOU", concluiu: "CONCLUIU", retido: "RETIDO", retido_por_faltas: "RETIDO POR FALTAS", retido_por_indisciplina: "RETIDO POR INDISCIPLINA" }
+        return { aluno_id: row.alunos.id, ...info, disciplinas: notas, resultado_final: titles[data.decision] ?? "PENDENTE" }
+      }))
+      alunos.push(...batch)
+    }
+    if (!alunos.length) throw new Error("Não existem matrículas para publicar a pauta.")
+    return { metadata, disciplinas, alunos, qualitativa: true }
+  }
 
   const disciplinaIds = disciplinas.map((d) => d.id)
   const boletimByAlunoDisc = new Map<string, { t1: number | null; t2: number | null; t3: number | null }>()
@@ -152,6 +189,10 @@ export async function buildPautaAnualPayload({
     const mfds: Array<number | "-"> = []
 
     disciplinas.forEach((disciplina) => {
+      if (!documentSubjectEligible(curricularSelections,row.id,disciplina.id)) {
+        disciplinasNotas[disciplina.id]={mt1:"NF",mt2:"NF",mt3:"NF",mfd:"NF"}
+        return
+      }
       const key = `${row.id}:${disciplina.id}`
       const notas = boletimByAlunoDisc.get(key) ?? { t1: null, t2: null, t3: null }
       const mt1 = typeof notas.t1 === "number" ? Number(notas.t1.toFixed(2)) : "-"
@@ -188,13 +229,13 @@ export async function buildPautaAnualPayload({
 }
 
 export async function renderPautaAnualStream(payload: PautaAnualPayload) {
-  const element = createElement(PautaAnualV1, payload) as unknown as ReactElement<DocumentProps>
-  return renderToStream(element)
+  return Readable.from([await renderPautaAnualBuffer(payload)])
 }
 
+// Geração no servidor com pdf-lib (pauta-pdf): o React-PDF falha no
+// Worker em produção e o processador nativo está desactivado.
 export async function renderPautaAnualBuffer(payload: PautaAnualPayload) {
-  const element = createElement(PautaAnualV1, payload) as unknown as ReactElement<DocumentProps>
-  return renderToBuffer(element)
+  return Buffer.from(await renderPautaAnualPdf(payload))
 }
 
 export async function buildPautaAnualModeloPayload({
@@ -283,15 +324,16 @@ async function buildPautaAnualBase({
   let diretorNome: string | null = null
   if (turma.diretor_turma_id) {
     const { data: diretor } = await supabase
-      .from("escola_users")
-      .select("user_id")
+      .from("professores")
+      .select("profile_id")
       .eq("id", turma.diretor_turma_id)
+        .eq("escola_id", escolaId)
       .maybeSingle()
-    if (diretor?.user_id) {
+    if (diretor?.profile_id) {
       const { data: profile } = await supabase
         .from("profiles")
         .select("nome")
-        .eq("user_id", diretor.user_id)
+        .eq("user_id", diretor.profile_id)
         .maybeSingle()
       diretorNome = (profile as any)?.nome ?? null
     }

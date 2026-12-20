@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import { canSelectRematriculaDestination } from "@/lib/rematricula/balcao-destino";
+import type { StudentLifecycle } from "@/lib/matriculas/student-lifecycle";
 import {
   Banknote,
   Check,
@@ -38,11 +40,14 @@ interface RematriculaBalcaoModalProps {
   setResponsavelContato: (value: string) => void;
   // Academic
   anoLetivo: { id: string; ano: number; label: string };
+  cicloVida?: StudentLifecycle | null;
   // Financial
-  service: { id: string; nome: string; valor_base: number } | null;
-  paymentRequired?: boolean;
+  service: { id: string; nome: string; valor_base: number };
   itensPagamento?: RematriculaPaymentItem[];
   itensDisponiveis?: RematriculaPaymentItem[];
+  mensalidadesLoading?: boolean;
+  mensalidadesError?: string | null;
+  onRetryMensalidades?: () => void;
   onAdicionarItem?: (item: RematriculaPaymentItem) => void;
   onRemoverItem?: (id: string, tipo: RematriculaPaymentItem["tipo"]) => void;
   paymentAlreadyValidated?: boolean;
@@ -54,6 +59,8 @@ interface RematriculaBalcaoModalProps {
   // Turmas
   turmas: TurmaOption[];
   turmasLoading: boolean;
+  turmasError?: string | null;
+  onRetryTurmas?: () => void;
   progressao: ProgressaoBalcao | null;
   decisaoResultado: ResultadoDecisaoBalcao;
   setDecisaoResultado: (value: ResultadoDecisaoBalcao) => void;
@@ -121,6 +128,22 @@ const ERROR_MESSAGES: Record<string, string> = {
     "Existe um pedido antigo sem ano letivo. Envie-o para reconciliação antes de cobrar novamente.",
   FINALISTA_PROGRESSION_INVALID:
     "O finalista deve seguir para a classe imediatamente seguinte.",
+  ENROLLMENT_RAA_DECISION_REQUIRED:
+    "O RAA ainda não definiu o resultado académico. Abra Situação académica para regularizar a origem.",
+  ENROLLMENT_RAA_UNAVAILABLE:
+    "Não foi possível validar a decisão do RAA. Consulte Situação académica e tente novamente.",
+  ENROLLMENT_RAA_CONFIRMATION_BLOCKED:
+    "A matrícula ainda depende de uma pendência académica indicada pelo RAA.",
+  ENROLLMENT_RAA_GRADE_UNRESOLVED:
+    "Configure a classe oficial da turma antes de confirmar a matrícula.",
+  ENROLLMENT_RAA_DESTINATION_MISMATCH:
+    "A turma escolhida não corresponde ao resultado académico do RAA. Escolha o destino correto.",
+  ENROLLMENT_TRANSITION_ORIGIN_INVALID:
+    "A matrícula de origem não pertence a este aluno ou escola.",
+  ENROLLMENT_TRANSITION_YEAR_INVALID:
+    "Verifique os anos letivos de origem e destino.",
+  ENROLLMENT_TARGET_NOT_FOUND:
+    "A turma de destino não foi encontrada nesta escola.",
   DECISAO_MOTIVO_REQUIRED:
     "Informe o motivo da decisão administrativa antes de concluir.",
   ASSISTED_TRANSITION_COHORT_REQUIRED:
@@ -158,10 +181,13 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
     responsavelContato,
     setResponsavelContato,
     anoLetivo,
+    cicloVida = null,
     service,
-    paymentRequired = true,
     itensPagamento = [],
     itensDisponiveis = [],
+    mensalidadesLoading = false,
+    mensalidadesError = null,
+    onRetryMensalidades,
     onAdicionarItem,
     onRemoverItem,
     paymentAlreadyValidated = false,
@@ -172,6 +198,8 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
     onRegularizeDebt,
     turmas,
     turmasLoading,
+    turmasError = null,
+    onRetryTurmas,
     progressao,
     decisaoResultado,
     setDecisaoResultado,
@@ -251,32 +279,36 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
 
   const selectedTurma = turmas.find((t) => t.id === selectedTurmaId) ?? destinoTurma ?? undefined;
   const academicOnly = reconciliationOnly && decisaoResultado === "concluido";
-  const singleStep = academicOnly || reconciliationOnly || !paymentRequired;
-  const financialReady = !paymentRequired || !debt || debt.total <= 0;
-  const itensAdicionais = paymentRequired && service
-    ? itensPagamento.filter(
-        (item) => item.id !== service.id && item.codigo !== "SERV_REMATRICULA",
-      )
-    : [];
-  const paymentTotal = paymentRequired && service
-    ? service.valor_base + itensAdicionais.reduce(
-        (sum, item) => sum + Number(item.preco ?? 0) * Math.max(Number(item.quantidade ?? 1), 1),
-        0,
-      )
-    : 0;
+  const singleStep = academicOnly || reconciliationOnly;
+  const financialReady = !debt || debt.total <= 0;
+  const itensAdicionais = itensPagamento.filter(
+    (item) => item.id !== service.id && item.codigo !== "SERV_REMATRICULA",
+  );
+  const paymentTotal = service.valor_base + itensAdicionais.reduce(
+    (sum, item) => sum + Number(item.preco ?? 0) * Math.max(Number(item.quantidade ?? 1), 1),
+    0,
+  );
 
+  // A selecção guardada num rascunho pode já não pertencer ao ano/curso atual
+  // ou ter ficado sem vagas. Nunca aceitar apenas um ID presente no estado.
+  const selectableDestinationId = !turmasLoading && !turmasError && turmas.some((turma) =>
+    turma.id === selectedTurmaId &&
+    (turma.capacidade_maxima === null || turma.ocupacao_atual < turma.capacidade_maxima)
+  ) ? selectedTurmaId : null;
   const academicReady = reconciliationOnly
-    ? (academicOnly || Boolean(selectedTurmaId))
+    ? (academicOnly || Boolean(selectableDestinationId))
       && !(decisaoFonte === "declaracao_administrativa_escola" && !decisaoMotivo.trim())
     : skipTurmaSelection
       ? true
-      : ["aprovado", "condicional"].includes(progressao?.estado ?? "") && Boolean(selectedTurmaId);
+      : canSelectRematriculaDestination(progressao, selectableDestinationId);
 
+  const paymentQuoteReady = !itensPagamento.some(item => item.tipo === "mensalidade" && item.previsto)
+    || (!mensalidadesLoading && !mensalidadesError);
   const canSubmit =
-    !submitting &&
+    !submitting && paymentQuoteReady &&
     academicReady &&
-    (academicOnly || !paymentRequired || financialReady) &&
-    (academicOnly || !paymentRequired || paymentAlreadyValidated || (
+    (academicOnly || financialReady) &&
+    (academicOnly || paymentAlreadyValidated || (
       !(metodo === "tpa" && !detalhes.referencia.trim()) &&
       !(metodo === "transfer" && !detalhes.evidencia_url.trim())
     ));
@@ -284,6 +316,8 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
   const disabledReason =
     submitting
       ? "A operação está a ser processada."
+      : !paymentQuoteReady
+        ? "Confirme os valores das mensalidades antes de continuar."
       : !academicReady
         ? reconciliationOnly
           ? "Conclua a decisão académica e selecione o destino quando aplicável."
@@ -303,30 +337,37 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
         ? "Rever cobrança"
         : "Confirmar rematrícula";
 
+  // Revisão histórica é informativa: a elegibilidade continua decidida pelo RAA.
+  const divergenciasHistoricas = cicloVida?.matriculas.filter((row) =>
+    row.anoLetivo != null && row.anoLetivo < anoLetivo.ano && row.pendencias.some((issue) =>
+      issue.codigo === "ORIGEM_PENDENTE_COM_DESTINO_ATIVO" || issue.codigo === "HISTORICO_EM_CONSTRUCAO",
+    ),
+  ).length ?? 0;
+
   // ── Render ───────────────────────────────────────────────────────────────
   return (
     <div
-      className={embedded ? "w-full" : "fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"}
+      className={embedded ? "w-full" : "fixed inset-0 z-50 flex items-center justify-center bg-klasse-dark/70 p-4 backdrop-blur-sm"}
       onClick={embedded ? undefined : handleOverlayClick}
     >
       <div
         className={embedded
-          ? "relative w-full overflow-hidden rounded-xl border border-slate-200 bg-white"
-          : "relative w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"}
+          ? "relative w-full overflow-hidden rounded-xl border border-border bg-card"
+          : "relative w-full max-w-lg rounded-2xl bg-card shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"}
         role={embedded ? undefined : "dialog"}
         aria-modal={embedded ? undefined : true}
         aria-labelledby="rematricula-modal-title"
       >
         {/* ── Header (hidden on success) ──────────────────────────────── */}
         {!result && (
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <div className="flex items-center justify-between border-b border-border px-5 py-4">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
                 Rematrícula · {anoLetivo.label}
               </p>
               <h2
                 id="rematricula-modal-title"
-                className="mt-1 text-base font-black text-slate-900"
+                className="mt-1 text-base font-black text-foreground"
               >
                 {skipTurmaSelection ? "Regularizar taxa" : stepTitle}
               </h2>
@@ -346,7 +387,7 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
                           ? "bg-amber text-white shadow-sm"
                           : isDone
                             ? "bg-emerald-50 text-emerald"
-                            : "bg-slate-100 text-slate-400",
+                            : "bg-muted text-muted-foreground",
                       ].join(" ")}
                     >
                       {label}
@@ -359,7 +400,7 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
             {!submitting && !embedded && (
               <button
                 onClick={onClose}
-                className="rounded-xl p-2 hover:bg-slate-50 text-slate-400 transition-colors"
+                className="rounded-xl p-2 hover:bg-muted text-muted-foreground transition-colors"
                 aria-label="Fechar"
               >
                 <X className="h-5 w-5" />
@@ -377,7 +418,6 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
               alunoNome={alunoNome}
               anoLetivo={anoLetivo}
               selectedTurma={selectedTurma}
-              paymentRequired={paymentRequired}
               paymentTotal={paymentTotal}
               metodo={metodo}
               paymentAlreadyValidated={paymentAlreadyValidated}
@@ -385,7 +425,14 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
             />
           ) : step === 1 ? (
             /* ── Step 1: Academic summary ───────────────────────── */
-            <StepAcademico
+            <div className="space-y-3">
+              {divergenciasHistoricas > 0 && (
+                <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                  <strong>Histórico académico a conciliar</strong>
+                  <p className="mt-1">Existe uma matrícula anterior com fecho ou histórico pendente de validação. A decisão desta rematrícula continua sujeita ao RAA; nenhum resultado é presumido.</p>
+                </div>
+              )}
+              <StepAcademico
               alunoNome={alunoNome}
               alunoProcesso={alunoProcesso}
               turmaAtual={turmaAtual}
@@ -395,6 +442,8 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
               anoLetivo={anoLetivo}
               turmas={turmas}
               turmasLoading={turmasLoading}
+              turmasError={turmasError}
+              onRetryTurmas={onRetryTurmas}
               progressao={progressao}
               cohort={cohort}
               reconciliationOnly={reconciliationOnly}
@@ -411,9 +460,17 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
               setSelectedTurmaId={setSelectedTurmaId}
               selectRef={firstFocusRef as React.RefObject<HTMLSelectElement>}
               compact={embedded}
-            />
+              />
+            </div>
           ) : step === 2 ? (
             /* ── Step 2: Financial summary ──────────────────────── */
+            <>
+            {mensalidadesLoading && <p role="status" className="mb-2 text-sm text-muted-foreground">A consultar mensalidades…</p>}
+            {mensalidadesError && <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 text-sm text-red-600">
+              <span>{mensalidadesError}</span>
+              {onRetryMensalidades && <button type="button" onClick={onRetryMensalidades}
+                className="rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground">Tentar novamente</button>}
+            </div>}
             <StepFinanceiro
               service={service}
               debt={debt}
@@ -425,6 +482,7 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
               onRegularizeDebt={onRegularizeDebt}
               paymentAlreadyValidated={paymentAlreadyValidated}
             />
+            </>
           ) : (
             /* ── Step 3: Payment ────────────────────────────────── */
             <StepPagamento
@@ -444,29 +502,31 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
         {/* ── Submitting overlay ───────────────────────────────────── */}
         {submitting && (
           <div
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-white/80 backdrop-blur-sm"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-card/80 backdrop-blur-sm"
             aria-live="polite"
           >
-            <Loader2 className="h-8 w-8 animate-spin text-[#1F6B3B] mb-3" />
-            <p className="text-sm font-semibold text-slate-700">
-              {paymentRequired ? "A processar pagamento e rematrícula…" : "A concluir rematrícula…"}
+            <Loader2 className="h-8 w-8 animate-spin text-klasse-green dark:text-klasse-green-300 mb-3" />
+            <p className="text-sm font-semibold text-foreground">
+              A processar pagamento e rematrícula…
             </p>
           </div>
         )}
 
         {/* ── Footer ──────────────────────────────────────────────── */}
-        <div className="border-t border-slate-200 bg-slate-50 px-5 py-4">
+        <div className="border-t border-border bg-muted px-5 py-4">
           {result ? (
             <FooterSuccess result={result} onClose={onClose} />
           ) : (
             <FooterWizard
               step={step}
+              minStep={skipTurmaSelection && !paymentAlreadyValidated ? 2 : 1}
               setStep={setStep}
               onClose={onClose}
               submitting={submitting}
               canSubmit={canSubmit}
               academicReady={academicReady}
               financialReady={financialReady}
+              paymentQuoteReady={paymentQuoteReady}
               onRegularizeDebt={onRegularizeDebt}
               paymentTotal={paymentTotal}
               paymentAlreadyValidated={paymentAlreadyValidated}
@@ -498,6 +558,8 @@ function StepAcademico({
   anoLetivo,
   turmas,
   turmasLoading,
+  turmasError,
+  onRetryTurmas,
   progressao,
   cohort,
   reconciliationOnly,
@@ -524,6 +586,8 @@ function StepAcademico({
   anoLetivo: { id: string; ano: number; label: string };
   turmas: TurmaOption[];
   turmasLoading: boolean;
+  turmasError?: string | null;
+  onRetryTurmas?: () => void;
   progressao: ProgressaoBalcao | null;
   cohort: { codigo: string; nome: string; modo: string } | null;
   reconciliationOnly: boolean;
@@ -544,19 +608,19 @@ function StepAcademico({
   return (
     <div className="space-y-5">
       {compact ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/60 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Origem</p>
-            <p className="mt-1 text-sm font-black text-slate-900">{turmaAtual || "Turma não identificada"}</p>
-            <p className="mt-0.5 text-xs text-slate-500">Processo {alunoProcesso}</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Origem</p>
+            <p className="mt-1 text-sm font-black text-foreground">{turmaAtual || "Turma não identificada"}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Processo {alunoProcesso}</p>
           </div>
           <div className="sm:text-right">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Ano destino</p>
-            <p className="mt-1 text-sm font-black text-slate-900">{anoLetivo.label}</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Ano destino</p>
+            <p className="mt-1 text-sm font-black text-foreground">{anoLetivo.label}</p>
           </div>
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-2.5 text-sm">
+        <div className="rounded-xl border border-border bg-muted/50 p-4 space-y-2.5 text-sm">
           <InfoRow label="Aluno" value={alunoNome} />
           <InfoRow label="Nº Processo" value={alunoProcesso} />
           <InfoRow label="Matrícula" value={matriculaId.slice(0, 8) + "…"} />
@@ -566,7 +630,7 @@ function StepAcademico({
       )}
 
       <div>
-        <label htmlFor="rematricula-contacto-encarregado" className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+        <label htmlFor="rematricula-contacto-encarregado" className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
           Contacto do encarregado
         </label>
         <input
@@ -576,9 +640,9 @@ function StepAcademico({
           value={responsavelContato}
           onChange={(event) => setResponsavelContato(event.target.value)}
           placeholder="Ex.: +244 9XX XXX XXX"
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#E3B23C] focus:ring-4 focus:ring-[#E3B23C]/20"
+          className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
         />
-        <p className="mt-1.5 text-[11px] text-slate-500">Use o número atual do encarregado para os contactos desta matrícula.</p>
+        <p className="mt-1.5 text-[11px] text-muted-foreground">Use o número atual do encarregado para os contactos desta matrícula.</p>
       </div>
 
       {skipTurmaSelection ? (
@@ -613,7 +677,7 @@ function StepAcademico({
                 key={value}
                 type="button"
                 onClick={() => setDecisaoResultado(value)}
-                className={`rounded-xl border px-2 py-2 text-xs font-bold transition-colors ${decisaoResultado === value ? "border-[#1F6B3B] bg-[#1F6B3B]/10 text-[#1F6B3B]" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
+                className={`rounded-xl border px-2 py-2 text-xs font-bold transition-colors ${decisaoResultado === value ? "border-klasse-green bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300" : "border-border bg-card text-muted-foreground hover:bg-muted"}`}
               >
                 {label}
               </button>
@@ -626,7 +690,7 @@ function StepAcademico({
             id="rematricula-decisao-fonte"
             value={decisaoFonte}
             onChange={(event) => setDecisaoFonte(event.target.value)}
-            className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-[#E3B23C] focus:ring-4 focus:ring-[#E3B23C]/20"
+            className="w-full rounded-xl border border-amber-200 bg-card px-3 py-2.5 text-sm font-medium text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
           >
             <option value="declaracao_administrativa_escola">Declaração administrativa da escola</option>
           </select>
@@ -639,7 +703,7 @@ function StepAcademico({
               value={decisaoMotivo}
               onChange={(event) => setDecisaoMotivo(event.target.value)}
               placeholder="Motivo da reconciliação histórica"
-              className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#E3B23C] focus:ring-4 focus:ring-[#E3B23C]/20"
+              className="w-full rounded-xl border border-amber-200 bg-card px-3 py-2.5 text-sm outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
             />
             <label className="block text-xs font-bold uppercase tracking-wide text-amber-800" htmlFor="rematricula-decisao-observacao">
               Observação (opcional)
@@ -650,7 +714,7 @@ function StepAcademico({
               onChange={(event) => setDecisaoObservacao(event.target.value)}
               rows={2}
               placeholder="Contexto adicional para a auditoria"
-              className="w-full resize-none rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#E3B23C] focus:ring-4 focus:ring-[#E3B23C]/20"
+              className="w-full resize-none rounded-xl border border-amber-200 bg-card px-3 py-2.5 text-sm outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
             />
           </div>
         </div>
@@ -665,8 +729,8 @@ function StepAcademico({
               ? "border-violet-200 bg-violet-50/70"
               : "border-emerald-200 bg-emerald-50/60"
         }`}>
-          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Situação académica</p>
-          <p className="mt-1 text-sm font-black text-slate-900">
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Situação académica</p>
+          <p className="mt-1 text-sm font-black text-foreground">
             {progressao.orientacao?.titulo
               ?? (progressao.estado === "reprovado"
                 ? "Retenção académica"
@@ -674,9 +738,9 @@ function StepAcademico({
                   ? "Progressão condicional"
                   : "Progressão autorizada")}
           </p>
-          <p className="mt-1 text-xs leading-5 text-slate-600">{progressao.orientacao?.mensagem ?? progressao.mensagem}</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">{progressao.orientacao?.mensagem ?? progressao.mensagem}</p>
           {progressao.orientacao?.proximo_passo && (
-            <p className="mt-2 text-xs font-bold text-slate-700">{progressao.orientacao.proximo_passo}</p>
+            <p className="mt-2 text-xs font-bold text-foreground">{progressao.orientacao.proximo_passo}</p>
           )}
         </div>
       )}
@@ -689,7 +753,7 @@ function StepAcademico({
       ) : <div className="space-y-2">
         <label
           htmlFor="rematricula-turma-select"
-          className="block text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400"
+          className="block text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground"
         >
           Turma de destino <span className="text-rose-500">*</span>
         </label>
@@ -698,10 +762,10 @@ function StepAcademico({
           ref={selectRef}
           value={selectedTurmaId || ""}
           onChange={(e) => setSelectedTurmaId(e.target.value || null)}
-          disabled={turmasLoading}
-          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5
-            text-sm font-medium text-slate-900 outline-none
-            focus:border-[#E3B23C] focus:ring-4 focus:ring-[#E3B23C]/20
+          disabled={turmasLoading || Boolean(turmasError) || turmas.length === 0}
+          className="w-full rounded-xl border border-border bg-card px-3 py-2.5
+            text-sm font-medium text-foreground outline-none
+            focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20
             disabled:opacity-50 disabled:cursor-wait"
         >
           <option value="" disabled>
@@ -724,10 +788,27 @@ function StepAcademico({
             );
           })}
         </select>
-        {!turmasLoading && turmas.length === 0 && (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-            Não há turma elegível para a decisão devolvida pelo RAA no ano de destino.
-            Corrija a configuração da classe/turma ou resolva a situação académica indicada antes de continuar.
+        {!turmasLoading && (turmasError || turmas.length === 0) && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950" role="status">
+            <strong className="block">
+              {turmasError ? "Não foi possível carregar as turmas" : "Nenhuma turma de destino disponível"}
+            </strong>
+            <p className="mt-1">
+              {turmasError
+                ?? progressao?.orientacao?.proximo_passo
+                ?? (progressao?.modo === "retencao"
+                  ? "Confirme que existe uma turma da mesma classe no ano de destino."
+                  : "Verifique a decisão do RAA e a configuração académica do ano de destino.")}
+            </p>
+            {onRetryTurmas && (
+              <button
+                type="button"
+                onClick={onRetryTurmas}
+                className="mt-3 rounded-xl border border-amber-300 bg-card px-3 py-2 font-bold text-amber-900 hover:bg-amber-100"
+              >
+                Verificar turmas novamente
+              </button>
+            )}
           </div>
         )}
         {selectedTurmaId && turmas.find((turma) => turma.id === selectedTurmaId) && (
@@ -755,7 +836,7 @@ function StepFinanceiro({
   onRegularizeDebt,
   paymentAlreadyValidated,
 }: {
-  service: { id: string; nome: string; valor_base: number; pricing_origin?: "classe" | "fallback" } | null;
+  service: { id: string; nome: string; valor_base: number; pricing_origin?: "classe" | "fallback" };
   debt: { total: number; count: number } | null;
   selectedTurma?: TurmaOption;
   itensPagamento: RematriculaPaymentItem[];
@@ -765,11 +846,10 @@ function StepFinanceiro({
   onRegularizeDebt?: () => void;
   paymentAlreadyValidated: boolean;
 }) {
-  const serviceValue = service?.valor_base ?? 0;
   const itensAdicionais = itensPagamento.filter(
-    (item) => (!service || item.id !== service.id) && item.codigo !== "SERV_REMATRICULA",
+    (item) => item.id !== service.id && item.codigo !== "SERV_REMATRICULA",
   );
-  const total = serviceValue + itensAdicionais.reduce(
+  const total = service.valor_base + itensAdicionais.reduce(
     (sum, item) => sum + Number(item.preco ?? 0) * Math.max(Number(item.quantidade ?? 1), 1),
     0,
   );
@@ -812,7 +892,7 @@ function StepFinanceiro({
               <button
                 type="button"
                 onClick={onRegularizeDebt}
-                className="shrink-0 rounded-xl bg-slate-950 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800"
+                className="shrink-0 rounded-xl bg-klasse-gold px-4 py-2.5 text-xs font-bold text-klasse-gold-900 transition hover:brightness-95"
               >
                 Regularizar dívida
               </button>
@@ -828,27 +908,27 @@ function StepFinanceiro({
       ) : null}
 
       <div>
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Resumo</p>
-        <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Resumo</p>
+        <div className="mt-2 overflow-hidden rounded-xl border border-border bg-card">
           <div className="flex items-start justify-between gap-4 px-4 py-3.5">
             <div>
-              <p className="text-xs font-bold text-slate-900">Destino</p>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="text-xs font-bold text-foreground">Destino</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 {selectedTurma?.classe_nome || "Classe não identificada"}
                 {selectedTurma?.nome ? ` · ${selectedTurma.nome}` : ""}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-4 border-t border-slate-100 px-4 py-3.5">
+          <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3.5">
             <div>
-              <p className="text-xs font-bold text-slate-900">Taxa de rematrícula</p>
-              <p className="mt-0.5 text-[11px] text-slate-400">
-                {service?.pricing_origin === "classe" ? "Valor da classe destino" : "Valor padrão da escola"}
+              <p className="text-xs font-bold text-foreground">Taxa de rematrícula</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {service.pricing_origin === "classe" ? "Valor da classe destino" : "Valor padrão da escola"}
               </p>
             </div>
-            <strong className="text-sm text-slate-900">
-              {serviceValue > 0 ? kwanza.format(serviceValue) : "Sem taxa"}
+            <strong className="text-sm text-foreground">
+              {service.valor_base > 0 ? kwanza.format(service.valor_base) : "Sem taxa"}
             </strong>
           </div>
 
@@ -857,30 +937,30 @@ function StepFinanceiro({
             return (
               <div
                 key={`${item.tipo}-${item.id}`}
-                className="flex items-center justify-between gap-4 border-t border-slate-100 px-4 py-3.5"
+                className="flex items-center justify-between gap-4 border-t border-border px-4 py-3.5"
               >
                 <div>
-                  <p className="text-xs font-bold text-slate-900">{item.nome || item.descricao || "Cobrança adicional"}</p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
+                  <p className="text-xs font-bold text-foreground">{item.nome || item.descricao || "Cobrança adicional"}</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
                     {item.tipo === "mensalidade" ? "Mensalidade do ano destino" : "Serviço adicional"}
                     {quantidade > 1 ? ` · × ${quantidade}` : ""}
                   </p>
                 </div>
-                <strong className="text-sm text-slate-900">
+                <strong className="text-sm text-foreground">
                   {kwanza.format(Number(item.preco ?? 0) * quantidade)}
                 </strong>
               </div>
             );
           })}
 
-          <div className="flex items-end justify-between gap-4 border-t border-slate-200 bg-slate-50 px-4 py-4">
+          <div className="flex items-end justify-between gap-4 border-t border-border bg-muted px-4 py-4">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Total da operação</p>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Total da operação</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 {itensAdicionais.length > 0 ? "Taxa + itens selecionados" : "Taxa de rematrícula"}
               </p>
             </div>
-            <strong className="text-xl font-black text-slate-950">{kwanza.format(total)}</strong>
+            <strong className="text-xl font-black text-foreground">{kwanza.format(total)}</strong>
           </div>
         </div>
       </div>
@@ -888,10 +968,10 @@ function StepFinanceiro({
       {!paymentAlreadyValidated && !hasDebt && itensDisponiveis.length > 0 ? (
         <div>
           <div className="mb-2">
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Opcional</p>
-            <h3 className="mt-1 text-sm font-black text-slate-900">Adicionar ao mesmo pagamento</h3>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Opcional</p>
+            <h3 className="mt-1 text-sm font-black text-foreground">Adicionar ao mesmo pagamento</h3>
             {mensalidadesDisponiveis.length > 0 ? (
-              <p className="mt-1 text-xs leading-5 text-slate-500">
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
                 Pode incluir as primeiras mensalidades do novo ano. Ao escolher um mês, os anteriores entram automaticamente.
               </p>
             ) : null}
@@ -909,25 +989,25 @@ function StepFinanceiro({
                     "flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition",
                     seleccionado
                       ? "border-emerald/30 bg-emerald/5"
-                      : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50",
+                      : "border-border bg-card hover:border-border hover:bg-muted",
                   ].join(" ")}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <p className="truncate text-xs font-bold text-slate-900">{item.nome || "Mensalidade"}</p>
+                      <p className="truncate text-xs font-bold text-foreground">{item.nome || "Mensalidade"}</p>
                       {seleccionado ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald">
                           <CheckCircle className="h-3 w-3" /> Incluída
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-400">
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
                       {item.data_vencimento
                         ? `Vence ${new Intl.DateTimeFormat("pt-AO").format(new Date(`${item.data_vencimento}T00:00:00Z`))}`
                         : "Mensalidade do ano destino"}
                     </p>
                   </div>
-                  <strong className="shrink-0 text-xs text-slate-900">{kwanza.format(Number(item.preco ?? 0))}</strong>
+                  <strong className="shrink-0 text-xs text-foreground">{kwanza.format(Number(item.preco ?? 0))}</strong>
                 </button>
               );
             })}
@@ -943,21 +1023,21 @@ function StepFinanceiro({
                     "flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition",
                     seleccionado
                       ? "border-emerald/30 bg-emerald/5"
-                      : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50",
+                      : "border-border bg-card hover:border-border hover:bg-muted",
                   ].join(" ")}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <p className="truncate text-xs font-bold text-slate-900">{item.nome || "Serviço escolar"}</p>
+                      <p className="truncate text-xs font-bold text-foreground">{item.nome || "Serviço escolar"}</p>
                       {seleccionado ? (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald">
                           <CheckCircle className="h-3 w-3" /> Incluído
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-0.5 text-[11px] text-slate-400">Serviço adicional</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">Serviço adicional</p>
                   </div>
-                  <strong className="shrink-0 text-xs text-slate-900">{kwanza.format(Number(item.preco ?? 0))}</strong>
+                  <strong className="shrink-0 text-xs text-foreground">{kwanza.format(Number(item.preco ?? 0))}</strong>
                 </button>
               );
             })}
@@ -965,8 +1045,8 @@ function StepFinanceiro({
         </div>
       ) : null}
 
-      {serviceValue <= 0 && !paymentAlreadyValidated ? (
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+      {service.valor_base <= 0 && !paymentAlreadyValidated ? (
+        <div className="rounded-xl border border-border bg-muted p-3 text-xs text-muted-foreground">
           Esta classe não cobra taxa de rematrícula. A operação pode ser concluída sem pagamento.
         </div>
       ) : null}
@@ -995,13 +1075,12 @@ function StepPagamento({
   ) => void;
   submitting: boolean;
   apiError: string | null;
-  service: { id: string; nome: string; valor_base: number } | null;
+  service: { id: string; nome: string; valor_base: number };
   itensPagamento: RematriculaPaymentItem[];
   paymentAlreadyValidated: boolean;
 }) {
-  const serviceValue = service?.valor_base ?? 0;
-  const total = serviceValue + itensPagamento
-    .filter((item) => (!service || item.id !== service.id) && item.codigo !== "SERV_REMATRICULA")
+  const total = service.valor_base + itensPagamento
+    .filter((item) => item.id !== service.id && item.codigo !== "SERV_REMATRICULA")
     .reduce((sum, item) => sum + Number(item.preco ?? 0) * Math.max(Number(item.quantidade ?? 1), 1), 0);
 
   if (paymentAlreadyValidated) {
@@ -1012,12 +1091,12 @@ function StepPagamento({
           <p className="mt-1 text-sm font-black text-emerald-950">A cobrança já está confirmada.</p>
           <p className="mt-1 text-xs text-emerald-800">Falta apenas concluir a rematrícula com o destino selecionado.</p>
         </div>
-        <div className="flex items-end justify-between rounded-xl border border-slate-200 bg-white p-4">
+        <div className="flex items-end justify-between rounded-xl border border-border bg-card p-4">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Valor confirmado</p>
-            <p className="mt-1 text-xs text-slate-500">Não será criado um novo pagamento.</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Valor confirmado</p>
+            <p className="mt-1 text-xs text-muted-foreground">Não será criado um novo pagamento.</p>
           </div>
-          <strong className="text-xl font-black text-slate-950">{kwanza.format(total)}</strong>
+          <strong className="text-xl font-black text-foreground">{kwanza.format(total)}</strong>
         </div>
       </div>
     );
@@ -1025,18 +1104,26 @@ function StepPagamento({
 
   return (
     <div className="space-y-5">
-      <div className="flex items-end justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+      <div className="flex items-end justify-between rounded-xl border border-border bg-muted/60 p-4">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Total a confirmar</p>
-          <p className="mt-1 text-xs text-slate-500">Taxa de rematrícula e itens adicionados.</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Total a confirmar</p>
+          <p className="mt-1 text-xs text-muted-foreground">Taxa de rematrícula e itens adicionados.</p>
         </div>
-        <strong className="text-xl font-black text-slate-950">{kwanza.format(total)}</strong>
+        <strong className="text-xl font-black text-foreground">{kwanza.format(total)}</strong>
       </div>
+
+      {itensPagamento.length > 0 && <ul aria-label="Itens do pagamento" className="space-y-1 text-sm">
+        {itensPagamento.filter(item => item.id !== service.id && item.codigo !== "SERV_REMATRICULA").map(item =>
+          <li key={`${item.tipo}:${item.id}`} className="flex justify-between gap-3 text-foreground">
+            <span>{item.nome || item.descricao || "Item selecionado"}</span>
+            <span>{kwanza.format(Number(item.preco ?? 0) * Math.max(Number(item.quantidade ?? 1), 1))}</span>
+          </li>)}
+      </ul>}
 
       {total > 0 ? (
         <>
           <div>
-            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Forma de pagamento</p>
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Forma de pagamento</p>
             <div className="grid grid-cols-5 gap-1.5">
               {METODOS_UI.map((item) => {
                 const Icon = item.icon;
@@ -1050,8 +1137,8 @@ function StepPagamento({
                     className={[
                       "flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 text-[10px] font-bold transition",
                       active
-                        ? "border-amber bg-amber/10 text-slate-900"
-                        : "border-slate-200 bg-white text-slate-500 hover:border-amber/40 hover:bg-amber/5",
+                        ? "border-amber bg-amber/10 text-foreground"
+                        : "border-border bg-card text-muted-foreground hover:border-amber/40 hover:bg-amber/5",
                     ].join(" ")}
                   >
                     <Icon className="h-4 w-4" />
@@ -1066,7 +1153,7 @@ function StepPagamento({
             <div>
               <label
                 htmlFor="rematricula-ref-tpa"
-                className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400"
+                className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground"
               >
                 Referência TPA *
               </label>
@@ -1077,7 +1164,7 @@ function StepPagamento({
                 onChange={(event) => setDetalhes({ referencia: event.target.value })}
                 disabled={submitting}
                 placeholder="Ref. do talão"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/20 disabled:bg-slate-50"
+                className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/20 disabled:bg-muted"
               />
             </div>
           ) : null}
@@ -1086,7 +1173,7 @@ function StepPagamento({
             <div>
               <label
                 htmlFor="rematricula-evidence"
-                className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400"
+                className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground"
               >
                 Comprovativo *
               </label>
@@ -1097,7 +1184,7 @@ function StepPagamento({
                 onChange={(event) => setDetalhes({ evidencia_url: event.target.value })}
                 disabled={submitting}
                 placeholder="URL do comprovativo"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/20 disabled:bg-slate-50"
+                className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/20 disabled:bg-muted"
               />
             </div>
           ) : null}
@@ -1107,7 +1194,7 @@ function StepPagamento({
               <div>
                 <label
                   htmlFor="rematricula-ref-mcx"
-                  className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400"
+                  className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground"
                 >
                   Referência
                 </label>
@@ -1118,13 +1205,13 @@ function StepPagamento({
                   onChange={(event) => setDetalhes({ referencia: event.target.value })}
                   disabled={submitting}
                   placeholder="Opcional"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/20 disabled:bg-slate-50"
+                  className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/20 disabled:bg-muted"
                 />
               </div>
               <div>
                 <label
                   htmlFor="rematricula-gw-ref"
-                  className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400"
+                  className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground"
                 >
                   ID gateway
                 </label>
@@ -1135,7 +1222,7 @@ function StepPagamento({
                   onChange={(event) => setDetalhes({ gateway_ref: event.target.value })}
                   disabled={submitting}
                   placeholder="Opcional"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/20 disabled:bg-slate-50"
+                  className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/20 disabled:bg-muted"
                 />
               </div>
             </div>
@@ -1164,7 +1251,6 @@ function SuccessView({
   alunoNome,
   anoLetivo,
   selectedTurma,
-  paymentRequired,
   paymentTotal,
   metodo,
   paymentAlreadyValidated,
@@ -1174,7 +1260,6 @@ function SuccessView({
   alunoNome: string;
   anoLetivo: { id: string; ano: number; label: string };
   selectedTurma: TurmaOption | undefined;
-  paymentRequired: boolean;
   paymentTotal: number;
   metodo: MetodoPagamento;
   paymentAlreadyValidated: boolean;
@@ -1194,52 +1279,44 @@ function SuccessView({
     <div className="space-y-6 text-center py-4">
       <div
         className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full ${
-          partialCompletion ? "bg-amber-100" : "bg-[#1F6B3B]/10"
+          partialCompletion ? "bg-amber-100" : "bg-klasse-green/10"
         }`}
       >
         {partialCompletion ? (
           <AlertTriangle className="h-8 w-8 text-amber-700" />
         ) : (
-          <CheckCircle className="h-8 w-8 text-[#1F6B3B]" />
+          <CheckCircle className="h-8 w-8 text-klasse-green dark:text-klasse-green-300" />
         )}
       </div>
       <div>
-        <h3 className="text-xl font-bold text-slate-900">
+        <h3 className="text-xl font-bold text-foreground">
           {academicHistoryPending
             ? "Rematrícula concluída · histórico académico pendente"
             : documentPending
               ? "Rematrícula concluída · comprovante pendente"
               : "Rematrícula concluída"}
         </h3>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-muted-foreground mt-1">
           {academicHistoryPending
-            ? (paymentRequired
-                ? "A matrícula e o pagamento foram preservados. Falta apenas reconciliar o histórico académico da matrícula de origem."
-                : "A matrícula foi preservada. Falta apenas reconciliar o histórico académico da matrícula de origem.")
+            ? "A matrícula e o pagamento foram preservados. Falta apenas reconciliar o histórico académico da matrícula de origem."
             : documentPending
-              ? (paymentRequired
-                  ? "A matrícula e o pagamento foram preservados. Falta apenas emitir o comprovante."
-                  : "A matrícula foi concluída. Falta apenas emitir o comprovante.")
+              ? "A matrícula e o pagamento foram preservados. Falta apenas emitir o comprovante."
               : "A matrícula do ano destino foi criada ou actualizada com a turma seleccionada."}
         </p>
       </div>
 
       {partialCompletion && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-left text-sm text-amber-950">
-          <p className="font-bold">{paymentRequired ? "Não faça uma nova cobrança." : "Não é necessária cobrança para esta rematrícula."}</p>
+          <p className="font-bold">Não faça uma nova cobrança.</p>
           <p className="mt-1 text-xs leading-relaxed text-amber-900/80">
             {academicHistoryPending
-              ? (paymentRequired
-                  ? "Feche esta etapa para atualizar o atendimento. Ao retomar, o Balcão reutiliza a matrícula e o pagamento já confirmados e tenta reconciliar somente o histórico académico."
-                  : "Feche esta etapa para atualizar o atendimento. Ao retomar, o Balcão reutiliza a matrícula e tenta reconciliar somente o histórico académico.")
-              : (paymentRequired
-                  ? "Feche esta etapa para atualizar o atendimento. O Balcão reutiliza o pagamento já confirmado e permite tentar emitir o comprovante novamente."
-                  : "Feche esta etapa para atualizar o atendimento. A matrícula permanece concluída enquanto o comprovante é emitido.")}
+              ? "Feche esta etapa para atualizar o atendimento. Ao retomar, o Balcão reutiliza a matrícula e o pagamento já confirmados e tenta reconciliar somente o histórico académico."
+              : "Feche esta etapa para atualizar o atendimento. O Balcão reutiliza o pagamento já confirmado e permite tentar emitir o comprovante novamente."}
           </p>
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-left text-sm space-y-2.5">
+      <div className="rounded-xl border border-border bg-muted p-4 text-left text-sm space-y-2.5">
         <InfoRow label="Aluno" value={alunoNome} />
         <InfoRow label="Ano" value={anoLetivo.label} />
         <InfoRow label="Turma" value={turmaLabel} />
@@ -1252,18 +1329,18 @@ function SuccessView({
               : `${kwanza.format(paymentTotal)} · ${METODOS_UI.find((m) => m.id === metodo)?.label || metodo}`}
         />
         <div className="flex justify-between gap-4">
-          <span className="text-slate-500">Matrícula</span>
-          <span className="font-semibold text-[#1F6B3B]">Concluída</span>
+          <span className="text-muted-foreground">Matrícula</span>
+          <span className="font-semibold text-klasse-green dark:text-klasse-green-300">Concluída</span>
         </div>
         {documentPending && (
           <div className="flex justify-between gap-4">
-            <span className="text-slate-500">Comprovante</span>
+            <span className="text-muted-foreground">Comprovante</span>
             <span className="font-semibold text-amber-700">Pendente de emissão</span>
           </div>
         )}
         {academicHistoryPending && (
           <div className="flex justify-between gap-4">
-            <span className="text-slate-500">Histórico académico</span>
+            <span className="text-muted-foreground">Histórico académico</span>
             <span className="font-semibold text-amber-700">Pendente de reconciliação</span>
           </div>
         )}
@@ -1306,7 +1383,7 @@ function FooterSuccess({
         <button
           onClick={() => window.open(printUrl, "_blank", "noopener,noreferrer")}
           className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl
-            bg-[#1F6B3B] px-4 py-2.5 text-sm font-bold text-white
+            bg-klasse-green px-4 py-2.5 text-sm font-bold text-white
             hover:brightness-110 transition-colors"
         >
           <ExternalLink className="h-4 w-4" />
@@ -1317,8 +1394,8 @@ function FooterSuccess({
         onClick={onClose}
         className={`${
           printUrl ? "" : "flex-1 "
-        }rounded-xl bg-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700
-          hover:bg-slate-300 transition-colors`}
+        }rounded-xl bg-muted-foreground/15 px-4 py-2.5 text-sm font-bold text-foreground
+          hover:bg-muted-foreground/15 transition-colors`}
       >
         {partialCompletion ? "Fechar e atualizar estado" : "Fechar"}
       </button>
@@ -1330,12 +1407,14 @@ function FooterSuccess({
 
 function FooterWizard({
   step,
+  minStep,
   setStep,
   onClose,
   submitting,
   canSubmit,
   academicReady,
   financialReady,
+  paymentQuoteReady,
   onRegularizeDebt,
   paymentTotal,
   paymentAlreadyValidated,
@@ -1345,12 +1424,14 @@ function FooterWizard({
   submit,
 }: {
   step: number;
+  minStep: number;
   setStep: (n: number) => void;
   onClose: () => void;
   submitting: boolean;
   canSubmit: boolean;
   academicReady: boolean;
   financialReady: boolean;
+  paymentQuoteReady: boolean;
   onRegularizeDebt?: () => void;
   paymentTotal: number;
   paymentAlreadyValidated: boolean;
@@ -1363,11 +1444,11 @@ function FooterWizard({
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3">
         <button
-          onClick={() => (step > 1 ? setStep(step - 1) : onClose())}
+          onClick={() => (step > minStep ? setStep(step - 1) : onClose())}
           disabled={submitting}
-          className="rounded-xl px-3 py-2.5 text-sm font-bold text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+          className="rounded-xl px-3 py-2.5 text-sm font-bold text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
         >
-          {step > 1 ? "Voltar" : "Cancelar"}
+          {step > minStep ? "Voltar" : "Cancelar"}
         </button>
 
         {step < 3 && !academicOnly && !(step === 2 && paymentTotal <= 0 && financialReady) ? (
@@ -1382,10 +1463,11 @@ function FooterWizard({
             disabled={
               submitting ||
               (step === 1 && !academicReady) ||
+              (step === 2 && !paymentQuoteReady) ||
               (step === 2 && paymentTotal <= 0 && financialReady) ||
               (step === 2 && !financialReady && !onRegularizeDebt)
             }
-            className="rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+            className="rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
           >
             {step === 2 && !financialReady ? "Regularizar dívida" : step === 1 ? "Rever cobrança" : "Continuar"}
           </button>
@@ -1393,7 +1475,7 @@ function FooterWizard({
           <button
             onClick={submit}
             disabled={!canSubmit}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+            className="inline-flex items-center gap-2 rounded-xl bg-amber px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground"
           >
             {submitting ? (
               <>
@@ -1419,7 +1501,11 @@ function FooterWizard({
       </div>
 
       {!canSubmit && step >= 3 && !submitting && disabledReason ? (
-        <p className="text-right text-xs font-medium text-slate-500">{disabledReason}</p>
+        <div className="text-right text-xs font-medium text-muted-foreground">
+          <p>{disabledReason}</p>
+          {!academicReady && !academicOnly && <button type="button" onClick={() => setStep(1)}
+            className="mt-1 rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground">Rever destino</button>}
+        </div>
       ) : null}
     </div>
   );
@@ -1430,8 +1516,8 @@ function FooterWizard({
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between">
-      <span className="text-slate-500">{label}</span>
-      <span className="font-semibold text-slate-900">{value}</span>
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-semibold text-foreground">{value}</span>
     </div>
   );
 }

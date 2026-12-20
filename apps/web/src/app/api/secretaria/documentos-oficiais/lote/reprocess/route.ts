@@ -2,8 +2,12 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
-import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { documentRpcError, PedagogicalDocumentError, dispatchPedagogicalDocuments } from "@/lib/institutional-access/documents.server"
 import { inngest } from "@/inngest/client"
+import { readNominalBatchKey } from "@/lib/documentos/rosterBatchPolicy"
+import { canExportSensitiveRosterFields } from "@/lib/documentos/rosterSensitivePermission"
+import { requireFeature } from "@/lib/plan/requireFeature"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -28,20 +32,49 @@ export async function POST(req: Request) {
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 })
 
-    const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
+    const operation=await authorizePedagogicalOperation(supabase,escolaId,user.id,"documents.academic.issue",[])
+    const authz = operation.pedagogical?operation:await authorizeTurmasManage(supabase as any, escolaId, user.id)
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
 
+    if(operation.pedagogical){
+      const original=await supabase.rpc("klasse_pedagogical_job_metadata_v1",{p_school:escolaId,p_job:parsed.data.job_id,p_offset:0})
+      if(original.error)documentRpcError(original.error)
+      if(!original.data?.job)return NextResponse.json({ok:false,error:"Lote não encontrado"},{status:404})
+      if(original.data.job.tipo==="certificado")await requireFeature("doc_qr_code",{requestedEscolaId:escolaId})
+      const {data,error}=await supabase.rpc("klasse_pedagogical_document_job_action_v1",{p_school:escolaId,p_job:parsed.data.job_id,p_action:"reprocess"})
+            if(error)documentRpcError(error)
+            const job=await dispatchPedagogicalDocuments(supabase,escolaId,user.id,data)
+            return NextResponse.json({ok:true,job_id:job.job_id},{status:202})
+    }
     const { data: job, error: jobError } = await supabase
       .from("pautas_lote_jobs")
-      .select("id, tipo, periodo_letivo_id")
+      .select("id, tipo, periodo_letivo_id, idempotency_key, created_by, status, cancel_requested_at")
       .eq("id", parsed.data.job_id)
       .eq("escola_id", escolaId)
       .maybeSingle()
 
     if (jobError || !job) {
       return NextResponse.json({ ok: false, error: jobError?.message || "Lote não encontrado" }, { status: 404 })
+    }
+
+    if (job.cancel_requested_at) return NextResponse.json({ ok: false, error: "Lote cancelado ou com cancelamento solicitado. Não é possível reprocessá-lo." }, { status: 409 })
+
+    const prefs = job.tipo === "lista_nominal"
+      ? readNominalBatchKey(job.idempotency_key)
+      : null;
+    if (job.tipo === "lista_nominal" && (!prefs || prefs.actorId !== job.created_by)) {
+      // Falhar fechado é preferível a reemitir lista histórica com outro modo.
+      return NextResponse.json({
+        ok: false, error: "Modo original do lote não recuperável. Emita um novo lote.",
+      }, { status: 409 });
+    }
+    if (prefs?.isAlbum) {
+      await requireFeature("doc_qr_code", { requestedEscolaId: escolaId });
+      if (!await canExportSensitiveRosterFields(supabase, escolaId, user.id)) {
+        return NextResponse.json({ ok: false, error: "Sem permissão para álbum" }, { status: 403 });
+      }
     }
 
     const { data: itens, error: itensError } = await supabase
@@ -58,6 +91,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Nenhuma falha para reprocessar" }, { status: 400 })
     }
 
+    let executorAccessToken: string | undefined
+    if (job.tipo === "trimestral") {
+      const { needsMarkedQuarterlyActor } = await import("@/lib/pedagogico/raa-document-contract")
+      if (await needsMarkedQuarterlyActor(supabase, escolaId, turmaIds)) {
+        // Do not silently transfer ownership of an official job.
+        if (job.created_by !== user.id)
+          return NextResponse.json({ok:false,error:"O responsável original deve reprocessar este lote."},{status:403})
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.access_token || session.user.id !== user.id)
+          return NextResponse.json({ok:false,error:"A sessão de emissão expirou."},{status:401})
+        executorAccessToken = session.access_token
+      }
+    }
     const { data: canStart, error: startError } = await supabase
       .rpc("try_start_pautas_lote_job", { p_job_id: job.id, p_escola_id: escolaId })
 
@@ -79,15 +125,25 @@ export async function POST(req: Request) {
       name: "docs/pautas-lote.requested",
       data: {
         job_id: job.id,
+        actor_id: user.id,
+        ...(executorAccessToken ? {executor_access_token:executorAccessToken} : {}),
         escola_id: escolaId,
         turma_ids: turmaIds,
         tipo: job.tipo,
         periodo_letivo_id: job.periodo_letivo_id ?? null,
+        ...(prefs ? {
+          month: prefs.month,
+          is_album: prefs.isAlbum,
+          include_all_status: prefs.includeAllStatus,
+          mode: prefs.mode,
+          order: prefs.order,
+        } : {}),
       },
     })
 
     return NextResponse.json({ ok: true })
   } catch (e) {
+    if(e instanceof PedagogicalDocumentError)return NextResponse.json({ok:false,error:e.message},{status:e.status})
     const message = e instanceof Error ? e.message : String(e)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }

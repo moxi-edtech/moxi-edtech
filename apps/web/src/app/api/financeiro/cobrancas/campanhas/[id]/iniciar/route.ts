@@ -37,6 +37,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       return NextResponse.json({ error: fetchErr.message || "Erro ao buscar campanha" }, { status: 500 });
     }
     if (!existing) return NextResponse.json({ error: "Campanha não encontrada" }, { status: 404 });
+    if (existing.canal === "sms") {
+      const stats = existing.destinatarios_stats;
+      if (stats && typeof stats === "object" && "jobs" in stats && Array.isArray(stats.jobs) && stats.jobs.length)
+        return NextResponse.json({ok:true,campaign:existing});
+      return NextResponse.json({error:"Seleccione os contactos no Radar para autorizar a cobrança SMS."},{status:409});
+    }
     if (existing.status === "finalizada") return NextResponse.json({ error: "Campanha já finalizada" }, { status: 400 });
 
     const { data: updated, error: updErr } = await supabase

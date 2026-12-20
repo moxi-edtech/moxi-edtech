@@ -1,3 +1,4 @@
+import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { supabaseServer } from "@/lib/supabaseServer";
 import type { ComponentProps } from "react";
 import AuditPageView from "@/components/audit/AuditPageView";
@@ -54,7 +55,7 @@ export default async function Page({ params }: PageProps = {}) {
 
   if (!escolaId) {
     return (
-      <div className="p-8 text-slate-500">
+      <div className="p-8 text-muted-foreground">
         <AuditPageView portal="secretaria" acao="PAGE_VIEW" entity="admissoes_inbox" />
           Vincule seu perfil a uma escola para ver o inbox de admissões.
       </div>
@@ -94,15 +95,15 @@ export default async function Page({ params }: PageProps = {}) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="px-6 pt-6">
+    <div className={`${PORTAL_PAGE_INSET} flex flex-col gap-4`}>
+      <div>
         <DashboardHeader
-          title="Gestão de Admissões"
+          title="Matrículas"
           description="Acompanhe e processe novas matrículas online com foco em produtividade."
           breadcrumbs={[
             { label: "Início", href: "/" },
             { label: "Secretaria", href: "/secretaria" },
-            { label: "Admissões" },
+            { label: "Matrículas" },
           ]}
         />
       </div>

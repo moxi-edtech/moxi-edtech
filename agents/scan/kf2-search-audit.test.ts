@@ -132,13 +132,13 @@ test("student selection opens the existing modal workspace instead of navigating
   const shell = readFileSync("apps/web/src/components/secretaria/command-center/CommandCenterShell.tsx", "utf8");
 
   assert.match(palette, /onStudentSelect\(\{ id: item\.id, label: item\.label \}\)/);
-  assert.match(palette, /portal === "operacoes" \|\| portal === "secretaria"/);
+  assert.match(palette, /resolveCommandCenterSelection/);
   assert.match(topbar, /<BalcaoWorkspace/);
   assert.match(topbar, /onStudentSelect=\{\(student\) =>/);
   assert.match(topbar, /schoolId: escolaId/);
   assert.match(topbar, /selectedSearchStudent\?\.schoolId === escolaId/);
   assert.match(modal, /variant="modal"/);
-  assert.match(modal, /alunoId=\{activeAction === "enrollment" \? null : selectedStudent\.id\}/);
+  assert.match(modal, /alunoId=\{panelAction === "enrollment" \? null : selectedStudent\.id\}/);
   assert.match(modal, /setSelectedStudent\(\{ id: newAlunoId, label: "Aluno matriculado" \}\)/);
   assert.match(modal, /confirmLeavingEnrollment/);
   assert.match(shell, /hasStudent=\{Boolean\(student\)\}/, "other actions remain available during new enrollment");
@@ -177,7 +177,7 @@ test("Balcão page uses persistent return context and switches to new student on
   const page = readFileSync("apps/web/src/app/secretaria/balcao/BalcaoPageClient.tsx", "utf8");
   assert.match(page, /readBalcaoStudentId\(/);
   assert.match(page, /setBalcaoLocationContext\(/);
-  assert.match(page, /alunoId=\{activeAction === "enrollment" \? null : selectedAlunoId\}/);
+  assert.match(page, /alunoId=\{panelAction === "enrollment" \? null : selectedAlunoId\}/);
   assert.match(page, /syncLocation\(\{ alunoId: newAlunoId, actionId: "desk" \}\)/);
   assert.doesNotMatch(page, /if \(actionId === "enrollment"\)[\s\S]{0,150}setSelectedAlunoId\(null\)/);
 });
@@ -189,14 +189,25 @@ test("embedded admissions inside modal never rewrite the underlying dashboard UR
 
   assert.match(modal, /<CommandCenterPanel[\s\S]*?\binModal\b/);
   assert.match(panel, /modalContext=\{inModal\}/);
-  assert.match(wizard, /if \(modalContext\) \{[\s\S]*?setModalResumeId\(id\);[\s\S]*?return;/);
-  assert.match(wizard, /if \(modalContext\) \{[\s\S]*?setModalResumeId\(null\);[\s\S]*?return;/);
+  assert.match(wizard, /if \(modalContext \|\| newCandidateOnly\) \{[\s\S]*?setModalResumeId\(id\);[\s\S]*?return;/);
+  assert.match(wizard, /if \(modalContext \|\| newCandidateOnly\) \{[\s\S]*?setModalResumeId\(null\);[\s\S]*?return;/);
 });
 
-test("modal profile renders usable content while page keeps the full dossier", () => {
+test("modal and page show the same full student dossier, with editing secondary", () => {
   const panel = readFileSync("apps/web/src/components/secretaria/command-center/CommandCenterPanel.tsx", "utf8");
-  assert.match(panel, /profileDossier \?\? \([\s\S]*?<AlunoProfilePanel alunoId=\{alunoId\}/);
-  assert.match(panel, /profileDossier \? \([\s\S]*?<details/);
+  const inline = readFileSync("apps/web/src/components/secretaria/command-center/CommandCenterStudentDossier.tsx", "utf8");
+  const fullPage = readFileSync("apps/web/src/components/aluno/AlunoPerfilPage.tsx", "utf8");
+  assert.doesNotMatch(panel, /profileDossier/, "the same interactive dossier must render regardless of entry point");
+  assert.match(panel, /<CommandCenterStudentDossier[\s\S]*?refreshKey=\{profileRefreshKey \+ refreshRevision\}/);
+  const standalone = readFileSync("apps/web/src/app/secretaria/balcao/BalcaoPageClient.tsx", "utf8");
+  assert.doesNotMatch(standalone, /profileDossier=\{/, "standalone view must not bypass the interactive dossier");
+  assert.match(panel, /<CommandCenterStudentDossier/);
+  assert.match(panel, /<details[\s\S]*?<AlunoProfilePanel alunoId=\{alunoId\}/);
+  assert.match(inline, /<DossierTabs/);
+  assert.match(inline, /<DossierFinanceiroSection/);
+  assert.match(inline, /<DossierHistoricoSection/);
+  assert.match(inline, /<DossierDocumentosSection/);
+  assert.match(fullPage, /loadAlunoDossierData\(/);
   assert.doesNotMatch(panel, /A preparar a ficha integral do aluno\.\.\./);
 });
 

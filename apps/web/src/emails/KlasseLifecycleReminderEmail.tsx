@@ -15,9 +15,11 @@ import {
 } from "@react-email/components";
 
 type KlasseLifecycleReminderEmailProps = {
+  logoUrl?: string;
   title: string;
   previewText: string;
   centroNome: string;
+  organizationLabel?: string;
   message: string;
   actionUrl?: string | null;
   actionLabel?: string | null;
@@ -28,9 +30,11 @@ type KlasseLifecycleReminderEmailProps = {
 const baseUrl = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "https://klasse.ao";
 
 export function KlasseLifecycleReminderEmail({
+  logoUrl,
   title,
   previewText,
   centroNome,
+  organizationLabel = "Centro",
   message,
   actionUrl,
   actionLabel = "Entrar no KLASSE",
@@ -47,7 +51,7 @@ export function KlasseLifecycleReminderEmail({
         <Container style={{ border: "1px solid #eaeaea", borderRadius: "16px", margin: "40px auto", padding: "20px", maxWidth: "465px", backgroundColor: "#ffffff", boxShadow: "0 1px 4px rgba(15,23,42,0.08)" }}>
           <Section style={{ marginTop: "32px", textAlign: "center" }}>
             <Img
-              src={`${baseUrl}/static/klasse-logo.png`}
+              src={logoUrl ?? `${baseUrl}/static/klasse-logo.png`}
               width="120"
               height="40"
               alt="KLASSE Logo"
@@ -59,9 +63,9 @@ export function KlasseLifecycleReminderEmail({
             {title}
           </Heading>
 
-          <Text style={{ color: "#475569", fontSize: "14px", lineHeight: "24px" }}>
-            Centro: <strong>{centroNome}</strong>
-          </Text>
+          {centroNome ? <Text style={{ color: "#475569", fontSize: "14px", lineHeight: "24px" }}>
+            {organizationLabel}: <strong>{centroNome}</strong>
+          </Text> : null}
 
           <Section style={{ backgroundColor: "#f8fafc", padding: "16px", borderRadius: "12px", margin: "20px 0", border: "1px solid #f1f5f9" }}>
             {lines.map((line, index) => (

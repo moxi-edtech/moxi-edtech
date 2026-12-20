@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { academicFinanceReleaseReady, academicFinanceReleaseUnavailable } from "@/lib/server/academic-finance-release";
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import type { Database, TablesInsert } from '~types/supabase'
@@ -27,6 +28,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return NextResponse.json({ ok: false, error: 'SUPABASE keys missing' }, { status: 500 })
     }
     const admin = createAdminClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
+    if (!await academicFinanceReleaseReady(admin)) return academicFinanceReleaseUnavailable();
     const { id: escolaId } = await context.params
     const body: SeedOptions = await req.json().catch(() => ({} as any))
     const nAlunos = Math.min(Math.max(Number(body.alunos || 20), 1), 60)

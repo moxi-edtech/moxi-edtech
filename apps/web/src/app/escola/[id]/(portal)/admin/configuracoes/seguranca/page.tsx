@@ -1,13 +1,12 @@
-export default function SegurancaConfiguracaoPage() {
-  return (
-    <div className="max-w-4xl mx-auto p-6 space-y-4">
-      <h1 className="text-2xl font-semibold text-slate-900">Segurança & Avançado</h1>
-      <p className="text-sm text-slate-600">
-        Ajustes avançados de auditoria, acessos e governança acadêmica.
-      </p>
-      <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
-        Em breve: regras avançadas, logs e políticas de acesso detalhadas.
-      </div>
-    </div>
-  );
+import { redirect } from "next/navigation";
+export const dynamic = "force-dynamic";
+/** Rota legada: segurança e avançado vivem em Avançado. */
+export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [{ id }, incoming] = await Promise.all([params, searchParams]);
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(incoming)) {
+    if (Array.isArray(value)) value.forEach((v) => query.append(key, v));
+    else if (value !== undefined) query.set(key, value);
+  }
+  redirect(`/escola/${encodeURIComponent(id)}/admin/configuracoes/avancado${query.size ? "?" + query : ""}`);
 }

@@ -5866,6 +5866,41 @@ export type Database = {
           },
         ]
       }
+      school_website_theme: {
+        Row: {
+          content: Json
+          escola_id: string
+          primary_color: string
+          accent_color: string
+          footer_color: string
+          revision: number
+        }
+        Insert: {
+          content?: Json
+          escola_id: string
+          primary_color: string
+          accent_color: string
+          footer_color: string
+          revision?: number
+        }
+        Update: {
+          content?: Json
+          escola_id?: string
+          primary_color?: string
+          accent_color?: string
+          footer_color?: string
+          revision?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "school_website_theme_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: true
+            referencedRelation: "escolas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       escolas: {
         Row: {
           aluno_portal_enabled: boolean
@@ -14494,6 +14529,11 @@ export type Database = {
           aluno_id: string
           ano_letivo: number | null
           ativo: boolean | null
+          bolsa_integral: boolean
+          bolsa_integral_inicio: string | null
+          bolsa_integral_motivo: string | null
+          bolsa_parcial_percentagem: number
+          bolsa_parcial_periodos: Json
           created_at: string | null
           data_fecho: string | null
           data_inicio_financeiro: string | null
@@ -14520,6 +14560,11 @@ export type Database = {
           aluno_id: string
           ano_letivo?: number | null
           ativo?: boolean | null
+          bolsa_integral?: boolean
+          bolsa_integral_inicio?: string | null
+          bolsa_integral_motivo?: string | null
+          bolsa_parcial_percentagem?: number
+          bolsa_parcial_periodos?: Json
           created_at?: string | null
           data_fecho?: string | null
           data_inicio_financeiro?: string | null
@@ -14546,6 +14591,11 @@ export type Database = {
           aluno_id?: string
           ano_letivo?: number | null
           ativo?: boolean | null
+          bolsa_integral?: boolean
+          bolsa_integral_inicio?: string | null
+          bolsa_integral_motivo?: string | null
+          bolsa_parcial_percentagem?: number
+          bolsa_parcial_periodos?: Json
           created_at?: string | null
           data_fecho?: string | null
           data_inicio_financeiro?: string | null
@@ -14905,6 +14955,7 @@ export type Database = {
           aluno_id: string
           ano_letivo: string | null
           ano_referencia: number | null
+          bolsa_isencao_integral: boolean
           created_at: string
           data_pagamento_efetiva: string | null
           data_vencimento: string
@@ -14933,6 +14984,7 @@ export type Database = {
           aluno_id: string
           ano_letivo?: string | null
           ano_referencia?: number | null
+          bolsa_isencao_integral?: boolean
           created_at?: string
           data_pagamento_efetiva?: string | null
           data_vencimento: string
@@ -14961,6 +15013,7 @@ export type Database = {
           aluno_id?: string
           ano_letivo?: string | null
           ano_referencia?: number | null
+          bolsa_isencao_integral?: boolean
           created_at?: string
           data_pagamento_efetiva?: string | null
           data_vencimento?: string
@@ -15150,7 +15203,7 @@ export type Database = {
           metadata: Json | null
           updated_at: string
           updated_by: string | null
-          valor: number
+          valor: number | null
         }
         Insert: {
           avaliacao_id: string
@@ -15162,7 +15215,7 @@ export type Database = {
           metadata?: Json | null
           updated_at?: string
           updated_by?: string | null
-          valor: number
+          valor?: number | null
         }
         Update: {
           avaliacao_id?: string
@@ -15174,7 +15227,7 @@ export type Database = {
           metadata?: Json | null
           updated_at?: string
           updated_by?: string | null
-          valor?: number
+          valor?: number | null
         }
         Relationships: [
           {
@@ -17597,6 +17650,7 @@ export type Database = {
       }
       pautas_lote_jobs: {
         Row: {
+          ano_letivo_id: string | null
           cancel_requested_at: string | null
           created_at: string
           created_by: string | null
@@ -17620,6 +17674,7 @@ export type Database = {
           zip_path: string | null
         }
         Insert: {
+          ano_letivo_id?: string | null
           cancel_requested_at?: string | null
           created_at?: string
           created_by?: string | null
@@ -17643,6 +17698,7 @@ export type Database = {
           zip_path?: string | null
         }
         Update: {
+          ano_letivo_id?: string | null
           cancel_requested_at?: string | null
           created_at?: string
           created_by?: string | null
@@ -17666,6 +17722,13 @@ export type Database = {
           zip_path?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "pautas_lote_jobs_ano_letivo_id_fkey"
+            columns: ["ano_letivo_id"]
+            isOneToOne: false
+            referencedRelation: "anos_letivos"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "pautas_lote_jobs_escola_id_fkey"
             columns: ["escola_id"]
@@ -25731,6 +25794,16 @@ export type Database = {
       }
     }
     Functions: {
+      klasse_record_portal_report_v1: {
+        Args: {
+          p_actor_id: string
+          p_actor_role: string
+          p_entity: string
+          p_escola_id: string | null
+          p_portal: string
+        }
+        Returns: boolean
+      }
       _each_month: {
         Args: { end_date: string; start_date: string }
         Returns: {
@@ -28108,6 +28181,20 @@ export type Database = {
       is_super_admin: { Args: never; Returns: boolean }
       is_super_or_global_admin: { Args: never; Returns: boolean }
       is_turma_classe_exame: { Args: { p_turma_id: string }; Returns: boolean }
+      klasse_professor_grade_save_v1: {
+        Args: {
+          p_escola_id: string
+          p_ano_letivo_id: string
+          p_turma_id: string
+          p_disciplina_id: string
+          p_turma_disciplina_id: string
+          p_trimestre: number
+          p_tipo_avaliacao: string
+          p_notas: Json
+          p_request_key: string
+        }
+        Returns: Json
+      }
       lancar_notas_batch: {
         Args: {
           p_disciplina_id: string
@@ -29374,6 +29461,8 @@ export type Database = {
         | "formacao_financeiro"
         | "formador"
         | "formando"
+        | "guest"
+        | "admin_secretaria"
     }
     CompositeTypes: {
       curso_update: {
@@ -29693,6 +29782,8 @@ export const Constants = {
         "formacao_financeiro",
         "formador",
         "formando",
+        "guest",
+        "admin_secretaria",
       ],
     },
   },

@@ -25,7 +25,7 @@ export function buildPortalHref(escolaSlug: string | null | undefined, path: str
 }
 
 export function isOperacoesContext(pathname: string | null | undefined) {
-  return Boolean(pathname?.includes("/operacoes"));
+  return /^\/(?:escola\/[^/]+\/)?operacoes(?:\/|$)/.test(pathname ?? "");
 }
 
 export function toContextualPortalPath(path: string, pathname: string | null | undefined) {
@@ -56,6 +56,7 @@ export function toContextualPortalPath(path: string, pathname: string | null | u
     ["/secretaria/calendario", "/operacoes/calendario"],
     ["/secretaria/documentos-oficiais", "/operacoes/documentos-oficiais"],
     ["/secretaria/documentos", "/operacoes/documentos"],
+    ["/secretaria/provas", "/operacoes/provas"],
     ["/secretaria/operacoes-academicas", "/operacoes/academico"],
     ["/secretaria/importacoes", "/operacoes/importacoes"],
     ["/secretaria/exportacoes", "/operacoes/exportacoes"],
@@ -68,6 +69,7 @@ export function toContextualPortalPath(path: string, pathname: string | null | u
     ["/secretaria/migracao", "/operacoes/migracao"],
     ["/horarios", "/operacoes/horarios"],
     ["/financeiro/radar", "/operacoes/radar"],
+    ["/financeiro/turmas-alunos", "/operacoes/turmas-alunos"],
     ["/financeiro", "/operacoes/financeiro"],
   ];
 
@@ -102,4 +104,44 @@ export function getEscolaParamFromPath(pathname: string | null | undefined) {
   if (!pathname) return null;
   const match = pathname.match(/^\/escola\/([^/]+)/);
   return match?.[1] ?? null;
+}
+
+/**
+ * Preserva escola, educando e ano letivo ao navegar entre módulos do aluno.
+ * Não transporta parâmetros operacionais de outras páginas nem o studentId de APIs.
+ */
+export function buildStudentPortalHref(
+  pathname: string | null | undefined,
+  search: string | null | undefined,
+  target: string,
+): string {
+  const separator = target.indexOf("?");
+  const path = separator >= 0 ? target.slice(0, separator) : target;
+  const params = new URLSearchParams(separator >= 0 ? target.slice(separator + 1) : "");
+  const current = new URLSearchParams((search ?? "").replace(/^\?/, ""));
+
+  for (const key of ["aluno", "ano_letivo_id"] as const) {
+    const value = current.get(key);
+    if (value && !params.has(key)) params.set(key, value);
+  }
+
+  const href = buildPortalHref(getEscolaParamFromPath(pathname), path);
+  const query = params.toString();
+  return query ? `${href}?${query}` : href;
+}
+
+/** Navigation between the existing financial workspaces. Only carry the academic
+ * year, never unrelated filters, IDs or a relative path from the current URL. */
+export function buildFinancialWorkspaceHref(
+  escola: string | null | undefined,
+  workspace: "radar" | "turmas-alunos" | "cobrancas",
+  pathname: string | null | undefined,
+  academicYearId?: string | null,
+): string {
+  const secretary = /^\/(?:escola\/[^/]+\/)?secretaria(?:\/|$)/.test(pathname ?? "");
+  const href = secretary
+    ? buildPortalHref(escola, workspace === "radar" ? "/secretaria/radar" : workspace === "cobrancas" ? "/secretaria/propinas" : "/secretaria/turmas-alunos")
+    : buildContextualPortalHref(escola, "/financeiro/" + workspace, pathname);
+  if (!academicYearId) return href;
+  return href + "?" + new URLSearchParams({ ano_letivo_id: academicYearId }).toString();
 }

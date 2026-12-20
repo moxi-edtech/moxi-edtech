@@ -63,3 +63,27 @@ Views padronizadas em `public.vw_search_*` que expõem:
 - [x] Badges de status na UI.
 - [x] Entidade 'Candidaturas' incluída.
 - [x] Performance otimizada (sub-150ms).
+
+## Command Center — Visões Contextuais
+
+A evolução da pesquisa para um modal de exploração **Curso → Classe → Turma → Aluno** tem a sua especificação oficial e um roadmap próprio, com checklist verificável:
+
+- [**Command Center: Modal de Visões Contextuais — Documento oficial**](./command-center-contextual-modal.md)
+- [Issue de auditoria e plano #224](https://github.com/moxi-edtech/moxi-edtech/issues/224)
+
+**Nota de estado:** os tipos pesquisáveis por portal não significam automaticamente uma vista contextual disponível ou autorização de detalhe. O documento oficial diferencia código em branch, testes pendentes, homologação e produção. As métricas de desempenho citadas neste roadmap original devem ser novamente medidas para o modal contextual; não constituem comprovação de SLA desta nova funcionalidade.
+
+
+### Balcão — resolução académica excecional (2026-11-05)
+
+Implementação e limites: [registo operacional](ops/balcao-resolucao-excecional-20261105.md). Metas ainda não medidas: feedback local de mutação <50ms; consulta contextual p95 ≤500ms; primeira apresentação da pauta <300ms com skeleton. A geração integral do PDF é uma operação separada com progresso, sem promessa de conclusão nesse prazo.
+
+## Regra canónica de nomes (2026-11-23)
+
+- A pesquisa continua multi-entidade. Nos portais Secretaria/Operações, os resultados pessoais são apresentados como **Aluno** (matrícula válida) ou **Candidato** (sem matrícula válida para o ano da candidatura).
+- Um registo de `alunos` criado durante a admissão não significa matrícula concluída: só integra `vw_search_alunos` se existir matrícula em estado `ativo`, `ativa`, `concluido` ou `transferido`.
+- `vw_search_candidaturas` exclui candidaturas convertidas quando existe matrícula válida ligada por `matricula_id` ou por `escola_id + aluno_id + ano_letivo`. Matrículas anuladas e pendentes não escondem uma candidatura. Se o status da candidatura disser `matriculado` mas a matrícula estiver pendente, o resultado sinaliza regularização.
+- Um aluno de um ano anterior **pode ter uma candidatura pendente noutro ano letivo**; são estados académicos distintos. Não se deduplica por nome, telefone ou documento sem vínculo canónico.
+- `unaccent` e a pesquisa textual existente continuam válidos para consultas com e sem diacríticos, sem remover os acentos dos nomes exibidos.
+- Resultados de candidatos não são guardados em recentes nem cache de pesquisa, para reduzir resultados obsoletos após conversões. Permanecem a autorização por escola, tipos explícitos e a paginação por cursor da RPC.
+- Executar `supabase/ops/tests/regression_global_search_candidate_canonical.sql` após a migração e validar a pesquisa autenticada nos portais operacionais.

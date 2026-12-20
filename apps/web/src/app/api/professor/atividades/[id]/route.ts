@@ -1,3 +1,4 @@
+import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -57,7 +58,7 @@ export async function GET(
     .eq("created_by", user.id)
     .maybeSingle();
   if (error) return noStore({ ok: false, error: error.message }, { status: 500 });
-  if (!activity) return noStore({ ok: false, error: "Actividade não encontrada" }, { status: 404 });
+  if (!activity) return reportProfessor404(escolaId, "/api/professor/atividades/[id]", noStore({ ok: false, error: "Actividade não encontrada" }, { status: 404 }));
 
   const { data: entregas, error: submissionsError } = await supabase
     .from("atividade_entregas")
@@ -88,7 +89,7 @@ export async function PATCH(
     .eq("escola_id", escolaId)
     .eq("created_by", user.id)
     .maybeSingle();
-  if (!existingActivity) return noStore({ ok: false, error: "Actividade não encontrada" }, { status: 404 });
+  if (!existingActivity) return reportProfessor404(escolaId, "/api/professor/atividades/[id]", noStore({ ok: false, error: "Actividade não encontrada" }, { status: 404 }));
   const { data: currentProfessor } = await supabase.from("professores").select("id").eq("escola_id", escolaId).eq("profile_id", user.id).maybeSingle();
   if (parsed.data.plano_aula_id) {
     const { data: plan } = await supabase.from("planos_aula").select("id, professor_id, turma_disciplina_id").eq("id", parsed.data.plano_aula_id).eq("escola_id", escolaId).maybeSingle();
@@ -129,7 +130,7 @@ export async function PATCH(
     .select("id, status, published_at, updated_at")
     .maybeSingle();
   if (error) return noStore({ ok: false, error: error.message }, { status: 400 });
-  if (!data) return noStore({ ok: false, error: "Actividade não encontrada" }, { status: 404 });
+  if (!data) return reportProfessor404(escolaId, "/api/professor/atividades/[id]", noStore({ ok: false, error: "Actividade não encontrada" }, { status: 404 }));
   if (questoes) {
     const { error: deleteError } = await supabase.from("atividade_questoes").delete().eq("escola_id", escolaId).eq("atividade_id", id);
     if (deleteError) return noStore({ ok: false, error: "Não foi possível substituir as questões", next_action: { type: "resume_draft", label: "Retomar rascunho", href: `/professor/atividades/${id}` } }, { status: 409 });

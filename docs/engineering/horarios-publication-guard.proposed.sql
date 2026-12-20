@@ -1,0 +1,2 @@
+-- Proposal superseded by supabase/migrations/20271204031100_horarios_publication_guard.sql.
+-- The versioned file is the only executable source; see horarios-publication-cutover.md.

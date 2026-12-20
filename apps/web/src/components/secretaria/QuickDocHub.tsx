@@ -19,6 +19,9 @@ import {
 import { formatTurmaDisplayName } from "@/utils/formatters";
 import { downloadHorarioTurmaPdf } from "@/lib/horarios/downloadHorarioTurmaPdf";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
+import { MAX_TURMAS_POR_LOTE } from "@/lib/documentos/rosterBatchPolicy";
+import type { ListaNominalMode } from "@/lib/documentos/listaNominalPolicy";
+import { downloadFilenameFromDisposition, nominalExportFilename, type NominalNameOrder } from "@/lib/documentos/nominalExportOptions";
 
 type TurmaItem = {
   id: string;
@@ -71,6 +74,7 @@ type JobItem = {
   created_at: string;
   download_url?: string | null;
   error_message?: string | null;
+  itens?: Array<{ turma_id: string; status: string }>;
 };
 
 type DirectHistoryItem = {
@@ -119,7 +123,7 @@ const DOCS: Array<{
     label: "Lista Nominal",
     hint: "Lista oficial da turma pronta para impressão.",
     icon: <FileText size={14} />,
-    formats: ["pdf_individual", "pdf_consolidado"],
+    formats: ["pdf_individual", "pdf_consolidado", "excel"],
     queueLabel: "Lista nominal",
   },
   {
@@ -131,10 +135,10 @@ const DOCS: Array<{
   },
   {
     key: "mini",
-    label: "Mini-Pautas",
-    hint: "Versão reduzida para circulação interna.",
+    label: "Modelos de mini-pautas (Excel)",
+    hint: "Grelhas em branco por disciplina. A mini-pauta preenchida baixa-se em Lançar notas, na turma e disciplina seleccionadas.",
     icon: <BookOpen size={14} />,
-    formats: ["pdf_individual"],
+    formats: ["excel"],
   },
   {
     key: "schedule",
@@ -172,7 +176,7 @@ const DOCS: Array<{
 const formatLabels: Record<FormatKey, string> = {
   pdf_individual: "PDF individual",
   pdf_consolidado: "PDF consolidado",
-  excel: "Excel",
+  excel: "Excel (.xlsx)",
 };
 
 const queueDocKeys = new Set<DocKey>(["nominal", "attendance", "pauta-geral", "pauta-anual"]);
@@ -209,7 +213,9 @@ function buildDocUrl(
   periodoId: string,
   periodoNumero: number | null,
   isAlbum: boolean = false,
-  includeAllStatus: boolean = false
+  includeAllStatus: boolean = false,
+  mode: ListaNominalMode = "operacional",
+  order: NominalNameOrder = "nome_asc"
 ) {
   const params = new URLSearchParams();
   if (isAlbum) params.set("album", "true");
@@ -220,6 +226,8 @@ function buildDocUrl(
     case "attendance":
       return `/api/secretaria/turmas/${turmaId}/alunos/pdf?month=${month}${year ? `&year=${year}` : ""}${extra}`;
     case "nominal":
+      params.set("mode", mode);
+      params.set("order", order);
       return `/api/secretaria/turmas/${turmaId}/alunos/pdf?${params.toString()}`;
     case "blank":
       return `/api/secretaria/turmas/${turmaId}/pauta-branca`;
@@ -239,27 +247,66 @@ function buildDocUrl(
 function buildClasseDocUrl(
   classeId: string,
   year: number | null,
-  includeAllStatus: boolean = false
+  includeAllStatus: boolean = false,
+  mode: ListaNominalMode = "operacional",
+  format: FormatKey = "pdf_individual",
+  order: NominalNameOrder = "nome_asc"
 ) {
   const params = new URLSearchParams();
   if (year) params.set("year", String(year));
   if (includeAllStatus) params.set("all_status", "true");
+  params.set("mode", mode);
+  params.set("order", order);
   const query = params.toString();
-  return `/api/secretaria/classes/${classeId}/alunos/pdf${query ? `?${query}` : ""}`;
+  return `/api/secretaria/classes/${classeId}/alunos/${format === "excel" ? "xlsx" : "pdf"}${query ? `?${query}` : ""}`;
 }
 
-export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) {
+async function downloadNominalExcel(url: string, filename: string) {
+  const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload?.error || "Não foi possível descarregar o Excel nominal.");
+  }
+  if (!response.headers.get("content-type")?.includes("spreadsheetml.sheet")) {
+    throw new Error("O servidor não devolveu um ficheiro Excel válido.");
+  }
+  const blob = await response.blob();
+  if (!blob.size) throw new Error("O Excel devolvido está vazio.");
+  const blobUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = blobUrl;
+  anchor.download = downloadFilenameFromDisposition(response.headers.get("content-disposition")) ?? filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000);
+}
+
+export default function QuickDocHub({
+  escolaId,
+  initialNominal = false,
+  nominalOnly = false,
+}: {
+  escolaId?: string | null;
+  initialNominal?: boolean;
+  nominalOnly?: boolean;
+}) {
   const searchParams = useSearchParams();
   const academicYearIdFromUrl = searchParams?.get(ACADEMIC_YEAR_PARAM);
   const storageKey = escolaId ? `quick-doc-hub:last-turma:${escolaId}` : null;
   const historyStorageKey = escolaId ? `quick-doc-hub:history:${escolaId}` : null;
   const [anosLetivos, setAnosLetivos] = useState<AnoLetivoItem[]>([]);
   const [anoLetivo, setAnoLetivo] = useState<number | null>(null);
+  // A fonte do pedido é o ano selecionado neste documento, nunca o estado global da URL.
+  const matchingYears = anosLetivos.filter((item) => item.ano_letivo === anoLetivo);
+  const selectedYearId = matchingYears.length === 1 ? matchingYears[0].id : null;
+  const ambiguousYear = matchingYears.length > 1;
   const [turmas, setTurmas] = useState<TurmaItem[]>([]);
   const [periodos, setPeriodos] = useState<PeriodoItem[]>([]);
   const [loadingTurmas, setLoadingTurmas] = useState(false);
   const [loadingPeriodos, setLoadingPeriodos] = useState(false);
   const [loadingAnos, setLoadingAnos] = useState(false);
+  const [yearContextError, setYearContextError] = useState<string | null>(null);
   const [loadingJobs, setLoadingJobs] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [turmaId, setTurmaId] = useState("");
@@ -270,10 +317,13 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
   const [turnoFiltro, setTurnoFiltro] = useState("");
   const [turmaQuery, setTurmaQuery] = useState("");
   const [turmaPickerOpen, setTurmaPickerOpen] = useState(false);
-  const [selectedDocs, setSelectedDocs] = useState<DocKey[]>([]);
+  const [selectedDocs, setSelectedDocs] = useState<DocKey[]>(initialNominal ? ["nominal"] : []);
   const [format, setFormat] = useState<FormatKey>("pdf_individual");
   const [scope, setScope] = useState<ScopeKey>("turma");
+  const [modeOverride, setModeOverride] = useState<ListaNominalMode | null>(null);
+  const [nominalOrder, setNominalOrder] = useState<NominalNameOrder>("nome_asc");
   const [jobs, setJobs] = useState<JobItem[]>([]);
+  const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
   const [directHistory, setDirectHistory] = useState<DirectHistoryItem[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [includeAllStatus, setIncludeAllStatus] = useState(false);
@@ -291,7 +341,10 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
         const params = new URLSearchParams({ escola_id: escolaId });
         const res = await fetch(`/api/secretaria/school-sessions?${params.toString()}`, { cache: "no-store" });
         const json = await res.json().catch(() => ({}));
-        if (!active || !res.ok || !json.ok || !Array.isArray(json.data)) return;
+        if (!active) return;
+        if (!res.ok || !json.ok || !Array.isArray(json.data)) {
+          throw new Error(json.error || "Não foi possível carregar os anos letivos.");
+        }
 
         const fetched = (json.data as AnoLetivoItem[])
           .filter((item) => typeof item.ano_letivo === "number")
@@ -299,8 +352,24 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
 
         setAnosLetivos(fetched);
         const activeAno = fetched.find((item) => item.status === "ativa")?.ano_letivo ?? fetched[0]?.ano_letivo ?? null;
-        setAnoLetivo((current) => current ?? activeAno);
+        const requested = fetched.find((item) => item.id === academicYearIdFromUrl)?.ano_letivo;
+        if (academicYearIdFromUrl && requested == null) {
+          setYearContextError("Ano letivo indisponível para esta escola. Selecione um ano válido para emitir.");
+          setAnoLetivo(null);
+          setTurmaId("");
+          setTurmas([]);
+          return;
+        }
+        setYearContextError(null);
+        setAnoLetivo((current) => requested ?? current ?? activeAno);
       } catch (error) {
+        if (active) {
+          setYearContextError(error instanceof Error ? error.message : "Falha ao consultar anos letivos.");
+          setAnosLetivos([]);
+          setAnoLetivo(null);
+          setTurmaId("");
+          setTurmas([]);
+        }
         console.error("Erro ao carregar anos letivos:", error);
       } finally {
         if (active) setLoadingAnos(false);
@@ -311,15 +380,21 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
     return () => {
       active = false;
     };
-  }, [escolaId]);
+  }, [escolaId, academicYearIdFromUrl]);
 
   useEffect(() => {
-    if (!escolaId) return;
+    if (!escolaId || !selectedYearId) {
+      setPeriodos([]);
+      setPeriodoId("");
+      return;
+    }
     let active = true;
+    setPeriodos([]);
+    setPeriodoId("");
     const loadPeriodos = async () => {
       setLoadingPeriodos(true);
       try {
-        const params = new URLSearchParams({ escola_id: escolaId });
+        const params = new URLSearchParams({ escola_id: escolaId, ano_letivo_id: selectedYearId });
         const res = await fetch(`/api/secretaria/relatorios/mapa-aproveitamento?${params.toString()}`, {
           cache: "no-store",
         });
@@ -328,7 +403,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
         if (res.ok && json.ok) {
           const fetched = Array.isArray(json.filtros?.periodos) ? (json.filtros.periodos as PeriodoItem[]) : [];
           setPeriodos(fetched);
-          setPeriodoId((current) => current || fetched[0]?.id || "");
+          setPeriodoId((current) => fetched.some((item) => item.id === current) ? current : (fetched[0]?.id || ""));
         }
       } catch (error) {
         console.error("Erro ao carregar períodos:", error);
@@ -341,7 +416,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
     return () => {
       active = false;
     };
-  }, [escolaId]);
+  }, [escolaId, selectedYearId]);
 
   useEffect(() => {
     if (!escolaId || !anoLetivo) return;
@@ -379,7 +454,8 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
   const loadJobs = useCallback(async () => {
     setLoadingJobs(true);
     try {
-      const res = await fetch("/api/secretaria/documentos-oficiais/lote", { cache: "no-store" });
+      const scope = escolaId ? `?escola_id=${encodeURIComponent(escolaId)}` : "";
+      const res = await fetch(`/api/secretaria/documentos-oficiais/lote${scope}`, { cache: "no-store" });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.ok && Array.isArray(json.items)) {
         setJobs(json.items as JobItem[]);
@@ -389,7 +465,30 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
     } finally {
       setLoadingJobs(false);
     }
-  }, []);
+  }, [escolaId]);
+
+  const reprocessarFalhas = useCallback(async (jobId: string) => {
+    if (retryingJobId) return;
+    setRetryingJobId(jobId);
+    try {
+      const response = await fetch("/api/secretaria/documentos-oficiais/lote/reprocess", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_id: jobId }),
+      });
+      const result: { ok?: boolean; error?: string } = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || "Não foi possível reprocessar as turmas.");
+      }
+      setFeedback("Turmas com falha reenviadas. Os documentos anteriores serão preservados.");
+      await loadJobs();
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Falha ao reprocessar o lote.");
+    } finally {
+      setRetryingJobId(null);
+    }
+  }, [loadJobs, retryingJobId]);
 
   useEffect(() => {
     void loadJobs();
@@ -400,7 +499,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
     if (!hasActiveJobs) return;
     const timer = window.setInterval(() => {
       void loadJobs();
-    }, 5000);
+    }, 15000);
     return () => window.clearInterval(timer);
   }, [jobs, loadJobs]);
 
@@ -491,8 +590,9 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
 
   const selectedClasseTurmas = useMemo(() => {
     if (!selectedClasse?.id) return [];
-    return turmasFiltradas.filter((turma) => turma.classe_id === selectedClasse.id);
-  }, [selectedClasse?.id, turmasFiltradas]);
+    // Escopo "Classe inteira" inclui todos os turnos e turmas, não só filtros secundários.
+    return turmas.filter((turma) => turma.classe_id === selectedClasse.id);
+  }, [selectedClasse?.id, turmas]);
 
   const selectedClasseAlunoCount = useMemo(
     () => selectedClasseTurmas.reduce((total, turma) => total + Number(turma.ocupacao_atual ?? 0), 0),
@@ -517,8 +617,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
   useEffect(() => {
     if (scope !== "classe") return;
     setSelectedDocs(["nominal"]);
-    if (format === "excel") setFormat("pdf_individual");
-  }, [format, scope]);
+  }, [scope]);
 
   const statusResumo = selectedTurma
     ? [
@@ -530,10 +629,12 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
         .join(" • ")
     : null;
 
+  const modoLista: ListaNominalMode = modeOverride ??
+    (anosLetivos.find((item) => item.ano_letivo === anoLetivo)?.status === "ativa" ? "operacional" : "ano_letivo");
   const selectedDocDefs = DOCS.filter((doc) => selectedDocs.includes(doc.key));
   const visibleDocs = useMemo(
-    () => scope === "classe" ? DOCS.filter((doc) => doc.key === "nominal") : DOCS,
-    [scope]
+    () => scope === "classe" || nominalOnly ? DOCS.filter((doc) => doc.key === "nominal") : DOCS,
+    [scope, nominalOnly]
   );
 
   const docDisabledReason = useCallback(
@@ -542,7 +643,6 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
       if (!doc) return "Documento indisponível.";
       if (scope === "classe") {
         if (doc.key !== "nominal") return "Escopo por classe disponível para Lista Nominal.";
-        if (format === "excel") return "Lista nominal por classe não tem versão Excel.";
         if (!selectedClasse?.id) return "Selecione uma classe.";
         if (format === "pdf_consolidado" && selectedClasseTurmas.length === 0) {
           return "Nenhuma turma encontrada para esta classe nos filtros atuais.";
@@ -579,8 +679,12 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
       const doc = selectedDocDefs.find((item) => item.key === "nominal");
       if (!doc) return;
 
-      const url = buildClasseDocUrl(selectedClasse.id, anoLetivo, includeAllStatus);
-      window.open(url, "_blank");
+      const url = buildClasseDocUrl(selectedClasse.id, anoLetivo, includeAllStatus, modoLista, format, nominalOrder);
+      if (format === "excel") {
+        await downloadNominalExcel(url, nominalExportFilename({ scope: "classe", classe: selectedClasse.nome, ano: anoLetivo ? `${anoLetivo}-${anoLetivo + 1}` : undefined, extension: "xlsx" }));
+      } else {
+        window.open(url, "_blank");
+      }
       addDirectHistory({
         label: `${doc.label} • ${selectedClasse.nome}`,
         format,
@@ -605,7 +709,9 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
         continue;
       }
 
-      const url = buildDocUrl(
+      const url = doc.key === "nominal" && format === "excel"
+        ? `/api/secretaria/turmas/${selectedTurma.id}/alunos/xlsx?${new URLSearchParams({ mode: modoLista, order: nominalOrder, ...(includeAllStatus ? { all_status: "true" } : {}) }).toString()}`
+        : buildDocUrl(
         doc.key,
         selectedTurma.id,
         month,
@@ -613,9 +719,15 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
         periodoId,
         selectedPeriodo?.numero ?? null,
         isAlbum,
-        includeAllStatus
+        includeAllStatus,
+        modoLista,
+        nominalOrder
       );
-      window.open(url, "_blank");
+      if (doc.key === "nominal" && format === "excel") {
+        await downloadNominalExcel(url, nominalExportFilename({ scope: "turma", classe: selectedTurma.classe_nome, turma: selectedTurma.turma_nome ?? selectedTurma.nome, ano: anoLetivo ? `${anoLetivo}-${anoLetivo + 1}` : undefined, extension: "xlsx" }));
+      } else {
+        window.open(url, "_blank");
+      }
       addDirectHistory({
         label: `${doc.label} • ${turmaLabel(selectedTurma)}`,
         format,
@@ -629,6 +741,8 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
     format,
     includeAllStatus,
     isAlbum,
+    modoLista,
+    nominalOrder,
     month,
     periodoId,
     scope,
@@ -640,53 +754,69 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
   ]);
 
   const runQueuedEmission = useCallback(async () => {
-    if (!escolaId) return;
+    if (!escolaId) throw new Error("Escola não identificada.");
     const targetTurmaIds =
       scope === "classe"
-        ? selectedClasseTurmas.map((turma) => turma.id)
+        ? selectedClasseTurmas.map(turma => turma.id)
         : processAllTurmas
-          ? turmasFiltradas.map((t) => t.id)
+          ? turmasFiltradas.map(turma => turma.id)
           : selectedTurma
             ? [selectedTurma.id]
             : [];
 
-    if (targetTurmaIds.length === 0) return;
+    if (targetTurmaIds.length === 0) throw new Error("Seleccione pelo menos uma turma.");
+    if (targetTurmaIds.length > MAX_TURMAS_POR_LOTE) {
+      throw new Error("Seleccione, no máximo, 10 turmas por lote.");
+    }
+
+    const enfileirar = async (body: Record<string, unknown>) => {
+      const response = await fetch("/api/secretaria/documentos-oficiais/lote", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, ...(escolaId ? { escola_id: escolaId } : {}) }),
+      });
+      const result: { ok?: boolean; error?: string } = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || "Não foi possível enfileirar o lote.");
+      }
+    };
+
+    const anoSelecionado = selectedYearId;
+    if (!anoSelecionado) throw new Error("Selecione o ano letivo deste documento.");
 
     for (const doc of selectedDocDefs) {
       if (!queueDocKeys.has(doc.key)) continue;
 
       if (doc.key === "nominal" || doc.key === "attendance") {
-        await fetch("/api/secretaria/documentos-oficiais/lote", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            turma_ids: targetTurmaIds,
-            tipo: doc.key === "nominal" ? "lista_nominal" : "attendance",
-            ano_letivo_id: academicYearIdFromUrl ?? anosLetivos.find((item) => item.ano_letivo === anoLetivo)?.id,
-            month,
-            year: String(anoLetivo),
-            is_album: isAlbum,
-            include_all_status: includeAllStatus,
-          }),
+        await enfileirar({
+          turma_ids: targetTurmaIds,
+          tipo: doc.key === "nominal" ? "lista_nominal" : "attendance",
+          ano_letivo_id: anoSelecionado,
+          month,
+          year: String(anoLetivo),
+          is_album: isAlbum,
+          include_all_status: includeAllStatus,
+          mode: modoLista,
+          ...(doc.key === "nominal" ? { order: nominalOrder } : {}),
         });
         continue;
       }
-
       const tipo = doc.key === "pauta-geral" ? "trimestral" : "anual";
-      const body =
-        tipo === "trimestral"
-          ? { turma_ids: targetTurmaIds, tipo, ano_letivo_id: academicYearIdFromUrl ?? anosLetivos.find((item) => item.ano_letivo === anoLetivo)?.id, periodo_letivo_id: periodoId }
-          : { turma_ids: targetTurmaIds, tipo, ano_letivo_id: academicYearIdFromUrl ?? anosLetivos.find((item) => item.ano_letivo === anoLetivo)?.id };
-
-      await fetch("/api/secretaria/documentos-oficiais/lote", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+      await enfileirar({
+        turma_ids: targetTurmaIds,
+        tipo,
+        ano_letivo_id: anoSelecionado,
+        ...(tipo === "trimestral" ? { periodo_letivo_id: periodoId } : {}),
       });
     }
-  }, [academicYearIdFromUrl, anoLetivo, anosLetivos, escolaId, includeAllStatus, isAlbum, month, periodoId, processAllTurmas, scope, selectedClasseTurmas, selectedDocDefs, selectedTurma, turmasFiltradas]);
+  }, [anoLetivo, escolaId, includeAllStatus, isAlbum, modoLista, nominalOrder, month, periodoId, processAllTurmas, scope, selectedClasseTurmas, selectedDocDefs, selectedTurma, selectedYearId, turmasFiltradas]);
 
   const canSubmit =
+    Boolean(selectedYearId) &&
+    !ambiguousYear &&
+    !yearContextError &&
+    !loadingAnos &&
     selectedDocs.length > 0 &&
     selectedDocDefs.every((doc) => docDisabledReason(doc.key) === null) &&
     !submitting;
@@ -705,8 +835,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
         setFeedback("Downloads iniciados.");
       }
     } catch (error) {
-      console.error("Erro ao emitir documentos:", error);
-      setFeedback("Não conseguimos concluir a emissão agora.");
+      setFeedback(error instanceof Error ? error.message : "Não conseguimos concluir a emissão agora.");
     } finally {
       setSubmitting(false);
     }
@@ -717,28 +846,43 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
     .slice(0, 6);
 
   return (
-    <div className="rounded-2xl border border-slate-200/60 bg-slate-50/50 p-5 space-y-6">
+    <div className="rounded-2xl border border-border/60 bg-muted/50 p-5 space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Mapas, Pautas e Listas</p>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground">Mapas, Pautas e Listas</p>
+          <p className="mt-1 text-sm text-muted-foreground">
             Emita documentos por turma ou baixe a lista nominal de uma classe inteira no mesmo painel.
           </p>
         </div>
         {(loadingTurmas || loadingPeriodos || loadingAnos || submitting) && (
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-500">
-            <Loader2 size={14} className="animate-spin text-slate-400" />
+          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-[11px] font-semibold text-muted-foreground">
+            <Loader2 size={14} className="animate-spin text-muted-foreground" />
             {submitting ? "A processar emissão" : "A preparar contexto"}
           </div>
         )}
       </div>
 
+      {(yearContextError || ambiguousYear) && (
+        <p role="alert" className="rounded-xl border border-destructive/30 bg-card px-3 py-2 text-sm text-destructive">
+          {yearContextError ?? "Existem anos letivos duplicados. Peça à direção para corrigir a configuração antes de emitir."}
+        </p>
+      )}
+
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <Field label="Ano letivo">
           <select
             value={anoLetivo ?? ""}
-            onChange={(event) => setAnoLetivo(event.target.value ? Number(event.target.value) : null)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
+            onChange={(event) => {
+              setAnoLetivo(event.target.value ? Number(event.target.value) : null);
+              setYearContextError(null);
+              setTurmaId("");
+              setTurmas([]);
+              setPeriodoId("");
+              setPeriodos([]);
+              setClasseFiltro("");
+              setModeOverride(null);
+            }}
+            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-medium text-foreground outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
           >
             <option value="">{loadingAnos ? "A carregar..." : "Selecione"}</option>
             {anosLetivos.map((ano) => (
@@ -759,13 +903,12 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
                   setScope(item);
                   if (item === "classe") {
                     setSelectedDocs(["nominal"]);
-                    setFormat((current) => current === "excel" ? "pdf_individual" : current);
                   }
                 }}
                 className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
                   scope === item
-                    ? "border-amber bg-amber/10 text-slate-900"
-                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    ? "border-amber bg-amber/10 text-foreground"
+                    : "border-border bg-card text-muted-foreground hover:bg-muted"
                 }`}
               >
                 {item === "turma" ? "Turma" : "Classe"}
@@ -778,7 +921,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
           <select
             value={classeFiltro}
             onChange={(event) => setClasseFiltro(event.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-medium text-foreground outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
           >
             <option value="">Todas</option>
             {classes.map((classe) => (
@@ -793,7 +936,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
           <select
             value={cursoFiltro}
             onChange={(event) => setCursoFiltro(event.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-medium text-foreground outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
           >
             <option value="">Todos</option>
             {cursos.map((curso) => (
@@ -808,7 +951,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
           <select
             value={turnoFiltro}
             onChange={(event) => setTurnoFiltro(event.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-medium text-foreground outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
           >
             <option value="">Todos</option>
             {turnos.map((turno) => (
@@ -832,7 +975,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
               }
             >
               <div className="relative">
-              <div className="absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-400">
+              <div className="absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground">
                 <Search size={16} />
               </div>
               <input
@@ -854,14 +997,14 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
                   }, 120);
                 }}
                 placeholder={loadingTurmas ? "Carregando turmas..." : "Pesquise por turma, classe ou curso"}
-                className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-10 text-sm font-medium text-slate-700 outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
+                className="w-full rounded-xl border border-border bg-card py-3 pl-10 pr-10 text-sm font-medium text-foreground outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
               />
-              <div className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
+              <div className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
                 <ChevronsUpDown size={16} />
               </div>
 
               {turmaPickerOpen ? (
-                <div className="absolute z-20 mt-2 max-h-72 w-full overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
+                <div className="absolute z-20 mt-2 max-h-72 w-full overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-xl">
                   {turmasFiltradas.length > 0 ? (
                     <div className="space-y-1">
                       {turmasFiltradas.map((turma) => {
@@ -877,12 +1020,12 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
                               setTurmaPickerOpen(false);
                             }}
                             className={`flex w-full items-start justify-between gap-3 rounded-xl px-3 py-2 text-left transition ${
-                              active ? "bg-amber/10 text-slate-900" : "text-slate-700 hover:bg-slate-50"
+                              active ? "bg-amber/10 text-foreground" : "text-foreground hover:bg-muted"
                             }`}
                           >
                             <div className="min-w-0">
                               <p className="truncate text-sm font-semibold">{turmaLabel(turma)}</p>
-                              <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                                 {turma.classe_nome || "Sem classe"} • {turma.curso_nome || "Sem curso"} • {turma.turno || "Sem turno"}
                               </p>
                             </div>
@@ -892,7 +1035,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
                       })}
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center text-sm text-slate-500">
+                    <div className="rounded-xl border border-dashed border-border bg-muted px-3 py-6 text-center text-sm text-muted-foreground">
                       Nenhuma turma encontrada para a pesquisa atual.
                     </div>
                   )}
@@ -905,14 +1048,16 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">Lista nominal por classe</p>
-                  <p className="mt-1 text-sm font-bold text-slate-900">
+                  <p className="mt-1 text-sm font-bold text-foreground">
                     {selectedClasse ? selectedClasse.nome : "Selecione uma classe nos filtros acima"}
                   </p>
                   <p className="mt-1 text-xs text-emerald-800">
                     {selectedClasse
                       ? format === "pdf_consolidado"
                         ? `Gera um pacote com ${selectedClasseTurmas.length} turma${selectedClasseTurmas.length !== 1 ? "s" : ""} desta classe.`
-                        : "Gera um PDF único com todos os alunos da classe e mantém a turma de origem em cada linha."
+                        : format === "excel"
+                          ? "Gera um Excel único com os alunos de todas as turmas e a turma identificada em cada linha."
+                          : "Gera um PDF único com todos os alunos da classe e mantém a turma de origem em cada linha."
                       : "Depois de escolher a classe, a Lista Nominal fica pronta para emissão."}
                   </p>
                 </div>
@@ -924,12 +1069,12 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
             </div>
           )}
 
-          <div className="grid gap-3 md:grid-cols-2">
+          {!nominalOnly && <div className="grid gap-3 md:grid-cols-2">
             <Field label="Mês do mapa">
               <select
                 value={month}
                 onChange={(event) => setMonth(event.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
+                className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-medium text-foreground outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
               >
                 {MONTH_OPTIONS.map((item) => (
                   <option key={item.v} value={item.v}>
@@ -943,7 +1088,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
               <select
                 value={periodoId}
                 onChange={(event) => setPeriodoId(event.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-700 outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
+                className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-medium text-foreground outline-none transition focus:border-amber focus:ring-4 focus:ring-amber/10"
               >
                 <option value="">{loadingPeriodos ? "A carregar..." : "Selecione"}</option>
                 {periodos.map((periodo) => (
@@ -953,30 +1098,58 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
                 ))}
               </select>
             </Field>
-          </div>
+          </div>}
 
           <div className="flex flex-wrap items-center gap-4 py-2">
+            {(scope === "classe" || selectedDocs.includes("nominal")) && (
+              <label className="flex flex-col gap-1 text-xs font-semibold text-foreground">
+                Modo da lista nominal
+                <select
+                  aria-label="Modo da lista nominal"
+                  value={modoLista}
+                  onChange={(event) => setModeOverride(event.target.value as ListaNominalMode)}
+                  className="rounded-xl border border-border bg-card px-3 py-2 text-sm"
+                >
+                  <option value="ano_letivo">Lista do ano letivo (histórica)</option>
+                  <option value="operacional">Lista operacional actual</option>
+                </select>
+              </label>
+            )}
+            {(scope === "classe" || selectedDocs.includes("nominal")) && (
+              <label className="flex flex-col gap-1 text-xs font-semibold text-foreground">
+                Ordenar alunos por nome
+                <select
+                  aria-label="Ordenar alunos por nome"
+                  value={nominalOrder}
+                  onChange={(event) => setNominalOrder(event.target.value as NominalNameOrder)}
+                  className="rounded-xl border border-border bg-card px-3 py-2 text-sm"
+                >
+                  <option value="nome_asc">A–Z (ascendente)</option>
+                  <option value="nome_desc">Z–A (decrescente)</option>
+                </select>
+              </label>
+            )}
             <label className="flex items-center gap-2 cursor-pointer group">
               <input
                 type="checkbox"
                 checked={includeAllStatus}
                 onChange={e => setIncludeAllStatus(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-amber focus:ring-amber"
+                className="w-4 h-4 rounded border-border text-amber focus:ring-amber"
               />
-              <span className="text-xs font-semibold text-slate-600 group-hover:text-slate-900 transition-colors">
+              <span className="text-xs font-semibold text-muted-foreground group-hover:text-foreground transition-colors">
                 Incluir todos os estados (pendentes/transferidos)
               </span>
             </label>
 
-            {scope === "turma" ? (
+            {!nominalOnly && scope === "turma" ? (
               <label className="flex items-center gap-2 cursor-pointer group">
                 <input
                   type="checkbox"
                   checked={isAlbum}
                   onChange={e => setIsAlbum(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-amber focus:ring-amber"
+                  className="w-4 h-4 rounded border-border text-amber focus:ring-amber"
                 />
-                <span className="text-xs font-semibold text-slate-600 group-hover:text-slate-900 transition-colors">
+                <span className="text-xs font-semibold text-muted-foreground group-hover:text-foreground transition-colors">
                   Versão Álbum Visual (Grid com Fotos)
                 </span>
               </label>
@@ -1000,7 +1173,6 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
           <Field label="Formato de saída">
             <div className="grid gap-2 md:grid-cols-3">
               {(Object.keys(formatLabels) as FormatKey[])
-                .filter((item) => !(scope === "classe" && item === "excel"))
                 .map((item) => (
                   <button
                     key={item}
@@ -1008,8 +1180,8 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
                     onClick={() => setFormat(item)}
                     className={`rounded-xl border px-3 py-2 text-sm font-semibold transition ${
                       format === item
-                        ? "border-amber bg-amber/10 text-slate-900"
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        ? "border-amber bg-amber/10 text-foreground"
+                        : "border-border bg-card text-muted-foreground hover:bg-muted"
                     }`}
                   >
                     {formatLabels[item]}
@@ -1019,13 +1191,13 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
           </Field>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">Resumo operacional</p>
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-muted-foreground">Resumo operacional</p>
           {scope === "classe" && selectedClasse ? (
             <div className="mt-3 space-y-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">{selectedClasse.nome}</h3>
-                <p className="mt-1 text-xs text-slate-500">
+                <h3 className="text-sm font-bold text-foreground">{selectedClasse.nome}</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
                   Lista nominal por classe • {selectedClasseTurmas.length} turma{selectedClasseTurmas.length !== 1 ? "s" : ""}
                 </p>
               </div>
@@ -1037,14 +1209,16 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
                 {format === "pdf_consolidado"
                   ? "O consolidado mantém cada turma como documento separado dentro do pacote final."
-                  : "O PDF direto junta os alunos da classe inteira e mantém a turma de origem em cada linha."}
+                  : format === "excel"
+                    ? "O Excel junta a classe inteira numa planilha e mantém a turma de origem em cada linha."
+                    : "O PDF direto junta os alunos da classe inteira e mantém a turma de origem em cada linha."}
               </div>
             </div>
           ) : selectedTurma ? (
             <div className="mt-3 space-y-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">{turmaLabel(selectedTurma)}</h3>
-                {statusResumo ? <p className="mt-1 text-xs text-slate-500">{statusResumo}</p> : null}
+                <h3 className="text-sm font-bold text-foreground">{turmaLabel(selectedTurma)}</h3>
+                {statusResumo ? <p className="mt-1 text-xs text-muted-foreground">{statusResumo}</p> : null}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <SummaryBox label="Ocupação" value={`${Number(selectedTurma.ocupacao_atual ?? 0)}`} />
@@ -1065,17 +1239,17 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
               </div>
             </div>
           ) : (
-            <div className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">
+            <div className="mt-3 rounded-xl border border-dashed border-border bg-muted px-4 py-6 text-sm text-muted-foreground">
               {scope === "classe" ? "Selecione uma classe para habilitar a lista nominal." : "Selecione uma turma para ver o contexto da emissão e habilitar os documentos."}
             </div>
           )}
         </div>
       </div>
 
-      <div className="space-y-3">
+      {!nominalOnly && <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Documentos</p>
-          <p className="text-xs text-slate-500">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Documentos</p>
+          <p className="text-xs text-muted-foreground">
             {scope === "classe"
               ? "Lista nominal por classe selecionada"
               : `${selectedDocs.length} selecionado${selectedDocs.length !== 1 ? "s" : ""} • clique simples seleciona um, Ctrl/Cmd acumula`}
@@ -1105,23 +1279,23 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
                 className={`rounded-xl border px-3 py-3 text-left transition ${
                   selected
                     ? "border-amber bg-amber/10"
-                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                    : "border-border bg-card hover:border-border hover:bg-muted"
                 }`}
               >
                 <div className="flex items-start gap-3">
-                  <div className="mt-0.5 shrink-0 text-slate-600">{doc.icon}</div>
+                  <div className="mt-0.5 shrink-0 text-muted-foreground">{doc.icon}</div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-3">
-                      <p className="text-sm font-semibold text-slate-900">{doc.label}</p>
+                      <p className="text-sm font-semibold text-foreground">{doc.label}</p>
                       <span
                         className={`inline-flex h-5 w-5 items-center justify-center rounded-full border ${
-                          selected ? "border-amber bg-white text-emerald" : "border-slate-200 text-transparent"
+                          selected ? "border-amber bg-card text-emerald" : "border-border text-transparent"
                         }`}
                       >
                         <Check size={12} />
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-500">{doc.hint}</p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">{doc.hint}</p>
                     {disabledReason ? (
                       <p className="mt-2 text-[11px] font-medium text-amber-700">{disabledReason}</p>
                     ) : (
@@ -1137,15 +1311,17 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
             );
           })}
         </div>
-      </div>
+      </div>}
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 md:flex-row md:items-center md:justify-between">
+      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <p className="text-sm font-bold text-slate-900">Executar emissão</p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="text-sm font-bold text-foreground">Executar emissão</p>
+          <p className="mt-1 text-xs text-muted-foreground">
             {format === "pdf_consolidado"
               ? "Documentos compatíveis serão enviados para a fila e aparecerão no histórico abaixo."
-              : "Os documentos serão gerados imediatamente em novas abas."}
+              : format === "excel"
+                ? "O Excel (.xlsx) será descarregado directamente."
+                : "Os documentos serão gerados imediatamente em novas abas."}
           </p>
           {feedback ? <p className="mt-2 text-xs font-medium text-emerald">{feedback}</p> : null}
         </div>
@@ -1153,7 +1329,7 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
           type="button"
           onClick={() => void handleEmit()}
           disabled={!canSubmit}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1F6B3B] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-slate-300"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-green px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:bg-muted-foreground/25"
         >
           {submitting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
           {format === "pdf_consolidado" ? "Enviar para a fila" : "Emitir agora"}
@@ -1161,13 +1337,13 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
           <div className="mb-3 flex items-center justify-between gap-3">
             <div>
-              <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">Fila de emissão</p>
-              <p className="mt-1 text-xs text-slate-500">Progresso dos documentos consolidados enviados.</p>
+              <p className="text-[10px] font-black uppercase tracking-[0.18em] text-muted-foreground">Fila de emissão</p>
+              <p className="mt-1 text-xs text-muted-foreground">Progresso dos documentos consolidados enviados.</p>
             </div>
-            {loadingJobs ? <Loader2 size={14} className="animate-spin text-slate-400" /> : null}
+            {loadingJobs ? <Loader2 size={14} className="animate-spin text-muted-foreground" /> : null}
           </div>
 
           <div className="space-y-3">
@@ -1177,20 +1353,20 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
               recentJobs.map((job) => {
                 const progress = job.total_turmas > 0 ? Math.round((job.processed / job.total_turmas) * 100) : 0;
                 return (
-                  <div key={job.id} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
+                  <div key={job.id} className="rounded-xl border border-border bg-muted px-3 py-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="text-sm font-semibold text-slate-900">{jobLabel(job.documento_tipo)}</p>
-                        <p className="mt-1 text-[11px] text-slate-500">
+                        <p className="text-sm font-semibold text-foreground">{jobLabel(job.documento_tipo)}</p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
                           {new Date(job.created_at).toLocaleString("pt-PT")}
                         </p>
                       </div>
-                      <StatusPill status={job.status} />
+                      <StatusPill status={job.status === "SUCCESS" && job.failed_count > 0 ? "PARTIAL" : job.status} />
                     </div>
-                    <div className="mt-3 h-2 rounded-full bg-slate-200">
+                    <div className="mt-3 h-2 rounded-full bg-muted-foreground/15">
                       <div className="h-2 rounded-full bg-emerald transition-all" style={{ width: `${progress}%` }} />
                     </div>
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+                    <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
                       <span>{job.processed}/{job.total_turmas} processado(s)</span>
                       {job.download_url ? (
                         <a href={job.download_url} className="font-semibold text-emerald hover:underline">
@@ -1199,6 +1375,33 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
                       ) : null}
                     </div>
                     {job.error_message ? <p className="mt-2 text-[11px] text-rose-600">{job.error_message}</p> : null}
+                    {job.failed_count > 0 && job.status !== "PROCESSING" && (
+                      <button
+                        type="button"
+                        disabled={retryingJobId !== null}
+                        onClick={() => void reprocessarFalhas(job.id)}
+                        className="mt-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+                      >
+                        {retryingJobId === job.id ? "A reprocessar…" : "Reprocessar turmas com falha"}
+                      </button>
+                    )}
+                    {(job.itens?.length ?? 0) > 0 && (
+                      <details className="mt-2 rounded-xl border border-border bg-card p-2">
+                        <summary className="cursor-pointer text-xs font-semibold text-foreground">
+                          Resultado por turma ({job.itens?.length ?? 0})
+                        </summary>
+                        <div className="mt-2 space-y-1">
+                          {job.itens?.map(item => (
+                            <div key={item.turma_id} className="flex justify-between gap-2 text-xs text-muted-foreground">
+                              <span>Turma {item.turma_id.slice(0, 8)}</span>
+                              <span>{item.status === "SUCCESS" ? "Concluído" :
+                                item.status === "FAILED" ? "Falhou — reprocessar" :
+                                item.status === "PROCESSING" ? "Em emissão" : "Na fila"}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
                   </div>
                 );
               })
@@ -1206,10 +1409,10 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
           <div className="mb-3">
-            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">Histórico de downloads</p>
-            <p className="mt-1 text-xs text-slate-500">Registo local das emissões diretas feitas neste hub.</p>
+            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-muted-foreground">Histórico de downloads</p>
+            <p className="mt-1 text-xs text-muted-foreground">Registo local das emissões diretas feitas neste hub.</p>
           </div>
 
           <div className="space-y-3">
@@ -1217,10 +1420,10 @@ export default function QuickDocHub({ escolaId }: { escolaId?: string | null }) 
               <EmptyState text="Nenhum download direto registado ainda." />
             ) : (
               directHistory.map((item) => (
-                <div key={item.id} className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
+                <div key={item.id} className="flex items-start justify-between gap-3 rounded-xl border border-border bg-muted px-3 py-3">
                   <div>
-                    <p className="text-sm font-semibold text-slate-900">{item.label}</p>
-                    <p className="mt-1 text-[11px] text-slate-500">
+                    <p className="text-sm font-semibold text-foreground">{item.label}</p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
                       {formatLabels[item.format]} • {new Date(item.createdAt).toLocaleString("pt-PT")}
                     </p>
                   </div>
@@ -1249,8 +1452,8 @@ function Field({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{label}</p>
-        {hint ? <span className="text-[11px] text-slate-400">{hint}</span> : null}
+        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{label}</p>
+        {hint ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}
       </div>
       {children}
     </div>
@@ -1259,20 +1462,20 @@ function Field({
 
 function SummaryBox({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-      <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">{label}</p>
-      <p className="mt-1 text-sm font-bold text-slate-900">{value}</p>
+    <div className="rounded-xl border border-border bg-muted px-3 py-2">
+      <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">{label}</p>
+      <p className="mt-1 text-sm font-bold text-foreground">{value}</p>
     </div>
   );
 }
 
 function StatusPill({ status }: { status: string }) {
   const label =
-    status === "SUCCESS" ? "Concluído" : status === "PROCESSING" ? "Em progresso" : status === "FAILED" ? "Falhou" : status;
+    status === "SUCCESS" ? "Concluído" : status === "PARTIAL" ? "Concluído com falhas" : status === "PROCESSING" ? "Em progresso" : status === "FAILED" ? "Falhou" : status;
   const classes =
     status === "SUCCESS"
       ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-      : status === "PROCESSING"
+      : status === "PARTIAL" || status === "PROCESSING"
         ? "border-amber-200 bg-amber-50 text-amber-700"
         : "border-rose-200 bg-rose-50 text-rose-700";
   return <span className={`rounded-full border px-2 py-1 text-[10px] font-bold uppercase tracking-wider ${classes}`}>{label}</span>;
@@ -1280,8 +1483,8 @@ function StatusPill({ status }: { status: string }) {
 
 function EmptyState({ text }: { text: string }) {
   return (
-    <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center text-sm text-slate-500">
-      <div className="mb-2 inline-flex rounded-full bg-white p-2 text-slate-400">
+    <div className="rounded-xl border border-dashed border-border bg-muted px-3 py-6 text-center text-sm text-muted-foreground">
+      <div className="mb-2 inline-flex rounded-full bg-card p-2 text-muted-foreground">
         <Clock3 size={14} />
       </div>
       <p>{text}</p>

@@ -5,10 +5,10 @@ export type PautaAnualDisciplina = {
 }
 
 export type PautaAnualDisciplinaNotas = {
-  mt1: number | "-"
-  mt2: number | "-"
-  mt3: number | "-"
-  mfd: number | "-"
+  mt1: number | "-" | "NF"
+  mt2: number | "-" | "NF"
+  mt3: number | "-" | "NF"
+  mfd: number | "-" | "NF" | "S" | "NS"
 }
 
 export type PautaAnualAlunoRow = {
@@ -23,6 +23,9 @@ export type PautaAnualAlunoRow = {
 
 export type PautaAnualMetadata = {
   provincia: string
+  municipio?: string
+  provinciaCodigo?: string | null
+  municipioCodigo?: string | null
   escola: string
   anoLectivo: string
   turma: string
@@ -37,6 +40,7 @@ export type PautaAnualMetadata = {
 }
 
 export type PautaAnualPayload = {
+  qualitativa?: boolean
   metadata: PautaAnualMetadata
   disciplinas: PautaAnualDisciplina[]
   alunos: PautaAnualAlunoRow[]

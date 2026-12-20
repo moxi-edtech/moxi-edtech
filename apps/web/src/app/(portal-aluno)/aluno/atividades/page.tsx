@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { buildStudentPortalHref } from "@/lib/navigation";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import {
   Sparkles,
@@ -47,9 +48,10 @@ type StudentActivity = {
 
 export default function AlunoAtividadesPage() {
   const { error: toastError } = useToast();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
-  const studentId = searchParams?.get("aluno") ?? null;
-  const query = studentId ? `?aluno=${studentId}` : "";
+  const searchValue = searchParams?.toString() ?? "";
+  const href = (target: string) => buildStudentPortalHref(pathname, searchValue, target);
 
   const [atividades, setAtividades] = useState<StudentActivity[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,35 +79,25 @@ export default function AlunoAtividadesPage() {
   }, []);
 
   return (
-    <div className="space-y-6 pb-24">
-      {/* HEADER DA PÁGINA */}
+    <div className="min-w-0 space-y-5 pb-4 max-md:space-y-3">
       <header className="space-y-1">
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-[10px] font-black uppercase tracking-[0.25em] text-slate-400">Portal do Aluno</span>
-        </div>
-        <h1 className="text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">
-          Actividades & Quizzes
-        </h1>
-        <p className="text-xs font-medium text-slate-500">
-          Acompanhe os seus exercícios, quizzes e tarefas publicadas pelos seus professores.
-        </p>
+        <h1 className="text-2xl font-semibold tracking-tight text-primary">Actividades</h1>
       </header>
 
       {/* LISTAGEM DE ACTIVIDADES */}
       {loading ? (
-        <div className="space-y-3 animate-pulse">
+        <div role="status" aria-label="A carregar actividades" className="space-y-3 motion-safe:animate-pulse">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-28 rounded-3xl bg-slate-100 border border-slate-200" />
+            <div key={i} className="h-28 rounded-xl bg-muted border border-border" />
           ))}
         </div>
       ) : atividades.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-12 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-            <Sparkles className="w-6 h-6" />
+        <div className="rounded-xl border border-dashed border-border bg-card p-4 text-center space-y-2">
+          <div className="w-8 h-8 rounded-xl bg-emerald/10 text-emerald dark:text-emerald-300 flex items-center justify-center mx-auto">
+            <Sparkles className="w-4 h-4" />
           </div>
-          <h3 className="text-base font-black text-slate-900">Nenhuma actividade pendente</h3>
-          <p className="text-xs font-medium text-slate-500 max-w-sm mx-auto">
+          <h3 className="text-base font-semibold text-foreground">Nenhuma actividade pendente</h3>
+          <p className="text-xs font-medium text-muted-foreground max-w-sm mx-auto">
             As actividades e quizzes publicados pelos seus professores aparecerão aqui.
           </p>
         </div>
@@ -123,57 +115,57 @@ export default function AlunoAtividadesPage() {
             return (
               <div
                 key={act.id}
-                className="group relative overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-2xs hover:shadow-md hover:border-emerald-500/40 transition-all space-y-3"
+                className="group relative min-w-0 space-y-3 rounded-xl border border-border bg-card p-4  sm:p-4 max-md:p-3 transition-colors hover:border-primary/30"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 font-mono">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-muted text-foreground font-mono">
                         {act.tipo}
                       </span>
 
                       {isSubmetida ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           <CheckCircle2 size={12} />
                           Submetida ({entrega?.nota !== null && entrega?.nota !== undefined ? `${entrega.nota} pts` : "Aguarda Correção"})
                         </span>
                       ) : isIniciada ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-200">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                           <Clock size={12} />
-                          Em Andamento (Rascunho)
+                          Rascunho
                         </span>
                       ) : isExpirado ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-rose-50 text-rose-700 border border-rose-200">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
                           <AlertCircle size={12} />
-                          Prazo Terminado
+                          Prazo terminado
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-50 text-blue-700 border border-blue-200">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                           Pendente
                         </span>
                       )}
                     </div>
 
-                    <h3 className="font-black text-slate-900 text-base group-hover:text-emerald-700 transition-colors">
+                    <h3 className="break-words font-semibold text-foreground text-base group-hover:text-primary transition-colors">
                       {act.titulo}
                     </h3>
                     {act.instrucoes && (
-                      <p className="text-xs font-medium text-slate-500 line-clamp-2">
+                      <p className="text-xs font-medium text-muted-foreground line-clamp-2">
                         {act.instrucoes}
                       </p>
                     )}
                   </div>
 
                   <Link
-                    href={`/aluno/atividades/${act.id}${query}`}
-                    className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs font-black transition-all shrink-0 self-start sm:self-center cursor-pointer active:scale-95 ${
+                    href={href(`/aluno/atividades/${act.id}`)}
+                    className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 self-start rounded-xl px-4 py-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 sm:self-center  ${
                       isSubmetida
-                        ? "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        ? "bg-muted text-foreground hover:bg-muted/80"
                         : isIniciada
-                        ? "bg-amber-400 text-slate-950 hover:bg-amber-300 shadow-2xs"
+                        ? "klasse-portal-cta shadow-sm"
                         : isExpirado
-                        ? "bg-slate-100 text-slate-500 cursor-not-allowed"
-                        : "bg-emerald-600 text-white hover:bg-emerald-500 shadow-md"
+                        ? "bg-muted text-muted-foreground hover:bg-muted/80"
+                        : "klasse-portal-cta shadow-sm"
                     }`}
                   >
                     <span>
@@ -189,9 +181,9 @@ export default function AlunoAtividadesPage() {
                   </Link>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-400 pt-1 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-muted-foreground pt-1 border-t border-border">
                   <span>{numQuestoes} {numQuestoes === 1 ? "Questão" : "Questões"}</span>
-                  <span>Pontuação Máx: {act.nota_maxima} pts</span>
+                  <span>Máximo: {act.nota_maxima} pts</span>
                   {prazoDate && (
                     <span className="font-mono text-amber-700">
                       Prazo: {prazoDate.toLocaleDateString()} às {prazoDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

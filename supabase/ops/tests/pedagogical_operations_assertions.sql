@@ -1,0 +1,98 @@
+-- Assertions execute with native authenticated DB role and synthetic auth.uid().
+CREATE FUNCTION public.fixture_assert(ok boolean,label text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN IF ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'ASSERTION FAILED: %',label; END IF; END $$;
+CREATE FUNCTION public.fixture_reject(stmt text,expected text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE rejected boolean:=false;
+BEGIN
+ BEGIN EXECUTE stmt; EXCEPTION WHEN OTHERS THEN
+  IF SQLSTATE<>expected THEN RAISE EXCEPTION 'Wrong rejection: % (%, expected %)',SQLERRM,SQLSTATE,expected; END IF;
+  rejected:=true;
+ END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Statement unexpectedly succeeded: %',stmt; END IF;
+END $$;
+SELECT public.fixture_assert(NOT EXISTS(SELECT 1 FROM public.fixture_calendar_meta m JOIN pg_proc p ON p.oid=m.oid WHERE (p.proowner,p.proacl,p.prosecdef,p.prorettype) IS DISTINCT FROM (m.proowner,m.proacl,m.prosecdef,m.prorettype)),'existing calendar owner/ACL/invoker unchanged');
+SELECT public.fixture_assert((SELECT count(*)=16 FROM pg_policies WHERE policyname IN ('pedagogical_lesson_read_scope','pedagogical_attendance_read_scope','pedagogical_attendance_summary_read_scope','pedagogical_calendar_event_read_scope','pedagogical_calendar_event_insert_fence','pedagogical_calendar_event_update_fence','pedagogical_calendar_event_delete_fence','pedagogical_assessment_read_scope','pedagogical_assessment_read','pedagogical_assessment_insert','pedagogical_assessment_update','pedagogical_assessment_insert_scope','pedagogical_assessment_update_scope','pedagogical_assessment_delete_fence','pedagogical_academic_job_read_scope','pedagogical_academic_item_read_scope')),'16 scoped policies');
+CREATE TRIGGER a_realizacao BEFORE INSERT OR UPDATE OR DELETE ON public.calendario_avaliacoes FOR EACH ROW EXECUTE FUNCTION public.calendario_avaliacoes_realizacao_guard();
+CREATE TRIGGER b_validate BEFORE INSERT OR UPDATE ON public.calendario_avaliacoes FOR EACH ROW EXECUTE FUNCTION public.calendario_avaliacoes_validate();
+SELECT set_config('test.uid','10000000-0000-4000-8000-000000000001',false);
+SELECT set_config('test.school','00000000-0000-4000-8000-000000000001',false);
+SET ROLE authenticated;
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.planos_aula),'gates default off deny plans');
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.calendario_avaliacoes),'gates default off deny assessments');
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.frequencias),'gates default off deny attendance');
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.pautas_lote_jobs),'gates default off deny documents');
+RESET ROLE;
+-- Synthetic activation only; no production rollout.
+UPDATE klasse_presence_private.institutional_staff_rollout SET pedagogical_lessons_enabled=true,pedagogical_attendance_enabled=true,pedagogical_calendar_read_enabled=true,pedagogical_academic_documents_enabled=true;
+SET ROLE authenticated;
+SELECT public.fixture_assert((SELECT count(*)=2 FROM public.planos_aula),'plans require active class and authorised polo');
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.pautas_lote_jobs),'legacy jobs without persisted year remain hidden');
+SELECT public.fixture_assert((SELECT count(*)=2 FROM public.frequencias),'attendance includes scoped history, excludes other polo and school');
+SELECT public.fixture_assert((SELECT count(*)=2 FROM public.frequencia_status_periodo),'summary read scoped identically');
+SELECT public.fixture_assert((SELECT count(*)=2 FROM public.calendario_avaliacoes),'assessment read includes scoped history only');
+SELECT public.fixture_reject($q$UPDATE public.planos_aula SET status='aprovado',tema='tamper' WHERE id='20000000-0000-4000-8000-000000000001'$q$,'42501');
+SELECT public.fixture_reject($q$UPDATE public.planos_aula SET status='devolvido',returned_reason=' ' WHERE id='20000000-0000-4000-8000-000000000001'$q$,'23514');
+UPDATE public.planos_aula SET status='aprovado',approved_by='10000000-0000-4000-8000-000000000002',approved_at='2000-01-01' WHERE id='20000000-0000-4000-8000-000000000001' AND status='enviado';
+SELECT public.fixture_assert((SELECT status='aprovado' AND tema='Preservar' AND approved_by=auth.uid() AND approved_at>now()-interval '1 minute' FROM public.planos_aula WHERE id='20000000-0000-4000-8000-000000000001'),'plan decision freezes content and stamps real actor/time');
+DO $$DECLARE n int; BEGIN
+ UPDATE public.planos_aula SET status='devolvido',returned_reason='stale' WHERE id='20000000-0000-4000-8000-000000000001' AND status='enviado';
+ GET DIAGNOSTICS n=ROW_COUNT; PERFORM public.fixture_assert(n=0,'stale plan decision affects zero rows');
+ DELETE FROM public.planos_aula; GET DIAGNOSTICS n=ROW_COUNT; PERFORM public.fixture_assert(n=0,'DP cannot delete plans');
+ UPDATE public.frequencia_status_periodo SET status='forged'; GET DIAGNOSTICS n=ROW_COUNT; PERFORM public.fixture_assert(n=0,'summary writer remains closed');
+ UPDATE public.calendario_eventos SET nome='tamper'; GET DIAGNOSTICS n=ROW_COUNT; PERFORM public.fixture_assert(n=0,'MED calendar update remains closed');
+ DELETE FROM public.calendario_avaliacoes; GET DIAGNOSTICS n=ROW_COUNT; PERFORM public.fixture_assert(n=0,'assessment hard delete remains closed');
+END $$;
+SELECT public.fixture_reject($q$INSERT INTO public.planos_aula(escola_id) VALUES(public.current_tenant_escola_id())$q$,'42501');
+SELECT public.fixture_reject($q$INSERT INTO public.frequencias(escola_id) VALUES(public.current_tenant_escola_id())$q$,'42501');
+SELECT public.fixture_reject($q$INSERT INTO public.calendario_eventos(escola_id) VALUES(public.current_tenant_escola_id())$q$,'42501');
+SELECT public.fixture_reject($q$SELECT public.publicar_calendario_avaliacoes(ARRAY['92000000-0000-4000-8000-000000000001'::uuid])$q$,'42501');
+RESET ROLE;
+UPDATE klasse_presence_private.institutional_staff_rollout SET pedagogical_calendar_manage_enabled=true;
+SET ROLE authenticated;
+SELECT public.fixture_reject($q$INSERT INTO public.calendario_avaliacoes(escola_id,ano_letivo_id,periodo_letivo_id,turma_id,turma_disciplina_id,data) VALUES(public.current_tenant_escola_id(),'a0000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001','b0000000-0000-4000-8000-000000000002','e0000000-0000-4000-8000-000000000002',current_date)$q$,'42501');
+SELECT public.fixture_reject($q$INSERT INTO public.calendario_avaliacoes(escola_id,ano_letivo_id,periodo_letivo_id,turma_id,turma_disciplina_id,data) VALUES(public.current_tenant_escola_id(),'a0000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000002','b0000000-0000-4000-8000-000000000001','e0000000-0000-4000-8000-000000000001',current_date)$q$,'23514');
+INSERT INTO public.calendario_avaliacoes(id,escola_id,ano_letivo_id,periodo_letivo_id,turma_id,turma_disciplina_id,data)
+ VALUES('93000000-0000-4000-8000-000000000001',public.current_tenant_escola_id(),'a0000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001','b0000000-0000-4000-8000-000000000001','e0000000-0000-4000-8000-000000000001',current_date+1);
+SELECT public.fixture_reject($q$SELECT public.publicar_calendario_avaliacoes(ARRAY['92000000-0000-4000-8000-000000000001'::uuid,'92000000-0000-4000-8000-000000000002'::uuid])$q$,'23514');
+SELECT public.fixture_assert((SELECT estado='rascunho' FROM public.calendario_avaliacoes WHERE id='92000000-0000-4000-8000-000000000001'),'mixed-polo publication atomic rollback');
+SELECT public.fixture_assert(public.publicar_calendario_avaliacoes(ARRAY['92000000-0000-4000-8000-000000000001'::uuid,'93000000-0000-4000-8000-000000000001'::uuid])=2,'canonical batch publishes scoped rows');
+SELECT public.fixture_assert((SELECT published_by=auth.uid() AND published_at IS NOT NULL FROM public.calendario_avaliacoes WHERE id='92000000-0000-4000-8000-000000000001'),'publication audit actor');
+SELECT public.fixture_reject($q$UPDATE public.calendario_avaliacoes SET realizacao_confirmada_em=now() WHERE id='93000000-0000-4000-8000-000000000001'$q$,'23514');
+UPDATE public.calendario_avaliacoes SET realizacao_confirmada_em=now(),realizacao_confirmada_por='10000000-0000-4000-8000-000000000002' WHERE id='92000000-0000-4000-8000-000000000001';
+SELECT public.fixture_assert((SELECT realizacao_confirmada_por=auth.uid() AND realizacao_confirmada_em IS NOT NULL FROM public.calendario_avaliacoes WHERE id='92000000-0000-4000-8000-000000000001'),'realization actor/time enforced');
+SELECT public.fixture_reject($q$UPDATE public.calendario_avaliacoes SET descricao='tamper' WHERE id='92000000-0000-4000-8000-000000000001'$q$,'23514');
+UPDATE public.calendario_avaliacoes SET realizacao_confirmada_em=NULL,realizacao_revisao_motivo='nao_realizada' WHERE id='92000000-0000-4000-8000-000000000001';
+RESET ROLE;
+UPDATE public.pautas_lote_jobs SET ano_letivo_id='a0000000-0000-4000-8000-000000000001',tipo='trimestral',documento_tipo='pauta_trimestral' WHERE escola_id='00000000-0000-4000-8000-000000000001';
+UPDATE public.pautas_lote_itens SET turma_id='b0000000-0000-4000-8000-000000000001';
+SET ROLE authenticated;
+SELECT public.fixture_assert((SELECT count(*)=1 FROM public.pautas_lote_jobs),'coherent academic job visible');
+SELECT public.fixture_assert((SELECT count(*)=1 FROM public.pautas_lote_itens),'items visible without recursive RLS');
+RESET ROLE;
+INSERT INTO public.pautas_lote_itens(job_id,turma_id) VALUES('20000000-0000-4000-8000-000000000001','b0000000-0000-4000-8000-000000000002');
+SET ROLE authenticated;
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.pautas_lote_jobs),'mixed-polo job hidden');
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.pautas_lote_itens),'entire mixed job hidden');
+RESET ROLE;
+DELETE FROM public.pautas_lote_itens WHERE turma_id='b0000000-0000-4000-8000-000000000002';
+UPDATE public.pautas_lote_jobs SET documento_tipo='certificado' WHERE escola_id='00000000-0000-4000-8000-000000000001';
+SET ROLE authenticated;
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.pautas_lote_jobs),'unreviewed payload type hidden');
+RESET ROLE;
+UPDATE auth.fixture_sessions SET live=false WHERE user_id='10000000-0000-4000-8000-000000000001';
+SET ROLE authenticated;
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.planos_aula),'revocation invalidates plan scope immediately');
+SELECT public.fixture_assert((SELECT count(*)=0 FROM public.calendario_avaliacoes),'revocation invalidates calendar immediately');
+RESET ROLE;
+UPDATE auth.fixture_sessions SET live=true WHERE user_id='10000000-0000-4000-8000-000000000001';
+UPDATE public.escola_users SET papel='professor' WHERE user_id='10000000-0000-4000-8000-000000000001';
+SET ROLE authenticated;
+SELECT public.fixture_assert(NOT klasse_private.pedagogical_operation_capability(public.current_tenant_escola_id(),'lessons.review'),'stale DP profile cannot supply canonical review authority');
+SELECT public.fixture_reject($q$SELECT public.publicar_calendario_avaliacoes(ARRAY['93000000-0000-4000-8000-000000000001'::uuid])$q$,'42501');
+RESET ROLE;
+SELECT set_config('test.uid','10000000-0000-4000-8000-000000000002',false);
+SET ROLE authenticated;
+SELECT public.fixture_assert((SELECT count(*)=4 FROM public.planos_aula),'legacy tenant policy unchanged');
+UPDATE public.calendario_eventos SET nome='Legacy permitted';
+RESET ROLE;
+UPDATE public.escola_users SET papel='diretor_pedagogico' WHERE user_id='10000000-0000-4000-8000-000000000001';

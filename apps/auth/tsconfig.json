@@ -8,13 +8,15 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./*"],
-      "~types/*": ["../../types/*"]
+      "~types/*": ["../../types/*"],
+      "@moxi/auth-middleware": ["../../packages/auth-middleware/src/index.ts"]
     },
     "plugins": [{ "name": "next" }]
   },
   "include": [
     "app/**/*",
     "lib/**/*",
+    "middleware.ts",
     "next-env.d.ts",
     "next.config.ts",
     ".next/types/**/*.ts"

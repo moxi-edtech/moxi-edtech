@@ -1,14 +1,13 @@
+import { schoolDocumentUrl } from "@/lib/documentos/revocable-school-document";
+import { resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
 // apps/web/src/app/api/secretaria/admissoes/save_for_later/route.ts
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { z } from 'zod'
 import { recordAuditServer } from '@/lib/audit'
 import { requireRoleInSchool } from '@/lib/authz'
-import ReactPDF, { type DocumentProps } from '@react-pdf/renderer'
-import { FichaInscricaoPDF } from '@/components/secretaria/FichaInscricaoPDF';
-import type { ReactElement } from 'react'
-import { createElement } from 'react'
-import { getAnoLetivoAdmissoesFromConfig, getReservaExpiracaoHorasFromConfig } from '@/lib/admissoes/reserva'
+import { renderFichaInscricaoPdf } from '@/lib/secretaria/fichaInscricaoPdf';
+import { resolvePublicAdmissionCycle, getReservaExpiracaoHorasFromConfig } from '@/lib/admissoes/reserva'
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 
 export const runtime = 'nodejs';
@@ -79,10 +78,7 @@ export async function POST(request: Request) {
 
     // Idempotency / Race-condition prevention
     if (candAny.ficha_pdf_path && candAny.expires_at && new Date(candAny.expires_at) > new Date()) {
-      const { data: signedUrlData } = await supabase.storage
-        .from('fichas-inscricao')
-        .createSignedUrl(candAny.ficha_pdf_path, 3600);
-      return NextResponse.json({ ok: true, pdf_url: signedUrlData?.signedUrl, pdf_path: candAny.ficha_pdf_path, replay: true });
+      return NextResponse.json({ ok: true, pdf_url: schoolDocumentUrl('fichas-inscricao',candAny.ficha_pdf_path), pdf_path: candAny.ficha_pdf_path, replay: true });
     }
 
     if (status !== 'rascunho' && !candAny.ficha_pdf_path) {
@@ -107,10 +103,10 @@ export async function POST(request: Request) {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    const configuredAdmissionYear = getAnoLetivoAdmissoesFromConfig(
+    const configuredAdmissionYear = resolvePublicAdmissionCycle(
       escolaConfig?.config_portal_admissao,
       activeYear?.ano ?? null
-    );
+    ).year;
     const persistedCandidateYear = candAny.ano_letivo == null ? null : Number(candAny.ano_letivo);
     const candidateYear = persistedCandidateYear !== null && Number.isInteger(persistedCandidateYear) && persistedCandidateYear >= 2000 && persistedCandidateYear <= 2100
       ? persistedCandidateYear
@@ -160,32 +156,21 @@ export async function POST(request: Request) {
           kwik_chave: typeof rawPagamento.kwik_chave === 'string' ? rawPagamento.kwik_chave : undefined,
         } : null;
 
-        const { data: preco } = candidateYear
-          ? await supabase
-            .from("financeiro_tabelas")
-            .select("valor_matricula")
-            .eq("escola_id", cand.escola_id)
-            .eq("ano_letivo", candidateYear)
-            .is("curso_id", null)
-            .is("classe_id", null)
-            .maybeSingle()
-          : { data: null };
+        const {tabela:preco}=candidateYear ? await resolveTabelaPreco(supabase,{escolaId:cand.escola_id,anoLetivo:candidateYear,cursoId:cand.curso_id,classeId:cand.classe_id}) : {tabela:null};
 
         // This request won the race. Generate and upload the PDF.
-        const pdfComponent = createElement(
-          FichaInscricaoPDF,
-          { 
-            candidatura: { ...(cand as any), expires_at: expires_at.toISOString() },
-            reservaExpiracaoHoras,
-            dadosPagamento,
-            valorMatricula: preco?.valor_matricula ?? null
-          }
-        ) as unknown as ReactElement<DocumentProps>;
-        const pdfStream = await ReactPDF.renderToStream(pdfComponent);
+        // pdf-lib no servidor (React-PDF não é fiável no Worker);
+        // mesmo caminho de upload e mesmo fluxo de reserva.
+        const pdfBytes = await renderFichaInscricaoPdf({
+          candidatura: { ...(cand as any), expires_at: expires_at.toISOString() },
+          reservaExpiracaoHoras,
+          dadosPagamento,
+          valorMatricula: preco?.valor_matricula ?? null,
+        });
 
         const { error: uploadError } = await supabase.storage
             .from('fichas-inscricao')
-            .upload(pdfPath, pdfStream, { 
+            .upload(pdfPath, Buffer.from(pdfBytes), { 
                 upsert: true,
                 contentType: 'application/pdf',
                 cacheControl: '3600',
@@ -204,15 +189,7 @@ export async function POST(request: Request) {
     } 
     // If 'claimed' is null, another request won the race. We just need to get the signed URL.
     
-    const { data: signedUrlData, error: signedUrlError } = await supabase.storage
-        .from('fichas-inscricao')
-        .createSignedUrl(pdfPath, 60 * 60);
-
-    if (signedUrlError) {
-        throw new Error(`Failed to create signed URL: ${signedUrlError.message}`);
-    }
-
-    return NextResponse.json({ ok: true, pdf_url: signedUrlData.signedUrl, pdf_path: pdfPath, replay: !claimed });
+    return NextResponse.json({ ok: true, pdf_url: schoolDocumentUrl('fichas-inscricao',pdfPath), pdf_path: pdfPath, replay: !claimed });
 
   } catch (error: any) {
     console.error('Error saving for later:', error)

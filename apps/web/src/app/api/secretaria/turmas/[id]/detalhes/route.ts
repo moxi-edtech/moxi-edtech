@@ -3,6 +3,8 @@ import { supabaseServerTyped } from '@/lib/supabaseServer';
 import { authorizeTurmasManage } from "@/lib/escola/disciplinas";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+import { ACTIVE_MATRICULA_STATUSES } from "@/lib/matriculas/status";
+import { canConfirmarDesistencia } from "@/lib/matriculas/desistencia-permissions";
 import type { Database } from "~types/supabase";
 
 export const dynamic = 'force-dynamic';
@@ -26,9 +28,21 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 });
     }
 
+    // A permissão vem de escola_users, não do endereço /operacoes ou /admin.
+    const { data: member, error: memberError } = await supabase
+      .from('escola_users')
+      .select('papel')
+      .eq('escola_id', escolaId)
+      .eq('user_id', user.id)
+      .maybeSingle();
+    const canManageDesistencia = !memberError && canConfirmarDesistencia(member?.papel);
+
     const disciplinaClient = supabase;
 
     const { id: turmaId } = await params;
+    const canReorderRollPromise=(supabase as any).rpc('turma_reordenar_chamada_v1',{
+      p_escola_id:escolaId,p_turma_id:turmaId,p_mode:'check',p_revision:null,
+    });
     console.log('Fetching turma ID:', turmaId);
 
     // 1. Query principal da turma - simplificada primeiro
@@ -39,6 +53,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         nome,
         turma_codigo,
         ano_letivo,
+        session_id,
         turno,
         sala,
         capacidade_maxima,
@@ -56,34 +71,44 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404 });
     }
 
-    // 2. Ocupação da turma
-    const { data: ocupacaoRow, error: ocupacaoError } = await supabase
-      .from('vw_turmas_para_matricula')
-      .select('ocupacao_atual')
+    if (!turmaResult.session_id) {
+      return NextResponse.json({
+        ok: false, code: "TURMA_SEM_ANO_LETIVO",
+        error: "A turma não tem ano letivo associado. Regularize a configuração académica.",
+      }, { status: 409 });
+    }
+
+    // 2. Ocupação real. A vw_turmas_para_matricula lê uma MATERIALIZED VIEW,
+    // que não é atualizada imediatamente após uma desistência. Não usá-la como
+    // fonte de contagem operacional; consultar diretamente matrículas atuais.
+    const { count: ocupacao, error: ocupacaoError } = await supabase
+      .from('matriculas')
+      .select('id', { count: 'exact', head: true })
       .eq('escola_id', escolaId)
-      .eq('id', turmaId)
-      .maybeSingle();
+      .eq('turma_id', turmaId)
+      .eq('session_id', turmaResult.session_id)
+      .in('status', [...ACTIVE_MATRICULA_STATUSES, 'desistente']);
 
     if (ocupacaoError) {
       console.error('Error fetching ocupacao:', ocupacaoError);
       return NextResponse.json({ ok: false, error: 'Erro ao buscar ocupação' }, { status: 500 });
     }
-    const ocupacao = Number(ocupacaoRow?.ocupacao_atual ?? 0);
 
     // 3. Buscar diretor separadamente para evitar problemas de relacionamento
     let diretor: { id: string; nome: string; email: string } | null = null;
     if (turmaResult.diretor_turma_id) {
       const { data: diretorData, error: diretorError } = await supabase
-        .from('escola_users')
-        .select('id, user_id')
+        .from('professores')
+        .select('id, profile_id')
         .eq('id', turmaResult.diretor_turma_id)
+        .eq('escola_id', escolaId)
         .single();
 
       if (!diretorError && diretorData) {
         const { data: perfil } = await supabase
           .from('profiles')
           .select('nome, email')
-          .eq('user_id', diretorData.user_id)
+          .eq('user_id', diretorData.profile_id)
           .maybeSingle();
         diretor = {
           id: diretorData.id,
@@ -101,6 +126,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         numero_chamada,
         numero_matricula,
         status,
+        ativo,
         alunos!inner (
           id,
           nome,
@@ -112,10 +138,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       `)
       .eq('turma_id', turmaId)
       .eq('escola_id', escolaId)
-      .in('status', ['ativa', 'ativo', 'concluida', 'concluido', 'transferida', 'transferido'])
+      .eq('session_id', turmaResult.session_id)
+      .eq('ativo', true)
+      .in('status', ACTIVE_MATRICULA_STATUSES)
       .order('numero_chamada', { ascending: true });
 
-    alunosQuery = applyKf2ListInvariants(alunosQuery, { defaultLimit: 50 });
+    alunosQuery = applyKf2ListInvariants(alunosQuery, { defaultLimit: 200, maxLimit: 200 });
 
     const { data: alunosData, error: alunosError } = await alunosQuery;
 
@@ -355,7 +383,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       return String(a.nome || '').localeCompare(String(b.nome || ''), 'pt', { sensitivity: 'base' });
     });
 
-    const ocupacaoFinal = Number.isFinite(ocupacao) && ocupacao > 0 ? ocupacao : alunos.length;
+    // O aluno permanece no histórico da turma, mas não ocupa vaga.
+    const alunosAtivos = alunos.filter((m) => m.status_matricula !== 'desistente');
+    const alunosDesistentes = alunos.filter((m) => m.status_matricula === 'desistente');
+    const ocupacaoFinal = ocupacao ?? 0;
 
     // 6. Montar resposta final
     const turma = {
@@ -397,8 +428,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
     const responseData = {
       turma,
-      alunos,
+      alunos: alunosAtivos,
+      desistentes: alunosDesistentes,
       disciplinas,
+      canEmitLista: true, // A rota já exigiu authorizeTurmasManage.
+      canManageDesistencia,
+      canReorderRoll:(await canReorderRollPromise).data?.allowed===true,
+      canManageClassDirection: !memberError && ["admin","admin_escola","admin_financeiro","admin_secretaria","admin_secretario","diretor","staff_admin"].includes(String(member?.papel ?? "")),
     };
 
     console.log('API response prepared for turma:', turmaId);

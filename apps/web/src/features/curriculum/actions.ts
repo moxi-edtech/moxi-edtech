@@ -67,6 +67,10 @@ const detectPresetByCourse = (
       keywords: ["recursos humanos", "rh", "pessoal"],
     },
     {
+      preset: "tec_comunicacao_social",
+      keywords: ["comunicação social", "comunicacao social", "coms"],
+    },
+    {
       preset: "tec_secretariado",
       keywords: ["secretariado", "secretaria"],
     },
@@ -294,7 +298,7 @@ export async function hydrateCourseCurriculum(
     .from("disciplinas_catalogo")
     .upsert(catalogRows, {
       onConflict: "escola_id,nome_norm",
-      ignoreDuplicates: false,
+      ignoreDuplicates: true,
     });
 
   if (upsertError) throw upsertError;

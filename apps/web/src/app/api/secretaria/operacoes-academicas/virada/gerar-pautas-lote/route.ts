@@ -2,6 +2,7 @@
 // apps/web/src/app/api/secretaria/operacoes-academicas/virada/gerar-pautas-lote/route.ts
 import { NextResponse } from "next/server";
 import { authorizeEscolaAction } from "@/lib/escola/disciplinas";
+import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { inngest } from "@/inngest/client";
@@ -9,6 +10,9 @@ import type { Database } from "~types/supabase";
 
 import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
 import { recordAuditServer } from "@/lib/audit";
+import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
+import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
+
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +29,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 });
     }
 
+    const backend = await readPedagogicalBackendContract(supabase, escolaId, user.id);
     const body = await request.json().catch(() => ({}));
 
     // 1. Resolver e validar o contexto académico para geração de pautas (P0 WRITE)
@@ -53,22 +58,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Nenhuma turma encontrada nesta sessão." });
     }
 
-    const { data: periodoFinal, error: periodoFinalError } = await supabase
-      .from("periodos_letivos")
-      .select("id")
-      .eq("escola_id", escolaId)
-      .eq("ano_letivo_id", academicContext.anoLetivoId)
-      .order("data_fim", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (periodoFinalError) throw periodoFinalError;
-    if (!periodoFinal?.id) {
-      return NextResponse.json({
-        ok: false,
-        error: "Ano letivo ativo sem período final configurado para pauta anual.",
-      }, { status: 409 });
-    }
+    const verifiedPeriods = await readVerifiedAcademicTrimesters(supabase, {
+      escolaId, anoLetivoId: academicContext.anoLetivoId,
+      yearBase: Number(academicContext.anoLetivoLabel.split("/")[0]),
+    });
+    const periodoFinal = requireVerifiedTrimester(verifiedPeriods, { numero: 3 });
 
     const turmaIds = turmas.map(t => t.id);
 
@@ -95,6 +89,7 @@ export async function POST(request: Request) {
         escola_id: escolaId,
         created_by: user.id,
         tipo: "anual",
+        ...(backend.documentJobsYear ? { ano_letivo_id: academicContext.anoLetivoId } : {}),
         documento_tipo: documentoTipo,
         periodo_letivo_id: periodoFinal.id,
         status: "PROCESSING",
@@ -118,6 +113,7 @@ export async function POST(request: Request) {
       name: "docs/pautas-lote.requested",
       data: {
         job_id: job.id,
+        actor_id: user.id,
         escola_id: escolaId,
         turma_ids: turmaIds,
         tipo: "anual",
@@ -142,6 +138,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, job_id: job.id, status: "STARTED" });
 
   } catch (e: unknown) {
+    if (e instanceof CanonicalPeriodReadError) {
+      return NextResponse.json({ ok: false, code: e.code, error: e.message }, { status: e.status });
+    }
     const message = e instanceof Error ? e.message : "Erro interno";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }

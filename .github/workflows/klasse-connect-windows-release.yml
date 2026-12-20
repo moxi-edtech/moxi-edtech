@@ -1,0 +1,54 @@
+name: KLASSE Connect Windows pilot release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (major.minor.patch)'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: klasse-connect-release
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    environment: klasse-connect-release
+    defaults:
+      run:
+        working-directory: services/klasse-connect
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Validate version
+        run: |
+          if ($env:RELEASE_VERSION -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Invalid version' }
+      - run: python -m pip install -r requirements.txt -r requirements-build.txt
+      - run: python -m unittest -v
+      - run: ./windows/Build-Installer.ps1 -Phase Payload
+      - run: ./windows/Build-Installer.ps1 -Phase Installer
+      - name: Windows real install, reopen and uninstall smoke
+        timeout-minutes: 20
+        run: ./windows/Test-Installer.ps1
+      - name: Generate release metadata
+        run: |
+          $file='dist/KLASSE-Connect-Setup.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') { throw 'Unexpected signature state' }
+          $hash=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+          New-Item -ItemType Directory -Path release -Force | Out-Null
+          Copy-Item $file -Destination release
+          @{version=$env:RELEASE_VERSION;sha256=$hash;commit=$env:GITHUB_SHA;signature='unsigned';url="https://downloads.klasse.ao/connect/$env:RELEASE_VERSION/KLASSE-Connect-Setup.exe"} | ConvertTo-Json | Set-Content release/release.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klasse-connect-windows-pilot-${{ inputs.version }}
+          path: services/klasse-connect/release/
+          if-no-files-found: error
+          retention-days: 30

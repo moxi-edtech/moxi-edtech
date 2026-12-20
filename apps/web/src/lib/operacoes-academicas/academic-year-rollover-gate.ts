@@ -87,3 +87,21 @@ export async function getAcademicYearRolloverState(
     today,
   };
 }
+
+/** Menu visibility only. The existing rollover authorization and redirect gate remain unchanged. */
+export async function getAcademicYearSidebarState(supabase: Client, escolaId: string, role: string, now = new Date()) {
+  const today = getLuandaDate(now);
+  const { data: current, error } = await supabase.from("anos_letivos")
+    .select("ano, data_inicio, data_fim").eq("escola_id", escolaId).eq("ativo", true)
+    .order("data_inicio", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+  if (error || !current) return { showAcademicYearRollover: false, showPreviousAcademicYear: false };
+
+  const showAcademicYearRollover = canManageAcademicYearRollover(role) && Boolean(current.data_fim && isAcademicYearExpired(current.data_fim, today));
+  // A future prepared year must not expose post-rollover operations prematurely.
+  if (!current.data_inicio || current.data_inicio > today) return { showAcademicYearRollover, showPreviousAcademicYear: false };
+  const { data: previous, error: previousError } = await supabase.from("anos_letivos")
+    .select("id").eq("escola_id", escolaId).eq("ativo", false)
+    .lt("ano", current.ano).lt("data_fim", today).lte("data_fim", current.data_inicio)
+    .limit(1).maybeSingle();
+  return { showAcademicYearRollover, showPreviousAcademicYear: !previousError && Boolean(previous) };
+}

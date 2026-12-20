@@ -1,25 +1,46 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState } from "react";
+import dynamic from "next/dynamic";
 
 import { AlunoProfilePanel } from "@/components/secretaria/AlunoProfilePanel";
-import AdmissaoWizardClient from "@/components/secretaria/AdmissaoWizardClient";
 import BalcaoAtendimento, {
   type AlunoDossier,
 } from "@/components/secretaria/BalcaoAtendimento";
-import { PautaRapidaModal } from "@/components/secretaria/PautaRapidaModal";
 import {
   getBalcaoAction,
   type BalcaoActionId,
 } from "@/lib/balcao/action-registry";
 
+// Only the frequent reception/payment workspace is included in the initial
+// route. Large matrícula, profile and grade modules load on first use.
+const AdmissoesInboxClient = dynamic(() => import("@/components/secretaria/AdmissoesInboxClient"), {
+  ssr: false,
+  loading: () => <div role="status" className="rounded-xl border border-border bg-card p-5 text-sm text-muted-foreground">A carregar candidaturas...</div>,
+});
+
+const AdmissaoWizardClient = dynamic(() => import("@/components/secretaria/AdmissaoWizardClient"), {
+  ssr: false,
+  loading: () => <p role="status" className="p-5 text-sm text-muted-foreground">A abrir nova matrícula...</p>,
+});
+const CommandCenterStudentDossier = dynamic(() => import("@/components/secretaria/command-center/CommandCenterStudentDossier").then(m => m.CommandCenterStudentDossier), {
+  ssr: false,
+  loading: () => <p role="status" className="p-5 text-sm text-muted-foreground">A abrir perfil integral...</p>,
+});
+const PautaRapidaModal = dynamic(() => import("@/components/secretaria/PautaRapidaModal").then(m => m.PautaRapidaModal), {
+  ssr: false,
+  loading: () => <p role="status" className="p-5 text-sm text-muted-foreground">A abrir lançamento de notas...</p>,
+});
+
 type Props = {
   escolaId: string;
+  draftScope?: string | null;
   alunoId?: string | null;
   turmaId?: string | null;
   turmaLabel?: string | null;
   actionId: BalcaoActionId;
-  profileDossier?: ReactNode;
+  visible?: boolean;
+  refreshRevision?: number;
   inModal?: boolean;
   returnTo?: string | null;
   onActionChange: (actionId: BalcaoActionId) => void;
@@ -29,11 +50,13 @@ type Props = {
 
 export function CommandCenterPanel({
   escolaId,
+  draftScope,
   alunoId,
   turmaId = null,
   turmaLabel = null,
   actionId,
-  profileDossier,
+  visible = true,
+  refreshRevision = 0,
   inModal = false,
   returnTo = null,
   onActionChange,
@@ -41,13 +64,31 @@ export function CommandCenterPanel({
   onSuccess,
 }: Props) {
   const action = getBalcaoAction(actionId);
+  const [profileRefreshKey, setProfileRefreshKey] = useState(0);
+  const handleProfileSuccess = () => {
+    setProfileRefreshKey((value) => value + 1);
+    onSuccess?.();
+  };
+
+  if (action.panel === "admissions") {
+    return (
+      <AdmissoesInboxClient
+        escolaId={escolaId}
+        embedded
+        inModal={inModal}
+        onNewAdmission={() => onActionChange("enrollment")}
+      />
+    );
+  }
 
   if (action.panel === "enrollment") {
     return (
       <AdmissaoWizardClient
         escolaId={escolaId}
+        draftScope={draftScope}
         embedded
         modalContext={inModal}
+        newCandidateOnly
         onSuccess={(newAlunoId) => onSuccess?.(newAlunoId)}
         onActionChange={onActionChange}
       />
@@ -56,11 +97,8 @@ export function CommandCenterPanel({
 
   if (!alunoId) {
     return (
-      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center">
-        <p className="text-sm font-black text-slate-900">Selecione um aluno</p>
-        <p className="mt-1 text-xs leading-5 text-slate-500">
-          Pesquise um aluno no atendimento para continuar esta operação.
-        </p>
+      <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center">
+        <p className="text-sm font-black text-foreground">Selecione um aluno</p>
       </div>
     );
   }
@@ -68,29 +106,20 @@ export function CommandCenterPanel({
   if (action.panel === "profile") {
     return (
       <section className="min-w-0 space-y-3" aria-label="Perfil integral do aluno">
-        <div className="min-w-0">
-          <h2 className="text-sm font-bold text-slate-900">{profileDossier ? "Perfil integral" : "Dados pessoais do aluno"}</h2>
-          <p className="mt-1 text-xs leading-5 text-slate-500">
-            {profileDossier
-              ? "Consulte dados pessoais, financeiro, histórico académico e documentos sem sair do atendimento."
-              : "Consulte e atualize os dados pessoais deste aluno dentro do atendimento."}
-          </p>
-        </div>
-        {profileDossier ?? (
-          <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
-            <AlunoProfilePanel alunoId={alunoId} onSuccess={onSuccess} />
+        <CommandCenterStudentDossier
+          key={alunoId}
+          escolaId={escolaId}
+          alunoId={alunoId}
+          refreshKey={profileRefreshKey + refreshRevision}
+        />
+        <details className="group min-w-0 rounded-xl border border-border bg-card">
+          <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber sm:px-5">
+            Editar dados pessoais
+          </summary>
+          <div className="min-w-0 border-t border-border p-3 sm:p-5">
+            <AlunoProfilePanel alunoId={alunoId} onSuccess={handleProfileSuccess} />
           </div>
-        )}
-        {profileDossier ? (
-          <details className="group min-w-0 rounded-xl border border-slate-200 bg-white">
-            <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-slate-700 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E3B23C] sm:px-5">
-              Atualizar dados pessoais
-            </summary>
-            <div className="min-w-0 border-t border-slate-100 p-3 sm:p-5">
-              <AlunoProfilePanel alunoId={alunoId} onSuccess={onSuccess} />
-            </div>
-          </details>
-        ) : null}
+        </details>
       </section>
     );
   }
@@ -100,7 +129,7 @@ export function CommandCenterPanel({
       <PautaRapidaModal
         initialTurmaId={turmaId ?? undefined}
         initialTurmaLabel={turmaLabel ?? undefined}
-        lockTurma
+        lockTurma={Boolean(turmaId)}
         focusAlunoId={alunoId}
         hideNavigation
       />
@@ -110,10 +139,13 @@ export function CommandCenterPanel({
   return (
     <BalcaoAtendimento
       escolaId={escolaId}
+      draftScope={draftScope}
       selectedAlunoId={alunoId}
       showSearch={false}
       embedded
       view={action.balcaoView ?? "overview"}
+      visible={visible}
+      refreshRevision={refreshRevision}
       focusAction={action.focusAction ?? null}
       returnTo={returnTo}
       onNavigateAction={onActionChange}

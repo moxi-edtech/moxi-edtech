@@ -1,4 +1,5 @@
 "use client";
+import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -6,8 +7,6 @@ import { usePathname } from "next/navigation";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { 
-  Search, 
-  Filter, 
   Download, 
   UserPlus, 
   ArrowLeft,
@@ -21,6 +20,8 @@ import {
   IdCard
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { useDebounce } from "@/hooks/useDebounce";
+import { OperationalTablePagination, OperationalTableFilterBar, OperationalTableEmptyState, OperationalTableErrorState } from "@/components/ui/OperationalTableStates";
 import { Skeleton } from "@/components/feedback/FeedbackSystem";
 
 type Professor = {
@@ -39,16 +40,19 @@ export default function ProfessoresListClient() {
   const { escolaId, escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
   const [q, setQ] = useState("");
-  const [days, setDays] = useState("30");
-  const [cargoFilter, setCargoFilter] = useState<string>("");
+  const debouncedQ = useDebounce(q, 300);
+  const [days, setDays] = useState("0");
+  const [cargoFilter, setCargoFilter] = useState<string>("professor");
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
   const [items, setItems] = useState<Professor[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const requestSequence = useRef(0);
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
 
-  const totalPages = useMemo(() => Math.max(1, Math.ceil(total / pageSize)), [total, pageSize]);
   const hasRows = !loading && items.length > 0;
   const rowVirtualizer = useVirtualizer({
     count: items.length,
@@ -57,30 +61,43 @@ export default function ProfessoresListClient() {
     overscan: 6,
   });
 
-  const load = useCallback(async (p: number) => {
+  const load = useCallback(async (p: number, signal: AbortSignal) => {
+    const requestId = ++requestSequence.current;
     setLoading(true);
+    setFetchError(null);
     try {
-      const params = new URLSearchParams({ 
-        q, 
-        days, 
-        cargo: cargoFilter,
-        page: String(p), 
-        pageSize: String(pageSize) 
+      const params = new URLSearchParams({
+        q: debouncedQ, days, cargo: cargoFilter, page: String(p), pageSize: String(pageSize), ...(escolaId ? { escola_id: escolaId } : {}),
       });
-      
-      const res = await fetch(`/api/secretaria/professores?${params.toString()}`);
+      const res = await fetch(`/api/secretaria/professores?${params.toString()}`, { signal, cache: "no-store" });
       const json = await res.json();
-      
-      if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao carregar professores');
-      setItems(json.items || []);
-      setTotal(json.total || 0);
+      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao carregar professores");
+      if (requestId !== requestSequence.current || signal.aborted) return;
+      const safeTotal = Number.isFinite(json.total) ? Math.max(0, json.total) : 0;
+      setItems(json.items ?? []);
+      setTotal(safeTotal);
+      const lastPage = Math.max(1, Math.ceil(safeTotal / pageSize));
+      if (p > lastPage) setPage(lastPage);
+    } catch (cause) {
+      if (requestId !== requestSequence.current || signal.aborted) return;
+      setFetchError(cause instanceof Error ? cause.message : "Falha ao carregar professores");
+      setItems([]);
+      setTotal(0);
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current && !signal.aborted) setLoading(false);
     }
-  }, [cargoFilter, days, pageSize, q]);
+  }, [cargoFilter, days, pageSize, debouncedQ, escolaId]);
 
-  useEffect(() => { load(1); setPage(1); }, [cargoFilter, days, load, q]);
-  useEffect(() => { load(page); }, [load, page]);
+  useEffect(() => {
+    // Do not query with an old search term while the user is still typing.
+    if (q !== debouncedQ) return;
+    const controller = new AbortController();
+    void load(page, controller.signal);
+    return () => {
+      controller.abort();
+      requestSequence.current += 1;
+    };
+  }, [load, page, reloadKey, q, debouncedQ]);
 
   // Calcular métricas
   const professoresPorCargo = useMemo(() => {
@@ -104,10 +121,10 @@ export default function ProfessoresListClient() {
 
   const getCargoColor = (cargo: string | null) => {
     switch (cargo) {
-      case 'diretor': return 'bg-slate-100 text-slate-700';
-      case 'coordenador': return 'bg-slate-100 text-slate-700';
-      case 'assistente': return 'bg-green-100 text-green-700';
-      default: return 'bg-slate-100 text-slate-700';
+      case 'diretor': return 'bg-muted text-foreground';
+      case 'coordenador': return 'bg-muted text-foreground';
+      case 'assistente': return 'bg-klasse-green/10 text-klasse-green';
+      default: return 'bg-muted text-foreground';
     }
   };
 
@@ -121,12 +138,12 @@ export default function ProfessoresListClient() {
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto space-y-6 p-6 bg-slate-50 rounded-xl">
+    <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
       {/* --- BOTÃO VOLTAR --- */}
       <div className="flex items-center gap-3">
         <button 
           onClick={() => window.history.back()}
-          className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 border border-slate-200 transition-all"
+          className="inline-flex items-center gap-2 rounded-xl bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted border border-border transition-all"
         >
           <ArrowLeft className="h-4 w-4" />
           Voltar
@@ -135,50 +152,49 @@ export default function ProfessoresListClient() {
 
       {/* --- HEADER COM MÉTRICAS --- */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-2xl font-bold text-moxinexa-navy">{total}</div>
-          <div className="text-sm text-slate-500 flex items-center gap-2">
+        <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
+          <div className="text-2xl font-bold text-foreground">{total}</div>
+          <div className="text-sm text-muted-foreground flex items-center gap-2">
             <Users className="h-4 w-4" />
-            Total de Professores
+            Professores encontrados
           </div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-2xl font-bold text-orange-600">
+        <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
+          <div className="text-2xl font-bold text-foreground">
             {Object.keys(professoresPorCargo).length}
           </div>
-          <div className="text-sm text-slate-500 flex items-center gap-2">
+          <div className="text-sm text-muted-foreground flex items-center gap-2">
             <Briefcase className="h-4 w-4" />
-            Cargos Diferentes
+            Cargos nesta página
           </div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-2xl font-bold text-moxinexa-teal">
+        <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
+          <div className="text-2xl font-bold text-klasse-green">
             {professoresComEmail}
           </div>
-          <div className="text-sm text-slate-500 flex items-center gap-2">
+          <div className="text-sm text-muted-foreground flex items-center gap-2">
             <Mail className="h-4 w-4" />
-            Com E-mail
+            Com E-mail (página)
           </div>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <div className="text-2xl font-bold text-green-600">
+        <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
+          <div className="text-2xl font-bold text-klasse-green">
             {professoresComTelefone}
           </div>
-          <div className="text-sm text-slate-500 flex items-center gap-2">
+          <div className="text-sm text-muted-foreground flex items-center gap-2">
             <Phone className="h-4 w-4" />
-            Com Telefone
+            Com Telefone (página)
           </div>
         </div>
       </div>
 
       {/* --- HEADER DE AÇÃO --- */}
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-card p-5 rounded-xl border border-border shadow-sm">
         <div>
-          <h1 className="text-2xl font-bold text-moxinexa-navy flex items-center gap-2">
-            <div className="w-3 h-3 rounded-full bg-slate-500" />
+          <h1 className="text-2xl font-bold text-klasse-green flex items-center gap-2">
             Gestão de Professores
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-muted-foreground mt-1">
             {total} professores cadastrados • {Object.keys(professoresPorCargo).length} cargos • {professoresComEmail} com e-mail
           </p>
         </div>
@@ -186,7 +202,7 @@ export default function ProfessoresListClient() {
         <div className="flex items-center gap-3">
           <Link
             href="professores/novo"
-            className="inline-flex items-center gap-2 rounded-lg bg-moxinexa-teal px-5 py-3 text-sm font-bold text-white hover:bg-teal-600 shadow-lg shadow-teal-900/20 transition-all active:scale-95 transform hover:-translate-y-0.5"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-5 py-3 text-sm font-bold text-klasse-gold-900 hover:brightness-95 transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
           >
             <UserPlus className="h-4 w-4" />
             Novo Professor
@@ -194,51 +210,34 @@ export default function ProfessoresListClient() {
         </div>
       </div>
 
-      {/* --- FILTROS E PESQUISA --- */}
-      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
-        <div className="flex gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input 
-              type="text" 
-              placeholder="Buscar por nome, e-mail ou telefone..." 
-              value={q} 
-              onChange={(e) => setQ(e.target.value)} 
-              className="w-full pl-10 pr-4 py-3 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-moxinexa-teal"
-            />
-          </div>
-          <button 
-            onClick={() => load(1)} 
-            className="inline-flex items-center gap-2 px-4 py-3 bg-moxinexa-teal text-white rounded-lg hover:bg-teal-600 transition-all"
-          >
-            <Filter className="h-4 w-4" />
-            Filtrar
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm text-slate-600 font-medium">Período:</span>
-          {['1','7','30','90'].map((d) => (
-            <button 
-              key={d} 
-              onClick={() => setDays(d)} 
-              className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border transition-all ${
-                days === d 
-                  ? 'bg-moxinexa-teal text-white border-moxinexa-teal shadow-lg shadow-teal-900/20' 
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
+      <OperationalTableFilterBar
+        query={q}
+        onQueryChange={(next) => { setQ(next); setPage(1); }}
+        label="Pesquisar professores"
+        placeholder="Pesquisar por nome, e-mail ou telefone…"
+        activeFilters={Number(Boolean(q.trim())) + Number(days !== "0") + Number(cargoFilter !== "professor")}
+        onClearFilters={() => { setQ(""); setDays("0"); setCargoFilter("professor"); setPage(1); }}
+      >
+        <div role="group" aria-label="Filtrar por período" className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium text-muted-foreground">Período:</span>
+          {['0', '1', '7', '30', '90'].map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={days === d}
+              onClick={() => { setDays(d); setPage(1); }}
+              className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 ${days === d ? "border-klasse-gold/50 bg-klasse-gold/10 text-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted"}`}
             >
-              {d === '1' ? '1 dia' : `${d} dias`}
+              {d === '0' ? 'Todos' : d === '1' ? '1 dia' : `${d} dias`}
             </button>
           ))}
-          
-          <span className="mx-2 h-4 w-px bg-slate-200" />
-          
-          <span className="text-sm text-slate-600 font-medium">Cargo:</span>
-          <select 
-            value={cargoFilter} 
-            onChange={(e) => setCargoFilter(e.target.value)}
-            className="border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-moxinexa-teal"
+        </div>
+        <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">
+          Cargo
+          <select
+            value={cargoFilter}
+            onChange={(event) => { setCargoFilter(event.target.value); setPage(1); }}
+            className="min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
           >
             <option value="">Todos os cargos</option>
             <option value="professor">Professor</option>
@@ -246,57 +245,57 @@ export default function ProfessoresListClient() {
             <option value="coordenador">Coordenador</option>
             <option value="assistente">Assistente</option>
           </select>
-          
-          <span className="mx-2 h-4 w-px bg-slate-200" />
-          
-          <a 
-            href={`professores/export?format=csv&days=${encodeURIComponent(days)}&q=${encodeURIComponent(q)}&cargo=${encodeURIComponent(cargoFilter)}`} 
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-all"
-            target="_blank"
-            rel="noreferrer"
-          >
-            <Download className="h-4 w-4" />
-            Exportar CSV
-          </a>
-          <a 
-            href={`professores/export?format=json&days=${encodeURIComponent(days)}&q=${encodeURIComponent(q)}&cargo=${encodeURIComponent(cargoFilter)}`} 
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-all"
-            target="_blank"
-            rel="noreferrer"
-          >
-            <Download className="h-4 w-4" />
-            Exportar JSON
-          </a>
-        </div>
-      </div>
+        </label>
+        <button
+          type="button"
+          onClick={() => { setPage(1); setReloadKey((key) => key + 1); }}
+          className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
+        >
+          Atualizar
+        </button>
+        <a
+          href={`professores/export?format=csv&days=${encodeURIComponent(days)}&q=${encodeURIComponent(q)}&cargo=${encodeURIComponent(cargoFilter)}`}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-muted"
+          target="_blank" rel="noreferrer"
+        >
+          <Download className="h-4 w-4" aria-hidden="true" /> Exportar CSV
+        </a>
+        <a
+          href={`professores/export?format=json&days=${encodeURIComponent(days)}&q=${encodeURIComponent(q)}&cargo=${encodeURIComponent(cargoFilter)}`}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-muted"
+          target="_blank" rel="noreferrer"
+        >
+          <Download className="h-4 w-4" aria-hidden="true" /> Exportar JSON
+        </a>
+      </OperationalTableFilterBar>
 
       {/* --- TABELA DE PROFESSORES --- */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
         <div className="overflow-x-auto">
           <div ref={scrollParentRef} className="max-h-[560px] overflow-y-auto">
-          <table className="min-w-full table-fixed divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 sticky top-0 z-10" style={{ display: "table", width: "100%", tableLayout: "fixed" }}>
+          <table className="min-w-full table-fixed divide-y divide-border text-sm">
+            <thead className="bg-muted sticky top-0 z-10" style={{ display: "table", width: "100%", tableLayout: "fixed" }}>
               <tr>
-                <th className="px-4 py-4 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                <th className="px-4 py-4 text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">
                   Professor
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">
                   Contato
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">
                   Cargo
                 </th>
-                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                <th className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wide text-muted-foreground">
                   Cadastrado em
                 </th>
-                <th className="px-4 py-3 text-center text-xs font-bold uppercase tracking-wide text-slate-500">
+                <th className="px-4 py-3 text-center text-xs font-bold uppercase tracking-wide text-muted-foreground">
                   Ações
                 </th>
               </tr>
             </thead>
 
             <tbody
-              className="divide-y divide-slate-100"
+              className="divide-y divide-border"
               style={
                 hasRows
                   ? {
@@ -309,21 +308,26 @@ export default function ProfessoresListClient() {
             >
               {loading ? (
                 <tr style={{ display: "table", width: "100%", tableLayout: "fixed" }}>
-                  <td colSpan={5} className="p-8 text-center text-slate-500">
-                    <div className="space-y-2">
+                  <td colSpan={5} className="p-8 text-center text-muted-foreground">
+                    <div role="status" aria-busy="true" aria-label="A carregar professores" className="space-y-2">
                       <Skeleton className="h-4 w-40 mx-auto" />
                       <Skeleton className="h-3 w-56 mx-auto" />
                     </div>
                   </td>
                 </tr>
+              ) : fetchError ? (
+                <tr style={{ display: "table", width: "100%", tableLayout: "fixed" }}>
+                  <td colSpan={5} className="p-4">
+                    <OperationalTableErrorState description={fetchError} onRetry={() => setReloadKey((key) => key + 1)} />
+                  </td>
+                </tr>
               ) : items.length === 0 ? (
                 <tr style={{ display: "table", width: "100%", tableLayout: "fixed" }}>
-                  <td colSpan={5} className="p-8 text-center text-slate-500">
-                    <Users className="h-12 w-12 mx-auto mb-3 text-slate-300" />
-                    Nenhum professor encontrado.
-                    <div className="mt-2 text-sm">
-                      {q || cargoFilter ? 'Tente ajustar os filtros de busca.' : 'Comece cadastrando o primeiro professor.'}
-                    </div>
+                  <td colSpan={5}>
+                    <OperationalTableEmptyState
+                      title="Nenhum professor encontrado"
+                      description={q || cargoFilter ? "Ajuste a pesquisa ou os filtros." : "Comece por cadastrar o primeiro professor."}
+                    />
                   </td>
                 </tr>
               ) : (
@@ -336,7 +340,7 @@ export default function ProfessoresListClient() {
                   return (
                     <tr
                       key={professor.user_id || professor.id}
-                      className="hover:bg-slate-50 transition-colors"
+                      className="hover:bg-muted transition-colors"
                       style={{
                         position: "absolute",
                         top: 0,
@@ -347,20 +351,20 @@ export default function ProfessoresListClient() {
                         tableLayout: "fixed",
                       }}
                     >
-                      <td className="px-4 py-4 text-slate-900">
-                        <div className="font-bold text-moxinexa-navy">
+                      <td className="px-4 py-4 text-foreground">
+                        <div className="font-bold text-foreground">
                           {professor.nome}
                         </div>
-                        <div className="text-xs text-slate-500 space-y-1 mt-1">
+                        <div className="text-xs text-muted-foreground space-y-1 mt-1">
                           {numeroLogin && (
                             <div className="flex items-center gap-1">
                               <IdCard className="h-3 w-3" />
-                              <span className="font-mono bg-slate-100 px-2 py-1 rounded">
+                              <span className="font-mono bg-muted px-2 py-1 rounded">
                                 {numeroLogin}
                               </span>
                             </div>
                           )}
-                          <div className="font-mono text-slate-400">
+                          <div className="font-mono text-muted-foreground">
                             {(professor.user_id || professor.id).slice(0, 8)}...
                           </div>
                         </div>
@@ -368,20 +372,20 @@ export default function ProfessoresListClient() {
                       <td className="px-4 py-3">
                         <div className="space-y-2">
                           {professor.email ? (
-                            <div className="flex items-center gap-2 text-slate-700">
-                              <Mail className="h-4 w-4 text-slate-400" />
+                            <div className="flex items-center gap-2 text-foreground">
+                              <Mail className="h-4 w-4 text-muted-foreground" />
                               {professor.email}
                             </div>
                           ) : (
-                            <span className="text-slate-400 text-xs">—</span>
+                            <span className="text-muted-foreground text-xs">—</span>
                           )}
                           {professor.telefone ? (
-                            <div className="flex items-center gap-2 text-slate-700">
-                              <Phone className="h-4 w-4 text-slate-400" />
+                            <div className="flex items-center gap-2 text-foreground">
+                              <Phone className="h-4 w-4 text-muted-foreground" />
                               {professor.telefone}
                             </div>
                           ) : (
-                            <span className="text-slate-400 text-xs">—</span>
+                            <span className="text-muted-foreground text-xs">—</span>
                           )}
                         </div>
                       </td>
@@ -390,9 +394,9 @@ export default function ProfessoresListClient() {
                           {getCargoIcon(professor.cargo)} {professor.cargo || 'professor'}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-600">
+                      <td className="px-4 py-3 text-muted-foreground">
                         <div className="flex items-center gap-2">
-                          <Calendar className="h-4 w-4 text-slate-400" />
+                          <Calendar className="h-4 w-4 text-muted-foreground" />
                           {new Date(professor.created_at).toLocaleDateString('pt-AO')}
                         </div>
                       </td>
@@ -400,14 +404,14 @@ export default function ProfessoresListClient() {
                         <div className="flex justify-center gap-1">
                           <Link
                             href={buildContextualPortalHref(escolaParam, `/secretaria/professores/${professor.user_id || professor.id}`, pathname)}
-                            className="text-slate-600 hover:text-white hover:bg-slate-600 p-2 rounded-lg transition-all"
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
                             title="Ver detalhes"
                           >
                             <Eye className="w-4 h-4" />
                           </Link>
                           <Link
-                            href={buildContextualPortalHref(escolaParam, `/secretaria/professores/${professor.user_id || professor.id}/editar`, pathname)}
-                            className="text-green-600 hover:text-white hover:bg-green-600 p-2 rounded-lg transition-all"
+                            href={escolaId ? `/escola/${escolaId}/professores?editar=${encodeURIComponent(professor.user_id || professor.id)}` : buildContextualPortalHref(escolaParam, `/secretaria/professores`, pathname)}
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-klasse-green transition-colors hover:bg-klasse-green/10 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20"
                             title="Editar professor"
                           >
                             <Edit className="w-4 h-4" />
@@ -424,40 +428,14 @@ export default function ProfessoresListClient() {
         </div>
       </section>
 
-      {/* --- PAGINAÇÃO --- */}
-      <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-        <div className="text-sm text-slate-600">
-          Mostrando <strong>{(page - 1) * pageSize + 1}-{Math.min(page * pageSize, total)}</strong> de <strong>{total}</strong> professores
-        </div>
-        <div className="flex gap-2">
-          <button 
-            disabled={page <= 1} 
-            onClick={() => setPage((p) => Math.max(1, p - 1))} 
-            className={`inline-flex items-center gap-2 px-3 py-2 border border-slate-200 rounded-lg text-sm ${
-              page <= 1 
-                ? 'pointer-events-none opacity-50 text-slate-400' 
-                : 'text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            ← Anterior
-          </button>
-          
-          <span className="px-3 py-2 text-sm text-slate-600">
-            Página <strong>{page}</strong> de <strong>{totalPages}</strong>
-          </span>
-          
-          <button 
-            disabled={page >= totalPages} 
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))} 
-            className={`inline-flex items-center gap-2 px-3 py-2 border border-slate-200 rounded-lg text-sm ${
-              page >= totalPages 
-                ? 'pointer-events-none opacity-50 text-slate-400' 
-                : 'text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            Próxima →
-          </button>
-        </div>
+      <div className="rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4">
+        <OperationalTablePagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          disabled={loading || Boolean(fetchError)}
+          onPageChange={setPage}
+        />
       </div>
     </div>
   );

@@ -1,33 +1,44 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { CheckCircle2, FileText, TrendingDown, Wallet, Printer } from "lucide-react";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { formatDate, formatKwanza, monthName } from "@/lib/formatters";
+import { competenceLabel } from "@/lib/financeiro/payment-priority";
+import { mensalidadeDueState } from "@/lib/aluno/mensalidade-due";
 import type { AlunoNormalizado, DossierMensalidade } from "@/lib/aluno/types";
 import type { AlunoServicoFinanceiro } from "@/lib/financeiro/servicosPagamento";
 import type { DossierRole } from "@/components/aluno/DossierAcoes";
+import type { AcademicDossierYear } from "@/lib/aluno/load-dossier-data";
+import { HistoricalDisciplineResultsPanel } from "@/components/aluno/HistoricalDisciplineResultsPanel";
 import { DossierHistoricoTimelineSection } from "@/components/aluno/DossierHistoricoTimelineSection";
 import { DossierHistoricoTransitadoSection as DossierHistoricoTransitadoSectionClient } from "@/components/aluno/DossierHistoricoTransitadoSection";
+import { CurricularSelectionDialog } from "@/components/aluno/CurricularSelectionDialog";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 import { QuickEditField } from "@/components/aluno/QuickEditField";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { PushSettings } from "@/components/aluno/PushSettings";
 import { ReverterPagamentoButton } from "@/components/financeiro/ReverterPagamentoButton";
+import { StudentReceiptHistory } from "@/components/aluno/StudentReceiptHistory";
 import {
   buildContextualPortalHref,
   getEscolaParamFromPath,
 } from "@/lib/navigation";
 
-export function DossierPerfilSection({ aluno }: { aluno: AlunoNormalizado }) {
+export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged, showComplementary = true, canEditCurricular = false, pedagogical = false, privateProjection = false }: { aluno: AlunoNormalizado; canEditNome?: boolean; onNomeChanged?: () => void; showComplementary?: boolean; canEditCurricular?: boolean; pedagogical?: boolean; privateProjection?: boolean }) {
+  const router = useRouter();
   const p = aluno.perfil;
   const matricula = aluno.matricula_atual;
+  const complementary = showComplementary ? aluno.registo_complementar : undefined;
 
   const renderValue = (value?: string | null) =>
     value ? (
-      <span className="text-sm font-medium text-slate-700">{value}</span>
+      <span className="text-sm font-medium text-foreground">{value}</span>
     ) : (
-      <span className="text-xs text-slate-400 italic">Não preenchido</span>
+      <span className="text-xs text-muted-foreground italic">Não preenchido</span>
     );
 
   const nascimento = formatDate(p.data_nascimento);
@@ -38,83 +49,134 @@ export function DossierPerfilSection({ aluno }: { aluno: AlunoNormalizado }) {
 
   return (
     <div className="space-y-4">
-      <PushSettings escolaId={aluno.perfil.escola_id} />
+      {!pedagogical && <PushSettings escolaId={aluno.perfil.escola_id} />}
+      {showComplementary && aluno.curriculo_matricula && (
+        <section className="rounded-xl border border-border bg-card p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-foreground">Disciplinas da matrícula</h3>
+            {canEditCurricular && p.escola_id && matricula?.matricula_id && matricula.is_atual && (
+              <CurricularSelectionDialog key={matricula.matricula_id+":"+aluno.curriculo_matricula.revision} selection={aluno.curriculo_matricula} school={p.escola_id} student={aluno.id} enrollment={matricula.matricula_id}
+                onSaved={()=>{router.refresh();onNomeChanged?.();}} />
+            )}
+          </div>
+          <div className="divide-y divide-border">
+            {aluno.curriculo_matricula.items.map(item => (
+              <div key={item.offering_id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="text-foreground">{item.nome}</span>
+                <span className="text-xs text-muted-foreground">{item.obrigatoria ? "Obrigatória" : item.selected ? "Optativa · Seleccionada" : "Optativa · Não seleccionada"}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">
+      <div className="rounded-2xl border border-border bg-card p-4">
+        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
           Identificação
         </p>
+        <div className="mb-4">
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Nome completo</p>
+          {canEditNome ? (
+            <QuickEditField
+              label="Nome completo"
+              value={p.nome}
+              fieldName="nome"
+              alunoId={aluno.id}
+              alwaysVisible
+              onSuccess={() => { router.refresh(); onNomeChanged?.(); }}
+            />
+          ) : renderValue(p.nome)}
+        </div>
         <div className="grid gap-3 md:grid-cols-3">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">BI</p>
+          {!pedagogical && <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">BI</p>
             {renderValue(p.bi_numero)}
-          </div>
+          </div>}
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Processo</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Processo</p>
             {renderValue(p.numero_processo)}
           </div>
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Nascimento</p>
+          {!privateProjection&&<div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Nascimento</p>
             {renderValue(nascimentoValue)}
-          </div>
+          </div>}
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">
+      {!privateProjection&&<div className="rounded-2xl border border-border bg-card p-4">
+        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
           Contacto
         </p>
         <div className="grid gap-3 md:grid-cols-3">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Responsável</p>
-            <QuickEditField
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Responsável</p>
+            {pedagogical ? renderValue(p.responsavel_nome) : <QuickEditField
               label="Nome do Responsável"
               value={p.responsavel_nome}
               fieldName="responsavel"
               alunoId={aluno.id}
-            />
+            />}
           </div>
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Contacto</p>
-            <QuickEditField
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Contacto</p>
+            {pedagogical ? renderValue(p.responsavel_tel) : <QuickEditField
               label="Telefone do Responsável"
               value={p.responsavel_tel}
               fieldName="telefone_responsavel"
               alunoId={aluno.id}
               type="tel"
-            />
+            />}
           </div>
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Endereço</p>
+          {!pedagogical && <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Endereço</p>
             <QuickEditField
               label="Endereço"
               value={p.endereco}
               fieldName="endereco"
               alunoId={aluno.id}
             />
-          </div>
+          </div>}
         </div>
-      </div>
+      </div>}
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">
+      {complementary && (
+        <section className="rounded-xl border border-border bg-card p-4">
+          <h3 className="mb-3 text-sm font-semibold text-foreground">Dados complementares</h3>
+          <StudentRecordFields value={complementary.studentRecord} />
+        </section>
+      )}
+      <div className="rounded-2xl border border-border bg-card p-4">
+        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
           Académico
         </p>
         <div className="grid gap-3 md:grid-cols-3">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Turma</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Turma</p>
             {renderValue(turmaValue)}
           </div>
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Ano lectivo</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Ano lectivo</p>
             {renderValue(anoLetivoValue)}
           </div>
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">Estado matrícula</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Estado matrícula</p>
             {renderValue(estadoMatricula)}
           </div>
         </div>
       </div>
+      {complementary?.intake.source && (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
+          <h3 className="text-sm font-semibold text-foreground">Percurso declarado · {complementary.intake.ano_letivo}</h3>
+          {complementary.intake.conflict ? (
+            <p className="text-sm text-muted-foreground">Declarações divergentes. Consulte as fontes de origem.</p>
+          ) : (
+            <>
+              <p className="text-xs text-muted-foreground">{complementary.intake.source === "multiplas" ? "Admissão e importação" : complementary.intake.source === "importacao" ? "Importação" : "Admissão"}</p>
+              <IntakeContextFields value={complementary.intake.declaration} />
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -131,38 +193,32 @@ function MensalidadeRow({
   onMissingRecibo: () => void;
 }) {
   const vencimentoLabel = m.vencimento ? formatDate(m.vencimento) : null;
-  const vencimentoDate = m.vencimento ? new Date(m.vencimento) : null;
-  const today = new Date();
-  const daysDiff = vencimentoDate
-    ? Math.ceil((vencimentoDate.getTime() - today.setHours(0, 0, 0, 0)) / (1000 * 60 * 60 * 24))
-    : null;
-  const isOverdue = typeof daysDiff === "number" && daysDiff < 0;
-  const vencimentoInfo = vencimentoLabel
-    ? isOverdue
-      ? `Atraso ${Math.abs(daysDiff ?? 0)} dia(s)`
-      : `Vence ${vencimentoLabel}`
-    : null;
+  const { open, days, overdue } = mensalidadeDueState(m);
+  const vencimentoInfo = overdue && days !== null
+    ? `${days} ${days === 1 ? "dia" : "dias"} em atraso`
+    : open && days === 0 ? "Vence hoje" : null;
+  const pagamentoLabel = m.status === "pago" && m.pago_em ? formatDate(m.pago_em) : null;
 
   return (
-      <div className="grid gap-3 rounded-xl border border-slate-200 p-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_auto] md:items-center">
+      <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_auto] md:items-center">
       <div>
-        <p className="font-semibold text-slate-900 capitalize">
+        <p className="font-semibold text-foreground capitalize">
           {monthName(m.mes)} {m.ano}
         </p>
-        <p className="text-xs text-slate-400">
-          {m.vencimento ? `Venc. ${vencimentoLabel}` : "Sem vencimento"}
+        <p className="text-xs text-muted-foreground">
+          {pagamentoLabel && pagamentoLabel !== "—" ? `Pago em ${pagamentoLabel}` : vencimentoLabel && vencimentoLabel !== "—" ? `Venc. ${vencimentoLabel}` : "Sem vencimento"}
         </p>
       </div>
       <div className="text-right">
-        <p className="font-bold text-slate-900">{formatKwanza(m.valor)}</p>
-        {m.saldo > 0 && (
+        <p className="font-bold text-foreground">{formatKwanza(m.valor)}</p>
+        {open && (
           <p className="text-xs text-rose-600">Saldo pendente: {formatKwanza(m.saldo)}</p>
         )}
       </div>
       <div className="md:justify-self-end text-right">
         <StatusPill status={m.status} variant="financeiro" size="xs" />
         {vencimentoInfo && (
-          <p className={`mt-1 text-[10px] font-semibold ${isOverdue ? "text-rose-600" : "text-slate-400"}`}>
+          <p className={`mt-1 text-[10px] font-semibold ${overdue ? "text-rose-600" : "text-muted-foreground"}`}>
             {vencimentoInfo}
           </p>
         )}
@@ -184,9 +240,9 @@ function MensalidadeRow({
               if (!m.recibo_id) return onMissingRecibo();
               window.open(`/secretaria/documentos/${m.recibo_id}/recibo/print`, "_blank", "noopener,noreferrer");
             }}
-            className="group inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 shadow-sm transition-colors hover:text-amber disabled:cursor-not-allowed disabled:opacity-50"
+            className="group inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-muted-foreground shadow-sm transition-colors hover:text-amber disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Printer className="h-4 w-4 text-slate-400 transition-colors group-hover:text-amber" />
+            <Printer className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-amber" />
             Reimprimir
           </button>
         ) : null}
@@ -202,71 +258,71 @@ function MensalidadeRow({
   );
 }
 
-export function DossierFinanceiroSection({ aluno, role, servicos = [] }: { aluno: AlunoNormalizado; role: DossierRole; servicos?: AlunoServicoFinanceiro[] }) {
+export function DossierFinanceiroSection({ aluno, role, escolaId, servicos = [] }: { aluno: AlunoNormalizado; role: DossierRole; escolaId: string; servicos?: AlunoServicoFinanceiro[] }) {
   const { error } = useToast();
-  const canReprint = role === "secretaria";
+  const canReprint = role === "secretaria" || role === "admin";
   const canReverse = role === "secretaria";
   const f = aluno.financeiro;
   const atrasado = f.situacao === "inadimplente";
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">
+      <div className="rounded-2xl border border-border bg-card p-4">
+        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
           Resumo financeiro
         </p>
         <div className="grid gap-3 md:grid-cols-2">
-          <div className={`rounded-2xl border p-4 shadow-sm ${atrasado ? "bg-rose-50 border-rose-100" : "bg-slate-50 border-slate-200"}`}>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Em atraso</p>
-            <p className={`mt-1 text-2xl font-bold ${atrasado ? "text-rose-600" : "text-slate-900"}`}>
+          <div className={`rounded-2xl border p-4 shadow-sm ${atrasado ? "bg-rose-50 border-rose-100" : "bg-muted border-border"}`}>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Em atraso</p>
+            <p className={`mt-1 text-2xl font-bold ${atrasado ? "text-rose-600" : "text-foreground"}`}>
               {formatKwanza(f.total_em_atraso)}
             </p>
-            <p className="text-xs text-slate-500 mt-1">Valores com cobrança pendente.</p>
+            <p className="text-xs text-muted-foreground mt-1">Valores com cobrança pendente.</p>
           </div>
-          <div className="rounded-2xl border border-[#1F6B3B]/20 bg-[#1F6B3B]/5 p-4 shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Total pago</p>
-            <p className="mt-1 text-2xl font-bold text-[#1F6B3B]">{formatKwanza(f.total_pago)}</p>
-            <p className="text-xs text-[#1F6B3B]/70 mt-1">Resumo de pagamentos.</p>
+          <div className="rounded-2xl border border-klasse-green/20 bg-klasse-green/5 p-4 shadow-sm">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Total pago</p>
+            <p className="mt-1 text-2xl font-bold text-klasse-green dark:text-emerald-300">{formatKwanza(f.total_pago)}</p>
+            <p className="text-xs text-klasse-green/80 dark:text-emerald-300 mt-1">Resumo de pagamentos.</p>
           </div>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <p className="mb-3 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+      <div className="rounded-2xl border border-border bg-card p-4">
+        <p className="mb-3 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
           Serviços e emolumentos
         </p>
         {servicos.length ? (
           <div className="space-y-2">
             {servicos.map((servico) => (
               <div key={servico.id}>
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
                 <div>
-                  <p className="text-sm font-semibold text-slate-800">{servico.nome}</p>
-                  <p className="text-[10px] text-slate-400">{formatDate(servico.data)}</p>
-                  <p className="mt-1 text-[10px] text-slate-500">Protocolo: {servico.protocolo}</p>
+                  <p className="text-sm font-semibold text-foreground">{servico.nome}</p>
+                  <p className="text-[10px] text-muted-foreground">{formatDate(servico.data)}</p>
+                  <p className="mt-1 text-[10px] text-muted-foreground">Protocolo: {servico.protocolo}</p>
                 </div>
                 <div className="text-right">
-                  <p className="text-sm font-bold text-slate-900">{formatKwanza(servico.valor)}</p>
+                  <p className="text-sm font-bold text-foreground">{formatKwanza(servico.valor)}</p>
                   <StatusPill status={servico.estado_label} variant="financeiro" size="xs" />
                 </div>
                 </div>
-                <div className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                <p className="font-semibold text-slate-700">{servico.estado_label}</p>
+                <div className="rounded-xl bg-muted px-3 py-2 text-[11px] text-muted-foreground">
+                <p className="font-semibold text-foreground">{servico.estado_label}</p>
                 <p>{servico.mensagem_estado}</p>
-                <p className="mt-1 font-medium text-slate-700">Próximo passo: {servico.proximo_passo}</p>
+                <p className="mt-1 font-medium text-foreground">Próximo passo: {servico.proximo_passo}</p>
                 </div>
               </div>
             ))}
           </div>
         ) : (
-          <p className="rounded-xl border border-slate-100 bg-slate-50 px-4 py-5 text-center text-sm text-slate-500">
+          <p className="rounded-xl border border-border bg-muted px-4 py-5 text-center text-sm text-muted-foreground">
             Nenhum serviço registado.
           </p>
         )}
       </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="rounded-2xl border border-border bg-card p-4">
         {f.situacao === "em_dia" ? (
-          <div className="rounded-xl border border-[#1F6B3B]/20 bg-[#1F6B3B]/5 p-3 text-xs text-[#1F6B3B]">
+          <div className="rounded-xl border border-klasse-green/20 bg-klasse-green/5 p-3 text-xs text-klasse-green dark:text-emerald-300">
             <CheckCircle2 size={14} className="inline mr-1" /> Situação regular
           </div>
         ) : (
@@ -276,13 +332,13 @@ export function DossierFinanceiroSection({ aluno, role, servicos = [] }: { aluno
         )}
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">
+      <div className="rounded-2xl border border-border bg-card p-4">
+        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
           Mensalidades
         </p>
         {f.mensalidades.length ? (
           <div className="space-y-2">
-            <div className="hidden md:grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_auto] text-[10px] font-bold uppercase tracking-widest text-slate-400 px-3">
+            <div className="hidden md:grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_auto] text-[10px] font-bold uppercase tracking-widest text-muted-foreground px-3">
               <span>Mês</span>
               <span className="text-right">Valor</span>
               <span className="text-right">Estado</span>
@@ -301,36 +357,66 @@ export function DossierFinanceiroSection({ aluno, role, servicos = [] }: { aluno
             ))}
           </div>
         ) : (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+          <div className="rounded-xl border border-border bg-muted px-4 py-6 text-center text-sm text-muted-foreground">
             <Wallet className="mx-auto mb-2" />Sem cobranças.
           </div>
         )}
       </div>
+      {!!f.competencias_legadas?.length && (
+        <details className="rounded-xl border border-border bg-card p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-foreground">Registos anteriores ao KLASSE ({f.competencias_legadas.length})</summary>
+          <p className="mt-2 text-xs text-muted-foreground">Situação a confirmar pela escola. Não integra o saldo a cobrar.</p>
+          <div className="mt-2 divide-y divide-border">
+            {f.competencias_legadas.map(mes => <div key={mes} className="flex items-center justify-between gap-2 py-2 text-sm"><span>{competenceLabel(mes)}</span><span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">Registo legado</span></div>)}
+          </div>
+        </details>
+      )}
+      {canReprint && (
+        <StudentReceiptHistory key={escolaId + ":" + aluno.id} alunoId={aluno.id} escolaId={escolaId} />
+      )}
     </div>
   );
 }
 
+function AcademicYearResults({alunoId,year,escolaId}:{alunoId:string;year:number;escolaId?:string|null}){
+  const [open,setOpen]=useState(false);
+  return <div className="mt-3"><button type="button" onClick={()=>setOpen(v=>!v)} className="rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground">{open?"Fechar resultados":"Consultar resultados por disciplina"}</button>{open&&<HistoricalDisciplineResultsPanel alunoId={alunoId} year={year} escolaId={escolaId}/>}</div>;
+}
+
 export function DossierHistoricoSection({
+  aluno,
+  privateProjection=false,
   alunoId,
   role,
   escolaId,
+  academicYears,
 }: {
   aluno: AlunoNormalizado;
   alunoId: string;
   role: DossierRole;
   escolaId?: string | null;
+  academicYears?: AcademicDossierYear[];
+  privateProjection?: boolean;
 }) {
+  if(privateProjection)return <div className="space-y-3">{aluno.historico.map((m,i)=><section key={m.matricula_id??i} className="rounded-xl border border-border bg-card p-4"><p className="text-sm font-semibold">{m.ano_letivo} · {m.turma}</p><p className="mt-1 text-sm text-muted-foreground">{m.classe??"—"} · {m.status}</p></section>)}</div>;
+  if(academicYears) return <div className="space-y-3">
+    {escolaId&&<Link href={`/escola/${escolaId}/admin/alunos/${alunoId}?tab=historico`} className="inline-flex text-sm font-medium text-klasse-green hover:underline">Consultar todos os anos</Link>}
+    {!academicYears.length&&<p className="text-sm text-muted-foreground">Sem percurso académico registado.</p>}
+    {academicYears.map(year=><details key={year.ano} className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer text-sm font-semibold text-foreground">{year.ano}/{year.ano+1} · {year.resultado??"Resultado não documentado"}</summary><div className="mt-3 grid gap-2 text-sm sm:grid-cols-2"><p>Média oficial: {year.media??"—"}</p><p>Frequência registada: {year.frequencia==null?"—":year.frequencia+"%"}</p></div><AcademicYearResults alunoId={alunoId} year={year.ano} escolaId={escolaId}/></details>)}
+  </div>;
   return <DossierHistoricoTimelineSection alunoId={alunoId} role={role} escolaId={escolaId} />;
 }
 
 export function DossierHistoricoTransitadoSection({
   alunoId,
+  escolaId,
   canEdit = true,
 }: {
   alunoId: string;
+  escolaId?: string;
   canEdit?: boolean;
 }) {
-  return <DossierHistoricoTransitadoSectionClient alunoId={alunoId} canEdit={canEdit} />;
+  return <DossierHistoricoTransitadoSectionClient alunoId={alunoId} escolaId={escolaId} canEdit={canEdit} />;
 }
 
 export function DossierDocumentosSection({ alunoId }: { alunoId: string }) {
@@ -344,8 +430,8 @@ export function DossierDocumentosSection({ alunoId }: { alunoId: string }) {
 
   return (
     <div className="space-y-3">
-      <div className="rounded-2xl border border-slate-200 bg-white p-4">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-3">Documentos</p>
+      <div className="rounded-2xl border border-border bg-card p-4">
+        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">Documentos</p>
         <div className="grid gap-3 md:grid-cols-3">
           {actions.map((item) => (
             <Link
@@ -355,14 +441,14 @@ export function DossierDocumentosSection({ alunoId }: { alunoId: string }) {
                 `/secretaria/documentos?alunoId=${alunoId}&tipo=${item.tipo}`,
                 pathname
               )}
-              className="rounded-2xl border border-slate-200 bg-white p-4 text-left transition-all hover:border-[#1F6B3B]/30 hover:shadow-sm"
+              className="rounded-2xl border border-border bg-card p-4 text-left transition-all hover:border-klasse-green/30 hover:shadow-sm"
             >
-              <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-500">
+              <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground">
                 <FileText size={18} />
               </div>
-              <p className="text-sm font-semibold text-slate-900">{item.title}</p>
-              <p className="text-xs text-slate-500">{item.subtitle}</p>
-              <span className="mt-3 inline-block text-xs font-semibold text-[#1F6B3B] underline">
+              <p className="text-sm font-semibold text-foreground">{item.title}</p>
+              <p className="text-xs text-muted-foreground">{item.subtitle}</p>
+              <span className="mt-3 inline-block text-xs font-semibold text-klasse-green dark:text-emerald-300 underline">
                 Solicitar
               </span>
             </Link>

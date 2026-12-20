@@ -1,4 +1,5 @@
 "use client";
+import { PORTAL_PAGE_INSET, PORTAL_PAGE_HORIZONTAL_INSET } from "@/lib/layout/portal-page";
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -12,8 +13,14 @@ import { enqueueOfflineAction } from "@/lib/offline/queue";
 import { fetchJsonWithOffline } from "@/lib/offline/fetch";
 import { OfflineBanner } from "@/components/system/OfflineBanner";
 import { toast } from "sonner";
+import { readStudentRecord, studentRecordPatch, type StudentRecordForm, type StudentRecordPatch } from "@/lib/student-records/contract";
+import { StudentRecordFields } from "@/components/secretaria/StudentRecordFields";
+import { readIntakeContext } from "@/lib/student-records/intake-context";
+import { IntakeContextFields } from "@/components/secretaria/IntakeContextFields";
 
 type AlunoDetails = {
+  student_record?: unknown;
+  intake_context?: { ano_letivo: number; source?: string; conflict?: boolean; source_count?: number; declaration: unknown } | null;
   id: string;
   escola_id: string | null;
   profile_id: string | null;
@@ -57,6 +64,8 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
   });
 
   const [form, setForm] = useState<AlunoDetails | null>(null);
+  const [studentRecord, setStudentRecord] = useState<StudentRecordForm>(readStudentRecord(null));
+  const [initialRecord, setInitialRecord] = useState<StudentRecordForm>(readStudentRecord(null));
 
   useEffect(() => {
     if (!alunoId) return;
@@ -69,11 +78,15 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
         const { data: json, fromCache, updatedAt } = await fetchJsonWithOffline<{ ok: boolean; item?: AlunoDetails; error?: string }>(
           `/api/secretaria/alunos/${encodeURIComponent(alunoId)}`,
           undefined,
-          cacheKey
+          cacheKey,
+          value => value?.item ? { ...value, item: { ...value.item, campos_extras: undefined, student_record: null, intake_context: null } } : value
         );
         if (!json?.ok) throw new Error(json?.error || "Falha ao carregar aluno");
         if (active) {
           setForm(json.item as AlunoDetails);
+          const record = readStudentRecord({ student_record_v1: json.item?.student_record });
+          setStudentRecord(record);
+          setInitialRecord(record);
           setOfflineMeta({ fromCache, updatedAt });
         }
       } catch (e) {
@@ -97,7 +110,9 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
     setQueued(false);
     
     try {
-      const payload: Partial<AlunoDetails> = {
+      const patch = !offlineMeta.fromCache && form.student_record != null ? studentRecordPatch(studentRecord, initialRecord) : {};
+      const payload: Partial<AlunoDetails> & { student_record_patch?: StudentRecordPatch } = {
+        ...(Object.keys(patch).length ? { student_record_patch: patch } : {}),
         nome: form.nome,
         email: form.email || null,
         telefone: form.telefone || null,
@@ -123,6 +138,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
       };
 
       if (typeof navigator !== "undefined" && !navigator.onLine) {
+        if (Object.keys(patch).length) throw new Error("Ligue-se à internet para actualizar os dados do documento e do encarregado.");
         await enqueueOfflineAction({
           url: `/api/secretaria/alunos/${encodeURIComponent(alunoId)}`,
           method: "PATCH",
@@ -144,6 +160,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao atualizar cadastro');
       
+      setInitialRecord(studentRecord);
       setSuccess(true);
       toast.success("Cadastro atualizado com sucesso!");
     } catch (err) {
@@ -157,7 +174,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
+      <div className={`${PORTAL_PAGE_INSET} flex min-h-[50vh] items-center justify-center`}>
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-moxinexa-teal"></div>
       </div>
     );
@@ -165,7 +182,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
 
   if (error && !form) {
     return (
-      <div className="max-w-4xl mx-auto p-8 text-center">
+      <div className={`${PORTAL_PAGE_INSET} text-center`}>
         <div className="bg-red-50 text-red-700 p-6 rounded-2xl border border-red-200">
           <h2 className="text-xl font-bold mb-2">Erro ao carregar dados</h2>
           <p className="mb-4">{error}</p>
@@ -176,8 +193,8 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-20">
-      <div className="max-w-5xl mx-auto px-4 pt-4">
+    <div className="min-h-full bg-background pb-20">
+      <div className={`${PORTAL_PAGE_HORIZONTAL_INSET} pt-4`}>
         <DashboardHeader
           title="Editar Aluno"
           breadcrumbs={[
@@ -189,17 +206,17 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
         />
       </div>
       {/* Header Fixo */}
-      <div className="bg-white border-b border-slate-200 sticky top-0 z-10">
-        <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
+      <div className="bg-card border-b border-border sticky top-0 z-10">
+        <div className={`${PORTAL_PAGE_HORIZONTAL_INSET} flex h-16 items-center justify-between`}>
           <div className="flex items-center gap-4">
             <button
               onClick={() => router.back()}
-              className="p-2 hover:bg-slate-100 rounded-full transition-colors"
+              className="p-2 hover:bg-muted rounded-full transition-colors"
             >
-              <ArrowLeftIcon className="w-5 h-5 text-slate-600" />
+              <ArrowLeftIcon className="w-5 h-5 text-muted-foreground" />
             </button>
             <div>
-              <h1 className="text-lg font-bold text-slate-900 truncate max-w-[200px] md:max-w-md">
+              <h1 className="text-lg font-bold text-foreground truncate max-w-[200px] md:max-w-md">
                 Editar: {form?.nome}
               </h1>
             </div>
@@ -226,7 +243,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 py-8">
+      <div className={`${PORTAL_PAGE_HORIZONTAL_INSET} py-8`}>
         <OfflineBanner fromCache={offlineMeta.fromCache} updatedAt={offlineMeta.updatedAt} />
 
         {success && (
@@ -243,7 +260,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
             <TabsList className="w-full justify-start mb-8 bg-transparent p-0 h-auto gap-4 overflow-x-auto scrollbar-hide">
               <TabsTrigger 
                 value="identificacao" 
-                className="bg-white border border-slate-200 data-[state=active]:border-moxinexa-teal data-[state=active]:bg-moxinexa-teal/5 data-[state=active]:text-moxinexa-teal rounded-xl px-6 py-3 h-auto shadow-sm transition-all"
+                className="bg-card border border-border data-[state=active]:border-moxinexa-teal data-[state=active]:bg-moxinexa-teal/5 data-[state=active]:text-moxinexa-teal rounded-xl px-6 py-3 h-auto shadow-sm transition-all"
               >
                 <div className="flex items-center gap-2">
                   <User className="w-4 h-4" />
@@ -252,7 +269,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
               </TabsTrigger>
               <TabsTrigger 
                 value="documentacao" 
-                className="bg-white border border-slate-200 data-[state=active]:border-moxinexa-teal data-[state=active]:bg-moxinexa-teal/5 data-[state=active]:text-moxinexa-teal rounded-xl px-6 py-3 h-auto shadow-sm transition-all"
+                className="bg-card border border-border data-[state=active]:border-moxinexa-teal data-[state=active]:bg-moxinexa-teal/5 data-[state=active]:text-moxinexa-teal rounded-xl px-6 py-3 h-auto shadow-sm transition-all"
               >
                 <div className="flex items-center gap-2">
                   <FileText className="w-4 h-4" />
@@ -261,7 +278,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
               </TabsTrigger>
               <TabsTrigger 
                 value="contactos" 
-                className="bg-white border border-slate-200 data-[state=active]:border-moxinexa-teal data-[state=active]:bg-moxinexa-teal/5 data-[state=active]:text-moxinexa-teal rounded-xl px-6 py-3 h-auto shadow-sm transition-all"
+                className="bg-card border border-border data-[state=active]:border-moxinexa-teal data-[state=active]:bg-moxinexa-teal/5 data-[state=active]:text-moxinexa-teal rounded-xl px-6 py-3 h-auto shadow-sm transition-all"
               >
                 <div className="flex items-center gap-2">
                   <Phone className="w-4 h-4" />
@@ -270,7 +287,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
               </TabsTrigger>
               <TabsTrigger 
                 value="responsavel" 
-                className="bg-white border border-slate-200 data-[state=active]:border-moxinexa-teal data-[state=active]:bg-moxinexa-teal/5 data-[state=active]:text-moxinexa-teal rounded-xl px-6 py-3 h-auto shadow-sm transition-all"
+                className="bg-card border border-border data-[state=active]:border-moxinexa-teal data-[state=active]:bg-moxinexa-teal/5 data-[state=active]:text-moxinexa-teal rounded-xl px-6 py-3 h-auto shadow-sm transition-all"
               >
                 <div className="flex items-center gap-2">
                   <CreditCard className="w-4 h-4" />
@@ -279,7 +296,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
               </TabsTrigger>
             </TabsList>
 
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 md:p-8">
+            <div className="bg-card rounded-xl shadow-sm border border-border p-6 md:p-8">
               {/* Tab 1: Identificação */}
               <TabsContent value="identificacao" className="space-y-6 m-0">
                 <div className="grid md:grid-cols-2 gap-6">
@@ -332,7 +349,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                   />
                 </div>
 
-                <div className="grid md:grid-cols-2 gap-6 pt-4 border-t border-slate-100">
+                <div className="grid md:grid-cols-2 gap-6 pt-4 border-t border-border">
                   <Input
                     label="Nome do Pai"
                     value={form?.pai_nome ?? ''}
@@ -344,6 +361,12 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                     onChange={(e) => updateField('mae_nome', e.target.value)}
                   />
                 </div>
+                {form?.intake_context?.source && !offlineMeta.fromCache && (
+                  <section className="space-y-3">
+                    <h3 className="text-sm font-semibold text-foreground">Percurso declarado · {form.intake_context.ano_letivo}</h3>
+                    {form.intake_context.conflict ? <p className="text-sm text-muted-foreground">Declarações divergentes: consulte as fontes de origem.</p> : <IntakeContextFields value={readIntakeContext(form.intake_context.declaration)} />}
+                  </section>
+                )}
               </TabsContent>
 
               {/* Tab 2: Documentação */}
@@ -372,7 +395,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                     onChange={(e) => updateField('nif', e.target.value)}
                   />
                 </div>
-                <div className="grid md:grid-cols-3 gap-6 pt-4 border-t border-slate-100">
+                <div className="grid md:grid-cols-3 gap-6 pt-4 border-t border-border">
                    <Input
                     label="BI (Legado/Referência)"
                     value={form?.bi_numero ?? ''}
@@ -384,6 +407,10 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                     onChange={(e) => updateField('provincia', e.target.value)}
                   />
                 </div>
+                {!offlineMeta.fromCache && form?.student_record != null && (
+                  <StudentRecordFields value={studentRecord} disabled={saving}
+                    onChange={(key, value) => setStudentRecord(prev => ({ ...prev, [key]: value }))} />
+                )}
               </TabsContent>
 
               {/* Tab 3: Contactos */}
@@ -402,7 +429,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                     onChange={(e) => updateField('telefone', e.target.value)}
                   />
                 </div>
-                <div className="pt-4 border-t border-slate-100">
+                <div className="pt-4 border-t border-border">
                   <Input
                     label="Endereço Completo"
                     value={form?.endereco ?? ''}
@@ -414,7 +441,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
               {/* Tab 4: Responsável & Financeiro */}
               <TabsContent value="responsavel" className="space-y-8 m-0">
                 <div className="space-y-6">
-                  <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider">Dados do Encarregado de Educação</h3>
+                  <h3 className="text-sm font-bold text-muted-foreground uppercase tracking-wider">Dados do Encarregado de Educação</h3>
                   <div className="grid md:grid-cols-2 gap-6">
                     <Input
                       label="Nome do Encarregado"
@@ -443,13 +470,13 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                   </div>
                 </div>
 
-                <div className="space-y-6 pt-8 border-t border-slate-100">
+                <div className="space-y-6 pt-8 border-t border-border">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-400 uppercase tracking-wider">Responsável Financeiro (Faturação)</h3>
+                    <h3 className="text-sm font-bold text-muted-foreground uppercase tracking-wider">Responsável Financeiro (Faturação)</h3>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input 
                         type="checkbox" 
-                        className="rounded border-slate-300 text-moxinexa-teal focus:ring-moxinexa-teal"
+                        className="rounded border-border text-moxinexa-teal focus:ring-moxinexa-teal"
                         checked={form?.mesmo_que_encarregado || false}
                         onChange={(e) => {
                           const checked = e.target.checked;
@@ -460,7 +487,7 @@ export default function EditarAlunoPage({ id: propId }: { id?: string }) {
                           }
                         }}
                       />
-                      <span className="text-xs text-slate-500 font-medium">Mesmo que o encarregado</span>
+                      <span className="text-xs text-muted-foreground font-medium">Mesmo que o encarregado</span>
                     </label>
                   </div>
                   <div className="grid md:grid-cols-2 gap-6">

@@ -1,5 +1,9 @@
 name: Gracefulness Balcao P0
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 on:
   pull_request:
     paths:
@@ -14,6 +18,116 @@ on:
       - "apps/web/src/components/aluno/home/RematriculaBanner.tsx"
       - "apps/web/src/app/api/secretaria/documentos/emitir/route.ts"
       - "apps/web/src/components/secretaria/BalcaoAtendimento.tsx"
+      - "apps/web/src/components/secretaria/RaaBalcaoResolutionPanel.tsx"
+      - "apps/web/src/components/secretaria/EnrollmentPostActionModal.tsx"
+      - "apps/web/src/app/api/secretaria/historico-transitado/route.ts"
+      - "apps/web/src/app/api/secretaria/alunos/[id]/historico-transitado/route.ts"
+      - "apps/web/src/lib/authz/historicoTransitado.ts"
+      - "apps/web/tests/unit/historico-transitado-permissions.spec.ts"
+      - "supabase/migrations/20271031001000_historico_transitado_academic_permissions_ssot_20261030.sql"
+      - "apps/web/src/app/api/secretaria/notas/route.ts"
+      - "apps/web/src/app/api/secretaria/notas/periodos/route.ts"
+      - "apps/web/src/lib/academico/grade-period-context.ts"
+      - "apps/web/tests/unit/grade-period-context.spec.ts"
+      - "apps/web/src/lib/academico/official-calendar-write-guard.ts"
+      - "apps/web/tests/unit/official-calendar-write-guard.spec.ts"
+      - "apps/web/src/lib/academico/verify-canonical-periods-read.ts"
+      - "apps/web/src/lib/academico/read-verified-academic-trimesters.ts"
+      - "apps/web/src/lib/secretaria/fechamento-execution-contract.ts"
+      - "apps/web/tests/unit/fechamento-execution-contract.spec.ts"
+      - "apps/web/tests/unit/global-curriculum-med-inheritance.spec.ts"
+      - "supabase/migrations/20271029235926_global_curriculum_med_calendar_contract.sql"
+      - "supabase/migrations/20271029235924_guard_fechamento_academico_jobs_rls.sql"
+      - "apps/web/src/lib/secretaria/fechamentoAcademicoOrchestrator.ts"
+      - "apps/web/src/inngest/functions/fechamento-academico-run.ts"
+      - "apps/web/src/app/api/secretaria/fechamento-academico/sanidade/route.ts"
+      - "apps/web/tests/unit/read-verified-academic-trimesters.spec.ts"
+      - "apps/web/src/app/api/secretaria/relatorios/mapa-aproveitamento/route.ts"
+      - "apps/web/src/app/api/secretaria/turmas/[id]/mini-pauta/route.ts"
+      - "apps/web/src/app/api/secretaria/turmas/[id]/pauta-trimestral/route.ts"
+      - "apps/web/src/app/api/secretaria/turmas/[id]/pauta-geral/route.ts"
+      - "apps/web/src/app/api/secretaria/turmas/[id]/pauta-geral/oficial/route.ts"
+      - "apps/web/src/app/api/secretaria/turmas/[id]/disciplinas/route.ts"
+      - "apps/web/src/app/api/professor/presencas/route.ts"
+      - "apps/web/src/app/api/escola/[id]/admin/frequencias/fechar-periodo/route.ts"
+      - "apps/web/src/app/api/secretaria/operacoes-academicas/virada/gerar-pautas-lote/route.ts"
+      - "apps/web/src/app/api/secretaria/operacoes-academicas/virada/pautas-status/route.ts"
+      - "apps/web/src/app/api/secretaria/fechamento-academico/validacoes/engine.ts"
+      - "apps/web/src/app/api/secretaria/fechamento-academico/route.ts"
+      - "apps/web/tests/unit/verify-canonical-periods-read.spec.ts"
+      - "apps/web/src/app/api/professor/periodos/route.ts"
+      - "apps/web/src/app/api/professor/calendario/route.ts"
+      - "apps/web/src/app/api/escola/[id]/admin/periodos-letivos/route.ts"
+      - "apps/web/src/app/api/escola/[id]/admin/periodos-por-turma/route.ts"
+      - "apps/web/src/lib/academico/calendar-events-read.ts"
+      - "apps/web/src/app/api/aluno/home/academic-events/route.ts"
+      - "apps/web/tests/unit/calendar-events-read.spec.ts"
+      - "apps/web/src/lib/academico/canonical-med-calendar.ts"
+      - "apps/web/src/lib/academico/prepare-canonical-calendar.ts"
+      - "apps/web/tests/unit/canonical-med-calendar.spec.ts"
+      - "apps/web/src/components/secretaria/virada-ano/ConfigStep.tsx"
+      - "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/calendario/page.tsx"
+      - "supabase/migrations/20271029235922_canonical_med_calendar_offering_profiles.sql"
+      - "supabase/ops/tests/bootstrap_canonical_med_calendar.sql"
+      - "supabase/ops/tests/regression_canonical_med_calendar.sql"
+      - "supabase/migrations/20271029235923_apply_canonical_med_calendar_atomic.sql"
+      - "supabase/ops/tests/bootstrap_atomic_canonical_med_calendar.sql"
+      - "supabase/ops/tests/regression_atomic_canonical_med_calendar.sql"
+      - "apps/web/src/lib/academico/validate-canonical-cutover.ts"
+      - "apps/web/tests/unit/validate-canonical-cutover.spec.ts"
+      - "apps/web/tests/unit/calendar-consumers-contract.spec.ts"
+      - "supabase/ops/reconcile_klasse_school_2026_2027_calendar.sql"
+      - "supabase/ops/audit_klasse_2026_2027_course_calendars.sql"
+      - "apps/web/src/lib/assistant/data-copilot/tools/academic-calendar-operations.ts"
+      - "apps/web/src/app/api/professor/calendario/route.ts"
+      - "apps/web/src/app/api/secretaria/calendario/route.ts"
+      - "apps/web/src/app/secretaria/(portal-secretaria)/calendario/page.tsx"
+      - "apps/web/src/app/api/secretaria/operacoes-academicas/virada/dry-run/route.ts"
+      - "apps/web/src/app/api/secretaria/operacoes-academicas/virada/clone-structure/route.ts"
+      - "apps/web/src/app/api/escolas/[id]/onboarding/core/finalize/route.ts"
+      - "apps/web/src/app/api/escolas/[id]/onboarding/session/[sessionId]/route.ts"
+      - "apps/web/src/lib/secretaria/fechamentoAcademicoOrchestrator.ts"
+      - "apps/web/src/app/api/secretaria/fechamento-academico/route.ts"
+      - "apps/web/src/app/api/escola/[id]/admin/calendario/ajustes/route.ts"
+      - "apps/web/src/app/api/escola/[id]/admin/calendario/aplicar-template/route.ts"
+      - "apps/web/src/app/api/escola/[id]/admin/periodos-letivos/upsert-bulk/route.ts"
+      - "apps/web/src/app/api/secretaria/operacoes-academicas/virada/sessions-target/route.ts"
+      - "apps/web/src/app/api/escola/*/admin/calendario/aplicar-template/route.ts"
+      - "apps/web/src/app/api/escola/*/admin/calendario/ajustes/route.ts"
+      - "apps/web/src/app/api/escola/*/admin/periodos-letivos/upsert-bulk/route.ts"
+      - "apps/web/src/lib/rematricula/raa-balcao-resolution.ts"
+      - "apps/web/src/lib/rematricula/raa-balcao-timeline.ts"
+      - "apps/web/src/lib/rematricula/raa-balcao-timeline-server.ts"
+      - "apps/web/src/lib/rematricula/raa-balcao-early-trimester.ts"
+      - "apps/web/tests/unit/raa-balcao-early-trimester.spec.ts"
+      - "apps/web/tests/unit/raa-balcao-timeline.spec.ts"
+      - "apps/web/tests/unit/balcao-academic-situation-grade.spec.ts"
+      - "apps/web/src/lib/rematricula/raa-balcao-cases.ts"
+      - "apps/web/src/components/secretaria/RematriculaWorkspaceChrome.tsx"
+      - "apps/web/tests/unit/raa-balcao-workspace-cases.spec.ts"
+      - "apps/web/tests/unit/raa-balcao-temporal-context.spec.ts"
+      - "apps/web/tests/unit/raa-balcao-trimester-contract.spec.ts"
+      - "apps/web/src/lib/rematricula/raa-balcao-temporal-context.ts"
+      - "apps/web/src/components/secretaria/EnrollmentPostActionModal.tsx"
+      - "apps/web/tests/unit/rematricula-workspace-ui.spec.ts"
+      - "apps/web/src/lib/rematricula/raa-balcao-regime-guidance.ts"
+      - "apps/web/tests/unit/raa-balcao-workspace-contract.spec.ts"
+      - "apps/web/src/app/api/academico/raa/indisciplina/route.ts"
+      - "apps/web/src/app/api/academico/raa/reapreciacao/route.ts"
+      - "apps/web/src/app/api/academico/raa/reapreciacao/decisao/route.ts"
+      - "apps/web/src/lib/academico/raa-academic-decision-roles.ts"
+      - "apps/web/tests/unit/raa-reapreciacao-authorization.spec.ts"
+      - "apps/web/tests/unit/raa-pauta-publication.spec.ts"
+      - "apps/web/src/lib/academico/raa-pauta-publication.ts"
+      - "supabase/migrations/20271031002000_raa_reapreciacao_decision_permission_fix.sql"
+      - "supabase/ops/tests/bootstrap_raa_reapreciacao_roles.sql"
+      - "supabase/ops/tests/regression_raa_reapreciacao_roles.sql"
+      - "apps/web/src/app/api/academico/exames/resultados/route.ts"
+      - "apps/web/src/app/api/secretaria/balcao/raa/exam-context/route.ts"
+      - "apps/web/src/lib/academico/raa-exam-result-guard.ts"
+      - "apps/web/src/lib/academico/raa-attendance-justification.ts"
+      - "supabase/migrations/20271029235920_raa_balcao_authoritative_permissions.sql"
+      - "apps/web/src/app/api/secretaria/faltas/justificacoes/route.ts"
       - "apps/web/src/components/secretaria/PagamentoDividaModal.tsx"
       - "apps/web/src/components/secretaria/BalcaoWorkspace.tsx"
       - "apps/web/src/components/secretaria/BalcaoActionBar.tsx"
@@ -28,12 +142,29 @@ on:
       - "apps/web/src/app/api/secretaria/matriculas/**/declaracao/route.ts"
       - "apps/web/src/components/secretaria/RematriculaBalcaoModal.tsx"
       - "apps/web/src/hooks/useRematriculaBalcao.ts"
+      - "apps/web/src/app/api/secretaria/rematricula/janelas/route.ts"
+      - "apps/web/src/app/api/secretaria/rematricula/route.ts"
+      - "apps/web/src/app/api/secretaria/rematricula/confirmar/route.ts"
+      - "apps/web/src/app/secretaria/(portal-secretaria)/rematricula/confirmar/page.tsx"
+      - "apps/web/src/lib/matriculas/student-lifecycle.ts"
+      - "apps/web/src/lib/matriculas/load-student-lifecycle.ts"
+      - "apps/web/tests/unit/student-lifecycle-ssot.spec.ts"
+      - "supabase/ops/tests/regression_student_lifecycle_backend_ssot.sql"
+      - "apps/web/src/lib/secretaria/rematricula-window.ts"
+      - "apps/web/src/components/secretaria/RematriculaWindowRecovery.tsx"
+      - "apps/web/tests/unit/rematricula-window-recovery.spec.ts"
       - "apps/web/src/lib/documentos/emissaoClient.ts"
       - "apps/web/src/lib/financeiro/checkout-payment-state.ts"
       - "apps/web/src/lib/financeiro/mensalidades-preview.ts"
       - "apps/web/src/lib/secretaria/rematricula-result.ts"
       - "apps/web/src/lib/rematricula/eligibility.ts"
       - "apps/web/src/lib/rematricula/debt.ts"
+      - "apps/web/src/lib/rematricula/classe-numero.ts"
+      - "apps/web/src/lib/rematricula/balcao-destino.ts"
+      - "apps/web/tests/unit/rematricula-classe-numero.spec.ts"
+      - "apps/web/tests/unit/rematricula-balcao-destino.spec.ts"
+      - "apps/web/tests/unit/rematricula-balcao-year-guard.spec.ts"
+      - "apps/web/tests/unit/balcao-rematricula-target-year.spec.ts"
       - "apps/web/src/lib/academico/raa-progression-server.ts"
       - "apps/web/tests/unit/rematricula-eligibility.spec.ts"
       - "apps/web/tests/unit/rematricula-debt.spec.ts"
@@ -81,10 +212,50 @@ jobs:
             tests/unit/mensalidades-preview.spec.ts \
             tests/unit/rematricula-result.spec.ts \
             tests/unit/rematricula-eligibility.spec.ts \
-            tests/unit/rematricula-debt.spec.ts
+            tests/unit/raa-balcao-resolution.spec.ts \
+            tests/unit/raa-balcao-cases.spec.ts \
+            tests/unit/raa-balcao-workspace-cases.spec.ts \
+            tests/unit/raa-balcao-temporal-context.spec.ts \
+            tests/unit/raa-balcao-timeline.spec.ts \
+            tests/unit/balcao-academic-situation-grade.spec.ts \
+            tests/unit/raa-balcao-early-trimester.spec.ts \
+            tests/unit/raa-balcao-trimester-contract.spec.ts \
+            tests/unit/rematricula-workspace-ui.spec.ts \
+            tests/unit/raa-balcao-regime-guidance.spec.ts \
+            tests/unit/raa-balcao-workspace-contract.spec.ts \
+            tests/unit/raa-reapreciacao-authorization.spec.ts \
+            tests/unit/raa-pauta-publication.spec.ts \
+            tests/unit/grade-period-context.spec.ts \
+            tests/unit/official-calendar-write-guard.spec.ts \
+            tests/unit/canonical-med-calendar.spec.ts \
+            tests/unit/calendar-events-read.spec.ts \
+            tests/unit/verify-canonical-periods-read.spec.ts \
+            tests/unit/read-verified-academic-trimesters.spec.ts \
+            tests/unit/fechamento-execution-contract.spec.ts \
+            tests/unit/global-curriculum-med-inheritance.spec.ts \
+            tests/unit/validate-canonical-cutover.spec.ts \
+            tests/unit/calendar-consumers-contract.spec.ts \
+            tests/unit/raa-decreto-eligibility.spec.ts \
+            tests/unit/raa-exam-result-guard.spec.ts \
+            tests/unit/raa-attendance-justification.spec.ts \
+            tests/unit/rematricula-debt.spec.ts \
+            tests/unit/rematricula-classe-numero.spec.ts \
+            tests/unit/rematricula-balcao-destino.spec.ts \
+            tests/unit/rematricula-balcao-year-guard.spec.ts \
+            tests/unit/balcao-rematricula-target-year.spec.ts \
+            tests/unit/rematricula-window-recovery.spec.ts \
+            tests/unit/historico-transitado-permissions.spec.ts \
+            tests/unit/student-lifecycle-ssot.spec.ts
+
+      - name: Individual document payment contracts
+        run: |
+          cd apps/web
+          node --test tests/unit/documentos-individuais-pagamento.spec.mjs tests/unit/documentos-historicos-transversal.spec.mjs
 
       - name: Web typecheck
         run: pnpm -C apps/web typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Canonical document emission client
         run: |
@@ -104,12 +275,25 @@ jobs:
             src/app/api/financeiro/orcamento/matricula/route.ts \
             src/app/api/secretaria/balcao/rematriculas/status/route.ts \
             src/app/api/secretaria/turmas-simples/route.ts \
+            src/app/api/secretaria/rematricula/janelas/route.ts \
+            src/lib/secretaria/rematricula-window.ts \
+            src/components/secretaria/RematriculaWindowRecovery.tsx \
             src/app/api/aluno/rematricula/status/route.ts \
             src/app/api/aluno/rematricula/iniciar/route.ts \
             src/app/api/aluno/rematricula/confirmar/route.ts \
             src/components/aluno/home/RematriculaBanner.tsx \
             src/app/api/secretaria/documentos/emitir/route.ts \
             src/components/secretaria/BalcaoAtendimento.tsx \
+            src/components/secretaria/RaaBalcaoResolutionPanel.tsx \
+            src/components/secretaria/RematriculaWorkspaceChrome.tsx \
+            src/lib/rematricula/raa-balcao-cases.ts \
+            src/lib/rematricula/raa-balcao-temporal-context.ts \
+            src/app/api/secretaria/faltas/justificacoes/route.ts \
+            src/app/api/academico/raa/reapreciacao/route.ts \
+            src/app/api/academico/raa/reapreciacao/decisao/route.ts \
+            src/app/api/academico/raa/indisciplina/route.ts \
+            src/lib/academico/raa-academic-decision-roles.ts \
+            src/components/secretaria/EnrollmentPostActionModal.tsx \
             src/components/secretaria/PagamentoDividaModal.tsx \
             src/components/secretaria/BalcaoWorkspace.tsx \
             src/components/secretaria/BalcaoActionBar.tsx \
@@ -133,6 +317,12 @@ jobs:
             src/lib/secretaria/rematricula-result.ts \
             src/lib/rematricula/eligibility.ts \
             src/lib/rematricula/debt.ts \
+            src/lib/rematricula/classe-numero.ts \
+            src/lib/rematricula/balcao-destino.ts \
+            src/lib/authz/historicoTransitado.ts \
+            src/app/api/secretaria/historico-transitado/route.ts \
+            "src/app/api/secretaria/alunos/[id]/historico-transitado/route.ts" \
+            tests/unit/historico-transitado-permissions.spec.ts \
             src/lib/academico/raa-progression-server.ts \
             tests/unit/checkout-payment-state.spec.ts \
             tests/unit/command-center-registry.spec.ts \
@@ -140,6 +330,17 @@ jobs:
             tests/unit/rematricula-result.spec.ts \
             tests/unit/rematricula-eligibility.spec.ts \
             tests/unit/rematricula-debt.spec.ts \
+            tests/unit/rematricula-classe-numero.spec.ts \
+            tests/unit/rematricula-balcao-destino.spec.ts \
+            tests/unit/rematricula-balcao-year-guard.spec.ts \
+            tests/unit/balcao-rematricula-target-year.spec.ts \
+            tests/unit/rematricula-window-recovery.spec.ts \
+            tests/unit/student-lifecycle-ssot.spec.ts \
+            src/lib/matriculas/student-lifecycle.ts \
+            src/lib/matriculas/load-student-lifecycle.ts \
+            src/app/api/secretaria/rematricula/route.ts \
+            src/app/api/secretaria/rematricula/confirmar/route.ts \
+            "src/app/secretaria/(portal-secretaria)/rematricula/confirmar/page.tsx" \
             --max-warnings 10000
 
 
@@ -167,6 +368,32 @@ jobs:
 
       - name: Verify PostgreSQL client
         run: psql --version
+
+      - name: Create isolated RAA decision authorization database
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE klasse_raa_roles;"
+
+      - name: Bootstrap RAA policy and role regression
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_raa_roles
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/bootstrap_raa_reapreciacao_roles.sql
+
+      - name: Apply director-only academic appeal migration in isolation
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_raa_roles
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20271031002000_raa_reapreciacao_decision_permission_fix.sql
+
+      - name: RAA secretary/director/anonymous PostgREST authorization regression
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_raa_roles
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_raa_reapreciacao_roles.sql
+
+      - name: Class rectification academic and financial linkage contract
+        run: node scripts/ci/class-rectification-contract.mjs
+
+      - name: Lifecycle migration order and SSOT final replay contract
+        run: node scripts/ci/lifecycle-migration-order.mjs
 
       - name: Bootstrap minimal Balcao contract
         env:
@@ -223,6 +450,41 @@ jobs:
           PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_documentos_emissao_idempotency.sql
 
+      - name: Bootstrap individual document payment contract (PostgreSQL 17)
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/bootstrap_documentos_individuais.sql
+
+      - name: Apply individual document payment migration in isolated database
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20271203002000_documentos_individuais_pagamento_ssot.sql
+
+      - name: Individual payment, tenant and reprint regression
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_documentos_individuais_pagamento.sql
+
+      - name: Apply document RPC cutover in isolated database
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20271203003000_documentos_individuais_cutover_rpc_legacy.sql
+
+      - name: Verify post-cutover RPC privileges (PostgreSQL 17)
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_documentos_individuais_cutover.sql
+
+      - name: Apply individual document free-service policy
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20271203004000_documentos_individuais_gratuidade_ssot.sql
+
+      - name: Regress free declarations and certificate approval
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_documentos_individuais_gratuidade.sql
+
       - name: Create isolated grade-writer database
         env:
           PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
@@ -244,3 +506,48 @@ jobs:
         env:
           PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_grade_writer
         run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_notas_writer_authz_scale.sql
+
+      - name: Bootstrap trimester context in isolated database
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_grade_writer
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/bootstrap_grade_period_guard.sql
+
+      - name: Apply trimester grade safety migration
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_grade_writer
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20271029235921_guard_grade_period_source_and_window.sql
+
+      - name: Grade trimester boundary and formal reopening regression
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_grade_writer
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_grade_period_guard.sql
+
+      - name: Bootstrap single MED year and course profiles
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_grade_writer
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/bootstrap_canonical_med_calendar.sql
+
+      - name: Apply canonical MED year migration
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_grade_writer
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20271029235922_canonical_med_calendar_offering_profiles.sql
+
+      - name: Canonical year and course-scoped event regression
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_grade_writer
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_canonical_med_calendar.sql
+
+      - name: Bootstrap transactional MED calendar on isolated PostgreSQL
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_grade_writer
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/bootstrap_atomic_canonical_med_calendar.sql
+
+      - name: Apply atomic MED calendar migration
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_grade_writer
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/migrations/20271029235923_apply_canonical_med_calendar_atomic.sql
+
+      - name: Atomic MED year, source, scope and rollback regression
+        env:
+          PGURL: postgresql://postgres:postgres@127.0.0.1:5432/klasse_grade_writer
+        run: psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/regression_atomic_canonical_med_calendar.sql

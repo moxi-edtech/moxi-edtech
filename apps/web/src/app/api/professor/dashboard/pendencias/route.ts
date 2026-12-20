@@ -1,3 +1,4 @@
+import { readTeacherAssignments } from "@/lib/professor/read-teacher-assignments";
 import { NextResponse } from 'next/server'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
@@ -51,124 +52,11 @@ export async function GET(req: Request) {
       operation: 'READ',
     })
 
-    const { data: professor } = await supabase
-      .from('professores')
-      .select('id')
-      .eq('profile_id', user.id)
-      .eq('escola_id', escolaId)
-      .maybeSingle()
-
-    const professorId = (professor as ProfessorRow | null)?.id
-    if (!professorId) {
-      return NextResponse.json({ ok: true, avaliacoes_pendentes: 0, faltas_a_lancar: 0 })
-    }
-
-    let query = supabase
-      .from('turma_disciplinas_professores')
-      .select('turma_id, disciplina_id')
-      .eq('escola_id', escolaId)
-      .eq('professor_id', professorId)
-
-    query = applyKf2ListInvariants(query, { defaultLimit: 50 })
-    const { data: assignments, error: assignmentsErr } = await query
-    if (assignmentsErr) return NextResponse.json({ ok: false, error: assignmentsErr.message }, { status: 400 })
-
-    const turmaIds = Array.from(
-      new Set((assignments || []).map((row: AssignmentRow) => row.turma_id).filter((id): id is string => Boolean(id)))
-    )
-
-    const turmaMetaRows = turmaIds.length
-      ? await supabase
-          .from('turmas')
-          .select('id, curso_id, classe_id, session_id')
-          .in('id', turmaIds)
-          .eq('escola_id', escolaId)
-          .eq('session_id', academicContext.anoLetivoId)
-      : { data: [] as TurmaMetaRow[] }
-
-    const turmaMeta = (turmaMetaRows as { data?: TurmaMetaRow[] }).data || []
-    const turmaMap = new Map<string, { curso_id: string | null; classe_id: string | null }>()
-    for (const t of turmaMeta) {
-      turmaMap.set(t.id, { curso_id: t.curso_id ?? null, classe_id: t.classe_id ?? null })
-    }
-
-    const disciplinaIds = Array.from(
-      new Set((assignments || []).map((row: AssignmentRow) => row.disciplina_id).filter((id): id is string => Boolean(id)))
-    )
-    const classeIds = Array.from(
-      new Set(turmaMeta.map((row: TurmaMetaRow) => row.classe_id).filter((id): id is string => Boolean(id)))
-    )
-
-    const matrizRows = disciplinaIds.length && classeIds.length
-      ? await supabase
-          .from('curso_matriz')
-          .select('id, curso_id, classe_id, disciplina_id, disciplina:disciplinas_catalogo(id)')
-          .eq('escola_id', escolaId)
-          .eq('ativo', true)
-          .in('disciplina_id', disciplinaIds)
-          .in('classe_id', classeIds)
-      : { data: [] as CursoMatrizRow[] }
-
-    const matrizByKey = new Map<string, { id: string; disciplinaId: string | null }>()
-    for (const row of ((matrizRows as { data?: CursoMatrizRow[] }).data || [])) {
-      const key = `${row.curso_id}:${row.classe_id}:${row.disciplina_id}`
-      matrizByKey.set(key, {
-        id: row.id,
-        disciplinaId: row.disciplina_id ?? row.disciplina?.id ?? null,
-      })
-    }
-
-    const resolvedAssignments = (assignments || [])
-      .map((row: AssignmentRow) => {
-        if (!row.turma_id || !row.disciplina_id) return null
-        const turmaInfo = turmaMap.get(row.turma_id)
-        if (!turmaInfo?.curso_id || !turmaInfo?.classe_id) return null
-        const key = `${turmaInfo.curso_id}:${turmaInfo.classe_id}:${row.disciplina_id}`
-        const matriz = matrizByKey.get(key)
-        if (!matriz?.id) return null
-        return {
-          turma_id: row.turma_id,
-          curso_matriz_id: matriz.id,
-          disciplina_id: matriz.disciplinaId ?? row.disciplina_id,
-        }
-      })
-      .filter(Boolean) as Array<{ turma_id: string; curso_matriz_id: string; disciplina_id?: string | null }>
-
-    const resolvedTurmaIds = Array.from(new Set(resolvedAssignments.map((row) => row.turma_id)))
-    const resolvedMatrizIds = Array.from(new Set(resolvedAssignments.map((row) => row.curso_matriz_id)))
-
-    const turmaDisciplinaRows = resolvedTurmaIds.length && resolvedMatrizIds.length
-      ? await supabase
-          .from('turma_disciplinas')
-          .select('id, turma_id, curso_matriz_id')
-          .eq('escola_id', escolaId)
-          .in('turma_id', resolvedTurmaIds)
-          .in('curso_matriz_id', resolvedMatrizIds)
-      : { data: [] as TurmaDisciplinaRow[] }
-
-    const turmaDisciplinaMap = new Map<string, { id: string; turma_id: string; curso_matriz_id: string }>()
-    for (const row of ((turmaDisciplinaRows as { data?: TurmaDisciplinaRow[] }).data || [])) {
-      if (!row.turma_id || !row.curso_matriz_id) continue
-      turmaDisciplinaMap.set(`${row.turma_id}:${row.curso_matriz_id}`, {
-        id: row.id,
-        turma_id: row.turma_id,
-        curso_matriz_id: row.curso_matriz_id,
-      })
-    }
-
-    const assignmentPairs = resolvedAssignments
-      .map((row) => {
-        const key = `${row.turma_id}:${row.curso_matriz_id}`
-        const turmaDisciplina = turmaDisciplinaMap.get(key)
-        if (!turmaDisciplina) return null
-        return {
-          turma_id: row.turma_id,
-          turma_disciplina_id: turmaDisciplina.id,
-          disciplina_id: row.disciplina_id ?? null,
-        }
-      })
-      .filter(Boolean) as Array<{ turma_id: string; turma_disciplina_id: string; disciplina_id: string | null }>
-
+    const { items: assignments } = await readTeacherAssignments(supabase, user.id, academicContext)
+    const assignmentPairs = assignments.map(item => ({
+      turma_id: item.turma.id, turma_disciplina_id: item.turma_disciplina_id, disciplina_id: item.disciplina.id,
+    }))
+    const allowedOfferingIds = new Set(assignmentPairs.map(item => item.turma_disciplina_id))
     const { data: pendenciasRows } = await supabase
       .from('vw_professor_pendencias')
       .select('turma_disciplina_id, avaliacao_id, pendentes, total_alunos, trimestre')
@@ -177,7 +65,7 @@ export async function GET(req: Request) {
 
     const pendenciasByTurma = new Map<string, { pendenciasCount: number; trimestre: number | null }>()
     for (const row of (pendenciasRows || []) as PendenciaRow[]) {
-      if (!row.turma_disciplina_id) continue
+      if (!row.turma_disciplina_id || !allowedOfferingIds.has(row.turma_disciplina_id)) continue
       const totalAlunos = row.total_alunos ?? 0
       const pendentes = row.pendentes ?? 0
       const hasPending = totalAlunos > 0 && (!row.avaliacao_id || pendentes > 0)

@@ -35,6 +35,7 @@ export const PRESET_TO_TYPE: Record<CurriculumKey, CourseType> = {
   tec_informatica_gestao: "tecnico",
   tec_recursos_humanos: "tecnico",
   tec_secretariado: "tecnico",
+  tec_comunicacao_social: "tecnico",
   tec_financas: "tecnico",
   tec_comercio: "tecnico",
   tec_saude_analises: "tecnico",
