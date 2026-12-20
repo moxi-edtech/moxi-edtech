@@ -13,7 +13,11 @@ import {
   createMiddlewareSupabaseClient,
   getSupabaseAuthCookieConflicts,
   resolveDbAuthContext,
+  encodeVerifiedIdentityHeader,
+  resolveVerifiedIdentitySecret,
+  VERIFIED_IDENTITY_HEADER,
   type DbAuthContext,
+  type PasswordRotationStatus,
 } from '@moxi/auth-middleware';
 import {
   detectProductContextFromHostname,
@@ -644,7 +648,9 @@ function redirectToProductHost(
     redirectUrl.pathname === request.nextUrl.pathname &&
     redirectUrl.search === request.nextUrl.search;
   if (sameDestination) {
-    return NextResponse.next();
+    const headers = new Headers(request.headers);
+    headers.delete(VERIFIED_IDENTITY_HEADER);
+    return NextResponse.next({ request: { headers } });
   }
   return NextResponse.redirect(redirectUrl);
 }
@@ -823,6 +829,8 @@ class MiddlewareScope {
   private sequence = 0;
   cookieContext?: Promise<AuthContext | null>;
   freshContext?: Promise<AuthContext | null>;
+  verifiedIdentity: PasswordRotationStatus['verifiedIdentity'] = null;
+  tenantContext: AuthContext | null = null;
   async step<T>(name: string, work: () => Promise<T>): Promise<T> {
     this.signal.throwIfAborted();
     const id = ++this.sequence;
@@ -887,7 +895,11 @@ function unavailableResponse(request: NextRequest, response: NextResponse) {
 }
 
 export async function middleware(request: NextRequest) {
-  const response = NextResponse.next();
+  // The internal identity header is middleware-issued only: strip any
+  // inbound value before anything can reach a handler.
+  const sanitizedHeaders = new Headers(request.headers);
+  sanitizedHeaders.delete(VERIFIED_IDENTITY_HEADER);
+  const response = NextResponse.next({ request: { headers: sanitizedHeaders } });
   const scope = new MiddlewareScope();
   middlewareScopes.set(request, scope);
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -919,6 +931,43 @@ export async function middleware(request: NextRequest) {
     scope.controller.abort();
     // Keep the weakly keyed scope until the request is collected.
   }
+}
+
+/**
+ * Response that reaches a handler: inbound identity header always removed,
+ * replaced only by a fresh signed header for the identity the rotation RPC
+ * validated in this request. Tenant/role ride along only when the signed
+ * tenant context belongs to that same user; handler authorization stays
+ * fresh regardless.
+ */
+async function passThroughToHandler(
+  request: NextRequest,
+  response: NextResponse,
+  scope: MiddlewareScope,
+  tenantContext?: AuthContext | null,
+  rewriteUrl?: URL,
+): Promise<NextResponse> {
+  const headers = new Headers(request.headers);
+  headers.delete(VERIFIED_IDENTITY_HEADER);
+  const identity = scope.verifiedIdentity;
+  const secret = resolveVerifiedIdentitySecret();
+  if (identity && secret) {
+    tenantContext ??= scope.tenantContext;
+    const sameTenantUser = tenantContext?.userId === identity.userId;
+    const encoded = await encodeVerifiedIdentityHeader({
+      userId: identity.userId,
+      email: identity.email,
+      tenantId: sameTenantUser ? tenantContext?.tenantId ?? null : null,
+      role: sameTenantUser ? tenantContext?.role ?? null : null,
+      tokenFingerprint: identity.tokenFingerprint,
+    }, secret);
+    if (encoded) headers.set(VERIFIED_IDENTITY_HEADER, encoded);
+  }
+  const next = rewriteUrl
+    ? NextResponse.rewrite(rewriteUrl, { request: { headers } })
+    : NextResponse.next({ request: { headers } });
+  applyResponseCookies(response, next);
+  return next;
 }
 
 async function runMiddleware(request: NextRequest, response: NextResponse, scope: MiddlewareScope) {
@@ -960,6 +1009,7 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
           requestFetch: scope.fetch,
           });
         });
+        scope.verifiedIdentity = state?.verifiedIdentity ?? null;
         if (state && passwordRotationBlocked(state)) {
           const dest = state.required
             ? new URL(passwordRotationRecoveryPath(state), request.nextUrl.origin)
@@ -1181,6 +1231,7 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
           return finalizeResponse(request, createForbiddenResponse(response, isApi, pathname), allowedOrigin);
         }
 
+        scope.tenantContext = tenant;
         if (tenant.role !== 'global_admin') {
           if (!tenant.escolaId || tenant.escolaId !== resolved.id) {
             return finalizeResponse(request, createForbiddenResponse(response, isApi, pathname), allowedOrigin);
@@ -1221,8 +1272,7 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
             rewriteDirectorQuery(target.searchParams, directorArea);
             const classDetail=suffix.match(/^\/operacoes\/classes\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i);
             if(directorArea==="classes"&&classDetail)target.searchParams.set("classe",classDetail[1]);
-            const rewrite=NextResponse.rewrite(target);
-            applyResponseCookies(response,rewrite);
+            const rewrite=await passThroughToHandler(request,response,scope,fresh,target);
             return finalizeResponse(request,rewrite,allowedOrigin);
           }
         }
@@ -1241,8 +1291,7 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
           const apiPrefix = isPlural ? '/api/escolas' : '/api/escola';
           const prefix = isApi ? apiPrefix : '/escola';
           rewrittenUrl.pathname = `${prefix}/${resolved.id}${suffix}`;
-          const rewriteResponse = NextResponse.rewrite(rewrittenUrl);
-          applyResponseCookies(response, rewriteResponse);
+          const rewriteResponse = await passThroughToHandler(request, response, scope, tenant, rewrittenUrl);
           return finalizeResponse(request, rewriteResponse, allowedOrigin);
         }
       }
@@ -1250,7 +1299,7 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
   }
 
   const portalRule = PORTAL_RULES.find((rule) => pathname.startsWith(rule.prefix));
-  if (!portalRule) return finalizeResponse(request, response, allowedOrigin);
+  if (!portalRule) return finalizeResponse(request, await passThroughToHandler(request, response, scope, fastAuthContext), allowedOrigin);
 
   let authContext: AuthContext | null = null;
   try {
@@ -1422,7 +1471,7 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
     return finalizeResponse(request, redirected, allowedOrigin);
   }
 
-  return finalizeResponse(request, response, allowedOrigin);
+  return finalizeResponse(request, await passThroughToHandler(request, response, scope, authContext), allowedOrigin);
 }
 
 // Configuração para aplicar o middleware apenas em rotas de API sensíveis
