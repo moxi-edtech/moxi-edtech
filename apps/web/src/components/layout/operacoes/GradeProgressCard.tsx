@@ -1,6 +1,8 @@
 "use client";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {ArrowLeft,ClipboardCheck,ChevronRight,Download,RefreshCw,Search} from "lucide-react";
+import {useOfficialDocs} from "@/hooks/useOfficialDocs";
+import {buildMiniPautaPayload,miniPautaFilename,type DocumentoMiniPauta} from "@/lib/academico/mini-pauta-download";
 import {ModalShell} from "@/components/ui/ModalShell";
 import TeacherOperationalSituation from "@/components/professores/TeacherOperationalSituation";
 import {gradeLaunchDeadlineLabel,gradeLaunchSummaryLabel} from "@/lib/academico/grade-launch-deadline";
@@ -191,6 +193,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
 type PautaFiltro="todos"|"em_branco"|"negativas";
 const notaFmt=(v:number)=>Number.isInteger(v)?String(v):v.toFixed(1).replace(".",",");
 function PautaConsulta({pauta,onBack}:{pauta:SelectedPauta;onBack:()=>void}){
+ const {gerarMiniPauta}=useOfficialDocs();
  const [alunos,setAlunos]=useState<PautaAluno[]|null>(null);
  const [componentes,setComponentes]=useState<string[]>([]);
  const [notaCorte,setNotaCorte]=useState(10);
@@ -251,7 +254,25 @@ function PautaConsulta({pauta,onBack}:{pauta:SelectedPauta;onBack:()=>void}){
    :(a.numero_chamada??Number.MAX_SAFE_INTEGER)-(b.numero_chamada??Number.MAX_SAFE_INTEGER)||a.nome.localeCompare(b.nome,"pt"));
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[alunos,busca,filtro,ordem,componentes,notaCorte]);
- async function baixarMiniPauta(){return;}
+ async function baixarMiniPauta(){
+  if(baixando||!alunos?.length)return;
+  setBaixando(true);setErroDownload(null);
+  try{
+   const data=await fetchPauta(true);
+   const turma=pauta.turma_nome??"Turma";const disciplina=pauta.disciplina_nome??"Disciplina";
+   const payload=buildMiniPautaPayload({
+    documento:(data.meta.documento??null) as DocumentoMiniPauta|null,
+    turma,disciplina,trimestre:(pauta.trimestre===2||pauta.trimestre===3?pauta.trimestre:1) as 1|2|3,
+    linhas:data.items.map((aluno:PautaAluno)=>({id:aluno.aluno_id,numero:aluno.numero_chamada,nome:aluno.nome,mac1:valorDe(aluno,"MAC"),npp1:valorDe(aluno,"NPP"),npt1:valorDe(aluno,"NPT"),mt1:aluno.mt,mt_trimestres:aluno.mt_trimestres??null,is_isento:aluno.is_isento})),
+    componentes:data.meta.componentes_ativos??componentes,
+    pesoPorTipo:data.meta.peso_por_tipo??null,
+    mediaModo:data.meta.media_modo??null,
+    notaCorte:data.meta.nota_corte??notaCorte,
+   });
+   await gerarMiniPauta(payload,miniPautaFilename(turma,disciplina,pauta.trimestre));
+  }catch{setErroDownload("Não foi possível gerar a mini-pauta. Tente novamente.");}
+  finally{setBaixando(false);}
+ }
  const celula=(v:number|null|undefined,mt=false)=>{
   if(v==null)return <span className="text-amber-600 dark:text-amber-400" aria-label="Em branco" title="Em branco">—</span>;
   return <span className={v<notaCorte?"font-semibold text-red-600 dark:text-red-400":mt?"font-bold":""}>{notaFmt(v)}</span>;
