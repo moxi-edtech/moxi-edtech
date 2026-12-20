@@ -738,7 +738,31 @@ export type PasswordRotationStatus = {
   session_stale: boolean;
   can_recover: boolean;
   aal2: boolean;
+  /**
+   * Identity of the exact JWT PostgREST just validated in the rotation
+   * RPC. Null when cookie and bearer are different identities (ambiguous
+   * for the handler) or no identity was checked.
+   */
+  verifiedIdentity?: {
+    userId: string;
+    email: string | null;
+    tokenFingerprint: string;
+  } | null;
 };
+
+function readJwtIdentityClaims(token: string): { userId: string; email: string | null } | null {
+  const payload = token.split(".")[1];
+  if (!payload) return null;
+  try {
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+    const claims = JSON.parse(atob(padded)) as { sub?: unknown; email?: unknown };
+    if (typeof claims.sub !== "string" || !claims.sub) return null;
+    return { userId: claims.sub, email: typeof claims.email === "string" ? claims.email : null };
+  } catch {
+    return null;
+  }
+}
 
 export async function readPasswordRotationStatus(supabase: SupabaseClient<any>): Promise<PasswordRotationStatus> {
   const { data, error } = await supabase.rpc("klasse_password_rotation_status");
@@ -779,6 +803,7 @@ export async function checkPasswordRotationRequest(params: {
   requestFetch?: typeof fetch;
 }): Promise<PasswordRotationStatus | null> {
   let result: PasswordRotationStatus | null = null;
+  let cookieToken: string | null = null;
   // Only an explicitly checked JWT may satisfy both identities.
   const token = /^Bearer\s+([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(params.authorization ?? "")?.[1];
   if (params.hasAuthCookie) {
@@ -787,9 +812,15 @@ export async function checkPasswordRotationRequest(params: {
     if (error && isTransientAuthError(error)) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
     if (error || !data?.session || typeof data.session !== "object" || typeof data.session.access_token !== "string" || !data.session.access_token) throw new Error("PASSWORD_ROTATION_SESSION_UNAVAILABLE");
     // getSession supplies a token only. PostgREST validates the exact JWT.
+    cookieToken = data.session.access_token;
     if (token && token === data.session.access_token) {
       if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
-      return readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token, params.requestFetch);
+      result = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token, params.requestFetch);
+      const claims = readJwtIdentityClaims(token);
+      result.verifiedIdentity = claims
+        ? { ...claims, tokenFingerprint: await tokenFingerprint(token) }
+        : null;
+      return result;
     }
     if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
     result = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, data.session.access_token, params.requestFetch);
@@ -799,6 +830,16 @@ export async function checkPasswordRotationRequest(params: {
     if (!params.supabaseUrl || !params.supabaseAnonKey) throw new Error("PASSWORD_ROTATION_STATUS_UNAVAILABLE");
     const bearer = await readBearerPasswordRotationStatus(params.supabaseUrl, params.supabaseAnonKey, token, params.requestFetch);
     if (!result || passwordRotationBlocked(bearer)) result = bearer;
+  }
+  if (result) {
+    // Both identities were validated above; only a single unambiguous one
+    // may be handed to the handler. Cookie+bearer differing means the
+    // handler must resolve identity itself (getUser fallback).
+    const singleToken = cookieToken && token && cookieToken !== token ? null : (cookieToken ?? token ?? null);
+    const claims = singleToken ? readJwtIdentityClaims(singleToken) : null;
+    result.verifiedIdentity = claims && singleToken
+      ? { ...claims, tokenFingerprint: await tokenFingerprint(singleToken) }
+      : null;
   }
   return result;
 }
@@ -813,4 +854,212 @@ export function isPasswordRotationExemptPath(pathname: string) {
     "/api/auth/password-rotation", "/api/auth/logout", "/api/auth/handoff",
     "/logout",
   ].includes(pathname);
+}
+
+// ---------------------------------------------------------------------------
+// Verified identity header (middleware -> handler), option D.
+//
+// The middleware already pays the password-rotation RPC on every
+// authenticated request; PostgREST validates the exact JWT presented there,
+// so the sub/email claims of that same token are verified identity, not
+// client claims. The middleware re-issues that identity as a short-lived
+// HMAC-signed internal header (always overwriting any inbound value) and
+// the canonical handler helper trusts it only after signature, expiry and
+// token-fingerprint checks. Anything absent/invalid/expired falls back to
+// auth.getUser(), so the revocation window is exactly the one the
+// middleware already had: rotation/session-liveness still runs per request.
+// ---------------------------------------------------------------------------
+
+export const VERIFIED_IDENTITY_HEADER = "x-klasse-verified-identity";
+export const VERIFIED_IDENTITY_TTL_SECONDS = 60;
+
+export type VerifiedIdentity = {
+  userId: string;
+  email: string | null;
+  tenantId: string | null;
+  role: string | null;
+  tokenFingerprint: string;
+  expiresAt: number;
+};
+
+type VerifiedIdentityPayload = {
+  v: 1;
+  uid: string;
+  email: string | null;
+  tenant_id: string | null;
+  role: string | null;
+  tfp: string;
+  iat: number;
+  exp: number;
+};
+
+/**
+ * Same secret chain as the klasse_ctx cookie, but fail-closed in
+ * production: without a configured secret the header is neither issued nor
+ * accepted (handlers fall back to getUser). A known dev fallback must
+ * never sign production identity.
+ */
+export function resolveVerifiedIdentitySecret(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const configured =
+    env.KLASSE_CONTEXT_COOKIE_SECRET?.trim() ||
+    env.AUTH_CONTEXT_COOKIE_SECRET?.trim() ||
+    env.CRON_SECRET?.trim() ||
+    env.AUTH_ADMIN_JOB_TOKEN?.trim() ||
+    "";
+  if (configured) return configured;
+  return env.NODE_ENV === "production" ? null : "dev-only-klasse-context-secret";
+}
+
+function base64UrlEncodeBytes(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64UrlDecodeText(value: string): string | null {
+  try {
+    const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+async function hmacSha256Base64Url(secret: string, payload: string): Promise<string | null> {
+  const cryptoApi = globalThis.crypto;
+  if (!cryptoApi?.subtle) return null;
+  const key = await cryptoApi.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await cryptoApi.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return base64UrlEncodeBytes(new Uint8Array(signature));
+}
+
+function timingSafeEqualText(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+export async function tokenFingerprint(token: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 32);
+}
+
+export async function encodeVerifiedIdentityHeader(
+  identity: Omit<VerifiedIdentity, "expiresAt">,
+  secret: string,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): Promise<string | null> {
+  const payload: VerifiedIdentityPayload = {
+    v: 1,
+    uid: identity.userId,
+    email: identity.email,
+    tenant_id: identity.tenantId,
+    role: identity.role,
+    tfp: identity.tokenFingerprint,
+    iat: nowSeconds,
+    exp: nowSeconds + VERIFIED_IDENTITY_TTL_SECONDS,
+  };
+  const encoded = base64UrlEncodeBytes(new TextEncoder().encode(JSON.stringify(payload)));
+  const signature = await hmacSha256Base64Url(secret, encoded);
+  return signature ? `${encoded}.${signature}` : null;
+}
+
+export async function decodeVerifiedIdentityHeader(
+  raw: string | null | undefined,
+  secret: string | null,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): Promise<VerifiedIdentity | null> {
+  if (!raw || !secret) return null;
+  const [encoded, signature, extra] = raw.split(".");
+  if (!encoded || !signature || extra !== undefined) return null;
+  const expected = await hmacSha256Base64Url(secret, encoded);
+  if (!expected || !timingSafeEqualText(expected, signature)) return null;
+  const json = base64UrlDecodeText(encoded);
+  if (!json) return null;
+  try {
+    const payload = JSON.parse(json) as VerifiedIdentityPayload;
+    if (payload.v !== 1 || !payload.uid || !payload.tfp || !payload.exp) return null;
+    if (payload.exp <= nowSeconds || payload.iat > nowSeconds + 5) return null;
+    return {
+      userId: payload.uid,
+      email: payload.email ?? null,
+      tenantId: payload.tenant_id ?? null,
+      role: payload.role ?? null,
+      tokenFingerprint: payload.tfp,
+      expiresAt: payload.exp,
+    };
+  } catch {
+    return null;
+  }
+}
+
+type VerifiedUserClient = {
+  auth: {
+    getUser: () => Promise<{ data: { user: any }; error: any }>;
+    getSession?: () => Promise<{ data: { session: { access_token?: string } | null }; error: any }>;
+  };
+};
+
+/**
+ * Canonical handler identity: signed middleware header when it verifies
+ * AND is bound to the token this request actually presented (bearer or
+ * session cookie), otherwise the previous auth.getUser() path unchanged.
+ * Tenant/role in the payload are routing context only; authorization in
+ * the handler (membership/RPC/RLS) stays fresh and mandatory.
+ */
+export async function resolveVerifiedUser(
+  supabase: VerifiedUserClient,
+  params: {
+    headerValue: string | null | undefined;
+    secret: string | null;
+    authorization?: string | null;
+    nowSeconds?: number;
+  },
+): Promise<{ user: any; error: any; source: "middleware" | "getUser"; identity: VerifiedIdentity | null }> {
+  const identity = await decodeVerifiedIdentityHeader(params.headerValue, params.secret, params.nowSeconds);
+  if (identity) {
+    const bearer = /^Bearer\s+([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(params.authorization ?? "")?.[1];
+    let bound = bearer ? timingSafeEqualText(await tokenFingerprint(bearer), identity.tokenFingerprint) : false;
+    if (!bound && supabase.auth.getSession) {
+      const { data } = await supabase.auth.getSession().catch(() => ({ data: null }));
+      const sessionToken = data?.session?.access_token;
+      if (typeof sessionToken === "string" && sessionToken) {
+        bound = timingSafeEqualText(await tokenFingerprint(sessionToken), identity.tokenFingerprint);
+      }
+    }
+    if (bound) {
+      return {
+        user: {
+          id: identity.userId,
+          email: identity.email ?? "",
+          aud: "authenticated",
+          role: "authenticated",
+          app_metadata: identity.tenantId ? { escola_id: identity.tenantId } : {},
+          user_metadata: {},
+          created_at: "",
+        },
+        error: null,
+        source: "middleware",
+        identity,
+      };
+    }
+  }
+  const { data, error } = await supabase.auth.getUser();
+  return { user: error ? null : data?.user ?? null, error: error ?? null, source: "getUser", identity: null };
 }

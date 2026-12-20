@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { User } from "@supabase/supabase-js";
 import { assertEscolaAccessAndPermissions } from "@/lib/api/assertEscolaAccessAndPermissions";
 import { PAPEL_GROUP_ESCOLA_ADMIN_SETUP } from "@/lib/permissions";
+import { resolveVerifiedUser } from "@/lib/auth/verified-user";
 
 type SetupAuthClient = {
   auth: {
@@ -9,6 +10,7 @@ type SetupAuthClient = {
       data: { user: User | null };
       error: { message: string; status?: number } | null;
     }>;
+    getSession?: () => Promise<{ data: { session: { access_token?: string } | null }; error: unknown }>;
   };
 };
 
@@ -24,7 +26,8 @@ export async function authenticateSetupRequest(
   supabase: SetupAuthClient,
 ): Promise<SetupAuthResult> {
   try {
-    const { data, error } = await supabase.auth.getUser();
+    const { user: verifiedUser, error } = await resolveVerifiedUser(supabase as never);
+    const data = { user: verifiedUser as User | null };
     if (error) {
       const status = error.status;
       if (status === 400 || status === 401) {

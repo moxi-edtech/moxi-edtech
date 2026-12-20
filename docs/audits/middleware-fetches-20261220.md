@@ -60,18 +60,32 @@ rodar continua a passar durante o TTL. Nota: o `klasse_ctx` já aceita
 handler; aqui a stale seria na própria barreira de sessão. Decisão
 exacta: aceitar TTL de X segundos de atraso de revogação, ou não.
 
-**D. Contexto middleware → handler sem repetir `getUser`.** Middleware
-injecta identidade verificada (header interno sempre sobrescrito pelo
-middleware, idealmente assinado) e um helper canónico substitui o
-`getUser` nas rotas adoptantes. Ganho: −1 fetch por pedido de API
-adoptado (o maior volume: handler). Risco: fronteira de confiança nova —
-header forjado tem de ser impossível (sobrescrita garantida em todas as
-rotas do matcher + assinatura), e migração de centenas de call sites.
-Decisão exacta: aprovar o desenho do header assinado e a migração por
-helper, rota a rota.
+**D. Contexto middleware → handler sem repetir `getUser` — IMPLEMENTADO
+nesta PR (decisão do David, 2026-12-20).** A RPC de rotação já valida o
+JWT exacto apresentado, por isso `sub`/`email` desse token são identidade
+verificada sem fetch novo. O middleware emite header interno
+`x-klasse-verified-identity` assinado HMAC (mesma cadeia de segredo do
+`klasse_ctx`, fail-closed em produção sem segredo configurado), TTL 60 s,
+ligado por fingerprint ao token apresentado, sempre sobrescrevendo
+qualquer valor inbound (strip à entrada + rebuild em cada pass-through/
+rewrite). Cookie+bearer com identidades diferentes = sem header
+(ambíguo). O helper canónico `resolveVerifiedUser` verifica assinatura,
+expiração e fingerprint contra bearer/sessão; qualquer falha cai para
+`auth.getUser()` inalterado. Tenant/papel só viajam se o `klasse_ctx`
+for do mesmo utilizador e são contexto de routing — autorização do
+handler (membership/RPC/RLS) continua fresca. Janela de revogação
+inalterada: rotação/sessão-viva continua a correr em cada pedido.
+
+Helpers migrados (8 call sites `getUser` em lib): `authz`
+(requireRoleInSchool/createSchoolRoleGuard, ~175 ficheiros consumidores),
+`alunoContext` (~38), `setupAccess` (~9), `requireApiTenantGuard` (~4),
+`resolveTenantContextForRequest`, `auth.ts` (getSession/getPapelForEscola).
+Restam ~578 ficheiros em `app/api` com `auth.getUser` directo (contagem
+de ficheiros, não ocorrências; parte sobrepõe os helpers) — migração
+rota a rota para o helper é o plano seguinte, sem fingir 578→0.
 
 ## Recomendação
 
-A já vai nesta PR. Depois, por ganho/risco: **D** (maior volume, risco
-controlável por desenho) → **B** (se as chaves forem assimétricas) →
-**C** só com TTL explicitamente aceite.
+A e D vão nesta PR. Depois: **B** (se as chaves forem assimétricas) →
+**C** só com TTL explicitamente aceite; e migração rota a rota dos
+`getUser` directos para `resolveVerifiedUser`.

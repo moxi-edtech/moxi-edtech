@@ -7,6 +7,7 @@ import {
   type TenantResolverResult,
 } from "@moxi/tenant-sdk";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { resolveVerifiedUser } from "@/lib/auth/verified-user";
 
 export type UnifiedTenantContext = TenantResolverResult;
 
@@ -29,8 +30,7 @@ export async function resolveTenantContextForUser(params: {
 
 export async function resolveTenantContextForRequest(): Promise<UnifiedTenantContext | null> {
   const supabase = await supabaseServerTyped<Database>();
-  const { data, error } = await supabase.auth.getUser();
-  const user = data?.user;
+  const { user, error } = await resolveVerifiedUser(supabase as never);
   if (error || !user) return null;
 
   return resolveTenantContextForUser({
