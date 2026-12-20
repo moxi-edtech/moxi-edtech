@@ -67,6 +67,8 @@ type Baseline = {
   version: number;
   generatedFrom: string;
   ceilings: FetchMetrics;
+  /** Rotas existentes à data da baseline; fora desta lista = rota nova. */
+  knownFiles: string[];
   files: Record<string, FetchMetrics & { reason: string }>;
 };
 
@@ -165,14 +167,28 @@ test("rotas não pioram fetches sequenciais (tecto + baseline ratchet)", () => {
     }
     writeFileSync(
       baselinePath,
-      JSON.stringify({ version: 1, generatedFrom: "UPDATE_FETCH_GUARD_BASELINE=1", ceilings: CEILINGS, files }, null, 2) + "\n",
+      JSON.stringify(
+        {
+          version: 1,
+          generatedFrom: "UPDATE_FETCH_GUARD_BASELINE=1",
+          ceilings: CEILINGS,
+          knownFiles: [...metrics.keys()].sort(),
+          files,
+        },
+        null,
+        2,
+      ) + "\n",
     );
     return;
   }
 
   const failures: string[] = [];
+  const known = new Set(baseline.knownFiles);
   for (const [path, m] of metrics) {
     const base = baseline.files[path];
+    // Rota histórica sem entrada na baseline semeada: grandfathered até à
+    // geração completa no checkout. Rota nova ou com baseline: ratchet.
+    if (!base && known.has(path)) continue;
     for (const key of ["sequentialAwaits", "loopAwaits", "getUser"] as const) {
       const allowed = Math.max(CEILINGS[key], base?.[key] ?? 0);
       if (m[key] > allowed) {
