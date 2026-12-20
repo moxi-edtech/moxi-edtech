@@ -195,3 +195,118 @@ BEGIN
   PERFORM dblink_disconnect('b');
   RAISE NOTICE 'fiscal provider concurrency: 7/7 races passed';
 END $$;
+
+-- Worker leases and fencing under real concurrency (migration 20280326000200).
+INSERT INTO public.fiscal_empresas VALUES
+ ('00000000-0000-4000-8000-000000000009'),
+ ('00000000-0000-4000-8000-000000000010');
+INSERT INTO public.fiscal_provider_connections(id,empresa_id,provider_code,environment,status) VALUES
+ ('00000000-0000-4000-8000-00000000c009','00000000-0000-4000-8000-000000000009','mock','sandbox','active'),
+ ('00000000-0000-4000-8000-00000000c010','00000000-0000-4000-8000-000000000010','mock','sandbox','active');
+
+-- Work left queued by the outbox races above must not be claimed by the worker races.
+UPDATE public.fiscal_provider_connections SET status = 'disabled'
+WHERE status = 'active'
+  AND empresa_id NOT IN ('00000000-0000-4000-8000-000000000009','00000000-0000-4000-8000-000000000010');
+
+-- Superuser session for committed setup (lease expiry simulation), outside the races.
+CREATE FUNCTION pg_temp.open_admin(p_conn text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM dblink_connect(p_conn, current_setting('fiscal_test.conn'));
+END $$;
+
+DO $$
+DECLARE
+  e9 constant text := '00000000-0000-4000-8000-000000000009';
+  c9 constant text := '00000000-0000-4000-8000-00000000c009';
+  e10 constant text := '00000000-0000-4000-8000-000000000010';
+  c10 constant text := '00000000-0000-4000-8000-00000000c010';
+  pid_a int := pg_temp.open_session('a');
+  pid_b int := pg_temp.open_session('b');
+  op91 text; op92 text; op93 text; op94 text; op101 text;
+  got_a text; got_b text;
+  res text;
+  n int;
+BEGIN
+  PERFORM pg_temp.open_admin('adm');
+  -- Claims that must never wait fail fast instead of hanging the suite.
+  PERFORM dblink_exec('a', 'SET statement_timeout = ''5s''');
+  PERFORM dblink_exec('b', 'SET statement_timeout = ''5s''');
+  op91 := pg_temp.run('adm', pg_temp.enqueue_sql(e9,c9,gen_random_uuid()::text,'k-91','{}'));
+  op92 := pg_temp.run('adm', pg_temp.enqueue_sql(e9,c9,gen_random_uuid()::text,'k-92','{}'));
+
+  -- K1 Two workers claim at once: SKIP LOCKED hands out distinct operations, nobody waits.
+  PERFORM dblink_exec('a','BEGIN');
+  got_a := pg_temp.run('a', 'SELECT string_agg(operation_id::text || '':'' || fencing_token, '','') FROM public.fiscal_provider_claim_sandbox(''worker-a'',60,1)');
+  PERFORM dblink_exec('b','BEGIN');
+  got_b := pg_temp.run('b', 'SELECT string_agg(operation_id::text || '':'' || fencing_token, '','') FROM public.fiscal_provider_claim_sandbox(''worker-b'',60,1)');
+  PERFORM dblink_exec('a','COMMIT');
+  PERFORM dblink_exec('b','COMMIT');
+  IF got_a IS NULL OR got_b IS NULL OR got_a = got_b
+     OR NOT (got_a || ',' || got_b IN (op91 || ':1,' || op92 || ':1', op92 || ':1,' || op91 || ':1')) THEN
+    RAISE EXCEPTION 'K1 concurrent claims overlapped or missed work: % / %', got_a, got_b;
+  END IF;
+
+  -- K2 Stale holder races the reclaimer: it waits for the reclaim, then is fenced out.
+  op93 := pg_temp.run('adm', pg_temp.enqueue_sql(e9,c9,gen_random_uuid()::text,'k-93','{}'));
+  res := pg_temp.run('a', 'SELECT count(*)::text FROM public.fiscal_provider_claim_sandbox(''worker-a'',60,1)');
+  IF res <> '1' THEN RAISE EXCEPTION 'K2 setup claim failed: %', res; END IF;
+  PERFORM dblink_exec('adm', format('UPDATE public.fiscal_operation_processing SET lease_expires_at = now() - interval ''1 second'' WHERE operation_id = %L', op93));
+  PERFORM dblink_exec('b','BEGIN');
+  res := pg_temp.run('b', format('SELECT mode || '':'' || fencing_token FROM public.fiscal_provider_claim_sandbox(''worker-b'',60,1) WHERE operation_id = %L', op93));
+  IF res IS DISTINCT FROM 'reconcile:2' THEN RAISE EXCEPTION 'K2 reclaim expected reconcile:2, got %', res; END IF;
+  PERFORM dblink_exec('a','SET statement_timeout = 0');
+  PERFORM dblink_exec('a','BEGIN');
+  PERFORM pg_temp.send('a', format('SELECT public.fiscal_provider_complete_sandbox(%L::uuid,1,''issued'',''stale-doc'',''stale-number'')', op93));
+  PERFORM pg_temp.await_blocked(pid_a, pid_b, 'K2');
+  PERFORM dblink_exec('b','COMMIT');
+  res := pg_temp.collect('a');
+  PERFORM dblink_exec('a','ROLLBACK');
+  PERFORM dblink_exec('a','SET statement_timeout = ''5s''');
+  IF res NOT LIKE 'ERROR:55000:%FISCAL_LEASE_FENCED%' THEN RAISE EXCEPTION 'K2 stale completion not fenced: %', res; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.fiscal_operation_processing
+                 WHERE operation_id = op93::uuid AND status = 'leased' AND fencing_token = 2
+                   AND lease_owner = 'worker-b' AND external_document_id IS NULL) THEN
+    RAISE EXCEPTION 'K2 stale holder changed state';
+  END IF;
+
+  -- K3 Current holder completing after expiry beats a reclaimer, which skips without waiting.
+  op94 := pg_temp.run('adm', pg_temp.enqueue_sql(e9,c9,gen_random_uuid()::text,'k-94','{}'));
+  res := pg_temp.run('a', 'SELECT count(*)::text FROM public.fiscal_provider_claim_sandbox(''worker-a'',60,1)');
+  IF res <> '1' THEN RAISE EXCEPTION 'K3 setup claim failed: %', res; END IF;
+  PERFORM dblink_exec('adm', format('UPDATE public.fiscal_operation_processing SET lease_expires_at = now() - interval ''1 second'' WHERE operation_id = %L', op94));
+  PERFORM dblink_exec('a','BEGIN');
+  res := pg_temp.run('a', format('SELECT public.fiscal_provider_complete_sandbox(%L::uuid,1,''issued'',''doc-94'',''SIM/94'')', op94));
+  IF res <> 'succeeded' THEN RAISE EXCEPTION 'K3 holder completion failed: %', res; END IF;
+  res := pg_temp.run('b', format('SELECT count(*)::text FROM public.fiscal_provider_claim_sandbox(''worker-b'',60,10) WHERE operation_id = %L', op94));
+  IF res <> '0' THEN RAISE EXCEPTION 'K3 locked operation reclaimed: %', res; END IF;
+  PERFORM dblink_exec('a','COMMIT');
+  res := pg_temp.run('b', format('SELECT count(*)::text FROM public.fiscal_provider_claim_sandbox(''worker-b'',60,10) WHERE operation_id = %L', op94));
+  IF res <> '0' THEN RAISE EXCEPTION 'K3 completed operation reclaimed: %', res; END IF;
+  SELECT count(*) INTO n FROM public.fiscal_operation_events WHERE operation_id = op94::uuid AND event_type = 'reclaimed';
+  IF n <> 0 OR NOT EXISTS (SELECT 1 FROM public.fiscal_operation_processing
+                           WHERE operation_id = op94::uuid AND status = 'succeeded' AND fencing_token = 1) THEN
+    RAISE EXCEPTION 'K3 completion lost to reclaim';
+  END IF;
+
+  -- K4 Disable in flight: the claim waits on the connection and then claims nothing.
+  op101 := pg_temp.run('adm', pg_temp.enqueue_sql(e10,c10,gen_random_uuid()::text,'k-101','{}'));
+  PERFORM dblink_exec('b','BEGIN');
+  PERFORM dblink_exec('b', format('UPDATE public.fiscal_provider_connections SET status = ''disabled'' WHERE id = %L', c10));
+  PERFORM dblink_exec('a','SET statement_timeout = 0');
+  PERFORM dblink_exec('a','BEGIN');
+  PERFORM pg_temp.send('a', format('SELECT count(*)::text FROM public.fiscal_provider_claim_sandbox(''worker-a'',60,10) WHERE operation_id = %L', op101));
+  PERFORM pg_temp.await_blocked(pid_a, pid_b, 'K4');
+  PERFORM dblink_exec('b','COMMIT');
+  res := pg_temp.collect('a');
+  PERFORM dblink_exec('a','COMMIT');
+  IF res IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'K4 claim on disabled connection: %', res; END IF;
+  IF (SELECT status FROM public.fiscal_operation_processing WHERE operation_id = op101::uuid) <> 'queued' THEN
+    RAISE EXCEPTION 'K4 queued work changed on disabled connection';
+  END IF;
+
+  PERFORM dblink_disconnect('a');
+  PERFORM dblink_disconnect('b');
+  PERFORM dblink_disconnect('adm');
+  RAISE NOTICE 'fiscal provider worker concurrency: 4/4 races passed';
+END $$;

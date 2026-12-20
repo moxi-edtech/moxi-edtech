@@ -3,11 +3,20 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql'
+      - 'supabase/migrations/20280326000200_fiscal_provider_worker_leases_sandbox.sql'
       - 'supabase/ops/tests/fiscal_provider_pg17_*'
+      - 'apps/web/src/lib/fiscal/providers/**'
+      - 'apps/web/tests/unit/fiscal-provider-*.spec.ts'
       - '.github/workflows/fiscal-provider-pg17.yml'
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  PGHOST: localhost
+  PGPORT: "5432"
+  PGUSER: postgres
+  PGPASSWORD: postgres
+  PGDATABASE: fiscal_provider_test
 jobs:
   postgres17:
     name: Sandbox outbox, tenant isolation and grants
@@ -27,20 +36,16 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    env:
-      PGHOST: localhost
-      PGPORT: "5432"
-      PGUSER: postgres
-      PGPASSWORD: postgres
-      PGDATABASE: fiscal_provider_test
     steps:
       - uses: actions/checkout@v4
-      - name: Apply exact migration and test in disposable database
+      - name: Apply exact migrations and test in disposable database
         run: |
           set -euo pipefail
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000200_fiscal_provider_worker_leases_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_worker_assert.sql
       - name: Real concurrent transactions (two sessions via dblink)
         run: |
           set -euo pipefail
@@ -48,3 +53,47 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 \
             -v conn="host=localhost port=5432 dbname=${PGDATABASE} user=${PGUSER} password=${PGPASSWORD}" \
             -f supabase/ops/tests/fiscal_provider_pg17_concurrency.sql
+
+  worker:
+    name: Provider contract and sandbox worker (unit + PG17 integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fiscal_provider_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fiscal_provider_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare disposable database
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000200_fiscal_provider_worker_leases_sandbox.sql
+      - name: Provider contract, worker decisions and real lifecycle against PG17
+        env:
+          FISCAL_PROVIDER_PG_URL: postgres://postgres:postgres@localhost:5432/fiscal_provider_test
+        run: |
+          cd apps/web
+          node --test --import tsx \
+            tests/unit/fiscal-provider-foundation.spec.ts \
+            tests/unit/fiscal-provider-worker.spec.ts \
+            tests/unit/fiscal-provider-worker-pg.spec.ts
