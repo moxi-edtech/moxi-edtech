@@ -11,6 +11,10 @@ BEGIN
   IF NOT has_function_privilege('authenticated', fn, 'EXECUTE') THEN
     RAISE EXCEPTION 'authenticated cannot execute school observability contract';
   END IF;
+  IF NOT has_function_privilege('authenticated', 'klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'klasse_super_admin_private.school_observability_v1(uuid,text,integer,integer,timestamptz,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'private reader delegation ACL mismatch';
+  END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_proc p
     WHERE p.oid = fn AND p.prosecdef = false
@@ -72,6 +76,7 @@ DECLARE
   v_session uuid;
   v_school uuid;
   v_payload jsonb;
+  v_section text;
 BEGIN
   SELECT user_id,session_id,school_id INTO v_uid,v_session,v_school FROM _obs_live_fixture LIMIT 1;
 
@@ -92,6 +97,23 @@ BEGIN
      OR v_payload->'school' ? 'settings' THEN
     RAISE EXCEPTION 'global summary contract leaked or is incomplete: %',v_payload;
   END IF;
+
+  FOREACH v_section IN ARRAY ARRAY['presence','access','activity'] LOOP
+    v_payload := public.klasse_admin_school_observability_v1(v_school,v_section,1,1,NULL,NULL);
+    IF v_payload->>'ok' IS DISTINCT FROM 'true'
+       OR v_payload->>'section' IS DISTINCT FROM v_section
+       OR jsonb_typeof(v_payload->'items') IS DISTINCT FROM 'array'
+       OR jsonb_array_length(v_payload->'items') > 1 THEN
+      RAISE EXCEPTION 'invalid section payload or limit: %',v_section;
+    END IF;
+  END LOOP;
+
+  BEGIN
+    PERFORM public.klasse_admin_school_observability_v1(v_school,'activity',2,50,NULL,NULL);
+    RAISE EXCEPTION 'invalid period accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    NULL;
+  END;
 
   BEGIN
     PERFORM public.klasse_admin_school_observability_v1(v_school,'unknown',1,50,NULL,NULL);
