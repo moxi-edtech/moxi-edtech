@@ -1,0 +1,87 @@
+name: Finance roster and portal SWR — isolated authenticated acceptance
+on:
+  pull_request:
+    paths:
+      - 'apps/web/src/app/api/financeiro/alunos/route.ts'
+      - 'apps/web/src/lib/financeiro/roster-pagination.ts'
+      - 'apps/web/tests/manual/finance-roster-803.http.mts'
+      - 'apps/web/src/components/aluno/usePortalSWR.ts'
+      - 'apps/web/src/components/aluno/portal-swr-scope.ts'
+      - 'apps/web/visual-harness/warp-swr/**'
+      - 'supabase/ops/tests/finance_roster_803_fixture.sql'
+      - '.github/workflows/finance-roster-803-auth-http.yml'
+permissions:
+  contents: read
+jobs:
+  finance-auth-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - run: pnpm install --frozen-lockfile
+      - name: Start isolated Auth and PostgREST with a 700-row cap
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/klasse-803-auth"
+          cd "$RUNNER_TEMP/klasse-803-auth"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/; s/^max_rows = [0-9]+/max_rows = 700/' supabase/config.toml
+          grep -qx 'major_version = 17' supabase/config.toml
+          grep -qx 'max_rows = 700' supabase/config.toml
+          supabase start --exclude edge-runtime > /tmp/klasse-803-start.log 2>&1
+      - name: Seed only the synthetic finance fixture
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/klasse-803-auth"
+          db="$(supabase status -o json | python3 -c 'import sys,json,urllib.parse; d=json.load(sys.stdin)["DB_URL"]; assert urllib.parse.urlparse(d).hostname=="127.0.0.1"; print(d)')"
+          psql "$db" -X -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/supabase/ops/tests/finance_roster_803_fixture.sql"
+      - name: Real GoTrue sessions and school-isolated HTTP roster
+        working-directory: apps/web
+        run: KLASSE_803_DISPOSABLE_STACK="$RUNNER_TEMP/klasse-803-auth" node --import tsx tests/manual/finance-roster-803.http.mts
+      - name: Install isolated Chromium runner
+        run: |
+          npm --prefix "$RUNNER_TEMP/klasse-803-playwright" install --no-save playwright@1.57.0
+          "$RUNNER_TEMP/klasse-803-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Student portal SWR with real GoTrue sessions
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          (
+            cd "$RUNNER_TEMP/klasse-803-auth"
+            supabase status -o json
+          ) > "$RUNNER_TEMP/klasse-803-status.json"
+          chmod 600 "$RUNNER_TEMP/klasse-803-status.json"
+          status="$RUNNER_TEMP/klasse-803-status.json"
+          read_key() { python3 -c 'import sys,json; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$status" "$1"; }
+          export NEXT_PUBLIC_SUPABASE_URL="$(read_key API_URL)"
+          export NEXT_PUBLIC_SUPABASE_ANON_KEY="$(read_key ANON_KEY)"
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/klasse-803-playwright/node_modules/playwright/index.mjs"
+          pnpm exec vite --config visual-harness/warp-swr/vite.config.ts > "$RUNNER_TEMP/klasse-803-vite.log" 2>&1 &
+          vite_pid=$!
+          trap 'kill "$vite_pid" 2>/dev/null || true; rm -f "$status"' EXIT
+          for n in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:4797/ >/dev/null 2>&1; then break; fi
+            if ! kill -0 "$vite_pid" 2>/dev/null; then tail -40 "$RUNNER_TEMP/klasse-803-vite.log"; exit 1; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4797/ >/dev/null
+          WARP_SWR_LOCAL_SERVICE_ROLE_KEY="$(read_key SERVICE_ROLE_KEY)" node visual-harness/warp-swr/auth.mjs
+      - name: Stop disposable stack
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/klasse-803-auth/supabase/config.toml" ]; then
+            cd "$RUNNER_TEMP/klasse-803-auth"
+            supabase stop --no-backup
+          fi
