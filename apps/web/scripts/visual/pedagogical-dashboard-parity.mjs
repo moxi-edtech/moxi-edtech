@@ -12,7 +12,7 @@ const names=[
  ["Planos por rever","Revisão de planos de aula","Equações"],
  ["Reabertura de notas","Reabertura de notas","Por decidir"],
  ["Foco da operação","Foco da operação","Turmas pendentes"],
- ["Conclusão das notas","Conclusão das notas","10.ª A · Matemática"],
+ ["Conclusão das notas","Conclusão das notas","Faltam (1)"],
  ["Quadro de Horários","Quadro de horários","Horários das turmas"],
  ["Central de provas","Central de provas","Ainda não existem provas."],
  ["Alunos","Alunos","564"],
