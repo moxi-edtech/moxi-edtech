@@ -156,3 +156,6 @@ validator-package.json
 apps/formacao/.cloudflare/
 apps/formacao/.vinext/
 scripts/ci/__pycache__/
+
+# Python bytecode caches (local test runs)
+__pycache__/
