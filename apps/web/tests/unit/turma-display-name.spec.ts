@@ -44,7 +44,10 @@ test("compact labels omit metadata already shown in separate columns", () => {
 test("primary filters remain independent of the result page, class is server scoped and rows are measured", () => {
   const component = readFileSync(new URL("../../src/components/secretaria/TurmasListClient.tsx", import.meta.url), "utf8");
   const api = readFileSync(new URL("../../src/app/api/escolas/[id]/turmas/route.ts", import.meta.url), "utf8");
-  assert.match(component, /Mais filtros/);
+  const filters = readFileSync(new URL("../../src/components/secretaria/TurmaDirectoryFilters.tsx", import.meta.url), "utf8");
+  assert.match(component, /import FilterBar, .*from "\.\/TurmaDirectoryFilters"/);
+  assert.match(component, /<FilterBar\b/);
+  assert.match(filters, /Mais filtros/);
   assert.match(component, /loadCatalog\("\/cursos"\)/);
   assert.match(component, /loadCatalog\("\/classes"\)/);
   assert.match(component, /params\.set\("classe_id", filters\.classe\)/);

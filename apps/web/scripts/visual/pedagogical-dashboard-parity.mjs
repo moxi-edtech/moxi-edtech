@@ -68,7 +68,11 @@ try{
     }
     const classListUrl=base+"/?module=turmas&role="+role+"&q=teste";
     await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
-    const filter=page.getByRole("textbox",{name:"Pesquisar turma"});
+    const filter=page.getByRole("searchbox",{name:"Pesquisar turma"});
+    assert.equal(await filter.inputValue(),"teste","Turmas restaura a pesquisa da URL");
+    await page.getByRole("combobox",{name:"Curso / Nível",exact:true}).waitFor();
+    await page.getByRole("combobox",{name:"Classe",exact:true}).waitFor();
+    await page.getByRole("combobox",{name:"Turno",exact:true}).waitFor();
     await filter.fill("Manter filtro");
     const timetableTrigger=page.getByRole("button",{name:"Horário de 10.ª A",exact:true});
     await timetableTrigger.click();
