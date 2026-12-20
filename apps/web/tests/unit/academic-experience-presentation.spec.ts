@@ -122,17 +122,15 @@ test("reopening status is plain language and expiry is its own state", () => {
   assert.equal(reopeningStatusLabel("CODIGO_INTERNO"), "Estado por confirmar");
 });
 
-test("approval impact names the scope and separates approval from effective entry", () => {
+test("approval impact is one factual line: who, turma, disciplina, duration", () => {
   const impact = reopeningDecisionImpact("APROVADO", {
     professor: "Ana Miguel", turma: "7ª A", disciplina: "Matemática", anoLectivo: 2026, trimestre: 2,
   }, 24);
-  assert.match(impact, /Ana Miguel · 7ª A · Matemática · 2\.º trimestre · ano lectivo 2026/);
-  assert.match(impact, /24 hora\(s\)/);
-  assert.match(impact, /Não altera nenhuma nota/);
-  assert.match(impact, /só fica disponível se a atribuição do professor estiver activa/);
-  assert.doesNotMatch(impact, /ofertas/i);
+  assert.equal(impact, "Aprovar a reabertura para Ana Miguel · 7ª A · Matemática · 2.º trimestre · ano lectivo 2026, durante 24 horas.");
+  assert.doesNotMatch(impact, /ofertas|servidor|garante|não altera/i);
   const revoke = reopeningDecisionImpact("EXPIRADO", { professor: "Ana Miguel", turma: "7ª A", disciplina: "Matemática", trimestre: 2 });
-  assert.match(revoke, /notas já guardadas não são apagadas/);
+  assert.equal(revoke, "Revogar a autorização de Ana Miguel · 7ª A · Matemática · 2.º trimestre.");
+  assert.equal(reopeningDecisionImpact("REJEITADO", { professor: "Ana Miguel", turma: "7ª A", disciplina: "Matemática", trimestre: 2 }), "Rejeitar o pedido de Ana Miguel · 7ª A · Matemática · 2.º trimestre. O professor vê o motivo.");
 });
 
 test("decision success requires the server item in the requested state", () => {
@@ -140,7 +138,10 @@ test("decision success requires the server item in the requested state", () => {
   assert.equal(reopeningDecisionMatches({ ok: true, item: { id: "r1", status: "PENDENTE" } }, "r1", "APROVADO"), false);
   assert.equal(reopeningDecisionMatches({ ok: true }, "r1", "APROVADO"), false);
   assert.equal(reopeningDecisionMatches(null, "r1", "APROVADO"), false);
-  assert.match(reopeningDecisionConfirmed("APROVADO", 24), /não garante por si só o lançamento/);
+  assert.equal(reopeningDecisionConfirmed("APROVADO", 24), "Reabertura aprovada por 24 horas.");
+  assert.equal(reopeningDecisionConfirmed("APROVADO", 1), "Reabertura aprovada por 1 hora.");
+  assert.equal(reopeningDecisionConfirmed("EXPIRADO"), "Autorização revogada.");
+  assert.equal(reopeningDecisionConfirmed("REJEITADO"), "Pedido rejeitado. O professor vê o motivo.");
 });
 
 test("institutional consultation declares unsupported filters instead of failing generically", () => {
