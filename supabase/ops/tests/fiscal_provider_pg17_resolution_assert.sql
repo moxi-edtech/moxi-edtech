@@ -174,10 +174,25 @@ BEGIN
     UPDATE public.fiscal_operation_processing SET status = 'retry', last_error_code = 'X' WHERE operation_id = op_requeue;
     RAISE EXCEPTION 'D7 service_role revived a dead operation';
   EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+  -- The pointer still names the decision already used: re-pointing it is not a new decision.
   BEGIN
     UPDATE public.fiscal_operation_processing p SET status = 'reconcile', resolution_id = r.id
     FROM public.fiscal_operation_resolutions r
     WHERE r.operation_id = op_requeue AND p.operation_id = op_requeue;
+    RAISE EXCEPTION 'D7 used resolution replayed';
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+  -- Second death after a second decision: the first decision (older token) cannot be replayed.
+  PERFORM set_config('role','authenticated',true);
+  PERFORM set_config('request.jwt.claim.sub',admin::text,true);
+  res := public.fiscal_provider_resolve_dead_sandbox(op_requeue,'requeue_reconcile','still unknown, verify once more','k-requeue-2');
+  PERFORM set_config('role','service_role',true);
+  SELECT * INTO l FROM public.fiscal_provider_claim_sandbox('worker-c',60,50) x WHERE x.operation_id = op_requeue;
+  st := public.fiscal_provider_complete_sandbox(op_requeue,l.fencing_token,'unknown');
+  IF st <> 'dead' OR l.fencing_token <> 3 THEN RAISE EXCEPTION 'D7 second supervised attempt: % token %', st, l.fencing_token; END IF;
+  BEGIN
+    UPDATE public.fiscal_operation_processing p SET status = 'reconcile', resolution_id = r.id
+    FROM public.fiscal_operation_resolutions r
+    WHERE r.operation_id = op_requeue AND r.idempotency_key = 'k-requeue' AND p.operation_id = op_requeue;
     RAISE EXCEPTION 'D7 stale resolution replayed';
   EXCEPTION WHEN check_violation THEN NULL; END;
   BEGIN
@@ -218,7 +233,7 @@ BEGIN
   SELECT count(*) INTO n FROM public.fiscal_operation_events e2
   JOIN public.fiscal_operation_resolutions r ON r.id = e2.resolution_id
   WHERE e2.event_type = 'resolved' AND r.empresa_id = e;
-  IF n <> 4 THEN RAISE EXCEPTION 'D9 expected 4 resolved events, got %', n; END IF;
+  IF n <> 5 THEN RAISE EXCEPTION 'D9 expected 5 resolved events, got %', n; END IF;
 
   RAISE NOTICE 'fiscal provider dead resolution: D1-D9 passed';
 END $$;
