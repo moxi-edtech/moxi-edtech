@@ -70,15 +70,22 @@ BEGIN
     RAISE EXCEPTION 'DATA: rematricula_em_massa não encontrada';
   END IF;
 
+  -- Idempotent: already patched => nothing to do.
+  IF position('financial_suspension'') AND v_balance > 0' IN v_definition) > 0 THEN
+    RETURN;
+  END IF;
+
+  -- Scoped patch: the guard marker must occur EXACTLY once. replace() would
+  -- silently rewrite every occurrence, including unrelated balance checks.
+  IF (length(v_definition) - length(replace(v_definition, 'IF v_balance > 0 THEN', ''))) / length('IF v_balance > 0 THEN') <> 1 THEN
+    RAISE EXCEPTION 'DATA: guard de dívida de rematricula_em_massa não é único (esperado 1 ocorrência)';
+  END IF;
+
   v_updated := replace(
     v_definition,
     'IF v_balance > 0 THEN',
     'IF public.school_finance_allows_operation(p_escola_id, ''financial_suspension'') AND v_balance > 0 THEN'
   );
-
-  IF v_updated = v_definition THEN
-    RAISE EXCEPTION 'DATA: guard de dívida de rematricula_em_massa não encontrado';
-  END IF;
 
   EXECUTE v_updated;
 END;

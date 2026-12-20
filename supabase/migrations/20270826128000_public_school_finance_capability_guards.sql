@@ -10,33 +10,36 @@ BEGIN;
 --   mixed            => one-off student payments only; recurring tuition is
 --                       intentionally NOT inferred from this ambiguous label
 --
--- Existing schools without an active profile keep the legacy "tuition"
--- fallback. This preserves compatibility while all provisioned schools are
--- expected to have an active school_operating_profiles row.
+-- Fail closed: a school without an active school_operating_profiles row has
+-- no finance model, and every transactional finance operation is refused
+-- until a profile is provisioned (see the backfill check in the PR). There is
+-- deliberately NO implicit "tuition" fallback.
 -- ---------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.school_finance_model(
   p_school_id uuid
 )
 RETURNS text
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public, pg_catalog, pg_temp
 AS $$
-  SELECT COALESCE(
-    (
-      SELECT p.finance_model
-      FROM public.school_operating_profiles p
-      WHERE p.school_id = p_school_id
-        AND p.status = 'active'
-        AND p.effective_from <= CURRENT_DATE
-        AND (p.effective_until IS NULL OR p.effective_until >= CURRENT_DATE)
-      ORDER BY p.effective_from DESC, p.created_at DESC
-      LIMIT 1
-    ),
-    'tuition'
-  );
+DECLARE
+  v_model text;
+BEGIN
+  SELECT p.finance_model
+    INTO v_model
+  FROM public.school_operating_profiles p
+  WHERE p.school_id = p_school_id
+    AND p.status = 'active'
+    AND p.effective_from <= CURRENT_DATE
+    AND (p.effective_until IS NULL OR p.effective_until >= CURRENT_DATE)
+  ORDER BY p.effective_from DESC, p.created_at DESC
+  LIMIT 1;
+
+  RETURN v_model; -- NULL = no active profile => fail closed
+END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.school_finance_allows_operation(
@@ -52,7 +55,12 @@ AS $$
 DECLARE
   v_model text := public.school_finance_model(p_school_id);
 BEGIN
-  RETURN CASE p_operation
+  -- NULL model (no active profile) must never allow anything.
+  IF v_model IS NULL THEN
+    RETURN false;
+  END IF;
+
+  RETURN coalesce(CASE p_operation
     WHEN 'recurring_tuition' THEN v_model = 'tuition'
     WHEN 'financial_suspension' THEN v_model = 'tuition'
     WHEN 'finance_charge_message' THEN v_model = 'tuition'
@@ -60,7 +68,7 @@ BEGIN
     WHEN 'emolument' THEN v_model IN ('tuition', 'emoluments_only', 'mixed')
     WHEN 'student_payment' THEN v_model IN ('tuition', 'emoluments_only', 'mixed')
     ELSE false
-  END;
+  END, false);
 END;
 $$;
 
@@ -88,10 +96,17 @@ $$;
 
 REVOKE ALL ON FUNCTION public.school_finance_model(uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.school_finance_allows_operation(uuid, text) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.assert_school_finance_operation(uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.school_finance_model(uuid) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.school_finance_allows_operation(uuid, text) TO authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.assert_school_finance_operation(uuid, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.assert_school_finance_operation(uuid, text) FROM PUBLIC, anon, authenticated;
+
+-- These helpers are used only by the triggers below (which run as the owner)
+-- and by backend jobs. They are NOT callable by end-user sessions: exposing
+-- them to `authenticated` let any logged-in user probe any school's finance
+-- model by school_id (cross-tenant read). No app code calls them via RPC.
+REVOKE ALL ON FUNCTION public.school_finance_model(uuid) FROM authenticated;
+REVOKE ALL ON FUNCTION public.school_finance_allows_operation(uuid, text) FROM authenticated;
+GRANT EXECUTE ON FUNCTION public.school_finance_model(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.school_finance_allows_operation(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.assert_school_finance_operation(uuid, text) TO service_role;
 
 -- Do not hardcode legal eligibility by school_sector. Finance permissions
 -- derive from the reviewed finance_model and can be configured independently.
