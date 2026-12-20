@@ -15,10 +15,19 @@ BEGIN
     (v_public_budget, 'public', 'budget'),
     (v_public_emoluments, 'public', 'emoluments_only');
 
-  -- Never infer legal prohibitions from the sector. A public school can be
-  -- explicitly configured to the tuition model after institutional review.
-  INSERT INTO public.school_operating_profiles(school_id, school_sector, finance_model)
-  VALUES (gen_random_uuid(), 'public', 'tuition');
+  -- PUB-001: a public school can never be configured to recurring tuition.
+  BEGIN
+    INSERT INTO public.school_operating_profiles(school_id, school_sector, finance_model)
+    VALUES (gen_random_uuid(), 'public', 'tuition');
+    RAISE EXCEPTION 'REGRESSION: public + tuition profile was accepted';
+  EXCEPTION WHEN check_violation THEN
+    NULL; -- expected
+  END;
+
+  -- Fail closed: school without an active profile allows no finance operation.
+  IF public.school_finance_allows_operation(gen_random_uuid(), 'student_payment') THEN
+    RAISE EXCEPTION 'REGRESSION: school without profile allowed student payment';
+  END IF;
 
   IF NOT public.school_finance_allows_operation(v_private, 'recurring_tuition') THEN
     RAISE EXCEPTION 'REGRESSION: private tuition lost recurring tuition';

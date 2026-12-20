@@ -10,6 +10,29 @@ BEGIN;
 --   mixed            => one-off student payments only; recurring tuition is
 --                       intentionally NOT inferred from this ambiguous label
 --
+-- Rule PUB-001 (product decision): a public school never runs recurring
+-- tuition. Enforced at the table, so no RPC or direct write can bypass it.
+-- Abort rather than silently rewrite existing rows if any conflict exists.
+DO $pub001$
+DECLARE
+  v_conflicts integer;
+BEGIN
+  SELECT count(*) INTO v_conflicts
+  FROM public.school_operating_profiles
+  WHERE school_sector = 'public' AND finance_model = 'tuition';
+
+  IF v_conflicts > 0 THEN
+    RAISE EXCEPTION 'DATA: % perfil(is) public + tuition existente(s); corrigir antes de aplicar PUB-001', v_conflicts;
+  END IF;
+END;
+$pub001$;
+
+ALTER TABLE public.school_operating_profiles
+  DROP CONSTRAINT IF EXISTS school_operating_profiles_public_no_tuition;
+ALTER TABLE public.school_operating_profiles
+  ADD CONSTRAINT school_operating_profiles_public_no_tuition
+  CHECK (NOT (school_sector = 'public' AND finance_model = 'tuition'));
+
 -- Fail closed: a school without an active school_operating_profiles row has
 -- no finance model, and every transactional finance operation is refused
 -- until a profile is provisioned (see the backfill check in the PR). There is
