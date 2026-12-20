@@ -44,6 +44,9 @@ export async function GET(req:Request){
   const base={escolaId:school,anoLetivoId:year.id,periodoId:period.id,prazo_efectivo_em:period.prazo_efectivo_em??null,periodos:periods.map(p=>({id:p.id,numero:p.numero,prazo_efectivo_em:p.prazo_efectivo_em??null}))};
   const readPage=async(offset:number)=>{
    const {data,error}=await db.rpc("school_grade_progress_v1",{p_school:school,p_year:year.id,p_period:period.id,p_q:args.aggregate?"":args.q,p_state:args.aggregate?"todos":args.state,p_offset:offset}).abortSignal(req.signal);
+   // Code only, no identifiers: a silent 503 here hid an 8s statement
+   // timeout in production (2026-12-20) behind the generic panel message.
+   if(error)console.error("school_grade_progress_v1 failed",{code:error.code??null,offset});
    return {data,error};
   };
   if(!args.aggregate){
