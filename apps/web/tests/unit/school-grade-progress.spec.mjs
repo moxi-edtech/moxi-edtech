@@ -55,7 +55,7 @@ test("both director experiences reuse the on-demand component and distinct concl
  // modelo+regime+matrículas em paralelo; assert sem reler a turma).
  assert.match(panel,/documento:"0"/);
  assert.match(grid,/documento: z\.enum\(\['0', '1'\]\)/);
- assert.match(grid,/const turmaPromise = supabase/);
+ assert.match(grid,/const turmaPromise = Promise\.resolve\(supabase/);
  assert.match(grid,/\[membership, canWriteAcademic, canWritePending, authz, gradesRead\] = await Promise\.all/);
  assert.match(grid,/const assignmentPromise = \(async/);
  assert.match(grid,/\[modelo, regime, matriculasResult\] = await Promise\.all/);
