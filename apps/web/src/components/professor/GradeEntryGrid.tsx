@@ -876,7 +876,6 @@ export function GradeEntryGrid({
                 <div className="space-y-2 rounded-xl border border-border bg-background p-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs text-muted-foreground">A lançar nota para</p>
                       <p id={mobileGradeIdentity} className="h-10 overflow-y-auto break-words text-sm font-semibold leading-5" aria-live="polite" aria-atomic="true">{activeMobileRow.nome} · {activeMobileColumn.label}</p>
                     </div>
                     <button type="button" onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus} onClick={()=>stepMobile()}
