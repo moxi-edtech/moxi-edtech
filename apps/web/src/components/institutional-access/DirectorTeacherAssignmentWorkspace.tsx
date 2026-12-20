@@ -2,6 +2,8 @@
 
 import {useRouter} from "next/navigation";
 import {useRef,useState,useTransition} from "react";
+import TurmaDirectoryFilters,{DEFAULT_FILTERS,type ActiveFilters,type FilterCatalogItem} from "@/components/secretaria/TurmaDirectoryFilters";
+import type {academicTurmaDirectoryState} from "@/lib/ui/academic-turma-directory";
 import SecretaryCardView from "@/components/secretaria/TurmaDirectoryCards";
 import {HorariosWorkspace} from "@/components/escola/horarios/HorariosWorkspace";
 import {ModalShell} from "@/components/ui/ModalShell";
@@ -15,8 +17,14 @@ import TurmaCurriculoModal from "@/components/secretaria/TurmaCurriculoModal";
 import TurmaAtribuirProfessoresModal from "@/components/secretaria/TurmaAtribuirProfessoresModal";
 
 /** Thin host for the existing proposal/confirmation workflow. */
-export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year,classes,selected,truncated,timetable,classManagement,canEditTimetable,canReadTimetables=false,canManageCurriculum=false,canCloseAttendance=false,assignmentPermissions,teacherQuery="",teacherPage="",classQuery="",classStatus="ativo",rosterPage=1,rosterHasMore=false,area="docencia"}:{schoolId:string;yearId:string;year:number;classes:{id:string;nome:string;sala:string|null;capacity:number|null;updatedAt?:string|null;courseId?:string|null;gradeId?:string|null;turno?:string|null;turma_codigo?:string|null;classe?:{nome:string|null}|null;curso?:{nome:string|null}|null;horario_status?:TimetablePublicationState}[];selected:string;truncated:boolean;teacherQuery?:string;teacherPage?:string;classQuery?:string;classStatus?:"ativo"|"pendente";rosterPage?:number;rosterHasMore?:boolean;area?:"docencia"|"turmas"|"professores"|"horarios"|"frequencia";canEditTimetable?:boolean;canReadTimetables?:boolean;canManageCurriculum?:boolean;canCloseAttendance?:boolean;assignmentPermissions?:{assign:boolean;replace:boolean;remove:boolean;regime:boolean;syncTimetable?:boolean};timetable?:{state:TimetablePublicationState|null;lessonCount:number|null};classManagement?:{choices:ClassChoice[];polos:{id:string;nome:string}[];selected:ClassMetadata|null;canCreate?:boolean}}){
+export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year,classes,selected,truncated,timetable,classManagement,canEditTimetable,canReadTimetables=false,canManageCurriculum=false,canCloseAttendance=false,assignmentPermissions,teacherQuery="",teacherPage="",classQuery="",classDirectory,classStatus="ativo",rosterPage=1,rosterHasMore=false,area="docencia"}:{schoolId:string;yearId:string;year:number;classes:{id:string;nome:string;sala:string|null;capacity:number|null;updatedAt?:string|null;courseId?:string|null;gradeId?:string|null;turno?:string|null;turma_codigo?:string|null;classe?:{nome:string|null}|null;curso?:{nome:string|null}|null;horario_status?:TimetablePublicationState}[];selected:string;truncated:boolean;teacherQuery?:string;teacherPage?:string;classQuery?:string;classDirectory?:{state:ReturnType<typeof academicTurmaDirectoryState>;courses:FilterCatalogItem[];grades:FilterCatalogItem[];catalogError:boolean};classStatus?:"ativo"|"pendente";rosterPage?:number;rosterHasMore?:boolean;area?:"docencia"|"turmas"|"professores"|"horarios"|"frequencia";canEditTimetable?:boolean;canReadTimetables?:boolean;canManageCurriculum?:boolean;canCloseAttendance?:boolean;assignmentPermissions?:{assign:boolean;replace:boolean;remove:boolean;regime:boolean;syncTimetable?:boolean};timetable?:{state:TimetablePublicationState|null;lessonCount:number|null};classManagement?:{choices:ClassChoice[];polos:{id:string;nome:string}[];selected:ClassMetadata|null;canCreate?:boolean}}){
  const router=useRouter();
+ const directorySearch=classDirectory?.state.search??"";
+ const [searchEdit,setSearchEdit]=useState({base:directorySearch,value:directorySearch});
+ const searchDraft=searchEdit.base===directorySearch?searchEdit.value:directorySearch;
+ const setSearchDraft=(value:string)=>setSearchEdit({base:directorySearch,value});
+ const canAssign=assignmentPermissions?.assign===true;
+ const directoryFilters:ActiveFilters={...DEFAULT_FILTERS,curso:classDirectory?.state.course??"todos",classe:classDirectory?.state.grade??"todos",turno:classDirectory?.state.turno??"todos",status:classStatus==="pendente"?"pendente":"ativos"};
  const [changingTurma,startChangingTurma]=useTransition();
  const [assignmentBusy,setAssignmentBusy]=useState(false);
  const [curriculumTurmaId,setCurriculumTurmaId]=useState<string|null>(null);
@@ -38,7 +46,17 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
   if(id)params.set("turma",id);
   startChangingTurma(()=>navigate(base+"?"+params.toString()));
  };
- const rosterHref=(page:number,id?:string)=>base+"?"+new URLSearchParams({area,q:classQuery,turma_page:String(page),...(area==="turmas"?{status:classStatus}:{}),...(id?{turma:id}:{})}).toString();
+ const rosterHref=(page:number,id?:string,filters=directoryFilters,query=classDirectory?directorySearch:classQuery)=>{
+  const params=new URLSearchParams({area,q:query,turma_page:String(page)});
+  if(area==="turmas"){
+   params.set("status",filters.status==="pendente"?"pendente":"ativo");
+   if(filters.curso!=="todos")params.set("curso_id",filters.curso);
+   if(filters.classe!=="todos")params.set("classe_id",filters.classe);
+   if(filters.turno!=="todos")params.set("turno",filters.turno);
+  }
+  if(id)params.set("turma",id);
+  return base+"?"+params.toString();
+ };
  const navigate=(url:string)=>{if(!closeGuardRef.current?.())router.push(url);};
  return <section className="space-y-4 rounded-xl border border-border bg-card p-4 md:p-5">
   {!(area==="horarios"&&turma&&canEditTimetable)&&<header><h2 className="font-semibold text-klasse-green">{area==="frequencia"?"Frequência":area==="horarios"?(turma?turma.nome:"Horários"):area==="turmas"?"Turmas":area==="professores"?"Atribuições docentes":"Turmas e docência"}</h2>
@@ -55,10 +73,14 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
     {area!=="professores"&&<button type="submit" className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Consultar</button>}
   </form>}
   {truncated&&<p role="status" className="text-sm text-muted-foreground">Lista limitada a 200 turmas. Utilize o filtro por nome para localizar outra turma.</p>}
-  {area!=="professores"&&!(area==="horarios"&&turma)&&<form action={base} method="GET" className="flex flex-wrap items-end gap-2" onSubmit={e=>{if(closeGuardRef.current?.())e.preventDefault();}}>
+  {area==="turmas"&&classDirectory&&!turma&&<TurmaDirectoryFilters academicOnly adminMode
+    filters={directoryFilters} onChange={filters=>navigate(rosterHref(1,undefined,{...directoryFilters,...filters},searchDraft))}
+    cursos={classDirectory.courses} classes={classDirectory.grades} catalogLoading={false} catalogError={classDirectory.catalogError} onRetryCatalog={()=>router.refresh()}
+    search={searchDraft} onSearch={setSearchDraft} onSearchSubmit={()=>navigate(rosterHref(1,undefined,directoryFilters,searchDraft))}
+    onClear={()=>{setSearchDraft("");navigate(rosterHref(1,undefined,DEFAULT_FILTERS,""));}}/>}
+  {area!=="professores"&&area!=="turmas"&&!(area==="horarios"&&turma)&&<form action={base} method="GET" className="flex flex-wrap items-end gap-2" onSubmit={e=>{if(closeGuardRef.current?.())e.preventDefault();}}>
    <input type="hidden" name="area" value={area}/>
    <label className="min-w-0 flex-1 space-y-1 text-sm font-medium"><span>Pesquisar turma</span><input name="q" defaultValue={classQuery} maxLength={80} className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
-   {area==="turmas"&&<label className="space-y-1 text-sm font-medium"><span>Estado</span><select name="status" defaultValue={classStatus} className="block rounded-xl border border-border bg-card px-3 py-2 text-sm"><option value="ativo">Activas</option><option value="pendente">Pendentes</option></select></label>}
    <button type="submit" className="rounded-xl border border-border px-3 py-2 text-sm font-medium">Pesquisar</button>
   </form>}
   {area==="horarios"&&!turma&&<HorariosWorkspace turmas={classes} loading={false} error={null} pageScoped readOnly={!canEditTimetable} onOpen={id=>navigate(rosterHref(rosterPage,id))} onRefresh={()=>router.refresh()}/>}
@@ -68,7 +90,7 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
     items={classes.map(c=>({id:c.id,nome:c.nome,ano_letivo:year,turma_codigo:c.turma_codigo??undefined,turno:c.turno??undefined,sala:c.sala??undefined,capacidade_maxima:c.capacity??undefined,classe_nome:c.classe?.nome??undefined,curso_nome:c.curso?.nome??undefined}))}
     detailHrefBase={base} detailHrefFor={item=>rosterHref(rosterPage,item.id)} secretariaBase={base} canManagePedagogy canPrint={false} nominalOrder="nome_asc" pedagogicoStats={{}} selectedIds={new Set()} onToggleSelect={()=>{}}
     onEdit={classManagement?item=>{const c=classes.find(row=>row.id===item.id);if(c)setEditingClass({id:c.id,nome:c.nome,sala:c.sala,capacity:c.capacity,updatedAt:c.updatedAt??null});}:undefined}
-    onAssignProfessors={item=>{setAssignmentClassId(item.id);setAssignmentsOpen(true);}}
+    onAssignProfessors={canAssign?item=>{setAssignmentClassId(item.id);setAssignmentsOpen(true);}:undefined}
     onOpenHorario={canReadTimetables?(item,trigger)=>{
       if(!canEditTimetable){navigate(base+"?"+new URLSearchParams({area:"horarios",turma:item.id}));return;}
       timetableTriggerRef.current=trigger;
@@ -98,10 +120,10 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
       curriculumScope={canManageCurriculum&&timetableTurma.courseId&&timetableTurma.gradeId?{courseId:timetableTurma.courseId,classId:timetableTurma.gradeId}:undefined}
       onResolveCurriculum={canManageCurriculum&&timetableTurma.courseId&&timetableTurma.gradeId?()=>navigate(base+"?"+new URLSearchParams({area:"curriculo",editarCurso:timetableTurma.courseId!,editarClasse:timetableTurma.gradeId!})):undefined}/>
   </ModalShell>}
-  {area!=="professores"&&area!=="horarios"&&area!=="frequencia"&&turma&&<><button type="button" className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-semibold text-klasse-green" onClick={()=>setAssignmentsOpen(true)}>Gerir atribuições docentes</button></>}
+  {area!=="professores"&&area!=="horarios"&&area!=="frequencia"&&turma&&canAssign&&<><button type="button" className="min-h-11 rounded-xl border border-border px-4 py-2 text-sm font-semibold text-klasse-green" onClick={()=>setAssignmentsOpen(true)}>Gerir atribuições docentes</button></>}
  {canManageCurriculum&&curriculumTurma&&<TurmaCurriculoModal key={yearId+":"+curriculumTurma.id} escolaId={schoolId} turma={{id:curriculumTurma.id,nome:curriculumTurma.nome,turma_codigo:curriculumTurma.turma_codigo??undefined,curso_nome:curriculumTurma.curso?.nome??undefined,classe_nome:curriculumTurma.classe?.nome??undefined}} isOpen turmaChoicesOnly onClose={()=>setCurriculumTurmaId(null)} onUpdated={()=>router.refresh()}/>}
  {area==="professores"&&changingTurma&&<p role="status" className="text-sm text-muted-foreground">A carregar turma…</p>}
  {area==="professores"&&turma&&<TurmaAtribuirProfessoresModal key={yearId+":"+turma.id} escolaId={schoolId} yearId={yearId} turma={{...turma,ano_letivo:year,curso_nome:turma.curso?.nome,classe_nome:turma.classe?.nome}} isOpen embedded permissions={assignmentPermissions} onBusyChange={setAssignmentBusy} onUpdated={()=>router.refresh()}/>}
- {area!=="professores"&&area!=="horarios"&&assignmentTurma&&<TurmaAtribuirProfessoresModal key={yearId+":"+assignmentTurma.id} escolaId={schoolId} yearId={yearId} turma={{...assignmentTurma,ano_letivo:year,curso_nome:assignmentTurma.curso?.nome,classe_nome:assignmentTurma.classe?.nome}} isOpen={assignmentsOpen} permissions={assignmentPermissions} onClose={()=>{setAssignmentsOpen(false);setAssignmentClassId(null);}} onUpdated={()=>router.refresh()}/>}
+ {area!=="professores"&&area!=="horarios"&&canAssign&&assignmentTurma&&<TurmaAtribuirProfessoresModal key={yearId+":"+assignmentTurma.id} escolaId={schoolId} yearId={yearId} turma={{...assignmentTurma,ano_letivo:year,curso_nome:assignmentTurma.curso?.nome,classe_nome:assignmentTurma.classe?.nome}} isOpen={assignmentsOpen} permissions={assignmentPermissions} onClose={()=>{setAssignmentsOpen(false);setAssignmentClassId(null);}} onUpdated={()=>router.refresh()}/>}
  </section>;
 }

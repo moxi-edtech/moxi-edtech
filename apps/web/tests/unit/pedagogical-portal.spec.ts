@@ -84,7 +84,7 @@ test("pedagogical class and teacher entries reuse one workspace and the existing
  assert.match(route,/const showClasses=query.area==="turmas"/);
  assert.match(route,/const showTeachers=query.area==="professores"/);
  assert.match(route,/const showAssignments=query.area==="docencia"\|\|showClasses\|\|showTeachers\|\|showTimetables/);
- assert.match(route,/if\(showAssignments&&!canAssign\)notFound\(\)/);
+ assert.match(route,/if\(showAssignments&&!showClasses&&!canAssign\)notFound\(\)/);
  assert.match(route,/const \[allowed,courseInstallAllowed,calendarSettingsAllowed,flowsAllowed,archiveAllowed,school,contract\]=await Promise\.all\(\[[\s\S]*?canUsePedagogicalCourseInstallScope\(db,authority,escolaId\)/);
  assert.match(route,/const canOpenCurriculum=canManage\|\|courseInstallAllowed/);
  assert.match(route,/pedagogicalNavigation\(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas\)/);
@@ -161,7 +161,7 @@ test("pedagogical lists share visual identity without importing administrative d
  assert.match(classes,/<select[^>]+name="turma"[^>]*>[\s\S]*?classes\.map/);
  assert.match(classes,/area==="professores"&&turma&&<TurmaAtribuirProfessoresModal[^\n]+isOpen embedded[^\n]+onBusyChange={setAssignmentBusy}/);
  assert.match(classes,/onChange={area==="professores"\?event=>selectAssignmentTurma/);
- assert.match(classes,/area!=="professores"&&area!=="horarios"&&assignmentTurma&&<TurmaAtribuirProfessoresModal/);
+ assert.match(classes,/area!=="professores"&&area!=="horarios"&&canAssign&&assignmentTurma&&<TurmaAtribuirProfessoresModal/);
  assert.doesNotMatch(classes,/turma_q/);
  assert.doesNotMatch(route,/turma_q/);
  assert.match(route,/if\(showTeachers\)\{[\s\S]*?scopedClasses\(\)\.range\(offset,offset\+rosterSize-1\)[\s\S]*?data:classes/);
