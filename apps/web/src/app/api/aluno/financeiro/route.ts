@@ -95,11 +95,16 @@ export async function GET(request: Request) {
     });
 
     // 2. Buscar Movimentos do Ledger (SSOT)
-    const { data: movimentos, error: ledgerError } = await supabase
+    // Num modelo sem propina, débitos históricos de mensalidade não aparecem como obrigação.
+    let ledgerQuery = supabase
       .from("financeiro_ledger")
       .select("*")
       .eq("aluno_id", alunoId)
-      .eq("escola_id", ctx.escolaId)
+      .eq("escola_id", ctx.escolaId);
+    if (!capabilities.recurringTuition) {
+      ledgerQuery = ledgerQuery.neq("origem", "mensalidade");
+    }
+    const { data: movimentos, error: ledgerError } = await ledgerQuery
       .order("data_movimento", { ascending: false }).order("id", { ascending: false });
 
     if (ledgerError) throw ledgerError;

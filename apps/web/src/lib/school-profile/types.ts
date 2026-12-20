@@ -23,7 +23,22 @@ export type SchoolOperatingProfile = {
   effectiveFrom?: string;
   effectiveUntil?: string | null;
   status?: "draft" | "scheduled" | "active" | "expired" | "archived";
+  /** True when no active profile row exists: every finance capability is off. */
+  missing?: boolean;
 };
+
+// Fail closed: used when no active profile exists. Mirrors the database rule
+// (school_finance_model is NULL => nothing is allowed). Never tuition.
+export const MISSING_PROFILE = (schoolId: string): SchoolOperatingProfile => ({
+  schoolId,
+  schoolSector: "private",
+  financeModel: "budget",
+  assessmentPolicy: "custom",
+  regulatoryProfile: "none",
+  documentProfile: "none",
+  status: "draft",
+  missing: true,
+});
 
 export const PRIVATE_DEFAULT_PROFILE = (schoolId: string): SchoolOperatingProfile => ({
   schoolId,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  MISSING_PROFILE,
   PRIVATE_DEFAULT_PROFILE,
   isValidSchoolFinanceCombination,
   type FinanceModel,
@@ -39,14 +40,26 @@ test("tuition model keeps legacy recurring and one-off finance", () => {
   assert.equal(canUseEmoluments(value), true);
 });
 
-test("budget model has no transactional student finance", () => {
+test("budget model: no recurring tuition, no ad-hoc student payments, but emolumentos and portal services", () => {
   const value = profile("budget");
+  assert.equal(canUseRecurringTuition(value), false);
+  assert.equal(canUseFinancialSuspension(value), false);
+  assert.equal(canUseFinanceChargeMessages(value), false);
+  assert.equal(canUseStudentFinancePortal(value), true);
+  assert.equal(canUseOneOffStudentPayments(value), false);
+  assert.equal(canUseEmoluments(value), true);
+  assert.equal(canUseBudgetModule(value), true);
+});
+
+test("school without an active profile has no finance capability (fail closed)", () => {
+  const value: SchoolOperatingProfile = { ...MISSING_PROFILE("school-x") };
   assert.equal(canUseRecurringTuition(value), false);
   assert.equal(canUseFinancialSuspension(value), false);
   assert.equal(canUseFinanceChargeMessages(value), false);
   assert.equal(canUseStudentFinancePortal(value), false);
   assert.equal(canUseOneOffStudentPayments(value), false);
-  assert.equal(canUseBudgetModule(value), true);
+  assert.equal(canUseEmoluments(value), false);
+  assert.equal(canUseBudgetModule(value), false);
 });
 
 test("emoluments_only and mixed never infer recurring tuition", () => {

@@ -31,17 +31,21 @@ contra PostgreSQL nem por typecheck nesta revisão.
 - Migrações renomeadas para `20280401000000_*` e `20280401000100_*`, depois da última
   migração de `main` (`20280325000001`). Os nomes antigos colidiam com migrações de `main`.
 
+- Resolver TS fail-closed: sem perfil ativo, `resolveSchoolOperatingProfile` devolve
+  `MISSING_PROFILE` (`missing: true`) e todas as capacidades financeiras ficam desligadas.
+  O fallback privado/`tuition` foi removido, igual à base de dados.
+- Capacidades TS alinhadas com a base de dados: emolumentos em qualquer perfil ativo
+  (incluindo `budget`); pagamentos ad hoc não existem em `budget`; portal do aluno mostra
+  serviços em qualquer modelo, mensalidades só em `tuition`.
+- `api/aluno/financeiro/comprovativo` recusa (409) quando não há propina recorrente.
+- `api/aluno/financeiro`: o ledger exclui `origem = mensalidade` quando não há propina.
+
 ### Em falta
-- **Reaplicar guardas no portal do aluno:**
-  - `api/aluno/financeiro/comprovativo` (`requireRecurringTuition`);
-  - `api/aluno/financeiro`: o ramo `ledger` ainda mostra `origem = mensalidade` em modelos sem propina.
 - **Componentes e rotas de rematrícula/balcão** ficaram na versão de `main`. As escritas
   continuam protegidas pelas migrações, mas a UI não reflete o perfil:
   `TabFinanceiro`, `RematriculaBanner`, `BalcaoAtendimento`, `RematriculaBalcaoModal`,
   `useRematriculaBalcao`, `api/secretaria/balcao/rematriculas/*`, `api/secretaria/rematricula/*`,
   `api/aluno/rematricula/status`.
-- **Resolver TS de perfil** (`resolve-school-profile.ts`) ainda pode devolver um perfil
-  privado por defeito quando não há linha; deve alinhar-se ao fail-closed da base de dados.
 - **PUB-002 (escritores):** `financeiro_lancamentos` (balcão, origem `servico_balcao`) não tem
   guarda; confirmar que emolumentos não criam mensalidades nesse caminho. Rotas da lista do
   documento de 1 de outubro ainda por verificar uma a uma.
