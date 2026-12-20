@@ -27,8 +27,8 @@ test("both director experiences reuse the on-demand component and distinct concl
  assert.match(panel,/Notas lançadas · por concluir/);
  assert.match(panel,/Notas por lançar/);
  assert.match(panel,/Pauta concluída/);
- assert.match(panel,/gradeLaunchDeadlineLabel\(result\.prazo_efectivo_em\)/);
- assert.match(panel,/gradeLaunchSummaryLabel\(result\.summary\)/);
+ assert.match(panel,/gradeLaunchDeadlineLabel\(headline\.prazo_efectivo_em\)/);
+ assert.match(panel,/gradeLaunchSummaryLabel\(headline\.summary\)/);
  assert.doesNotMatch(panel,/não equivale a fecho oficial|Por reconciliar|elegibilidade curricular/);
  assert.match(panel,/page\*50>=result.total/);
  assert.doesNotMatch(panel,/\.channel\(|setInterval/);
@@ -43,7 +43,34 @@ test("dashboard card shows canonical summary and deadline, never page aggregatio
  assert.match(panel,/gradeLaunchDeadlineLabel\(data\.prazo_efectivo_em\)/);
  assert.match(panel,/gradeLaunchSummaryLabel\(data\.summary\)/);
  assert.match(panel,/row\.professor_nome/);
- // summary counts come from the reader; rows are never reduced into teacher totals
- assert.doesNotMatch(panel,/\.reduce\(|professor_id/);
+ // The client never aggregates rows into teacher totals: it asks the server
+ // for the exact aggregate and renders the sections it receives.
+ assert.doesNotMatch(panel,/\.reduce\(/);
+ assert.match(panel,/aggregate:"professores"/);
+ assert.match(panel,/Terminaram tudo/);
+ assert.match(panel,/Faltam \(/);
+ assert.match(panel,/Sem professor atribuído/);
+ assert.match(panel,/Ver situação do professor/);
+ assert.match(panel,/profileId=\{teacher\.profile_id\}/);
  assert.doesNotMatch(panel,/setInterval|\.channel\(/);
+ // No teacher-reminder writer exists yet, so no such button is offered.
+ assert.doesNotMatch(panel,/Lembrar professor|dispatchAssistNotificacao/);
+});
+
+test("per-teacher aggregate is exact server-side over the canonical reader",()=>{
+ const api=src("app/api/secretaria/notas/acompanhamento/route.ts");
+ assert.match(api,/aggregate:z\.enum\(\["professores"\]\)/);
+ assert.match(api,/aggregateTeacherGradeProgress\(pages,\{trimestre:period\.numero,ano:year\.ano\}\)/);
+ assert.match(api,/GRADE_PROGRESS_TEACHER_MAX_TOTAL/);
+ assert.match(api,/GRADE_PROGRESS_TEACHER_AGGREGATE_TOO_LARGE/);
+ assert.match(api,/GRADE_PROGRESS_TEACHER_AGGREGATE_INCONSISTENT/);
+ assert.match(api,/p_q:args\.aggregate\?"":args\.q/);
+ assert.match(api,/p_state:args\.aggregate\?"todos":args\.state/);
+ // profile_id comes from the canonical professores mapping, gated by the
+ // same capability the situation route requires; never professor_id itself.
+ assert.match(api,/authorizePedagogicalOperation\(db,school,userId,"teachers\.read",roles\)/);
+ assert.match(api,/\.from\("professores"\)\.select\("id,profile_id"\)\.eq\("escola_id",school\)/);
+ assert.doesNotMatch(api,/service_role/);
+ const situation=src("components/professores/TeacherOperationalSituation.tsx");
+ assert.doesNotMatch(situation,/Por reconciliar/);
 });
