@@ -373,7 +373,7 @@ Sem replay histórico. Eventos antigos sem proveniência continuam marcados como
 
 Artefactos:
 
-- `supabase/migrations/20280126000400_super_admin_school_observability_v1.sql`
+- `supabase/migrations/20280325000002_super_admin_school_observability_v1.sql` (versão renomeada posteriormente para eliminar colisão de ledger; conteúdo preservado)
 - `supabase/ops/tests/super_admin_school_observability_v1.sql`
 
 O contrato `public.klasse_admin_school_observability_v1`:
@@ -408,7 +408,7 @@ A matriz negativa cobre:
 
 Artefactos:
 
-- `supabase/migrations/20280126000500_super_admin_school_observability_p0_reports.sql`
+- `supabase/migrations/20280325000003_super_admin_school_observability_p0_reports.sql` (versão renomeada posteriormente; conteúdo do commit `d8214dd55`)
 - `supabase/ops/tests/super_admin_school_observability_v1.sql`
 - `supabase/ops/tests/super_admin_school_observability_p0_fixture.sql`
 - `supabase/ops/tests/super_admin_school_observability_p0_assert.sql`
@@ -420,6 +420,33 @@ O contrato passa a aceitar `p_from_date`/`p_to_date`, com intervalo explícito `
 - `modules`: notas, pagamentos, matrículas, documentos, horários e atribuições, distinguindo eventos, operações e entidades únicas; `atribuicoes.events` é nulo por ausência de fonte de eventos.
 - `adoption`: membros de `escola_users` com papel diferente de aluno e perfil activo; estados `active`, `inactive` e `never_observed`, com histórico parcial declarado.
 
-**Evidência:** fixture + migração + asserções executadas em PostgreSQL 14 descartável local com resultado positivo, incluindo isolamento entre escolas, paginação, cursores inválidos, intervalos inválidos, exclusão de alunos e negação a utilizador não global e sessão revogada. Aplicadas em homologação (`klasse-homologacao`) as migrações `20280126000400_super_admin_school_observability_v1.sql` (não existia nesse projecto) e `20280126000500_super_admin_school_observability_p0_reports.sql`; ACL confirmada (`authenticated` executa, `anon` não). Nota: os números `20280126000400`/`20280126000500` colidem com outras migrações do repositório no ledger remoto, pelo que a aplicação foi feita por psql e não por `db push`.
+**Evidência:** fixture + migração + asserções executadas em PostgreSQL 14 descartável local com resultado positivo, incluindo isolamento entre escolas, paginação, cursores inválidos, intervalos inválidos, exclusão de alunos e negação a utilizador não global e sessão revogada. Aplicadas inicialmente em homologação (`klasse-homologacao`) por psql (não existiam nesse projecto) e verificada ACL (`authenticated` executa, `anon` não). As versões iniciais `20280126000400`/`20280126000500` colidiam com migrações já existentes no repositório; foram renomeadas para `20280325000002`/`20280325000003` e o guard de nomes passou com 1134 versões únicas. Produção não foi alterada.
 
-**Limitações:** sem execução em CI PG17, sem sessão autenticada real persistente, sem benchmark/EXPLAIN, sem integração frontend e sem refresh de MVs. Produção não foi tocada. Gate de homologação autenticada continua pendente.
+**Limitações superadas parcialmente pela secção 13:** separação notas/frequências, contagens individuais, total de presença, elegibilidade staff e validação de cursores/datas foram corrigidas na migração semântica. Permanecem pendentes CI PG17, sessão autenticada real, benchmark, integração frontend e cobertura de erros/atribuições.
+
+## 13. Remediação semântica P0/P1 — auditoria externa
+
+**Implementada no branch, validada localmente (PG14) e aplicada em homologação; não aplicada em produção.**
+
+Artefacto: `supabase/migrations/20280325000004_super_admin_school_observability_p0_semantics.sql`.
+
+Alterações:
+- `OBS-01`/`OBS-02`: `modules` passa a sete linhas com `notas` e `frequencias` separadas; `records_created`/`records_updated` usam `inserted_count`/`updated_count` de `audit_logs` (nulo quando a fonte não declara contagem); `events` continua distinto de `operations`. `FREQUENCIA_UPSERT_BATCH` entra no allowlist de ingestão e no mapeamento académico para eventos futuros, sem replay.
+- `OBS-04`: `adoption` usa allowlist explícita de papéis staff; exclui `aluno`, `formando`, encarregados e desconhecidos; expõe `eligibility`; mantém exclusão de perfis inactivos.
+- `OBS-05`: `presence` devolve `total_count` e `has_more`; `count` continua limitado à página.
+- `OBS-08`/`OBS-11`: cursores obrigatórios em par e rejeitados em secções não paginadas; datas futuras rejeitadas (`from > hoje` ou `to > hoje+1`, `Africa/Luanda`).
+- `users`: separa eventos do feed, operações canónicas (`audit_logs`) e registos individuais declarados; `record_count` prefere `audit_logs` e usa o feed como fallback; proveniência explícita.
+- `errors`: cobertura declarada por domínio (professor parcial; secretaria, pedagogia, financeiro, RPCs e notificações não instrumentados).
+- `pagamentos`: junção a `mensalidades` limitada à mesma escola.
+
+**Evidência local (PG14 descartável):** fixture + base + relatórios P0 + remediação + `p0_assert` passaram; teste adicional confirmou que inserir `FREQUENCIA_UPSERT_BATCH` via trigger gera evento académico com contagens. `node scripts/ci/check-supabase-migration-ledger.mjs`: PASS (1134 migrações, zero duplicadas).
+
+**Aplicação em homologação:** migração semântica executada por psql (`COMMIT`); funções com 8 argumentos confirmadas, wrapper `SECURITY INVOKER`, privada `SECURITY DEFINER`, `authenticated` executa e `anon` não. Produção intacta.
+
+**Bloqueios remanescentes:**
+- `OBS-03`: sem instrumentação persistida para 403, 5xx, timeouts, RPCs, notificações, secretaria, pedagogia e financeiro; manter cobertura parcial.
+- `OBS-06`: falta teste com sessão autenticada real de Super Admin em homologação.
+- `OBS-07`: falta `EXPLAIN ANALYZE`/benchmark representativo; não foram criados índices/MVs sem medição.
+- `OBS-09`: paginação keyset sob escrita concorrente continua sujeita a timestamps mutáveis; período móvel não é snapshot entre chamadas — clientes devem usar intervalo explícito.
+- `OBS-10`: alterações/remoções de atribuições não têm fonte persistida; apenas criações em `turma_disciplinas_professores`.
+- Falta CI PG17, integração frontend e refresh de MVs.

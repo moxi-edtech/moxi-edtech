@@ -4,7 +4,7 @@ Data: 2026-12-20. Base: revisão estática do contrato klasse_admin_school_obser
 
 ## Cobertura existente
 - Summary: indicadores agregados da escola, com freshness de read models agendados; validar completude e actualização.
-- Presence: janela de cinco minutos, limitada a 50 itens; count actual representa itens retornados, não total. Presença não equivale a login.
+- Presence: janela de cinco minutos; `count` representa itens retornados, `total_count` o total efectivo e `has_more` indica truncagem. Presença não equivale a login.
 - Access: histórico de logins paginado, contagem de logins e page views, último login. Não oferece histórico detalhado de page views.
 - Activity: feed paginado de eventos curados; não é inventário exaustivo de operações.
 - Users, Errors, Modules e Adoption: implementados no contrato (secções `users`, `errors`, `modules`, `adoption`) com intervalo explícito `Africa/Luanda` e [início, fim); execução local em PG14 descartável e aplicação no projecto de homologação, sem homologação autenticada nem integração frontend.
@@ -15,7 +15,7 @@ Data: 2026-12-20. Base: revisão estática do contrato klasse_admin_school_obser
 |---|---|
 | Actividade por utilizador | Nome, papel, última actividade, contagens por operação e período; separar actores automáticos e desconhecidos. |
 | Erros operacionais | Agrupar por rota normalizada, status e período; contagem e última ocorrência; não expor tokens, payloads ou PII. Verificar fonte e cobertura da telemetria. |
-| Actividade por módulo | Notas, pagamentos, matrículas, documentos, horários e atribuições conforme fontes verificadas; distinguir eventos, operações e entidades únicas; não contar batch e eventos filhos como a mesma métrica. |
+| Actividade por módulo | Notas, frequências, pagamentos, matrículas, documentos, horários e atribuições conforme fontes verificadas; distinguir eventos, operações e registos criados/actualizados; não contar batch e eventos filhos como a mesma métrica. |
 | Adopção por funcionário | Cruzar membros elegíveis da escola com evidência de acesso; distinguir nunca observado, inactivo e activo; não afirmar nunca acedeu quando histórico incompleto. |
 
 ## P1
@@ -35,14 +35,20 @@ Data: 2026-12-20. Base: revisão estática do contrato klasse_admin_school_obser
 - Identificar freshness, retenção, cobertura e ausência de dados; não transformar ausência de telemetria em zero confirmado.
 - Homologar sessões reais de Super Admin e perfis escolares, isolamento entre escolas, limites de datas, paginação, contagens e performance. Testes sem fixture válida não comprovam autorização positiva.
 
-## Estado P0 — implementado (não homologado)
-- Migração: `supabase/migrations/20280126000500_super_admin_school_observability_p0_reports.sql` (commit `d8214dd55`); alarga a assinatura para 8 argumentos com `p_from_date`/`p_to_date`, limita a 1/7/30 dias ou intervalo explícito máximo de 31 dias e valida cursores.
-- `users`: operações curadas por actor, logins e page views validados, separação automático/desconhecido, cursor `(at, id)`.
-- `errors`: grupos por rota normalizada da allowlist e status a partir de `audit_logs` (`server_operation`/`http_404`), com cobertura parcial explícita e sem expor rotas não normalizadas; 5xx/timeouts não persistidos continuam fora.
-- `modules`: seis módulos fixos com eventos, operações, entidades únicas, actores e última actividade; distingue ausência de fonte (`events` nulo em atribuições) e eventos não mapeados.
-- `adoption`: membros não-aluno com perfil activo e estados `active`/`inactive`/`never_observed`; histórico parcial declarado.
-- Testes: `super_admin_school_observability_v1.sql` actualizado para 8 argumentos e novo par `super_admin_school_observability_p0_fixture.sql` + `super_admin_school_observability_p0_assert.sql`; asserções passaram em PostgreSQL 14 descartável local.
-- Aplicado em homologação (`klasse-homologacao`) por psql, incluindo a base `20280126000400_super_admin_school_observability_v1.sql`; ACL verificada (`authenticated` executa, `anon` não). Produção não foi alterada.
+## Estado P0 — implementado e remediado semanticamente (não homologado)
+- Migrações (versões renomeadas para eliminar colisões de ledger; conteúdo inicial preservado):
+  - `supabase/migrations/20280325000002_super_admin_school_observability_v1.sql` — contrato base.
+  - `supabase/migrations/20280325000003_super_admin_school_observability_p0_reports.sql` — relatórios P0 (commit original `d8214dd55`).
+  - `supabase/migrations/20280325000004_super_admin_school_observability_p0_semantics.sql` — remediação semântica P0/P1 após auditoria externa.
+- `users`: separa `event_count`/`event_types` (feed curado, pode deduplicar) de `operation_count`/`operations` (acções de negócio canónicas em `audit_logs`) e de `record_count` (registos individuais declarados no payload; fallback feed; nulo se a fonte não declarar). Logins e page views validados; buckets automático/desconhecido; cursor `(at, id)`.
+- `presence`: `total_count` e `has_more` separados de `count`/`items` limitados.
+- `errors`: grupos por rota normalizada da allowlist e status a partir de `audit_logs` (`server_operation`/`http_404`); cobertura parcial explícita com domínios não instrumentados; incluir 403, 5xx, timeouts, RPC, notificações, secretaria, pedagogia e financeiro exige instrumentação fora do SQL actual.
+- `modules`: sete módulos fixos (`notas` e `frequencias` separados), com `events`, `operations`, `records_created`, `records_updated`, `unique_entities`, `actors`, `last_activity_at`, `semantics` e `coverage`. Notas individuais criadas/actualizadas e frequências usam contagens declaradas em `audit_logs`; fontes sem contagem devolvem `null`. `FREQUENCIA_UPSERT_BATCH` passa a ser ingerido no feed para eventos futuros (sem replay histórico).
+- `adoption`: allowlist explícita de papéis staff em `escola_users` com perfil activo; exclui `aluno`, `formando`, encarregados e papéis desconhecidos; estados `active`/`inactive`/`never_observed`; metadados `eligibility` e histórico parcial declarados. `escola_users` não representa revogações históricas.
+- Validação: cursores rejeitados em `summary`/`presence`/`modules`; par `(p_cursor_at,p_cursor_id)` obrigatório nas secções paginadas; formato validado por secção; datas futuras rejeitadas (`from > hoje` ou `to > hoje+1` em `Africa/Luanda`).
+- Testes: `super_admin_school_observability_v1.sql`, `super_admin_school_observability_p0_fixture.sql` e `super_admin_school_observability_p0_assert.sql` actualizados; asserções passaram em PostgreSQL 14 descartável local, incluindo ingestão do evento de frequência via trigger. `node scripts/ci/check-supabase-migration-ledger.mjs` passou com 1134 versões únicas.
+- Aplicação em homologação (`klasse-homologacao`) por psql: base/relatórios P0 e remediação semântica; ACL confirmada (`authenticated` executa, `anon` não). Produção não foi alterada.
+- Pendências conhecidas: `OBS-03` (telemetria de erros), `OBS-06` (sessão autenticada real), `OBS-07` (benchmark/EXPLAIN representativo), `OBS-09` (consistência temporal de paginação sob escrita concorrente) e `OBS-10` (alterações/remoções de atribuições sem fonte persistida). Sem replay histórico.
 
 ## Gate de entrega
-P0 implementado e testado localmente; falta CI PG17 verde, teste com sessão autenticada real em homologação e integração frontend antes de considerar entrega completa. P1/P2 permanecem backlog.
+Backend P0 implementado, remediado e testado localmente; falta CI PG17 verde, teste com sessão autenticada real em homologação, benchmark representativo e integração frontend antes de considerar entrega completa. `OBS-03`, `OBS-06`, `OBS-07` e `OBS-10` exigem trabalho/instrumentação adicional; P1/P2 restantes permanecem backlog.

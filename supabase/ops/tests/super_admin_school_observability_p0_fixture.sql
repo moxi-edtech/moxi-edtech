@@ -4,6 +4,8 @@ CREATE ROLE authenticated;
 CREATE ROLE anon;
 CREATE SCHEMA auth;
 CREATE SCHEMA klasse_super_admin_private;
+CREATE SCHEMA klasse_presence_private;
+CREATE TABLE klasse_presence_private.user_presence(user_id uuid PRIMARY KEY, last_seen_at timestamptz NOT NULL);
 REVOKE ALL ON SCHEMA klasse_super_admin_private FROM PUBLIC, anon;
 GRANT USAGE ON SCHEMA klasse_super_admin_private TO authenticated;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
@@ -25,13 +27,14 @@ GRANT SELECT ON auth.users, auth.sessions TO authenticated;
 GRANT UPDATE ON auth.sessions TO authenticated;
 
 CREATE TABLE public.escolas(id uuid PRIMARY KEY, nome text NOT NULL, status text DEFAULT 'ativa');
-CREATE TABLE public.profiles(user_id uuid PRIMARY KEY, nome text, role text, deleted_at timestamptz);
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY, nome text, role text, deleted_at timestamptz, current_escola_id uuid, escola_id uuid);
 CREATE TABLE public.escola_users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid NOT NULL, user_id uuid NOT NULL, papel text NOT NULL, UNIQUE(escola_id, user_id));
-CREATE TABLE public.audit_logs(id bigserial PRIMARY KEY, escola_id uuid, action text, acao text, portal text, actor_id uuid, user_id uuid, actor_role text, command_center_source text, tabela text, entity text, entity_id text, details jsonb, created_at timestamptz DEFAULT now());
-CREATE TABLE public.admin_activity_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid NOT NULL, occurred_at timestamptz NOT NULL DEFAULT now(), event_type text NOT NULL, event_family text NOT NULL, actor_id uuid, actor_role text, entity_type text, entity_id text, payload jsonb DEFAULT '{}'::jsonb);
+CREATE TABLE public.audit_logs(id bigserial PRIMARY KEY, escola_id uuid, action text, acao text, portal text, actor_id uuid, user_id uuid, actor_role text, command_center_source text, tabela text, registro_id text, entity text, entity_id text, details jsonb, meta jsonb, created_at timestamptz DEFAULT now());
+CREATE TABLE public.admin_activity_events(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid NOT NULL, occurred_at timestamptz NOT NULL DEFAULT now(), event_type text NOT NULL, event_family text NOT NULL, actor_id uuid, actor_role text, entity_type text, entity_id text, payload jsonb DEFAULT '{}'::jsonb, source_audit_log_id bigint, dedupe_key text, created_at timestamptz NOT NULL DEFAULT now());
+CREATE UNIQUE INDEX ux_admin_activity_events_dedupe ON public.admin_activity_events(escola_id, dedupe_key) WHERE dedupe_key IS NOT NULL;
 CREATE TABLE public.avaliacoes(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid, turma_disciplina_id uuid, created_at timestamptz DEFAULT now());
 CREATE TABLE public.turma_disciplinas_professores(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid, turma_id uuid, disciplina_id uuid, professor_id uuid, created_at timestamptz DEFAULT now());
-CREATE TABLE public.notas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid, avaliacao_id uuid, matricula_id uuid, valor numeric, created_at timestamptz DEFAULT now());
+CREATE TABLE public.notas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid, avaliacao_id uuid, matricula_id uuid, valor numeric, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
 CREATE TABLE public.pagamentos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid, mensalidade_id uuid, valor_pago numeric NOT NULL, status text DEFAULT 'concluido', created_at timestamptz DEFAULT now());
 CREATE TABLE public.mensalidades(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid, aluno_id uuid);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), escola_id uuid, aluno_id uuid, created_at timestamptz DEFAULT now());
@@ -44,25 +47,31 @@ INSERT INTO auth.users(id) VALUES
  ('00000000-0000-4000-8000-0000000000a2'),
  ('00000000-0000-4000-8000-0000000000a3'),
  ('00000000-0000-4000-8000-0000000000a4'),
- ('00000000-0000-4000-8000-0000000000a5');
+ ('00000000-0000-4000-8000-0000000000a5'),
+ ('00000000-0000-4000-8000-0000000000a6'),
+ ('00000000-0000-4000-8000-0000000000a7');
 INSERT INTO auth.sessions(id, user_id, not_after) VALUES
  ('00000000-0000-4000-8000-0000000000b0', '00000000-0000-4000-8000-0000000000a0', now() + interval '1 day');
 INSERT INTO public.escolas(id, nome) VALUES
  ('10000000-0000-4000-8000-000000000001', 'Escola P0'),
  ('10000000-0000-4000-8000-000000000002', 'Escola Outra');
-INSERT INTO public.profiles(user_id, nome, role) VALUES
- ('00000000-0000-4000-8000-0000000000a0', 'Super Global', 'super_admin'),
- ('00000000-0000-4000-8000-0000000000a1', 'Ana Professora', 'professor'),
- ('00000000-0000-4000-8000-0000000000a2', 'Bruno Secretario', 'secretaria'),
- ('00000000-0000-4000-8000-0000000000a3', 'Carla Financeiro', 'financeiro'),
- ('00000000-0000-4000-8000-0000000000a4', 'Duarte Admin', 'admin'),
- ('00000000-0000-4000-8000-0000000000a5', 'Eva Aluna', 'aluno');
+INSERT INTO public.profiles(user_id, nome, role, current_escola_id) VALUES
+ ('00000000-0000-4000-8000-0000000000a0', 'Super Global', 'super_admin', NULL),
+ ('00000000-0000-4000-8000-0000000000a1', 'Ana Professora', 'professor', '10000000-0000-4000-8000-000000000001'),
+ ('00000000-0000-4000-8000-0000000000a2', 'Bruno Secretario', 'secretaria', '10000000-0000-4000-8000-000000000001'),
+ ('00000000-0000-4000-8000-0000000000a3', 'Carla Financeiro', 'financeiro', '10000000-0000-4000-8000-000000000001'),
+ ('00000000-0000-4000-8000-0000000000a4', 'Duarte Admin', 'admin', NULL),
+ ('00000000-0000-4000-8000-0000000000a5', 'Eva Aluna', 'aluno', NULL),
+ ('00000000-0000-4000-8000-0000000000a6', 'Fábio Formando', 'formando', NULL),
+ ('00000000-0000-4000-8000-0000000000a7', 'Gabriela Encarregada', 'encarregado', NULL);
 INSERT INTO public.escola_users(escola_id, user_id, papel) VALUES
  ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a1', 'professor'),
  ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a2', 'secretaria'),
  ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a3', 'financeiro'),
  ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a4', 'admin'),
- ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a5', 'aluno');
+ ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a5', 'aluno'),
+ ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a6', 'formando'),
+ ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a7', 'encarregado');
 INSERT INTO public.audit_logs(escola_id, action, acao, portal, actor_id, command_center_source, created_at) VALUES
  ('10000000-0000-4000-8000-000000000001', 'login', 'LOGIN', 'auth', '00000000-0000-4000-8000-0000000000a1', NULL, now() - interval '10 minutes'),
  ('10000000-0000-4000-8000-000000000001', 'PAGE_VIEW', 'PAGE_VIEW', 'secretaria', '00000000-0000-4000-8000-0000000000a2', 'portal_report', now() - interval '8 minutes'),
@@ -74,9 +83,15 @@ INSERT INTO public.audit_logs(escola_id, action, portal, actor_id, command_cente
  ('10000000-0000-4000-8000-000000000001', 'HTTP_404_PAGE', 'professor', '00000000-0000-4000-8000-0000000000a1', 'server_operation', 'http_404', '/api/professor/pauta', '{"status":404}', now() - interval '1 day 1 hour'),
  ('10000000-0000-4000-8000-000000000001', 'HTTP_404_PAGE', 'professor', '00000000-0000-4000-8000-0000000000a1', 'server_operation', 'http_404', '/api/secret?token=abc', '{"status":404}', now() - interval '2 minutes'),
  ('10000000-0000-4000-8000-000000000002', 'HTTP_404_PAGE', 'professor', '00000000-0000-4000-8000-0000000000a1', 'server_operation', 'http_404', '/api/professor/pauta', '{"status":404}', now() - interval '1 minute');
+INSERT INTO public.audit_logs(escola_id, actor_id, action, portal, details, created_at) VALUES
+ ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a1', 'PAGAMENTO_REGISTRADO', 'financeiro', '{}', now() - interval '20 minutes'),
+ ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a1', 'NOTA_LANCADA_BATCH', 'professor', '{"turma_id":"t-1","inserted_count":1,"updated_count":2}', now() - interval '15 minutes'),
+ ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-0000000000a2', 'MATRICULA_STATUS_ATUALIZADO', 'secretaria', '{}', now() - interval '10 minutes'),
+ ('10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-0000000000ff', 'FREQUENCIA_UPSERT_BATCH', 'professor', '{"turma_id":"t-f1","inserted_count":2,"updated_count":1}', now() - interval '7 minutes');
 INSERT INTO public.admin_activity_events(escola_id, occurred_at, event_type, event_family, actor_id, actor_role, entity_type, entity_id, payload) VALUES
  ('10000000-0000-4000-8000-000000000001', now() - interval '20 minutes', 'PAGAMENTO_REGISTRADO', 'financeiro', '00000000-0000-4000-8000-0000000000a1', 'professor', 'pagamento', 'pay-1', '{"aluno_id":"al-1"}'),
- ('10000000-0000-4000-8000-000000000001', now() - interval '15 minutes', 'NOTA_LANCADA_BATCH', 'academico', '00000000-0000-4000-8000-0000000000a1', 'professor', 'avaliacao', 'aval-1', '{"turma_id":"t-1"}'),
+ ('10000000-0000-4000-8000-000000000001', now() - interval '15 minutes', 'NOTA_LANCADA_BATCH', 'academico', '00000000-0000-4000-8000-0000000000a1', 'professor', 'avaliacao', 'aval-1', '{"turma_id":"t-1","inserted_count":1,"updated_count":2}'),
+ ('10000000-0000-4000-8000-000000000001', now() - interval '7 minutes', 'FREQUENCIA_UPSERT_BATCH', 'academico', '30000000-0000-4000-8000-0000000000ff', 'professor', 'frequencias', 'freq-1', '{"turma_id":"t-f1","inserted_count":2,"updated_count":1}'),
  ('10000000-0000-4000-8000-000000000001', now() - interval '12 minutes', 'MATRICULA_MASSA', 'secretaria', NULL, NULL, 'matriculas', NULL, '{"success_count":2}'),
  ('10000000-0000-4000-8000-000000000001', now() - interval '11 minutes', 'DOCUMENTO_EMITIDO', 'documentos', '30000000-0000-4000-8000-0000000000ff', NULL, 'documento', 'doc-1', '{"aluno_id":"al-3"}'),
  ('10000000-0000-4000-8000-000000000001', now() - interval '10 minutes', 'MATRICULA_STATUS_ATUALIZADO', 'secretaria', '00000000-0000-4000-8000-0000000000a2', 'secretaria', 'matricula', 'mat-2', '{"aluno_id":"al-2"}'),
@@ -87,8 +102,12 @@ INSERT INTO public.turma_disciplinas_professores(id, escola_id, turma_id, discip
  ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000002', gen_random_uuid(), gen_random_uuid(), now() - interval '1 day 3 hours');
 INSERT INTO public.avaliacoes(id, escola_id, turma_disciplina_id, created_at) VALUES
  ('40000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', now() - interval '20 minutes');
-INSERT INTO public.notas(escola_id, avaliacao_id, matricula_id, valor, created_at) VALUES
- ('10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', gen_random_uuid(), 14, now() - interval '19 minutes');
+INSERT INTO public.notas(escola_id, avaliacao_id, matricula_id, valor, created_at, updated_at) VALUES
+ ('10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000001', gen_random_uuid(), 14, now() - interval '19 minutes', now() - interval '19 minutes');
+INSERT INTO klasse_presence_private.user_presence(user_id, last_seen_at) VALUES
+ ('00000000-0000-4000-8000-0000000000a1', now() - interval '1 minute'),
+ ('00000000-0000-4000-8000-0000000000a2', now() - interval '2 minutes'),
+ ('00000000-0000-4000-8000-0000000000a3', now() - interval '3 minutes');
 INSERT INTO public.mensalidades(id, escola_id, aluno_id) VALUES
  ('50000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '60000000-0000-4000-8000-000000000001');
 INSERT INTO public.pagamentos(escola_id, mensalidade_id, valor_pago, created_at) VALUES

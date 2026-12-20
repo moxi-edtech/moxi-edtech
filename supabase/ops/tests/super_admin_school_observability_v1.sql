@@ -111,7 +111,7 @@ BEGIN
   v_payload := public.klasse_admin_school_observability_v1(v_school,'modules',1,50,NULL,NULL,NULL,NULL);
   IF v_payload->>'ok' IS DISTINCT FROM 'true'
      OR jsonb_typeof(v_payload->'items') IS DISTINCT FROM 'array'
-     OR jsonb_array_length(v_payload->'items') <> 6 THEN
+     OR jsonb_array_length(v_payload->'items') <> 7 THEN
     RAISE EXCEPTION 'invalid modules payload: %',v_payload;
   END IF;
 
