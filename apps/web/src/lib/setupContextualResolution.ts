@@ -1,7 +1,7 @@
 import { schoolStatusFindings, setupBlockerOwner, type SetupBlocker, type FeeConfigurationReview, type OperationalFeeConfiguration } from "./setupStateContract";
 import { deriveOperationalAssistContext, type OperationalAssistContext } from "./assistant/derive-widget-context";
 import type { SetupStateResponse } from "./setupStateClient";
-export type ResolutionKind = "prices" | "financial-start" | "teachers" | "timetables" | "banking" | "evaluation" | "assessment-realization" | "council-minutes" | "calendar" | "curriculum" | "academic";
+export type ResolutionKind = "grades-launch" | "prices" | "financial-start" | "teachers" | "timetables" | "banking" | "evaluation" | "assessment-realization" | "council-minutes" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
   switch (code) {
     case "HORARIOS_SLOTS_MISSING":
@@ -15,6 +15,7 @@ export function contextualResolution(code?: string): ResolutionKind | null {
     case "FINANCE_ZERO_PRICE_REVIEW":
     case "FINANCE_PRICING_MISSING": return "prices";
     case "FINANCE_IBAN_MISSING": return "banking";
+    case "GRADES_LAUNCH_PENDING": return "grades-launch";
     case "ASSESSMENT_REALIZATION_PENDING": return "assessment-realization";
     case "NO_AVALIACAO_MODEL":
     case "ACADEMIC_EVALUATION_MISSING": return "evaluation";
@@ -62,7 +63,7 @@ export const KNOWN_SETUP_FINDING_CODES = [
   "TEAM_TEACHERS_MISSING", "TEAM_TEACHER_CONSISTENCY", "TEACHER_ASSIGNMENTS_MISSING",
   "TEACHER_ASSIGNMENT_MIRROR_PENDING", "TEACHER_ASSIGNMENT_INCONSISTENCY",
   "FINANCE_START_PENDING", "FINANCE_ZERO_PRICE_REVIEW", "FINANCE_PRICING_MISSING",
-  "FINANCE_IBAN_MISSING", "ASSESSMENT_REALIZATION_PENDING",
+  "FINANCE_IBAN_MISSING", "ASSESSMENT_REALIZATION_PENDING", "GRADES_LAUNCH_PENDING",
   "NO_AVALIACAO_MODEL", "ACADEMIC_EVALUATION_MISSING",
   "CONFIGURE_ANO_LETIVO", "NO_ACTIVE_ANO_LETIVO", "PERIODOS_INVALID", "PERIODOS_OVERLAP",
   "PESOS_NOT_100", "ACADEMIC_YEAR_MISSING", "ACADEMIC_MED_PROFILE_MISSING", "ACADEMIC_PERIODS_INVALID",
@@ -92,6 +93,7 @@ export type ResolutionPolicy = {
 };
 
 const DOMAIN_PRESENTATION = {
+  "grades-launch": {presentation:"workspace",risk:"low",confirmation:"domain",actionLabel:"Ver quem falta"},
   prices: {presentation:"modal",risk:"high",confirmation:"domain",actionLabel:"Configurar preços"},
   "financial-start": {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Configurar início financeiro"},
   teachers: {presentation:"workspace",risk:"high",confirmation:"domain",actionLabel:"Gerir professores"},
@@ -247,8 +249,9 @@ export const AMBIENT_RESOLUTION_KINDS: Record<OperationalAssistContext, readonly
   finance: ["prices", "financial-start", "banking"],
   secretaria: ["teachers", "academic"],
   timetables: ["timetables"],
-  evaluation: ["evaluation", "assessment-realization"],
-  dashboard: ["prices", "financial-start", "teachers", "timetables", "banking", "evaluation", "calendar", "curriculum", "academic"],
+  evaluation: ["evaluation", "assessment-realization", "grades-launch"],
+  direccao: ["grades-launch", "teachers", "timetables", "evaluation", "assessment-realization", "calendar", "curriculum", "academic"],
+  dashboard: ["grades-launch", "prices", "financial-start", "teachers", "timetables", "banking", "evaluation", "calendar", "curriculum", "academic"],
 };
 
 export function ambientResolutionCandidate(state: SetupStateResponse["data"], pathname: string, isEligible: (code: string) => boolean = () => true) {
@@ -277,6 +280,7 @@ export function ambientResolutionCandidate(state: SetupStateResponse["data"], pa
     if(target.kind==="teachers" && !target.snapshot?.teachers)continue;
     if(target.kind==="curriculum" && !target.snapshot?.curricula?.length)continue;
     if(target.kind==="calendar" && !target.snapshot?.calendar)continue;
+    if(target.kind==="grades-launch" && !target.snapshot?.grade_launch)continue;
     if(!finding.title || !finding.detail)continue;
     return {code:target.code,title:finding.title,detail:finding.detail,actionLabel:target.policy.actionLabel};
   }

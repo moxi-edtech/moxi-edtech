@@ -150,6 +150,17 @@ export function assistResolutionFacts(
       ], typeof semDisciplinas === "number" && semDisciplinas > 0
         ? `Abrange ${count(semDisciplinas, "turma", "turmas")} sem disciplinas.` : null, []);
     }
+    case "grades-launch": {
+      const g = snapshot.grade_launch;
+      if (!g) return facts(yearItem, null, []);
+      const pending = g.por_concluir + g.notas_pendentes;
+      return facts([
+        ...yearItem,
+        { label: "Trimestre", value: `${g.trimestre}.º` },
+        { label: "Pautas por concluir", value: String(pending) },
+        ...(g.professores_faltam != null ? [{ label: "Professores por terminar", value: String(g.professores_faltam) }] : []),
+      ], pending ? `Abrange ${count(pending, "pauta", "pautas")} neste trimestre.` : null, []);
+    }
     case "council-minutes":
       return facts(yearItem, null, []);
     case "prices": {

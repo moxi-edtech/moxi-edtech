@@ -42,7 +42,7 @@ export async function authenticateSetupRequest(
 }
 
 export type SetupAccessResult =
-  | { ok: true; escolaId: string }
+  | { ok: true; escolaId: string; scope: "full" | "academic" }
   | { ok: false; response: NextResponse };
 
 /**
@@ -54,11 +54,20 @@ export async function resolveSetupAccess({
   user,
   requestedEscolaId,
   route,
+  allowAcademicScope = false,
+  authorizeAcademic,
 }: {
   supabase: unknown;
   user: User;
   requestedEscolaId: string;
   route: string;
+  /** Só leitura do snapshot: DG/DP entram com projecção académica filtrada
+   * server-side. Escritores (assign etc.) nunca ligam isto. */
+  allowAcademicScope?: boolean;
+  /** Autorizador injectado pela rota (grades.read). Não importar aqui
+   * disciplinas/authority.server: setupAccess é importado por testes
+   * node e essa cadeia puxa `server-only`. */
+  authorizeAcademic?: (escolaId: string) => Promise<boolean>;
 }): Promise<SetupAccessResult> {
   const result = await assertEscolaAccessAndPermissions({
     client: supabase as any,
@@ -68,6 +77,15 @@ export async function resolveSetupAccess({
     route,
   });
 
+  if (!result.ok && allowAcademicScope) {
+    const academic = await assertEscolaAccessAndPermissions({
+      client: supabase as any, userId: user.id, requestedEscolaId,
+      allowedPapels: ["diretor", "diretor_pedagogico"], route,
+    });
+    if (academic.ok && authorizeAcademic && await authorizeAcademic(academic.escolaId)) {
+      return { ok: true, escolaId: academic.escolaId, scope: "academic" };
+    }
+  }
   if (!result.ok) {
     return {
       ok: false,
@@ -78,5 +96,5 @@ export async function resolveSetupAccess({
     };
   }
 
-  return { ok: true, escolaId: result.escolaId };
+  return { ok: true, escolaId: result.escolaId, scope: "full" };
 }
