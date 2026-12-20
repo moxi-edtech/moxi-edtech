@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, test } from "node:test";
+import postgres from "postgres";
+import { MockFiscalProvider } from "../../src/lib/fiscal/providers/mock.adapter";
+import { createPostgresFiscalWorkStore } from "../../src/lib/fiscal/providers/postgres-work-store";
+import { FiscalProviderRegistry } from "../../src/lib/fiscal/providers/registry";
+import { parseSandboxIssueRequest, processFiscalSandboxBatch } from "../../src/lib/fiscal/providers/worker";
+
+// Disposable PostgreSQL only (fixture + fiscal provider migrations). Never a hosted database.
+const url = process.env.FISCAL_PROVIDER_PG_URL;
+const skip = url ? false : "FISCAL_PROVIDER_PG_URL not set (runs in the Fiscal Provider PG17 workflow)";
+
+const empresaId = randomUUID();
+const connectionId = randomUUID();
+const payload = {
+  issueDate: "2026-12-20", currency: "AOA", customer: { name: "Encarregado", nif: null },
+  lines: [{ description: "Propina", quantity: "1", unitPrice: "100.00", taxRate: "0" }], expectedTotal: "100.00",
+};
+let sql: postgres.Sql;
+
+async function asAdmin<T>(work: () => Promise<T>): Promise<T> {
+  await sql`reset role`;
+  try { return await work(); } finally { await sql`set role service_role`; }
+}
+async function enqueue(key: string, body: unknown = payload): Promise<string> {
+  const [row] = await sql<{ id: string }[]>`
+    select public.fiscal_provider_enqueue_sandbox(${empresaId}::uuid, ${connectionId}::uuid, 'payment',
+      ${randomUUID()}::uuid, 'FR', ${key}, ${JSON.stringify(body)}::jsonb) as id`;
+  return row.id;
+}
+async function state(operationId: string) {
+  const [row] = await sql<{ status: string; fencing_token: string; external_document_id: string | null; last_error_code: string | null }[]>`
+    select status, fencing_token::text as fencing_token, external_document_id, last_error_code
+    from public.fiscal_operation_processing where operation_id = ${operationId}::uuid`;
+  return row;
+}
+async function trail(operationId: string) {
+  const rows = await sql<{ e: string }[]>`
+    select event_type || ':' || fencing_token as e from public.fiscal_operation_events
+    where operation_id = ${operationId}::uuid order by id`;
+  return rows.map(row => row.e).join(",");
+}
+async function expireLease(operationId: string) {
+  await asAdmin(() => sql`update public.fiscal_operation_processing
+    set lease_expires_at = now() - interval '1 second' where operation_id = ${operationId}::uuid`);
+}
+async function makeDue(operationId: string) {
+  await asAdmin(() => sql`update public.fiscal_operation_processing
+    set next_attempt_at = now() where operation_id = ${operationId}::uuid`);
+}
+
+before(async () => {
+  if (!url) return;
+  sql = postgres(url, { max: 1, onnotice: () => {} });
+  await sql`insert into public.fiscal_empresas values (${empresaId}::uuid)`;
+  await sql`insert into public.fiscal_provider_connections(id, empresa_id, provider_code, environment, status)
+            values (${connectionId}::uuid, ${empresaId}::uuid, 'mock', 'sandbox', 'active')`;
+  await sql`set role service_role`;
+});
+after(async () => { if (sql) await sql.end(); });
+
+test("worker issues valid work and rejects an invalid snapshot through the real lifecycle", { skip }, async () => {
+  const store = createPostgresFiscalWorkStore(sql);
+  const valid = await enqueue("it-valid");
+  const invalid = await enqueue("it-invalid", { ...payload, expectedTotal: 100 });
+  const summary = await processFiscalSandboxBatch({ store, registry: new FiscalProviderRegistry([new MockFiscalProvider()]), workerId: "it-worker" });
+  assert.equal(summary.claimed, 2);
+  const ok = await state(valid);
+  assert.equal(ok.status, "succeeded");
+  assert.match(ok.external_document_id ?? "", /^mock-/);
+  const bad = await state(invalid);
+  assert.deepEqual([bad.status, bad.last_error_code], ["failed", "INVALID_REQUEST_PAYLOAD"]);
+  assert.equal(await trail(valid), "enqueued:0,claimed:1,succeeded:1");
+});
+
+test("crash before the provider call: reclaim proves non-issuance, then issues once", { skip }, async () => {
+  const store = createPostgresFiscalWorkStore(sql);
+  const op = await enqueue("it-crash-before");
+  const [abandoned] = await store.claim({ workerId: "crashed-worker", leaseSeconds: 60, limit: 1 });
+  assert.equal(abandoned.operationId, op);
+  await expireLease(op);
+  const provider = new MockFiscalProvider(); // never saw the request
+  const registry = new FiscalProviderRegistry([provider]);
+  const reconcile = await processFiscalSandboxBatch({ store, registry, workerId: "it-worker" });
+  assert.equal(reconcile.outcomes.not_found, 1);
+  assert.equal((await state(op)).status, "retry");
+  await makeDue(op);
+  const issue = await processFiscalSandboxBatch({ store, registry, workerId: "it-worker" });
+  assert.equal(issue.outcomes.issued, 1);
+  assert.equal(await trail(op), "enqueued:0,claimed:1,reclaimed:2,retry_scheduled:2,claimed:3,succeeded:3");
+  // The crashed worker can no longer write.
+  await assert.rejects(store.complete(abandoned, { outcome: "issued", externalDocumentId: "late", documentNumber: "late" }), /FISCAL_LEASE_FENCED/);
+});
+
+test("crash after the provider issued: reclaim recovers the same document without issuing again", { skip }, async () => {
+  const store = createPostgresFiscalWorkStore(sql);
+  const provider = new MockFiscalProvider();
+  const registry = new FiscalProviderRegistry([provider]);
+  const op = await enqueue("it-crash-after");
+  const [abandoned] = await store.claim({ workerId: "crashed-worker", leaseSeconds: 60, limit: 1 });
+  const item = await store.load(abandoned);
+  assert.ok(item.request);
+  const issued = await provider.issue({ empresaId, connectionId, environment: "sandbox" }, item.request);
+  assert.equal(issued.status, "issued");
+  if (issued.status !== "issued") return;
+  await expireLease(op);
+  const summary = await processFiscalSandboxBatch({ store, registry, workerId: "it-worker" });
+  assert.equal(summary.outcomes.issued, 1);
+  const final = await state(op);
+  assert.deepEqual([final.status, final.external_document_id, final.fencing_token], ["succeeded", issued.document.externalDocumentId, "2"]);
+  assert.equal(await trail(op), "enqueued:0,claimed:1,reclaimed:2,succeeded:2");
+  assert.ok(parseSandboxIssueRequest({ operationId: op, idempotencyKey: "it-crash-after", documentType: "FR", payload }));
+});
