@@ -1,4 +1,3 @@
-import { contextualResolution } from "../setupContextualResolution";
 import type { SetupBlocker } from "../setupStateContract";
 
 /**
@@ -8,20 +7,27 @@ import type { SetupBlocker } from "../setupStateContract";
  * notas, e só campos académicos do snapshot. Preços, início financeiro,
  * IBAN e métricas financeiras nunca atravessam — filtrar na UI não chega.
  */
-const ACADEMIC_KINDS = new Set([
-  "grades-launch", "teachers", "timetables", "evaluation",
-  "assessment-realization", "council-minutes", "calendar", "curriculum", "academic",
-]);
+// Allowlist explícita de códigos académicos (espelho dos kinds académicos de
+// setupContextualResolution, sem importar a cadeia client para o servidor).
+// Código novo só atravessa depois de entrar aqui deliberadamente.
 const ACADEMIC_CODES = new Set([
+  "GRADES_LAUNCH_PENDING", "ASSESSMENT_REALIZATION_PENDING",
+  "HORARIOS_SLOTS_MISSING", "HORARIOS_PUBLISH_MISSING",
+  "TEAM_TEACHERS_MISSING", "TEAM_TEACHER_CONSISTENCY", "TEACHER_ASSIGNMENTS_MISSING",
+  "TEACHER_ASSIGNMENT_MIRROR_PENDING", "TEACHER_ASSIGNMENT_INCONSISTENCY",
+  "NO_AVALIACAO_MODEL", "ACADEMIC_EVALUATION_MISSING",
+  "CONFIGURE_ANO_LETIVO", "NO_ACTIVE_ANO_LETIVO", "PERIODOS_INVALID", "PERIODOS_OVERLAP",
+  "PESOS_NOT_100", "ACADEMIC_YEAR_MISSING", "ACADEMIC_MED_PROFILE_MISSING", "ACADEMIC_PERIODS_INVALID",
+  "OFFERING_MISSING", "OFFERING_AMBIGUOUS", "OFFICIAL_PROFILE_MISSING_OR_INVALID",
+  "NO_CURRICULO_DRAFT", "NO_CURRICULO_PUBLISHED", "ACADEMIC_OFFER_CURRICULUM_MISSING",
+  "ACADEMIC_CURRICULUM_UNPUBLISHED",
+  "NO_TURMAS", "TURMAS_MISSING_DISCIPLINAS", "ACADEMIC_TURMAS_INVALID", "ONBOARDING_NOT_FINISHED",
   "ACADEMIC_COURSES_MISSING", "ACADEMIC_ROOMS_REVIEW", "STUDENTS_MISSING",
   "PORTAL_PROFESSOR_BLOCKED",
 ]);
 
 export function isAcademicFinding(blocker: SetupBlocker): boolean {
-  if (!blocker.code) return false;
-  if (ACADEMIC_CODES.has(blocker.code)) return true;
-  const kind = contextualResolution(blocker.code);
-  return kind !== null && ACADEMIC_KINDS.has(kind);
+  return !!blocker.code && ACADEMIC_CODES.has(blocker.code);
 }
 
 type AnyRecord = Record<string, unknown>;

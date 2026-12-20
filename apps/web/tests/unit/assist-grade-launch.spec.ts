@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gradeLaunchFinding, gradeLaunchDaysToDeadline } from "../../src/lib/assist/grade-launch";
 import { filterSnapshotForAcademicScope, isAcademicFinding } from "../../src/lib/assist/academic-snapshot";
-import { ambientResolutionCandidate, assistAssignmentTarget, contextualQueueCodes } from "../../src/lib/setupContextualResolution";
+import { ambientResolutionCandidate, assistAssignmentTarget, contextualQueueCodes, KNOWN_SETUP_FINDING_CODES } from "../../src/lib/setupContextualResolution";
 import { deriveOperationalAssistContext } from "../../src/lib/assistant/derive-widget-context";
 
 const snap = (over: Record<string, unknown> = {}) => ({
@@ -92,4 +92,13 @@ test("ambiente na Direcção: discreto, contagens, sem nomes; outra escola não 
   assert.deepEqual(contextualQueueCodes(state), ["GRADES_LAUNCH_PENDING"]);
   // Atribuir: sem escritor canónico para este finding, não se oferece.
   assert.equal(assistAssignmentTarget("GRADES_LAUNCH_PENDING"), null);
+});
+
+test("allowlist académica cobre todos os códigos conhecidos não financeiros", () => {
+  const nonAcademic = new Set(["FINANCE_START_PENDING", "FINANCE_ZERO_PRICE_REVIEW",
+    "FINANCE_PRICING_MISSING", "FINANCE_IBAN_MISSING", "FINANCE_CONFIG_MISSING",
+    "SCHOOL_STATUS_BLOCKED", "PORTAL_ALUNO_DISABLED", "TEAM_ADMIN_MISSING"]);
+  for (const code of KNOWN_SETUP_FINDING_CODES) {
+    assert.equal(isAcademicFinding({ code }), !nonAcademic.has(code), code);
+  }
 });
