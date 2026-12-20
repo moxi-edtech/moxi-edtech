@@ -71,10 +71,11 @@ contra PostgreSQL nem por typecheck nesta revisão.
 
 | Teste | Estado |
 |---|---|
-| `apps/web/tests/unit/school-profile-capabilities.spec.ts` | Existe. Não executado nesta revisão (sem Node). |
-| `supabase/ops/tests/regression_public_school_capabilities.sql` | Atualizado: `public`+`tuition` recusado; `budget` pode cobrar emolumentos; sem perfil → sem pagamento. **Não executado** (sem PostgreSQL). |
-| Workflow `gracefulness-public-schools.yml` | Aponta para os novos nomes de migração. Sem run para o head atual até hoje. |
-| Typecheck do web (`pnpm -C apps/web typecheck`) | Não executado (sem Node). Risco nos ficheiros editados em `main`. |
+| `apps/web/tests/unit/school-profile-capabilities.spec.ts` | **Passa** localmente (5/5, `node --import tsx --test`). |
+| `supabase/ops/tests/regression_public_school_capabilities.sql` | **Passa** localmente em PostgreSQL 17.12, numa base limpa, após bootstrap → guards → rematrícula (ficheiros LF). |
+| Workflow `gracefulness-public-schools.yml` | **Verde** no commit `27620e734` (run 50636521659). |
+| Typecheck do web (`pnpm run typecheck` em `apps/web`) | Só falha `AdmissionForm.tsx` (`uuid` não declarado). Erro **já existe em `main`**, não é deste branch. |
+| CI do PR #805 (`27620e734`) | 34 passam, 1 falha (`full-schema`, replay — fora de âmbito), restantes pendentes à data desta nota. |
 
 ### Em falta
 - Teste de que `authenticated` recebe `permission denied` em `school_finance_model`.
@@ -87,7 +88,9 @@ contra PostgreSQL nem por typecheck nesta revisão.
 
 ## 4. Próximos passos
 
-1. Validar as migrações num PostgreSQL com o histórico completo de `main` (CI ou local).
-2. Correr o typecheck e os testes unitários do web.
-3. Fechar os itens "Em falta" do portal do aluno e do resolver TS.
-4. Só depois avaliar PUB-003 a PUB-006.
+1. Fechar os checks pendentes do PR #805 e tratar as falhas que aparecerem.
+2. Declarar `uuid` em `apps/web` (ou remover o import em `AdmissionForm.tsx`), em `main` e neste branch. Fora de âmbito do PR; decidir separadamente.
+3. Balcão sem pedido de serviço (`finalizar_rematricula_balcao`): o patch foi removido porque a âncora não corresponde a `main`. Escolas sem financeiro transacional continuam sem caminho. Reescrever a função a partir da versão de `main`, não por substituição de texto.
+4. Replay `full-schema` (`42P13`): causado por `20261128020002_fix_tenant_profiles_by_ids_role_cast.sql`, que existe em `main`. Não é deste branch. Fora de âmbito por decisão do utilizador.
+5. Fechar os itens "Em falta" do portal do aluno, UI de rematrícula/balcão e resolver TS.
+6. Só depois avaliar PUB-003 a PUB-006.
