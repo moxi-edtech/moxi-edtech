@@ -5,6 +5,7 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
 import { ACADEMIC_ACTION_ROLES } from "@/lib/portal-actions/academic";
+import { dispatchDirectorNotificacao } from "@/lib/notificacoes/dispatchDirectorNotificacao";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -95,10 +96,12 @@ export async function PATCH(req: Request) {
       p_reason:parsed.data.motivo_decisao,p_hours:parsed.data.duracao_horas??24
     });
     if(error||!item?.id)return NextResponse.json({ok:false,error:error?.code==="42501"?"Não tem autorização para esta decisão.":"A pauta ou o pedido mudou, ou está a ser actualizado. Consulte novamente."},{status:error?.code==="42501"?403:409});
+    await dispatchDirectorNotificacao({supabase,escolaId,key:"REABERTURA_DECIDIDA",params:{decisao:"APROVADO"},actorId:auth.user.id,agrupamentoSufixo:parsed.data.id}).catch(()=>null);
     return NextResponse.json({ok:true,item},{headers:{"Cache-Control":"private, no-store"}});
   }
   const { data, error } = await supabase.from("excecoes_pauta").update({ status: parsed.data.status, aprovado_por: auth.user.id, decidido_em: new Date().toISOString(), decisao_motivo: parsed.data.motivo_decisao, expira_em: new Date().toISOString() }).eq("id", parsed.data.id).eq("escola_id", escolaId).eq("status", parsed.data.status === "EXPIRADO" ? "APROVADO" : "PENDENTE").neq("user_id",auth.user.id).gt("expira_em",new Date().toISOString()).select("id, status, expira_em, decidido_em, decisao_motivo").maybeSingle();
   if (error) { console.error("[reabertura] decision failed", error); return NextResponse.json({ok:false,error:error.code === "42501" ? "Não tem autorização para esta decisão ou o pedido já não é válido." : "Não foi possível guardar a decisão. Actualize a lista antes de repetir."},{status:error.code === "42501" ? 403 : 500}); }
   if (!data) return NextResponse.json({ ok: false, error: "Solicitação não encontrada ou já decidida." }, { status: 409 });
+  await dispatchDirectorNotificacao({supabase,escolaId,key:"REABERTURA_DECIDIDA",params:{decisao:parsed.data.status},actorId:auth.user.id,agrupamentoSufixo:parsed.data.id}).catch(()=>null);
   return NextResponse.json({ ok: true, item: data },{headers:{"Cache-Control":"private, no-store"}});
 }

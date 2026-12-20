@@ -1,6 +1,7 @@
 import { schoolStatusFindings, setupBlockerOwner, type SetupBlocker, type FeeConfigurationReview, type OperationalFeeConfiguration } from "./setupStateContract";
 import { deriveOperationalAssistContext, type OperationalAssistContext } from "./assistant/derive-widget-context";
 import type { SetupStateResponse } from "./setupStateClient";
+import { orderQueueCodes } from "./notificacoes/director-queue";
 export type ResolutionKind = "grades-launch" | "prices" | "financial-start" | "teachers" | "timetables" | "banking" | "evaluation" | "assessment-realization" | "council-minutes" | "calendar" | "curriculum" | "academic";
 export function contextualResolution(code?: string): ResolutionKind | null {
   switch (code) {
@@ -224,12 +225,15 @@ export function contextualFindingPresent(state: SetupStateResponse["data"], code
 }
 
 /** Opt-in queue: only mandatory findings actually emitted by the canonical reader,
- * already mapped to a supported resolver. Keep server ordering; no new task store. */
-export function contextualQueueCodes(state: SetupStateResponse["data"]): string[] {
+ * already mapped to a supported resolver. Ordered by deadline x impact
+ * (director-queue); ties keep server ordering. No new task store. */
+export function contextualQueueCodes(state: SetupStateResponse["data"], todayLuanda?: string): string[] {
   if(!contextualSnapshotIsActive(state)||!Array.isArray(state?.operational_readiness?.blockers))return [];
   const canonical=new Set(state.operational_readiness.blockers.map(b=>b.code));
   const {pending}=schoolStatusFindings(state.badges,state.blockers,state.operational_readiness);
-  return [...new Set(pending.flatMap(f=>f.code&&canonical.has(f.code)&&authorizedContextualTarget(state,[f.code])?[f.code]:[]))];
+  const eligible=pending.filter(f=>f.code&&canonical.has(f.code)&&authorizedContextualTarget(state,[f.code]));
+  const today=todayLuanda??new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Luanda"}).format(new Date());
+  return [...new Set(orderQueueCodes(eligible,state.operational_readiness.resolution?.grade_launch,today).map(f=>f.code as string))];
 }
 
 /**
