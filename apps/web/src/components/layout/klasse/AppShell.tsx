@@ -120,7 +120,9 @@ export default function AppShell({
   const router = useRouter();
   const pathname = usePathname();
   const pathnameRef = useRef(pathname);
-  pathnameRef.current = pathname;
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
   const [currentSearch, setCurrentSearch] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { userRole } = useUserRoleContext();
