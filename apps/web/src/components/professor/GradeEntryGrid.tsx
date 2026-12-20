@@ -50,6 +50,7 @@ type GradeEntryGridProps = {
   studentMode?: boolean
   compact?: boolean
   mobileSequential?: boolean
+  onMobileEditStart?: () => void
   confirmedProgressRows?: readonly StudentGradeRow[]
   mobileOffline?: boolean
   showCompleteness?: boolean
@@ -100,6 +101,7 @@ export function GradeEntryGrid({
   studentMode = false,
   compact = false,
   mobileSequential = false,
+  onMobileEditStart,
   confirmedProgressRows,
   mobileOffline = false,
   readOnly: requestedReadOnly = false,
@@ -564,6 +566,7 @@ export function GradeEntryGrid({
     const row = dataRef.current.find(item => item.id === target.studentId && !item.is_isento)
     if (readOnly || !row || !gradeInputs.some(item => item.key === target.column)) return
     const value = row[target.column] == null ? "" : String(row[target.column])
+    onMobileEditStart?.()
     if (origin) mobileOrigin.current = origin
     const completeFocus = () => {
       mobileField.current?.focus({ preventScroll: true })
@@ -598,6 +601,11 @@ export function GradeEntryGrid({
       setMobileError((error as Error).message)
       return false
     }
+  }
+  // A tap on a different grade must not blur the only native input before click.
+  const preserveMobileFocus = (event: React.PointerEvent<HTMLButtonElement> | React.MouseEvent<HTMLButtonElement>) => {
+    const input = mobileField.current
+    if (input && input.ownerDocument.activeElement === input) event.preventDefault()
   }
   const openMobileCell = (target: MobileGradeCell, origin?: HTMLButtonElement) => {
     if (mobileDraft && !commitMobile()) { mobileField.current?.focus(); return }
@@ -871,7 +879,7 @@ export function GradeEntryGrid({
                 <div className="space-y-2 rounded-xl border border-border bg-background p-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="min-w-0 break-words text-sm font-semibold" aria-live="polite">{activeMobileRow.nome} · {activeMobileColumn.label}</p>
-                    <button type="button" onMouseDown={event=>event.preventDefault()} onClick={()=>stepMobile()}
+                    <button type="button" onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus} onClick={()=>stepMobile()}
                       aria-label="Concluir edição" className="min-h-11 shrink-0 px-2 text-xs font-semibold text-muted-foreground">Concluir</button>
                   </div>
                   <div className="flex items-center gap-2">
@@ -896,7 +904,7 @@ export function GradeEntryGrid({
                       }}
                       className="min-h-12 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-lg font-semibold outline-none focus:ring-2 focus:ring-ring"
                     />
-                    <button type="button" onMouseDown={event=>event.preventDefault()} onClick={()=>stepMobile(nextMobileCell)}
+                    <button type="button" onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus} onClick={()=>stepMobile(nextMobileCell)}
                       className="min-h-12 shrink-0 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground">{nextMobileCell ? "Seguinte" : "Guardar"}</button>
                   </div>
                   {mobileError && <p role="alert" className="text-sm text-destructive">{mobileError}</p>}
@@ -950,6 +958,7 @@ export function GradeEntryGrid({
                           aria-label={`Editar ${item.label} de ${row.original.nome}`}
                           aria-pressed={mobileDraft?.studentId === row.original.id && mobileDraft?.column === item.key}
                           disabled={readOnly || row.original.is_isento}
+                          onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus}
                           onClick={event=>openMobileCell({studentId:row.original.id,column:item.key},event.currentTarget)}
                           className="mt-1.5 min-h-11 w-full rounded-lg border border-border bg-card px-2 text-base font-semibold aria-pressed:ring-2 aria-pressed:ring-primary motion-safe:transition-colors md:hidden"
                         >{row.original.is_isento ? "Isento" : row.original[item.key] ?? "—"}</button>}
