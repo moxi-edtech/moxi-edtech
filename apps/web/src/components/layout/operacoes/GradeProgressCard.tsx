@@ -1,6 +1,8 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
-import {ClipboardCheck,ChevronRight,RefreshCw,Search} from "lucide-react";
+import {useEffect,useMemo,useRef,useState} from "react";
+import {ArrowLeft,ClipboardCheck,ChevronRight,Download,RefreshCw,Search} from "lucide-react";
+import {useOfficialDocs} from "@/hooks/useOfficialDocs";
+import {buildMiniPautaPayload,miniPautaFilename,type DocumentoMiniPauta} from "@/lib/academico/mini-pauta-download";
 import {ModalShell} from "@/components/ui/ModalShell";
 import TeacherOperationalSituation from "@/components/professores/TeacherOperationalSituation";
 import {gradeLaunchDeadlineLabel,gradeLaunchSummaryLabel} from "@/lib/academico/grade-launch-deadline";
@@ -13,7 +15,7 @@ type MissingPauta={id:string;turma_id:string;turma_nome:string|null;disciplina_i
 type Teacher={professor_id:string|null;profile_id:string|null;professor_nome:string|null;nome_divergente:boolean;pautas_total:number;concluidas:number;por_concluir:number;notas_pendentes:number;sem_alunos:number;indisponivel:number;missing_total:number;em_falta:MissingPauta[]};
 type TeacherResult={ok:true;escolaId:string;anoLetivoId:string;periodoId:string;prazo_efectivo_em:string|null;periodos:{id:string;numero:number;prazo_efectivo_em:string|null}[];trimestre:number;ano:number;total:number;summary:Record<Status,number>;aggregate:"professores";professores:{terminaram:Teacher[];faltam:Teacher[];sem_pautas_accionaveis:Teacher[];sem_professor:Teacher|null}};
 type SelectedPauta={id:string;turma_id:string;disciplina_id:string;turma_nome:string|null;disciplina_nome:string|null;professor_nome:string|null;estado:Status;missing:number|null;anoLetivoId:string;trimestre:number};
-type PautaAluno={aluno_id:string;nome:string;numero_chamada:number|null;mac:number|null;npp:number|null;npt:number|null;mt:number|null;is_isento:boolean;componentes:Record<string,number|null>};
+type PautaAluno={aluno_id:string;nome:string;numero_chamada:number|null;mac:number|null;npp:number|null;npt:number|null;mt:number|null;mt_trimestres?:Array<number|null>|null;is_isento:boolean;componentes:Record<string,number|null>};
 const control="min-h-10 rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20 outline-none";
 
 export default function GradeProgressCard({escolaId,portalBase="admin"}:{escolaId:string;portalBase?:"admin"|"operacoes"}){
@@ -183,46 +185,158 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
 
 // Consulta da pauta no lugar: mesmo leitor pauta-grid, só leitura. Voltar
 // devolve à lista montada por baixo, com filtros/posição intactos.
+// Leitura primeiro: resumo da pauta, busca/filtro/ordenação locais sobre
+// as linhas já autorizadas, números tabulares alinhados, em branco e
+// isento visíveis sem gritar, MT em destaque. Download da mini-pauta no
+// lugar pelo gerador canónico; metadados do documento só são buscados
+// no clique (a consulta abre com documento=0, sem esse custo).
+type PautaFiltro="todos"|"em_branco"|"negativas";
+const notaFmt=(v:number)=>Number.isInteger(v)?String(v):v.toFixed(1).replace(".",",");
 function PautaConsulta({pauta,onBack}:{pauta:SelectedPauta;onBack:()=>void}){
+ const {gerarMiniPauta}=useOfficialDocs();
  const [alunos,setAlunos]=useState<PautaAluno[]|null>(null);
  const [componentes,setComponentes]=useState<string[]>([]);
+ const [notaCorte,setNotaCorte]=useState(10);
  const [error,setError]=useState<string|null>(null);
  const [revision,setRevision]=useState(0);
+ const [busca,setBusca]=useState("");
+ const [filtro,setFiltro]=useState<PautaFiltro>("todos");
+ const [ordem,setOrdem]=useState<"numero"|"nome">("numero");
+ const [baixando,setBaixando]=useState(false);
+ const [erroDownload,setErroDownload]=useState<string|null>(null);
+ const fetchPauta=async(documento:boolean,signal?:AbortSignal)=>{
+  const params=new URLSearchParams({disciplinaId:pauta.disciplina_id,trimestre:String(pauta.trimestre),anoLetivoId:pauta.anoLetivoId,turmaDisciplinaId:pauta.id,...(documento?{}:{documento:"0"})});
+  const response=await fetch("/api/secretaria/turmas/"+encodeURIComponent(pauta.turma_id)+"/pauta-grid?"+params,{cache:"no-store",signal});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||data?.ok!==true||!Array.isArray(data.items)||data.meta?.turma_disciplina_id!==pauta.id||data.meta?.ano_letivo_id!==pauta.anoLetivoId)throw new Error(data?.error??"Não foi possível consultar esta pauta.");
+  return data;
+ };
  useEffect(()=>{
   const controller=new AbortController();let active=true;
   setAlunos(null);setError(null);
   const timer=window.setTimeout(()=>controller.abort(),15000);
-  const params=new URLSearchParams({disciplinaId:pauta.disciplina_id,trimestre:String(pauta.trimestre),anoLetivoId:pauta.anoLetivoId,turmaDisciplinaId:pauta.id,documento:"0"});
   void(async()=>{
    try{
-    const response=await fetch("/api/secretaria/turmas/"+encodeURIComponent(pauta.turma_id)+"/pauta-grid?"+params,{cache:"no-store",signal:controller.signal});
-    const data=await response.json().catch(()=>null);
-    if(!response.ok||data?.ok!==true||!Array.isArray(data.items)||data.meta?.turma_disciplina_id!==pauta.id||data.meta?.ano_letivo_id!==pauta.anoLetivoId)throw new Error(data?.error??"Não foi possível consultar esta pauta.");
+    const data=await fetchPauta(false,controller.signal);
     if(!active||controller.signal.aborted)return;
     setComponentes(Array.isArray(data.meta.componentes_ativos)?data.meta.componentes_ativos:[]);
+    if(typeof data.meta.nota_corte==="number")setNotaCorte(data.meta.nota_corte);
     setAlunos(data.items);
    }catch(cause){if(active)setError(controller.signal.aborted?"A consulta excedeu o tempo limite.":cause instanceof Error?cause.message:"Não foi possível consultar esta pauta.");}
    finally{window.clearTimeout(timer);}
   })();
   return()=>{active=false;controller.abort();window.clearTimeout(timer);};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[pauta,revision]);
- const valor=(v:number|null|undefined)=>v==null?<span className="text-muted-foreground">em branco</span>:<span className="tabular-nums">{v}</span>;
- return <section className="space-y-3" aria-label="Consulta da pauta">
-  <button type="button" onClick={onBack} className="rounded-xl border border-border px-3 py-2 text-sm">← Voltar à lista</button>
-  <div>
-   <h3 className="text-sm font-semibold">{pauta.turma_nome??"Turma"} · {pauta.disciplina_nome??"Disciplina"} · {pauta.trimestre}.º trimestre</h3>
-   <p className="text-xs text-muted-foreground">{pauta.professor_nome??"Sem professor atribuído"} · {labels[pauta.estado]}{pauta.missing!=null&&pauta.missing>0?" · "+pauta.missing+" por lançar":""}</p>
+ const valorDe=(aluno:PautaAluno,c:string)=>aluno.componentes?.[c]??(c==="MAC"?aluno.mac:c==="NPP"?aluno.npp:c==="NPT"?aluno.npt:null);
+ const resumo=useMemo(()=>{
+  if(!alunos)return null;
+  let lancadas=0,total=0,emBranco=0,negativas=0;const mts:number[]=[];
+  for(const aluno of alunos){
+   if(aluno.is_isento)continue;
+   for(const c of componentes){total++;if(valorDe(aluno,c)==null)emBranco++;else lancadas++;}
+   if(aluno.mt!=null){mts.push(aluno.mt);if(aluno.mt<notaCorte)negativas++;}
+  }
+  return{alunos:alunos.length,lancadas,total,emBranco,negativas,media:mts.length?mts.reduce((a,b)=>a+b,0)/mts.length:null};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[alunos,componentes,notaCorte]);
+ const visiveis=useMemo(()=>{
+  if(!alunos)return[];
+  const termo=busca.trim().toLocaleLowerCase("pt");
+  const filtrados=alunos.filter(aluno=>{
+   if(termo&&!aluno.nome.toLocaleLowerCase("pt").includes(termo))return false;
+   if(filtro==="em_branco")return !aluno.is_isento&&componentes.some(c=>valorDe(aluno,c)==null);
+   if(filtro==="negativas")return !aluno.is_isento&&(componentes.some(c=>{const v=valorDe(aluno,c);return v!=null&&v<notaCorte;})||(aluno.mt!=null&&aluno.mt<notaCorte));
+   return true;
+  });
+  return [...filtrados].sort((a,b)=>ordem==="nome"
+   ?a.nome.localeCompare(b.nome,"pt")
+   :(a.numero_chamada??Number.MAX_SAFE_INTEGER)-(b.numero_chamada??Number.MAX_SAFE_INTEGER)||a.nome.localeCompare(b.nome,"pt"));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[alunos,busca,filtro,ordem,componentes,notaCorte]);
+ async function baixarMiniPauta(){
+  if(baixando||!alunos?.length)return;
+  setBaixando(true);setErroDownload(null);
+  try{
+   const data=await fetchPauta(true);
+   const turma=pauta.turma_nome??"Turma";const disciplina=pauta.disciplina_nome??"Disciplina";
+   const payload=buildMiniPautaPayload({
+    documento:(data.meta.documento??null) as DocumentoMiniPauta|null,
+    turma,disciplina,trimestre:(pauta.trimestre===2||pauta.trimestre===3?pauta.trimestre:1) as 1|2|3,
+    linhas:data.items.map((aluno:PautaAluno)=>({id:aluno.aluno_id,numero:aluno.numero_chamada,nome:aluno.nome,mac1:valorDe(aluno,"MAC"),npp1:valorDe(aluno,"NPP"),npt1:valorDe(aluno,"NPT"),mt1:aluno.mt,mt_trimestres:aluno.mt_trimestres??null,is_isento:aluno.is_isento})),
+    componentes:data.meta.componentes_ativos??componentes,
+    pesoPorTipo:data.meta.peso_por_tipo??null,
+    mediaModo:data.meta.media_modo??null,
+    notaCorte:data.meta.nota_corte??notaCorte,
+   });
+   await gerarMiniPauta(payload,miniPautaFilename(turma,disciplina,pauta.trimestre));
+  }catch{setErroDownload("Não foi possível gerar a mini-pauta. Tente novamente.");}
+  finally{setBaixando(false);}
+ }
+ const celula=(v:number|null|undefined,mt=false)=>{
+  if(v==null)return <span className="text-amber-700 dark:text-amber-300" aria-label="Em branco" title="Em branco">—</span>;
+  return <span className={v<notaCorte?"font-semibold text-destructive":mt?"font-bold":""}>{notaFmt(v)}</span>;
+ };
+ const stat=(valor:string,rotulo:string)=><div className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-center"><span className="block text-base font-bold tabular-nums leading-tight">{valor}</span><span className="block text-[11px] uppercase tracking-wide text-muted-foreground">{rotulo}</span></div>;
+ const filtroBtn=(valor:PautaFiltro,rotulo:string)=><button type="button" aria-pressed={filtro===valor} onClick={()=>setFiltro(valor)} className={"min-h-11 px-3 text-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 "+(filtro===valor?"bg-klasse-green font-semibold text-background":"text-muted-foreground hover:text-foreground")}>{rotulo}</button>;
+ return <section className="space-y-4" aria-label="Consulta da pauta">
+  <div className="flex flex-wrap items-start gap-3">
+   <button type="button" onClick={onBack} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium hover:border-klasse-gold/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30"><ArrowLeft size={16} aria-hidden="true"/>Voltar à lista</button>
+   <div className="min-w-0 flex-1">
+    <h3 className="flex flex-wrap items-center gap-2 text-base font-bold">{pauta.turma_nome??"Turma"} · {pauta.disciplina_nome??"Disciplina"}
+     <span className="rounded-full bg-klasse-green/10 px-2.5 py-0.5 text-xs font-semibold text-klasse-green dark:text-emerald-300">{labels[pauta.estado]}{pauta.missing!=null&&pauta.missing>0?" · "+pauta.missing+" por lançar":""}</span></h3>
+    <p className="mt-0.5 text-sm text-muted-foreground">{pauta.professor_nome??"Sem professor atribuído"} · {pauta.trimestre}.º trimestre</p>
+   </div>
+   <button type="button" onClick={()=>void baixarMiniPauta()} disabled={baixando||!alunos?.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-bold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/40"><Download size={16} aria-hidden="true"/>{baixando?"A gerar PDF…":"Baixar mini-pauta"}</button>
   </div>
-  {error?<div role="alert" className="rounded-xl border border-border p-3 text-sm">{error}<button type="button" onClick={()=>setRevision(v=>v+1)} className="ml-2 font-semibold text-klasse-green">Tentar novamente</button></div>
-  :alunos===null?<p role="status" className="py-6 text-sm text-muted-foreground">A consultar a pauta…</p>
+  {erroDownload&&<p role="alert" className="text-sm text-destructive">{erroDownload}</p>}
+  {error?<div role="alert" className="rounded-xl border border-border p-4 text-sm">{error}<button type="button" onClick={()=>setRevision(v=>v+1)} className="ml-2 font-semibold text-klasse-green">Tentar novamente</button></div>
+  :alunos===null?<div role="status" aria-label="A consultar a pauta" className="space-y-2">{[0,1,2,3,4].map(i=><div key={i} className="h-11 animate-pulse rounded-xl bg-muted/60"/>)}</div>
   :alunos.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Sem alunos nesta pauta.</p>
-  :<div className="overflow-x-auto rounded-xl border border-border"><table className="w-full text-sm">
-    <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="px-3 py-2 font-medium">Aluno</th>{componentes.map(c=><th key={c} className="px-3 py-2 font-medium">{c}</th>)}<th className="px-3 py-2 font-medium">MT</th></tr></thead>
-    <tbody>{alunos.map(aluno=><tr key={aluno.aluno_id} className="border-b border-border last:border-0">
-     <td className="px-3 py-2">{aluno.numero_chamada!=null?aluno.numero_chamada+". ":""}{aluno.nome}{aluno.is_isento&&<span className="text-muted-foreground"> · isento</span>}</td>
-     {componentes.map(c=><td key={c} className="px-3 py-2">{aluno.is_isento?<span className="text-muted-foreground">isento</span>:valor(aluno.componentes?.[c]??(c==="MAC"?aluno.mac:c==="NPP"?aluno.npp:c==="NPT"?aluno.npt:null))}</td>)}
-     <td className="px-3 py-2 font-medium">{aluno.is_isento?<span className="text-muted-foreground">isento</span>:valor(aluno.mt)}</td>
-    </tr>)}</tbody>
-   </table></div>}
+  :<>
+   {resumo&&<div className="flex flex-wrap gap-2" aria-label="Resumo da pauta">
+    {stat(String(resumo.alunos),"Alunos")}
+    {stat(resumo.lancadas+"/"+resumo.total,"Lançadas")}
+    {stat(String(resumo.emBranco),"Em branco")}
+    {stat(resumo.media==null?"—":notaFmt(Math.round(resumo.media*10)/10),"Média MT")}
+    {stat(String(resumo.negativas),"Negativas")}
+   </div>}
+   <div className="flex flex-wrap items-center gap-2">
+    <label className="relative min-w-[200px] flex-1">
+     <span className="sr-only">Pesquisar aluno</span>
+     <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
+     <input value={busca} onChange={e=>setBusca(e.target.value)} maxLength={100} placeholder="Pesquisar aluno…" className="min-h-11 w-full rounded-xl border border-border bg-card py-2 pl-9 pr-3 text-sm outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/>
+    </label>
+    <div className="flex overflow-hidden rounded-xl border border-border" role="group" aria-label="Filtrar alunos">
+     {filtroBtn("todos","Todos")}{filtroBtn("em_branco","Em branco")}{filtroBtn("negativas","Negativas")}
+    </div>
+    <label className="flex items-center gap-2 text-sm text-muted-foreground">Ordenar
+     <select value={ordem} onChange={e=>setOrdem(e.target.value as "numero"|"nome")} className="min-h-11 rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20">
+      <option value="numero">Por número</option><option value="nome">Por nome</option>
+     </select>
+    </label>
+   </div>
+   <p className="text-xs text-muted-foreground" role="status">{visiveis.length===alunos.length?alunos.length+" alunos":visiveis.length+" de "+alunos.length+" alunos"}</p>
+   {visiveis.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Nenhum aluno corresponde à pesquisa ou ao filtro.</p>
+   :<div className="max-h-[60vh] overflow-auto rounded-xl border border-border">
+    <table className="w-full min-w-[560px] border-collapse text-sm">
+     <caption className="sr-only">Notas de {pauta.disciplina_nome??"disciplina"} — {pauta.turma_nome??"turma"}, {pauta.trimestre}.º trimestre</caption>
+     <thead><tr className="text-[11px] uppercase tracking-wide text-muted-foreground">
+      <th scope="col" aria-sort={ordem==="numero"?"ascending":undefined} className="sticky left-0 top-0 z-20 w-12 bg-muted px-2 py-2.5 text-center font-semibold">N.º</th>
+      <th scope="col" aria-sort={ordem==="nome"?"ascending":undefined} className="sticky left-12 top-0 z-20 bg-muted px-3 py-2.5 text-left font-semibold">Aluno</th>
+      {componentes.map(c=><th key={c} scope="col" className="sticky top-0 z-10 w-24 bg-muted px-3 py-2.5 text-center font-semibold">{c}</th>)}
+      <th scope="col" className="sticky top-0 z-10 w-24 border-l-2 border-klasse-green/40 bg-klasse-green/10 px-3 py-2.5 text-center font-bold text-klasse-green dark:text-emerald-300">MT</th>
+     </tr></thead>
+     <tbody>{visiveis.map((aluno,indice)=><tr key={aluno.aluno_id} className={"border-t border-border hover:bg-klasse-gold/5 "+(indice%2?"bg-muted/40":"bg-card")}>
+      <td className="sticky left-0 z-10 bg-inherit px-2 py-2.5 text-center tabular-nums text-muted-foreground">{aluno.numero_chamada??"—"}</td>
+      <th scope="row" className="sticky left-12 z-10 bg-inherit px-3 py-2.5 text-left font-medium">
+       {aluno.nome}{aluno.is_isento&&<span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">Isento</span>}
+      </th>
+      {componentes.map(c=><td key={c} className={"px-3 py-2.5 text-center tabular-nums "+(!aluno.is_isento&&valorDe(aluno,c)==null?"bg-amber/10":"")}>{aluno.is_isento?<span className="text-muted-foreground" aria-label="Isento">·</span>:celula(valorDe(aluno,c))}</td>)}
+      <td className="border-l-2 border-klasse-green/40 bg-klasse-green/5 px-3 py-2.5 text-center tabular-nums">{aluno.is_isento?<span className="text-muted-foreground" aria-label="Isento">·</span>:celula(aluno.mt,true)}</td>
+     </tr>)}</tbody>
+    </table>
+   </div>}
+  </>}
  </section>;
 }
