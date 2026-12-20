@@ -90,7 +90,7 @@ contra PostgreSQL nem por typecheck nesta revisão.
 
 1. Fechar os checks pendentes do PR #805 e tratar as falhas que aparecerem.
 2. Declarar `uuid` em `apps/web` (ou remover o import em `AdmissionForm.tsx`), em `main` e neste branch. Fora de âmbito do PR; decidir separadamente.
-3. Balcão sem pedido de serviço (`finalizar_rematricula_balcao`): o patch foi removido porque a âncora não corresponde a `main`. Escolas sem financeiro transacional continuam sem caminho. Reescrever a função a partir da versão de `main`, não por substituição de texto.
+3. Balcão de rematrícula: **decidido** exigir sempre pedido `SERV_REMATRICULA`, mesmo com emolumento R$0. `main` já se comporta assim; não há patch. Escolas sem propina continuam a pagar o emolumento pelo pedido.
 4. Replay `full-schema` (`42P13`): causado por `20261128020002_fix_tenant_profiles_by_ids_role_cast.sql`, que existe em `main`. Não é deste branch. Fora de âmbito por decisão do utilizador.
 5. Fechar os itens "Em falta" do portal do aluno, UI de rematrícula/balcão e resolver TS.
 6. Só depois avaliar PUB-003 a PUB-006.
