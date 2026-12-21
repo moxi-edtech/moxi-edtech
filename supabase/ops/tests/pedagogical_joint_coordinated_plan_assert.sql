@@ -89,7 +89,8 @@ DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001'; y CONSTANT uuid
  s39 CONSTANT uuid:='07830000-0000-4000-8000-000000000039';
  snap jsonb; raw jsonb; official_a uuid; official_b uuid; official_c uuid; draft_b uuid;
  plan jsonb; expected jsonb; moves jsonb; preview jsonb; repaired jsonb; original_rows jsonb;
- self_service CONSTANT boolean:=to_regprocedure('internal.pick_joint_repair_moves_v1(integer,jsonb)') IS NOT NULL;
+ self_service CONSTANT boolean:=EXISTS (SELECT 1 FROM pg_catalog.pg_proc f JOIN pg_catalog.pg_namespace n ON n.oid=f.pronamespace
+   WHERE n.nspname='internal' AND f.proname='pick_joint_repair_moves_v1' AND f.pronargs=2);
 BEGIN
  PERFORM public.assign_professor_turma_disciplina_atomic(s,a,m,p);
  PERFORM public.assign_professor_turma_disciplina_atomic(s,b,pm,ep);
