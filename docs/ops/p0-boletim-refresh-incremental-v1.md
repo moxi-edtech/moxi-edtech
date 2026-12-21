@@ -34,20 +34,26 @@ O refresh global é o custo residual. A solução deve reduzir o conjunto recalc
 Ficheiro: `supabase/migration_candidates/boletim_refresh_school_queue_v1.sql`
 
 - Cria `internal.boletim_refresh_school_queue`, privada e deduplicada por `escola_id`.
-- Instala oito triggers `AFTER ... FOR EACH STATEMENT` com `NEW TABLE` e `OLD TABLE`.
+- Instala 24 triggers statement-level: INSERT, UPDATE e DELETE para cada uma das oito fontes.
+- UPDATE usa tabelas de transição novas e antigas, permitindo enfileirar ambos os tenants quando uma matrícula muda de escola.
 - Uma operação em lote gera no máximo uma linha por escola afectada.
-- Alteração de tenant enfileira tanto a escola antiga como a nova.
 - A fila não troca a MV, o cron nem qualquer consumidor.
 
 Gate estrutural: `supabase/ops/tests/boletim_refresh_school_queue_v1.sql`.
+
+## Validação reversível executada
+
+Em produção, dentro de uma transacção com `lock_timeout=3s`, os 24 triggers foram criados e uma actualização de duas matrículas da mesma escola produziu exactamente uma chave na fila. A transacção terminou com `ROLLBACK`; não ficaram tabela, trigger, fila ou dados alterados.
+
+Também foi confirmado que o guard de notas continua a rejeitar dados académicos incompatíveis; não foi contornado para fabricar um teste.
 
 ## Próximo passo obrigatório
 
 Aplicar o candidato apenas numa base descartável PG17 e provar:
 
-1. deduplicação numa operação multi-linha;
-2. enfileiramento de ambos os tenants num UPDATE de `escola_id`;
-3. ausência de escrita quando a transacção sofre rollback;
+1. enfileiramento de ambos os tenants num UPDATE de `escola_id`;
+2. ausência de escrita quando a transacção sofre rollback;
+3. construir o cache incremental por escola;
 4. paridade da saída incremental com a MV canónica usando `EXCEPT ALL`;
 5. redução de temporários antes de considerar a troca do consumidor.
 
