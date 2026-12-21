@@ -246,9 +246,13 @@ export async function handleAtribuirProfessor(
       return {aula_conjunta:joint, aula_conjunta_rotulos:labels}
     }
     const repairArgs = {p_school:escolaId,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId}
+    const blockedJointPublication = 'As aulas conjuntas coincidem, mas outro professor fica com duas aulas ao mesmo tempo no horário a publicar. Reveja esse choque no quadro. Nenhuma alteração foi publicada.'
+    const isBlockedJointPublication = (error: { message?: string; code?: string } | null) =>
+      error?.code === 'PT409' && error.message === 'JOINT_REPAIR_PUBLISHED_TEACHER_CONFLICT'
     const presentOptions = async (joint: z.infer<typeof JointItem>[] | null) => {
       if (!joint?.some(item=>item.publish_revision)) return presentJoint(joint)
       const {data,error}=await supabase.rpc('pedagogical_joint_coordinated_v1', repairArgs)
+      if (isBlockedJointPublication(error)) return { error: blockedJointPublication }
       const repair=error?null:jointRepairPlan(data)
       // Never re-offer "publish entire draft" for this path. An uninstalled
       // incremental RPC leaves ordinary assignments unchanged.
@@ -294,7 +298,7 @@ export async function handleAtribuirProfessor(
       if (body.confirmacao_ajuste_conjunto) {
         emitObs('error',409,{error_code:'JOINT_REPAIR_NOT_APPLIED',rpc_code:rpcErr.code})
         return NextResponse.json({ok:false,code:'TIMETABLE_CONFLICT',
-          error:'O ajuste já não pode ser aplicado. Actualize o quadro e tente novamente.',requestId},{status:rpcErr.code==='42501'?403:409,headers})
+          error:isBlockedJointPublication(rpcErr) ? blockedJointPublication : 'O ajuste já não pode ser aplicado. Actualize o quadro e tente novamente.',requestId},{status:rpcErr.code==='42501'?403:409,headers})
       }
       if (isTeacherAssignmentBusy(rpcErr)) {
         emitObs('error', 409, { error_code: 'TEACHER_ASSIGNMENT_BUSY', rpc_code: rpcErr.code })
