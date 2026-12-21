@@ -111,7 +111,7 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao gerar PDF.");
+      setError("Não foi possível gerar o PDF do mapa. Tente novamente.");
     } finally {
       setExporting(false);
     }
@@ -150,7 +150,7 @@ export default function MapaAproveitamentoClient({escolaId,embedded=false}:{esco
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao gerar o mapa estatístico.");
+      setError(e instanceof Error && e.message.startsWith("Não foi possível") ? e.message : "Não foi possível gerar o mapa estatístico. Tente novamente.");
     } finally {
       setExportingEstatistico(false);
     }
