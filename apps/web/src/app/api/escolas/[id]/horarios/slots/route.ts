@@ -296,7 +296,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if (/HORARIO_SLOT_REFERENCED/.test(error.message || '')) {
         return NextResponse.json({ok:false,error:'Há tempos usados num horário oficial ou arquivado. Nenhum tempo foi alterado.'},{status:409})
       }
-      if (error.code === '40001' || /HORARIO_RETRY|TEACHER_DURATION_RETRY/.test(error.message || '')) {
+      if (error.code === '40001' || /HORARIO_RETRY|TEACHER_DURATION_RETRY|HORARIO_COMBINED_STALE/.test(error.message || '')) {
         return NextResponse.json({ ok: false, error: 'Este tempo pertence a uma versão oficial ou está em edição. Recarregue antes de alterar.' }, { status: 409 })
       }
       if (/excl_horario_slots_temporal|SLOT_TEMPORAL_CONFLICT/.test(error.message||'')) {
