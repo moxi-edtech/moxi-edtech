@@ -37,7 +37,7 @@ test("both director experiences reuse the on-demand component and distinct concl
  assert.match(src("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"),/<GradeProgressCard escolaId=\{escolaId\} portalBase="operacoes"/);
  // Consultar notas abre no lugar, dentro do painel: sem navegação.
  assert.doesNotMatch(panel,/next\/link|href=|router\.|window\.location/);
- assert.match(panel,/onConsultar=\{\(pauta,professorNome\)=>openPauta/);
+ assert.match(panel,/onConsultar=\{\(pauta,professorNome,trigger\)=>openPauta/);
  assert.match(panel,/onClick=\{\(\)=>openPauta\(\{id:row\.id/);
  assert.match(panel,/PautaConsulta pauta=\{selectedPauta\} onBack=\{closePauta\}/);
  assert.match(panel,/selectedPauta\?"hidden":"space-y-4"/);
@@ -72,7 +72,7 @@ test("dashboard card shows canonical summary and deadline, never page aggregatio
  assert.doesNotMatch(panel,/\.reduce\(/);
  assert.match(panel,/aggregate:"professores"/);
  assert.match(panel,/Terminaram tudo/);
- assert.match(panel,/Faltam \(/);
+ assert.match(panel,/"Faltam"/);
  assert.match(panel,/Sem professor atribuído/);
  assert.match(panel,/Ver situação do professor/);
  assert.match(panel,/profileId=\{teacher\.profile_id\}/);
@@ -153,4 +153,51 @@ test("consulta da pauta é legível: resumo, busca/filtro/ordenação, estados e
  assert.match(panel,/aria-sort=/);
  assert.match(panel,/min-h-11/);
  assert.doesNotMatch(panel,/next\/link|href=|router\.|window\.location/);
+});
+test("painel de conclusão é legível: resumo, tabs, busca, cartões e situação em grelha",()=>{
+ const panel=src("components/layout/operacoes/GradeProgressCard.tsx");
+ // Resumo da escola com prazo em destaque e progresso visual.
+ assert.match(panel,/pautas concluídas/);
+ assert.match(panel,/professores terminaram/);
+ assert.match(panel,/ainda faltam/);
+ assert.match(panel,/CalendarClock/);
+ assert.match(panel,/role="progressbar"/);
+ assert.match(panel,/aria-valuenow=\{value\}/);
+ // Tabs Faltam/Terminaram com contagem e busca local de professor.
+ assert.match(panel,/role="tablist"/);
+ assert.match(panel,/tabBtn\("faltam","Faltam",faltam\.length\)/);
+ assert.match(panel,/tabBtn\("terminaram","Terminaram tudo",terminaram\.length\)/);
+ assert.match(panel,/Pesquisar professor/);
+ assert.match(panel,/teacherSearch/);
+ assert.doesNotMatch(panel,/\.reduce\(/);
+ // Cartão de professor: avatar de iniciais, chip de estado, barra x/y.
+ assert.match(panel,/initials\(name\)/);
+ assert.match(panel,/Faltam "\+pautasLabel\(faltaCount\)/);
+ assert.match(panel,/notas por lançar/);
+ assert.match(panel,/Ver o que falta \("/);
+ // Pautas expandidas em tabela densa; estado uma vez por linha em chip,
+ // nunca a frase repetida, e Consultar é botão a sério.
+ assert.match(panel,/Pautas por terminar de/);
+ assert.match(panel,/>Turma<\/th>/);
+ assert.match(panel,/>Faltam<\/th>/);
+ assert.doesNotMatch(panel,/— \{labels\[pauta\.estado\]\}/);
+ assert.match(panel,/aria-label=\{"Consultar notas de "/);
+ // Situação do professor: métricas em grelha, zeros agrupados numa
+ // linha, sem texto de compliance/escopo.
+ const situation=src("components/professores/TeacherOperationalSituation.tsx");
+ assert.match(situation,/Situação do professor/);
+ assert.match(situation,/grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4/);
+ assert.match(situation,/Sem aulas nem chamadas registadas hoje\./);
+ assert.match(situation,/Nada por rever nem pedidos de reabertura/);
+ assert.match(situation,/temAlgum\(hoje\)/);
+ assert.doesNotMatch(situation,/escopo autorizado|fora das competências|rascunhos privados/);
+ assert.doesNotMatch(panel,/escopo autorizado/);
+});
+
+test("desktop prioriza notas em falta e abre a única pauta sem expandir",()=>{
+ const panel=src("components/layout/operacoes/GradeProgressCard.tsx");
+ assert.match(panel,/\.sort\(byTeacherPriority\)/);
+ assert.match(panel,/faltaCount===1&&<button type="button" data-desktop-grade-open/);
+ assert.match(panel,/normalize\("NFD"\)/);
+ assert.match(panel,/pautaTrigger\.current\.focus\(\{preventScroll:true\}\)/);
 });

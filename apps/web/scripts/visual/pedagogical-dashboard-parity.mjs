@@ -12,7 +12,7 @@ const names=[
  ["Planos por rever","Revisão de planos de aula","Equações"],
  ["Reabertura de notas","Reabertura de notas","Por decidir"],
  ["Foco da operação","Foco da operação","Turmas pendentes"],
- ["Conclusão das notas","Conclusão das notas","Faltam (1)"],
+ ["Conclusão das notas","Conclusão das notas","Ana Fictícia"],
  ["Quadro de Horários","Quadro de horários","Horários das turmas"],
  ["Central de provas","Central de provas","Ainda não existem provas."],
  ["Alunos","Alunos","564"],
@@ -58,6 +58,19 @@ try{
      assert.match(await dialog.getByRole("heading").first().innerText(),new RegExp("^"+title+"$","i"));
      const bounds=await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return {width:Math.round(b.width),height:Math.round(b.height),horizontalOverflow:b.left< -1||b.right>innerWidth+1};});
      assert.equal(bounds.horizontalOverflow,false,name+" overflow");
+     if(name==="Conclusão das notas"&&width===1440){
+      const search=dialog.getByRole("textbox",{name:"Pesquisar professor"});
+      await search.fill("Ana Ficticia");
+      await dialog.getByText("Ana Fictícia",{exact:true}).waitFor();
+      const action=dialog.getByRole("button",{name:"Consultar notas de Matemática, 10.ª A",exact:true});
+      await action.waitFor();
+      assert.equal(await dialog.getByRole("button",{name:/Ver o que falta/}).isVisible(),false,"uma única pauta abre sem expandir");
+      await action.click();
+      await dialog.getByText("Aluno Sintético",{exact:true}).waitFor();
+      await dialog.getByRole("button",{name:/Voltar/}).click();
+      assert.equal(await search.inputValue(),"Ana Ficticia","a pesquisa mantém-se ao voltar da pauta");
+      await page.waitForFunction(element=>document.activeElement===element,await action.elementHandle(),{timeout:3000});
+     }
      await page.screenshot({path:dir+"/"+role+"-"+width+"-"+names.findIndex(v=>v[0]===name)+".png",animations:"disabled"});
      await page.keyboard.press("Escape");
      await page.getByRole("dialog").waitFor({state:"hidden",timeout:10000});

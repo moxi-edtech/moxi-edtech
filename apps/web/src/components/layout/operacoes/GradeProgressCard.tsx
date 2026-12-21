@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useMemo,useRef,useState} from "react";
-import {ArrowLeft,ClipboardCheck,ChevronRight,Download,RefreshCw,Search} from "lucide-react";
+import {ArrowLeft,CalendarClock,ChevronDown,ChevronRight,ClipboardCheck,Download,Eye,RefreshCw,Search,UserRound} from "lucide-react";
 import {useOfficialDocs} from "@/hooks/useOfficialDocs";
 import {buildMiniPautaPayload,miniPautaFilename,type DocumentoMiniPauta} from "@/lib/academico/mini-pauta-download";
 import {ModalShell} from "@/components/ui/ModalShell";
@@ -50,30 +50,95 @@ export default function GradeProgressCard({escolaId,portalBase="admin"}:{escolaI
 }
 
 const teacherKey=(teacher:Teacher)=>teacher.professor_id??"sem-professor";
+const searchKey=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt").trim();
+const byTeacherPriority=(a:Teacher,b:Teacher)=>b.missing_total-a.missing_total
+ || b.em_falta.length-a.em_falta.length || (a.professor_nome??"").localeCompare(b.professor_nome??"","pt");
 const pautasLabel=(count:number)=>count===1?"1 pauta":count+" pautas";
+const initials=(name:string)=>{
+ const parts=name.trim().split(/\s+/).filter(Boolean);
+ if(!parts.length)return "?";
+ return (parts[0][0]+(parts.length>1?parts[parts.length-1][0]:"")).toLocaleUpperCase("pt");
+};
+const estadoChip=(estado:Status)=>estado==="concluida"
+ ?"bg-klasse-green/10 text-klasse-green dark:text-emerald-300"
+ :estado==="notas_pendentes"
+ ?"bg-amber-500/15 text-amber-800 dark:text-amber-300"
+ :estado==="por_concluir"
+ ?"bg-klasse-gold/20 text-klasse-gold-900 dark:text-amber-200"
+ :"bg-muted text-muted-foreground";
+function ProgressBar({value,total,label,dark=false}:{value:number;total:number;label:string;dark?:boolean}){
+ const pct=total>0?Math.min(100,Math.round(value/total*100)):0;
+ return <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={value} aria-valuetext={value+" de "+total}
+  className={"h-2 overflow-hidden rounded-full "+(dark?"bg-background/25":"bg-muted")}>
+  <div className={"h-full rounded-full transition-[width] "+(dark?"bg-klasse-gold":"bg-klasse-green")} style={{width:pct+"%"}}/>
+ </div>;
+}
 
-function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,onConsultar,escolaId}:{teacher:Teacher;expanded:boolean;onToggle:()=>void;situationOpen:boolean;onToggleSituation:()=>void;onConsultar:(pauta:MissingPauta,professorNome:string|null)=>void;escolaId:string}){
+function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,onConsultar,escolaId}:{teacher:Teacher;expanded:boolean;onToggle:()=>void;situationOpen:boolean;onToggleSituation:()=>void;onConsultar:(pauta:MissingPauta,professorNome:string|null,trigger:HTMLButtonElement)=>void;escolaId:string}){
  const name=teacher.professor_id?(teacher.professor_nome??"Professor sem nome registado"):"Sem professor atribuído";
  const apart=[teacher.sem_alunos?teacher.sem_alunos+" sem alunos":null,teacher.indisponivel?teacher.indisponivel+" indisponível":null].filter(Boolean).join(" · ");
- const falta=[teacher.por_concluir?teacher.por_concluir+" por concluir":null,teacher.notas_pendentes?teacher.notas_pendentes+" com notas por lançar":null].filter(Boolean).join(" · ");
- return <article className="rounded-xl border border-border p-3">
+ const faltaCount=teacher.em_falta.length;
+ const chip=faltaCount>0
+  ?{text:"Faltam "+pautasLabel(faltaCount),cls:"bg-amber-500/15 text-amber-800 dark:text-amber-300"}
+  :teacher.pautas_total>0
+  ?{text:"Terminou tudo",cls:"bg-klasse-green/10 text-klasse-green dark:text-emerald-300"}
+  :{text:"Sem pautas para lançar",cls:"bg-muted text-muted-foreground"};
+ return <article className="rounded-xl border border-border bg-card p-3 shadow-sm">
   <div className="flex flex-wrap items-center gap-3">
-   <div className="min-w-0 flex-1">
-    <p className="font-semibold text-sm">{name}{teacher.nome_divergente&&<span className="font-normal text-muted-foreground"> (nome registado de formas diferentes)</span>}</p>
-    <p className="text-xs text-muted-foreground">{teacher.pautas_total>0?teacher.concluidas+"/"+teacher.pautas_total+" pautas concluídas":"Sem pautas para lançar"}{falta?" · "+falta:""}{apart?" · "+apart:""}</p>
+   <span aria-hidden="true" className={"flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold "+(teacher.professor_id?"bg-klasse-green/10 text-klasse-green dark:text-emerald-300":"bg-muted text-muted-foreground")}>{teacher.professor_id?initials(name):"—"}</span>
+   <div className="min-w-[180px] flex-1">
+    <p className="flex flex-wrap items-center gap-2 text-sm font-semibold"><span>{name}</span>
+     <span className={"rounded-full px-2.5 py-0.5 text-[11px] font-bold "+chip.cls}>{chip.text}</span>
+     {teacher.nome_divergente&&<span className="text-xs font-normal text-muted-foreground">nome registado de formas diferentes</span>}
+    </p>
+    <div className="mt-1.5 flex items-center gap-2">
+     <div className="w-36 max-w-[45%]"><ProgressBar value={teacher.concluidas} total={teacher.pautas_total} label={"Pautas concluídas de "+name}/></div>
+     <p className="text-xs tabular-nums text-muted-foreground">
+      {teacher.pautas_total>0?<><strong className="text-foreground">{teacher.concluidas}/{teacher.pautas_total}</strong> pautas</>:"Sem pautas"}
+      {teacher.missing_total>0&&<> · <strong className="text-foreground">{teacher.missing_total}</strong> notas por lançar</>}
+      {apart&&<> · {apart}</>}
+     </p>
+    </div>
    </div>
-   {teacher.em_falta.length>0&&<button type="button" aria-expanded={expanded} onClick={onToggle} className="rounded-xl border border-border px-3 py-2 text-sm">{expanded?"Ocultar o que falta":"Ver o que falta ("+teacher.em_falta.length+")"}</button>}
-   {teacher.profile_id&&<button type="button" aria-expanded={situationOpen} onClick={onToggleSituation} className="rounded-xl border border-border px-3 py-2 text-sm">Ver situação do professor</button>}
+   <div className="flex flex-wrap gap-2">
+    {faltaCount===1&&<button type="button" data-desktop-grade-open onClick={event=>onConsultar(teacher.em_falta[0],teacher.professor_nome,event.currentTarget)}
+      aria-label={"Consultar notas de "+(teacher.em_falta[0].disciplina_nome??"disciplina")+", "+(teacher.em_falta[0].turma_nome??"turma")}
+      className="hidden min-h-11 items-center gap-1.5 rounded-xl bg-klasse-gold px-3 text-sm font-bold text-klasse-gold-900 hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/40 md:inline-flex">
+     <Eye size={16} aria-hidden="true"/>Consultar pauta</button>}
+    {faltaCount>0&&<button type="button" aria-expanded={expanded} onClick={onToggle} className={(faltaCount===1?"inline-flex md:hidden ":"inline-flex ")+"min-h-11 items-center gap-1.5 rounded-xl bg-klasse-gold px-3 text-sm font-bold text-klasse-gold-900 hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/40"}>
+     {expanded?"Ocultar":"Ver o que falta ("+faltaCount+")"}<ChevronDown size={16} aria-hidden="true" className={"transition-transform "+(expanded?"rotate-180":"")}/></button>}
+    {teacher.profile_id&&<button type="button" aria-expanded={situationOpen} onClick={onToggleSituation} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-medium hover:border-klasse-gold/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30">
+     <UserRound size={16} aria-hidden="true"/>Ver situação do professor</button>}
+   </div>
   </div>
-  {expanded&&teacher.em_falta.length>0&&<div className="mt-3 space-y-2 border-t border-border pt-3">
-   {teacher.em_falta.map(pauta=><div key={pauta.id} className="flex flex-wrap items-center gap-3 text-sm">
-    <span className="min-w-0 flex-1">{pauta.turma_nome??"Turma"} · {pauta.disciplina_nome??"Disciplina"} <span className="text-muted-foreground">— {labels[pauta.estado]}{pauta.missing!=null&&pauta.missing>0?" · "+pauta.missing+" por lançar":""}</span></span>
-    <button type="button" onClick={()=>onConsultar(pauta,teacher.professor_nome)} className="font-medium text-klasse-green">Consultar notas</button>
-   </div>)}
+  {expanded&&faltaCount>0&&<div className="mt-3 overflow-x-auto rounded-xl border border-border">
+   <table className="w-full min-w-[540px] border-collapse text-sm">
+    <caption className="sr-only">Pautas por terminar de {name}</caption>
+    <thead><tr className="bg-muted text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+     <th scope="col" className="px-3 py-2 font-semibold">Turma</th>
+     <th scope="col" className="px-3 py-2 font-semibold">Disciplina</th>
+     <th scope="col" className="px-3 py-2 font-semibold">Estado</th>
+     <th scope="col" className="px-3 py-2 text-right font-semibold">Faltam</th>
+     <th scope="col" className="px-3 py-2"><span className="sr-only">Acção</span></th>
+    </tr></thead>
+    <tbody>{teacher.em_falta.map((pauta,indice)=><tr key={pauta.id} className={"border-t border-border hover:bg-klasse-gold/5 "+(indice%2?"bg-muted/40":"bg-card")}>
+     <th scope="row" className="px-3 py-2 text-left font-semibold">{pauta.turma_nome??"Turma"}</th>
+     <td className="px-3 py-2">{pauta.disciplina_nome??"Disciplina"}</td>
+     <td className="px-3 py-2"><span className={"rounded-full px-2.5 py-0.5 text-[11px] font-bold "+estadoChip(pauta.estado)}>{pauta.estado==="notas_pendentes"?"Por lançar":"Por concluir"}</span></td>
+     <td className="px-3 py-2 text-right font-bold tabular-nums">{pauta.missing!=null&&pauta.missing>0?pauta.missing:"—"}</td>
+     <td className="px-3 py-1.5 text-right">
+      <button type="button" onClick={event=>onConsultar(pauta,teacher.professor_nome,event.currentTarget)}
+       aria-label={"Consultar notas de "+(pauta.disciplina_nome??"disciplina")+", "+(pauta.turma_nome??"turma")}
+       className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-klasse-green/40 px-3 text-sm font-semibold text-klasse-green hover:bg-klasse-green/5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 dark:text-emerald-300">
+       <Eye size={16} aria-hidden="true"/>Consultar notas</button>
+     </td>
+    </tr>)}</tbody>
+   </table>
   </div>}
   {situationOpen&&teacher.profile_id&&<div className="mt-3"><TeacherOperationalSituation schoolId={escolaId} profileId={teacher.profile_id}/></div>}
  </article>;
 }
+
 
 export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admin"|"operacoes"}){
  const [view,setView]=useState<"professores"|"turmas">("professores");
@@ -92,11 +157,14 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
  const [expandedTeacher,setExpandedTeacher]=useState<string|null>(null);
  const [situationTeacher,setSituationTeacher]=useState<string|null>(null);
  const [selectedPauta,setSelectedPauta]=useState<SelectedPauta|null>(null);
+ const [tab,setTab]=useState<"faltam"|"terminaram">("faltam");
+ const [teacherSearch,setTeacherSearch]=useState("");
  const panelRef=useRef<HTMLElement>(null);
  const listScroll=useRef(0);
+ const pautaTrigger=useRef<HTMLButtonElement|null>(null);
  const scrollParent=()=>{let el:HTMLElement|null=panelRef.current;while(el&&el.scrollHeight<=el.clientHeight)el=el.parentElement;return el;};
- const openPauta=(pauta:SelectedPauta)=>{listScroll.current=scrollParent()?.scrollTop??0;setSelectedPauta(pauta);};
- const closePauta=()=>{setSelectedPauta(null);requestAnimationFrame(()=>{const el=scrollParent();if(el)el.scrollTop=listScroll.current;});};
+ const openPauta=(pauta:SelectedPauta,trigger?:HTMLButtonElement)=>{pautaTrigger.current=trigger??null;listScroll.current=scrollParent()?.scrollTop??0;setSelectedPauta(pauta);};
+ const closePauta=()=>{setSelectedPauta(null);requestAnimationFrame(()=>{const el=scrollParent();if(el)el.scrollTop=listScroll.current;if(pautaTrigger.current?.isConnected)pautaTrigger.current.focus({preventScroll:true});pautaTrigger.current=null;});};
  const periods=useRef<Result["periodos"]>([]);
  useEffect(()=>{
   const controller=new AbortController();let active=true;
@@ -129,59 +197,136 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
  const changeState=(next:Status|"todos")=>{setPage(1);setState(next);};
  const headline=view==="professores"?teachers:result;
  const teacherCard=(teacher:Teacher)=>teachers&&<TeacherCard key={teacherKey(teacher)} teacher={teacher} escolaId={escolaId}
-  onConsultar={(pauta,professorNome)=>openPauta({id:pauta.id,turma_id:pauta.turma_id,disciplina_id:pauta.disciplina_id,turma_nome:pauta.turma_nome,disciplina_nome:pauta.disciplina_nome,professor_nome:professorNome,estado:pauta.estado,missing:pauta.missing,anoLetivoId:teachers.anoLetivoId,trimestre:teachers.trimestre})}
+  onConsultar={(pauta,professorNome,trigger)=>openPauta({id:pauta.id,turma_id:pauta.turma_id,disciplina_id:pauta.disciplina_id,turma_nome:pauta.turma_nome,disciplina_nome:pauta.disciplina_nome,professor_nome:professorNome,estado:pauta.estado,missing:pauta.missing,anoLetivoId:teachers.anoLetivoId,trimestre:teachers.trimestre},trigger)}
   expanded={expandedTeacher===teacherKey(teacher)} onToggle={()=>setExpandedTeacher(expandedTeacher===teacherKey(teacher)?null:teacherKey(teacher))}
   situationOpen={situationTeacher===teacherKey(teacher)} onToggleSituation={()=>setSituationTeacher(situationTeacher===teacherKey(teacher)?null:teacherKey(teacher))}/>;
- return <section ref={panelRef} className="space-y-4 min-w-0">
+ const summary=headline?.summary;
+ const pautasAccionaveis=summary?summary.concluida+summary.por_concluir+summary.notas_pendentes:0;
+ const prazoLabel=headline?gradeLaunchDeadlineLabel(headline.prazo_efectivo_em):null;
+ const prazoMs=headline?.prazo_efectivo_em?Date.parse(headline.prazo_efectivo_em)-Date.now():null;
+ const prazoUrgente=prazoMs!=null&&prazoMs<=3*24*3600_000;
+ const termo=searchKey(teacherSearch);
+ const filtra=(lista:Teacher[])=>termo?lista.filter(t=>searchKey(t.professor_nome??"Sem professor atribuído").includes(termo)):lista;
+ const faltam=teachers?[...filtra(teachers.professores.faltam)].sort(byTeacherPriority):[];
+ const terminaram=teachers?filtra(teachers.professores.terminaram):[];
+ const semPautas=teachers?filtra(teachers.professores.sem_pautas_accionaveis):[];
+ const semProfessor=teachers?.professores.sem_professor&&(!termo||searchKey("Sem professor atribuído").includes(termo))?teachers.professores.sem_professor:null;
+ const tabBtn=(valor:"faltam"|"terminaram",rotulo:string,count:number)=><button type="button" role="tab" aria-selected={tab===valor} onClick={()=>setTab(valor)}
+  className={"inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 "+(tab===valor?"bg-klasse-green font-bold text-background":"text-muted-foreground hover:text-foreground")}>
+  {rotulo}<span className={"rounded-full px-2 py-0.5 text-xs font-bold tabular-nums "+(tab===valor?"bg-background/20":"bg-muted")}>{count}</span></button>;
+ const viewBtn=(valor:"professores"|"turmas",rotulo:string)=><button type="button" aria-pressed={view===valor} onClick={()=>setView(valor)}
+  className={"min-h-11 rounded-xl px-3 text-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 "+(view===valor?"bg-card font-bold shadow-sm":"text-muted-foreground hover:text-foreground")}>{rotulo}</button>;
+ return <section ref={panelRef} className="min-w-0 space-y-4">
   {selectedPauta&&<PautaConsulta pauta={selectedPauta} onBack={closePauta}/>}
   <div className={selectedPauta?"hidden":"space-y-4"}>
-  <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Vista do acompanhamento">
-   <button type="button" aria-pressed={view==="professores"} onClick={()=>setView("professores")} className="rounded-xl border border-border px-3 py-2 text-sm aria-pressed:border-klasse-gold aria-pressed:font-semibold">Por professor</button>
-   <button type="button" aria-pressed={view==="turmas"} onClick={()=>setView("turmas")} className="rounded-xl border border-border px-3 py-2 text-sm aria-pressed:border-klasse-gold aria-pressed:font-semibold">Por turma e disciplina</button>
-  </div>
-  <form onSubmit={e=>{e.preventDefault();if(view==="turmas"){setPage(1);setQ(search.trim());}setRevision(v=>v+1);}} className="flex flex-wrap items-end gap-2">
-   <label className="grid gap-1 text-xs text-muted-foreground">Trimestre<select className={control} disabled={!periods.current.length||loading} value={period||context.current?.period||""} onChange={e=>{setPeriod(e.target.value);setPage(1);}}>{!period&&!context.current&&<option value="">Trimestre actual</option>}{periods.current.map(p=><option value={p.id} key={p.id}>{p.numero}.º trimestre</option>)}</select></label>
-   {view==="turmas"&&<label className="grid min-w-[180px] flex-1 gap-1 text-xs text-muted-foreground">Turma, disciplina ou professor<input className={control} value={search} maxLength={100} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar"/></label>}
-   {view==="turmas"&&<button type="submit" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-klasse-gold px-3 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"><Search size={16}/>Pesquisar</button>}
-   <button type="button" disabled={loading} onClick={()=>setRevision(v=>v+1)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm"><RefreshCw size={16}/>Actualizar</button>
-  </form>
-  {view==="turmas"&&<>
-   <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-    {(["concluida","por_concluir","notas_pendentes","indisponivel"] as Status[]).map(key=><button key={key} type="button" aria-pressed={state===key} disabled={!result} onClick={()=>changeState(state===key?"todos":key)} className="rounded-xl border border-border bg-card p-3 text-left aria-pressed:border-klasse-gold disabled:opacity-60"><span className="block text-lg font-semibold tabular-nums">{result?.summary[key]??"—"}</span><span className="text-xs text-muted-foreground">{labels[key]}</span></button>)}
+  {headline&&summary?<header className="rounded-xl bg-klasse-green p-4 text-background">
+   <div className="flex flex-wrap items-start gap-3">
+    <div className="min-w-[220px] flex-1">
+     <p className="text-xs font-bold uppercase tracking-wide opacity-80">{headline.trimestre}.º trimestre</p>
+     <p className="mt-1 text-lg font-bold leading-tight">{summary.concluida} de {pautasAccionaveis} pautas concluídas</p>
+     <p className="mt-0.5 text-sm opacity-90 md:hidden">{gradeLaunchSummaryLabel(headline.summary)}</p>
+     <p className="mt-0.5 hidden text-sm opacity-90 md:block">{summary.notas_pendentes} com notas por lançar · {summary.por_concluir} prontas para concluir</p>
+    </div>
+    {prazoLabel&&<p className={"inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-bold "+(prazoUrgente?"bg-klasse-gold text-klasse-gold-900":"bg-background/15")}>
+     <CalendarClock size={16} aria-hidden="true"/>{prazoLabel}</p>}
    </div>
-   <label className="flex flex-wrap items-center gap-2 text-sm">Estado<select className={control} value={state} onChange={e=>changeState(e.target.value as Status|"todos")}><option value="todos">Todos</option>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+   <div className="mt-3"><ProgressBar dark value={summary.concluida} total={pautasAccionaveis} label="Pautas concluídas na escola"/></div>
+   {teachers&&<div className="mt-3 flex flex-wrap gap-2 text-sm">
+    <span className="rounded-xl bg-background/10 px-3 py-2"><strong className="tabular-nums">{teachers.professores.terminaram.length}</strong> professores terminaram</span>
+    <span className="rounded-xl bg-background/10 px-3 py-2"><strong className="tabular-nums">{teachers.professores.faltam.length}</strong> ainda faltam</span>
+    <span className="rounded-xl bg-background/10 px-3 py-2 md:hidden"><strong className="tabular-nums">{summary.notas_pendentes}</strong> pautas com notas por lançar</span>
+   </div>}
+  </header>:loading?<div role="status" aria-label="A consultar as notas" className="space-y-2">
+   <div className="h-28 animate-pulse rounded-xl bg-muted/60"/>{[0,1,2].map(i=><div key={i} className="h-20 animate-pulse rounded-xl bg-muted/60"/>)}
+  </div>:null}
+  <div className="flex flex-wrap items-center gap-2">
+   <div className="flex rounded-xl bg-muted p-1" role="group" aria-label="Vista do acompanhamento">
+    {viewBtn("professores","Por professor")}{viewBtn("turmas","Por turma e disciplina")}
+   </div>
+   <label className="flex items-center gap-2 text-sm text-muted-foreground">Trimestre
+    <select className={control} disabled={!periods.current.length||loading} value={period||context.current?.period||""} onChange={e=>{setPeriod(e.target.value);setPage(1);}}>
+     {!period&&!context.current&&<option value="">Trimestre actual</option>}
+     {periods.current.map(p=><option value={p.id} key={p.id}>{p.numero}.º trimestre</option>)}
+    </select>
+   </label>
+   <button type="button" disabled={loading} onClick={()=>setRevision(v=>v+1)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium hover:border-klasse-gold/60 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30"><RefreshCw size={16} aria-hidden="true"/>Actualizar</button>
+  </div>
+  {view==="professores"&&teachers&&!loading&&!error&&<>
+   <div className="flex flex-wrap items-center gap-2">
+    <div className="flex rounded-xl border border-border p-1" role="tablist" aria-label="Professores por estado">
+     {tabBtn("faltam","Faltam",faltam.length)}
+     {tabBtn("terminaram","Terminaram tudo",terminaram.length)}
+    </div>
+    <label className="relative min-w-[200px] flex-1">
+     <span className="sr-only">Pesquisar professor</span>
+     <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
+     <input value={teacherSearch} onChange={e=>setTeacherSearch(e.target.value)} maxLength={100} placeholder="Pesquisar professor…"
+      className="min-h-11 w-full rounded-xl border border-border bg-card py-2 pl-9 pr-3 text-sm outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/>
+    </label>
+   </div>
   </>}
-  {headline&&<p role="status" className="text-sm">{[headline.trimestre+".º trimestre",gradeLaunchDeadlineLabel(headline.prazo_efectivo_em),gradeLaunchSummaryLabel(headline.summary)].filter(Boolean).join(" · ")}</p>}
-  {loading?<p role="status" className="py-6 text-sm text-muted-foreground">A consultar as notas…</p>:error?<div role="alert" className="rounded-xl border border-border p-3 text-sm">{error}<button type="button" onClick={()=>setRevision(v=>v+1)} className="ml-2 font-semibold text-klasse-green">Tentar novamente</button></div>:view==="professores"&&teachers?<div className="space-y-5">
-   <section className="space-y-2">
-    <h3 className="text-sm font-semibold text-klasse-green">Terminaram tudo ({teachers.professores.terminaram.length})</h3>
-    {teachers.professores.terminaram.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Nenhum professor terminou todas as pautas.</p>:teachers.professores.terminaram.map(teacherCard)}
-   </section>
-   <section className="space-y-2">
-    <h3 className="text-sm font-semibold text-klasse-green">Faltam ({teachers.professores.faltam.length})</h3>
-    {teachers.professores.faltam.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Nenhum professor com pautas por terminar.</p>:teachers.professores.faltam.map(teacherCard)}
-   </section>
-   {teachers.professores.sem_professor&&<section className="space-y-2">
-    <h3 className="text-sm font-semibold text-klasse-green">Sem professor atribuído ({pautasLabel(teachers.professores.sem_professor.pautas_total+teachers.professores.sem_professor.sem_alunos+teachers.professores.sem_professor.indisponivel)})</h3>
-    {teacherCard(teachers.professores.sem_professor)}
-   </section>}
-   {teachers.professores.sem_pautas_accionaveis.length>0&&<section className="space-y-2">
-    <h3 className="text-sm font-semibold text-klasse-green">Sem pautas para lançar neste trimestre ({teachers.professores.sem_pautas_accionaveis.length})</h3>
-    {teachers.professores.sem_pautas_accionaveis.map(teacherCard)}
-   </section>}
+  {view==="turmas"&&<form onSubmit={e=>{e.preventDefault();setPage(1);setQ(search.trim());setRevision(v=>v+1);}} className="flex flex-wrap items-end gap-2">
+   <label className="grid min-w-[180px] flex-1 gap-1 text-xs text-muted-foreground">Turma, disciplina ou professor
+    <input className={control} value={search} maxLength={100} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar"/></label>
+   <button type="submit" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-bold text-klasse-gold-900 hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/40"><Search size={16} aria-hidden="true"/>Pesquisar</button>
+  </form>}
+  {view==="turmas"&&<div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por estado">
+   {(["todos","concluida","por_concluir","notas_pendentes","sem_alunos","indisponivel"] as const).map(key=><button key={key} type="button" aria-pressed={state===key} disabled={!result} onClick={()=>changeState(key)}
+    className={"inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 disabled:opacity-60 "+(state===key?"border-klasse-gold bg-klasse-gold/15 font-bold":"border-border text-muted-foreground hover:text-foreground")}>
+    {key==="todos"?"Todas":labels[key]}{key!=="todos"&&<span className="rounded-full bg-muted px-2 py-0.5 text-xs font-bold tabular-nums">{result?.summary[key]??"—"}</span>}
+   </button>)}
+  </div>}
+  {loading?null:error?<div role="alert" className="rounded-xl border border-border p-4 text-sm">{error}
+    <button type="button" onClick={()=>setRevision(v=>v+1)} className="ml-2 font-bold text-klasse-green dark:text-emerald-300">Tentar novamente</button></div>
+  :view==="professores"&&teachers?<div className="space-y-3">
+   {tab==="faltam"?<>
+    {semProfessor&&teacherCard(semProfessor)}
+    {faltam.length===0&&!semProfessor?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">{termo?"Nenhum professor corresponde à pesquisa.":"Nenhum professor com pautas por terminar."}</p>:faltam.map(teacherCard)}
+   </>:<>
+    {terminaram.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">{termo?"Nenhum professor corresponde à pesquisa.":"Nenhum professor terminou todas as pautas ainda."}</p>:terminaram.map(teacherCard)}
+    {semPautas.length>0&&<section className="space-y-2 pt-2">
+     <h3 className="text-sm font-semibold text-muted-foreground">Sem pautas para lançar neste trimestre ({semPautas.length})</h3>
+     {semPautas.map(teacherCard)}
+    </section>}
+   </>}
   </div>:result&&<>
-   {result.items.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Nenhuma pauta nesta selecção.</p>:<div className="space-y-2">{result.items.map(row=><article key={row.id} className="rounded-xl border border-border p-3">
-    <div className="flex flex-wrap items-center gap-3"><div className="min-w-0 flex-1"><p className="font-semibold text-sm">{row.turma_nome??"Turma"} · {row.disciplina_nome??"Disciplina"}</p><p className="text-xs text-muted-foreground">{row.professor_nome??"Sem professor atribuído"}</p></div><span className="text-sm font-medium">{labels[row.estado]}</span>{row.missing!=null&&<span className="text-sm tabular-nums">{row.missing} por lançar</span>}
-    {row.componentes&&row.estado!=="indisponivel"&&<button type="button" aria-expanded={expanded===row.id} onClick={()=>setExpanded(expanded===row.id?null:row.id)} className="rounded-xl border border-border px-3 py-2 text-sm">Componentes</button>}
-    <button type="button" onClick={()=>openPauta({id:row.id,turma_id:row.turma_id,disciplina_id:row.disciplina_id,turma_nome:row.turma_nome,disciplina_nome:row.disciplina_nome,professor_nome:row.professor_nome,estado:row.estado,missing:row.missing,anoLetivoId:result.anoLetivoId,trimestre:result.trimestre})} className="text-sm font-medium text-klasse-green">Consultar notas</button></div>
-    {row.motivo&&<p className="mt-2 text-xs text-muted-foreground">{row.motivo}</p>}
-    {expanded===row.id&&row.componentes&&<div className="mt-3 space-y-2 border-t border-border pt-3">{row.componentes.map(c=><div key={c.tipo} className="flex justify-between gap-2 text-sm"><span>{c.tipo}</span><span className="tabular-nums">{c.registadas}/{c.total} lançadas · {c.pendentes} pendentes</span></div>)}</div>}
-   </article>)}</div>}
-   <footer className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span>{result.total} pautas · Página {page}</span><div className="flex gap-2"><button type="button" disabled={page===1} onClick={()=>setPage(v=>v-1)} className="rounded-xl border border-border px-3 py-2 disabled:opacity-50">Anterior</button><button type="button" disabled={page*50>=result.total} onClick={()=>setPage(v=>v+1)} className="rounded-xl border border-border px-3 py-2 disabled:opacity-50">Seguinte</button></div></footer>
+   {result.items.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Nenhuma pauta nesta selecção.</p>
+   :<div className="overflow-x-auto rounded-xl border border-border"><table className="w-full min-w-[640px] border-collapse text-sm">
+    <caption className="sr-only">Pautas por turma e disciplina, {result.trimestre}.º trimestre</caption>
+    <thead><tr className="bg-muted text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+     <th scope="col" className="px-3 py-2 font-semibold">Turma · Disciplina</th>
+     <th scope="col" className="px-3 py-2 font-semibold">Professor</th>
+     <th scope="col" className="px-3 py-2 font-semibold">Estado</th>
+     <th scope="col" className="px-3 py-2 text-right font-semibold">Faltam</th>
+     <th scope="col" className="px-3 py-2"><span className="sr-only">Acções</span></th>
+    </tr></thead>
+    <tbody>{result.items.map((row,indice)=><tr key={row.id} className={"border-t border-border align-top hover:bg-klasse-gold/5 "+(indice%2?"bg-muted/40":"bg-card")}>
+     <th scope="row" className="px-3 py-2.5 text-left"><span className="font-semibold">{row.turma_nome??"Turma"}</span> · {row.disciplina_nome??"Disciplina"}
+      {row.motivo&&<span className="block text-xs font-normal text-muted-foreground">{row.motivo}</span>}
+      {expanded===row.id&&row.componentes&&<span className="mt-2 block space-y-1 font-normal">{row.componentes.map(c=><span key={c.tipo} className="flex justify-between gap-3 text-xs"><span>{c.tipo}</span><span className="tabular-nums">{c.registadas}/{c.total} lançadas · {c.pendentes} pendentes</span></span>)}</span>}
+     </th>
+     <td className="px-3 py-2.5">{row.professor_nome??"Sem professor atribuído"}</td>
+     <td className="px-3 py-2.5"><span className={"rounded-full px-2.5 py-0.5 text-[11px] font-bold "+estadoChip(row.estado)}>{labels[row.estado]}</span></td>
+     <td className="px-3 py-2.5 text-right font-bold tabular-nums">{row.missing!=null&&row.missing>0?row.missing:"—"}</td>
+     <td className="px-3 py-2"><div className="flex justify-end gap-2">
+      {row.componentes&&row.estado!=="indisponivel"&&<button type="button" aria-expanded={expanded===row.id} onClick={()=>setExpanded(expanded===row.id?null:row.id)} className="inline-flex min-h-10 items-center rounded-xl border border-border px-3 text-sm font-medium hover:border-klasse-gold/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30">Componentes</button>}
+      <button type="button" onClick={()=>openPauta({id:row.id,turma_id:row.turma_id,disciplina_id:row.disciplina_id,turma_nome:row.turma_nome,disciplina_nome:row.disciplina_nome,professor_nome:row.professor_nome,estado:row.estado,missing:row.missing,anoLetivoId:result.anoLetivoId,trimestre:result.trimestre})}
+       aria-label={"Consultar notas de "+(row.disciplina_nome??"disciplina")+", "+(row.turma_nome??"turma")}
+       className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-klasse-green/40 px-3 text-sm font-semibold text-klasse-green hover:bg-klasse-green/5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 dark:text-emerald-300">
+       <Eye size={16} aria-hidden="true"/>Consultar notas</button>
+     </div></td>
+    </tr>)}</tbody>
+   </table></div>}
+   <footer className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span className="tabular-nums">{result.total} pautas · Página {page}</span>
+    <div className="flex gap-2">
+     <button type="button" disabled={page===1} onClick={()=>setPage(v=>v-1)} className="min-h-11 rounded-xl border border-border px-3 disabled:opacity-50">Anterior</button>
+     <button type="button" disabled={page*50>=result.total} onClick={()=>setPage(v=>v+1)} className="min-h-11 rounded-xl border border-border px-3 disabled:opacity-50">Seguinte</button>
+    </div></footer>
   </>}
   </div>
  </section>;
 }
+
 
 // Consulta da pauta no lugar: mesmo leitor pauta-grid, só leitura. Voltar
 // devolve à lista montada por baixo, com filtros/posição intactos.
