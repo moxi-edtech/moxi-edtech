@@ -293,6 +293,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if (/HORARIO_REVISION_REMAP_REQUIRED|HORARIO_REVISION_CONFLICT/.test(error.message || '')) {
         return NextResponse.json({ok:false,error:'A alteração entra em conflito com aulas ou substituições existentes. Nenhum tempo foi alterado.'},{status:409})
       }
+      if (/HORARIO_OFFICIAL_RETIRED_SLOT/.test(error.message || '')) {
+        return NextResponse.json({ok:false,error:'A alteração deixaria horários oficiais a usar tempos desactivados. Nenhum tempo foi alterado.'},{status:409})
+      }
       if (/HORARIO_SLOT_REFERENCED/.test(error.message || '')) {
         return NextResponse.json({ok:false,error:'Há tempos usados num horário oficial ou arquivado. Nenhum tempo foi alterado.'},{status:409})
       }
