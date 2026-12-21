@@ -52,6 +52,18 @@ Ficheiro: `supabase/migration_candidates/boletim_refresh_school_cache_v1.sql`
 
 Gate de paridade: `supabase/ops/tests/boletim_refresh_school_cache_parity.sql`.
 
+## Gate PG17 adicionado
+
+Workflow: `.github/workflows/boletim-refresh-incremental-pg17.yml`.
+
+- Sobe PostgreSQL 17.6 descartável.
+- Instala fixture académica, fila e cache.
+- Verifica 24 triggers, deduplicação por escola e rollback.
+- Executa paridade bidireccional com `EXCEPT ALL`.
+- Falha se a fonte estiver a mover-se ou se houver uma única diferença.
+
+A fixture não autoriza promover o candidato automaticamente; apenas torna a prova reproduzível e bloqueante no CI.
+
 ## Resultado da prova em produção
 
 A comparação não foi certificada porque a fonte estava a mover-se:
@@ -60,15 +72,7 @@ A comparação não foi certificada porque a fonte estava a mover-se:
 - depois: continuaram a surgir novas versões;
 - uma tentativa encontrou 66 diferenças, principalmente em `notas_por_tipo`, compatíveis com alterações entre o snapshot da MV e o cálculo do cache.
 
-Isto não é uma aprovação nem uma reprovação semântica. O gate agora aborta explicitamente quando `dirty_version <> refreshed_version` ou muda durante a comparação. A prova válida será executada numa base PG17 descartável estável.
-
-## Próximo passo obrigatório
-
-1. Executar os dois candidatos numa base PG17 descartável.
-2. Popular uma escola fixture e congelar a fonte.
-3. Exigir paridade bidireccional exacta com `EXCEPT ALL`.
-4. Medir temporários e tempo contra o refresh global.
-5. Só depois avaliar a troca gradual do consumidor.
+Isto não é uma aprovação nem uma reprovação semântica. O gate agora aborta explicitamente quando `dirty_version <> refreshed_version` ou muda durante a comparação. A prova válida será executada no PG17 descartável estável.
 
 ## Critérios de aceitação
 
