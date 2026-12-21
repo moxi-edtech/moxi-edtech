@@ -21,7 +21,11 @@ function load(relative) {
   if(name==="@/components/feedback/FeedbackSystem")return{useToast:()=>({success(){},error(){}})};
   if(name==="@/lib/services/alunosExportDownload.client")return{downloadAlunosExport:async()=>{throw Error("Unexpected export")}};
   if(name==="@/lib/navigation")return{buildPortalHref:(id,suffix)=>"/escola/"+id+suffix};
-  if(name.startsWith("@/"))return load(name.slice(2)+".ts");
+  if(name.startsWith("@/")){
+   const relative=name.slice(2);
+   const tsPath=relative+".ts";
+   return load(fs.existsSync(path.join(root,tsPath))?tsPath:relative+".tsx");
+  }
   return require(name);
  };
  new Function("require","module","exports",code)(requireLocal,module,module.exports);
@@ -54,7 +58,18 @@ test("canonical academic list renders real academic rows without private fields 
 });
 test("default administrative list preserves its existing controls and document display",()=>{
  const html=renderToStaticMarkup(React.createElement(Component,{escolaId:school,initialAlunos:[row]}));
- for(const label of ["Gestão de Alunos","Situação Financeira","Registar pagamento","Adicionar aluno","Arquivar","Pedir Prioridade","Exportar","PRIVATE-BI","PRIVATE-LOGIN"])assert.ok(html.includes(label),label);
+ for(const label of ["Gestão de Alunos","Situação Financeira","Registar pagamento","Adicionar aluno","Arquivar","Pedir Prioridade","Exportar","PRIVATE-BI"])assert.ok(html.includes(label),label);
+ assert.match(html,/>42</);
+ assert.doesNotMatch(html,/PRIVATE-LOGIN/);
+});
+test("academic list restores explicit number mode without exposing the query marker or login number",()=>{
+ const state=nav.academicAlunoListState({q:"KLASSE: 0042"});
+ const html=renderToStaticMarkup(React.createElement(Component,{escolaId:school,academicOnly:true,embedded:true,initialAlunos:[{...row,numero_processo:"0042"}],academicState:state}));
+ assert.match(html,/aria-pressed="true"/);
+ assert.match(html,/value="0042"/);
+ assert.match(html,/>0042</);
+ assert.match(html,/q=KLASSE%3A\+0042/);
+ assert.doesNotMatch(html,/value="KLASSE:|PRIVATE-/);
 });
 test("student route and entry points retain fresh authority and refuse personal reads when unavailable",()=>{
  const route=fs.readFileSync(path.join(root,"app/escola/[id]/direccao/page.tsx"),"utf8");
