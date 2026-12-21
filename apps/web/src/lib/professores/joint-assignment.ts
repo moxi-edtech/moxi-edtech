@@ -32,20 +32,33 @@ export function jointAssignmentGroups(items: JointAssignmentItem[], labels: Join
   return [...groups].map(([id,{label,slots}])=>({id,label,times:[...slots.values()].sort((a,b)=>a.day-b.day||a.start.localeCompare(b.start)).map(s=>s.text).join(" · ")}));
 }
 
+type Move = { operacao?: "mover" | "juntar" | "separar"; dia_antes: number; inicio_antes: string;
+  dia_depois: number; inicio_depois: string; fim_depois: string };
+type Add = { operacao: "adicionar"; dia_depois: number; inicio_depois: string; fim_depois: string };
+type Remove = { operacao: "retirar"; dia_antes: number; inicio_antes: string };
+export type JointRepairChange = { turma: string; disciplina: string } & (Move | Add | Remove);
+
 export type JointRepairPlan = {
   confirmation: string;
-  alteracoes: Array<{ turma:string; disciplina:string; dia_antes:number; dia_depois:number; inicio_antes:string; inicio_depois:string; fim_depois:string }>;
+  alteracoes: JointRepairChange[];
 };
 
 export function jointRepairPlan(value: unknown): JointRepairPlan | null {
   if (!value || typeof value !== "object") return null;
   const { confirmation, alteracoes } = value as Partial<JointRepairPlan>;
   const validDay = (day: unknown) => typeof day === "number" && Number.isInteger(day) && day >= 1 && day <= 7;
-  const validTime = (time: unknown) => typeof time === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(time);
+  const validTime = (time: unknown) => typeof time === "string" && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time);
+  const validChange = (row: unknown): row is JointRepairChange => {
+    if (!row || typeof row !== "object") return false;
+    const { turma, disciplina, operacao, dia_antes, inicio_antes, dia_depois, inicio_depois, fim_depois } = row as Record<string, unknown>;
+    if (typeof turma !== "string" || !turma.trim() || typeof disciplina !== "string" || !disciplina.trim()) return false;
+    const before = validDay(dia_antes) && validTime(inicio_antes);
+    const after = validDay(dia_depois) && validTime(inicio_depois) && validTime(fim_depois);
+    if (operacao === "adicionar") return after;
+    if (operacao === "retirar") return before;
+    return (operacao === undefined || operacao === "mover" || operacao === "juntar" || operacao === "separar") && before && after;
+  };
   if (typeof confirmation !== "string" || !/^[a-f0-9]{32}$/.test(confirmation) ||
-      !Array.isArray(alteracoes) || alteracoes.length > 12 ||
-      !alteracoes.every(row => row && typeof row.turma === "string" && typeof row.disciplina === "string" &&
-        validDay(row.dia_antes) && validDay(row.dia_depois) && validTime(row.inicio_antes) &&
-        validTime(row.inicio_depois) && validTime(row.fim_depois))) return null;
+      !Array.isArray(alteracoes) || alteracoes.length > 500 || !alteracoes.every(validChange)) return null;
   return { confirmation, alteracoes: alteracoes.map(row=>({...row,turma:assignmentTurmaLabel(row.turma)})) };
 }
