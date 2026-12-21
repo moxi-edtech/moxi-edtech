@@ -650,7 +650,7 @@ async function validateDashboardNavigation() {
 }
 
 async function validateGradeAndPaymentRequests() {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch:true });
   const requests = [];
   const api = "/api/aluno/financeiro/appypay";
   const reference = { id: "fixture-reference", entity: "12345", reference: "123456789", amount: 500, currency: "AOA", expires_at: "2099-12-01T00:00:00Z", status: "active" };
@@ -669,6 +669,10 @@ async function validateGradeAndPaymentRequests() {
         const mac = 10 + Number(url.searchParams.get("trimestre")) + (url.searchParams.get("disciplinaId") === "disc-2" ? 3 : 0);
         return route.fulfill({ json: [{ aluno_id:"fixture-student", matricula_id:"fixture-enrollment", nome:"Aluno sintético", numero_chamada:1, mac, npt:17, mt:15 }], headers: { "x-klasse-grade-max":"20", "x-klasse-grade-components":"MAC,NPT" } });
       }
+      if (url.pathname === "/api/academico/raa/riscos") return route.fulfill({ json: {
+        ok:true, items:[{ aluno_id:"fixture-student", matricula_id:"fixture-enrollment", aluno_nome:"Aluno sintético",
+          risco:{label:"Dados pendentes",action:"Completar notas e frequência."} }],
+      } });
       if (url.pathname === api) {
         if (req.method() === "GET") return route.fulfill({ json: url.searchParams.get("action") === "status" ? { ok:true, enabled:true } : { ok:true, amount:500, environment:"sandbox", canIssue:!issued, reference:issued ? reference : null } });
         if (body.action === "issue") { issued = true; return route.fulfill({ json: { ok:true, reference } }); }
@@ -701,12 +705,29 @@ async function validateGradeAndPaymentRequests() {
     gradeEntry = true;
     await open("grade-entry");
     await page.getByText("Aluno sintético",{exact:true}).first().waitFor();
-    const raa = page.locator("details").filter({ has: page.getByText("Ver situação do aluno", { exact:true }) });
-    assert.equal(await raa.evaluate(node => node.open), false, "RAA starts collapsed");
-    assert.equal(await page.getByRole("button", { name:"Consultar aluno", exact:true }).isVisible(), false);
-    await raa.locator("summary").click();
-    await page.getByRole("button", { name:"Consultar aluno", exact:true }).waitFor();
-    await raa.locator("summary").click();
+    const raa = page.getByRole("button",{name:/^Ver situação do aluno/});
+    const riskList = page.getByText("Alunos que precisam de atenção",{exact:true});
+    await raa.getByText("1 pendências",{exact:true}).waitFor();
+    assert.equal(await raa.getAttribute("aria-expanded"),"false","RAA starts collapsed even with pending students");
+    await riskList.waitFor({state:"hidden"});
+    await raa.click();
+    await riskList.waitFor();
+    await page.getByRole("button",{name:"Consultar aluno",exact:true}).waitFor();
+    await page.getByRole("button",{name:"Editar MAC de Aluno sintético",exact:true}).tap();
+    await riskList.waitFor({state:"hidden"});
+    assert.equal(await raa.getAttribute("aria-expanded"),"false","entering a mobile grade collapses the open RAA");
+    const gradeEditor = page.getByRole("textbox",{name:"Nota em edição"});
+    assert.equal(await gradeEditor.evaluate(input=>document.activeElement===input),true);
+    await gradeEditor.evaluate(input=>{
+      input.dataset.directTapTracked = "true";
+      input.addEventListener("blur",()=>{input.dataset.directTapBlurred = "true";},{once:true});
+    });
+    await page.getByRole("button",{name:"Editar NPT de Aluno sintético",exact:true}).tap();
+    await page.getByRole("button",{name:"Editar NPT de Aluno sintético",exact:true,pressed:true}).waitFor();
+    assert.deepEqual(await gradeEditor.evaluate(input=>({
+      same:input.dataset.directTapTracked==="true", blurred:input.dataset.directTapBlurred==="true",
+      focused:document.activeElement===input,
+    })),{same:true,blurred:false,focused:true},"tapping a different grade must not blur or replace the numeric input");
     await page.waitForLoadState("networkidle");
     assert.equal(gradeReads().length,1,"grade entry must wait for canonical term rather than fetch default term 1");
     assert.ok(gradeReads()[0].key.includes("trimestre=2"));

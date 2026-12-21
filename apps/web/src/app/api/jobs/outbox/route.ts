@@ -883,6 +883,25 @@ async function runOutboxWorker(req: Request) {
     return results;
   };
 
+  // Execução limitada a um tópico (schedule diário dos prazos de notas):
+  // só o digest é processado — nenhum outro tópico/fila é tocado, para o
+  // agendamento não disparar pendências antigas de outros fluxos.
+  const topicParam = new URL(req.url).searchParams.get("topic");
+  if (topicParam !== null) {
+    if (topicParam !== "grade_deadline_digest_email") {
+      return NextResponse.json({ ok: false, error: "topic_not_allowed" }, { status: 400 });
+    }
+    const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(event));
+    return NextResponse.json({
+      ok: true,
+      topic: topicParam,
+      processed: gradeDeadlineEmailResults.length,
+      sent: gradeDeadlineEmailResults.filter((r) => r.status === "sent").length,
+      failed: gradeDeadlineEmailResults.filter((r) => r.status === "failed").length,
+      results: gradeDeadlineEmailResults,
+    });
+  }
+
   // Reuse the registered daily worker; never introduce a second billing-email scheduler.
   const queuedBillingReminders=await admin.rpc("saas_billing_queue_reminders");
   if(queuedBillingReminders.error)console.error("SAAS_BILLING_REMINDERS_QUEUE_FAILED",{code:queuedBillingReminders.error.code});

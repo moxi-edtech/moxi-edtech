@@ -56,18 +56,49 @@ try {
   await field.fill("12");
   await field.press("Enter");
   await mobile.getByText("Aluno A · NPT",{exact:true}).waitFor();
+  assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute("aria-describedby"))?.textContent),"Aluno A · NPT");
+  assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).isVisible(),false,"another student must not be visible below the active editor");
   const handle = await field.elementHandle();
   await waitForWrite(1);
   await writes[0].fulfill({status:200,body:"{}"});
   assert.equal(await progress.getAttribute("aria-valuenow"),"0","a partial student is not complete");
   await field.fill("14");
+  const beforeNext = await field.boundingBox();
+  assert.ok(beforeNext, "editor is visible before advancing");
+  await field.evaluate(input=>{
+    input.dataset.stableKeyboard = "true";
+    const scrollPoints = () => {
+      const values = [window.scrollY];
+      for (let parent=input.parentElement; parent; parent=parent.parentElement) values.push(parent.scrollTop);
+      return values;
+    };
+    input.dataset.beforeNextScroll = JSON.stringify(scrollPoints());
+  });
   await mobile.getByRole("button",{name:"Seguinte",exact:true}).tap();
   await mobile.getByText("Aluno B · MAC",{exact:true}).waitFor();
+  assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute("aria-describedby"))?.textContent),"Aluno B · MAC");
+  assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno A",exact:true}).isVisible(),false,"the previous student leaves the edit view");
+  const afterNext = await field.boundingBox();
+  assert.ok(afterNext && Math.abs(afterNext.y - beforeNext.y) <= 1, "the numeric field must not move between students");
+  assert.equal(await field.evaluate(input=>{
+    const values = [window.scrollY];
+    for (let parent=input.parentElement; parent; parent=parent.parentElement) values.push(parent.scrollTop);
+    return input.dataset.stableKeyboard==="true" && input.dataset.beforeNextScroll===JSON.stringify(values) && document.activeElement===input;
+  }),true,"no page/drawer scroll, input remount or focus loss on Seguinte");
+  assert.equal(await mobile.getByText("No servidor",{exact:true}).count(),0);
   assert.equal(await field.evaluate((node, previous)=>node === previous && document.activeElement === node,handle),true,"the same field keeps focus");
   await waitForWrite(2);
   assert.deepEqual(writes[1].request().postDataJSON().map(row=>[row.id,row.mac1,row.npt1]),[["A",12,14]]);
   assert.equal(await progress.getAttribute("aria-valuenow"),"0","an in-flight grade does not complete the student");
   await writes[1].fulfill({status:200,body:"{}"});
   await mobile.waitForFunction(()=>document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")==="1");
+  await field.fill("16");
+  await mobile.getByRole("button",{name:"Voltar à lista",exact:true}).tap();
+  await field.waitFor({state:"hidden"});
+  await mobile.getByRole("button",{name:"Editar MAC de Aluno A",exact:true}).waitFor();
+  await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).waitFor();
+  await waitForWrite(3);
+  assert.deepEqual(writes[2].request().postDataJSON().map(row=>[row.id,row.mac1,row.npt1]),[["B",16,null]],"closing the editor only saves the active student");
+  await writes[2].fulfill({status:200,body:"{}"});
   await mobile.close();
 } finally { await browser.close(); }
