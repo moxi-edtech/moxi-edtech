@@ -41,21 +41,34 @@ Ficheiro: `supabase/migration_candidates/boletim_refresh_school_queue_v1.sql`
 
 Gate estrutural: `supabase/ops/tests/boletim_refresh_school_queue_v1.sql`.
 
-## Validação reversível executada
+## Implementado nesta branch — cache sombra V1
 
-Em produção, dentro de uma transacção com `lock_timeout=3s`, os 24 triggers foram criados e uma actualização de duas matrículas da mesma escola produziu exactamente uma chave na fila. A transacção terminou com `ROLLBACK`; não ficaram tabela, trigger, fila ou dados alterados.
+Ficheiro: `supabase/migration_candidates/boletim_refresh_school_cache_v1.sql`
 
-Também foi confirmado que o guard de notas continua a rejeitar dados académicos incompatíveis; não foi contornado para fabricar um teste.
+- Cria `internal.boletim_por_matricula_school_cache` com o mesmo esquema da MV.
+- Recalcula apenas uma escola usando a definição canónica da MV filtrada por `escola_id`.
+- Inclui worker limitado a 20 escolas e tratamento de erro por escola.
+- Continua sem cron e sem troca de consumidor.
+
+Gate de paridade: `supabase/ops/tests/boletim_refresh_school_cache_parity.sql`.
+
+## Resultado da prova em produção
+
+A comparação não foi certificada porque a fonte estava a mover-se:
+
+- antes da prova: `dirty_version=16260`, `refreshed_version=16172`;
+- depois: continuaram a surgir novas versões;
+- uma tentativa encontrou 66 diferenças, principalmente em `notas_por_tipo`, compatíveis com alterações entre o snapshot da MV e o cálculo do cache.
+
+Isto não é uma aprovação nem uma reprovação semântica. O gate agora aborta explicitamente quando `dirty_version <> refreshed_version` ou muda durante a comparação. A prova válida será executada numa base PG17 descartável estável.
 
 ## Próximo passo obrigatório
 
-Aplicar o candidato apenas numa base descartável PG17 e provar:
-
-1. enfileiramento de ambos os tenants num UPDATE de `escola_id`;
-2. ausência de escrita quando a transacção sofre rollback;
-3. construir o cache incremental por escola;
-4. paridade da saída incremental com a MV canónica usando `EXCEPT ALL`;
-5. redução de temporários antes de considerar a troca do consumidor.
+1. Executar os dois candidatos numa base PG17 descartável.
+2. Popular uma escola fixture e congelar a fonte.
+3. Exigir paridade bidireccional exacta com `EXCEPT ALL`.
+4. Medir temporários e tempo contra o refresh global.
+5. Só depois avaliar a troca gradual do consumidor.
 
 ## Critérios de aceitação
 
