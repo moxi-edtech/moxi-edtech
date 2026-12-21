@@ -11,5 +11,6 @@ O número de processo da escola é a referência padrão. Uma consulta que é um
 ## QA
 
 - PG17 descartável, definições verificadas de produção e registos sintéticos: colisão separada nos dois modos, nome, ausência de fallback, opção vazia, escola alheia negada e aluno de polo não autorizado excluído. As guardas auxiliares do fixture são duplos; validar também sessões reais e foco do campo antes de produção.
+- Exercitar a lista partilhada usada pelas rotas da Secretaria e da Direcção Pedagógica: introduzir um número com colisão, alternar para Nº KLASSE sem redigitar, confirmar que o resultado antigo desaparece e voltar ao processo da escola. Limpar o valor em Nº KLASSE mantém o modo e não lista alunos.
 - Teste do cliente mantém números com zeros, alterna o modo sem perder o valor e mantém a consulta normal sem marcador.
 - Ordem: confirmar hashes na instalação, aplicar só `student_search_separate_identifiers_v1.sql`, publicar selector de forma coordenada. Medir pesquisa exacta no KLASSE e repetir a prova de colisão com dados de teste. Não executar junto do candidato anterior, que já está activo.
