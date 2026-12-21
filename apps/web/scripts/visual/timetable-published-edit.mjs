@@ -274,11 +274,12 @@ try{
  const special=await context.newPage();
  await special.setViewportSize({width:1440,height:1000});
  await special.goto(url+"?week=1&especial=1");
- await special.getByText("Adicionar tempo fora da grelha",{exact:true}).click();
- await special.getByLabel("Disciplina",{exact:true}).selectOption("ef");
- await special.getByLabel("Partilhar também com").selectOption("peer-fixture");
- await special.getByLabel("Início",{exact:true}).fill("14:30");
- await special.getByLabel("Fim",{exact:true}).fill("16:00");
+ const form=special.locator("details").filter({has:special.getByText("Adicionar tempo fora da grelha",{exact:true})});
+ await form.locator("summary").click();
+ await form.getByRole("combobox",{name:/^Disciplina/}).selectOption("ef");
+ await form.getByRole("combobox",{name:/^Partilhar também com/}).selectOption("peer-fixture");
+ await form.getByLabel("Início",{exact:true}).fill("14:30");
+ await form.getByLabel("Fim",{exact:true}).fill("16:00");
  await special.getByRole("button",{name:"Criar tempo",exact:true}).click();
  await special.getByText("Tempo disponível no quadro. Nenhuma aula foi publicada.").waitFor();
  assert.equal(slotCalls.length,1);
