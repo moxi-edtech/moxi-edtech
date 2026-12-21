@@ -89,6 +89,7 @@ DECLARE s CONSTANT uuid:='a7000000-0000-4000-8000-000000000001'; y CONSTANT uuid
  s39 CONSTANT uuid:='07830000-0000-4000-8000-000000000039';
  snap jsonb; raw jsonb; official_a uuid; official_b uuid; official_c uuid; draft_b uuid;
  plan jsonb; expected jsonb; moves jsonb; preview jsonb; repaired jsonb; original_rows jsonb;
+ self_service CONSTANT boolean:=to_regprocedure('internal.pick_joint_repair_moves_v1(integer,jsonb)') IS NOT NULL;
 BEGIN
  PERFORM public.assign_professor_turma_disciplina_atomic(s,a,m,p);
  PERFORM public.assign_professor_turma_disciplina_atomic(s,b,pm,ep);
@@ -106,6 +107,9 @@ BEGIN
  SELECT jsonb_agg(jsonb_build_object('slot_id',i.slot,'disciplina_id',i.subj,'professor_id',i.teacher,'aula_conjunta_turma_id',i.peer))
  INTO raw FROM (VALUES (s33,h,NULL::uuid,NULL::uuid),(s34,h,NULL::uuid,NULL::uuid),(s31,pt,NULL::uuid,NULL::uuid),
      (s32,ma,NULL::uuid,NULL::uuid),(s35,ef,ep,c)) i(slot,subj,teacher,peer);
+ IF self_service THEN
+   raw:=raw||jsonb_build_array(jsonb_build_object('slot_id',s39,'disciplina_id',ma));
+ END IF;
  snap:=public.pedagogical_timetable_editor_v1(s,b,y);
  official_b:=(public.upsert_quadro_horarios_versao_atomic(s,b,y,snap->>'revision',raw,true)->>'official_id')::uuid;
  -- Three History slots match the anchor; an unrelated room clash stays draft.
@@ -165,9 +169,30 @@ BEGIN
    EXCEPTION WHEN insufficient_privilege THEN NULL;
    END;
  END IF;
+ IF self_service THEN
+   -- Disposable fixture only. Model a legacy timetable whose official
+   -- Mathematics cell is blank but whose two ownership records already agree.
+   -- A different class teaches that period with the same teacher.
+   RESET ROLE;
+   SET LOCAL session_replication_role=replica;
+   UPDATE public.turma_disciplinas SET professor_id=ep
+   WHERE escola_id=s AND turma_id=b AND curso_matriz_id='07830000-0000-4000-8000-000000000022';
+   INSERT INTO public.turma_disciplinas_professores(escola_id,turma_id,disciplina_id,professor_id)
+   VALUES(s,b,ma,ep);
+   UPDATE public.quadro_horarios SET professor_id=ep
+   WHERE escola_id=s AND versao_id=official_a AND slot_id=s39 AND disciplina_id=ma;
+   SET LOCAL session_replication_role=origin;
+   SET LOCAL ROLE authenticated;
+ END IF;
  preview:=public.pedagogical_joint_coordinated_v1(s,b,m,p);
- IF preview->>'confirmation' IS NULL OR jsonb_array_length(preview->'alteracoes')<>4
- THEN RAISE EXCEPTION 'planner did not find four coordinated moves: %',preview; END IF;
+ IF preview->>'confirmation' IS NULL OR jsonb_array_length(preview->'alteracoes') IS DISTINCT FROM CASE WHEN self_service THEN 5 ELSE 4 END
+ THEN RAISE EXCEPTION 'planner did not find all coordinated moves: %',preview; END IF;
+ IF self_service AND (
+    NOT EXISTS(SELECT 1 FROM jsonb_array_elements(preview->'alteracoes') x
+      WHERE x->>'disciplina'='Fixture Mathematics' AND x->>'dia_antes'='5' AND (x->>'inicio_antes')::time='10:50'::time)
+    OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios
+      WHERE escola_id=s AND versao_id=official_b AND slot_id=s39 AND disciplina_id=ma AND professor_id IS NULL)
+ ) THEN RAISE EXCEPTION 'preview must expose the inferred Mathematics conflict without writing'; END IF;
  IF public.pedagogical_joint_coordinated_v1(s,b,m,p) IS DISTINCT FROM preview
  THEN RAISE EXCEPTION 'planner unstable across identical reads'; END IF;
  BEGIN
