@@ -37,7 +37,7 @@ test("both director experiences reuse the on-demand component and distinct concl
  assert.match(src("components/layout/escola-admin/EscolaAdminDashboardContent.tsx"),/<GradeProgressCard escolaId=\{escolaId\} portalBase="operacoes"/);
  // Consultar notas abre no lugar, dentro do painel: sem navegação.
  assert.doesNotMatch(panel,/next\/link|href=|router\.|window\.location/);
- assert.match(panel,/onConsultar=\{\(pauta,professorNome\)=>openPauta/);
+ assert.match(panel,/onConsultar=\{\(pauta,professorNome,trigger\)=>openPauta/);
  assert.match(panel,/onClick=\{\(\)=>openPauta\(\{id:row\.id/);
  assert.match(panel,/PautaConsulta pauta=\{selectedPauta\} onBack=\{closePauta\}/);
  assert.match(panel,/selectedPauta\?"hidden":"space-y-4"/);
