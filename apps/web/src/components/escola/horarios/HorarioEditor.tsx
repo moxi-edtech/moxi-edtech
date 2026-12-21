@@ -13,6 +13,7 @@ import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssi
 import {TeacherEligibilityQuickEditor} from "@/components/professores/TeacherEligibilityQuickEditor";
 import {RoomQuickEditor} from "./RoomQuickEditor";
 import {SubjectWindowQuickEditor} from "./SubjectWindowQuickEditor";
+import { ExceptionalTimeQuickEditor } from "./ExceptionalTimeQuickEditor";
 import { normalizarJanela, slotPermitidoParaDisciplina, TURNO_OPOSTO, type TurnoId } from "@/lib/horarios/janela-disciplina";
 import {ShiftSlotsQuickEditor} from "./ShiftSlotsQuickEditor";
 import {TeachingLoadQuickEditor} from "./TeachingLoadQuickEditor";
@@ -41,6 +42,7 @@ import { reviewCurriculumPublication } from "@/lib/academico/curriculum-publicat
 import { timetableProposalMessage } from "@/lib/academico/operational-preflight";
 
 const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"];
+const exceptionalGrade = (label: string) => label.match(/\b(1[0-3]|[1-9])\b/)?.[1] ?? null;
 
 type PublishWarning = {
   code?: "CARGA_HORARIA_MISSING" | "CARGA_HORARIA_MISMATCH" | string;
@@ -226,15 +228,23 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     () => mapSlots(hasOppositeWindow && janelaTurno ? rawSlots.filter((slot) => slot.turno_id === janelaTurno) : [], `janela-${janelaTurno ?? "oposto"}`),
     [rawSlots, hasOppositeWindow, janelaTurno]
   );
+  const exceptionalSlots = useMemo(() =>
+    (revisionSnapshot?.slots ?? []).filter(slot => slot.disciplina_excepcional_id && slot.turno_id)
+      .map(slot => ({ ...slot, turno_id: slot.turno_id!, ordem: slot.ordem ?? 1 })),
+    [revisionSnapshot]);
+  const exceptionRows = useMemo(() => exceptionalSlots.map(slot => mapSlots([slot], `especial-${slot.id}`)), [exceptionalSlots]);
   const { slots, slotLookup } = useMemo(
-    () => ({ slots: [...primarySlots.slots, ...windowSlots.slots], slotLookup: { ...primarySlots.slotLookup, ...windowSlots.slotLookup } }),
-    [primarySlots, windowSlots]
+    () => ({
+      slots: [...primarySlots.slots, ...windowSlots.slots, ...exceptionRows.flatMap(row => row.slots)],
+      slotLookup: Object.assign({}, primarySlots.slotLookup, windowSlots.slotLookup, ...exceptionRows.map(row => row.slotLookup)),
+    }),
+    [primarySlots, windowSlots, exceptionRows]
   );
   const diasSemana = useMemo(
-    () => (turnoId && rawSlots.some((slot) => slot.turno_id === turnoId && slot.dia_semana === 6 && !slot.is_intervalo)
-      ? [...DIAS_SEMANA, "Sábado"]
-      : DIAS_SEMANA),
-    [rawSlots, turnoId]
+    () => (exceptionalSlots.some(slot => slot.dia_semana === 6)
+      || (turnoId && rawSlots.some(slot => slot.turno_id === turnoId && slot.dia_semana === 6 && !slot.is_intervalo))
+      ? [...DIAS_SEMANA, "Sábado"] : DIAS_SEMANA),
+    [rawSlots, turnoId, exceptionalSlots]
   );
 
   const {
@@ -249,14 +259,17 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     setAulas,
     setGrid,
   } = useHorarioTurmaData({ escolaId, turmaId, versaoId, slotLookup, refreshToken: turmaRefreshToken, revisionSnapshot:revisionMode?revisionSnapshot:undefined, recoveredGrid:recoveredGrid?.scope===revisionReadScope?recoveredGrid:null });
-  const rawSlotById = useMemo(() => new Map(rawSlots.map((slot) => [slot.id, slot])), [rawSlots]);
+  const rawSlotById = useMemo(() => new Map([...rawSlots, ...exceptionalSlots].map(slot => [slot.id, slot])), [rawSlots, exceptionalSlots]);
+  const exceptionalSubjectBySlot = useMemo(() => new Map(exceptionalSlots.map(slot => [slot.id, slot.disciplina_excepcional_id])), [exceptionalSlots]);
   const aulaByIdMap = useMemo(() => new Map(aulas.map((aula) => [aula.id, aula])), [aulas]);
   const slotAllowsAula = useCallback((slotKey: string, aulaId: string) => {
     const rawSlot = rawSlotById.get(slotLookup[slotKey] ?? "");
     const aula = aulaByIdMap.get(aulaId);
     if (!rawSlot || !aula || !turnoId) return false;
+    const exceptionalSubject = exceptionalSubjectBySlot.get(rawSlot.id);
+    if (exceptionalSubject) return exceptionalSubject === aulaId;
     return slotPermitidoParaDisciplina(rawSlot, turnoId as Parameters<typeof slotPermitidoParaDisciplina>[1], aula.janelaHorario);
-  }, [rawSlotById, slotLookup, aulaByIdMap, turnoId]);
+  }, [rawSlotById, slotLookup, aulaByIdMap, turnoId, exceptionalSubjectBySlot]);
   const refreshTurmaData = () => { setValidated(false); setTurmaRefreshToken((prev) => prev + 1); };
   const hasMissingLoadInAulas = aulas.some((aula) => aula.missingLoad);
   useEffect(() => {
@@ -1705,6 +1718,17 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               <Button type="button" variant="outline" disabled={!canSyncMissingTeachers} onClick={() => void handleSyncMissingTeachers()}><UserCheck size={16}/> Sincronizar docentes</Button>
             </div>
           )}
+          {revisionMode && revisionSnapshot && yearId && turnoId && selectedTurma && escolaId && (
+            <ExceptionalTimeQuickEditor
+              key={turmaId}
+              schoolId={revisionSnapshot.school_id ?? escolaId} yearId={yearId} turmaId={selectedTurma.id}
+              defaultTurn={janelaTurno ?? turnoId} subjects={revisionSnapshot.subjects}
+              peers={selectedTurma.classe_id ? turmas.filter(t => t.id !== selectedTurma.id && (t.classe_id === selectedTurma.classe_id || (exceptionalGrade(selectedTurma.classe?.nome ?? selectedTurma.turma_codigo ?? selectedTurma.nome ?? "") !== null && exceptionalGrade(t.classe?.nome ?? t.turma_codigo ?? t.nome ?? "") === exceptionalGrade(selectedTurma.classe?.nome ?? selectedTurma.turma_codigo ?? selectedTurma.nome ?? ""))) && (t.ano_letivo_id ?? t.session_id) === yearId).map(t => ({id:t.id, nome:formatHorarioTurmaNome(t)})) : []}
+              disabled={saving || publishing || validating || autoScheduling || recovering || autoDraftDirty || quickOpen || !persistence.ready || revisionStale}
+              onBusyChange={setQuickBusy}
+              onCreated={refreshTurmaData}
+            />
+          )}
           <div id="montador-timetable-grid"><SchedulerBoard
             externalActions
             key={turmaId}
@@ -2050,3 +2074,4 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     </>
   );
 }
+
