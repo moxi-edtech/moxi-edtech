@@ -45,6 +45,8 @@ on:
       - 'supabase/ops/tests/teacher_assignment_autonomy_*.sql'
       - 'supabase/ops/candidates/horario_temporal_revision_*_v1.sql'
       - 'supabase/ops/tests/*horario_temporal_revision*'
+      - 'supabase/ops/candidates/teacher_timetable_sync_active_slots_v1.sql'
+      - 'supabase/ops/tests/teacher_timetable_sync_active_slots_assert.sql'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
   workflow_call: {}
@@ -186,3 +188,13 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/joint_assignment_director_authority_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
           psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+
+      - name: Rebind retired slots during teacher sync, fail closed without a compatible successor
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -v slot_case=legacy -f supabase/ops/tests/teacher_timetable_sync_active_slots_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_timetable_sync_active_slots_v1.sql
+          for scenario in compatible missing changed-clock; do
+            psql -X -v ON_ERROR_STOP=1 -v slot_case="$scenario" -f supabase/ops/tests/teacher_timetable_sync_active_slots_assert.sql
+          done

@@ -1,5 +1,6 @@
 -- Disposable PG17 fixture for horario_slot_stale_pt409_v1.
 -- Predecessor bodies below are the exact installed production bodies
+-- (flush_teacher_timetable_sync: production after #836, 21/12/2026 21:02 UTC)
 -- (md5(btrim(prosrc)) guarded by the candidate); stubs only replace
 -- authority/lock helpers outside this correction's scope.
 CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;
@@ -16,7 +17,19 @@ CREATE TABLE internal.teacher_timetable_sync_queue(transaction_id bigint,escola_
   joint_actor_id uuid,joint_intent jsonb,old_canonical uuid,old_legacy uuid,old_canonical_count integer,old_legacy_count integer,
   sync_source_version uuid,sync_actor_id uuid,sync_payload jsonb,sync_target_version uuid);
 CREATE TABLE internal.fixture_owners(turma_id uuid,disciplina_id uuid,owner uuid);
+-- class_timetable_proposals declara %ROWTYPE: a tabela tem de existir na compilacao.
+CREATE TABLE public.horario_eventos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid,turma_id uuid,versao_id uuid,tipo text,payload jsonb,created_by uuid,created_at timestamptz DEFAULT now());
+-- Tabelas consultadas pelo upsert de producao no caminho de republicacao (vazias salvo seed).
+CREATE TABLE public.curso_curriculos(id uuid PRIMARY KEY,escola_id uuid,ano_letivo_id uuid,status text);
+CREATE TABLE public.curso_matriz(id uuid PRIMARY KEY,escola_id uuid,curso_id uuid,classe_id uuid,disciplina_id uuid,curso_curriculo_id uuid,ativo boolean DEFAULT true);
+CREATE TABLE public.turma_disciplinas(escola_id uuid,turma_id uuid,curso_matriz_id uuid,professor_id uuid);
+CREATE TABLE public.professores(id uuid PRIMARY KEY,escola_id uuid,profile_id uuid);
+CREATE TABLE public.profiles(user_id uuid PRIMARY KEY,deleted_at timestamptz);
+CREATE TABLE public.escola_users(escola_id uuid,user_id uuid,papel text);
+CREATE TABLE public.escola_polos(escola_id uuid,ativo boolean);
+CREATE TABLE public.substituicoes_professores(slot_id uuid);
 CREATE FUNCTION klasse_private.pedagogical_domain_restricted(uuid) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT false $$;
+CREATE FUNCTION klasse_private.pedagogical_assignment_allowed(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT false $$;
 CREATE FUNCTION public.horario_assert_writer(uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
 CREATE FUNCTION public.horario_guard_row_lock(uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
 CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT true $$;
@@ -45,6 +58,24 @@ AS $function$
   UNION ALL SELECT h.id,h.retired_at FROM public.horario_slots h JOIN lineage l ON h.predecessor_id=l.id WHERE h.escola_id=p_school
  ) SELECT id FROM lineage WHERE retired_at IS NULL
 $function$;
+
+CREATE OR REPLACE FUNCTION internal.joint_same_clock_active_slot_v1(p_school uuid, p_slot uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+DECLARE v_active uuid;
+BEGIN
+ SELECT n.id INTO v_active FROM public.horario_slots old
+ JOIN public.horario_slots n ON n.escola_id=old.escola_id AND n.id=internal.horario_current_slot_id(p_school,p_slot)
+ WHERE old.escola_id=p_school AND old.id=p_slot AND n.retired_at IS NULL
+  AND NOT coalesce(old.is_intervalo,false) AND NOT coalesce(n.is_intervalo,false)
+  AND (n.turno_id,n.dia_semana,n.inicio,n.fim)=(old.turno_id,old.dia_semana,old.inicio,old.fim);
+ IF v_active IS NULL THEN RAISE EXCEPTION 'JOINT_REPAIR_TIME_CHANGED' USING ERRCODE='PT409'; END IF;
+ RETURN v_active;
+END $function$
+;
 
 CREATE OR REPLACE FUNCTION internal.horario_active_slot_reference_guard()
  RETURNS trigger
@@ -168,7 +199,7 @@ CREATE OR REPLACE FUNCTION internal.flush_teacher_timetable_sync()
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-DECLARE v_version uuid; v_new uuid; v_items jsonb; v_result jsonb; v_changed integer;
+DECLARE v_version uuid; v_new uuid; v_items jsonb; v_result jsonb; v_changed integer; v_resolved_slots integer;
   v_queued record; v_final record; v_reason text; v_subjects jsonb:='[]'::jsonb;
   v_map jsonb:='{}'::jsonb; v_previous uuid; v_rows integer; v_dp boolean; v_joint_intent boolean:=false; v_anchor uuid; v_year uuid; v_joint_draft uuid; v_snapshot jsonb;
 BEGIN
@@ -316,6 +347,30 @@ BEGIN
       INTO v_rows,v_changed,v_items
       FROM public.quadro_horarios q WHERE q.escola_id=NEW.escola_id AND q.turma_id=NEW.turma_id AND q.versao_id=v_version;
       IF v_changed>0 THEN
+        -- A teacher assignment is not an authorization to change lesson times.
+        -- Resolve the entire outgoing board only when it is about to be written.
+        BEGIN
+          WITH resolved AS MATERIALIZED (
+            SELECT x.item, CASE WHEN s.id IS NULL THEN NULL
+              WHEN s.retired_at IS NULL THEN s.id
+              ELSE internal.joint_same_clock_active_slot_v1(NEW.escola_id,s.id)
+            END AS active_id
+            FROM jsonb_array_elements(v_items) x(item)
+            LEFT JOIN public.horario_slots s
+              ON s.id=(x.item->>'slot_id')::uuid AND s.escola_id=NEW.escola_id
+          )
+          SELECT jsonb_agg(r.item || jsonb_build_object('slot_id',r.active_id) ORDER BY r.active_id),
+                 count(DISTINCT r.active_id)
+          INTO v_items,v_resolved_slots
+          FROM resolved r;
+        EXCEPTION WHEN SQLSTATE 'PT409' THEN
+          IF SQLERRM <> 'JOINT_REPAIR_TIME_CHANGED' THEN RAISE; END IF;
+          RAISE EXCEPTION 'HORARIO_SYNC_SLOT_UNRESOLVED' USING ERRCODE='PT409';
+        END;
+        IF v_resolved_slots <> v_rows THEN
+          RAISE EXCEPTION 'HORARIO_SYNC_SLOT_UNRESOLVED' USING ERRCODE='PT409';
+        END IF;
+
         BEGIN
           IF v_dp THEN
             -- Mark one existing private queue row as the in-flight canonical
@@ -1121,25 +1176,31 @@ ALTER TABLE public.quadro_horarios DISABLE TRIGGER trg_horario_active_slot_refer
 INSERT INTO public.anos_letivos VALUES(public.fixture_id(10),public.fixture_id(1),true,NULL,'2026/2027');
 INSERT INTO public.turmas VALUES
  (public.fixture_id(20),public.fixture_id(1),public.fixture_id(10),public.fixture_id(10),'ativo','ABERTO','2026/2027',public.fixture_id(31),public.fixture_id(30)),
- (public.fixture_id(21),public.fixture_id(1),public.fixture_id(10),public.fixture_id(10),'ativo','ABERTO','2026/2027',public.fixture_id(31),public.fixture_id(30));
+ (public.fixture_id(21),public.fixture_id(1),public.fixture_id(10),public.fixture_id(10),'ativo','ABERTO','2026/2027',public.fixture_id(31),public.fixture_id(30)),
+ (public.fixture_id(22),public.fixture_id(1),public.fixture_id(10),public.fixture_id(10),'ativo','ABERTO','2026/2027',public.fixture_id(31),public.fixture_id(30));
 INSERT INTO public.horario_slots(id,escola_id,turno_id,dia_semana,ordem,inicio,fim,retired_at,predecessor_id) VALUES
  (public.fixture_id(70),public.fixture_id(1),'matinal',1,1,'07:00','07:45',now(),NULL),
  (public.fixture_id(71),public.fixture_id(1),'matinal',1,1,'07:30','08:15',NULL,public.fixture_id(70)),
  (public.fixture_id(72),public.fixture_id(1),'matinal',1,2,'07:45','08:30',now(),NULL),
  (public.fixture_id(73),public.fixture_id(2),'matinal',1,1,'07:00','07:45',NULL,NULL),
- (public.fixture_id(74),public.fixture_id(1),'matinal',2,1,'07:00','07:45',NULL,NULL);
+ (public.fixture_id(74),public.fixture_id(1),'matinal',2,1,'07:00','07:45',NULL,NULL),
+ (public.fixture_id(75),public.fixture_id(1),'matinal',3,1,'07:00','07:45',now(),NULL),
+ (public.fixture_id(76),public.fixture_id(1),'matinal',3,1,'07:00','07:45',NULL,public.fixture_id(75));
 INSERT INTO public.horario_versoes(id,escola_id,turma_id,status) VALUES
  (public.fixture_id(80),public.fixture_id(1),public.fixture_id(20),'publicada'),
  (public.fixture_id(81),public.fixture_id(1),public.fixture_id(20),'arquivada'),
  (public.fixture_id(82),public.fixture_id(1),public.fixture_id(20),'draft'),
- (public.fixture_id(83),public.fixture_id(1),public.fixture_id(21),'publicada');
+ (public.fixture_id(83),public.fixture_id(1),public.fixture_id(21),'publicada'),
+ (public.fixture_id(84),public.fixture_id(1),public.fixture_id(22),'publicada');
 INSERT INTO public.quadro_horarios(escola_id,turma_id,disciplina_id,professor_id,slot_id,versao_id) VALUES
  (public.fixture_id(1),public.fixture_id(20),public.fixture_id(60),public.fixture_id(90),public.fixture_id(70),public.fixture_id(80)),
  (public.fixture_id(1),public.fixture_id(20),public.fixture_id(61),public.fixture_id(90),public.fixture_id(74),public.fixture_id(80)),
  (public.fixture_id(1),public.fixture_id(20),public.fixture_id(60),public.fixture_id(90),public.fixture_id(70),public.fixture_id(81)),
  (public.fixture_id(1),public.fixture_id(20),public.fixture_id(60),public.fixture_id(90),public.fixture_id(74),public.fixture_id(82)),
- (public.fixture_id(1),public.fixture_id(21),public.fixture_id(60),public.fixture_id(90),public.fixture_id(72),public.fixture_id(83));
+ (public.fixture_id(1),public.fixture_id(21),public.fixture_id(60),public.fixture_id(90),public.fixture_id(72),public.fixture_id(83)),
+ (public.fixture_id(1),public.fixture_id(22),public.fixture_id(60),public.fixture_id(90),public.fixture_id(75),public.fixture_id(84));
 INSERT INTO internal.fixture_owners VALUES
  (public.fixture_id(20),public.fixture_id(60),public.fixture_id(91)),
- (public.fixture_id(21),public.fixture_id(60),public.fixture_id(91));
+ (public.fixture_id(21),public.fixture_id(60),public.fixture_id(91)),
+ (public.fixture_id(22),public.fixture_id(60),public.fixture_id(91));
 ALTER TABLE public.quadro_horarios ENABLE TRIGGER trg_horario_active_slot_reference_guard;

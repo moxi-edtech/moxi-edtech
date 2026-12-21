@@ -1,22 +1,43 @@
 -- Asserts for horario_slot_stale_pt409_v1 (run after fixture + candidate).
 \set ON_ERROR_STOP on
--- 1. Sync com sucessor: publicada aposentada republica com o sucessor.
+-- 1a. Sync com sucessor de hora diferente (70 07:00 -> 71 07:30): regra da #836.
+-- Atribuir professor nao autoriza mudar horas: PT409 HORARIO_SYNC_SLOT_UNRESOLVED, nada escrito.
+DO $$ DECLARE st text; msg text; n int;
+BEGIN
+  SELECT count(*) INTO n FROM public.horario_versoes WHERE turma_id=public.fixture_id(20);
+  BEGIN
+    INSERT INTO internal.teacher_timetable_sync_queue(transaction_id,escola_id,turma_id,disciplina_id,old_canonical,old_legacy,old_canonical_count,old_legacy_count)
+    VALUES(txid_current(),public.fixture_id(1),public.fixture_id(20),public.fixture_id(60),public.fixture_id(90),public.fixture_id(90),1,1);
+    SET CONSTRAINTS internal.trg_teacher_timetable_sync_flush IMMEDIATE;
+    RAISE EXCEPTION 'assert1a devia falhar';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS st=RETURNED_SQLSTATE,msg=MESSAGE_TEXT;
+    IF st<>'PT409' OR msg<>'HORARIO_SYNC_SLOT_UNRESOLVED'
+    THEN RAISE EXCEPTION 'assert1a esperado PT409/HORARIO_SYNC_SLOT_UNRESOLVED, veio %/%',st,msg; END IF;
+  END;
+  IF (SELECT count(*) FROM public.horario_versoes WHERE turma_id=public.fixture_id(20))<>n
+     OR (SELECT status FROM public.horario_versoes WHERE id=public.fixture_id(80))<>'publicada'
+     OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios WHERE versao_id=public.fixture_id(80)
+        AND slot_id=public.fixture_id(70) AND professor_id=public.fixture_id(90))
+  THEN RAISE EXCEPTION 'assert1a escreveu apesar do PT409'; END IF;
+END $$;
+-- 1b. Sync com sucessor a mesma hora (75 -> 76): republica com o sucessor.
 BEGIN;
 INSERT INTO internal.teacher_timetable_sync_queue(transaction_id,escola_id,turma_id,disciplina_id,old_canonical,old_legacy,old_canonical_count,old_legacy_count)
-VALUES(txid_current(),public.fixture_id(1),public.fixture_id(20),public.fixture_id(60),public.fixture_id(90),public.fixture_id(90),1,1);
+VALUES(txid_current(),public.fixture_id(1),public.fixture_id(22),public.fixture_id(60),public.fixture_id(90),public.fixture_id(90),1,1);
 SET CONSTRAINTS internal.trg_teacher_timetable_sync_flush IMMEDIATE;
 DO $$ BEGIN
   IF NOT EXISTS(SELECT 1 FROM public.horario_versoes hv JOIN public.quadro_horarios q ON q.versao_id=hv.id
-      WHERE hv.turma_id=public.fixture_id(20) AND hv.status='publicada'
-        AND q.disciplina_id=public.fixture_id(60) AND q.slot_id=public.fixture_id(71)
+      WHERE hv.turma_id=public.fixture_id(22) AND hv.status='publicada'
+        AND q.disciplina_id=public.fixture_id(60) AND q.slot_id=public.fixture_id(76)
         AND q.professor_id=public.fixture_id(91))
      OR EXISTS(SELECT 1 FROM public.horario_versoes hv JOIN public.quadro_horarios q ON q.versao_id=hv.id
       JOIN public.horario_slots s ON s.id=q.slot_id AND s.retired_at IS NOT NULL
-      WHERE hv.status IN ('publicada','draft'))
-     OR (SELECT status FROM public.horario_versoes WHERE id=public.fixture_id(80))<>'arquivada'
-     -- arquivada intocada
+      WHERE hv.turma_id=public.fixture_id(22) AND hv.status IN ('publicada','draft'))
+     OR (SELECT status FROM public.horario_versoes WHERE id=public.fixture_id(84))<>'arquivada'
+     -- arquivada de outra turma intocada
      OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios WHERE versao_id=public.fixture_id(81) AND slot_id=public.fixture_id(70))
-  THEN RAISE EXCEPTION 'assert1 sync com sucessor falhou'; END IF;
+  THEN RAISE EXCEPTION 'assert1b sync com sucessor a mesma hora falhou'; END IF;
 END $$;
 COMMIT;
 -- 2. Sync sem sucessor: PT409 HORARIO_SYNC_SLOT_REMOVED, nada escrito.

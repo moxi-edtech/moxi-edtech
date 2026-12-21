@@ -4,7 +4,7 @@
 -- (HTTP 409, sem retry); 40001 fica so para transitorio real
 -- (lock miss / isolamento errado: HORARIO_RETRY, TEACHER_DURATION_RETRY).
 -- Predecessor-guarded: aborta se qualquer corpo instalado divergir dos
--- md5(btrim(prosrc)) lidos em producao 2026-12-21. Nao reaplicar.
+-- md5(btrim(prosrc)) lidos em producao 2026-12-21 (flush: apos #836). Nao reaplicar.
 -- class_timetable_proposals: ausente em klasse-homologacao -> ignorada
 -- apenas se ausente; presente com md5 divergente aborta.
 -- Handlers SQL serialization_failure existentes so envolvem
@@ -42,7 +42,10 @@ BEGIN
   END LOOP;
   EXECUTE ddl;
 END $patch$;
-SELECT pg_temp.horario_slot_stale_patch('internal.flush_teacher_timetable_sync()',ARRAY['176dc79f648c131f28d8b164bb4ce91c']::text[],$json$[["'slot_id',q.slot_id", "'slot_id',internal.horario_current_slot_id(NEW.escola_id,q.slot_id)", 1], ["    IF v_reason IS NULL THEN", "    IF v_reason IS NULL AND EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=NEW.escola_id AND q.turma_id=NEW.turma_id AND q.versao_id=v_version AND internal.horario_current_slot_id(NEW.escola_id,q.slot_id) IS NULL) THEN\n      RAISE EXCEPTION 'HORARIO_SYNC_SLOT_REMOVED' USING ERRCODE='PT409', DETAIL=(SELECT jsonb_agg(jsonb_build_object('turma_id',q.turma_id,'disciplina_id',q.disciplina_id,'slot_id',q.slot_id))::text FROM public.quadro_horarios q WHERE q.escola_id=NEW.escola_id AND q.turma_id=NEW.turma_id AND q.versao_id=v_version AND internal.horario_current_slot_id(NEW.escola_id,q.slot_id) IS NULL);\n    END IF;\n    IF v_reason IS NULL THEN", 1]]$json$::jsonb,false);
+-- flush: predecessor = producao apos #836 (21/12 21:02 UTC). O payload continua a ser
+-- resolvido pelo bloco da #836 (substituto so com a mesma hora; hora diferente -> PT409
+-- HORARIO_SYNC_SLOT_UNRESOLVED). Acrescenta-se apenas o erro factual sem sucessor.
+SELECT pg_temp.horario_slot_stale_patch('internal.flush_teacher_timetable_sync()',ARRAY['b5154c618bb375ad61266d234592f4b7']::text[],$json$[["      IF v_changed>0 THEN\n", "      IF v_changed>0 THEN\n        -- Sem sucessor nenhum: erro factual antes da resolucao same-clock da #836.\n        IF EXISTS(SELECT 1 FROM public.quadro_horarios q WHERE q.escola_id=NEW.escola_id AND q.turma_id=NEW.turma_id AND q.versao_id=v_version AND internal.horario_current_slot_id(NEW.escola_id,q.slot_id) IS NULL) THEN\n          RAISE EXCEPTION 'HORARIO_SYNC_SLOT_REMOVED' USING ERRCODE='PT409', DETAIL=(SELECT jsonb_agg(jsonb_build_object('turma_id',q.turma_id,'disciplina_id',q.disciplina_id,'slot_id',q.slot_id))::text FROM public.quadro_horarios q WHERE q.escola_id=NEW.escola_id AND q.turma_id=NEW.turma_id AND q.versao_id=v_version AND internal.horario_current_slot_id(NEW.escola_id,q.slot_id) IS NULL);\n        END IF;\n", 1]]$json$::jsonb,false);
 SELECT pg_temp.horario_slot_stale_patch('public.upsert_quadro_horarios_versao_atomic(uuid,uuid,uuid,jsonb,boolean)',ARRAY['0e4f65fd62421c766c76323d0ded45de']::text[],$json$[["  DELETE FROM public.quadro_horarios WHERE escola_id=p_escola_id", "  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_items) i WHERE NOT EXISTS(SELECT 1 FROM public.horario_slots s WHERE s.escola_id=p_escola_id AND s.id=nullif(i->>'slot_id','')::uuid AND s.retired_at IS NULL)) THEN\n    RAISE EXCEPTION 'HORARIO_REVISION_STALE' USING ERRCODE='PT409', DETAIL=(SELECT jsonb_agg(i->>'slot_id')::text FROM jsonb_array_elements(p_items) i WHERE NOT EXISTS(SELECT 1 FROM public.horario_slots s WHERE s.escola_id=p_escola_id AND s.id=nullif(i->>'slot_id','')::uuid AND s.retired_at IS NULL));\n  END IF;\n  DELETE FROM public.quadro_horarios WHERE escola_id=p_escola_id", 1]]$json$::jsonb,false);
 SELECT pg_temp.horario_slot_stale_patch('internal.horario_active_slot_reference_guard()',ARRAY['eccdc0427fb4bb4a2e938476f496f9c8']::text[],$json$[["RAISE EXCEPTION 'HORARIO_REVISION_STALE' USING ERRCODE='40001'", "RAISE EXCEPTION 'HORARIO_REVISION_STALE' USING ERRCODE='PT409'", 1]]$json$::jsonb,false);
 SELECT pg_temp.horario_slot_stale_patch('public.upsert_quadro_horarios_versao_atomic(uuid,uuid,uuid,jsonb,boolean,boolean)',ARRAY['66b28be39b369729334e28432d057f50']::text[],$json$[["RAISE EXCEPTION 'HORARIO_STALE: turma indisponivel' USING ERRCODE='40001'", "RAISE EXCEPTION 'HORARIO_STALE: turma indisponivel' USING ERRCODE='PT409'", 1], ["RAISE EXCEPTION 'HORARIO_STALE: horario ja publicado' USING ERRCODE='40001'", "RAISE EXCEPTION 'HORARIO_STALE: horario ja publicado' USING ERRCODE='PT409'", 1]]$json$::jsonb,false);
@@ -66,6 +69,10 @@ BEGIN
        NOT LIKE '%horario_current_slot_id(NEW.escola_id,q.slot_id)%'
      OR (SELECT prosrc FROM pg_proc WHERE oid='internal.flush_teacher_timetable_sync()'::regprocedure)
        NOT LIKE '%HORARIO_SYNC_SLOT_REMOVED%'
-  THEN RAISE EXCEPTION 'horario slot stale: flush sem resolucao de sucessor.'; END IF;
+     OR (SELECT prosrc FROM pg_proc WHERE oid='internal.flush_teacher_timetable_sync()'::regprocedure)
+       NOT LIKE '%internal.joint_same_clock_active_slot_v1(NEW.escola_id,s.id)%HORARIO_SYNC_SLOT_UNRESOLVED%'
+     OR (SELECT prosrc FROM pg_proc WHERE oid='internal.flush_teacher_timetable_sync()'::regprocedure)
+       LIKE '%''slot_id'',internal.horario_current_slot_id%'
+  THEN RAISE EXCEPTION 'horario slot stale: flush sem as garantias da #836 ou sem erro sem sucessor.'; END IF;
 END $post$;
 COMMIT;
