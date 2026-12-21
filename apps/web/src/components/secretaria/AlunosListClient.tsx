@@ -323,7 +323,7 @@ export default function AlunosListClient() {
             label="Pesquisar alunos"
             query={q}
             onQueryChange={setQ}
-            placeholder="Pesquisar por nome, responsável, processo ou login…"
+            placeholder="Pesquisar por nome, número de processo ou login…"
             activeFilters={Number(status !== "pendente") + Number(Boolean(q.trim()))}
             onClearFilters={() => { setQ(""); setStatus("pendente"); setPage(1); pageCursorsRef.current = [null]; }}
           >
@@ -390,7 +390,7 @@ export default function AlunosListClient() {
 
                     const isLead = aluno.origem === "candidatura";
                     const identificador =
-                      aluno.numero_processo_login || aluno.numero_processo || "—";
+                      aluno.numero_processo || aluno.numero_processo_login || "—";
                     const identificadorLabel = aluno.numero_processo
                       ? "Proc."
                       : aluno.numero_processo_login

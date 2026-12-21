@@ -301,6 +301,12 @@ export async function handleAtribuirProfessor(
         return NextResponse.json({ ok: false, code: 'TEACHER_ASSIGNMENT_BUSY',
           error: 'Há outra alteração em curso no horário. Tente novamente em instantes.', requestId }, { status: 409, headers })
       }
+      if (rpcErr.code === 'PT409' && msg === 'HORARIO_SYNC_SLOT_UNRESOLVED') {
+        emitObs('error', 409, { error_code: 'HORARIO_SYNC_SLOT_UNRESOLVED', rpc_code: rpcErr.code })
+        return NextResponse.json({ ok: false, code: 'HORARIO_SYNC_SLOT_UNRESOLVED',
+          error: 'O horário publicado tem um tempo desactivado sem substituto compatível. Reveja o quadro e publique o horário antes de atribuir. Nenhuma atribuição foi alterada.',
+          requestId }, { status: 409, headers })
+      }
       const status =
         (rpcErr.code==='40001' || rpcErr.code==='PT409') ? 409 : rpcErr.code==='42501' ? 403 :
         msg.includes('NOT_FOUND')

@@ -1463,7 +1463,7 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
                 aria-label="Pesquisar alunos"
                 value={q}
                 onChange={(event) => setQ(event.target.value)}
-                placeholder="Nome, número de login, processo…"
+                placeholder="Nome ou número de processo…"
                 className="min-h-11 w-full rounded-xl border border-border bg-background py-2.5 pl-10 pr-10 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
               />
               {q && (
