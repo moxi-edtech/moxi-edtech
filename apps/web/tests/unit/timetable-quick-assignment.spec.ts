@@ -136,3 +136,12 @@ test("joint working timetable keeps the exact revision for explicit publication"
  assert.deepEqual(result.body.aula_conjunta,[item]);
  assert.equal(jointAssignmentItems([{...item,publish_revision:"invalid"}]),null);
 });
+
+test("a joint confirmation rejected after an unflagged selection can refresh the preview read-only",()=>{
+ const picker=readFileSync(new URL("../../src/components/professores/TeacherAssignmentQuickPicker.tsx",import.meta.url),"utf8");
+ assert.match(picker,/!selected\.timetableConflict&&previewRetry===0/);
+ assert.match(picker,/JSON\.stringify\(\{\.\.\.body,apenas_verificar_conflito:true\}\)/);
+ assert.match(picker,/previewError&&selected&&!row\?\.currentProfessorId/);
+ assert.match(picker,/Actualizar proposta/);
+ assert.match(picker,/Não há um ajuste automático disponível\. Volte ao quadro/);
+});
