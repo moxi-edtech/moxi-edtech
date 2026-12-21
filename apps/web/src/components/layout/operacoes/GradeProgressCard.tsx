@@ -87,7 +87,7 @@ function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,
   <div className="flex flex-wrap items-center gap-3">
    <span aria-hidden="true" className={"flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold "+(teacher.professor_id?"bg-klasse-green/10 text-klasse-green dark:text-emerald-300":"bg-muted text-muted-foreground")}>{teacher.professor_id?initials(name):"—"}</span>
    <div className="min-w-[180px] flex-1">
-    <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">{name}
+    <p className="flex flex-wrap items-center gap-2 text-sm font-semibold"><span>{name}</span>
      <span className={"rounded-full px-2.5 py-0.5 text-[11px] font-bold "+chip.cls}>{chip.text}</span>
      {teacher.nome_divergente&&<span className="text-xs font-normal text-muted-foreground">nome registado de formas diferentes</span>}
     </p>
