@@ -247,7 +247,7 @@ export async function handleAtribuirProfessor(
     }
     const repairArgs = {p_school:escolaId,p_turma:turmaId,p_matrix:cursoMatrizId,p_professor:professorId}
     const blockedJointPublication = 'As aulas conjuntas coincidem, mas outro professor fica com duas aulas ao mesmo tempo no horário a publicar. Reveja esse choque no quadro. Nenhuma alteração foi publicada.'
-    const isBlockedJointPublication = (error: { message?: string; code?: string } | null) =>
+    const isBlockedJointPublication = (error: { message?: string | null; code?: string | null } | null) =>
       error?.code === 'PT409' && error.message === 'JOINT_REPAIR_PUBLISHED_TEACHER_CONFLICT'
     const presentOptions = async (joint: z.infer<typeof JointItem>[] | null) => {
       if (!joint?.some(item=>item.publish_revision)) return presentJoint(joint)
