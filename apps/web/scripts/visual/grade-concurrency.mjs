@@ -103,7 +103,7 @@ try {
   await writes[1].fulfill({status:200,body:"{}"});
   await mobile.waitForFunction(()=>document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")==="1");
   await field.fill("16");
-  await mobile.getByRole("button",{name:"Voltar à lista",exact:true}).tap();
+  await mobile.getByRole("button",{name:"Ver turma",exact:true}).tap();
   await field.waitFor({state:"hidden"});
   await mobile.locator("[data-mobile-grade-roster]").waitFor({state:"visible"});
   await mobile.getByRole("button",{name:"Editar MAC de Aluno A",exact:true}).waitFor();
@@ -111,5 +111,9 @@ try {
   await waitForWrite(3);
   assert.deepEqual(writes[2].request().postDataJSON().map(row=>[row.id,row.mac1,row.npt1]),[["B",16,null]],"closing the editor only saves the active student");
   await writes[2].fulfill({status:200,body:"{}"});
+  assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).evaluate(node=>node===document.activeElement),true,"Ver turma returns focus to the same student and assessment");
+  await mobile.getByRole("button",{name:"Retomar Aluno B · MAC",exact:true}).tap();
+  assert.equal(await field.inputValue(),"16","resuming returns to the same student assessment and saved grade");
+  assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute("aria-describedby"))?.textContent),"Aluno B · MAC");
   await mobile.close();
 } finally { await browser.close(); }
