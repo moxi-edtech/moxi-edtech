@@ -644,7 +644,7 @@ export default function TurmaAtribuirProfessoresModal({
                     {singleRetry.repair&&<JointRepairChanges plan={singleRetry.repair}/>}
                     <div className="flex flex-wrap gap-2">
                       {singleRetry.joint&&<button type="button" disabled={Boolean(savingId)||bulkSaving} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900"
-                        onClick={()=>{const p=professores.find(x=>x.user_id===singleRetry.userId);if(p&&singleRetry.joint)void handleAssign(disc,p,singleRetry.joint,singleRetry.repair?.confirmation);}}>{singleRetry.repair?"Juntar e ajustar":"Confirmar aula conjunta"}</button>}
+                        onClick={()=>{const p=professores.find(x=>x.user_id===singleRetry.userId);if(p&&singleRetry.joint)void handleAssign(disc,p,singleRetry.joint,singleRetry.repair?.confirmation);}}>{singleRetry.repair?.alteracoes.length?"Juntar e ajustar":"Confirmar aula conjunta"}</button>}
                       {!singleRetry.conflict&&<button type="button" disabled={Boolean(savingId) || bulkSaving}
                         onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (!p) return; if (previewOnly) void handleAssign(disc, p, undefined, undefined, true); else void handleAssign(disc, p); }}
                         className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Tentar atribuir novamente</button>}

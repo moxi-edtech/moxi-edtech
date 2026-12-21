@@ -43,7 +43,7 @@ export function jointRepairPlan(value: unknown): JointRepairPlan | null {
   const validDay = (day: unknown) => typeof day === "number" && Number.isInteger(day) && day >= 1 && day <= 7;
   const validTime = (time: unknown) => typeof time === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(time);
   if (typeof confirmation !== "string" || !/^[a-f0-9]{32}$/.test(confirmation) ||
-      !Array.isArray(alteracoes) || !alteracoes.length || alteracoes.length > 12 ||
+      !Array.isArray(alteracoes) || alteracoes.length > 12 ||
       !alteracoes.every(row => row && typeof row.turma === "string" && typeof row.disciplina === "string" &&
         validDay(row.dia_antes) && validDay(row.dia_depois) && validTime(row.inicio_antes) &&
         validTime(row.inicio_depois) && validTime(row.fim_depois))) return null;
