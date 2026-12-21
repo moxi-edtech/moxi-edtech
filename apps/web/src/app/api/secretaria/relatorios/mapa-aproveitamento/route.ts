@@ -82,7 +82,8 @@ export async function GET(req: Request) {
     };
 
     if (turmasRes.error) {
-      return NextResponse.json({ ok: false, error: turmasRes.error.message }, { status: 500 });
+      console.error("mapa_aproveitamento_turmas_error", { code: turmasRes.error.code ?? null });
+      return NextResponse.json({ ok: false, error: "Falha ao carregar turmas." }, { status: 500 });
     }
 
 
@@ -153,7 +154,10 @@ export async function GET(req: Request) {
             p_turma_id: turma.id,
             p_periodo_letivo_id: periodoId || null,
           });
-          if (rpcError) throw new Error(rpcError.message);
+          if (rpcError) {
+            console.error("mapa_aproveitamento_rpc_error", { code: rpcError.code ?? null });
+            throw new Error("Não foi possível gerar o mapa estatístico. Tente novamente.");
+          }
           return report ?? { colunas: [], linhas: [] };
         }));
         lote.forEach((turma: any, j: number) => {
@@ -199,7 +203,8 @@ export async function GET(req: Request) {
     });
 
     if (rpcError) {
-      return NextResponse.json({ ok: false, error: rpcError.message, filtros: { turmas, periodos: periodoOptions } }, { status: 500 });
+      console.error("mapa_aproveitamento_rpc_error", { code: rpcError.code ?? null });
+      return NextResponse.json({ ok: false, error: "Não foi possível gerar o mapa de aproveitamento. Tente novamente.", filtros: { turmas, periodos: periodoOptions } }, { status: 500 });
     }
 
     return NextResponse.json({ ok: true, context: academicContext, escola, filtros: { turmas, periodos: periodoOptions }, report: report ?? { colunas: [], linhas: [] } });
@@ -210,7 +215,9 @@ export async function GET(req: Request) {
     if (error instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: error.message, code: error.code }, { status: error.status });
     }
-    const message = error instanceof Error ? error.message : "Erro inesperado.";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    const message = error instanceof Error ? error.message : "";
+    const known = message.startsWith("Não foi possível gerar o mapa") || message.startsWith("Refine a selecção");
+    if (!known) console.error("mapa_aproveitamento_error", { name: error instanceof Error ? error.name : null });
+    return NextResponse.json({ ok: false, error: known ? message : "Não foi possível gerar o mapa. Tente novamente." }, { status: 500 });
   }
 }
