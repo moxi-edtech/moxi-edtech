@@ -24,11 +24,13 @@ export default {
  ]},
  // Pre-bundle the dashboard's observed direct dependencies together, rather than
  // letting a lazy modal trigger re-optimization and a full page reload mid-test.
+ // The grades drawer imports the official PDF renderer; optimize its package
+ // graph so CommonJS dependencies (including base64-js) are not served as ESM.
  optimizeDeps:{
   noDiscovery:true,
   include:["react","react-dom","react-dom/client","react/jsx-runtime","react/jsx-dev-runtime",
    "@dnd-kit/core","@heroicons/react/24/outline","@radix-ui/react-dialog","@radix-ui/react-slot",
-   "@supabase/ssr","@supabase/supabase-js","class-variance-authority","clsx","framer-motion",
+   "@react-pdf/renderer","@supabase/ssr","@supabase/supabase-js","class-variance-authority","clsx","framer-motion",
    "katex","lucide-react","recharts","tailwind-merge","xlsx","zod"]
  },
  esbuild:{jsx:"automatic",jsxImportSource:"react"},css:{postcss:path.resolve(dir,"../..")},
