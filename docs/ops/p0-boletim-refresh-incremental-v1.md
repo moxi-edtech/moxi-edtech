@@ -29,14 +29,27 @@ Não aumentar limites de infraestrutura, não remover a #832 e não aplicar alte
 
 O refresh global é o custo residual. A solução deve reduzir o conjunto recalculado, preservando o contrato da MV existente.
 
-## Bloco incremental V1
+## Implementado nesta branch — fila V1
 
-1. Identificar, por statement, as escolas afectadas pelos oito triggers de invalidação.
-2. Enfileirar a escola afectada numa fila privada, com deduplicação.
-3. Construir uma tabela/cache de boletim por escola, mantendo a MV actual como fallback durante a homologação.
-4. Comparar a saída incremental com a MV canónica usando `EXCEPT ALL` nos campos completos.
-5. Medir tempo, temporários, WAL e paridade para uma escola alterada e para uma alteração multi-escola.
-6. Só depois propor a troca do consumidor; nenhum cron ou fonte de verdade será removido nesta branch.
+Ficheiro: `supabase/migration_candidates/boletim_refresh_school_queue_v1.sql`
+
+- Cria `internal.boletim_refresh_school_queue`, privada e deduplicada por `escola_id`.
+- Instala oito triggers `AFTER ... FOR EACH STATEMENT` com `NEW TABLE` e `OLD TABLE`.
+- Uma operação em lote gera no máximo uma linha por escola afectada.
+- Alteração de tenant enfileira tanto a escola antiga como a nova.
+- A fila não troca a MV, o cron nem qualquer consumidor.
+
+Gate estrutural: `supabase/ops/tests/boletim_refresh_school_queue_v1.sql`.
+
+## Próximo passo obrigatório
+
+Aplicar o candidato apenas numa base descartável PG17 e provar:
+
+1. deduplicação numa operação multi-linha;
+2. enfileiramento de ambos os tenants num UPDATE de `escola_id`;
+3. ausência de escrita quando a transacção sofre rollback;
+4. paridade da saída incremental com a MV canónica usando `EXCEPT ALL`;
+5. redução de temporários antes de considerar a troca do consumidor.
 
 ## Critérios de aceitação
 
