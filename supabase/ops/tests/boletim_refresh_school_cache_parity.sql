@@ -8,7 +8,21 @@ DECLARE
   v_school uuid;
   v_diff bigint;
   v_rows bigint;
+  v_dirty_before bigint;
+  v_refreshed_before bigint;
+  v_dirty_after bigint;
+  v_refreshed_after bigint;
 BEGIN
+  SELECT dirty_version, refreshed_version
+  INTO v_dirty_before, v_refreshed_before
+  FROM internal.boletim_refresh_state
+  WHERE singleton;
+
+  IF v_dirty_before IS DISTINCT FROM v_refreshed_before THEN
+    RAISE EXCEPTION 'PARITY_SOURCE_NOT_QUIESCENT_%_%',
+      v_dirty_before, v_refreshed_before;
+  END IF;
+
   SELECT escola_id INTO v_school
   FROM internal.mv_boletim_por_matricula
   WHERE escola_id IS NOT NULL
@@ -19,6 +33,18 @@ BEGIN
   END IF;
 
   v_rows := internal.refresh_boletim_school_cache(v_school);
+
+  SELECT dirty_version, refreshed_version
+  INTO v_dirty_after, v_refreshed_after
+  FROM internal.boletim_refresh_state
+  WHERE singleton;
+
+  IF v_dirty_after IS DISTINCT FROM v_dirty_before
+     OR v_refreshed_after IS DISTINCT FROM v_refreshed_before THEN
+    RAISE EXCEPTION 'PARITY_SOURCE_MOVED_%_%_%_%',
+      v_dirty_before, v_refreshed_before,
+      v_dirty_after, v_refreshed_after;
+  END IF;
 
   EXECUTE
     'SELECT count(*) FROM (
