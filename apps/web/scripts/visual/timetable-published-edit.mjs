@@ -297,7 +297,8 @@ try{
  await special.reload();
  await special.getByRole("button",{name:"Por dia",exact:true}).click();
  await special.getByRole("button",{name:"Sexta",exact:true}).click();
- await special.locator('[data-timetable-slot="Sexta-tempo-3"]').getByText("Educação Física",{exact:true}).waitFor();
+ await special.waitForFunction(()=>document.querySelector('[data-timetable-slot="Sexta-tempo-3"] select')?.value==="ef");
+ assert.equal(await special.locator('[data-timetable-slot="Sexta-tempo-3"] select').inputValue(),"ef");
  console.log("PASS exceptional time: exact clock, scoped discipline, explicit publish and reload");
  console.log("PASS direct time edits: inline day start, drag previews, protected official rejection");
  console.log("PASS interval move: inline position, previous-slot guard, canonical write and board readback");
