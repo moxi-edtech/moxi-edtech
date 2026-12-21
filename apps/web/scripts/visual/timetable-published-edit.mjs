@@ -14,8 +14,9 @@ const hash=()=>String(seq++).padStart(32,"0");
 let revision=hash();
 const active=()=>draftItems??officialItems;
 let weekFixture=false;
+let exceptionalFixture=null;
 const weekSlots=Array.from({length:5},(_,i)=>[{id:"w"+(i+1)+"a",dia_semana:i+1,inicio:"08:00",fim:"08:45",turno_id:"matinal"},{id:"w"+(i+1)+"b",dia_semana:i+1,inicio:"08:45",fim:"09:30",turno_id:"matinal"},...(i<2?[{id:"ef"+(i+1),dia_semana:i+1,inicio:"14:00",fim:"14:45",turno_id:"tarde"}]:[])]).flat();
-const snapshot=()=>({actor_id:"actor-a",school_id:"school-fixture",revision,official_id:officialId,draft_id:draftId,source_id:draftId??officialId,items:active(),slots:weekFixture?weekSlots:[{id:"a",dia_semana:1,inicio:"08:00",fim:"08:45"},{id:"b",dia_semana:2,inicio:"08:00",fim:"08:45"}],subjects:weekFixture?[{id:"math",nome:"Matemática",professor_id:"teacher-m",professor:"Professor M",carga:5},{id:"bio",nome:"Biologia",professor_id:"teacher-b",professor:"Professor B",carga:5},{id:"ef",nome:"Educação Física",professor_id:"teacher-ef",professor:"Professor EF",carga:1,janela_horario:"turno_oposto"}]:[{id:"math",nome:"Matemática",professor_id:null,professor:null,carga:2},{id:"bio",nome:"Biologia",professor_id:null,professor:null,carga:2}],rooms:[],versions:[{id:officialId,status:"publicada",publicado_em:"2026-12-17T08:00:00Z"}]});
+const snapshot=()=>({actor_id:"actor-a",school_id:"school-fixture",revision,official_id:officialId,draft_id:draftId,source_id:draftId??officialId,items:active(),slots:weekFixture?[...weekSlots,...(exceptionalFixture?[exceptionalFixture]:[])]:[{id:"a",dia_semana:1,inicio:"08:00",fim:"08:45"},{id:"b",dia_semana:2,inicio:"08:00",fim:"08:45"}],subjects:weekFixture?[{id:"math",nome:"Matemática",professor_id:"teacher-m",professor:"Professor M",carga:5},{id:"bio",nome:"Biologia",professor_id:"teacher-b",professor:"Professor B",carga:5},{id:"ef",nome:"Educação Física",professor_id:"teacher-ef",professor:"Professor EF",carga:1,janela_horario:"turno_oposto"}]:[{id:"math",nome:"Matemática",professor_id:null,professor:null,carga:2},{id:"bio",nome:"Biologia",professor_id:null,professor:null,carga:2}],rooms:[],versions:[{id:officialId,status:"publicada",publicado_em:"2026-12-17T08:00:00Z"}]});
 async function launch(){
  context=await chromium.launchPersistentContext(dir,{headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
  await context.route("**/api/escolas/school-fixture/horarios/quadro**",async route=>{
@@ -259,6 +260,45 @@ try{
  await direct.getByRole("alert").filter({hasText:protectedTimes}).waitFor();
  assert.equal(directWrites.length,2);
  await direct.getByText("08:55–09:10 · Intervalo").waitFor();
+ // Use the real exceptional-time form and scheduler; only the HTTP endpoints
+ // are substituted by a synthetic fixture. Confirm and recover the exact clock.
+ const writesBeforeExceptional=writes.length;
+ const slotCalls=[];
+ officialItems=[];draftItems=null;draftId=null;revision=hash();
+ await context.route("**/api/escolas/school-fixture/horarios/tempos-especiais",async route=>{
+   const body=route.request().postDataJSON();slotCalls.push(body);
+   assert.deepEqual(body,{yearId:"year-fixture",turmaId:"class-fixture",peerId:"peer-fixture",subjectId:"ef",day:5,start:"14:30",end:"16:00",shift:"tarde"});
+   exceptionalFixture={id:"exact-ef",dia_semana:5,inicio:"14:30:00",fim:"16:00:00",turno_id:"tarde",disciplina_excepcional_id:"ef"};
+   return route.fulfill({json:{ok:true,item:exceptionalFixture}});
+ });
+ const special=await context.newPage();
+ await special.setViewportSize({width:1440,height:1000});
+ await special.goto(url+"?week=1&especial=1");
+ await special.getByText("Adicionar tempo fora da grelha",{exact:true}).click();
+ await special.getByLabel("Disciplina",{exact:true}).selectOption("ef");
+ await special.getByLabel("Partilhar também com").selectOption("peer-fixture");
+ await special.getByLabel("Início",{exact:true}).fill("14:30");
+ await special.getByLabel("Fim",{exact:true}).fill("16:00");
+ await special.getByRole("button",{name:"Criar tempo",exact:true}).click();
+ await special.getByText("Tempo disponível no quadro. Nenhuma aula foi publicada.").waitFor();
+ assert.equal(slotCalls.length,1);
+ assert.equal(writes.length,writesBeforeExceptional,"Creating a time must not publish or write the timetable");
+ await special.getByRole("button",{name:"Por dia",exact:true}).click();
+ await special.getByRole("button",{name:"Sexta",exact:true}).click();
+ const extraCell=special.locator('[data-timetable-slot="Sexta-tempo-3"]');
+ await extraCell.waitFor();
+ assert.match(await extraCell.getAttribute("aria-label"),/14:30.*16:00/);
+ assert.equal(await extraCell.locator('option[value="math"]').count(),0,"Math may not occupy the EF time");
+ await extraCell.locator("select").selectOption("ef");
+ await special.getByRole("button",{name:"Publicar semana",exact:true}).click();
+ await special.getByText("Semana publicada",{exact:true}).waitFor();
+ assert.equal(writes.at(-1).mode,"publish");
+ assert.deepEqual(writes.at(-1).items.map(x=>[x.slot_id,x.disciplina_id]),[["exact-ef","ef"]]);
+ await special.reload();
+ await special.getByRole("button",{name:"Por dia",exact:true}).click();
+ await special.getByRole("button",{name:"Sexta",exact:true}).click();
+ await special.locator('[data-timetable-slot="Sexta-tempo-3"]').getByText("Educação Física",{exact:true}).waitFor();
+ console.log("PASS exceptional time: exact clock, scoped discipline, explicit publish and reload");
  console.log("PASS direct time edits: inline day start, drag previews, protected official rejection");
  console.log("PASS interval move: inline position, previous-slot guard, canonical write and board readback");
  console.log("PASS week board: 11 lessons, click swap across days, undo, opposite-turn click/drag move, rejected illegal swap, direct publication");
