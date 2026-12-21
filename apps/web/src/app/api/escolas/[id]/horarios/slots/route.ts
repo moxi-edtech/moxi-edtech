@@ -287,7 +287,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if (error.message?.includes('TEACHER_DURATION_LOAD_EXCEEDED_OR_UNDEFINED')) {
         return NextResponse.json({ ok: false, error: 'Reveja a duração dos tempos antes de guardar.' }, { status: 409 })
       }
-      if (/SLOT_REORDER_STALE|HORARIO_REVISION_STALE|could not obtain lock/.test(error.message||'')) {
+      if (error.code === 'PT409' || /SLOT_REORDER_STALE|HORARIO_REVISION_STALE|HORARIO_COMBINED_STALE|could not obtain lock/.test(error.message||'')) {
         return NextResponse.json({ok:false,error:'Os tempos mudaram. Reabra o dia antes de mover o intervalo.'},{status:409})
       }
       if (/HORARIO_REVISION_REMAP_REQUIRED|HORARIO_REVISION_CONFLICT/.test(error.message || '')) {

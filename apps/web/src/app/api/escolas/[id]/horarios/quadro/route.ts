@@ -185,7 +185,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if(error||!data){
         const status=error?.code==='42501'?403:['PT409','40001','23514','23505'].includes(error?.code??'')?409:503
         const message=error?.message??''
-        const stale=error?.code==='40001'||/^HORARIO_(?:STALE|RETRY)\b/.test(message)
+        const stale=error?.code==='40001'||error?.code==='PT409'&&/^HORARIO_(?:STALE|REVISION_STALE|SYNC_SLOT_REMOVED)\b/.test(message)||/^HORARIO_(?:STALE|RETRY|REVISION_STALE|SYNC_SLOT_REMOVED)\b/.test(message)
         const conflict=/^HORARIO_(?:CONFLICT|SYNC_CONFLICT)\b/.test(message)
         const assignment=/^HORARIO_DOCENTE_/.test(message)
         const curriculum=/^HORARIO_INVALID_CURRICULUM_OR_(?:SLOT|ASSIGNMENT)\b/.test(message)
