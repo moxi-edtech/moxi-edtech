@@ -39,6 +39,7 @@ test('sustained contention stays bounded; ineligible pathways never retry', asyn
 test('never replays stale state, permissions, network errors or a disconnected request', async () => {
   const errors = [
     { code: 'PT409', message: 'TEACHER_PROPOSAL_CHANGED' },
+    { code: 'PT409', message: 'HORARIO_SYNC_SLOT_UNRESOLVED' },
     { code: '40001', message: 'HORARIO_RETRY: recarregue' },
     { code: '42501', message: 'PEDAGOGICAL_ASSIGNMENT_ONLY' },
     { code: '504', message: 'upstream timeout' },
@@ -74,7 +75,7 @@ test('canonical POST sends exactly one notification after contended success and 
     profiles: { role: 'diretor_pedagogico' }, professores: { id: teacher },
     turmas: { id: turma, nome: 'Turma de ensaio' }, curso_matriz: { disciplina_id: matrix },
   }
-  for (const scenario of ['transient', 'sustained', 'stale', 'joint-pedagogical', 'joint-director', 'joint-denied'] as const) {
+  for (const scenario of ['transient', 'sustained', 'stale', 'unresolved-slot', 'joint-pedagogical', 'joint-director', 'joint-denied'] as const) {
     const joint = scenario.startsWith('joint-')
     const role = scenario === 'joint-director' ? 'diretor' : 'diretor_pedagogico'
     const sent: unknown[] = []
@@ -112,6 +113,7 @@ test('canonical POST sends exactly one notification after contended success and 
           },
           rpc: async (name: string, args: unknown) => {
             invocations.push({ name, args })
+            if (scenario === 'unresolved-slot') return { data: null, error: { code: 'PT409', message: 'HORARIO_SYNC_SLOT_UNRESOLVED' } }
             if (scenario === 'stale') return { data: null, error: { code: 'PT409', message: 'TEACHER_PROPOSAL_CHANGED' } }
             if (scenario === 'transient' && invocations.length === 2) return { data: [{ mode: 'created', professor_profile_id: teacher }], error: null }
             return busy
@@ -140,6 +142,10 @@ test('canonical POST sends exactly one notification after contended success and 
       assert.equal(response.status, 409)
       assert.equal(body.code, 'TEACHER_ASSIGNMENT_BUSY')
       assert.doesNotMatch(body.error, /proposta mudou/i)
+    } else if (scenario === 'unresolved-slot') {
+      assert.equal(response.status, 409)
+      assert.equal(body.code, 'HORARIO_SYNC_SLOT_UNRESOLVED')
+      assert.match(body.error, /reveja o quadro/i)
     } else if (scenario === 'stale') {
       assert.equal(response.status, 409)
       assert.match(body.error, /proposta mudou/i)
