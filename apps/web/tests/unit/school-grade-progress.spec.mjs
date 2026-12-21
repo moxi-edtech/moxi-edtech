@@ -165,8 +165,8 @@ test("painel de conclusão é legível: resumo, tabs, busca, cartões e situaç�
  assert.match(panel,/aria-valuenow=\{value\}/);
  // Tabs Faltam/Terminaram com contagem e busca local de professor.
  assert.match(panel,/role="tablist"/);
- assert.match(panel,/tabBtn\("faltam","Faltam",teachers\.professores\.faltam\.length\)/);
- assert.match(panel,/tabBtn\("terminaram","Terminaram tudo",teachers\.professores\.terminaram\.length\)/);
+ assert.match(panel,/tabBtn\("faltam","Faltam",faltam\.length\)/);
+ assert.match(panel,/tabBtn\("terminaram","Terminaram tudo",terminaram\.length\)/);
  assert.match(panel,/Pesquisar professor/);
  assert.match(panel,/teacherSearch/);
  assert.doesNotMatch(panel,/\.reduce\(/);
@@ -192,4 +192,12 @@ test("painel de conclusão é legível: resumo, tabs, busca, cartões e situaç�
  assert.match(situation,/temAlgum\(hoje\)/);
  assert.doesNotMatch(situation,/escopo autorizado|fora das competências|rascunhos privados/);
  assert.doesNotMatch(panel,/escopo autorizado/);
+});
+
+test("desktop prioriza notas em falta e abre a única pauta sem expandir",()=>{
+ const panel=src("components/layout/operacoes/GradeProgressCard.tsx");
+ assert.match(panel,/\.sort\(byTeacherPriority\)/);
+ assert.match(panel,/faltaCount===1&&<button type="button" data-desktop-grade-open/);
+ assert.match(panel,/normalize\("NFD"\)/);
+ assert.match(panel,/pautaTrigger\.current\.focus\(\{preventScroll:true\}\)/);
 });

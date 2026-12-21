@@ -50,6 +50,9 @@ export default function GradeProgressCard({escolaId,portalBase="admin"}:{escolaI
 }
 
 const teacherKey=(teacher:Teacher)=>teacher.professor_id??"sem-professor";
+const searchKey=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt").trim();
+const byTeacherPriority=(a:Teacher,b:Teacher)=>b.missing_total-a.missing_total
+ || b.em_falta.length-a.em_falta.length || (a.professor_nome??"").localeCompare(b.professor_nome??"","pt");
 const pautasLabel=(count:number)=>count===1?"1 pauta":count+" pautas";
 const initials=(name:string)=>{
  const parts=name.trim().split(/\s+/).filter(Boolean);
@@ -71,7 +74,7 @@ function ProgressBar({value,total,label,dark=false}:{value:number;total:number;l
  </div>;
 }
 
-function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,onConsultar,escolaId}:{teacher:Teacher;expanded:boolean;onToggle:()=>void;situationOpen:boolean;onToggleSituation:()=>void;onConsultar:(pauta:MissingPauta,professorNome:string|null)=>void;escolaId:string}){
+function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,onConsultar,escolaId}:{teacher:Teacher;expanded:boolean;onToggle:()=>void;situationOpen:boolean;onToggleSituation:()=>void;onConsultar:(pauta:MissingPauta,professorNome:string|null,trigger:HTMLButtonElement)=>void;escolaId:string}){
  const name=teacher.professor_id?(teacher.professor_nome??"Professor sem nome registado"):"Sem professor atribuído";
  const apart=[teacher.sem_alunos?teacher.sem_alunos+" sem alunos":null,teacher.indisponivel?teacher.indisponivel+" indisponível":null].filter(Boolean).join(" · ");
  const faltaCount=teacher.em_falta.length;
@@ -98,7 +101,11 @@ function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,
     </div>
    </div>
    <div className="flex flex-wrap gap-2">
-    {faltaCount>0&&<button type="button" aria-expanded={expanded} onClick={onToggle} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-klasse-gold px-3 text-sm font-bold text-klasse-gold-900 hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/40">
+    {faltaCount===1&&<button type="button" data-desktop-grade-open onClick={event=>onConsultar(teacher.em_falta[0],teacher.professor_nome,event.currentTarget)}
+      aria-label={"Consultar notas de "+(teacher.em_falta[0].disciplina_nome??"disciplina")+", "+(teacher.em_falta[0].turma_nome??"turma")}
+      className="hidden min-h-11 items-center gap-1.5 rounded-xl bg-klasse-gold px-3 text-sm font-bold text-klasse-gold-900 hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/40 md:inline-flex">
+     <Eye size={16} aria-hidden="true"/>Consultar pauta</button>}
+    {faltaCount>0&&<button type="button" aria-expanded={expanded} onClick={onToggle} className={(faltaCount===1?"inline-flex md:hidden ":"inline-flex ")+"min-h-11 items-center gap-1.5 rounded-xl bg-klasse-gold px-3 text-sm font-bold text-klasse-gold-900 hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/40"}>
      {expanded?"Ocultar":"Ver o que falta ("+faltaCount+")"}<ChevronDown size={16} aria-hidden="true" className={"transition-transform "+(expanded?"rotate-180":"")}/></button>}
     {teacher.profile_id&&<button type="button" aria-expanded={situationOpen} onClick={onToggleSituation} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-medium hover:border-klasse-gold/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30">
      <UserRound size={16} aria-hidden="true"/>Ver situação do professor</button>}
@@ -120,7 +127,7 @@ function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,
      <td className="px-3 py-2"><span className={"rounded-full px-2.5 py-0.5 text-[11px] font-bold "+estadoChip(pauta.estado)}>{pauta.estado==="notas_pendentes"?"Por lançar":"Por concluir"}</span></td>
      <td className="px-3 py-2 text-right font-bold tabular-nums">{pauta.missing!=null&&pauta.missing>0?pauta.missing:"—"}</td>
      <td className="px-3 py-1.5 text-right">
-      <button type="button" onClick={()=>onConsultar(pauta,teacher.professor_nome)}
+      <button type="button" onClick={event=>onConsultar(pauta,teacher.professor_nome,event.currentTarget)}
        aria-label={"Consultar notas de "+(pauta.disciplina_nome??"disciplina")+", "+(pauta.turma_nome??"turma")}
        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-klasse-green/40 px-3 text-sm font-semibold text-klasse-green hover:bg-klasse-green/5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 dark:text-emerald-300">
        <Eye size={16} aria-hidden="true"/>Consultar notas</button>
@@ -154,9 +161,10 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
  const [teacherSearch,setTeacherSearch]=useState("");
  const panelRef=useRef<HTMLElement>(null);
  const listScroll=useRef(0);
+ const pautaTrigger=useRef<HTMLButtonElement|null>(null);
  const scrollParent=()=>{let el:HTMLElement|null=panelRef.current;while(el&&el.scrollHeight<=el.clientHeight)el=el.parentElement;return el;};
- const openPauta=(pauta:SelectedPauta)=>{listScroll.current=scrollParent()?.scrollTop??0;setSelectedPauta(pauta);};
- const closePauta=()=>{setSelectedPauta(null);requestAnimationFrame(()=>{const el=scrollParent();if(el)el.scrollTop=listScroll.current;});};
+ const openPauta=(pauta:SelectedPauta,trigger?:HTMLButtonElement)=>{pautaTrigger.current=trigger??null;listScroll.current=scrollParent()?.scrollTop??0;setSelectedPauta(pauta);};
+ const closePauta=()=>{setSelectedPauta(null);requestAnimationFrame(()=>{const el=scrollParent();if(el)el.scrollTop=listScroll.current;if(pautaTrigger.current?.isConnected)pautaTrigger.current.focus({preventScroll:true});pautaTrigger.current=null;});};
  const periods=useRef<Result["periodos"]>([]);
  useEffect(()=>{
   const controller=new AbortController();let active=true;
@@ -189,7 +197,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
  const changeState=(next:Status|"todos")=>{setPage(1);setState(next);};
  const headline=view==="professores"?teachers:result;
  const teacherCard=(teacher:Teacher)=>teachers&&<TeacherCard key={teacherKey(teacher)} teacher={teacher} escolaId={escolaId}
-  onConsultar={(pauta,professorNome)=>openPauta({id:pauta.id,turma_id:pauta.turma_id,disciplina_id:pauta.disciplina_id,turma_nome:pauta.turma_nome,disciplina_nome:pauta.disciplina_nome,professor_nome:professorNome,estado:pauta.estado,missing:pauta.missing,anoLetivoId:teachers.anoLetivoId,trimestre:teachers.trimestre})}
+  onConsultar={(pauta,professorNome,trigger)=>openPauta({id:pauta.id,turma_id:pauta.turma_id,disciplina_id:pauta.disciplina_id,turma_nome:pauta.turma_nome,disciplina_nome:pauta.disciplina_nome,professor_nome:professorNome,estado:pauta.estado,missing:pauta.missing,anoLetivoId:teachers.anoLetivoId,trimestre:teachers.trimestre},trigger)}
   expanded={expandedTeacher===teacherKey(teacher)} onToggle={()=>setExpandedTeacher(expandedTeacher===teacherKey(teacher)?null:teacherKey(teacher))}
   situationOpen={situationTeacher===teacherKey(teacher)} onToggleSituation={()=>setSituationTeacher(situationTeacher===teacherKey(teacher)?null:teacherKey(teacher))}/>;
  const summary=headline?.summary;
@@ -197,12 +205,12 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
  const prazoLabel=headline?gradeLaunchDeadlineLabel(headline.prazo_efectivo_em):null;
  const prazoMs=headline?.prazo_efectivo_em?Date.parse(headline.prazo_efectivo_em)-Date.now():null;
  const prazoUrgente=prazoMs!=null&&prazoMs<=3*24*3600_000;
- const termo=teacherSearch.trim().toLocaleLowerCase("pt");
- const filtra=(lista:Teacher[])=>termo?lista.filter(t=>(t.professor_nome??"Sem professor atribuído").toLocaleLowerCase("pt").includes(termo)):lista;
- const faltam=teachers?filtra(teachers.professores.faltam):[];
+ const termo=searchKey(teacherSearch);
+ const filtra=(lista:Teacher[])=>termo?lista.filter(t=>searchKey(t.professor_nome??"Sem professor atribuído").includes(termo)):lista;
+ const faltam=teachers?[...filtra(teachers.professores.faltam)].sort(byTeacherPriority):[];
  const terminaram=teachers?filtra(teachers.professores.terminaram):[];
  const semPautas=teachers?filtra(teachers.professores.sem_pautas_accionaveis):[];
- const semProfessor=teachers?.professores.sem_professor&&(!termo||"sem professor atribuído".includes(termo))?teachers.professores.sem_professor:null;
+ const semProfessor=teachers?.professores.sem_professor&&(!termo||searchKey("Sem professor atribuído").includes(termo))?teachers.professores.sem_professor:null;
  const tabBtn=(valor:"faltam"|"terminaram",rotulo:string,count:number)=><button type="button" role="tab" aria-selected={tab===valor} onClick={()=>setTab(valor)}
   className={"inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 "+(tab===valor?"bg-klasse-green font-bold text-background":"text-muted-foreground hover:text-foreground")}>
   {rotulo}<span className={"rounded-full px-2 py-0.5 text-xs font-bold tabular-nums "+(tab===valor?"bg-background/20":"bg-muted")}>{count}</span></button>;
@@ -216,7 +224,8 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
     <div className="min-w-[220px] flex-1">
      <p className="text-xs font-bold uppercase tracking-wide opacity-80">{headline.trimestre}.º trimestre</p>
      <p className="mt-1 text-lg font-bold leading-tight">{summary.concluida} de {pautasAccionaveis} pautas concluídas</p>
-     <p className="mt-0.5 text-sm opacity-90">{gradeLaunchSummaryLabel(headline.summary)}</p>
+     <p className="mt-0.5 text-sm opacity-90 md:hidden">{gradeLaunchSummaryLabel(headline.summary)}</p>
+     <p className="mt-0.5 hidden text-sm opacity-90 md:block">{summary.notas_pendentes} com notas por lançar · {summary.por_concluir} prontas para concluir</p>
     </div>
     {prazoLabel&&<p className={"inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-bold "+(prazoUrgente?"bg-klasse-gold text-klasse-gold-900":"bg-background/15")}>
      <CalendarClock size={16} aria-hidden="true"/>{prazoLabel}</p>}
@@ -225,7 +234,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
    {teachers&&<div className="mt-3 flex flex-wrap gap-2 text-sm">
     <span className="rounded-xl bg-background/10 px-3 py-2"><strong className="tabular-nums">{teachers.professores.terminaram.length}</strong> professores terminaram</span>
     <span className="rounded-xl bg-background/10 px-3 py-2"><strong className="tabular-nums">{teachers.professores.faltam.length}</strong> ainda faltam</span>
-    <span className="rounded-xl bg-background/10 px-3 py-2"><strong className="tabular-nums">{summary.notas_pendentes}</strong> pautas com notas por lançar</span>
+    <span className="rounded-xl bg-background/10 px-3 py-2 md:hidden"><strong className="tabular-nums">{summary.notas_pendentes}</strong> pautas com notas por lançar</span>
    </div>}
   </header>:loading?<div role="status" aria-label="A consultar as notas" className="space-y-2">
    <div className="h-28 animate-pulse rounded-xl bg-muted/60"/>{[0,1,2].map(i=><div key={i} className="h-20 animate-pulse rounded-xl bg-muted/60"/>)}
@@ -245,8 +254,8 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
   {view==="professores"&&teachers&&!loading&&!error&&<>
    <div className="flex flex-wrap items-center gap-2">
     <div className="flex rounded-xl border border-border p-1" role="tablist" aria-label="Professores por estado">
-     {tabBtn("faltam","Faltam",teachers.professores.faltam.length)}
-     {tabBtn("terminaram","Terminaram tudo",teachers.professores.terminaram.length)}
+     {tabBtn("faltam","Faltam",faltam.length)}
+     {tabBtn("terminaram","Terminaram tudo",terminaram.length)}
     </div>
     <label className="relative min-w-[200px] flex-1">
      <span className="sr-only">Pesquisar professor</span>
