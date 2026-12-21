@@ -59,6 +59,7 @@ export function jointRepairPlan(value: unknown): JointRepairPlan | null {
     return (operacao === undefined || operacao === "mover" || operacao === "juntar" || operacao === "separar") && before && after;
   };
   if (typeof confirmation !== "string" || !/^[a-f0-9]{32}$/.test(confirmation) ||
-      !Array.isArray(alteracoes) || alteracoes.length > 500 || !alteracoes.every(validChange)) return null;
+      !Array.isArray(alteracoes) || alteracoes.length > 500 || !alteracoes.every(validChange) ||
+      (alteracoes.length > 12 && alteracoes.some(row => row.operacao === undefined))) return null;
   return { confirmation, alteracoes: alteracoes.map(row=>({...row,turma:assignmentTurmaLabel(row.turma)})) };
 }
