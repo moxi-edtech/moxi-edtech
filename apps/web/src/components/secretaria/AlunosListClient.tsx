@@ -1,6 +1,9 @@
 // apps/web/src/components/secretaria/AlunosListClient.tsx
 "use client";
 
+import { StudentSearchModeToggle } from "@/components/shared/StudentSearchModeToggle";
+import { isKlasseStudentSearch, studentSearchQuery, studentSearchValue } from "@/lib/alunos/student-search-mode";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -317,16 +320,17 @@ export default function AlunosListClient() {
 
       {/* Table card */}
       <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
-        {/* Filters share one accessible surface; neither URL nor API query semantics change. */}
+        {/* Keep the student number mode beside the existing accessible filters. */}
         <div className="border-b border-border p-3 sm:p-4">
           <OperationalTableFilterBar
             label="Pesquisar alunos"
-            query={q}
-            onQueryChange={setQ}
-            placeholder="Pesquisar por nome, número de processo ou login…"
+            query={studentSearchValue(q)}
+            onQueryChange={(value) => setQ(studentSearchQuery(value, isKlasseStudentSearch(q)))}
+            placeholder={isKlasseStudentSearch(q) ? "Número KLASSE…" : "Nome ou processo da escola…"}
             activeFilters={Number(status !== "pendente") + Number(Boolean(q.trim()))}
             onClearFilters={() => { setQ(""); setStatus("pendente"); setPage(1); pageCursorsRef.current = [null]; }}
           >
+            <StudentSearchModeToggle query={q} onChange={(next) => { setItems([]); setQ(next); }} />
             <div role="group" aria-label="Filtrar alunos por estado" className="flex min-w-0 flex-wrap items-center gap-2">
               {statusOptions.map((option) => {
                 const active = status === option.value;
@@ -392,7 +396,7 @@ export default function AlunosListClient() {
                     const identificador =
                       aluno.numero_processo || aluno.numero_processo_login || "—";
                     const identificadorLabel = aluno.numero_processo
-                      ? "Proc."
+                      ? (isKlasseStudentSearch(q) ? "Nº KLASSE" : "Proc.")
                       : aluno.numero_processo_login
                         ? "Login"
                         : "—";

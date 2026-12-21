@@ -1,5 +1,8 @@
 "use client";
 
+import { StudentSearchModeToggle } from "@/components/shared/StudentSearchModeToggle";
+import { isKlasseStudentSearch, studentSearchQuery, studentSearchValue } from "@/lib/alunos/student-search-mode";
+
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -1461,16 +1464,16 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
               <input
                 type="search"
                 aria-label="Pesquisar alunos"
-                value={q}
-                onChange={(event) => setQ(event.target.value)}
-                placeholder="Nome ou número de processo…"
+                value={studentSearchValue(q)}
+                onChange={(event) => setQ(studentSearchQuery(event.target.value, isKlasseStudentSearch(q)))}
+                placeholder={isKlasseStudentSearch(q) ? "Número KLASSE…" : "Nome ou processo da escola…"}
                 className="min-h-11 w-full rounded-xl border border-border bg-background py-2.5 pl-10 pr-10 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
               />
-              {q && (
+              {studentSearchValue(q) && (
                 <button
                   type="button"
                   aria-label="Limpar pesquisa"
-                  onClick={() => setQ("")}
+                  onClick={() => setQ(studentSearchQuery("", isKlasseStudentSearch(q)))}
                   className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <X size={13} />
@@ -1478,6 +1481,7 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
               )}
             </div>
 
+            <StudentSearchModeToggle query={q} onChange={(next) => { setItems([]); setQ(next); }} />
             <div className="relative">
               <button
                 type="button"
@@ -1665,7 +1669,7 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
                   items.map((aluno) => {
                     const isLead = aluno.origem === "candidatura";
                     const id = aluno.numero_processo
-                      ? `Proc. ${aluno.numero_processo}`
+                      ? `${isKlasseStudentSearch(q) ? "Nº KLASSE" : "Proc."} ${aluno.numero_processo}`
                       : aluno.numero_processo_login
                         ? `Login ${aluno.numero_processo_login}`
                         : null;
