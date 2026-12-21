@@ -58,6 +58,11 @@ try {
   await mobile.getByText("Aluno A · NPT",{exact:true}).waitFor();
   assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute("aria-describedby"))?.textContent),"Aluno A · NPT");
   assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).isVisible(),false,"another student must not be visible below the active editor");
+  assert.equal(await mobile.locator("[data-mobile-grade-roster]").isVisible(),false,"no repeated roster controls below the keyboard area");
+  const choice = mobile.getByRole("region",{name:"Editor de nota"}).getByRole("button",{name:"Editar NPT de Aluno A",exact:true});
+  const choiceBox = await choice.boundingBox();
+  const editingBox = await field.boundingBox();
+  assert.ok(choiceBox && editingBox && choiceBox.y + choiceBox.height <= editingBox.y,"grade switches stay above the input, not below the keyboard");
   const handle = await field.elementHandle();
   await waitForWrite(1);
   await writes[0].fulfill({status:200,body:"{}"});
@@ -95,6 +100,7 @@ try {
   await field.fill("16");
   await mobile.getByRole("button",{name:"Voltar à lista",exact:true}).tap();
   await field.waitFor({state:"hidden"});
+  await mobile.locator("[data-mobile-grade-roster]").waitFor({state:"visible"});
   await mobile.getByRole("button",{name:"Editar MAC de Aluno A",exact:true}).waitFor();
   await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).waitFor();
   await waitForWrite(3);

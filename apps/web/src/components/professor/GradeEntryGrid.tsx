@@ -873,7 +873,7 @@ export function GradeEntryGrid({
                   style={{ width: `${mobileProgress.total ? 100 * mobileProgress.complete / mobileProgress.total : 0}%` }} />
               </div>
               {activeMobileRow && activeMobileColumn && mobileDraft ? (
-                <div className="space-y-2 rounded-xl border border-border bg-background p-3">
+                <section aria-label="Editor de nota" className="space-y-1 rounded-xl border border-border bg-background p-2">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <p id={mobileGradeIdentity} className="h-10 overflow-y-auto break-words text-sm font-semibold leading-5" aria-live="polite" aria-atomic="true">{activeMobileRow.nome} · {activeMobileColumn.label}</p>
@@ -881,6 +881,20 @@ export function GradeEntryGrid({
                     <button type="button" onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus} onClick={()=>stepMobile()}
                       className="min-h-11 shrink-0 px-2 text-xs font-semibold text-muted-foreground">Voltar à lista</button>
                   </div>
+                  {gradeInputs.length > 1 && (
+                    <div role="group" aria-label="Avaliações do aluno" className="flex flex-wrap gap-1">
+                      {gradeInputs.map(item => (
+                        <button key={item.key} type="button"
+                          aria-label={`Editar ${item.label} de ${activeMobileRow.nome}`}
+                          aria-pressed={mobileDraft.column === item.key}
+                          onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus}
+                          onClick={()=>stepMobile({studentId:activeMobileRow.id,column:item.key})}
+                          className="min-h-11 flex-1 rounded-lg border border-border px-2 text-xs font-semibold aria-pressed:border-primary aria-pressed:bg-primary/10">
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex items-center gap-2">
                     <input ref={mobileField} type="text" inputMode="decimal" value={mobileDraft.value}
                       aria-label="Nota em edição" aria-describedby={mobileGradeIdentity} aria-invalid={Boolean(mobileError)}
@@ -907,24 +921,23 @@ export function GradeEntryGrid({
                       className="min-h-12 shrink-0 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground">{nextMobileCell ? "Seguinte" : "Guardar"}</button>
                   </div>
                   {mobileError && <p role="alert" className="text-sm text-destructive">{mobileError}</p>}
-                </div>
+                </section>
               ) : firstIncompleteMobileCell && (
                 <button type="button" onClick={event=>openMobileCell(firstIncompleteMobileCell,event.currentTarget)}
                   className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold">Próximo por completar</button>
               )}
             </div>
           )}
-          <div className={compactMobileEditor && activeMobileStudentId ? "min-h-36 divide-y divide-border md:min-h-0" : "divide-y divide-border"}>
+          <div data-mobile-grade-roster className={compactMobileEditor && activeMobileStudentId ? "invisible divide-y divide-border md:visible" : "divide-y divide-border"}>
             {table.getRowModel().rows.map((row) => {
               const isHighlighted = highlightId && row.original.id === highlightId
-              const isEditingAnotherStudent = compactMobileEditor && activeMobileStudentId && activeMobileStudentId !== row.original.id
               return (
                 <div
                   key={row.id}
                   data-grade-row={row.index}
                   data-mobile-row-active={activeMobileStudentId === row.original.id ? "true" : undefined}
                   tabIndex={-1}
-                  className={`${isEditingAnotherStudent ? "hidden md:block " : ""}${compactMobileEditor ? "px-3 py-2.5 md:p-4" : "p-4"} ${isHighlighted ? "bg-emerald-50/60" : "bg-card"}`}
+                  className={`${compactMobileEditor ? "px-3 py-2.5 md:p-4" : "p-4"} ${isHighlighted ? "bg-emerald-50/60" : "bg-card"}`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
