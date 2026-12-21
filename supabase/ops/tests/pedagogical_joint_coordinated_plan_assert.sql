@@ -186,7 +186,7 @@ BEGIN
    SET LOCAL ROLE authenticated;
  END IF;
  preview:=public.pedagogical_joint_coordinated_v1(s,b,m,p);
- IF preview->>'confirmation' IS NULL OR jsonb_array_length(preview->'alteracoes') IS DISTINCT FROM CASE WHEN self_service THEN 5 ELSE 4 END
+ IF preview->>'confirmation' IS NULL OR jsonb_array_length(preview->'alteracoes') IS DISTINCT FROM (CASE WHEN self_service THEN 5 ELSE 4 END)
  THEN RAISE EXCEPTION 'planner did not find all coordinated moves: %',preview; END IF;
  IF self_service AND (
     NOT EXISTS(SELECT 1 FROM jsonb_array_elements(preview->'alteracoes') x
