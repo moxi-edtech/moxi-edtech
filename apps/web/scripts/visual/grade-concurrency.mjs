@@ -58,6 +58,16 @@ try {
   await mobile.getByText("Aluno A · NPT",{exact:true}).waitFor();
   assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute("aria-describedby"))?.textContent),"Aluno A · NPT");
   assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).isVisible(),false,"another student must not be visible below the active editor");
+  assert.equal(await mobile.locator("[data-mobile-grade-roster]").isVisible(),false,"no repeated roster controls below the keyboard area");
+  const strip = mobile.getByRole("region",{name:"Editor de nota"}).getByRole("group",{name:"Notas do aluno"});
+  const mac = strip.getByRole("button",{name:"Editar MAC de Aluno A",exact:true});
+  const npt = strip.getByRole("button",{name:"Editar NPT de Aluno A",exact:true});
+  await mac.getByText("12",{exact:true}).waitFor();
+  await npt.getByText("—",{exact:true}).waitFor();
+  await strip.getByText("MT",{exact:true}).waitFor();
+  const stripBox = await strip.boundingBox();
+  const editingBox = await field.boundingBox();
+  assert.ok(stripBox && editingBox && stripBox.y + stripBox.height <= editingBox.y,"MAC, NPT and MT stay above the input, not below the keyboard");
   const handle = await field.elementHandle();
   await waitForWrite(1);
   await writes[0].fulfill({status:200,body:"{}"});
@@ -93,12 +103,17 @@ try {
   await writes[1].fulfill({status:200,body:"{}"});
   await mobile.waitForFunction(()=>document.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")==="1");
   await field.fill("16");
-  await mobile.getByRole("button",{name:"Voltar à lista",exact:true}).tap();
+  await mobile.getByRole("button",{name:"Ver turma",exact:true}).tap();
   await field.waitFor({state:"hidden"});
+  await mobile.locator("[data-mobile-grade-roster]").waitFor({state:"visible"});
   await mobile.getByRole("button",{name:"Editar MAC de Aluno A",exact:true}).waitFor();
   await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).waitFor();
   await waitForWrite(3);
   assert.deepEqual(writes[2].request().postDataJSON().map(row=>[row.id,row.mac1,row.npt1]),[["B",16,null]],"closing the editor only saves the active student");
   await writes[2].fulfill({status:200,body:"{}"});
+  assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).evaluate(node=>node===document.activeElement),true,"Ver turma returns focus to the same student and assessment");
+  await mobile.getByRole("button",{name:"Retomar Aluno B · MAC",exact:true}).tap();
+  assert.equal(await field.inputValue(),"16","resuming returns to the same student assessment and saved grade");
+  assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute("aria-describedby"))?.textContent),"Aluno B · MAC");
   await mobile.close();
 } finally { await browser.close(); }
