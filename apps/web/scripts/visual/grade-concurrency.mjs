@@ -59,10 +59,15 @@ try {
   assert.equal(await field.evaluate(node=>document.getElementById(node.getAttribute("aria-describedby"))?.textContent),"Aluno A · NPT");
   assert.equal(await mobile.getByRole("button",{name:"Editar MAC de Aluno B",exact:true}).isVisible(),false,"another student must not be visible below the active editor");
   assert.equal(await mobile.locator("[data-mobile-grade-roster]").isVisible(),false,"no repeated roster controls below the keyboard area");
-  const choice = mobile.getByRole("region",{name:"Editor de nota"}).getByRole("button",{name:"Editar NPT de Aluno A",exact:true});
-  const choiceBox = await choice.boundingBox();
+  const strip = mobile.getByRole("region",{name:"Editor de nota"}).getByRole("group",{name:"Notas do aluno"});
+  const mac = strip.getByRole("button",{name:"Editar MAC de Aluno A",exact:true});
+  const npt = strip.getByRole("button",{name:"Editar NPT de Aluno A",exact:true});
+  await mac.getByText("12",{exact:true}).waitFor();
+  await npt.getByText("—",{exact:true}).waitFor();
+  await strip.getByText("MT",{exact:true}).waitFor();
+  const stripBox = await strip.boundingBox();
   const editingBox = await field.boundingBox();
-  assert.ok(choiceBox && editingBox && choiceBox.y + choiceBox.height <= editingBox.y,"grade switches stay above the input, not below the keyboard");
+  assert.ok(stripBox && editingBox && stripBox.y + stripBox.height <= editingBox.y,"MAC, NPT and MT stay above the input, not below the keyboard");
   const handle = await field.elementHandle();
   await waitForWrite(1);
   await writes[0].fulfill({status:200,body:"{}"});
