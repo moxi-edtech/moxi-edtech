@@ -346,6 +346,8 @@ export async function handleAtribuirProfessor(
       await dispatchProfessorNotificacao({
         escolaId,
         key: 'TURMA_ATRIBUIDA',
+        supabase: supabase,
+        assignmentTurmaIds: [turmaId],
         params: {
           turmaNome: (turmaQ as { nome?: string | null } | null)?.nome ?? null,
           actionUrl: `/professor/turmas/${turmaId}`,
