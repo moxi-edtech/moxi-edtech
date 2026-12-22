@@ -480,7 +480,7 @@ export default function EscolaAdminDashboardContent({
           afterCounters={
             <>
               <OperationsDashboardAcademicSections
-                progress={academicYearId && !error ? <GradeProgressCard escolaId={escolaId} portalBase="operacoes"/> : undefined}
+                progress={<GradeProgressCard escolaId={escolaId} portalBase="operacoes"/>}
                 quickActions={<QuickActionsSection escolaId={escolaId} setupStatus={setupStatus} portalBase={portalBase} />}
                 metrics={<AcademicDashboardMetrics counts={error || loading ? null : academicCounts ?? null}
                   scope={JSON.stringify([escolaId, academicYearId, mode])}
