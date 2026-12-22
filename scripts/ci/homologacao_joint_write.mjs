@@ -30,6 +30,62 @@ export const SCENARIOS={
   blockers:["06b5d4a2-3a68-4f81-add1-4d70eb9d7876","e493a4c3-0143-4aa9-8884-c950f70defd8","813054ff-e007-4ca1-a752-5f704a2f3285"],
   unrelated:"68a827db-be0a-4cd6-aaa4-3beacf3a61c8",jointSlots:[id(2111),id(2112),id(2113)],oldSlots:[id(2121),id(2122),id(2123)],draftSlot:id(2126)}
 };
+// Exact canonical active matrices for the three published synthetic curricula.
+// Every class must materialize this full set, not merely the joint subject.
+export const MATRIX_FIXTURES={
+  "08600000-0000-4000-8000-000000001011": {
+    "curriculo": "96119e52-51c6-4c2e-91d5-026f9297ee2e",
+    "ids": [
+      "0aea2cb7-5a06-4771-9424-8d1483aee612",
+      "0ba3e817-833d-432f-a5e8-51ae05fd5202",
+      "33fecf43-4264-4d1a-a781-48a6153d8cba",
+      "5541abd7-993e-470f-a8c6-87758fee549c",
+      "7f1a83a6-578e-4a74-920d-621367afb4b7",
+      "8f521dbf-4bf0-4c35-87ce-e8d1aa8adc6e",
+      "a15e636c-9587-452f-97c5-9d3f06954cd4",
+      "beb66394-4d23-4fe0-bcfb-58ec6745114d",
+      "cac15776-5c5b-4ede-8694-79019e07f1a6",
+      "d36b8f50-d2cb-4ccd-acdc-966a1663396b",
+      "f1b06de0-e741-4b6c-a9d0-c0f498fc30a0"
+    ]
+  },
+  "08600000-0000-4000-8000-000000001021": {
+    "curriculo": "694d2efb-2285-47ff-a7e8-4ab5417ad835",
+    "ids": [
+      "040e64a1-6abd-43a5-b926-882098d2683c",
+      "20475d10-0204-4688-bf86-fc3cb7387e98",
+      "52037fc1-81ab-47f7-b333-93d08d264556",
+      "7e5dab13-c1d9-483e-9a59-b4a41cf09862",
+      "bb33b38a-027d-4008-a5ae-14ea78208b77",
+      "e223d9c0-364e-4ce3-ad0b-69b25c0e3ed7",
+      "ea4a1c6c-de09-4d90-878b-be73315d221f",
+      "ed5cb507-0c4f-4c8c-8037-8707e67a7a91",
+      "f844719d-28d1-469b-86e0-cc8bc25f783a",
+      "fa692382-009c-4323-9eab-fcdc09a51fbc",
+      "fe71c3e6-3fa0-4518-a760-408f8cf1bf81"
+    ]
+  },
+  "08600000-0000-4000-8000-000000002011": {
+    "curriculo": "3b12e534-ab48-4900-a72b-d8ef89ba2599",
+    "ids": [
+      "0e12a5fa-9798-4476-a511-9e2639bffa2d",
+      "357e17e6-8d8e-4a0f-9127-75bf495703dd",
+      "582b229e-0d16-407e-b725-a7757be9d007",
+      "9c450a0d-df00-4dad-8fee-fdc93c322347",
+      "9f119366-34d0-49b3-85ce-635079fe91ee",
+      "a55d5fef-2cbe-406e-b44e-ee514219ed00",
+      "c7375675-1238-4e03-bfae-5e7216a98db4",
+      "d3b59d5b-c841-4265-93df-12b0dbf2a58d",
+      "f2057849-2d04-439a-8f62-41e41cf329d6"
+    ]
+  }
+};
+export function assertOffers(spec,offers){
+ const expected=MATRIX_FIXTURES[spec.grade];
+ need(expected&&Array.isArray(offers)&&offers.length===expected.ids.length&&offers.every(x=>valid(x.id)&&valid(x.curso_matriz_id))
+  &&new Set(offers.map(x=>x.id)).size===offers.length&&equal(offers.map(x=>x.curso_matriz_id).sort(),expected.ids.slice().sort()),"FIXTURE_CANONICAL_MATRIX_MISMATCH");
+ return offers;
+}
 export function validateContext(e){
  need(e.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&e.GITHUB_REF==="refs/heads/main"&&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.KLASSE_CF_TARGET==="homologacao","UNAUTHORIZED_CONTEXT");
  need(["true","false"].includes(e.PREPARE_JOINT)&&["true","false"].includes(e.CONFIRM_JOINT)&&(e.PREPARE_JOINT==="true"||e.CONFIRM_JOINT==="true"),"EXPLICIT_OPT_IN_REQUIRED");
@@ -96,9 +152,9 @@ async function lookup(reader,f,spec){
  const rows=await reader.read("turmas",CLASS_FIELDS,{turma_codigo:"eq."+spec.code});
  need(rows.length<=1,"DUPLICATE_FIXTURE_CODE");return rows.length?assertClass(rows[0],f,spec):null;
 }
-async function assertEmpty(reader,f,turma){
+async function assertEmpty(reader,f,turma,spec){
  const registrations=await reader.read("matriculas","id",{turma_id:"eq."+turma});need(registrations.length===0,"FIXTURE_HAS_ENROLMENTS");
- const offers=await reader.read("turma_disciplinas","id,curso_matriz_id,professor_id",{turma_id:"eq."+turma});need(offers.length>0&&offers.every(x=>valid(x.id)&&valid(x.curso_matriz_id)),"FIXTURE_CURRICULUM_MISSING");
+ const offers=assertOffers(spec,await reader.read("turma_disciplinas","id,curso_matriz_id,professor_id",{turma_id:"eq."+turma}));
  const assessments=await reader.read("avaliacoes","id",{turma_disciplina_id:"in.("+offers.map(x=>x.id).join(",")+")"});
  if(assessments.length){const notes=await reader.read("notas","id",{avaliacao_id:"in.("+assessments.map(x=>x.id).join(",")+")"});need(notes.length===0,"FIXTURE_HAS_NOTES");}
  // Attendance belongs to a matrícula, not a turma. With zero matrícula rows
@@ -115,12 +171,17 @@ async function catalogPreflight(reader,f){
  for(const spec of [f.anchor,f.target]){
   const c=only(await reader.read("classes","id,nome,numero,curso_id",{id:"eq."+spec.grade}),"CLASS_DEFINITION_MISSING");
   need(c.numero===f.grade&&c.nome===f.grade+"ª Classe"&&c.curso_id===spec.course,"CLASS_DEFINITION_CHANGED");
+  const expected=MATRIX_FIXTURES[spec.grade];
+  const curriculum=only(await reader.read("curso_curriculos","id,curso_id,classe_id,ano_letivo_id,status",{id:"eq."+expected.curriculo}),"CANONICAL_CURRICULUM_MISSING");
+  need(curriculum.curso_id===spec.course&&curriculum.classe_id===spec.grade&&curriculum.ano_letivo_id===f.year&&curriculum.status==="published","CANONICAL_CURRICULUM_CHANGED");
+  const matrix=await reader.read("curso_matriz","id,grupo_opcao_turma",{curso_curriculo_id:"eq."+expected.curriculo,curso_id:"eq."+spec.course,classe_id:"eq."+spec.grade,ativo:"eq.true"});
+  need(matrix.every(x=>x.grupo_opcao_turma===null)&&equal(matrix.map(x=>x.id).sort(),expected.ids.slice().sort()),"CANONICAL_PUBLISHED_MATRIX_CHANGED");
  }
  for(const [spec,matrix] of [[f.anchor,f.anchorMatrix],[f.target,f.targetMatrix]]){
   const m=only(await reader.read("curso_matriz","id,curso_id,classe_id,curso_curriculo_id,disciplina_id,carga_horaria_semanal,ativo,entra_no_horario",{id:"eq."+matrix}),"MATRIX_MISSING");
   need(m.curso_id===spec.course&&m.classe_id===spec.grade&&m.disciplina_id===f.subject&&m.carga_horaria_semanal===3&&m.ativo===true&&m.entra_no_horario===true,"MATRIX_CHANGED");
   const cc=only(await reader.read("curso_curriculos","id,ano_letivo_id,status",{id:"eq."+m.curso_curriculo_id}),"CURRICULUM_MISSING");
-  need(cc.ano_letivo_id===f.year&&cc.status==="published","CURRICULUM_CHANGED");
+  need(cc.ano_letivo_id===f.year&&cc.status==="published"&&cc.id===MATRIX_FIXTURES[spec.grade].curriculo,"CURRICULUM_CHANGED");
  }
  const teacher=only(await reader.read("professores","id,profile_id",{id:"eq."+f.teacher}),"QA_TEACHER_MISSING");
  need(teacher.profile_id===f.teacherProfile,"QA_TEACHER_CHANGED");
@@ -189,7 +250,7 @@ export function assertApplied(f,state,slotMap,before=null){
  return {official:ov.id,draft:dv.id,previous:old.id,proof:itemHash([sortRows(ov.items),sortRows(dv.items)])};
 }
 async function stateOf(reader,f,ids){
- const [a,t]=await Promise.all([assertEmpty(reader,f,ids.anchor),assertEmpty(reader,f,ids.target)]);
+ const [a,t]=await Promise.all([assertEmpty(reader,f,ids.anchor,f.anchor),assertEmpty(reader,f,ids.target,f.target)]);
  const anchorOwner=only(a.filter(x=>x.curso_matriz_id===f.anchorMatrix),"ANCHOR_BINDING_MISSING").professor_id;
  const targetOwner=only(t.filter(x=>x.curso_matriz_id===f.targetMatrix),"TARGET_BINDING_MISSING").professor_id;
  need(a.filter(x=>x.professor_id!==null).every(x=>x.curso_matriz_id===f.anchorMatrix&&x.professor_id===f.teacher)
@@ -221,16 +282,45 @@ export function exactCreationPayload(f,spec,raw){
   &&a[0].escola_id===f.school_id&&a[0].curso_id===spec.course&&a[0].classe_id===spec.grade&&a[0].ano_letivo_id===f.year&&a[0].ano_letivo==="2026"&&a[0].letra===spec.letter
   &&a[0].turno==="M"&&a[0].sala===""&&a[0].capacidade===30&&a[0].is_classe_exame===false&&equal(a[0].opcoes_curriculares_turma,{});}catch{return false;}
 }
+// Fixed labels only. Never include a Playwright error message, stack, URL,
+// request body, HTML, email, cookie or token in Actions output.
+export function safePhaseCode(label,error){
+ if(error instanceof QA)return error.code;
+ return label+(error?.name==="TimeoutError"?"_TIMEOUT":"_FAILED");
+}
+async function phase(label,fn){
+ try{return await fn();}catch(e){throw new QA(safePhaseCode(label,e));}
+}
+export function canonicalCreationRequest(f,spec,requestUrl,method,headers,raw){
+ try{
+  const u=new URL(requestUrl);
+  const paths=[f.school_id,f.slug].map(x=>"/escola/"+x+"/admin/turmas");
+  return method==="POST"&&u.origin===APP&&paths.includes(u.pathname)&&!u.search&&!u.hash&&!!headers["next-action"]&&exactCreationPayload(f,spec,raw);
+ }catch{return false;}
+}
+const closedContexts=new WeakSet();
+async function closeBrowserSession(context,access){
+ if(closedContexts.has(context))return;
+ closedContexts.add(context);
+ try{
+  // Canonical auth logout invokes signOut({scope:"local"}). Never follow
+  // its redirect (which is environment-config dependent), never global revoke.
+  const r=await context.request.get(AUTH+"/logout",{headers:access,maxRedirects:0,timeout:15000,failOnStatusCode:false});
+  try{console.log([302,303,307,308].includes(r.status())?"QA_PHASE LOCAL_LOGOUT_REQUESTED":"QA_PHASE LOCAL_LOGOUT_UNCONFIRMED");}finally{await r.dispose();}
+ }catch{console.log("QA_PHASE LOCAL_LOGOUT_UNCONFIRMED");}
+ finally{await context.close().catch(()=>{});}
+}
 async function browserSession(browser,f,school,role,access){
  const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1280,height:900},acceptDownloads:false});
- const state={creating:null,createdPosts:0};
+ const state={creating:null,createdPosts:0,rejectedPosts:0};
  await context.route("**/*",async route=>{
   const req=route.request();let decision=requestDecision(req.url(),req.method());
   if(decision==="deny"&&state.creating&&req.method()==="POST"){
-   const u=new URL(req.url()),allowedPath=[f.school_id,f.slug].map(x=>"/escola/"+x+"/operacoes/turmas");
-   if(u.origin===APP&&allowedPath.includes(u.pathname)&&req.headers()["next-action"]&&state.createdPosts===0&&exactCreationPayload(f,state.creating,req.postData())){
+   const u=new URL(req.url());
+   const relevant=u.origin===APP&&[f.school_id,f.slug].some(x=>u.pathname==="/escola/"+x+"/admin/turmas")&&!!req.headers()["next-action"];
+   if(relevant&&state.createdPosts===0&&canonicalCreationRequest(f,state.creating,req.url(),req.method(),req.headers(),req.postData())){
     state.createdPosts++;decision="access";
-   }
+   }else if(relevant){state.rejectedPosts++;}
   }
   if(decision==="deny")return route.abort("blockedbyclient");
   return route.continue({headers:safeHeaders(req.headers(),decision,access)});
@@ -239,35 +329,57 @@ async function browserSession(browser,f,school,role,access){
  const page=await context.newPage(),account=school.accounts[role];
  need(account.email==="qa."+f.slug.split("-").at(-1)+"."+role+"@classe.invalid","BROWSER_ACCOUNT_MISMATCH");
  try{
-  const response=await page.goto(AUTH+"/login?redirect="+encodeURIComponent(APP+"/redirect"),{waitUntil:"domcontentloaded",timeout:30000});
+  const response=await phase("LOGIN_NAV",()=>page.goto(AUTH+"/login?redirect="+encodeURIComponent(APP+"/redirect"),{waitUntil:"domcontentloaded",timeout:60000}));
   need(response?.status()===200,"LOGIN_PAGE_UNAVAILABLE");
-  await page.locator('input[name="identifier"]').fill(account.email,{timeout:15000});
-  await page.locator('input[name="password"]').fill(account.password,{timeout:15000});
-  await Promise.all([page.waitForURL(u=>landingMatches(u.href,school,role),{timeout:45000}),page.getByRole("button",{name:"Entrar no portal",exact:true}).click({timeout:15000})]);
+  await phase("LOGIN_IDENTIFIER",()=>page.locator('input[name="identifier"]').fill(account.email,{timeout:30000}));
+  await phase("LOGIN_PASSWORD",()=>page.locator('input[name="password"]').fill(account.password,{timeout:30000}));
+  await phase("LOGIN_LANDING",()=>Promise.all([page.waitForURL(u=>landingMatches(u.href,school,role),{waitUntil:"commit",timeout:90000}),page.getByRole("button",{name:"Entrar no portal",exact:true}).click({timeout:30000})]));
+  console.log("QA_PHASE "+f.slug+" "+role+" LOGIN_OK");
   return {context,page,state,f,role,ids:null,confirmation:null};
- }catch(e){await context.close();throw e;}
+ }catch(e){await closeBrowserSession(context,access);throw e;}
 }
 async function createClass(session,reader,f,spec){
  const {page,state}=session;
  need(await lookup(reader,f,spec)===null,"FIXTURE_ALREADY_EXISTS");
- const res=await page.goto(APP+"/escola/"+f.school_id+"/operacoes/turmas",{waitUntil:"domcontentloaded",timeout:30000});
- need(res?.status()===200,"CLASS_DIRECTORY_UNAVAILABLE");
- await page.getByRole("button",{name:"Nova turma",exact:true}).click({timeout:15000});
- const form=page.locator("form").filter({has:page.getByRole("button",{name:"Criar turma",exact:true})});
- await form.getByLabel("Curso / Nível",{exact:true}).selectOption(spec.course,{timeout:15000});
- await form.getByLabel("Classe",{exact:true}).selectOption(spec.grade,{timeout:15000});
- await form.getByLabel("Turma",{exact:true}).selectOption(spec.letter,{timeout:15000});
- await form.getByRole("radio",{name:"Manhã",exact:true}).check({timeout:15000});
- await form.getByLabel("Capacidade",{exact:true}).fill("30");
- await form.getByLabel("Sala",{exact:true}).fill("");
- // Any advanced/curricular change would alter exactCreationPayload and fail closed.
- state.creating=spec;state.createdPosts=0;
+ // admin_escola's own canonical class directory. Do not traverse another
+ // portal's alias when creating a fixture.
+ const p="/escola/"+f.slug+"/admin/turmas";
+ const res=await phase("CLASS_NAV",()=>page.goto(APP+p,{waitUntil:"commit",timeout:60000}));
+ need(res?.status()===200,"CLASS_DIRECTORY_HTTP_"+(res?.status()??0));
+ await phase("CLASS_SCOPE_LANDING",()=>page.waitForURL(u=>u.origin===APP&&[f.slug,f.school_id].some(x=>u.pathname==="/escola/"+x+"/admin/turmas"),{waitUntil:"commit",timeout:60000}));
+ await phase("CLASS_DIRECTORY_HEADING",()=>page.getByRole("heading",{name:"Turmas",exact:true,level:1}).waitFor({state:"visible",timeout:60000}));
+ await phase("CLASS_OPEN_MODAL",()=>page.getByRole("button",{name:"Nova turma",exact:true}).click({timeout:60000}));
+ const heading=page.getByRole("heading",{name:"Nova Turma",exact:true,level:3});
+ await phase("CLASS_MODAL",()=>heading.waitFor({state:"visible",timeout:30000}));
+ // The modal owns the stable form, not its submit button whose text changes
+ // to 'A criar...' while the canonical action is pending.
+ const form=heading.locator("xpath=../..").locator("form");
+ await phase("CLASS_FORM",()=>form.waitFor({state:"visible",timeout:60000}));
+ await phase("CLASS_COURSE",()=>form.getByLabel("Curso / Nível",{exact:true}).selectOption(spec.course,{timeout:60000}));
+ await phase("CLASS_GRADE",()=>form.getByLabel("Classe",{exact:true}).selectOption(spec.grade,{timeout:60000}));
+ await phase("CLASS_SECTION",()=>form.getByLabel("Turma",{exact:true}).selectOption(spec.letter,{timeout:30000}));
+ await phase("CLASS_SHIFT",()=>form.getByRole("radio",{name:"Manhã",exact:true}).check({timeout:30000}));
+ await phase("CLASS_CAPACITY",()=>form.getByLabel("Capacidade",{exact:true}).fill("30",{timeout:30000}));
+ await phase("CLASS_ROOM",()=>form.getByLabel("Sala",{exact:true}).fill("",{timeout:30000}));
+ // Only a single matching canonical action may cross the mutation guard.
+ state.creating=spec;state.createdPosts=0;state.rejectedPosts=0;
  try{
-  await form.getByRole("button",{name:"Criar turma",exact:true}).click({timeout:15000});
-  await form.getByRole("button",{name:"Criar turma",exact:true}).waitFor({state:"hidden",timeout:45000});
-  need(state.createdPosts===1,"CANONICAL_CREATION_NOT_PROVEN");
+  let action;
+  try{
+   [action]=await Promise.all([
+    page.waitForResponse(r=>canonicalCreationRequest(f,spec,r.url(),r.request().method(),r.request().headers(),r.request().postData()),{timeout:90000}),
+    form.getByRole("button",{name:"Criar turma",exact:true}).click({timeout:60000})
+   ]);
+  }catch(e){throw new QA(state.rejectedPosts>0?"CLASS_CANONICAL_PAYLOAD_REJECTED":safePhaseCode("CLASS_CANONICAL_RESPONSE",e));}
+  need(state.createdPosts===1&&state.rejectedPosts===0,"CANONICAL_CREATION_NOT_PROVEN");
+  need(action.status()===200,"CLASS_CANONICAL_HTTP_"+action.status());
+  await phase("CLASS_MODAL_CLOSE",()=>heading.waitFor({state:"hidden",timeout:90000}));
  }finally{state.creating=null;}
- const turma=await lookup(reader,f,spec);need(turma,"CLASS_CREATION_READBACK_MISSING");await assertEmpty(reader,f,turma);
+ // Readback only. No submit retry regardless of response or persistence.
+ let turma=null;
+ for(let attempt=0;attempt<5&&!turma;attempt++){turma=await lookup(reader,f,spec);if(!turma)await sleep(1000);}
+ need(turma,"CLASS_CREATION_READBACK_MISSING");await assertEmpty(reader,f,turma,spec);
+ console.log("QA_PHASE "+f.slug+" "+spec.code+" CLASS_CREATED_EMPTY");
  return turma;
 }
 const routeBase=(f,turma)=>"/api/escolas/"+f.school_id+"/turmas/"+turma+"/atribuir-professor";
@@ -309,12 +421,12 @@ async function saveBoard(session,access,f,turma,items,mode){
 async function prepareFixture(reader,session,access,f,ids){
  const initial=await stateOf(reader,f,ids);
  need(initial.anchorOwner===null&&initial.targetOwner===null&&initial.anchorVersions.length===0&&initial.targetVersions.length===0,"FIXTURE_NOT_EMPTY");
- const r=await api(session,access,"POST",routeBase(f,ids.anchor),{curso_matriz_id:f.anchorMatrix,professor_id:f.teacher});
+ const r=await phase("ANCHOR_ASSIGNMENT_TRANSPORT",()=>api(session,access,"POST",routeBase(f,ids.anchor),{curso_matriz_id:f.anchorMatrix,professor_id:f.teacher}));
  need(r.status===200&&r.body?.ok===true,"ANCHOR_ASSIGNMENT_FAILED");
  const seed=seedItems(f);
- await saveBoard(session,access,f,ids.anchor,seed.anchor,"publish");
- await saveBoard(session,access,f,ids.target,seed.official,"publish");
- await saveBoard(session,access,f,ids.target,seed.draft,"draft");
+ await phase("ANCHOR_OFFICIAL_SAVE",()=>saveBoard(session,access,f,ids.anchor,seed.anchor,"publish"));
+ await phase("TARGET_OFFICIAL_SAVE",()=>saveBoard(session,access,f,ids.target,seed.official,"publish"));
+ await phase("TARGET_DRAFT_SAVE",()=>saveBoard(session,access,f,ids.target,seed.draft,"draft"));
  assertPrepared(f,await stateOf(reader,f,ids));
 }
 async function confirmFixture(reader,session,access,f,ids,slotMap){
@@ -361,6 +473,7 @@ async function main(){
     else{assertApplied(f,current,slotMap);phase="applied";}
    }
    states[name]={reader,slotMap,ids,phase};
+   console.log("QA_PHASE "+name+" PREFLIGHT_"+phase.toUpperCase());
    await sleep(16000);
   }
   need(states.alfa.phase===states.beta.phase,"PARTIAL_SCENARIO_STATE_NO_RETRY");
@@ -375,7 +488,7 @@ async function main(){
     x.ids.target=await createClass(admin,x.reader,f,f.target);
     admin.ids=x.ids;
     await prepareFixture(x.reader,admin,access,f,x.ids);
-    await admin.context.close();
+    await closeBrowserSession(admin.context,access);
     console.log("PASS "+name+" isolated preparation");
     await sleep(16000);
    }
@@ -389,12 +502,12 @@ async function main(){
    session.ids=x.ids;
    const result=await confirmFixture(x.reader,session,access,f,x.ids,x.slotMap);
    console.log("PASS "+name+"/"+f.role+" preview+confirm+official+draft+stale denial proof "+result.proof);
-   await session.context.close();
+   await closeBrowserSession(session.context,access);
    await sleep(16000);
   }
   console.log("Joint authenticated write certification: 2/2 real director scenarios passed");
  }finally{
-  for(const s of sessions)await s.close().catch(()=>{});
+  for(const s of sessions)await closeBrowserSession(s,access);
   for(const r of readers)await r.close().catch(()=>{});
   await browser.close();
  }
