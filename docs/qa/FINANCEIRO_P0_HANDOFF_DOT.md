@@ -2,7 +2,11 @@
 
 **Data:** 2026-12-22 · **Branch:** `fix/financeiro-conciliacao-authz`
 
-O código está escrito. Falta homologar. As migrações **não foram aplicadas** em nenhum ambiente remoto e nenhum dado foi alterado.
+O código está escrito. Falta homologar com sessões reais. As migrações desta PR, da #850 e da #854 foram aplicadas em `klasse-homologacao` em 22/12/2026. **Não foram aplicadas em produção.**
+
+Verificado em homologação por SQL, com funções e triggers reais e os 14 perfis QA simulados numa transacção revertida: conciliação válida, recusas (professor, outra escola, débito, valor diferente, repetição), leitura por papel e isolamento entre escolas. Falta concorrência, SMS, recibo, fecho de caixa, encarregado, rotas e ecrãs.
+
+Para a QA automática (#856), criar nas duas escolas pagamentos em dinheiro para o aluno QA e para outro aluno. Pagamentos com comprovativo não servem: o `diretor` não os vê, por uma regra anterior.
 
 ## O que mudou
 
@@ -26,7 +30,7 @@ O código está escrito. Falta homologar. As migrações **não foram aplicadas*
 Usar `klasse-homologacao`, com sessões autenticadas de duas escolas. Confirmar primeiro que o esquema tem as mesmas funções da produção.
 
 ### 1. Migrações
-- [ ] Aplicar `…000100` e depois `…000200`. `CREATE OR REPLACE VIEW` tem de aceitar as colunas actuais.
+- [x] Aplicar `…000100` e depois `…000200`.
 - [ ] Medir `EXPLAIN ANALYZE` da vista com volume semelhante ao da produção (cerca de 32 mil linhas no ledger).
 
 ### 2. Conciliação (`POST /api/financeiro/conciliacao/confirmar`)
