@@ -6,12 +6,13 @@ import { PORTAL_PAGE_HORIZONTAL_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
+import { TurmaDetailIdentity } from "./TurmaDetailIdentity";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
   RefreshCw, UsersRound, BookOpen, UserCheck, Download, Search, Eye,
   MoreVertical, UserPlus, FileText, CalendarCheck, Settings,
-  School, LayoutDashboard, GraduationCap, MapPin, X,
-  AlertCircle, CheckCircle2, Lock, Unlock, ChevronLeft,
+  LayoutDashboard, X,
+  AlertCircle, CheckCircle2, Lock, Unlock,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useOfficialDocs } from "@/hooks/useOfficialDocs";
@@ -1336,57 +1337,8 @@ export default function TurmaDetailClient({
       <div className="bg-muted/50">
         <div className={`${PORTAL_PAGE_HORIZONTAL_INSET} pt-6 pb-8`}>
 
-          {/* Breadcrumb */}
-          <Link
-            href="../"
-            className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground text-xs font-medium mb-6 transition-colors"
-          >
-            <ChevronLeft size={14} /> Turmas
-          </Link>
-
-          {/* Identity row */}
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-            <div className="flex items-center gap-5">
-              {/* Avatar — white on green */}
-              <div className="w-16 h-16 rounded-2xl bg-klasse-green/10 border border-klasse-green/20 flex items-center justify-center flex-shrink-0">
-                <span className="text-2xl font-black tracking-tighter text-klasse-green dark:text-klasse-green-300">
-                  {turma.nome.substring(0, 2).toUpperCase()}
-                </span>
-              </div>
-
-              <div>
-                <h1 className="text-2xl font-black text-foreground tracking-tight">{turma.nome}</h1>
-                <div className="flex flex-wrap items-center gap-2 mt-2">
-                  {[
-                    { icon: School,        label: turma.classe_nome },
-                    turma.curso_nome ? { icon: GraduationCap, label: turma.curso_nome } : null,
-                    { icon: CalendarCheck, label: turma.turno },
-                    { icon: MapPin,        label: `Sala ${turma.sala || "N/D"}` },
-                    turmaFechoStatus
-                      ? {
-                        icon: turmaFechoStatus === "FECHADO" ? Lock : CheckCircle2,
-                        label: turmaFechoStatus === "FECHADO" ? "Turma fechada" : "Turma aberta",
-                        className: turmaFechoStatus === "FECHADO"
-                          ? "bg-rose-50 border border-rose-200 text-rose-600"
-                          : "bg-klasse-green/10 border border-klasse-green/20 text-klasse-green dark:text-klasse-green-300",
-                      }
-                      : null,
-                  ].filter(Boolean).map(({ icon: Icon, label, className }: any) => (
-                    <span
-                      key={label}
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium ${
-                        className ?? "bg-muted border border-border text-muted-foreground"
-                      }`}
-                    >
-                      <Icon size={11} /> {label}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Actions — settings subtle, matricular gold */}
-            <div className="flex flex-wrap gap-3 flex-shrink-0">
+          <TurmaDetailIdentity backHref="../" turma={{name:turma.nome,className:turma.classe_nome,courseName:turma.curso_nome,turno:turma.turno,sala:turma.sala}}
+            turmaFechoStatus={turmaFechoStatus} actions={<>
               {canPrint && <ImprimirListaTurmaButton turmaId={turma.id} order={nominalOrder} />}
               <button className="p-2.5 bg-card border border-border rounded-xl text-muted-foreground hover:bg-muted transition-colors">
                 <Settings size={17} />
@@ -1415,8 +1367,7 @@ export default function TurmaDetailClient({
               >
                 <UserPlus size={16} /> Matricular
               </Link>
-            </div>
-          </div>
+            </>} />
 
           {/* ── Stat strip — inside hero, white/translucent ─────────────── */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-8">
