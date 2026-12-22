@@ -114,3 +114,52 @@ test("candidato SQL: núcleo partilhado, job só service_role, gate fechado", as
   // Allowlist de destinatários passa a aceitar o Director Pedagógico.
   assert.match(sql, /'diretor','diretor_pedagogico','financeiro'/);
 });
+
+test("digest professor: nome completo da turma e alunos sem notas, não código nem componentes", () => {
+  const actions = planGradeDeadlineSchool({
+    ...base,
+    pendencias: [{
+      professorId: "prof1", escolaId: "e1", trimestre: 2,
+      turmaNome: "CCH-12-M-C", turmaClasseNum: 12,
+      turmaCursoNome: "Ciências Humanas", turmaTurno: "M", turmaLetra: "C",
+      disciplinaNome: "História", professorNome: "Edite Máquina",
+      alunosSemNotas: 8, alunosTotal: 32, notasEmFalta: 21,
+      prazoEfectivoEm: "2026-12-23", lancarUrl: null,
+    }],
+  } as any);
+  const prof = (actions.filter((a) => a.kind === "email") as any[])
+    .find((e) => e.to === "p1@escola.ao");
+  assert.match(prof.text, /12\.ª Classe · Ciências Humanas · Manhã · Turma C — História: 8 alunos sem notas \(de 32\)/);
+  assert.doesNotMatch(prof.text, /CCH-12-M-C/);
+  assert.doesNotMatch(prof.text, /21 notas em falta/);
+  assert.match(prof.text, /pelo menos um componente obrigatório/);
+  // Director nomeia quem falta, turmas legíveis e alunos sem notas.
+  const dg = (actions.filter((a) => a.kind === "email") as any[])
+    .find((e) => e.to === "dg@escola.ao");
+  assert.match(dg.text, /Edite Máquina: 1 pauta por concluir, 8 alunos sem notas/);
+  assert.match(dg.text, /Turmas: 12\.ª Classe · Ciências Humanas · Manhã · Turma C/);
+  assert.doesNotMatch(dg.text, /CCH-12-M-C/);
+});
+
+test("snapshot antigo sem alunos_sem_notas: fallback honesto, sem inventar alunos", () => {
+  const actions = planGradeDeadlineSchool(base as any);
+  const prof = (actions.filter((a) => a.kind === "email") as any[])
+    .find((e) => e.to === "p1@escola.ao");
+  assert.match(prof.text, /12 notas em falta/);
+  assert.doesNotMatch(prof.text, /alunos sem notas/);
+});
+
+test("candidato SQL v2: alunos distintos e partes da turma, predecessor guardado", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(new URL(
+    "../../../../supabase/ops/candidates/grade_deadline_digest_info_v2.sql",
+    import.meta.url), "utf8");
+  assert.match(sql, /count\(DISTINCT r\.aluno_id\) FILTER \(WHERE rec\.matricula_id IS NULL\)/);
+  assert.match(sql, /turma_classe_num/);
+  assert.match(sql, /turma_curso_nome/);
+  assert.match(sql, /'alunos_sem_notas',r\.alunos_sem_notas/);
+  assert.match(sql, /GRADE_DEADLINE_DIGEST_V2_BASELINE_CHANGED/);
+  assert.match(sql, /aae7517802893a9a8314928760daf6d4/);
+  assert.match(sql, /def1d321777fbb6354f65dd89c0931fb/);
+  assert.doesNotMatch(sql, /aluno_nome|nome_aluno/);
+});
