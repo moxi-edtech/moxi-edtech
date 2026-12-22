@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {SCENARIOS,assertClass,assertPrepared,assertApplied,valid45,validatePreview,exactCreationPayload,safeAppRequest,validateContext} from "./homologacao_joint_write.mjs";
-import {ROLES,CLASS_FIXTURES} from "./homologacao_qa.mjs";
+import {SCENARIOS,assertClass,assertPrepared,assertApplied,valid45,validatePreview,exactCreationPayload,safeAppRequest,validateContext,canonicalCreationRequest,safePhaseCode} from "./homologacao_joint_write.mjs";
+import {ROLES,CLASS_FIXTURES,APP} from "./homologacao_qa.mjs";
 const id=n=>"08600000-0000-4000-8000-"+String(n).padStart(12,"0");
 const rev="a".repeat(32);
 const fixture=f=>{
@@ -29,6 +29,13 @@ test(name+" exact payload and scoped API rejects unauthorized mutation",()=>{
  assert(exactCreationPayload(f,spec,JSON.stringify([payload])));
  assert(!exactCreationPayload(f,spec,JSON.stringify([{...payload,curso_id:id(9999)}])));
  assert(!exactCreationPayload(f,spec,JSON.stringify([{...payload,unexpected:true}])));
+ const pagePath=APP+"/escola/"+f.slug+"/admin/turmas";
+ const post=JSON.stringify([payload]), headers={"next-action":"synthetic-test"};
+ assert(canonicalCreationRequest(f,spec,pagePath,"POST",headers,post));
+ assert(!canonicalCreationRequest(f,spec,pagePath.replace("/admin/","/operacoes/"),"POST",headers,post));
+ assert(!canonicalCreationRequest(f,spec,pagePath+"?other=1","POST",headers,post));
+ assert(!canonicalCreationRequest(f,spec,pagePath,"POST",{},post));
+ assert(!canonicalCreationRequest(f,spec,pagePath,"POST",headers,JSON.stringify([{...payload,escola_id:id(9999)}])));
  const {ids}=fixture(f);
  const session={f,ids,role:f.role,confirmation:rev};
  const route="/api/escolas/"+f.school_id+"/turmas/"+ids.target+"/atribuir-professor";
@@ -73,4 +80,11 @@ test("explicit protected-main opt-in and stage public key only",()=>{
  for(const patch of [{GITHUB_REF:"refs/heads/feature"},{GITHUB_EVENT_NAME:"pull_request"},{KLASSE_CF_TARGET:"production"},{PREPARE_JOINT:"false"},{SUPABASE_SERVICE_ROLE_KEY:"forbidden"},{QA_PUBLIC_SUPABASE_KEY:fake({role:"anon",ref:"production",exp:Math.floor(Date.now()/1000)+3600})}])assert.throws(()=>validateContext({...env,...patch}));
  assert(valid45({turno_id:"M",retired_at:null,is_intervalo:false,inicio:"07:30:00",fim:"08:15:00"}));
  assert(!valid45({turno_id:"M",retired_at:null,is_intervalo:false,inicio:"07:30",fim:"08:20"}));
+});
+
+test("transport diagnostic never leaks the underlying error",()=>{
+ const sensitive=new Error("secret-cookie-user-password");
+ sensitive.name="TimeoutError";
+ assert.equal(safePhaseCode("CLASS_MODAL",sensitive),"CLASS_MODAL_TIMEOUT");
+ assert.equal(safePhaseCode("LOGIN_NAV",new Error("private token")),"LOGIN_NAV_FAILED");
 });

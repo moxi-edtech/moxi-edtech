@@ -221,16 +221,45 @@ export function exactCreationPayload(f,spec,raw){
   &&a[0].escola_id===f.school_id&&a[0].curso_id===spec.course&&a[0].classe_id===spec.grade&&a[0].ano_letivo_id===f.year&&a[0].ano_letivo==="2026"&&a[0].letra===spec.letter
   &&a[0].turno==="M"&&a[0].sala===""&&a[0].capacidade===30&&a[0].is_classe_exame===false&&equal(a[0].opcoes_curriculares_turma,{});}catch{return false;}
 }
+// Fixed labels only. Never include a Playwright error message, stack, URL,
+// request body, HTML, email, cookie or token in Actions output.
+export function safePhaseCode(label,error){
+ if(error instanceof QA)return error.code;
+ return label+(error?.name==="TimeoutError"?"_TIMEOUT":"_FAILED");
+}
+async function phase(label,fn){
+ try{return await fn();}catch(e){throw new QA(safePhaseCode(label,e));}
+}
+export function canonicalCreationRequest(f,spec,requestUrl,method,headers,raw){
+ try{
+  const u=new URL(requestUrl);
+  const paths=[f.school_id,f.slug].map(x=>"/escola/"+x+"/admin/turmas");
+  return method==="POST"&&u.origin===APP&&paths.includes(u.pathname)&&!u.search&&!u.hash&&!!headers["next-action"]&&exactCreationPayload(f,spec,raw);
+ }catch{return false;}
+}
+const closedContexts=new WeakSet();
+async function closeBrowserSession(context,access){
+ if(closedContexts.has(context))return;
+ closedContexts.add(context);
+ try{
+  // Canonical auth logout invokes signOut({scope:"local"}). Never follow
+  // its redirect (which is environment-config dependent), never global revoke.
+  const r=await context.request.get(AUTH+"/logout",{headers:access,maxRedirects:0,timeout:15000,failOnStatusCode:false});
+  try{console.log([302,303,307,308].includes(r.status())?"QA_PHASE LOCAL_LOGOUT_REQUESTED":"QA_PHASE LOCAL_LOGOUT_UNCONFIRMED");}finally{await r.dispose();}
+ }catch{console.log("QA_PHASE LOCAL_LOGOUT_UNCONFIRMED");}
+ finally{await context.close().catch(()=>{});}
+}
 async function browserSession(browser,f,school,role,access){
  const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1280,height:900},acceptDownloads:false});
- const state={creating:null,createdPosts:0};
+ const state={creating:null,createdPosts:0,rejectedPosts:0};
  await context.route("**/*",async route=>{
   const req=route.request();let decision=requestDecision(req.url(),req.method());
   if(decision==="deny"&&state.creating&&req.method()==="POST"){
-   const u=new URL(req.url()),allowedPath=[f.school_id,f.slug].map(x=>"/escola/"+x+"/operacoes/turmas");
-   if(u.origin===APP&&allowedPath.includes(u.pathname)&&req.headers()["next-action"]&&state.createdPosts===0&&exactCreationPayload(f,state.creating,req.postData())){
+   const u=new URL(req.url());
+   const relevant=u.origin===APP&&[f.school_id,f.slug].some(x=>u.pathname==="/escola/"+x+"/admin/turmas")&&!!req.headers()["next-action"];
+   if(relevant&&state.createdPosts===0&&canonicalCreationRequest(f,state.creating,req.url(),req.method(),req.headers(),req.postData())){
     state.createdPosts++;decision="access";
-   }
+   }else if(relevant){state.rejectedPosts++;}
   }
   if(decision==="deny")return route.abort("blockedbyclient");
   return route.continue({headers:safeHeaders(req.headers(),decision,access)});
@@ -239,35 +268,57 @@ async function browserSession(browser,f,school,role,access){
  const page=await context.newPage(),account=school.accounts[role];
  need(account.email==="qa."+f.slug.split("-").at(-1)+"."+role+"@classe.invalid","BROWSER_ACCOUNT_MISMATCH");
  try{
-  const response=await page.goto(AUTH+"/login?redirect="+encodeURIComponent(APP+"/redirect"),{waitUntil:"domcontentloaded",timeout:30000});
+  const response=await phase("LOGIN_NAV",()=>page.goto(AUTH+"/login?redirect="+encodeURIComponent(APP+"/redirect"),{waitUntil:"domcontentloaded",timeout:60000}));
   need(response?.status()===200,"LOGIN_PAGE_UNAVAILABLE");
-  await page.locator('input[name="identifier"]').fill(account.email,{timeout:15000});
-  await page.locator('input[name="password"]').fill(account.password,{timeout:15000});
-  await Promise.all([page.waitForURL(u=>landingMatches(u.href,school,role),{timeout:45000}),page.getByRole("button",{name:"Entrar no portal",exact:true}).click({timeout:15000})]);
+  await phase("LOGIN_IDENTIFIER",()=>page.locator('input[name="identifier"]').fill(account.email,{timeout:30000}));
+  await phase("LOGIN_PASSWORD",()=>page.locator('input[name="password"]').fill(account.password,{timeout:30000}));
+  await phase("LOGIN_LANDING",()=>Promise.all([page.waitForURL(u=>landingMatches(u.href,school,role),{waitUntil:"commit",timeout:90000}),page.getByRole("button",{name:"Entrar no portal",exact:true}).click({timeout:30000})]));
+  console.log("QA_PHASE "+f.slug+" "+role+" LOGIN_OK");
   return {context,page,state,f,role,ids:null,confirmation:null};
- }catch(e){await context.close();throw e;}
+ }catch(e){await closeBrowserSession(context,access);throw e;}
 }
 async function createClass(session,reader,f,spec){
  const {page,state}=session;
  need(await lookup(reader,f,spec)===null,"FIXTURE_ALREADY_EXISTS");
- const res=await page.goto(APP+"/escola/"+f.school_id+"/operacoes/turmas",{waitUntil:"domcontentloaded",timeout:30000});
- need(res?.status()===200,"CLASS_DIRECTORY_UNAVAILABLE");
- await page.getByRole("button",{name:"Nova turma",exact:true}).click({timeout:15000});
- const form=page.locator("form").filter({has:page.getByRole("button",{name:"Criar turma",exact:true})});
- await form.getByLabel("Curso / Nível",{exact:true}).selectOption(spec.course,{timeout:15000});
- await form.getByLabel("Classe",{exact:true}).selectOption(spec.grade,{timeout:15000});
- await form.getByLabel("Turma",{exact:true}).selectOption(spec.letter,{timeout:15000});
- await form.getByRole("radio",{name:"Manhã",exact:true}).check({timeout:15000});
- await form.getByLabel("Capacidade",{exact:true}).fill("30");
- await form.getByLabel("Sala",{exact:true}).fill("");
- // Any advanced/curricular change would alter exactCreationPayload and fail closed.
- state.creating=spec;state.createdPosts=0;
+ // admin_escola's own canonical class directory. Do not traverse another
+ // portal's alias when creating a fixture.
+ const p="/escola/"+f.slug+"/admin/turmas";
+ const res=await phase("CLASS_NAV",()=>page.goto(APP+p,{waitUntil:"commit",timeout:60000}));
+ need(res?.status()===200,"CLASS_DIRECTORY_HTTP_"+(res?.status()??0));
+ await phase("CLASS_SCOPE_LANDING",()=>page.waitForURL(u=>u.origin===APP&&[f.slug,f.school_id].some(x=>u.pathname==="/escola/"+x+"/admin/turmas"),{waitUntil:"commit",timeout:60000}));
+ await phase("CLASS_DIRECTORY_HEADING",()=>page.getByRole("heading",{name:"Turmas",exact:true,level:1}).waitFor({state:"visible",timeout:60000}));
+ await phase("CLASS_OPEN_MODAL",()=>page.getByRole("button",{name:"Nova turma",exact:true}).click({timeout:60000}));
+ const heading=page.getByRole("heading",{name:"Nova Turma",exact:true,level:3});
+ await phase("CLASS_MODAL",()=>heading.waitFor({state:"visible",timeout:30000}));
+ // The modal owns the stable form, not its submit button whose text changes
+ // to 'A criar...' while the canonical action is pending.
+ const form=heading.locator("xpath=../..").locator("form");
+ await phase("CLASS_FORM",()=>form.waitFor({state:"visible",timeout:60000}));
+ await phase("CLASS_COURSE",()=>form.getByLabel("Curso / Nível",{exact:true}).selectOption(spec.course,{timeout:60000}));
+ await phase("CLASS_GRADE",()=>form.getByLabel("Classe",{exact:true}).selectOption(spec.grade,{timeout:60000}));
+ await phase("CLASS_SECTION",()=>form.getByLabel("Turma",{exact:true}).selectOption(spec.letter,{timeout:30000}));
+ await phase("CLASS_SHIFT",()=>form.getByRole("radio",{name:"Manhã",exact:true}).check({timeout:30000}));
+ await phase("CLASS_CAPACITY",()=>form.getByLabel("Capacidade",{exact:true}).fill("30",{timeout:30000}));
+ await phase("CLASS_ROOM",()=>form.getByLabel("Sala",{exact:true}).fill("",{timeout:30000}));
+ // Only a single matching canonical action may cross the mutation guard.
+ state.creating=spec;state.createdPosts=0;state.rejectedPosts=0;
  try{
-  await form.getByRole("button",{name:"Criar turma",exact:true}).click({timeout:15000});
-  await form.getByRole("button",{name:"Criar turma",exact:true}).waitFor({state:"hidden",timeout:45000});
-  need(state.createdPosts===1,"CANONICAL_CREATION_NOT_PROVEN");
+  let action;
+  try{
+   [action]=await Promise.all([
+    page.waitForResponse(r=>canonicalCreationRequest(f,spec,r.url(),r.request().method(),r.request().headers(),r.request().postData()),{timeout:90000}),
+    form.getByRole("button",{name:"Criar turma",exact:true}).click({timeout:60000})
+   ]);
+  }catch(e){throw new QA(state.rejectedPosts>0?"CLASS_CANONICAL_PAYLOAD_REJECTED":safePhaseCode("CLASS_CANONICAL_RESPONSE",e));}
+  need(state.createdPosts===1&&state.rejectedPosts===0,"CANONICAL_CREATION_NOT_PROVEN");
+  need(action.status()===200,"CLASS_CANONICAL_HTTP_"+action.status());
+  await phase("CLASS_MODAL_CLOSE",()=>heading.waitFor({state:"hidden",timeout:90000}));
  }finally{state.creating=null;}
- const turma=await lookup(reader,f,spec);need(turma,"CLASS_CREATION_READBACK_MISSING");await assertEmpty(reader,f,turma);
+ // Readback only. No submit retry regardless of response or persistence.
+ let turma=null;
+ for(let attempt=0;attempt<5&&!turma;attempt++){turma=await lookup(reader,f,spec);if(!turma)await sleep(1000);}
+ need(turma,"CLASS_CREATION_READBACK_MISSING");await assertEmpty(reader,f,turma);
+ console.log("QA_PHASE "+f.slug+" "+spec.code+" CLASS_CREATED_EMPTY");
  return turma;
 }
 const routeBase=(f,turma)=>"/api/escolas/"+f.school_id+"/turmas/"+turma+"/atribuir-professor";
@@ -309,12 +360,12 @@ async function saveBoard(session,access,f,turma,items,mode){
 async function prepareFixture(reader,session,access,f,ids){
  const initial=await stateOf(reader,f,ids);
  need(initial.anchorOwner===null&&initial.targetOwner===null&&initial.anchorVersions.length===0&&initial.targetVersions.length===0,"FIXTURE_NOT_EMPTY");
- const r=await api(session,access,"POST",routeBase(f,ids.anchor),{curso_matriz_id:f.anchorMatrix,professor_id:f.teacher});
+ const r=await phase("ANCHOR_ASSIGNMENT_TRANSPORT",()=>api(session,access,"POST",routeBase(f,ids.anchor),{curso_matriz_id:f.anchorMatrix,professor_id:f.teacher}));
  need(r.status===200&&r.body?.ok===true,"ANCHOR_ASSIGNMENT_FAILED");
  const seed=seedItems(f);
- await saveBoard(session,access,f,ids.anchor,seed.anchor,"publish");
- await saveBoard(session,access,f,ids.target,seed.official,"publish");
- await saveBoard(session,access,f,ids.target,seed.draft,"draft");
+ await phase("ANCHOR_OFFICIAL_SAVE",()=>saveBoard(session,access,f,ids.anchor,seed.anchor,"publish"));
+ await phase("TARGET_OFFICIAL_SAVE",()=>saveBoard(session,access,f,ids.target,seed.official,"publish"));
+ await phase("TARGET_DRAFT_SAVE",()=>saveBoard(session,access,f,ids.target,seed.draft,"draft"));
  assertPrepared(f,await stateOf(reader,f,ids));
 }
 async function confirmFixture(reader,session,access,f,ids,slotMap){
@@ -361,6 +412,7 @@ async function main(){
     else{assertApplied(f,current,slotMap);phase="applied";}
    }
    states[name]={reader,slotMap,ids,phase};
+   console.log("QA_PHASE "+name+" PREFLIGHT_"+phase.toUpperCase());
    await sleep(16000);
   }
   need(states.alfa.phase===states.beta.phase,"PARTIAL_SCENARIO_STATE_NO_RETRY");
@@ -375,7 +427,7 @@ async function main(){
     x.ids.target=await createClass(admin,x.reader,f,f.target);
     admin.ids=x.ids;
     await prepareFixture(x.reader,admin,access,f,x.ids);
-    await admin.context.close();
+    await closeBrowserSession(admin.context,access);
     console.log("PASS "+name+" isolated preparation");
     await sleep(16000);
    }
@@ -389,12 +441,12 @@ async function main(){
    session.ids=x.ids;
    const result=await confirmFixture(x.reader,session,access,f,x.ids,x.slotMap);
    console.log("PASS "+name+"/"+f.role+" preview+confirm+official+draft+stale denial proof "+result.proof);
-   await session.context.close();
+   await closeBrowserSession(session.context,access);
    await sleep(16000);
   }
   console.log("Joint authenticated write certification: 2/2 real director scenarios passed");
  }finally{
-  for(const s of sessions)await s.close().catch(()=>{});
+  for(const s of sessions)await closeBrowserSession(s,access);
   for(const r of readers)await r.close().catch(()=>{});
   await browser.close();
  }
