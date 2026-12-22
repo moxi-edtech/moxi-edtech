@@ -1,77 +1,77 @@
--- Structural gate for boletim_refresh_school_queue_v1.
--- Run after the candidate in a disposable PG17 database.
+-- Structural + transactional queue gate, independent of deparser ordering.
 BEGIN;
-
 DO $$
 DECLARE
   v_count integer;
-  v_transition_count integer;
+  v_school uuid := internal.fixture_id(1,'school',0);
+  v_other uuid := internal.fixture_id(2,'school',0);
+  v_before bigint;
+  v_other_before bigint;
+  v_role text;
+  v_fn text;
 BEGIN
-  IF to_regclass('internal.boletim_refresh_school_queue') IS NULL THEN
-    RAISE EXCEPTION 'QUEUE_TABLE_MISSING';
-  END IF;
-
+  WITH expected_source(schema_name,table_name) AS (
+    VALUES ('public','notas'),('public','matriculas'),('public','avaliacoes'),
+      ('public','turma_disciplinas'),('public','curso_matriz'),
+      ('public','disciplinas_catalogo'),('public','configuracoes_escola'),
+      ('public','modelos_avaliacao'),('internal','matricula_curricular_opcoes')
+  ), expected_event(suffix,tgtype,old_table,new_table,fn) AS (
+    VALUES ('i',4,NULL::name,'new_rows'::name,'internal.enqueue_boletim_school_queue_new()'),
+      ('u',16,'old_rows'::name,'new_rows'::name,'internal.enqueue_boletim_school_queue_new_old()'),
+      ('d',8,'old_rows'::name,NULL::name,'internal.enqueue_boletim_school_queue_old()')
+  )
   SELECT count(*) INTO v_count
-  FROM pg_trigger t
+  FROM expected_source s CROSS JOIN expected_event e
+  JOIN pg_trigger t ON t.tgname=('trg_klasse_boletim_school_queue_'||e.suffix)
   JOIN pg_class c ON c.oid=t.tgrelid
   JOIN pg_namespace n ON n.oid=c.relnamespace
-  WHERE n.nspname='public'
-    AND c.relname IN (
-      'notas','matriculas','avaliacoes','turma_disciplinas',
-      'curso_matriz','disciplinas_catalogo',
-      'configuracoes_escola','modelos_avaliacao'
-    )
-    AND t.tgname IN (
-      'trg_klasse_boletim_school_queue_i',
-      'trg_klasse_boletim_school_queue_u',
-      'trg_klasse_boletim_school_queue_d'
-    )
-    AND NOT t.tgisinternal;
+  WHERE n.nspname=s.schema_name AND c.relname=s.table_name
+    AND t.tgtype=e.tgtype AND NOT t.tgisinternal AND t.tgenabled='O'
+    AND t.tgoldtable IS NOT DISTINCT FROM e.old_table
+    AND t.tgnewtable IS NOT DISTINCT FROM e.new_table
+    AND t.tgfoid=to_regprocedure(e.fn);
+  IF v_count <> 27 THEN RAISE EXCEPTION 'QUEUE_TRIGGER_CONTRACT_%',v_count; END IF;
 
-  IF v_count <> 24 THEN
-    RAISE EXCEPTION 'QUEUE_TRIGGER_COUNT_%', v_count;
+  FOREACH v_role IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+    IF has_table_privilege(v_role,'internal.boletim_refresh_school_queue','SELECT,INSERT,UPDATE,DELETE')
+       OR has_table_privilege(v_role,'internal.boletim_por_matricula_school_cache','SELECT,INSERT,UPDATE,DELETE') THEN
+      RAISE EXCEPTION 'PRIVATE_CACHE_TABLE_ACL_%',v_role;
+    END IF;
+    FOREACH v_fn IN ARRAY ARRAY[
+      'internal.enqueue_boletim_school_queue_new()','internal.enqueue_boletim_school_queue_old()',
+      'internal.enqueue_boletim_school_queue_new_old()','internal.boletim_school_source_sql()',
+      'internal.refresh_boletim_school_cache(uuid)','internal.process_boletim_school_queue(integer)'
+    ] LOOP
+      IF has_function_privilege(v_role,v_fn,'EXECUTE') THEN
+        RAISE EXCEPTION 'PRIVATE_CACHE_FUNCTION_ACL_%_%',v_role,v_fn; END IF;
+    END LOOP;
+  END LOOP;
+  IF EXISTS(SELECT 1 FROM pg_class WHERE oid IN (
+    'internal.boletim_refresh_school_queue'::regclass,'internal.boletim_por_matricula_school_cache'::regclass
+  ) AND NOT relrowsecurity) THEN RAISE EXCEPTION 'PRIVATE_CACHE_RLS_MISSING'; END IF;
+
+  IF (SELECT count(*) FROM internal.boletim_refresh_school_queue) <> 3 THEN
+    RAISE EXCEPTION 'QUEUE_BOOTSTRAP_MISSING';
   END IF;
+  SELECT generation INTO v_before FROM internal.boletim_refresh_school_queue WHERE escola_id=v_school;
+  SELECT generation INTO v_other_before FROM internal.boletim_refresh_school_queue WHERE escola_id=v_other;
+  UPDATE public.matriculas SET status=status WHERE escola_id=v_school;
+  IF (SELECT generation FROM internal.boletim_refresh_school_queue WHERE escola_id=v_school)<>v_before+1
+     OR (SELECT generation FROM internal.boletim_refresh_school_queue WHERE escola_id=v_other)<>v_other_before
+  THEN RAISE EXCEPTION 'QUEUE_BULK_DEDUP_FAILED'; END IF;
 
-  SELECT count(*) INTO v_transition_count
-  FROM pg_trigger t
-  JOIN pg_class c ON c.oid=t.tgrelid
-  JOIN pg_namespace n ON n.oid=c.relnamespace
-  WHERE n.nspname='public'
-    AND c.relname IN (
-      'notas','matriculas','avaliacoes','turma_disciplinas',
-      'curso_matriz','disciplinas_catalogo',
-      'configuracoes_escola','modelos_avaliacao'
-    )
-    AND (
-      (t.tgname LIKE '%_i' AND pg_get_triggerdef(t.oid) LIKE '%REFERENCING NEW TABLE AS new_rows%')
-      OR (t.tgname LIKE '%_u' AND pg_get_triggerdef(t.oid) LIKE '%REFERENCING NEW TABLE AS new_rows OLD TABLE AS old_rows%')
-      OR (t.tgname LIKE '%_d' AND pg_get_triggerdef(t.oid) LIKE '%REFERENCING OLD TABLE AS old_rows%')
-    );
-
-  IF v_transition_count <> 24 THEN
-    RAISE EXCEPTION 'QUEUE_TRANSITION_TABLES_MISSING';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_proc
-    WHERE oid=to_regprocedure('internal.enqueue_boletim_school_queue_new()')
-      AND prosrc LIKE '%FROM new_rows%'
-      AND prosrc LIKE '%ON CONFLICT (escola_id)%'
-  ) OR NOT EXISTS (
-    SELECT 1 FROM pg_proc
-    WHERE oid=to_regprocedure('internal.enqueue_boletim_school_queue_old()')
-      AND prosrc LIKE '%FROM old_rows%'
-      AND prosrc LIKE '%ON CONFLICT (escola_id)%'
-  ) OR NOT EXISTS (
-    SELECT 1 FROM pg_proc
-    WHERE oid=to_regprocedure('internal.enqueue_boletim_school_queue_new_old()')
-      AND prosrc LIKE '%FROM new_rows%'
-      AND prosrc LIKE '%FROM old_rows%'
-      AND prosrc LIKE '%ON CONFLICT (escola_id)%'
-  ) THEN
-    RAISE EXCEPTION 'QUEUE_FUNCTION_NOT_DEDUPLICATING';
-  END IF;
+  UPDATE public.notas SET escola_id=v_other
+  WHERE id=(SELECT id FROM public.notas WHERE escola_id=v_school LIMIT 1);
+  IF (SELECT generation FROM internal.boletim_refresh_school_queue WHERE escola_id=v_school)<>v_before+2
+     OR (SELECT generation FROM internal.boletim_refresh_school_queue WHERE escola_id=v_other)<>v_other_before+1
+  THEN RAISE EXCEPTION 'QUEUE_OLD_NEW_TENANTS_FAILED'; END IF;
+  UPDATE internal.matricula_curricular_opcoes SET selected=true WHERE escola_id=v_school;
+  IF (SELECT generation FROM internal.boletim_refresh_school_queue WHERE escola_id=v_school)<>v_before+3
+  THEN RAISE EXCEPTION 'QUEUE_CURRICULAR_OPTIONS_MISSING'; END IF;
 END $$;
-
--- Runtime and parity fixtures run in a disposable database, not here.
 ROLLBACK;
+
+DO $$ BEGIN
+  IF EXISTS(SELECT 1 FROM internal.boletim_refresh_school_queue WHERE generation<>1)
+  THEN RAISE EXCEPTION 'QUEUE_ROLLBACK_FAILED'; END IF;
+END $$;

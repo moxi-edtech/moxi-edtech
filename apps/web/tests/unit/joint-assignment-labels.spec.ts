@@ -33,7 +33,23 @@ test("repair confirmation accepts only a bounded plan and renders human-readable
  const row={turma:"CCH-10-M-C",disciplina:"História",dia_antes:2,dia_depois:5,inicio_antes:"07:30:00",inicio_depois:"08:20:00",fim_depois:"09:05:00"};
  const confirmation="a".repeat(32);
  assert.match(jointRepairPlan({confirmation,alteracoes:[row]})?.alteracoes[0].turma ?? "", /Ciências Humanas/);
+ assert.deepEqual(jointRepairPlan({confirmation,alteracoes:[]}),{confirmation,alteracoes:[]});
+ assert.equal(jointRepairPlan({confirmation,alteracoes:null}),null);
  assert.equal(jointRepairPlan({confirmation:"forged",alteracoes:[row]}),null);
  assert.equal(jointRepairPlan({confirmation,alteracoes:[{...row,dia_depois:9}]}),null);
  assert.equal(jointRepairPlan({confirmation,alteracoes:Array(13).fill(row)}),null);
+});
+
+test("the explicit publication plan shows every change while preserving the legacy bound",()=>{
+ const turma="12.ª C",disciplina="História";
+ const confirmation="a".repeat(32);
+ const move={turma,disciplina,operacao:"mover",dia_antes:2,inicio_antes:"07:30:00",dia_depois:5,inicio_depois:"08:20:00",fim_depois:"09:05:00"};
+ const add={turma,disciplina,operacao:"adicionar",dia_depois:5,inicio_depois:"08:20:00",fim_depois:"09:05:00"};
+ const remove={turma,disciplina,operacao:"retirar",dia_antes:2,inicio_antes:"07:30:00"};
+ const changes=[...Array(238).fill(move),add,remove];
+ assert.equal(jointRepairPlan({confirmation,alteracoes:changes})?.alteracoes.length,240);
+ assert.deepEqual(jointRepairPlan({confirmation,alteracoes:[add,remove]})?.alteracoes,[add,remove]);
+ assert.equal(jointRepairPlan({confirmation,alteracoes:Array(501).fill(move)}),null);
+ assert.equal(jointRepairPlan({confirmation,alteracoes:[...changes,{turma,disciplina,operacao:"retirar"}]}),null);
+ assert.equal(jointRepairPlan({confirmation,alteracoes:[...changes,{...move,operacao:undefined}]}),null);
 });

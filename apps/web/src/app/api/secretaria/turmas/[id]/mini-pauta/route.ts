@@ -1,3 +1,4 @@
+import { buildLegacyDocumentTerms, documentGradeColumns, emptyDocumentTerm, readDocumentGradeNotes, type DocumentGradeRow } from '@/lib/academico/document-pauta-terms'
 import { readMarkedDocumentOffers, loadMarkedDocumentRows, raaDocumentKey } from "@/lib/pedagogico/raa-document-contract"
 import { loadDocumentCurricularSelections, documentSubjectEligible } from "@/lib/academico/matricula-curricular"
 import { NextResponse } from 'next/server'
@@ -174,26 +175,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }
     >()
 
+    let notasRows: DocumentGradeRow[] = []
     if (!marked && matriculaIds.length > 0) {
-      const { data: notasRows, error: notasError } = await supabase
-        .from('notas')
-        .select('valor, matricula_id, avaliacoes ( trimestre, turma_disciplina_id, tipo, nome, peso )')
-        .eq('escola_id', escolaId)
-        .eq('avaliacoes.turma_disciplina_id', turmaDisciplina.id)
-        .in('matricula_id', matriculaIds)
-
-      if (notasError) {
-        return NextResponse.json({ ok: false, error: notasError.message }, { status: 400 })
-      }
-
-      for (const row of (notasRows || []) as Array<{
-        valor: number | null
-        matricula_id: string
-        avaliacoes:
-          | { trimestre: number | null; tipo?: string | null; nome?: string | null; peso?: number | null }
-          | Array<{ trimestre: number | null; tipo?: string | null; nome?: string | null; peso?: number | null }>
-          | null
-      }>) {
+      notasRows = await readDocumentGradeNotes(supabase, escolaId, turmaDisciplina.id,
+        Number(turma.ano_letivo), matriculaIds)
+      // Non-quarterly legacy assessment retains its existing final-grade reader.
+      for (const row of usarTrimestres ? [] : notasRows) {
         const avaliacao = Array.isArray(row.avaliacoes) ? row.avaliacoes[0] : row.avaliacoes
         const trimestre = usarTrimestres
           ? (typeof avaliacao?.trimestre === 'number' ? avaliacao.trimestre : 0)
@@ -215,6 +202,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }
     }
 
+    const legacyTerm = buildLegacyDocumentTerms(notasRows, modelo)
     const calcularNota = (
       stats: {
         sum: Record<number, number>
@@ -290,6 +278,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         diretor: diretorNome ?? escola?.diretor_nome ?? escola?.responsavel ?? '—',
         emissao: new Date().toLocaleString('pt-PT'),
         hash: crypto.randomUUID(),
+        ...(usarTrimestres ? { componentesPorTrimestre: Object.fromEntries(([1, 2, 3] as const).map(n => [n, documentGradeColumns(modelo, n)])) } : {}),
         trimestresAtivos: periodoSelecionado ? [periodoSelecionado] : trimestresAtivos,
         mostrarTrimestresInativos: !periodoSelecionado,
       },
@@ -305,15 +294,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
           return { id: row.alunos?.id, numero: row.numero_chamada ?? index+1, nome: row.alunos?.nome ?? 'Sem nome', genero: sexo==='F'||sexo==='f'?'F':'M', trim1:term(1), trim2:term(2), trim3:term(3), mfd: parsed.data.periodoNumero ? null : freshRows.get(raaDocumentKey(row.id,turmaDisciplina.id,3))?.mfd_percurso ?? null, obs:'' }
         }
         const stats = notasPorMatricula.get(row.id)
-        const t1 = usarTrimestres ? calcularNota(stats, 1) : null
-        const t2 = usarTrimestres ? calcularNota(stats, 2) : null
-        const t3 = usarTrimestres ? calcularNota(stats, 3) : null
+        const t1 = usarTrimestres ? legacyTerm(row.id, 1).mt : null
+        const t2 = usarTrimestres ? legacyTerm(row.id, 2).mt : null
+        const t3 = usarTrimestres ? legacyTerm(row.id, 3).mt : null
         const finalNota = usarTrimestres ? null : calcularNota(stats, 0)
         const generoRaw = row?.alunos?.profiles?.sexo ?? null
         const genero = generoRaw === 'F' || generoRaw === 'f' ? 'F' : 'M'
         const selected = periodoSelecionado
-        const trimValue = (periodo: number, value: number | null) =>
-          selected ? (selected === periodo ? value : null) : value
         const trimValueFinal = (periodo: number) =>
           selected ? (selected === periodo ? finalNota : null) : finalNota
         return {
@@ -321,9 +308,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
           numero: row.numero_chamada ?? index + 1,
           nome: row.alunos?.nome ?? 'Sem nome',
           genero,
-          trim1: { mac: null, npp: null, npt: null, mt: usarTrimestres ? trimValue(1, t1) : trimValueFinal(1) },
-          trim2: { mac: null, npp: null, npt: null, mt: usarTrimestres ? trimValue(2, t2) : trimValueFinal(2) },
-          trim3: { mac: null, npp: null, npt: null, mt: usarTrimestres ? trimValue(3, t3) : trimValueFinal(3) },
+          trim1: usarTrimestres ? (!selected || selected === 1 ? legacyTerm(row.id, 1) : emptyDocumentTerm()) : { ...emptyDocumentTerm(), mt: trimValueFinal(1) },
+          trim2: usarTrimestres ? (!selected || selected === 2 ? legacyTerm(row.id, 2) : emptyDocumentTerm()) : { ...emptyDocumentTerm(), mt: trimValueFinal(2) },
+          trim3: usarTrimestres ? (!selected || selected === 3 ? legacyTerm(row.id, 3) : emptyDocumentTerm()) : { ...emptyDocumentTerm(), mt: trimValueFinal(3) },
           mfd:
             usarTrimestres && t1 !== null && t2 !== null && t3 !== null
               ? Number(((t1 + t2 + t3) / 3).toFixed(1))

@@ -46,18 +46,9 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/migration_candidates/boletim_refresh_school_cache_v1.sql
       - name: Verify trigger structure
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/boletim_refresh_school_queue_v1.sql
-      - name: Verify queue deduplication and rollback
-        run: |
-          psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          BEGIN;
-          UPDATE public.matriculas SET valor=valor
-          WHERE escola_id='00000000-0000-4000-8000-000000000001';
-          DO $$
-          BEGIN
-            IF (SELECT count(*) FROM internal.boletim_refresh_school_queue) <> 1
-            THEN RAISE EXCEPTION 'QUEUE_DEDUP_FAILED'; END IF;
-          END $$;
-          ROLLBACK;
-          SQL
       - name: Verify bidirectional parity
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/boletim_refresh_school_cache_parity.sql
+      - name: Verify independent worker/writer transactions
+        run: bash supabase/ops/tests/boletim_refresh_school_cache_concurrency.sh
+      - name: Measure representative computation
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/boletim_refresh_school_cache_benchmark.sql

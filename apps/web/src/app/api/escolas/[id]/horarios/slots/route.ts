@@ -14,7 +14,7 @@ const TimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'For
 
 const SlotSchema = z.object({
   id: z.string().optional(),
-  turno_id: z.string().min(1),
+  turno_id: z.enum(['matinal','tarde','noite']),
   ordem: z.number().int().min(1),
   inicio: TimeSchema,
   fim: TimeSchema,
@@ -127,7 +127,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     let slotsQuery = supabase
       .from('horario_slots')
       .select('id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo, escola_id', { count: 'exact' })
-      .eq('escola_id', escolaIdResolved).is('retired_at',null)
+      .eq('escola_id', escolaIdResolved).is('retired_at',null).in('turno_id',['matinal','tarde','noite'])
 
     slotsQuery = applyKf2ListInvariants(slotsQuery, {
       defaultLimit: 500,
@@ -317,3 +317,4 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
 }
+

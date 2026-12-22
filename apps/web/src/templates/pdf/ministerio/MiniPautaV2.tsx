@@ -7,6 +7,7 @@ import { CabecalhoDocumento } from '../CabecalhoDocumento'
 interface NotaTrimestre {
   componentes?: Record<string, number | null>
   mac: number | null
+  npp?: number | null
   npt: number | null
   mt: number | null
 }
@@ -165,7 +166,7 @@ export const MiniPautaV2: React.FC<MiniPautaProps> = ({ metadata, alunos }) => {
                 return (
                   <View key={`${aluno.id}-trim-${trimestre}`} style={{ width: largura, flexDirection: 'row' }}>
                     {componentes(trimestre).map(c => {
-                      const valor = c === "MT" ? notas.mt : notas.componentes ? notas.componentes[c] ?? null : c === "MAC" ? notas.mac : c === "NPT" ? notas.npt : null
+                      const valor = c === "MT" ? notas.mt : notas.componentes ? notas.componentes[c] ?? null : c === "MAC" ? notas.mac : c === "NPP" ? notas.npp ?? null : c === "NPT" ? notas.npt : null
                       return <Text key={c} style={[s.cell, { width: `${100 / componentes(trimestre).length}%` }, ...styleOrMuted(valor, c === "MT")]}>{valueOrDash(valor)}</Text>
                     })}
                   </View>
