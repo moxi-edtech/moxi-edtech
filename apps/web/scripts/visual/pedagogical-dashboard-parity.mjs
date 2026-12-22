@@ -155,6 +155,10 @@ try{
     await page.waitForFunction(el=>document.activeElement===el,await timetableTrigger.elementHandle(),{timeout:3000});
     row.classTimetable={opened:true,routeUnchanged:true,filterPreserved:true,focusRestored:true};
     if(width===1440){
+     // The real save refreshes the class route; the fixture's direct request
+     // trace and mock DB state survive that refresh, unlike the aside DOM.
+     await page.evaluate(()=>{sessionStorage.removeItem("qa789-legacy-requests");sessionStorage.removeItem("qa789-adopted-legacy");});
+     const legacyWrites=async()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem("qa789-legacy-requests")??"[]").filter(r=>r.method!=="GET"&&r.path.includes("/horarios/")));
      await page.goto(base+"/?module=turmas&role="+role+"&q=teste&joint=legacy",{waitUntil:"domcontentloaded"});
      await page.getByRole("button",{name:"Horário de 10.ª A",exact:true}).click();
      const legacyEditor=page.getByRole("dialog");
@@ -162,16 +166,18 @@ try{
      const legacyPanel=legacyEditor.getByRole("region",{name:"Separar aula conjunta"});
      await legacyPanel.getByText("Aula conjunta já publicada",{exact:true}).waitFor();
      await legacyPanel.getByText("Segunda · 08:00–08:45",{exact:true}).waitFor();
-     assert.doesNotMatch(await page.locator("aside pre").textContent(),/^POST .*horarios/m);
+     assert.deepEqual(await legacyWrites(),[],"review must not write");
      await legacyPanel.getByRole("button",{name:"Reconhecer aula conjunta",exact:true}).click();
-     assert.doesNotMatch(await page.locator("aside pre").textContent(),/^POST .*horarios/m);
+     assert.deepEqual(await legacyWrites(),[],"review must not write");
      await legacyPanel.getByRole("button",{name:"Confirmar aula conjunta existente",exact:true}).click();
      await legacyPanel.getByText("Aula conjunta reconhecida. Os horários e registos anteriores mantêm-se.",{exact:true}).waitFor();
-     const requests=await page.locator("aside pre").textContent();
-     assert.equal((requests.match(/^POST .*horarios\/aulas-partilhadas/gm)||[]).length,1);
-     assert.doesNotMatch(requests,/^POST .*horarios\/quadro/m);
-     row.legacyAdoption={roomFree:true,reviewed:true,metadataConfirmationOnly:true};
      await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
+     const writes=await legacyWrites();
+     assert.equal(writes.length,1,"one confirmed metadata write, no board write");
+     assert.equal(writes[0].method,"POST");
+     assert.match(writes[0].path,/\/horarios\/aulas-partilhadas$/);
+     assert.equal(await page.evaluate(()=>sessionStorage.getItem("qa789-adopted-legacy")),"true","confirmed synthetic server state survives refresh");
+     row.legacyAdoption={roomFree:true,reviewed:true,metadataConfirmationOnly:true};
      await page.getByRole("button",{name:"Tabela",exact:true}).click();
     }
 

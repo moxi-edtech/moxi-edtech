@@ -18,14 +18,17 @@ calendario:React.lazy(()=>import("../../src/components/academico/CalendarioAvali
 provas:React.lazy(()=>import("../../src/components/provas/ProvasWorkspace.tsx"))
 };
 const id="00000000-0000-4000-8000-000000000001",year="00000000-0000-4000-8000-000000000002",period="00000000-0000-4000-8000-000000000003",grade="00000000-0000-4000-8000-000000000004",course="00000000-0000-4000-8000-000000000005",teacher="00000000-0000-4000-8000-000000000006";
-const qs=new URLSearchParams(location.search),academic=qs.get("role")!=="admin",readOnly=qs.get("readonly")==="1",log:string[]=[];let fail=false,closed=false,reviewed=false,assigned=true,failedOnce=false,adoptedLegacy=false;
+const qs=new URLSearchParams(location.search),academic=qs.get("role")!=="admin",readOnly=qs.get("readonly")==="1",log:string[]=[];let fail=false,closed=false,reviewed=false,assigned=true,failedOnce=false,adoptedLegacy=qs.get("joint")==="legacy"&&sessionStorage.getItem("qa789-adopted-legacy")==="true";
 const periods=[{id:period,numero:1,tipo:"TRIMESTRE",data_inicio:"2026-01-01",data_fim:"2026-12-31",trava_notas_em:null}];
 const teachers=[{user_id:teacher,professor_id:teacher,nome:"Ana Fictícia",nome_completo:"Ana Fictícia",email:"PRIVATE-EMAIL",habilitacoes:"Licenciatura",area_formacao:"Matemática",last_login:null,carga_horaria_maxima:20,carga_horaria_real:8,carga_lectiva_limite_minutos:null,turnos_disponiveis:["Manhã"],numero_bi:"PRIVATE-BI",carga_contratual_minutos:2400}];
 const subjects=[{id:grade,curso_matriz_id:grade,disciplina:{id:grade,nome:"Matemática"},curriculo_status:"published",professor:{id:teacher,nome:"Ana Fictícia"},meta:{carga_horaria_semanal:4}}];
 const turmas=[{id:id,nome:"10.ª A",codigo:"10-A",turma_codigo:"10-A",curso_id:course,classe_id:grade,turno:"M",pendencias:0,total_alunos:25,alunos_count:25,curso_nome:"Ciências"}];
 const conjuntaPeer={id:"00000000-0000-4000-8000-000000000007",nome:"10.ª B · Humanas",curso_id:"00000000-0000-4000-8000-000000000008",classe_id:grade,turno:"M"};
 const courseData=[{id:course,nome:"Ciências",codigo:"CIE",tipo:"geral",ativo:true}];
-window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),location.origin),p=u.pathname,m=init?.method??"GET";log.push(m+" "+p+" "+(init?.body??"")+" "+(new Headers(init?.headers).get("Idempotency-Key")??""));window.dispatchEvent(new Event("requests"));await new Promise(r=>setTimeout(r,30));
+window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),location.origin),p=u.pathname,m=init?.method??"GET";log.push(m+" "+p+" "+(init?.body??"")+" "+(new Headers(init?.headers).get("Idempotency-Key")??""));if(qs.get("joint")==="legacy"){
+ const trace=JSON.parse(sessionStorage.getItem("qa789-legacy-requests")??"[]");
+ trace.push({method:m,path:p});sessionStorage.setItem("qa789-legacy-requests",JSON.stringify(trace));
+}window.dispatchEvent(new Event("requests"));await new Promise(r=>setTimeout(r,30));
  const respond=(body:any,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}});
  if(fail||(qs.get("failure")==="write"&&m!=="GET")||(qs.get("failure")==="once"&&m!=="GET"&&!failedOnce&&(failedOnce=true)))return respond({ok:false,error:"503 fictício: operação não confirmada."},503);
  if(m==="POST"&&p.endsWith("/horarios/aulas-partilhadas")&&qs.get("joint")==="legacy"){
@@ -33,7 +36,7 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
   if(body.acao!=="adopt_legacy"||body.confirmation!=="c".repeat(32)||body.expected_school_id!==id||
     body.expected_actor_id!==teacher||body.turma_origem_id!==id||body.turma_par_id!==conjuntaPeer.id)
     return respond({ok:false,error:"Confirmação errada na fixture"},409);
-  adoptedLegacy=true;return respond({ok:true,data:{action:"adopt_legacy",group_id:grade}});
+  adoptedLegacy=true;sessionStorage.setItem("qa789-adopted-legacy","true");return respond({ok:true,data:{action:"adopt_legacy",group_id:grade}});
  }
  if(m!=="GET"){if(!["fechar-periodo","carga-lectiva","planos-aula","avaliacao-frequencia","atomic-edit","disciplinas","docencia-turma","trocar-atribuicao","atribuir-professor","atribuicoes-em-massa","generate","lote"].some(s=>p.endsWith(s))&&!p.endsWith("/turmas/"+id)&&!p.endsWith("/fechamento-academico")&&!p.endsWith("/calendario-avaliacoes")&&!p.includes("/disciplinas/"))return respond({ok:false,error:"Escritor sem contrato na fixture: "+p},503);if(m==="DELETE"&&p.includes("/disciplinas/"))assigned=false;if(p.endsWith("atribuir-professor"))assigned=true;if(p.endsWith("fechar-periodo"))closed=true;if(p.endsWith("planos-aula"))reviewed=true;return respond({ok:true,item:{unidade:"tempos",limite:24,tempos_atribuidos:8,minutos_atribuidos:360},data:{turmas:[{id}]} });}
  if(p.endsWith("/aulas"))return respond({ok:true,escolaId:id,anoLetivoId:year,schedule_available:true,items:[{id:grade,aula_id:grade,planned:true,turma_id:id,classe_id:grade,classe_nome:"10.ª Classe",turno:"M",professor_id:teacher,status:"aguardando_confirmacao",turma_nome:"10.ª A",disciplina_nome:"Matemática",professor_nome:"Ana Fictícia",inicio_previsto:"08:00",attendance_attention:true,attendance_state:"parcial",attendance_coverage:{expected:25,marked:20,missing:5,state:"parcial"},presencas:{presentes:20,faltas:0,atrasos:0,total:20},plano_aula:null}],summary:{agendada:1,aguardando_confirmacao:1}});
