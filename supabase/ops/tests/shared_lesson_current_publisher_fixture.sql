@@ -14,6 +14,61 @@ INSERT INTO public.classes(id,escola_id,curso_id,nome,ano_letivo_id,numero)
  VALUES('a7000000-0000-4000-8000-000000000011','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000010','10.ª Classe','a7000000-0000-4000-8000-000000000003',10)
  ON CONFLICT(id) DO NOTHING;
 UPDATE public.classes c SET numero=10 WHERE c.id='a7000000-0000-4000-8000-000000000011' AND c.numero IS NULL;
+-- The live publication guard depends on the installed exceptional-slot
+-- scope. Reproduce its canonical constraints and validator from the existing
+-- exception candidate; no fixture bypass or unconditional boolean stub.
+CREATE UNIQUE INDEX IF NOT EXISTS qa789_slots_school_key ON public.horario_slots(id,escola_id);
+CREATE UNIQUE INDEX IF NOT EXISTS qa789_turmas_school_key ON public.turmas(id,escola_id);
+CREATE UNIQUE INDEX IF NOT EXISTS qa789_disciplinas_school_key ON public.disciplinas_catalogo(id,escola_id);
+CREATE TABLE IF NOT EXISTS internal.timetable_exception_scope_v1 (
+ escola_id uuid NOT NULL,
+ slot_id uuid NOT NULL,
+ turma_id uuid NOT NULL,
+ year_id uuid NOT NULL,
+ disciplina_id uuid NOT NULL,
+ turno_fisico text NOT NULL CHECK (turno_fisico IN ('matinal','tarde','noite')),
+ PRIMARY KEY (escola_id,slot_id,turma_id),
+ CONSTRAINT timetable_exception_slot_fk FOREIGN KEY (slot_id,escola_id) REFERENCES public.horario_slots(id,escola_id) DEFERRABLE INITIALLY DEFERRED,
+ FOREIGN KEY (turma_id,escola_id) REFERENCES public.turmas(id,escola_id),
+ FOREIGN KEY (disciplina_id,escola_id) REFERENCES public.disciplinas_catalogo(id,escola_id)
+);
+ALTER TABLE internal.timetable_exception_scope_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE internal.timetable_exception_scope_v1 FROM PUBLIC, anon, authenticated, service_role;
+
+-- Regular slot writers cannot create or change a reserved exception. The
+-- creator inserts the private scope first; its FK is checked at commit.
+CREATE OR REPLACE FUNCTION internal.guard_timetable_exception_slot_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $guard$
+BEGIN
+ IF TG_OP <> 'INSERT' AND starts_with(OLD.turno_id,'special:') THEN
+   RAISE EXCEPTION 'HORARIO_ESPECIAL_IMUTAVEL' USING ERRCODE='23514';
+ END IF;
+ IF TG_OP<>'DELETE' AND starts_with(NEW.turno_id,'special:') AND (
+   TG_OP<>'INSERT' OR NEW.turno_id<>'special:'||NEW.id::text
+   OR NOT EXISTS(SELECT 1 FROM internal.timetable_exception_scope_v1 x WHERE (x.escola_id,x.slot_id)=(NEW.escola_id,NEW.id))
+ ) THEN RAISE EXCEPTION 'HORARIO_ESPECIAL_SEM_ESCOPO' USING ERRCODE='23514'; END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ RETURN NEW;
+END
+$guard$;
+REVOKE ALL ON FUNCTION internal.guard_timetable_exception_slot_v1() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS trg_guard_timetable_exception_slot_v1 ON public.horario_slots;
+CREATE TRIGGER trg_guard_timetable_exception_slot_v1 BEFORE INSERT OR UPDATE OR DELETE ON public.horario_slots
+FOR EACH ROW EXECUTE FUNCTION internal.guard_timetable_exception_slot_v1();
+
+CREATE OR REPLACE FUNCTION internal.timetable_slot_allowed_for_offering_v1(
+ p_school uuid,p_turma uuid,p_year uuid,p_discipline uuid,p_slot uuid,p_turn text,p_window text,p_slot_turn text,p_day integer
+) RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $f$
+ SELECT CASE WHEN starts_with(p_slot_turn,'special:') THEN EXISTS (
+   SELECT 1 FROM internal.timetable_exception_scope_v1 x
+   WHERE (x.escola_id,x.turma_id,x.year_id,x.disciplina_id,x.slot_id)=(p_school,p_turma,p_year,p_discipline,p_slot)
+ )
+ ELSE klasse_private.timetable_slot_matches_window(p_turn,p_window,p_slot_turn,p_day)
+ END
+$f$;
+REVOKE ALL ON FUNCTION internal.timetable_slot_allowed_for_offering_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,integer)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE OR REPLACE FUNCTION internal.same_published_joint_anchor_v1(p_school uuid, p_year uuid, p_anchor uuid, p_subject uuid, p_professor uuid, p_room uuid, p_slot uuid)
  RETURNS boolean
  LANGUAGE sql
