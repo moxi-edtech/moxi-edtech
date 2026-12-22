@@ -11,9 +11,7 @@ import {
   Landmark,
   CheckCircle,
   XCircle,
-  Search,
   BarChart3,
-  Settings,
   Trash2,
   Check,
   AlertTriangle,
@@ -26,6 +24,7 @@ import {
 import { Skeleton } from "@/components/feedback/FeedbackSystem";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { useParams } from "next/navigation";
+import { ConciliarTransacaoModal } from "@/components/financeiro/ConciliarTransacaoModal";
 
 // -----------------------------
 // Types
@@ -40,26 +39,6 @@ interface TransacaoBancaria {
   banco: string;
   conta: string;
   status: "pendente" | "conciliado" | "ignorado";
-  alunoMatch?: {
-    id: string;
-    nome: string;
-    turma: string;
-    mensalidadesPendentes: Array<{
-      id: string;
-      mes: number;
-      ano: number;
-      valor: number;
-    }>;
-  };
-  matchConfianca: number; // 0-100
-}
-
-interface MatchSugerido {
-  transacaoId: string;
-  alunoId: string;
-  mensalidadeId?: string;
-  confianca: number;
-  razao: string;
 }
 
 type TransacaoBancariaApi = Omit<TransacaoBancaria, "data"> & {
@@ -105,14 +84,6 @@ const formatKz = (v: number) => `${Math.round(v).toLocaleString("pt-AO")} Kz`;
 
 const safeDate = (d: Date) => (Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("pt-AO"));
 
-const clampPercent = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
-
-function toneByConfidence(n: number): "high" | "mid" | "low" {
-  if (n >= 90) return "high";
-  if (n >= 70) return "mid";
-  return "low";
-}
-
 function toneByStatus(s: TransacaoBancaria["status"]): "ok" | "warn" | "neutral" {
   if (s === "conciliado") return "ok";
   if (s === "pendente") return "warn";
@@ -143,31 +114,6 @@ function iconColor(tone: "ok" | "warn" | "neutral") {
     tone === "ok" && "text-emerald",
     tone === "warn" && "text-amber",
     tone === "neutral" && "text-foreground"
-  );
-}
-
-function confidenceBar(n: number) {
-  const p = clampPercent(n);
-  const t = toneByConfidence(p);
-
-  // no hard colors — just KLASSE gold/green + slate
-  const bar = cx(
-    "h-1.5 rounded-full",
-    t === "high" && "bg-emerald/70",
-    t === "mid" && "bg-amber/70",
-    t === "low" && "bg-border"
-  );
-
-  return (
-    <div className="min-w-[140px]">
-      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-        <span>Confiança</span>
-        <span className="font-semibold text-foreground">{p}%</span>
-      </div>
-      <div className="mt-1 h-1.5 w-full rounded-full bg-muted border border-border overflow-hidden">
-        <div className={bar} style={{ width: `${p}%` }} />
-      </div>
-    </div>
   );
 }
 
@@ -286,19 +232,10 @@ const ConciliacaoBancaria: React.FC = () => {
   const [bancoSelecionado, setBancoSelecionado] = useState<string>("BAI");
   const [contaSelecionada, setContaSelecionada] = useState<string>("");
   const [filtroStatus, setFiltroStatus] = useState<string>("pendente");
-  const [matchSugestoes, setMatchSugestoes] = useState<MatchSugerido[]>([]);
-  const [mostrarConfiguracoes, setMostrarConfiguracoes] = useState(false);
+  const [aConciliar, setAConciliar] = useState<TransacaoBancaria | null>(null);
 
   const [processingUpload, setProcessingUpload] = useState(false);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
-
-  const [configMatching, setConfigMatching] = useState({
-    toleranciaValor: 100,
-    diasToleranciaVencimento: 5,
-    usarNomeSimilar: true,
-    confiancaMinima: 70,
-    autoConciliarAltaConfianca: true,
-  });
 
   // -------- Fetch transactions
   const fetchTransactions = useCallback(async () => {
@@ -317,7 +254,6 @@ const ConciliacaoBancaria: React.FC = () => {
         const parsed = result.transactions.map((t) => ({
           ...t,
           data: new Date(t.data),
-          alunoMatch: t.alunoMatch ? t.alunoMatch : undefined,
         }));
         setTransacoes(parsed);
       } else {
@@ -405,63 +341,6 @@ const ConciliacaoBancaria: React.FC = () => {
   });
 
   // -------- Actions
-  const processarMatchingAutomatico = () => {
-    const sugestoes: MatchSugerido[] = transacoes
-      .filter((t) => t.status === "pendente")
-      .map((t) => ({
-        transacaoId: t.id,
-        alunoId: "1",
-        confianca: t.matchConfianca,
-        razao: t.referencia ? "referencia_exata" : "valor_similar",
-      }));
-
-    setMatchSugestoes(sugestoes);
-
-    if (configMatching.autoConciliarAltaConfianca) {
-      setTransacoes((prev) =>
-        prev.map((t) =>
-          t.status === "pendente" && t.matchConfianca >= configMatching.confiancaMinima
-            ? { ...t, status: "conciliado" as const }
-            : t
-        )
-      );
-    }
-
-    success("Matching processado.", "Revise as sugestões antes de confirmar.");
-  };
-
-  const conciliarTransacao = async (transacaoId: string, alunoId: string, mensalidadeId?: string) => {
-    if (!escolaId) return;
-    setProcessingUpload(true);
-    try {
-      const response = await fetch("/api/financeiro/conciliacao/settle", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({
-          escolaId,
-          transacao_id: transacaoId,
-          aluno_id: alunoId,
-          mensalidade_id: mensalidadeId ?? null,
-          settle_meta: { origem: "conciliacao_ui" },
-        }),
-      });
-
-      const result = await response.json();
-      if (response.ok && result.ok) {
-        success("Transação conciliada.", "Pagamento liquidado.");
-        fetchTransactions();
-      } else {
-        error(result.error || "Erro ao conciliar transação.");
-      }
-    } catch (e) {
-      console.error(e);
-      error("Erro de conexão/servidor ao conciliar.");
-    } finally {
-      setProcessingUpload(false);
-    }
-  };
-
   const ignorarTransacao = (transacaoId: string) => {
     setTransacoes((prev) => prev.map((t) => (t.id === transacaoId ? { ...t, status: "ignorado" } : t)));
     rawToast({ variant: "info", title: "Transação marcada como ignorada." });
@@ -482,8 +361,6 @@ const ConciliacaoBancaria: React.FC = () => {
     };
   }, [transacoes]);
 
-  const hasPendentes = useMemo(() => transacoes.some((t) => t.status === "pendente"), [transacoes]);
-
   // -------- Render
   return (
     <div className={`${PORTAL_PAGE_INSET} space-y-8`}>
@@ -495,7 +372,7 @@ const ConciliacaoBancaria: React.FC = () => {
             <div className="min-w-0">
               <DashboardHeader
                 title="Conciliação Bancária"
-                description="Importa extratos, sugere matches e registra pagamentos com rastreabilidade."
+                description="Importe o extracto e associe cada entrada à propina do aluno."
                 breadcrumbs={[
                   { label: "Início", href: `/escola/${escolaId}` },
                   { label: "Financeiro", href: `/escola/${escolaId}/financeiro` },
@@ -505,15 +382,6 @@ const ConciliacaoBancaria: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <SoftButton
-                icon={Search}
-                variant="primary"
-                onClick={processarMatchingAutomatico}
-                disabled={!hasPendentes || processingUpload || loadingTransactions}
-              >
-                Matching automático
-              </SoftButton>
-
               <SoftButton
                 icon={BarChart3}
                 variant="secondary"
@@ -556,100 +424,7 @@ const ConciliacaoBancaria: React.FC = () => {
         <SectionHeader
           icon={Landmark}
           title="Importar extrato bancário"
-          action={
-            <button
-              onClick={() => setMostrarConfiguracoes((v) => !v)}
-              className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-4 focus:ring-amber/20"
-            >
-              <Settings className="h-4 w-4 text-foreground/80" />
-              Configurar matching
-            </button>
-          }
         />
-
-        {mostrarConfiguracoes ? (
-          <div className="mb-6 rounded-xl border border-border bg-muted p-4">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <div className="text-sm font-semibold text-foreground">Motor de matching</div>
-                <p className="mt-1 text-xs text-foreground/80">
-                  Ajuste a agressividade. Menos risco = mais trabalho manual.
-                </p>
-              </div>
-              <span className={pillClasses("neutral")}>Config</span>
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              <label className="block">
-                <span className="text-sm font-medium text-foreground">Tolerância de valor (Kz)</span>
-                <input
-                  type="number"
-                  value={configMatching.toleranciaValor}
-                  onChange={(e) =>
-                    setConfigMatching((p) => ({ ...p, toleranciaValor: Number(e.target.value || 0) }))
-                  }
-                  className="mt-2 w-full rounded-xl border border-border bg-card px-3 py-2 outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber"
-                />
-              </label>
-
-              <label className="block">
-                <span className="text-sm font-medium text-foreground">Dias tolerância (vencimento)</span>
-                <input
-                  type="number"
-                  value={configMatching.diasToleranciaVencimento}
-                  onChange={(e) =>
-                    setConfigMatching((p) => ({
-                      ...p,
-                      diasToleranciaVencimento: Number(e.target.value || 0),
-                    }))
-                  }
-                  className="mt-2 w-full rounded-xl border border-border bg-card px-3 py-2 outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber"
-                />
-              </label>
-
-              <label className="block">
-                <span className="text-sm font-medium text-foreground">Confiança mínima (%)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={configMatching.confiancaMinima}
-                  onChange={(e) =>
-                    setConfigMatching((p) => ({ ...p, confiancaMinima: Number(e.target.value || 0) }))
-                  }
-                  className="mt-2 w-full rounded-xl border border-border bg-card px-3 py-2 outline-none focus:ring-4 focus:ring-amber/20 focus:border-amber"
-                />
-              </label>
-
-              <label className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-3">
-                <input
-                  type="checkbox"
-                  checked={configMatching.usarNomeSimilar}
-                  onChange={(e) =>
-                    setConfigMatching((p) => ({ ...p, usarNomeSimilar: e.target.checked }))
-                  }
-                  className="h-4 w-4 rounded border-border"
-                />
-                <span className="text-sm text-foreground">Usar matching por nome</span>
-              </label>
-
-              <label className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-3">
-                <input
-                  type="checkbox"
-                  checked={configMatching.autoConciliarAltaConfianca}
-                  onChange={(e) =>
-                    setConfigMatching((p) => ({
-                      ...p,
-                      autoConciliarAltaConfianca: e.target.checked,
-                    }))
-                  }
-                  className="h-4 w-4 rounded border-border"
-                />
-                <span className="text-sm text-foreground">Auto-conciliar alta confiança</span>
-              </label>
-            </div>
-          </div>
-        ) : null}
 
         {/* Bank select */}
         <div className="mb-4">
@@ -764,7 +539,7 @@ const ConciliacaoBancaria: React.FC = () => {
               <div>
                 <div className="font-semibold">Nenhuma transação válida encontrada.</div>
                 <div className="mt-1 text-sm text-foreground">
-                  Verifique o formato do arquivo e/ou ajuste as configurações de matching.
+                  Verifique o formato do arquivo.
                 </div>
               </div>
             </div>
@@ -778,13 +553,6 @@ const ConciliacaoBancaria: React.FC = () => {
           <SectionHeader
             icon={FileText}
             title="Transações"
-            action={
-              <div className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground">
-                <Search className="h-4 w-4 text-muted-foreground" />
-                <span className="font-medium">Revisão</span>
-                <span className={pillClasses("neutral")}>{matchSugestoes.length} sugestões</span>
-              </div>
-            }
           />
         </div>
 
@@ -808,9 +576,6 @@ const ConciliacaoBancaria: React.FC = () => {
                   Banco
                 </th>
                 <th className="px-6 py-3 text-left text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Match
-                </th>
-                <th className="px-6 py-3 text-left text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                   Status
                 </th>
                 <th className="px-6 py-3 text-left text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
@@ -822,7 +587,7 @@ const ConciliacaoBancaria: React.FC = () => {
             <tbody className="bg-card divide-y divide-border">
               {loadingTransactions ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-10 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-6 py-10 text-center text-muted-foreground">
                     <div className="mx-auto space-y-2 max-w-xs">
                       <Skeleton className="h-4 w-40 mx-auto" />
                       <Skeleton className="h-3 w-56 mx-auto" />
@@ -831,7 +596,7 @@ const ConciliacaoBancaria: React.FC = () => {
                 </tr>
               ) : transacoes.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-6 py-10 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-6 py-10 text-center text-muted-foreground">
                     Nenhuma transação encontrada.
                   </td>
                 </tr>
@@ -876,29 +641,6 @@ const ConciliacaoBancaria: React.FC = () => {
                           <div className="text-sm font-medium text-foreground">{t.banco}</div>
                         </td>
 
-                        <td className="px-6 py-4 align-top">
-                          {t.alunoMatch ? (
-                            <div className="flex items-start justify-between gap-4">
-                              <div className="min-w-0">
-                                <div className="text-sm font-semibold text-foreground truncate">
-                                  {t.alunoMatch.nome}
-                                </div>
-                                <div className="mt-1 text-xs text-muted-foreground">
-                                  {t.alunoMatch.turma} • {clampPercent(t.matchConfianca)}%
-                                </div>
-                              </div>
-                              {confidenceBar(t.matchConfianca)}
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-2 text-sm text-foreground/80">
-                              <span className={iconBadge("neutral")}>
-                                <AlertTriangle className={iconColor("neutral")} />
-                              </span>
-                              <span className="font-medium">Sem match</span>
-                            </div>
-                          )}
-                        </td>
-
                         <td className="px-6 py-4 align-top whitespace-nowrap">
                           <span className={pillClasses(statusTone)}>
                             {t.status === "conciliado"
@@ -911,29 +653,14 @@ const ConciliacaoBancaria: React.FC = () => {
 
                         <td className="px-6 py-4 align-top whitespace-nowrap">
                           <div className="flex items-center gap-2">
-                            {t.status === "pendente" && t.alunoMatch ? (
+                            {t.status === "pendente" && isCredito ? (
                               <button
-                                onClick={() =>
-                                  conciliarTransacao(
-                                    t.id,
-                                    t.alunoMatch!.id,
-                                    t.alunoMatch!.mensalidadesPendentes?.[0]?.id
-                                  )
-                                }
-                                className="rounded-xl p-2 text-emerald hover:bg-emerald/10 focus:outline-none focus:ring-4 focus:ring-amber/20"
-                                title="Conciliar"
+                                type="button"
+                                onClick={() => setAConciliar(t)}
+                                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-4 focus:ring-amber/20"
                               >
-                                <Check className="h-5 w-5" />
-                              </button>
-                            ) : null}
-
-                            {t.status === "pendente" && !t.alunoMatch ? (
-                              <button
-                                onClick={() => rawToast({ variant: "info", title: "Busca manual em preparação." })}
-                                className="rounded-xl p-2 text-foreground hover:bg-muted focus:outline-none focus:ring-4 focus:ring-amber/20"
-                                title="Buscar aluno"
-                              >
-                                <Search className="h-5 w-5" />
+                                <Check className="h-4 w-4" />
+                                Conciliar
                               </button>
                             ) : null}
 
@@ -964,11 +691,7 @@ const ConciliacaoBancaria: React.FC = () => {
 
         {/* Footer hint */}
         <div className="border-t border-border bg-muted px-6 py-4">
-          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-            <div className="text-sm text-foreground/80">
-              Dica: use <span className="font-semibold text-foreground">Confiança mínima</span> com cuidado.
-              Auto-conciliar errado vira dor no suporte.
-            </div>
+          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-end">
             <Link
               href={`/escola/${escolaId}/financeiro`}
               className="inline-flex items-center justify-center rounded-xl border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted"
@@ -978,6 +701,19 @@ const ConciliacaoBancaria: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {aConciliar ? (
+        <ConciliarTransacaoModal
+          key={aConciliar.id}
+          transacao={{ ...aConciliar, data: safeDate(aConciliar.data) }}
+          onClose={() => setAConciliar(null)}
+          onConciliada={() => {
+            setAConciliar(null);
+            success("Transacção conciliada.", "Propina paga.");
+            fetchTransactions();
+          }}
+        />
+      ) : null}
     </div>
   );
 };
