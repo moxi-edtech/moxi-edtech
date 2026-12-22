@@ -361,10 +361,14 @@ function PautaConsulta({pauta,onBack}:{pauta:SelectedPauta;onBack:()=>void}){
  const [baixando,setBaixando]=useState(false);
  const [erroDownload,setErroDownload]=useState<string|null>(null);
  const fetchPauta=async(documento:boolean,signal?:AbortSignal)=>{
-  const params=new URLSearchParams({disciplinaId:pauta.disciplina_id,trimestre:String(pauta.trimestre),anoLetivoId:pauta.anoLetivoId,turmaDisciplinaId:pauta.id,...(documento?{}:{documento:"0"})});
+  const params=new URLSearchParams({disciplinaId:pauta.disciplina_id,trimestre:String(pauta.trimestre),anoLetivoId:pauta.anoLetivoId,turmaDisciplinaId:pauta.id,consulta:"1",...(documento?{}:{documento:"0"})});
   const response=await fetch("/api/secretaria/turmas/"+encodeURIComponent(pauta.turma_id)+"/pauta-grid?"+params,{cache:"no-store",signal});
   const data=await response.json().catch(()=>null);
   if(!response.ok||data?.ok!==true||!Array.isArray(data.items)||data.meta?.turma_disciplina_id!==pauta.id||data.meta?.ano_letivo_id!==pauta.anoLetivoId)throw new Error(data?.error??"Não foi possível consultar esta pauta.");
+  // A positive or unavailable summary must never turn into a false empty
+  // roster. A confirmed zero is a distinct state from an unreadable pauta.
+  if(data.meta?.roster_state!==(data.items.length?"ready":"sem_alunos")||
+    (!data.items.length&&pauta.estado!=="sem_alunos"))throw new Error("A lista de alunos não pôde ser confirmada. Actualize a consulta e tente novamente.");
   return data;
  };
  useEffect(()=>{
