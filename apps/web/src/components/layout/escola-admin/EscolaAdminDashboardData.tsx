@@ -7,7 +7,7 @@ import OperacoesPainelHub from "@/components/layout/operacoes/OperacoesPainelHub
 
 import { requireRoleInSchool } from "@/lib/authz";
 import AcademicDashboardMetrics from "./AcademicDashboardMetrics";
-import { K12_ADMIN_ROLE_GROUP } from "@/lib/roles";
+import { K12_ADMIN_ROLE_GROUP, K12_FINANCEIRO_ROLE_GROUP, K12_SECRETARIA_ROLE_GROUP } from "@/lib/roles";
 
 import { optionalDashboardRead, readEstadoHoje, type readInadimplenciaTop, type readPagamentosRecentes } from "@/lib/server/dashboard-reads";
 import { supabaseServerTyped }    from "@/lib/supabaseServer";
@@ -149,8 +149,16 @@ export default async function EscolaAdminDashboardData({
 
     // A pedagogical dashboard is a distinct read projection, not CSS hiding.
     // The current director role retains its separately guarded workspace.
-    if (mode === "admin") {
-      const access=await requireRoleInSchool({supabase:s,escolaId:validId,roles:[...K12_ADMIN_ROLE_GROUP,"admin_financeiro"],productContext:"k12"});
+    // Finance reads on the operations portal are restricted to finance-capable roles.
+    // Pedagogical roles get the academic projection only: no finance read is issued.
+    const financeAccess = mode === "admin"
+      ? null
+      : await requireRoleInSchool({supabase:s,escolaId:validId,roles:[...K12_ADMIN_ROLE_GROUP,...K12_SECRETARIA_ROLE_GROUP,...K12_FINANCEIRO_ROLE_GROUP,"diretor"],productContext:"k12"});
+    const financeAllowed = mode !== "admin" && !!financeAccess && !financeAccess.error && !!financeAccess.user;
+    if (mode === "admin" || !financeAllowed) {
+      const access = mode === "admin"
+        ? await requireRoleInSchool({supabase:s,escolaId:validId,roles:[...K12_ADMIN_ROLE_GROUP,"admin_financeiro"],productContext:"k12"})
+        : (user ? { error: null, user: { id: user.id } } : { error: "sessão", user: null });
       if(access.error||!access.user) return <p role="alert" className="text-sm text-muted-foreground">Sem acesso ao painel pedagógico.</p>;
       const session=await s.rpc("klasse_auth_session_live" as any);
       if(session.error||session.data!==true) return <p role="alert" className="text-sm text-muted-foreground">Sessão indisponível. Volte a iniciar sessão.</p>;
