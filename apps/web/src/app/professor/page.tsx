@@ -18,6 +18,9 @@ import { ProfessorGradesWorkspace as GradesWorkspace } from "@/components/profes
 import { ProfessorExamList as ExamList } from "@/components/professor/ProfessorExamList";
 import { PortalWelcomeCard } from "@/components/portal/ui/PortalWelcomeCard";
 import { PortalSection } from "@/components/portal/ui/PortalSection";
+import { ProfessorGroupedAttendanceWorkspace } from "@/components/professor/ProfessorGroupedAttendanceWorkspace";
+import { jointAttendanceAvailability } from "@/lib/professor/link-joint-attendance";
+import { groupedAttendanceRef, type GroupedAttendanceRef } from "@/lib/professor/shared-attendance-ui";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
 import { formatTurmaDisplayName } from "@/utils/formatters";
@@ -42,6 +45,12 @@ type AgendaItem = {
   inicio: string;
   fim: string;
 };
+
+type JointAgenda = {
+  members: AgendaItem[];
+  reference: (Omit<GroupedAttendanceRef, "day"> & {availableFrom:string}) | null;
+};
+const agendaContextKey = (item: AgendaItem) => `${item.turma_id}:${item.disciplina_id}:${item.slot_id ?? item.inicio}`;
 
 type PendenciasResumo = {
   avaliacoes_pendentes: number;
@@ -108,6 +117,7 @@ export default function Page() {
   const [atribs, setAtribs] = useState<AtribItem[]>([]);
   const [academicYearLabel, setAcademicYearLabel] = useState<string | null>(null);
   const [agenda, setAgenda] = useState<AgendaItem[]>([]);
+  const [jointAgenda,setJointAgenda]=useState<Map<string,JointAgenda>>(()=>new Map());
   const [loading, setLoading] = useState(true);
   const [pendenciasResumo, setPendenciasResumo] = useState<PendenciasResumo | null>(null);
   const [overview, setOverview] = useState<OverviewInfo | null>(null);
@@ -171,6 +181,19 @@ export default function Page() {
           setLessonYearId(current ? context.anoLetivoId : null);
           setAtribs((agendaJson.assignments || []) as AtribItem[]);
           setAcademicYearLabel(typeof agendaJson?.context?.anoLetivoLabel === "string" ? agendaJson.context.anoLetivoLabel : null);
+          const joints=new Map<string,JointAgenda>();
+          if(current&&Array.isArray(agendaJson.occurrences)){
+            for(const occurrence of agendaJson.occurrences){
+              if(occurrence?.kind!=="joint"||!Array.isArray(occurrence.members))continue;
+              const members=(occurrence.members as AgendaItem[]).filter(item=>item?.turma_id&&item?.disciplina_id&&item?.slot_id&&item?.turma_nome);
+              if(members.length<2||new Set(members.map(item=>item.turma_id)).size!==members.length)continue;
+              const ref=groupedAttendanceRef.omit({day:true}).safeParse(occurrence.attendance);
+              const availableFrom=occurrence.attendance?.availableFrom;
+              const group={members,reference:ref.success&&typeof availableFrom==="string"&&Number.isFinite(Date.parse(availableFrom))?{...ref.data,availableFrom}:null};
+              for(const item of members)joints.set(agendaContextKey(item),group);
+            }
+          }
+          setJointAgenda(joints);
           const actualLessons = (current ? (aulasJson?.items || []) : []) as AgendaItem[];
           const actualByKey = new Map(actualLessons.map((lesson) => [`${lesson.turma_id}:${lesson.disciplina_id}:${lesson.slot_id ?? lesson.inicio}`, lesson]));
           setAgenda(((agendaJson?.items || []) as AgendaItem[]).map((item) => {
@@ -333,8 +356,15 @@ export default function Page() {
   }, [nowTick]);
 
   const aulasHoje = useMemo(() => {
-    return agenda.filter((item) => item.dia_semana === todayKey).length;
-  }, [agenda, todayKey]);
+    const groups=new Set<JointAgenda>();
+    let individual=0;
+    for(const item of agenda){
+      if(item.dia_semana!==todayKey)continue;
+      const joint=jointAgenda.get(agendaContextKey(item));
+      if(joint)groups.add(joint);else individual++;
+    }
+    return individual+groups.size;
+  }, [agenda, todayKey,jointAgenda]);
 
   const aulaAtiva = useMemo(() => {
     if (!lessonWritable) return null;
@@ -368,6 +398,31 @@ export default function Page() {
     setFinalizingKey(null);
     setFinalizeSummary("");
   }, [operationScope]);
+  const attendanceFrame = (item:AgendaItem):PortalDrawerFrame => {
+    const base=operationFrame("attendance",item.turma_id,item.disciplina_id);
+    const joint=jointAgenda.get(agendaContextKey(item));
+    if(!joint)return base;
+    const day=getSchoolNow(new Date(nowTick)).date;
+    const availability=joint.reference&&item.dia_semana===getSchoolNow(new Date(nowTick)).day
+      ? jointAttendanceAvailability(joint.reference.availableFrom,day,item.inicio,new Date(nowTick)):"legacy";
+    if(availability==="future")return {...base,title:"Chamada da aula conjunta",
+      description:"A chamada fica disponível no início desta aula.",content:<p>Abra novamente a aula à hora prevista.</p>};
+    if(joint.reference&&availability==="ready") {
+      const {availableFrom: _availableFrom,...scope}=joint.reference;
+      const reference={...scope,day};
+      return {...base,id:JSON.stringify([operationScope,"joint-attendance",reference]),title:"Chamada da aula conjunta",
+        description:"Regista a presença por turma de origem e guarda numa única chamada.",
+        content:<ProfessorGroupedAttendanceWorkspace reference={reference}/>};
+    }
+    return {...base,title:"Chamada por turma",description:"A chamada única ainda não está disponível para esta aula.",
+      content:<div className="flex flex-wrap gap-2">{joint.members.map(member=><PortalDrawerPushButton
+        key={member.turma_id} frame={operationFrame("attendance",member.turma_id,member.disciplina_id)}
+        className="min-h-11 rounded-lg border border-border px-3 py-2 text-sm">{formatTurmaDisplayName({turma_nome:member.turma_nome})}</PortalDrawerPushButton>)}</div>};
+  };
+  const openAttendance=(item:AgendaItem)=>{
+    setExpandedTurmaId(null);setSelectedLessonKey(null);
+    setOperation({scope:operationScope,frame:attendanceFrame(item)});
+  };
   const operationFrame = (kind: OperationKind, turmaId?: string | null, disciplinaId?: string | null): PortalDrawerFrame => ({
     id: JSON.stringify([operationScope, kind, turmaId ?? "", disciplinaId ?? ""]),
     title: ({ exams: "Provas", attendance: "Registar chamada", plans: "Planos de aula", materials: "Materiais pedagógicos", grades: "Lançamento de notas", calendar: "Calendário académico", assessments: "Calendário de avaliações", periods: "Períodos lectivos" })[kind],
@@ -442,7 +497,7 @@ export default function Page() {
               {aulaAtiva.turma_id && aulaAtiva.disciplina_id && (
                 <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
                   <button type="button" aria-haspopup="dialog"
-                    onClick={() => openOperation("attendance", aulaAtiva.turma_id, aulaAtiva.disciplina_id)}
+                    onClick={() => openAttendance(aulaAtiva)}
                     className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-2.5 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:brightness-95 sm:px-4"
                   >
                     <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
@@ -581,7 +636,11 @@ export default function Page() {
                 <p role="status" className="py-3 text-sm text-muted-foreground">Sem aulas agendadas para hoje.</p>
               ) : (
                 <div className="divide-y divide-border">
-                  {(agendaByDay.get(todayKey) || []).map((item, idx) => {
+                  {(agendaByDay.get(todayKey) || []).filter((item,idx,list)=>{
+                    const joint=jointAgenda.get(agendaContextKey(item));
+                    return !joint||list.findIndex(candidate=>jointAgenda.get(agendaContextKey(candidate))===joint)===idx;
+                  }).map((item, idx) => {
+                    const joint=jointAgenda.get(agendaContextKey(item));
                     const key = `${item.turma_id}:${item.disciplina_id}:${item.slot_id ?? item.inicio}`;
                     const canNavigate = Boolean(item.turma_id && item.disciplina_id);
                     const isCurrentLesson = aulaAtiva?.turma_id === item.turma_id
@@ -599,7 +658,7 @@ export default function Page() {
                               {item.disciplina_nome ?? "Disciplina"}
                             </p>
                             <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                              {formatTurmaDisplayName({ turma_nome: item.turma_nome })}
+                              {joint ? `Aula conjunta · ${joint.members.map(m=>formatTurmaDisplayName({turma_nome:m.turma_nome})).join(" · ")}` : formatTurmaDisplayName({ turma_nome: item.turma_nome })}
                               {item.sala_nome && ` · Sala ${item.sala_nome}`}
                             </p>
                           </div>
@@ -622,7 +681,7 @@ export default function Page() {
                                   {startingKey === key ? "A confirmar..." : "Entrar na sala"}
                                 </button>
                               )}
-                              <button type="button" aria-haspopup="dialog" onClick={() => openOperation("attendance", item.turma_id, item.disciplina_id)} className="inline-flex min-h-10 items-center rounded-xl px-2 font-semibold text-klasse-green hover:bg-muted">Chamada</button>
+                              <button type="button" aria-haspopup="dialog" onClick={() => openAttendance(item)} className="inline-flex min-h-10 items-center rounded-xl px-2 font-semibold text-klasse-green hover:bg-muted">Chamada</button>
                               <button type="button" aria-haspopup="dialog" onClick={() => openOperation("grades", item.turma_id, item.disciplina_id)} className="inline-flex min-h-10 items-center rounded-xl px-2 font-semibold text-klasse-green hover:bg-muted">Notas</button>
                               <button type="button" aria-haspopup="dialog" onClick={() => openOperation("plans", item.turma_id, item.disciplina_id)} className="inline-flex min-h-10 items-center rounded-xl px-2 font-semibold text-klasse-green hover:bg-muted">Plano</button>
                             </div>
@@ -666,7 +725,7 @@ export default function Page() {
               <div><dt className="text-muted-foreground">Estado</dt><dd className="font-medium">{selectedLesson.status === "em_andamento" ? "Em andamento" : selectedLesson.status === "finalizada" ? "Finalizada" : selectedLesson.status === "cancelada" ? "Cancelada" : "Sem confirmação de realização"}</dd></div>
             </dl>
             {lessonQuery && <div className="grid grid-cols-2 gap-2">
-              <PortalDrawerPushButton frame={operationFrame("attendance", selectedLesson.turma_id, selectedLesson.disciplina_id)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground">Chamada</PortalDrawerPushButton>
+              <PortalDrawerPushButton frame={attendanceFrame(selectedLesson)} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground">Chamada</PortalDrawerPushButton>
               <PortalDrawerPushButton frame={operationFrame("grades", selectedLesson.turma_id, selectedLesson.disciplina_id)} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-3 text-sm font-medium">Notas</PortalDrawerPushButton>
               <PortalDrawerPushButton frame={operationFrame("plans", selectedLesson.turma_id, selectedLesson.disciplina_id)} className="col-span-2 inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-3 text-sm font-medium">Plano de aula</PortalDrawerPushButton>
             </div>}

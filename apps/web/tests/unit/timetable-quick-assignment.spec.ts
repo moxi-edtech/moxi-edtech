@@ -90,8 +90,8 @@ test("the Pedagógico board allows first assignment on a saved draft, including 
  const editor=readFileSync(new URL("../../src/components/institutional-access/DirectorTimetableEditor.tsx",import.meta.url),"utf8");
  assert.match(editor,/if\(dirty&&!await save\(false,true\)\)return;/);
  assert.match(editor,/onPublish=\{\(\)=>void save\(true\)\}/);
- assert.match(editor,/jointActions\[key\]="Aula conjunta"/);
- assert.match(editor,/Confirmar aula conjunta/);
+ assert.match(editor,/jointActions\[key\]=\[\{label:"Juntar com outra turma",mode:"join"\}\]/);
+ assert.match(editor,/onJointAction=\{openSharedLesson\}/);
  assert.match(editor,/canReplaceProfessor=\{canReplaceHere\}/);
  });
 

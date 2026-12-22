@@ -1,4 +1,6 @@
 "use client"
+
+import {ProfessorSharedAttendanceRecovery} from "./ProfessorSharedAttendanceRecovery";
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
@@ -491,6 +493,7 @@ export function ProfessorFrequenciasWorkspace({ embedded = false, requestedAcade
         />
       </div>}
 
+      {!fixedAssignment&&!urlTurmaId&&!urlDisciplinaId&&<ProfessorSharedAttendanceRecovery/>}
       {historical && <p role="status">Ano lectivo histórico · consulta da turma</p>}
       <form onSubmit={onSubmit} className={embedded ? "grid min-w-0 gap-4" : "grid gap-4 sm:gap-6 lg:grid-cols-[320px_1fr]"}>
         {loadError && (

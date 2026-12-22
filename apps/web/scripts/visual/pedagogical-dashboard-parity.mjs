@@ -113,7 +113,7 @@ try{
      await dialog.waitFor({state:"hidden"});
      row.gradeStates={partialUnavailable:true,zeroDistinct:true,noEnrolmentNotComplete:true};
     }
-    const classListUrl=base+"/?module=turmas&role="+role+"&q=teste";
+    const classListUrl=base+"/?module=turmas&role="+role+"&q=teste&joint=1";
     await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
     const filter=page.getByRole("searchbox",{name:"Pesquisar turma"});
     assert.equal(await filter.inputValue(),"teste","Turmas restaura a pesquisa da URL");
@@ -135,11 +135,61 @@ try{
     assert.equal(await editor.getByRole("button",{name:"Fechar",exact:true}).count(),1);
     assert.equal(await editor.getByRole("button",{name:"Fechar editor",exact:true}).count(),0);
     assert.equal(page.url(),classListUrl,"Turmas mantém a rota ao abrir o quadro");
+    const jointTrigger=editor.locator("[data-timetable-slot]").first().getByRole("button",{name:"Juntar com outra turma",exact:true});
+    await jointTrigger.click();
+    const joint=editor.getByRole("region",{name:"Juntar com outra turma"});
+    await joint.getByText("Ver outras turmas",{exact:true}).click();
+    await joint.getByLabel("Outra turma").selectOption({label:"10.ª B · Humanas"});
+    await joint.getByText("Matemática · Segunda · 08:00–08:45",{exact:true}).waitFor();
+    await joint.getByText(/Falta publicar o horário/).first().waitFor();
+    assert.equal(await joint.getByRole("combobox",{name:"Disciplina em comum"}).count(),0);
+    assert.equal(await joint.getByRole("button",{name:/Publicar|Guardar|Confirmar/}).count(),0,"preview must not present a write action");
+    assert.doesNotMatch(await page.locator("aside pre").textContent(),/^(?:POST|PUT|PATCH|DELETE) .*horarios/m,"preview must not write");
+    await joint.getByRole("button",{name:"Fechar",exact:true}).click();
+    await joint.waitFor({state:"hidden"});
+    await page.waitForFunction(el=>document.activeElement===el,await jointTrigger.elementHandle(),{timeout:3000});
+    row.sharedLessonPreview={cellScoped:true,matchingTime:true,noWrites:true,focusRestored:true};
     await page.keyboard.press("Escape");
     await editor.waitFor({state:"hidden"});
     assert.equal(await filter.inputValue(),"Manter filtro");
     await page.waitForFunction(el=>document.activeElement===el,await timetableTrigger.elementHandle(),{timeout:3000});
     row.classTimetable={opened:true,routeUnchanged:true,filterPreserved:true,focusRestored:true};
+    if(width===1440){
+     // The real save refreshes the class route; the fixture's direct request
+     // trace and mock DB state survive that refresh, unlike the aside DOM.
+     await page.evaluate(()=>{sessionStorage.removeItem("qa789-legacy-requests");sessionStorage.removeItem("qa789-adopted-legacy");});
+     const legacyWrites=async()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem("qa789-legacy-requests")??"[]").filter(r=>r.method!=="GET"&&r.path.includes("/horarios/")));
+     await page.goto(base+"/?module=turmas&role="+role+"&q=teste&joint=legacy",{waitUntil:"domcontentloaded"});
+     await page.getByRole("button",{name:"Horário de 10.ª A",exact:true}).click();
+     const legacyEditor=page.getByRole("dialog");
+     await legacyEditor.locator("[data-timetable-slot]").first().getByRole("button",{name:"Separar",exact:true}).click();
+     const legacyPanel=legacyEditor.getByRole("region",{name:"Separar aula conjunta"});
+     await legacyPanel.getByText("Aula conjunta já publicada",{exact:true}).waitFor();
+     await legacyPanel.getByText("Segunda · 08:00–08:45",{exact:true}).waitFor();
+     assert.deepEqual(await legacyWrites(),[],"review must not write");
+     await legacyPanel.getByRole("button",{name:"Reconhecer aula conjunta",exact:true}).click();
+     assert.deepEqual(await legacyWrites(),[],"review must not write");
+     // This harness's Next refresh stub deliberately hard reloads the route.
+     // Assert the saved canonical readback, not a transient toast which that
+     // reload may remove before Playwright observes it.
+     await Promise.all([
+      page.waitForNavigation({waitUntil:"domcontentloaded"}),
+      legacyPanel.getByRole("button",{name:"Confirmar aula conjunta existente",exact:true}).click(),
+     ]);
+     await page.getByRole("button",{name:"Horário de 10.ª A",exact:true}).click();
+     await legacyEditor.locator("[data-timetable-slot]").first().getByRole("button",{name:"Separar",exact:true}).click();
+     await legacyPanel.getByText("Aula conjunta activa de Matemática",{exact:true}).waitFor();
+     assert.equal(await legacyPanel.getByRole("button",{name:"Reconhecer aula conjunta",exact:true}).count(),0);
+     await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
+     const writes=await legacyWrites();
+     assert.equal(writes.length,1,"one confirmed metadata write, no board write");
+     assert.equal(writes[0].method,"POST");
+     assert.match(writes[0].path,/\/horarios\/aulas-partilhadas$/);
+     assert.equal(await page.evaluate(()=>sessionStorage.getItem("qa789-adopted-legacy")),"true","confirmed synthetic server state survives refresh");
+     row.legacyAdoption={roomFree:true,reviewed:true,metadataConfirmationOnly:true};
+     await page.getByRole("button",{name:"Tabela",exact:true}).click();
+    }
+
     const detailLink=directoryTable.getByRole("link",{name:"10.ª A",exact:true});
     assert.equal(new URL(await detailLink.getAttribute("href"),base).searchParams.get("q"),"teste");
     await page.goto(classListUrl+"&turma=00000000-0000-4000-8000-000000000001",{waitUntil:"domcontentloaded"});
