@@ -64,7 +64,7 @@ test("turma server search is bounded, free of PostgREST operators and tenant sco
   const reader = source("lib/academico/live-class-directory.ts");
   assert.match(api, /schoolId: userEscolaId, yearId: context\.anoLetivoId/);
   assert.match(reader, /\.eq\("escola_id", o\.schoolId\)\.eq\("session_id", o\.yearId\)/);
-  assert.match(reader, /query\.or\(`nome\.ilike/);
+  assert.match(reader, /\.or\(`nome\.ilike/);
   assert.match(reader, /curso_search\.not\.is\.null,classe_search\.not\.is\.null/);
   assert.doesNotMatch(reader, /vw_turmas_para_matricula/);
 });

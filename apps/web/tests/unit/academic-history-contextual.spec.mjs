@@ -66,12 +66,16 @@ test("Arquivo real exige escola/sessão, histórico fechado e bloqueia filtros d
   assert.match(panel, /ano_letivo_id=/);
 });
 
-test("Turmas SSR nunca apresentam turmas de outros anos se a view falhar", () => {
+test("Turmas SSR nunca apresentam turmas de outros anos se o leitor canónico falhar", () => {
   const page = src("app/escola/[id]/(portal)/admin/turmas/page.tsx");
+  const reader = src("lib/academico/live-class-directory.ts");
   assert.match(page, /resolveAcademicYearScope/);
   assert.match(page, /requestedAcademicYearId: anoLetivoIdParam/);
-  const matches = page.match(/\.eq\('session_id', academicYearId\)/g) ?? [];
-  assert.equal(matches.length, 2, "a view e o fallback ficam sempre no mesmo ano");
+  assert.match(page, /readLiveClassDirectory\(supabase, \{ schoolId: escolaId, yearId: academicYearId, limit: 100 \}\)/);
+  assert.match(reader, /\.eq\("escola_id", o\.schoolId\)\.eq\("session_id", o\.yearId\)\.eq\("ano_letivo_id", o\.yearId\)/);
+  assert.match(reader, /if \(error\) throw error/);
+  assert.match(page, /\.catch\(\(\) => null\)/);
+  assert.doesNotMatch(page + reader, /vw_turmas_para_matricula/);
 });
 
 test("Documentos históricos apenas consultam ou descarregam, sem lançar notas", () => {
