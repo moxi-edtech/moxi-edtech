@@ -6,10 +6,11 @@ import { planDirectorDigest } from "../../src/lib/notificacoes/director-digest";
 
 test("destinatários: só DG+DP, sem actor, sem duplicados, sem financeiro", () => {
   const out = filterDirectorRecipients([
-    { user_id: "dg", role: "admin_escola" },
+    { user_id: "dg", role: "admin_financeiro" },
     { user_id: "dg", role: "diretor" },
     { user_id: "dp", role: "diretor_pedagogico" },
-    { user_id: "fin", role: "admin_financeiro" },
+    { user_id: "fin", role: "financeiro" },
+    { user_id: "adm", role: "admin_escola" },
     { user_id: "sec", role: "secretaria" },
     { user_id: "dg", role: "diretor" },
     { user_id: "actor", role: "diretor" },

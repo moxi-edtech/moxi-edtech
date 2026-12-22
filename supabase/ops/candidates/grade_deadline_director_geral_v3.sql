@@ -1,19 +1,21 @@
 -- Digest directores v3: Director Geral real recebe.
 -- David 22/12: DG precisa da visão para cobrar o DP. Auditoria: nenhuma
--- escola activa tem vínculo 'diretor'; DG canónico na prática é
--- admin_escola (normalizePapel: diretor -> admin_escola). Snapshot passa a
--- endereçar diretor+admin_escola+diretor_pedagogico, dedupe por user_id
+-- escola activa tem vínculo 'diretor'; hoje o perfil Director Geral é
+-- admin_financeiro (David 22/12). Snapshot passa a endereçar
+-- diretor+admin_financeiro+diretor_pedagogico, dedupe por user_id.
+-- financeiro (sem admin_) e admin_escola ficam fora.
 -- (quem acumula papéis recebe uma vez). Opt-in continua obrigatório no
 -- job (fail-closed): sem preferência registada ninguém novo recebe.
--- Zinga continua sem conta DG/admin_escola: dado por criar, não código.
--- Predecessor snapshot: def1d321 (produção, pré-v2) ou d0d5f318
--- (homologação, pós-v2). Corpo = v2 + destinatários; ordem produção:
+-- DGs reais sem opt-in não recebem até registo (fail-closed).
+-- Predecessor snapshot: def1d321 (produção, pré-v2), d0d5f318
+-- (homologação, pós-v2) ou 157e7ca0 (homologação, v3 admin_escola
+-- substituída). Corpo = v2 + destinatários; ordem produção:
 -- merge frontend -> v2 -> v3, por ordem do David. Não reaplicar.
 BEGIN;
 DO $guard$
 BEGIN
  IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.grade_deadline_job_snapshot_v1(uuid)'))
-      NOT IN ('def1d321777fbb6354f65dd89c0931fb','d0d5f31803d3fc173edff6b51479335e')
+      NOT IN ('def1d321777fbb6354f65dd89c0931fb','d0d5f31803d3fc173edff6b51479335e','157e7ca0e681f82318cc7cb56b5aa8a2')
  THEN RAISE EXCEPTION 'GRADE_DEADLINE_DG_V3_BASELINE_CHANGED'; END IF;
 END $guard$;
 
@@ -145,7 +147,7 @@ BEGIN
     AND eu.tenant_type='k12' AND eu.papel::text=p.role::text
   JOIN public.escolas e ON e.id=p_escola_id AND e.tenant_type='k12' AND e.status='ativa'
   LEFT JOIN auth.users u ON u.id=p.user_id AND u.deleted_at IS NULL
-  WHERE p.escola_id=p_escola_id AND p.role::text IN ('diretor','admin_escola','diretor_pedagogico')
+  WHERE p.escola_id=p_escola_id AND p.role::text IN ('diretor','admin_financeiro','diretor_pedagogico')
     AND p.deleted_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM klasse_presence_private.school_staff_suspensions s
                     WHERE s.school_id=p_escola_id AND s.user_id=p.user_id)

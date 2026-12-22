@@ -107,12 +107,12 @@ export function buildDirectorNotificacao(
 
 /**
  * Papéis que recebem: DG e DP da escola. DP só académico — todas as chaves acima são.
- * DG canónico na prática é admin_escola (normalizePapel converte o alias
- * legado diretor em admin_escola; nenhuma escola activa tem vínculo diretor,
- * por isso o DG real nunca recebia — David 22/12). Dedupe por user_id em
+ * Hoje o perfil Director Geral é admin_financeiro (David 22/12; nenhuma
+ * escola activa tem vínculo diretor, e admin_escola não é o DG — contas QA
+ * incluídas). financeiro (sem admin_) é outro papel e fica fora. Dedupe em
  * filterDirectorRecipients: quem acumula papéis recebe uma vez.
  */
-export const DIRECTOR_ROLES = ["diretor", "admin_escola", "diretor_pedagogico"] as const;
+export const DIRECTOR_ROLES = ["diretor", "admin_financeiro", "diretor_pedagogico"] as const;
 
 export function filterDirectorRecipients<T extends { user_id: string; role?: string | null }>(
   recipients: readonly T[],
