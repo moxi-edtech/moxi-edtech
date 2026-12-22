@@ -4,7 +4,16 @@
 -- two replaced functions remain unchanged; helper has no web-role grants.
 BEGIN;
 ALTER TABLE public.classes ADD COLUMN IF NOT EXISTS numero integer;
-UPDATE public.classes c SET numero=10 WHERE c.id=(SELECT classe_id FROM public.turmas WHERE id='a7000000-0000-4000-8000-000000000005') AND c.numero IS NULL;
+-- Earlier class-authority test rolls back its synthetic course/class rows.
+-- The old timetable fixtures only carry the foreign identifiers; seed the
+-- verified catalogue for the exact synthetic course used in this PG17 test.
+INSERT INTO public.cursos(id,escola_id,nome,course_code)
+ VALUES('a7000000-0000-4000-8000-000000000010','a7000000-0000-4000-8000-000000000001','Curso conjunto sintético','QA789')
+ ON CONFLICT(id) DO NOTHING;
+INSERT INTO public.classes(id,escola_id,curso_id,nome,ano_letivo_id,numero)
+ VALUES('a7000000-0000-4000-8000-000000000011','a7000000-0000-4000-8000-000000000001','a7000000-0000-4000-8000-000000000010','10.ª Classe','a7000000-0000-4000-8000-000000000003',10)
+ ON CONFLICT(id) DO NOTHING;
+UPDATE public.classes c SET numero=10 WHERE c.id='a7000000-0000-4000-8000-000000000011' AND c.numero IS NULL;
 CREATE OR REPLACE FUNCTION internal.same_published_joint_anchor_v1(p_school uuid, p_year uuid, p_anchor uuid, p_subject uuid, p_professor uuid, p_room uuid, p_slot uuid)
  RETURNS boolean
  LANGUAGE sql
