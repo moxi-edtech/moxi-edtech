@@ -103,3 +103,20 @@ Testar hit/miss/expiry, concorrência, isolamento entre escolas e sessões, revo
 
 ## Rollout
 Reconciliar branch com main e #815; confirmar ledger e assinatura efectiva; aplicar apenas incremento novo em homologação após gates; testar ACL, sessão revogada, perfis escolares negados, isolamento, paridade, CI PG17. Sem merge/deploy nesta intervenção. Este documento contém patch candidato, não código instalado.
+
+## 7. Evidências de validação — 2026-12-22
+
+G01 — PARCIAL. Pesquisa na main (snapshot de pesquisa 2435d678eccfabb6269a032bfaac6ba927be99e0) e leitura dos ficheiros:
+- apps/web/src/lib/tenant/resolveEscolaParam.ts: Map de slug, TTL 300s, limite 500, expiração e invalidação. Não é cache de autorização nem de relatórios.
+- apps/web/src/lib/financeiroTabelasClient.ts: client-side, TTL 8s, máximo 24, inFlight, auth epoch, invalidação por escola e no-store HTTP. Não reutilizar directamente para Super Admin: hit local não revalida autoridade no servidor.
+- apps/web/src/components/providers/SWRProvider.tsx: dedupingInterval 10s, revalidateOnFocus false, retry activo.
+- Pesquisa TTL_MS encontrou setupStateClient (10s/24 entradas), schoolSessionsClient (30s; limite não validado), outros caches específicos. Não constitui inventário exaustivo.
+- PR #797, head 6e9cb1024eb1fe9b836ccb757a6f8801230ec16d, branch fix/postgrest-warp-performance: comparação com main mostrou 24 commits à frente e 80 atrás; alterações em portal-swr-scope.ts, usePortalSWR.ts e portal-swr-scope.spec.ts. Conteúdo integral desses deltas ainda não homologado; reconciliar antes de reutilizar.
+
+G02 — VALIDADO para bindings do Worker consultado. Cloudflare API GET /accounts/{account_id}/workers/scripts/klasse-app/settings devolveu success=true, compatibility_date=2026-11-23. Tipos presentes: assets, plain_text, secret_text. Nenhum binding KV, Durable Objects, Hyperdrive, D1 ou R2. Não guardar valores de secrets. Isto não prova ausência de recursos na conta, Cache API sem binding, serviços externos ou caches noutros Workers.
+
+G03 — PENDENTE: benchmark frio/quente, concorrência, hit ratio e comportamento multi-isolate.
+G04 — PENDENTE: testes negativos com cache quente, revogação e isolamento de sessão/escola.
+G05 — PENDENTE: CPU, memória, RPCs, quotas e custo antes/depois. US$0 é meta, não resultado.
+
+Decisão: manter HTTP no-store; optimizar SQL e carregamento selectivo primeiro; reutilizar padrões de deduplicação existentes, sem copiar cache client-side de dados protegidos. Cache server-side limitado por isolate permanece candidato, exclusivamente para agregados autorizados e sujeito aos gates anteriores. Não introduzir Redis, KV ou Worker adicional. Sem prova de benefício líquido, não activar. Nenhuma alteração executável, configuração Cloudflare, migration ou deploy foi realizada nesta validação.
