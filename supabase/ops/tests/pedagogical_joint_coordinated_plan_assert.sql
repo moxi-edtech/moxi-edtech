@@ -185,6 +185,57 @@ BEGIN
    SET LOCAL session_replication_role=origin;
    SET LOCAL ROLE authenticated;
  END IF;
+ IF self_service THEN
+   -- Scale only the read-path fixture: 26 classes, 25 active 45-minute
+   -- cells each for the 23 background classes, no staff or room conflicts.
+   -- None of these synthetic rows is carried into the writer proof below.
+   DECLARE
+     bench_start timestamptz;
+     bench_preview jsonb;
+     bench_rows bigint;
+   BEGIN
+     RESET ROLE;
+     SET LOCAL session_replication_role=replica;
+     INSERT INTO public.turmas
+       SELECT (jsonb_populate_record(NULL::public.turmas,to_jsonb(t)||jsonb_build_object(
+         'id',md5('qa840-bench-turma-'||i)::uuid,'nome','QA840-'||i,'turma_codigo','QA840-'||i))).*
+       FROM public.turmas t CROSS JOIN generate_series(1,23) i
+       WHERE t.id=a AND t.escola_id=s;
+     INSERT INTO public.turma_disciplinas(escola_id,turma_id,curso_matriz_id)
+       SELECT s,md5('qa840-bench-turma-'||i)::uuid,m FROM generate_series(1,23) i;
+     -- Add free 45-minute normal times; never overwrite the fixture's
+     -- established grid or insert an overlapping slot in the same shift.
+     INSERT INTO public.horario_slots(id,escola_id,turno_id,dia_semana,ordem,inicio,fim,is_intervalo)
+       SELECT md5('qa840-bench-slot-'||day||'-'||i)::uuid,s,'matinal',day,100+i,starts,starts+interval '45 minutes',false
+       FROM (SELECT day,i,(time '07:00'+(i-1)*interval '50 minutes') starts
+         FROM generate_series(1,6) day CROSS JOIN generate_series(1,6) i) x
+       WHERE NOT EXISTS(SELECT 1 FROM public.horario_slots old
+         WHERE old.escola_id=s AND old.turno_id='matinal' AND old.dia_semana=day AND old.retired_at IS NULL
+          AND old.inicio<starts+interval '45 minutes' AND starts<old.fim);
+     INSERT INTO public.horario_versoes(id,escola_id,turma_id,status)
+       SELECT md5('qa840-bench-version-'||i)::uuid,s,md5('qa840-bench-turma-'||i)::uuid,'publicada'
+       FROM generate_series(1,23) i;
+     INSERT INTO public.quadro_horarios(escola_id,turma_id,versao_id,slot_id,disciplina_id)
+       SELECT s,md5('qa840-bench-turma-'||i)::uuid,md5('qa840-bench-version-'||i)::uuid,slot.id,h
+       FROM generate_series(1,23) i CROSS JOIN LATERAL (
+         SELECT hs.id FROM public.horario_slots hs WHERE hs.escola_id=s AND hs.turno_id='matinal'
+           AND hs.retired_at IS NULL AND NOT coalesce(hs.is_intervalo,false)
+           AND hs.fim-hs.inicio=interval '45 minutes'
+         ORDER BY hs.dia_semana,hs.inicio,hs.id LIMIT 25) slot;
+     GET DIAGNOSTICS bench_rows=ROW_COUNT;
+     IF bench_rows<>575 THEN RAISE EXCEPTION 'benchmark expected 575 background lessons, received %',bench_rows; END IF;
+     SET LOCAL session_replication_role=origin;
+     SET LOCAL ROLE authenticated;
+     bench_start:=clock_timestamp();
+     bench_preview:=public.pedagogical_joint_coordinated_v1(s,b,m,p);
+     IF bench_preview->>'confirmation' IS NULL OR jsonb_array_length(bench_preview->'alteracoes')<>5
+     THEN RAISE EXCEPTION 'representative read failed to plan all five moves'; END IF;
+     RAISE NOTICE 'QA840 BENCHMARK role=% background_classes=23 background_lessons=% planner_ms=%',
+       current_setting('fixture.role',true),bench_rows,round(extract(epoch from clock_timestamp()-bench_start)*1000,2);
+     RAISE EXCEPTION USING ERRCODE='PZ840',MESSAGE='rollback synthetic benchmark rows';
+   EXCEPTION WHEN SQLSTATE 'PZ840' THEN NULL;
+   END;
+ END IF;
  preview:=public.pedagogical_joint_coordinated_v1(s,b,m,p);
  IF preview->>'confirmation' IS NULL OR jsonb_array_length(preview->'alteracoes') IS DISTINCT FROM (CASE WHEN self_service THEN 5 ELSE 4 END)
  THEN RAISE EXCEPTION 'planner did not find all coordinated moves: %',preview; END IF;
@@ -194,6 +245,33 @@ BEGIN
     OR NOT EXISTS(SELECT 1 FROM public.quadro_horarios
       WHERE escola_id=s AND versao_id=official_b AND slot_id=s39 AND disciplina_id=ma AND professor_id IS NULL)
  ) THEN RAISE EXCEPTION 'preview must expose the inferred Mathematics conflict without writing'; END IF;
+ IF self_service THEN
+   DECLARE
+     blocked_day integer;
+     blocked_start time;
+     blocked_end time;
+     restricted_preview jsonb;
+   BEGIN
+     SELECT (x->>'dia_depois')::int,(x->>'inicio_depois')::time,(x->>'fim_depois')::time
+       INTO STRICT blocked_day,blocked_start,blocked_end
+     FROM jsonb_array_elements(preview->'alteracoes') x
+     WHERE x->>'disciplina'='Fixture Physical Education' LIMIT 1;
+     RESET ROLE;
+     INSERT INTO public.professor_disponibilidade(escola_id,professor_id,dia_semana,periodo_inicio,periodo_fim,tipo)
+     VALUES(s,ep,blocked_day,blocked_start,blocked_end,'indisponivel');
+     SET LOCAL ROLE authenticated;
+     restricted_preview:=public.pedagogical_joint_coordinated_v1(s,b,m,p);
+     IF restricted_preview->>'confirmation' IS NOT NULL AND EXISTS(
+       SELECT 1 FROM jsonb_array_elements(restricted_preview->'alteracoes') x
+       WHERE x->>'disciplina' IN ('Fixture Physical Education','Fixture Mathematics')
+         AND (x->>'dia_depois')::int=blocked_day
+         AND (x->>'inicio_depois')::time<blocked_end AND (x->>'fim_depois')::time>blocked_start
+     ) THEN RAISE EXCEPTION 'planner offered a destination rejected by teacher availability'; END IF;
+     RAISE NOTICE 'QA840 unavailable destination excluded; alternative or safe refusal';
+     RAISE EXCEPTION USING ERRCODE='PZ840',MESSAGE='rollback synthetic availability restriction';
+   EXCEPTION WHEN SQLSTATE 'PZ840' THEN NULL;
+   END;
+ END IF;
  IF public.pedagogical_joint_coordinated_v1(s,b,m,p) IS DISTINCT FROM preview
  THEN RAISE EXCEPTION 'planner unstable across identical reads'; END IF;
  BEGIN

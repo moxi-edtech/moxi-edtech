@@ -126,6 +126,9 @@ AS $function$
          AND other.professor_id=j.professor_id AND other.sala_id IS NOT DISTINCT FROM j.sala_id
          AND (other.inicio,other.fim)=(j.inicio,j.fim)),false)
    )
+   AND NOT EXISTS(SELECT 1 FROM joint j JOIN public.professor_disponibilidade av
+     ON av.escola_id=p_school AND av.professor_id=j.professor_id AND av.dia_semana=j.dia_semana
+      AND av.tipo='indisponivel' AND av.periodo_inicio<j.fim AND av.periodo_fim>j.inicio)
    AND (SELECT count(*) FROM group_rows)<=12
    AND NOT EXISTS(SELECT 1 FROM group_rows g WHERE g.turma_id=p_peer OR g.status_fecho IS DISTINCT FROM 'ABERTO'
      OR NOT coalesce(internal.joint_assignment_class_allowed_v1(p_school,g.turma_id,p_year),false)
@@ -155,6 +158,10 @@ AS $function$
         WHERE td.escola_id=p_school AND td.turma_id=l.turma_id AND coalesce(td.entra_no_horario,cm.entra_no_horario,true)
          AND klasse_private.timetable_slot_matches_window(CASE upper(l.turno) WHEN 'M' THEN 'matinal' WHEN 'T' THEN 'tarde' WHEN 'N' THEN 'noite' END,
              coalesce(w.janela_horario,'turno_da_turma'),new_slot.turno_id,new_slot.dia_semana))
+      -- Mirror the persisted teacher restriction checked by the canonical publisher.
+      AND NOT EXISTS(SELECT 1 FROM public.professor_disponibilidade av
+        WHERE av.escola_id=p_school AND av.professor_id=l.professor_id AND av.dia_semana=c.dia_semana
+          AND av.tipo='indisponivel' AND av.periodo_inicio<c.fim AND av.periodo_fim>c.inicio)
       AND NOT EXISTS(SELECT 1 FROM live other WHERE other.dia_semana=c.dia_semana AND other.inicio<c.fim AND c.inicio<other.fim
          AND (other.turma_id=l.turma_id OR other.professor_id=l.professor_id OR other.sala_id=l.sala_id)
          AND NOT (other.turma_id=p_target AND other.disciplina_id=p_subject)
