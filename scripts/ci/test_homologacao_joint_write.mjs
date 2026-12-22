@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {SCENARIOS,assertClass,assertPrepared,assertApplied,valid45,validatePreview,exactCreationPayload,safeAppRequest,validateContext} from "./homologacao_joint_write.mjs";
+import {ROLES,CLASS_FIXTURES} from "./homologacao_qa.mjs";
+const id=n=>"08600000-0000-4000-8000-"+String(n).padStart(12,"0");
+const rev="a".repeat(32);
+const fixture=f=>{
+ const ids={anchor:id(9901),target:id(9902)};
+ const item=(slot_id,disciplina_id,professor_id=null,aula_conjunta_turma_id=null)=>({id:id(9999),slot_id,disciplina_id,professor_id,sala_id:null,aula_conjunta_turma_id});
+ const initial={anchorId:ids.anchor,targetId:ids.target,anchorOwner:f.teacher,targetOwner:null,
+ anchorVersions:[{id:id(9911),status:"publicada",items:f.jointSlots.map(s=>item(s,f.subject,f.teacher))}],
+ targetVersions:[{id:id(9912),status:"publicada",items:[...f.oldSlots.map(s=>item(s,f.subject)),...f.jointSlots.map((s,i)=>item(s,f.blockers[i]))]},
+ {id:id(9913),status:"draft",items:[...f.jointSlots.map(s=>item(s,f.subject)),item(f.draftSlot,f.unrelated)]}]};
+ const applied=structuredClone(initial);applied.targetOwner=f.teacher;applied.targetVersions[0].status="arquivada";
+ const joint=f.jointSlots.map(s=>item(s,f.subject,f.teacher,ids.anchor));
+ applied.targetVersions[1].items=[...joint,applied.targetVersions[1].items[3]];
+ applied.targetVersions.push({id:id(9914),status:"publicada",items:[...joint,...f.oldSlots.map((s,i)=>item(s,f.blockers[i]))]});
+ const slots=new Map([...f.jointSlots,...f.oldSlots,f.draftSlot].map(s=>[s,{turno_id:"M",retired_at:null,is_intervalo:false,inicio:"07:30",fim:"08:15"}]));
+ return {ids,initial,applied,slots};
+};
+for(const [name,f] of Object.entries(SCENARIOS)){
+test(name+" exact class identity rejects foreign and long periods",()=>{
+ const spec=f.anchor, row={id:id(9999),escola_id:f.school_id,ano_letivo_id:f.year,session_id:f.year,curso_id:spec.course,classe_id:spec.grade,classe_num:f.grade,turma_codigo:spec.code,nome:f.grade+"ª Classe — Turma "+spec.letter,letra:spec.letter,turno:"M",status_validacao:"ativo",status_fecho:"ABERTO",capacidade_maxima:30,regime_docencia:"pluridocencia",tempo_lectivo_minutos:45,is_classe_exame:false};
+ assert.equal(assertClass(row,f,spec),row.id);
+ for(const [key,value] of Object.entries({escola_id:id(9099),classe_num:13,turma_codigo:"OTHER",tempo_lectivo_minutos:50,status_validacao:"draft",ano_letivo_id:id(1030)}))assert.throws(()=>assertClass({...row,[key]:value},f,spec),/CLASS_SCOPE/);
+});
+test(name+" exact payload and scoped API rejects unauthorized mutation",()=>{
+ const spec=f.anchor, payload={escola_id:f.school_id,curso_id:spec.course,classe_id:spec.grade,ano_letivo_id:f.year,ano_letivo:"2026",letra:spec.letter,turno:"M",sala:"",capacidade:30,opcoes_curriculares_turma:{},is_classe_exame:false};
+ assert(exactCreationPayload(f,spec,JSON.stringify([payload])));
+ assert(!exactCreationPayload(f,spec,JSON.stringify([{...payload,curso_id:id(9999)}])));
+ assert(!exactCreationPayload(f,spec,JSON.stringify([{...payload,unexpected:true}])));
+ const {ids}=fixture(f);
+ const session={f,ids,role:f.role,confirmation:rev};
+ const route="/api/escolas/"+f.school_id+"/turmas/"+ids.target+"/atribuir-professor";
+ const body={curso_matriz_id:f.targetMatrix,professor_id:f.teacher,apenas_verificar_conflito:true};
+ assert(safeAppRequest(session,"POST",route,body));
+ assert(safeAppRequest(session,"POST",route,{curso_matriz_id:f.targetMatrix,professor_id:f.teacher,confirmacao_ajuste_conjunto:rev}));
+ assert(!safeAppRequest(session,"POST",route,{...body,professor_id:id(9922)}));
+ assert(!safeAppRequest(session,"POST",route.replace(ids.target,ids.anchor),body));
+ assert(!safeAppRequest(session,"POST",route.replace(f.school_id,id(9999)),body));
+ assert(!safeAppRequest({...session,role:"professor"},"POST",route,body));
+ assert(!safeAppRequest({...session,confirmation:null},"POST",route,{curso_matriz_id:f.targetMatrix,professor_id:f.teacher,confirmacao_ajuste_conjunto:rev}));
+ assert(!safeAppRequest(session,"POST","https://app.klasse.ao"+route,body));
+});
+test(name+" prepared & published state, preserve exact unrelated draft and old version",()=>{
+ const {initial,applied,slots}=fixture(f);
+ const before=assertPrepared(f,initial);
+ assert.match(assertApplied(f,applied,slots,before).proof,/^[0-9a-f]{64}$/);
+ assert.throws(()=>assertPrepared(f,{...initial,targetOwner:f.teacher}),/FIRST_ASSIGNMENT_SCOPE_CHANGED/);
+ const relocated=structuredClone(applied);relocated.targetVersions[1].items[3].id=id(9866);
+ assert.throws(()=>assertApplied(f,relocated,slots,before),/UNRELATED_DRAFT_ROW_CHANGED/);
+ const extra=structuredClone(applied);extra.targetVersions[2].items[0].aula_conjunta_turma_id=id(8888);
+ assert.throws(()=>assertApplied(f,extra,slots,before),/JOINT_OFFICIAL_OR_DRAFT_MISMATCH/);
+ const late=new Map(slots);late.set(f.jointSlots[0],{...late.get(f.jointSlots[0]),fim:"08:20"});
+ assert.throws(()=>assertApplied(f,applied,late,before),/OFFICIAL_CLOCK_OR_COLLISION/);
+});
+test(name+" only real three-slot exact-tenant coordinated plan accepted",()=>{
+ const {ids}=fixture(f);
+ const times=["07:30","08:20","09:10"],ends=["08:15","09:05","09:55"];
+ const r={status:409,body:{ok:false,code:"TIMETABLE_CONFLICT",aula_conjunta:f.jointSlots.map((slot_id,i)=>({slot_id,peer_turma_id:ids.anchor,versao:"draft",publish_revision:rev,dia:1,inicio:times[i],fim:ends[i]})),ajuste_conjunto:{confirmation:rev,alteracoes:times.map(inicio_antes=>({turma:f.grade+"ª Classe — Turma "+f.target.letter,dia_antes:1,inicio_antes,operacao:"mover"}))}}};
+ assert.equal(validatePreview(f,ids,r),rev);
+ const foreign=structuredClone(r);foreign.body.aula_conjunta[0].peer_turma_id=id(9922);
+ assert.throws(()=>validatePreview(f,ids,foreign),/PREVIEW_WRONG_JOINT_SCOPE/);
+ const fewer=structuredClone(r);fewer.body.aula_conjunta.pop();
+ assert.throws(()=>validatePreview(f,ids,fewer),/EXPECTED_COORDINATED_PREVIEW_MISSING/);
+});
+}
+test("explicit protected-main opt-in and stage public key only",()=>{
+ const cfg=Object.fromEntries(Object.entries(SCENARIOS).map(([name,f],i)=>[name,{school_id:f.school_id,slug:f.slug,student_id:id(9680+i),class_ids:Object.keys(CLASS_FIXTURES[name]),accounts:Object.fromEntries(ROLES.map((role,j)=>[role,{email:"qa."+name+"."+role+"@classe.invalid",password:"test-only-distinct-"+i+"-"+j}]))}]));
+ const fake=payload=>"eyJhbGciOiJub25lIn0."+Buffer.from(JSON.stringify(payload)).toString("base64url")+".test";
+ const env={GITHUB_REPOSITORY:"moxi-edtech/moxi-edtech",GITHUB_REF:"refs/heads/main",GITHUB_EVENT_NAME:"workflow_dispatch",KLASSE_CF_TARGET:"homologacao",PREPARE_JOINT:"true",CONFIRM_JOINT:"false",QA_PUBLIC_SUPABASE_KEY:fake({role:"anon",ref:"hjmcxqchhqrjxdwrootk",exp:Math.floor(Date.now()/1000)+3600}),KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID:"test",KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET:"test",KLASSE_QA_ACCOUNTS_JSON:JSON.stringify(cfg)};
+ assert.equal(validateContext(env).prepare,true);
+ for(const patch of [{GITHUB_REF:"refs/heads/feature"},{GITHUB_EVENT_NAME:"pull_request"},{KLASSE_CF_TARGET:"production"},{PREPARE_JOINT:"false"},{SUPABASE_SERVICE_ROLE_KEY:"forbidden"},{QA_PUBLIC_SUPABASE_KEY:fake({role:"anon",ref:"production",exp:Math.floor(Date.now()/1000)+3600})}])assert.throws(()=>validateContext({...env,...patch}));
+ assert(valid45({turno_id:"M",retired_at:null,is_intervalo:false,inicio:"07:30:00",fim:"08:15:00"}));
+ assert(!valid45({turno_id:"M",retired_at:null,is_intervalo:false,inicio:"07:30",fim:"08:20"}));
+});
