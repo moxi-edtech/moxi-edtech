@@ -33,9 +33,12 @@ export function parseAccounts(raw){
  const emails=new Set(),passwords=new Set(),classes=new Set(),students=new Set();
  for(const name of Object.keys(SCHOOLS)){
   const school=config[name],known=SCHOOLS[name];
-  require(exactKeys(school,["school_id","slug","class_ids","student_id","accounts"],["joint"]),"INVALID_SCHOOL_SCHEMA");
+  require(exactKeys(school,["school_id","slug","student_id","accounts"],["class_ids","joint"]),"INVALID_SCHOOL_SCHEMA");
   require(school.school_id===known.school_id&&school.slug===known.slug,"UNAPPROVED_QA_SCHOOL");
   const expectedClasses=Object.keys(CLASS_FIXTURES[name]);
+  // The code, not the environment secret, owns baseline identifiers. A
+  // supplied list may confirm them but may never select different resources.
+  if(school.class_ids===undefined)school.class_ids=expectedClasses;
   require(Array.isArray(school.class_ids)&&school.class_ids.length===expectedClasses.length&&school.class_ids.every(id=>validId(id)&&expectedClasses.includes(id)),"MISSING_OR_UNAPPROVED_BASELINE_CLASSES");
   for(const id of school.class_ids){require(!classes.has(id),"DUPLICATE_OR_CROSS_SCHOOL_CLASS");classes.add(id);}
   require(validId(school.student_id)&&!students.has(school.student_id),"MISSING_OR_DUPLICATE_BASELINE_STUDENT");

@@ -9,6 +9,8 @@ function fixture(){
 }
 test("only exact synthetic Alfa/Beta school IDs and seven distinct profiles accepted",()=>{
  const original=fixture();assert.deepEqual(parseAccounts(JSON.stringify(original)),original);
+ const absent=fixture();delete absent.alfa.class_ids;delete absent.beta.class_ids;
+ assert.deepEqual(parseAccounts(JSON.stringify(absent)),original);
  for(const transform of [
   f=>{f.alfa.school_id=id(99);},
   f=>{f.beta.slug="zinga";},
