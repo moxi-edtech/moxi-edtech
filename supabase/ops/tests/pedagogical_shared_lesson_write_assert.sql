@@ -211,10 +211,10 @@ BEGIN
    readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,c,d);
    IF jsonb_array_length(readback->'group'->'members')<>3
     OR readback->'group'->>'room_id' IS NOT NULL
-    OR (SELECT count(*) FROM jsonb_array_elements(readback->'group'->'members') m
-      WHERE (m->>'turma_id'=a::text AND m->>'official_id'=old_a::text)
-         OR (m->>'turma_id'=b::text AND m->>'official_id'=old_b::text)
-         OR (m->>'turma_id'=c::text AND m->>'official_id'=snapshot->>'official_id'))<>3
+    OR (SELECT count(*) FROM jsonb_array_elements(readback->'group'->'members') AS member_row(payload)
+      WHERE (member_row.payload->>'turma_id'=a::text AND member_row.payload->>'official_id'=old_a::text)
+         OR (member_row.payload->>'turma_id'=b::text AND member_row.payload->>'official_id'=old_b::text)
+         OR (member_row.payload->>'turma_id'=c::text AND member_row.payload->>'official_id'=snapshot->>'official_id'))<>3
    THEN RAISE EXCEPTION 'ROOM_FREE_THIRD_CHANGED_HISTORY %',readback; END IF;
    -- Re-publish the same official board without changing grouped slots.
    snapshot:=public.pedagogical_timetable_editor_v1(s,b,y);
