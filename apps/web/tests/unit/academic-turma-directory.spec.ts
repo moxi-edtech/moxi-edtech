@@ -30,25 +30,26 @@ test("the pedagogical director reaches the same list from existing portal addres
   for (const path of ["/operacoes/turmas", "/admin/turmas", "/secretaria/turmas", "/turmas"]) {
     assert.equal(directorRouteAlias(path, "diretor_pedagogico"), "turmas");
     assert.equal(directorRouteAlias(path, "secretaria"), null);
-    assert.equal(directorRouteAlias(path, "diretor"), null);
+    assert.equal(directorRouteAlias(path, "diretor"), "turmas");
   }
   assert.equal(directorRouteAlias("/secretaria/turmas/financeiro", "diretor_pedagogico"), null);
 });
 
-test("academic list entry never broadens authority to another director, role, or tenant", () => {
+test("academic list is shared by exact authorized directors while isolating other roles and tenants", () => {
   const dp: InstitutionalAuthority = {
     schoolId: course, userId: classId, membershipRole: "diretor_pedagogico",
     portal: "operacoes", capabilities: ["dashboard.read", "classes.read"], approvedRouteTemplates: [],
   };
   const dg: InstitutionalAuthority = { ...dp, membershipRole: "diretor", portal: "admin" };
   assert.equal(canAccessDirectorArea(dp, "turmas"), true);
-  for (const membershipRole of ["diretor", "secretaria", "professor", "admin_financeiro"]) {
+  assert.equal(canAccessDirectorArea(dg, "turmas"), true);
+  for (const membershipRole of ["secretaria", "professor", "admin_financeiro", "aluno"]) {
     assert.equal(canAccessDirectorArea({ ...dp, membershipRole }, "turmas"), false);
   }
   assert.equal(canAccessDirectorArea({ ...dp, capabilities: ["dashboard.read"] }, "turmas"), false);
   assert.equal(canAccessDirectorArea(null, "turmas"), false);
   assert.ok(directorNavigation(dg, course, classId).length);
-  assert.equal(directorRouteAlias("/operacoes/turmas", dg.membershipRole), null);
+  assert.equal(directorRouteAlias("/operacoes/turmas", dg.membershipRole), "turmas");
   assert.equal(pedagogicalActiveHref(course, "turmas"), "/escola/" + course + "/operacoes/turmas");
   assert.equal(pedagogicalNavigation(dp, "other-school", classId, false).length, 0);
   assert.equal(pedagogicalNavigation(dp, course, "other-user", false).length, 0);

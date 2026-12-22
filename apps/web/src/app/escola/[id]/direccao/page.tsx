@@ -125,7 +125,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const studentId=typeof query.aluno==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query.aluno)?query.aluno:null;
   if(showStudent&&query.aluno!==undefined&&!studentId)notFound();
   const studentState=academicAlunoListState(query);
-  if(exactPedagogical && !canAccessDirectorArea(authority,query.area))notFound();
+  if(!canAccessDirectorArea(authority,query.area))notFound();
   if(query.area==="configuracao-calendario"&&!calendarSettingsAllowed)notFound();
   const fluxosIndisponivel=query.area==="fluxos"&&!flowsAllowed;
   if(query.area==="oferta"&&!courseInstallAllowed)notFound();
@@ -139,7 +139,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   const showGrades=query.area==="notas";
   const showReopening=query.area==="reaberturas";
   if((showGrades&&!canReadGrades)||(showReopening&&!canReopen)|| (showGrades&&query.pauta==="oficial"))notFound();
-  const canAssign=authority.membershipRole==="diretor_pedagogico"&&authority.capabilities.includes("teachers.assign");
+  const canAssign=isDirectorRole(authority.membershipRole)&&authority.capabilities.includes("teachers.assign");
   const canReadTimetables=canAssign&&authority.capabilities.includes("schedules.read");
   const showTimetables=query.area==="horarios";
   if(showTimetables&&!canReadTimetables)notFound();
@@ -157,8 +157,8 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   if(showCalendar&&(!exactPedagogical||!canAccessDirectorArea(authority,"calendario")))notFound();
   const showDashboard=exactPedagogical&&(query.area===undefined||query.area==="dashboard");
   if(exactPedagogical&&query.area==="curriculo"&&!canOpenCurriculum)notFound();
-  // This is the dedicated pedagogical directory; the Director-General keeps
-  // the canonical operations list. Opening the area directly is not a grant.
+  // Both institutional directors use the same academic directory; the
+  // live authority and resource scope remain mandatory for both.
   if(showClasses&&!canAccessDirectorArea(authority,"turmas"))notFound();
   if(showAssignments&&!showClasses&&!canAssign)notFound();
   // Same canonical active-year order as the assignment writer. RLS scopes
@@ -288,7 +288,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
     .order("nome").order("id").limit(51):null;
   const title = authority.membershipRole === "diretor" ? "Direcção da escola" : "Direcção Pedagógica";
 
-  const activeHref=exactPedagogical?pedagogicalActiveHref(escolaId,query.area):items[0].href;
+  const activeHref=exactPedagogical||showClasses||showTimetables?pedagogicalActiveHref(escolaId,query.area):items[0].href;
   const orderedItems=exactPedagogical?pedagogicalNavigation(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas):items;
   const settingsLinks=exactPedagogical&&query.area==="configuracoes"?pedagogicalSettingsLinks(authority,escolaId,authority.userId,canOpenCurriculum,availableAreas):{};
   if(query.area==="configuracoes"&&!Object.keys(settingsLinks).length)notFound();

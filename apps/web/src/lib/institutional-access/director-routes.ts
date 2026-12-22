@@ -85,11 +85,16 @@ export const DIRECTOR_AREA_CAPABILITIES = {
   arquivo:["classes.read","documents.academic.read","attendance.read","schedules.read","curriculum.read","reports.academic"],
 } as const;
 
+// The General Director joins only the explicitly certified class/timetable
+// workspace. Other academic domain launches keep their separate gates.
+const generalDirectorAreas: ReadonlySet<DirectorArea> = new Set(["dashboard","curriculo","turmas","horarios"]);
+
 export function directorRouteAlias(suffix: string, role: unknown): DirectorArea | null {
-  if (role !== "diretor_pedagogico") return null;
+  if (!isDirectorRole(role)) return null;
   const normalized = suffix.replace(/\/$/, "");
-  if (/^\/operacoes\/classes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(normalized)) return "classes";
-  return pedagogicalAliases.get(normalized) ?? null;
+  if (role === "diretor_pedagogico" && /^\/operacoes\/classes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(normalized)) return "classes";
+  const area = pedagogicalAliases.get(normalized);
+  return area && (role === "diretor_pedagogico" || generalDirectorAreas.has(area)) ? area : null;
 }
 
 export function isDirectorSchoolPath(suffix: string, role?: unknown): boolean {
@@ -105,9 +110,10 @@ export function rewriteDirectorQuery(query: URLSearchParams, area: DirectorArea)
 }
 
 export function canAccessDirectorArea(authority: InstitutionalAuthority | null, area: unknown): boolean {
-  if (!authority || authority.membershipRole !== "diretor_pedagogico") return false;
+  if (!authority || !isDirectorRole(authority.membershipRole)) return false;
   const selected = area === undefined ? "dashboard" : area;
   if (typeof selected !== "string" || !Object.prototype.hasOwnProperty.call(DIRECTOR_AREA_CAPABILITIES, selected)) return false;
+  if (authority.membershipRole === "diretor" && !generalDirectorAreas.has(selected as DirectorArea)) return false;
   if (selected === "configuracoes") return authority.capabilities.includes("dashboard.read") &&
     (["oferta","curriculo","avaliacao","configuracao-calendario","fluxos"] as const).some(area=>canAccessDirectorArea(authority,area));
   return DIRECTOR_AREA_CAPABILITIES[selected as DirectorArea].every(capability => authority.capabilities.includes(capability));
@@ -116,7 +122,12 @@ export function canAccessDirectorArea(authority: InstitutionalAuthority | null, 
 export function directorNavigation(authority: InstitutionalAuthority | null, schoolId: string, userId: string): NavItem[] {
   if (!authority || authority.schoolId !== schoolId || authority.userId !== userId ||
       !isDirectorRole(authority.membershipRole) || !authority.capabilities.includes("dashboard.read")) return [];
-  return [{href: getDefaultK12PortalPathForRole(authority.membershipRole, schoolId), label: "Dashboard", icon: "LayoutDashboard"}];
+  const items: NavItem[] = [{href: getDefaultK12PortalPathForRole(authority.membershipRole, schoolId), label: "Dashboard", icon: "LayoutDashboard"}];
+  if (authority.membershipRole === "diretor") {
+    if (canAccessDirectorArea(authority,"turmas")) items.push({href:pedagogicalActiveHref(schoolId,"turmas"),label:"Turmas",icon:"Users",section:"Académico"});
+    if (canAccessDirectorArea(authority,"horarios")) items.push({href:pedagogicalActiveHref(schoolId,"horarios"),label:"Horários",icon:"CalendarDays",section:"Académico"});
+  }
+  return items;
 }
 
 /** The settings hub and sidebar share the exact same authorized destinations.
