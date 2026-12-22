@@ -26,12 +26,13 @@ type TurmaItem = {
 type DisciplinaItem = {
   id: string
   disciplina?: { id?: string | null; nome?: string | null } | null
-  meta?: { periodos_ativos?: number[] | null } | null
+  meta?: { periodos_ativos?: number[] | null; entry_unavailable?: string | null } | null
 }
 
 const gradeEntryUnavailableCopy:Record<string,string>={
   technical_curriculum_unresolved:"Confirme o currículo técnico publicado desta turma antes de lançar notas.",
   technical_grid_unavailable:"A grelha de notas do ensino técnico-profissional ainda não está disponível nesta área.",
+  technical_quarter_snapshot_unsupported:"Confirme o modelo trimestral da disciplina antes de lançar notas.",
   regime_unresolved:"Confirme o currículo publicado desta turma antes de lançar notas.",
   qualitative_grid_unavailable:"Esta turma usa avaliação qualitativa. A grelha numérica não se aplica.",
 }
@@ -268,14 +269,14 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
     if(pedagogical&&!currentEntry)return
     if (!disciplinaId) {
       if(individualMatriculaId){
-        const first=disciplinasFiltradas.find(item=>item.disciplina?.id)?.disciplina?.id;
+        const first=disciplinasFiltradas.find(item=>item.disciplina?.id&&!item.meta?.entry_unavailable)?.disciplina?.id;
         if(first){setDisciplinaId(first);return;}
       }
       setTurmaDisciplinaId(null)
       setDisciplinaNome(null)
       return
     }
-    const selected = disciplinasFiltradas.find((disc) => disc.disciplina?.id === disciplinaId)
+    const selected = disciplinasFiltradas.find((disc) => disc.disciplina?.id === disciplinaId&&!disc.meta?.entry_unavailable)
     setTurmaDisciplinaId(selected?.id ?? null)
     setDisciplinaNome(selected?.disciplina?.nome ?? null)
     if (!selected) setDisciplinaId("")
@@ -527,8 +528,8 @@ function SecretariaNotasContent({schoolId,individual,embedded,onSaved,beforeClos
         >
           <option value="">Selecione a disciplina</option>
           {disciplinasFiltradas.map((disciplina) => (
-            <option key={disciplina.id} value={disciplina.disciplina?.id ?? ""}>
-              {disciplina.disciplina?.nome ?? "Disciplina"}
+            <option key={disciplina.id} value={disciplina.disciplina?.id ?? ""} disabled={Boolean(disciplina.meta?.entry_unavailable)}>
+              {disciplina.disciplina?.nome ?? "Disciplina"}{disciplina.meta?.entry_unavailable?" · Modelo por confirmar":""}
             </option>
           ))}
         </select>}
