@@ -3,7 +3,7 @@ import { aggregatePautaComponentes, buildPautaComponentes, calcularPautaMt, type
 
 type Modelo = Parameters<typeof resolvePeriodComponents>[0]
 type Term = 1 | 2 | 3
-export type DocumentGradeRow = PautaNotaRow & {
+export type DocumentGradeRow = Omit<PautaNotaRow, 'avaliacoes'> & {
   id: string
   avaliacoes: ({ trimestre: number | null; tipo?: string | null; nome?: string | null; peso?: number | null }) |
     Array<{ trimestre: number | null; tipo?: string | null; nome?: string | null; peso?: number | null }> | null
