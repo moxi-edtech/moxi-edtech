@@ -323,7 +323,7 @@ export async function handleAtribuirProfessor(
       })
       const errorMessage = msg.includes('PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED')
         ? 'Esta disciplina já está no horário. Atribua pelo quadro de horários para manter os dados sincronizados.'
-        : msg.includes("professor ocupado no horário do rascunho") ? "Professor ocupado neste horário. Escolha outro professor ou ajuste o horário da turma. Nenhuma atribuição foi alterada." : /HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(msg) ? 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.' : msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
+        : msg.includes("professor ocupado no horário do rascunho") ? "Professor ocupado neste horário. Escolha outro professor ou ajuste o horário da turma. Nenhuma atribuição foi alterada." : /HORARIO_REVISION_STALE|HORARIO_SYNC_SLOT_REMOVED/.test(msg) ? 'Os tempos do horário mudaram. Actualize o quadro e tente novamente. Nenhuma atribuição foi alterada.' : /HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(msg) ? 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.' : msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
         ? 'O professor já está ocupado nesse horário noutra disciplina ou turma.'
         : msg.includes('ALREADY_ASSIGNED')
           ? 'O professor actual mudou. Actualize a turma antes de continuar.'
