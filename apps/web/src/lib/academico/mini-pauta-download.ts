@@ -2,6 +2,8 @@ import type { MiniPautaPayload } from "@/hooks/useOfficialDocs";
 import { calculateMfdTransicao } from "./raa-formulas";
 import {
   calculateGradePreview,
+  requiredGradeComponents,
+  missingGradeComponents,
   parseGradeAverageMode,
   type GradeAverageMode,
 } from "./grade-completeness";
@@ -89,12 +91,15 @@ export function buildMiniPautaPayload(input: {
       mostrarTrimestresInativos: input.mostrarTrimestresInativos ?? false,
       conferencia: false,
       componentesPorTrimestre: input.componentes?.length
-        ? { [input.trimestre]: input.componentes }
+        ? { [input.trimestre]: requiredGradeComponents(input.componentes) ?? input.componentes }
         : undefined,
       notaCorte: input.notaCorte ?? null,
     },
     alunos: input.linhas.map((row, index) => {
-      const mt = row.is_isento
+      const required = requiredGradeComponents(input.componentes)
+      const values = { mac1: row.mac1 ?? null, npp1: row.npp1 ?? null, npt1: row.npt1 ?? null }
+      const incomplete = input.componentes !== undefined && (!required || missingGradeComponents(values, required).length > 0)
+      const mt = row.is_isento || incomplete
         ? null
         : row.mt1 ??
           calculateGradePreview(
@@ -106,7 +111,7 @@ export function buildMiniPautaPayload(input: {
       const activo = {
         mac: row.mac1 ?? null,
         npt: row.npt1 ?? null,
-        mt,
+        mt: parseGradeAverageMode(input.mediaModo) === 'deferred' ? null : mt,
         componentes: {
           MAC: row.mac1 ?? null,
           NPP: row.npp1 ?? null,
