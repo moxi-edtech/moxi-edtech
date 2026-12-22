@@ -35,7 +35,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (error?.code === "42501") return fail("Não tem permissão para configurar este tempo nas turmas seleccionadas.", 403);
   if (error?.message === "HORARIO_ESPECIAL_DISCIPLINA_INDISPONIVEL") return fail("A disciplina não está no currículo publicado de todas as turmas seleccionadas.", 409);
   if (error?.message === "HORARIO_ESPECIAL_CLASSES_DIFERENTES") return fail("Seleccione outra turma da mesma classe.", 409);
-  if (error?.code === "40001") return fail("O quadro está a ser alterado. Tente novamente.", 409);
+  if (error?.code === "40001" || (error?.code === "PT409" && /^HORARIO_(?:STALE|RETRY|REVISION_STALE|COMBINED_STALE)\b/.test(error.message ?? ""))) return fail("O quadro está a ser alterado. Tente novamente.", 409);
   if (error?.code === "PGRST202") return fail("Os tempos específicos ainda não estão disponíveis.", 503);
   if (error || !result?.slot_id) return fail("Não foi possível confirmar o novo tempo.", 409);
   return NextResponse.json({ ok: true, item: result }, { headers });
