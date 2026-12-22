@@ -105,8 +105,14 @@ export function buildDirectorNotificacao(
   }
 }
 
-/** Papéis que recebem: DG e DP da escola. DP só académico — todas as chaves acima são. */
-export const DIRECTOR_ROLES = ["diretor", "diretor_pedagogico"] as const;
+/**
+ * Papéis que recebem: DG e DP da escola. DP só académico — todas as chaves acima são.
+ * Hoje o perfil Director Geral é admin_financeiro (David 22/12; nenhuma
+ * escola activa tem vínculo diretor, e admin_escola não é o DG — contas QA
+ * incluídas). financeiro (sem admin_) é outro papel e fica fora. Dedupe em
+ * filterDirectorRecipients: quem acumula papéis recebe uma vez.
+ */
+export const DIRECTOR_ROLES = ["diretor", "admin_financeiro", "diretor_pedagogico"] as const;
 
 export function filterDirectorRecipients<T extends { user_id: string; role?: string | null }>(
   recipients: readonly T[],
@@ -120,3 +126,4 @@ export function filterDirectorRecipients<T extends { user_id: string; role?: str
     return true;
   });
 }
+

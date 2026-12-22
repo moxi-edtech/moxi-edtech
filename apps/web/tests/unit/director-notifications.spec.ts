@@ -6,9 +6,11 @@ import { planDirectorDigest } from "../../src/lib/notificacoes/director-digest";
 
 test("destinatários: só DG+DP, sem actor, sem duplicados, sem financeiro", () => {
   const out = filterDirectorRecipients([
+    { user_id: "dg", role: "admin_financeiro" },
     { user_id: "dg", role: "diretor" },
     { user_id: "dp", role: "diretor_pedagogico" },
-    { user_id: "fin", role: "admin_financeiro" },
+    { user_id: "fin", role: "financeiro" },
+    { user_id: "adm", role: "admin_escola" },
     { user_id: "sec", role: "secretaria" },
     { user_id: "dg", role: "diretor" },
     { user_id: "actor", role: "diretor" },
@@ -113,7 +115,7 @@ test("professor: só as suas pendências, agrupadas num e-mail, com link", () =>
   assert.equal(plan.send, true);
   assert.equal(plan.marco, "3d");
   assert.match(plan.subject ?? "", /2 pautas/);
-  assert.match(plan.text ?? "", /10\.ª A · Matemática: 5 notas em falta/);
+  assert.match(plan.text ?? "", /10\.ª A — Matemática: 5 notas em falta/);
   assert.match(plan.text ?? "", /Lançar: https:\/\/app\.klasse\.ao\/lancar\/1/);
   assert.doesNotMatch(plan.text ?? "", /Química|9\.ª D|8\.ª E/);
 });

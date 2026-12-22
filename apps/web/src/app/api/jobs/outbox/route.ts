@@ -15,7 +15,7 @@ import {
 } from "@/lib/server/whatsappUtility";
 import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
 import { requireFinanceChargeMessages } from "@/lib/school-profile/guards";
-import { sendMail, buildLifecycleReminderEmail } from "@/lib/mailer";
+import { sendMail, buildLifecycleReminderEmail, buildKlasseEmailHtml } from "@/lib/mailer";
 import { billingEmailCopy } from "@/lib/billing/subscription-email";
 import { registeredPaymentEmail } from "@/lib/financeiro/manual-email";
 import { outboxErrorCode } from "@/lib/server/outbox-error";
@@ -764,7 +764,7 @@ async function sendExpedienteSummary(admin: NonNullable<ReturnType<typeof getAdm
   const portal= ["admin_financeiro","admin_secretaria","admin_secretario"].includes(member.data.papel)?"operacoes":"admin";
   const link="https://app.klasse.ao/escola/"+encodeURIComponent(event.escola_id)+"/"+portal+"/fecho-diario?date="+encodeURIComponent(row.day_key);
   const text="Expediente de "+row.day_key+" concluído. Registos: "+row.operation_count+" (humanos: "+row.human_count+", automáticos: "+row.system_count+"). Registos de negócio distintos: "+row.business_count+". Consulte: "+link;
-  const result=await sendMail({to:data.user.email,subject:"KLASSE · Fecho diário "+row.day_key,text,html:"<p>"+text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")+"</p>",idempotencyKey:key});
+  const result=await sendMail({to:data.user.email,subject:"KLASSE · Fecho diário "+row.day_key,text,html:buildKlasseEmailHtml({title:"Fecho diário "+row.day_key,text,action:{label:"Consultar fecho diário",url:link}}),idempotencyKey:key});
   if(!result.ok)throw new Error("expediente email delivery failed");
 }
 
@@ -814,7 +814,7 @@ async function sendManualTuitionConfirmation(admin: NonNullable<ReturnType<typeo
   const to=registeredPaymentEmail(aluno?.email,aluno?.encarregado_email);
   if(!to)return;
   const text="A escola confirmou o pagamento da propina no KLASSE. Consulte o estado e o recibo no Portal do Aluno: https://app.klasse.ao";
-  const result=await sendMail({to,subject:"KLASSE · Pagamento de propina confirmado",text,html:'<p>A escola confirmou o pagamento da propina no KLASSE.</p><p>Consulte o estado e o recibo no <a href="https://app.klasse.ao">Portal do Aluno</a>.</p>',idempotencyKey:event.idempotency_key??event.id});
+  const result=await sendMail({to,subject:"KLASSE · Pagamento de propina confirmado",text,html:buildKlasseEmailHtml({title:"Pagamento de propina confirmado",text:"A escola confirmou o pagamento da propina no KLASSE.\n\nConsulte o estado e o recibo no Portal do Aluno.",action:{label:"Abrir Portal do Aluno",url:"https://app.klasse.ao"}}),idempotencyKey:event.idempotency_key??event.id});
   if(!result.ok)throw new Error("MANUAL_PAYMENT_EMAIL_FAILED");
 }
 
@@ -834,7 +834,7 @@ async function sendSaasBillingEmail(admin: NonNullable<ReturnType<typeof getAdmi
 async function sendGradeDeadlineDigestEmail(event: OutboxEvent) {
   const to=event.payload?.to, subject=event.payload?.subject, text=event.payload?.text;
   if(typeof to!=="string"||!to||typeof subject!=="string"||typeof text!=="string")throw new Error("GRADE_DEADLINE_DIGEST_CONTEXT_INVALID");
-  const html="<p>"+text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\n/g,"<br/>")+"</p>";
+  const html=buildKlasseEmailHtml({title:subject.replace(/^KLASSE\s*[—·-]\s*/,""),text});
   const result=await sendMail({to,subject,text,html,idempotencyKey:event.idempotency_key??event.id});
   if(!result.ok)throw new Error("GRADE_DEADLINE_DIGEST_EMAIL_FAILED");
 }

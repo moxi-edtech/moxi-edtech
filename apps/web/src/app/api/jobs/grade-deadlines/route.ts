@@ -49,7 +49,11 @@ type SnapshotContract = {
   directores: Array<{ user_id: string; email: string | null }>;
   professores: Array<{ professor_id: string; user_id: string | null; email: string | null }>;
   pendencias: Array<{
-    professor_id: string; turma_nome: string; disciplina_nome: string;
+    professor_id: string; professor_nome?: string | null;
+    turma_nome: string; turma_classe_num?: number | null;
+    turma_curso_nome?: string | null; turma_turno?: string | null;
+    turma_letra?: string | null; disciplina_nome: string;
+    alunos_sem_notas?: number | null; alunos_total?: number | null;
     notas_em_falta: number; lancar_url: string | null;
   }>;
 };
@@ -129,6 +133,13 @@ async function runJob(req: Request) {
           professorId: p.professor_id, escolaId,
           trimestre: snapshot?.trimestre ?? 0,
           turmaNome: p.turma_nome, disciplinaNome: p.disciplina_nome,
+          turmaClasseNum: p.turma_classe_num ?? null,
+          turmaCursoNome: p.turma_curso_nome ?? null,
+          turmaTurno: p.turma_turno ?? null,
+          turmaLetra: p.turma_letra ?? null,
+          professorNome: p.professor_nome ?? null,
+          alunosSemNotas: p.alunos_sem_notas ?? null,
+          alunosTotal: p.alunos_total ?? null,
           notasEmFalta: p.notas_em_falta,
           prazoEfectivoEm: snapshot?.prazo_efectivo_em ?? null,
           lancarUrl: p.lancar_url,
