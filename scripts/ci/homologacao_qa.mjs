@@ -10,6 +10,10 @@ export const SCHOOLS={
  alfa:{school_id:"4089c237-b2f8-4317-b2d5-8a9db07284af",slug:"klasse-homologacao-alfa"},
  beta:{school_id:"bc4c3a28-d60d-43e7-b8f7-24604fe3dfce",slug:"klasse-homologacao-beta"}
 };
+export const CLASS_FIXTURES={
+ alfa:{"08600000-0000-4000-8000-000000001012":{students:8,subjects:11},"08600000-0000-4000-8000-000000001022":{students:8,subjects:11}},
+ beta:{"08600000-0000-4000-8000-000000002012":{students:8,subjects:9},"08600000-0000-4000-8000-000000002014":{students:8,subjects:9}}
+};
 export const ROLES=["diretor","diretor_pedagogico","admin_financeiro","admin_escola","secretaria","professor","aluno"];
 const DIRECTORS=new Set(["diretor","diretor_pedagogico","admin_financeiro"]);
 const STAFF=new Set([...DIRECTORS,"admin_escola","secretaria"]);
@@ -31,7 +35,8 @@ export function parseAccounts(raw){
   const school=config[name],known=SCHOOLS[name];
   require(exactKeys(school,["school_id","slug","class_ids","student_id","accounts"],["joint"]),"INVALID_SCHOOL_SCHEMA");
   require(school.school_id===known.school_id&&school.slug===known.slug,"UNAPPROVED_QA_SCHOOL");
-  require(Array.isArray(school.class_ids)&&school.class_ids.length>0&&school.class_ids.length<=10&&school.class_ids.every(validId),"MISSING_BASELINE_CLASSES");
+  const expectedClasses=Object.keys(CLASS_FIXTURES[name]);
+  require(Array.isArray(school.class_ids)&&school.class_ids.length===expectedClasses.length&&school.class_ids.every(id=>validId(id)&&expectedClasses.includes(id)),"MISSING_OR_UNAPPROVED_BASELINE_CLASSES");
   for(const id of school.class_ids){require(!classes.has(id),"DUPLICATE_OR_CROSS_SCHOOL_CLASS");classes.add(id);}
   require(validId(school.student_id)&&!students.has(school.student_id),"MISSING_OR_DUPLICATE_BASELINE_STUDENT");
   students.add(school.student_id);
@@ -113,6 +118,57 @@ export function assertGradeSummary(body,school){
   &&["concluida","por_concluir","notas_pendentes","sem_alunos","indisponivel"].every(k=>Number.isSafeInteger(body.summary[k])&&body.summary[k]>=0)
   &&["concluida","por_concluir","notas_pendentes","sem_alunos","indisponivel"].reduce((n,k)=>n+body.summary[k],0)===body.total,"GRADE_SUMMARY_SCOPE_OR_BASELINE_MISMATCH");
 }
+export function assertDirectoryPage(body,school,foreign,yearId,limit){
+ require(body?.ok===true&&body.context?.escolaId===school.school_id&&body.context?.anoLetivoId===yearId&&Array.isArray(body.items)
+  &&body.items.length<=limit&&body.total===body.items.length&&body.stats?.totalTurmas===body.items.length,"DIRECTORY_SCOPE_OR_PAGE");
+ const ids=body.items.map(x=>x?.id);
+ require(ids.every(validId)&&new Set(ids).size===ids.length&&!foreign.class_ids.some(id=>ids.includes(id)),"DIRECTORY_DUPLICATE_OR_FOREIGN_CLASS");
+ require(body.items.every(row=>row.escola_id===school.school_id&&row.session_id===yearId&&validId(row.curso_id)&&validId(row.classe_id)
+  &&typeof row.nome==="string"&&row.nome.length>0&&typeof row.curso_nome==="string"&&row.curso_nome.length>0
+  &&typeof row.classe_nome==="string"&&row.classe_nome.length>0&&Number.isSafeInteger(row.ocupacao_atual)&&row.ocupacao_atual>=0),"DIRECTORY_INVALID_ROW");
+ require(body.stats.totalAlunos===body.items.reduce((n,row)=>n+row.ocupacao_atual,0),"DIRECTORY_COUNT_MISMATCH");
+ require(body.next_cursor===null||(typeof body.next_cursor==="string"&&body.next_cursor.length<=550&&body.items.length===limit&&body.next_cursor===body.items.at(-1).nome+","+body.items.at(-1).id),"DIRECTORY_CURSOR_INVALID");
+ return body.items;
+}
+export async function certifyClassDirectory(read,school,foreign,yearId,fixtures){
+ require(validId(yearId),"DIRECTORY_YEAR_UNAVAILABLE");
+ const seen=new Map();
+ const cursors=new Set();
+ let cursor=null,complete=false;
+ for(let i=0;i<20;i++){
+  const q=new URLSearchParams({ano_letivo_id:yearId,limit:"1"});
+  if(cursor)q.set("cursor",cursor);
+  const reply=await read(q);
+  const rows=assertDirectoryPage(reply,school,foreign,yearId,1);
+  for(const row of rows){require(!seen.has(row.id),"DIRECTORY_CURSOR_DUPLICATE");seen.set(row.id,row);}
+  if(reply.next_cursor===null){complete=true;break;}
+  require(!cursors.has(reply.next_cursor),"DIRECTORY_CURSOR_STALLED");cursors.add(reply.next_cursor);cursor=reply.next_cursor;
+ }
+ require(complete,"DIRECTORY_CURSOR_LIMIT_EXCEEDED");
+ for(const id of school.class_ids){
+  const row=seen.get(id);
+  require(row&&row.ocupacao_atual===fixtures[id]?.students,"DIRECTORY_BASELINE_COUNT_MISMATCH");
+  // Search by course and class text independently, with selected scope filters.
+  for(const [search,filter] of [[row.curso_nome,"curso_id"],[row.classe_nome,"classe_id"]]){
+   const q=new URLSearchParams({ano_letivo_id:yearId,limit:"20",busca:search,[filter]:row[filter]});
+   const reply=await read(q);
+   const matches=assertDirectoryPage(reply,school,foreign,yearId,20);
+   const matched=matches.find(x=>x.id===id);
+   require(matched&&matched.ocupacao_atual===fixtures[id].students&&matches.every(x=>x[filter]===row[filter]),"DIRECTORY_SEARCH_FILTER_MISMATCH");
+  }
+ }
+}
+export function assertAssignmentRead(body,turmaId,expectedSubjects){
+ require(body?.ok===true&&Array.isArray(body.items)&&body.total===expectedSubjects&&body.items.length===expectedSubjects,"ASSIGNMENT_BASELINE_UNAVAILABLE");
+ require(body.items.every(row=>validId(row?.id)&&validId(row.curso_matriz_id)&&validId(row.disciplina?.id)
+  &&row.curriculo_status==="published"&&(row.professor?.id===null||validId(row.professor?.id))
+  &&(!row.turma||row.turma.id===turmaId)),"ASSIGNMENT_INVALID_OFFERING");
+ const matrices=body.items.map(row=>row.curso_matriz_id);
+ const subjects=body.items.map(row=>row.disciplina.id);
+ require(new Set(matrices).size===matrices.length&&new Set(subjects).size===subjects.length,"ASSIGNMENT_DUPLICATE_OFFERING");
+ // In-memory canonical fingerprint only. Never include it in printed QA logs.
+ return JSON.stringify(body.items.map(row=>[row.id,row.curso_matriz_id,row.disciplina.id,row.professor.id]).sort((a,b)=>a[0].localeCompare(b[0])));
+}
 export function assertJointProposal(body,fixture,yearId){
  require(body?.ok===true&&body.turmaId===fixture.target_class_id&&body.yearId===yearId&&Array.isArray(body.items),"JOINT_PROPOSALS_UNAVAILABLE");
  const row=body.items.find(x=>x?.matrixId===fixture.matrix_id);
@@ -120,6 +176,8 @@ export function assertJointProposal(body,fixture,yearId){
 }
 const scopedPath=(school,suffix)=>"/escola/"+school.school_id+suffix;
 const rosterPath=school=>"/api/escolas/"+school.school_id+"/horarios/overview";
+const directoryPath=school=>"/api/escolas/"+school.school_id+"/turmas";
+const assignmentPath=(school,turma)=>"/api/secretaria/turmas/"+turma+"/disciplinas?"+new URLSearchParams({escola_id:school.school_id,view:"atribuicoes"});
 const gradePath=school=>"/api/secretaria/notas/acompanhamento?school="+school.school_id+"&state=todos&page=1";
 function apiUrl(relative){
  require(typeof relative==="string"&&relative.startsWith("/api/")&&!relative.startsWith("//"),"UNAPPROVED_API_PATH");
@@ -172,7 +230,7 @@ async function checked(results,identity,label,op){
  try{await op();logCheck(results,identity,label,true);}
  catch(e){logCheck(results,identity,label,false,e instanceof QaFailure?e.code:"BROWSER_OR_TRANSPORT_FAILURE");}
 }
-async function runRole(browser,results,schoolName,school,foreign,role,access){
+async function runRole(browser,results,schoolName,school,foreign,role,access,assignmentEvidence){
  const identity=schoolName+"/"+role;
  const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1280,height:900},acceptDownloads:false});
  try{
@@ -205,6 +263,28 @@ async function runRole(browser,results,schoolName,school,foreign,role,access){
      require(rosterNames.length===school.class_ids.length,"OWN_CLASS_BASELINE_UNAVAILABLE");
      await positivePage(page,school,"/operacoes/turmas",rosterNames);
     });
+    if(role==="admin_financeiro"){
+     await checked(results,identity,"own-class-directory-pagination-count-search",async()=>{
+      await certifyClassDirectory(async q=>{
+       const res=await get(context,directoryPath(school)+"?"+q,access);
+       statusCode(res.status,[200]);return res.body;
+      },school,foreign,yearId,CLASS_FIXTURES[schoolName]);
+     });
+    }
+    if(role==="diretor"||role==="diretor_pedagogico"){
+     await checked(results,identity,"own-assignment-modal-offerings",async()=>{
+      const fingerprints=[];
+      for(const turma of school.class_ids){
+       const res=await get(context,assignmentPath(school,turma),access);
+       statusCode(res.status,[200]);
+       fingerprints.push([turma,assertAssignmentRead(res.body,turma,CLASS_FIXTURES[schoolName][turma].subjects)]);
+      }
+      assignmentEvidence[role]=JSON.stringify(fingerprints.sort((a,b)=>a[0].localeCompare(b[0])));
+     });
+     await checked(results,identity,"foreign-class-assignment-modal-denied",async()=>{
+      await denial(await get(context,assignmentPath(school,foreign.class_ids[0]),access));
+     });
+    }
     if(school.joint){
      await checked(results,identity,"joint-conflict-read-only",async()=>{
       require(validId(yearId),"JOINT_YEAR_UNAVAILABLE");
@@ -216,6 +296,7 @@ async function runRole(browser,results,schoolName,school,foreign,role,access){
     }
    }
   }else{
+   await checked(results,identity,"own-class-directory-denied",async()=>denial(await get(context,directoryPath(school),access)));
    await checked(results,identity,"own-admin-timetable-denied",async()=>denial(await get(context,rosterPath(school),access)));
    await checked(results,identity,"own-admin-grade-denied",async()=>denial(await get(context,gradePath(school),access)));
    if(role==="professor"){
@@ -232,6 +313,7 @@ async function runRole(browser,results,schoolName,school,foreign,role,access){
     await checked(results,identity,"foreign-student-timetable-denied",async()=>denial(await get(context,"/api/aluno/horario?studentId="+foreign.student_id,access)));
    }
   }
+  await checked(results,identity,"foreign-school-class-directory-denied",async()=>denial(await get(context,directoryPath(foreign),access)));
   await checked(results,identity,"foreign-school-timetable-denied",async()=>denial(await get(context,rosterPath(foreign),access)));
   await checked(results,identity,"foreign-school-grade-denied",async()=>denial(await get(context,gradePath(foreign),access)));
  }finally{await context.close();}
@@ -253,11 +335,15 @@ async function main(){
   console.log("QA candidate "+process.env.STAGE_HEAD+" app "+process.env.STAGE_APP_VERSION+" auth "+process.env.STAGE_AUTH_VERSION);
   for(const name of Object.keys(SCHOOLS)){
    const foreign=config[name==="alfa"?"beta":"alfa"];
+   const assignmentEvidence={};
    for(const role of ROLES){
     // Avoid repeated login bursts against the existing Auth rate limiter.
     if(results.length)await sleep(16000);
-    await runRole(browser,results,name,config[name],foreign,role,access);
+    await runRole(browser,results,name,config[name],foreign,role,access,assignmentEvidence);
    }
+   await checked(results,name+"/directors","assignment-modal-parity",()=>{
+    require(assignmentEvidence.diretor&&assignmentEvidence.diretor===assignmentEvidence.diretor_pedagogico,"ASSIGNMENT_ROLE_PARITY_MISMATCH");
+   });
   }
  }finally{await browser.close();}
  const failed=results.filter(x=>!x.pass).length;
