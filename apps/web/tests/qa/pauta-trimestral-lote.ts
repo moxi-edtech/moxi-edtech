@@ -12,7 +12,12 @@ const DISCIPLINAS = [
   'Língua Portuguesa', 'Matemática', 'Inglês', 'História', 'Geografia',
   'Biologia', 'Química', 'Física', 'Educação Física', 'Filosofia',
   'Economia', 'Contabilidade', 'Informática', 'Empreendedorismo',
-].map((nome, i) => ({ id: `d${i + 1}`, nome }))
+].map((nome, i) => ({
+  id: `d${i + 1}`,
+  nome,
+  // Comunicação Social / técnico: MAC/NPP/NPT; restantes MAC/NPT.
+  componentes: i >= 11 ? ['MAC', 'NPP', 'NPT'] : ['MAC', 'NPT'],
+}))
 
 const metadata = {
   provincia: 'Benguela',
@@ -41,7 +46,10 @@ function payloadGeral(totalAlunos: number): PautaGeralPayload {
       idade: 17,
       sexo: i % 2 ? 'F' : 'M',
       disciplinas: Object.fromEntries(
-        DISCIPLINAS.map((d) => [d.id, { mac: 12, npt: 14, mt: 13 }]),
+        DISCIPLINAS.map((d) => [d.id, {
+          mac: 12, npp: 11, npt: 14, mt: 13,
+          componentes: Object.fromEntries(d.componentes.map((c) => [c, c === 'NPP' ? 11 : c === 'MAC' ? 12 : 14])),
+        }]),
       ),
       obs: '-',
     })),
@@ -70,6 +78,6 @@ async function main() {
   zip.append(Buffer.from(pdf), { name: 'turma.pdf' })
   zip.append(manifest, { name: 'manifest.json' })
   await Promise.all([finished(output), zip.finalize()])
-  console.log('Rendered 60 × 14 on 4 A3 pages and archived with SHA-256 manifest')
+  console.log('Rendered 60 × 14 (mixed MAC/NPT + MAC/NPP/NPT) on 4 A3 pages and archived with SHA-256 manifest')
 }
 main().catch((err) => { console.error(err); process.exitCode = 1 })

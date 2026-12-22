@@ -14,6 +14,13 @@ BEGIN
  IF EXISTS(SELECT FROM klasse_private.pauta_cells_v2(gen_random_uuid(),x.y,ARRAY[x.tid])) THEN RAISE EXCEPTION 'cross school'; END IF;
  BEGIN PERFORM public.document_gaps_v2(x.s,x.y,ARRAY[x.tid],true); RAISE EXCEPTION 'anonymous allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.teacher_completion_v2(x.s,x.tdid,x.pid); RAISE EXCEPTION 'anonymous teacher allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.document_gaps_v2(x.s,x.y,ARRAY[x.tid],true,1); RAISE EXCEPTION 'anonymous term allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_pedagogical_document_classes_v2(x.s,x.y,1,0); RAISE EXCEPTION 'anonymous classes v2 allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM public.klasse_pedagogical_document_pending_v2(x.s,x.y,x.tid,1,0); RAISE EXCEPTION 'anonymous pending v2 allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF klasse_private.pauta_components_v2(x.s,x.tdid,'{"tipo":"trimestral","estado":"pendente_modelo"}',1) IS NOT NULL
+ THEN RAISE EXCEPTION 'pending model must stay pending'; END IF;
+ IF klasse_private.pauta_components_v2(x.s,x.tdid,'{"tipo":"estagio","estado":"resolvido","componentes":[{"code":"EST"}]}',1) IS NOT NULL
+ THEN RAISE EXCEPTION 'non-quarterly regime must not gain components'; END IF;
  SELECT count(*) INTO before_count FROM public.notas WHERE escola_id=x.s;
  INSERT INTO public.alunos(escola_id,nome) VALUES(x.s,'QA Revalidação transaccional') RETURNING id INTO dest;
  INSERT INTO public.matriculas(escola_id,turma_id,session_id,ano_letivo,aluno_id,ativo,status,numero_chamada)

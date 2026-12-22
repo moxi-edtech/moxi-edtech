@@ -86,6 +86,28 @@ describe('pautas no servidor com pdf-lib', () => {
     await verificarA3(await renderPautaGeralPdf(payloadGeral(60)), 4)
   })
 
+  it('pauta geral técnica mista: NPP por disciplina sem partir o A3', async () => {
+    const payload = payloadGeral(60)
+    payload.disciplinas = DISCIPLINAS.map((d, i) => ({
+      ...d,
+      componentes: i >= 11 ? ['MAC', 'NPP', 'NPT'] : ['MAC', 'NPT'],
+    }))
+    for (const aluno of payload.alunos) {
+      for (const disciplina of payload.disciplinas) {
+        aluno.disciplinas[disciplina.id] = {
+          mac: 12, npp: 11, npt: 14, mt: 13,
+          componentes: Object.fromEntries(
+            disciplina.componentes!.map((c) => [c, c === 'NPP' ? 11 : c === 'MAC' ? 12 : 14]),
+          ),
+        }
+      }
+    }
+    await verificarA3(await renderPautaGeralPdf(payload), 4)
+    const pdf = readFileSync(new URL('../../src/lib/pedagogico/pauta-pdf.ts', import.meta.url), 'utf8')
+    assert.match(pdf, /subRotulosDe/)
+    assert.match(pdf, /disciplina\.componentes/)
+  })
+
   it('pauta anual: 60 alunos x 14 disciplinas em 4 páginas A3', async () => {
     await verificarA3(await renderPautaAnualPdf(payloadAnual(60)), 4)
   })

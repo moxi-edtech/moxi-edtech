@@ -67,7 +67,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $body$
  SELECT o.tdid,o.pid,CASE WHEN upper(btrim(a.tipo))='PT' THEN 'NPT' ELSE upper(btrim(a.tipo)) END code,
  min(a.id::text)::uuid aid,count(DISTINCT r.mid) done
  FROM offers o JOIN public.avaliacoes a ON a.escola_id=s AND a.turma_disciplina_id=o.tdid AND a.periodo_letivo_id=o.pid AND a.trimestre=o.term
- LEFT JOIN public.notas n ON n.avaliacao_id=a.id AND n.escola_id=s AND n.valor IS NOT NULL
+ LEFT JOIN public.notas n ON n.avaliacao_id=a.id AND n.escola_id=s AND (n.valor IS NOT NULL OR n.is_isento)
  LEFT JOIN roster r ON r.tdid=o.tdid AND r.mid=n.matricula_id
  GROUP BY 1,2,3
  )
@@ -147,7 +147,7 @@ BEGIN
     SELECT 1 FROM public.escola_users eu
     WHERE eu.escola_id = p_escola_id AND eu.user_id = v_uid
       AND eu.papel = ANY(ARRAY['secretaria','admin_secretaria','admin_secretario',
-                               'admin','admin_escola','staff_admin','diretor'])
+                               'admin','admin_escola','staff_admin','diretor','diretor_pedagogico'])
   ) INTO v_assigned;
   IF NOT v_assigned THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Sem permissão para concluir esta pauta.';
@@ -195,7 +195,7 @@ BEGIN
         AND a.trimestre = v_trimestre
         AND (upper(trim(a.tipo)) = required.tipo
           OR (required.tipo IN ('NPT','PT') AND upper(trim(a.tipo)) IN ('NPT','PT')))
-        AND n.valor IS NOT NULL
+        AND (n.valor IS NOT NULL OR n.is_isento)
     );
   IF v_missing > 0 THEN
     RAISE EXCEPTION USING ERRCODE = 'P0001',
@@ -228,7 +228,7 @@ BEGIN
  IF p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000 OR p_q IS NULL OR length(p_q)>100
  OR p_state IS NULL OR p_state NOT IN ('todos','concluida','por_concluir','notas_pendentes','sem_alunos','indisponivel')
  THEN RAISE EXCEPTION 'SCHOOL_GRADE_PROGRESS_INVALID' USING ERRCODE='22023'; END IF;
- IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.concluir_pauta_trimestral(uuid,uuid,uuid)')) IS DISTINCT FROM '0bf32475345d7242ff550fbb66c81ef5'
+ IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.concluir_pauta_trimestral(uuid,uuid,uuid)')) IS DISTINCT FROM '37bd16ffe70d2e6f244621985117685e'
  THEN RAISE EXCEPTION 'SCHOOL_GRADE_PROGRESS_CONTRACT_CHANGED' USING ERRCODE='55000'; END IF;
  SELECT y.ano,p.numero INTO year_number,term
  FROM public.anos_letivos y JOIN public.periodos_letivos p ON p.ano_letivo_id=y.id AND p.escola_id=y.escola_id
@@ -300,7 +300,7 @@ BEGIN
   JOIN public.avaliacoes av ON av.id=n.avaliacao_id AND av.escola_id=n.escola_id
   JOIN offerings o ON o.id=av.turma_disciplina_id AND o.open_class
   WHERE n.escola_id=p_school AND av.periodo_letivo_id=p_period AND av.trimestre=term
-    AND n.valor IS NOT NULL
+    AND (n.valor IS NOT NULL OR n.is_isento)
  ), component_counts AS (
   SELECT o.id,required.tipo,count(r.matricula_id) AS total,
    count(r.matricula_id) FILTER(WHERE rec.matricula_id IS NOT NULL) AS recorded
@@ -413,7 +413,7 @@ BEGIN
  WITH page AS (
  SELECT turma_disciplina_id,disciplina_id,coalesce(disciplina_nome,'—') disciplina_nome,coalesce(tipo,'—') tipo,
  trimestre,avaliacao_id,coalesce(total_alunos,0) total_alunos,coalesce(notas_lancadas,0) notas_lancadas,coalesce(pendentes,0) pendentes,
- CASE WHEN avaliacao_id IS NULL THEN 'SEM_AVALIACAO' ELSE 'NOTAS_PENDENTES' END status,true has_pending
+ CASE WHEN tipo='MODELO_PENDENTE' THEN 'MODELO_PENDENTE' WHEN avaliacao_id IS NULL THEN 'SEM_AVALIACAO' ELSE 'NOTAS_PENDENTES' END status,true has_pending
  FROM klasse_private.pauta_cells_v2(p_school,p_year,ARRAY[p_turma]) WHERE true
  AND total_alunos>0 AND (avaliacao_id IS NULL OR pendentes>0)
  ORDER BY disciplina_nome,trimestre,turma_disciplina_id,tipo,avaliacao_id LIMIT 51 OFFSET p_offset
@@ -423,37 +423,114 @@ BEGIN
 END $function$
 ;
 
+-- Term-scoped variants for the selected-trimester document flow. The v1
+-- readers stay for existing consumers; v2 never lets future-trimester
+-- gaps block issuing the selected trimester.
+CREATE OR REPLACE FUNCTION public.klasse_pedagogical_document_classes_v2(p_school uuid, p_year uuid, p_term integer DEFAULT NULL, p_offset integer DEFAULT 0)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE result jsonb; more boolean; a jsonb; y public.anos_letivos%ROWTYPE;
+BEGIN
+ a:=public.klasse_institutional_membership_authority(p_school);
+ SELECT * INTO y FROM public.anos_letivos WHERE id=p_year AND escola_id=p_school;
+ IF NOT FOUND OR p_school IS DISTINCT FROM public.current_tenant_escola_id()
+ OR a->>'membership_role' IS DISTINCT FROM 'diretor_pedagogico'
+ OR a->>'school_id' IS DISTINCT FROM p_school::text OR a->>'user_id' IS DISTINCT FROM auth.uid()::text
+ OR NOT coalesce(a->'capabilities' ? 'documents.academic.read',false)
+ THEN RAISE EXCEPTION 'PEDAGOGICAL_DOCUMENT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF p_offset IS NULL OR p_offset<0 OR p_offset>100000 OR (p_term IS NOT NULL AND p_term NOT BETWEEN 1 AND 3) THEN
+ RAISE EXCEPTION 'PEDAGOGICAL_DOCUMENT_PAGE_INVALID' USING ERRCODE='22023'; END IF;
+ WITH page AS (
+ SELECT t.* FROM public.turmas t WHERE t.escola_id=p_school AND t.session_id=p_year
+ AND klasse_private.pedagogical_document_turma_scope(p_school,p_year,t.id,'documents.academic.read',false)
+ ORDER BY t.nome,t.id LIMIT 51 OFFSET p_offset
+ ), numbered AS (SELECT *,row_number() OVER(ORDER BY nome,id) rn FROM page),
+ gaps AS MATERIALIZED (
+ SELECT turma_id,count(*) n FROM klasse_private.pauta_cells_v2(p_school,p_year,
+  ARRAY(SELECT id FROM numbered WHERE rn<=50 AND y.ativo AND y.arquivado_em IS NULL))
+ WHERE pendentes>0 AND (p_term IS NULL OR trimestre=p_term) GROUP BY turma_id
+ ), rows AS (
+ SELECT t.rn,jsonb_build_object('id',t.id,'nome',coalesce(t.nome,'Turma'),
+ 'turma_codigo',coalesce(t.turma_codigo,t.turma_code),'curso',coalesce(c.nome,'—'),
+ 'turno',coalesce(t.turno,'—'),'ano_letivo',t.ano_letivo,'classe',coalesce(cl.nome,'—'),
+ 'status_validacao',t.status_validacao,'status_fecho',coalesce(t.status_fecho,'ABERTO'),
+ 'alunos',(SELECT count(*) FROM public.matriculas m WHERE m.escola_id=p_school AND m.turma_id=t.id
+  AND m.ano_letivo=y.ano AND m.session_id=p_year
+  AND lower(btrim(coalesce(m.status,'')))=ANY(CASE WHEN y.ativo AND y.arquivado_em IS NULL
+   THEN ARRAY['ativo','ativa','active'] ELSE ARRAY['ativo','ativa','active','concluido','concluida','transferido','transferida','trancado','trancada','desistente'] END)),
+ 'pendencias',CASE WHEN y.ativo AND y.arquivado_em IS NULL THEN
+  coalesce((SELECT n FROM gaps WHERE turma_id=t.id),0) ELSE 0 END) item
+ FROM numbered t LEFT JOIN public.cursos c ON c.id=t.curso_id AND c.escola_id=p_school
+ LEFT JOIN public.classes cl ON cl.id=t.classe_id AND cl.escola_id=p_school WHERE rn<=50
+ )
+ SELECT coalesce((SELECT jsonb_agg(item ORDER BY rn) FROM rows),'[]'::jsonb),
+ EXISTS(SELECT 1 FROM numbered WHERE rn>50) INTO result,more;
+ RETURN jsonb_build_object('items',result,'nextOffset',CASE WHEN more THEN p_offset+50 END,'year_id',p_year);
+END $function$
+;
+CREATE OR REPLACE FUNCTION public.klasse_pedagogical_document_pending_v2(p_school uuid, p_year uuid, p_turma uuid, p_term integer DEFAULT NULL, p_offset integer DEFAULT 0)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE result jsonb; more boolean;
+BEGIN
+ IF NOT klasse_private.pedagogical_document_turma_scope(p_school,p_year,p_turma,'documents.academic.read',false) THEN
+ RAISE EXCEPTION 'PEDAGOGICAL_DOCUMENT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+ IF p_offset IS NULL OR p_offset<0 OR p_offset>100000 OR (p_term IS NOT NULL AND p_term NOT BETWEEN 1 AND 3) THEN RAISE EXCEPTION 'PEDAGOGICAL_DOCUMENT_PAGE_INVALID' USING ERRCODE='22023'; END IF;
+ WITH page AS (
+ SELECT turma_disciplina_id,disciplina_id,coalesce(disciplina_nome,'—') disciplina_nome,coalesce(tipo,'—') tipo,
+ trimestre,avaliacao_id,coalesce(total_alunos,0) total_alunos,coalesce(notas_lancadas,0) notas_lancadas,coalesce(pendentes,0) pendentes,
+ CASE WHEN tipo='MODELO_PENDENTE' THEN 'MODELO_PENDENTE' WHEN avaliacao_id IS NULL THEN 'SEM_AVALIACAO' ELSE 'NOTAS_PENDENTES' END status,true has_pending
+ FROM klasse_private.pauta_cells_v2(p_school,p_year,ARRAY[p_turma]) WHERE true
+ AND total_alunos>0 AND (avaliacao_id IS NULL OR pendentes>0) AND (p_term IS NULL OR trimestre=p_term)
+ ORDER BY disciplina_nome,trimestre,turma_disciplina_id,tipo,avaliacao_id LIMIT 51 OFFSET p_offset
+ ), n AS(SELECT *,row_number() OVER(ORDER BY disciplina_nome,trimestre,turma_disciplina_id,tipo,avaliacao_id) rn FROM page)
+ SELECT coalesce(jsonb_agg(to_jsonb(n)-'rn' ORDER BY rn) FILTER(WHERE rn<=50),'[]'::jsonb),count(*)>50 INTO result,more FROM n;
+ RETURN jsonb_build_object('items',result,'nextOffset',CASE WHEN more THEN p_offset+50 END,'year_id',p_year);
+END $function$
+;
+REVOKE ALL ON FUNCTION public.klasse_pedagogical_document_classes_v2(uuid,uuid,integer,integer),
+ public.klasse_pedagogical_document_pending_v2(uuid,uuid,uuid,integer,integer) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_pedagogical_document_classes_v2(uuid,uuid,integer,integer),
+ public.klasse_pedagogical_document_pending_v2(uuid,uuid,uuid,integer,integer) TO authenticated;
+
 -- HTTP adapters share the same live cells. Never trust scope supplied by the caller.
-CREATE FUNCTION klasse_private.document_gaps_v2(s uuid,y uuid,classes uuid[],detail boolean)
+CREATE FUNCTION klasse_private.document_gaps_v2(s uuid,y uuid,classes uuid[],detail boolean,term int DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $body$
 DECLARE a jsonb; result jsonb;
 BEGIN
  IF auth.uid() IS NULL OR public.klasse_auth_session_live() IS NOT TRUE OR s IS DISTINCT FROM public.current_tenant_escola_id()
  OR coalesce(cardinality(classes),0) NOT BETWEEN 1 AND 50 OR (detail AND cardinality(classes)<>1)
+ OR (term IS NOT NULL AND term NOT BETWEEN 1 AND 3)
  THEN RAISE EXCEPTION 'DOCUMENT_SCOPE_DENIED' USING ERRCODE='42501'; END IF;
  a:=public.klasse_institutional_membership_authority(s);
  IF a->>'school_id' IS DISTINCT FROM s::text OR a->>'user_id' IS DISTINCT FROM auth.uid()::text
- OR NOT coalesce(a->>'membership_role' IN ('admin','admin_financeiro','admin_escola','diretor','secretaria','admin_secretaria','admin_secretario','staff_admin'),false)
+ OR NOT coalesce(a->>'membership_role' IN ('admin','admin_financeiro','admin_escola','diretor','secretaria','secretaria_financeiro','admin_secretaria','admin_secretario','staff_admin'),false)
  OR (SELECT count(*) FROM public.turmas t JOIN public.anos_letivos yr ON yr.id=t.session_id AND yr.escola_id=s
  WHERE t.id=ANY(classes) AND t.escola_id=s AND t.ano_letivo_id=y AND yr.id=y AND yr.ativo AND yr.arquivado_em IS NULL
  AND cc_security.allowed_turma(s,t.id,yr.ano))<>cardinality(classes)
  THEN RAISE EXCEPTION 'DOCUMENT_SCOPE_DENIED' USING ERRCODE='42501'; END IF;
  IF detail THEN
  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY disciplina_nome,trimestre,tipo,turma_disciplina_id),'[]') INTO result
- FROM klasse_private.pauta_cells_v2(s,y,classes) x WHERE pendentes>0;
+ FROM klasse_private.pauta_cells_v2(s,y,classes) x WHERE pendentes>0 AND (term IS NULL OR trimestre=term);
  ELSE
  SELECT jsonb_agg(to_jsonb(x)) INTO result FROM (
  SELECT t.id turma_id,coalesce(g.n,0) pendentes,
   (SELECT count(*) FROM public.matriculas m WHERE m.escola_id=s AND m.turma_id=t.id AND m.session_id=y AND m.ativo) alunos
  FROM unnest(classes) t(id) LEFT JOIN (
- SELECT turma_id,count(*) n FROM klasse_private.pauta_cells_v2(s,y,classes) WHERE pendentes>0 GROUP BY turma_id
+ SELECT turma_id,count(*) n FROM klasse_private.pauta_cells_v2(s,y,classes) WHERE pendentes>0 AND (term IS NULL OR trimestre=term) GROUP BY turma_id
  ) g ON g.turma_id=t.id) x;
  END IF;
  RETURN result;
 END $body$;
-CREATE FUNCTION public.document_gaps_v2(s uuid,y uuid,classes uuid[],detail boolean)
+CREATE FUNCTION public.document_gaps_v2(s uuid,y uuid,classes uuid[],detail boolean,term int DEFAULT NULL)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $body$
- SELECT klasse_private.document_gaps_v2(s,y,classes,detail)
+ SELECT klasse_private.document_gaps_v2(s,y,classes,detail,term)
 $body$;
 
 CREATE FUNCTION klasse_private.teacher_completion_v2(s uuid,tdid uuid,pid uuid)
@@ -482,9 +559,9 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $body
  SELECT klasse_private.teacher_completion_v2(s,tdid,pid)
 $body$;
 REVOKE ALL ON FUNCTION public.teacher_completion_v2(uuid,uuid,uuid),klasse_private.teacher_completion_v2(uuid,uuid,uuid),
- public.document_gaps_v2(uuid,uuid,uuid[],boolean),klasse_private.document_gaps_v2(uuid,uuid,uuid[],boolean) FROM PUBLIC,anon,service_role;
+ public.document_gaps_v2(uuid,uuid,uuid[],boolean,int),klasse_private.document_gaps_v2(uuid,uuid,uuid[],boolean,int) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.teacher_completion_v2(uuid,uuid,uuid),klasse_private.teacher_completion_v2(uuid,uuid,uuid),
- public.document_gaps_v2(uuid,uuid,uuid[],boolean),klasse_private.document_gaps_v2(uuid,uuid,uuid[],boolean) TO authenticated;
+ public.document_gaps_v2(uuid,uuid,uuid[],boolean,int),klasse_private.document_gaps_v2(uuid,uuid,uuid[],boolean,int) TO authenticated;
 NOTIFY pgrst,'reload schema';
 
 COMMIT;

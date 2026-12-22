@@ -82,7 +82,7 @@ type PautaDesenho<Aluno> = {
   emissao?: string | null;
   local: string;
   contexto: Array<{ rotulo: string; valor: string }>;
-  disciplinas: Array<{ id: string; nome: string }>;
+  disciplinas: Array<{ id: string; nome: string; subRotulos?: string[] }>;
   alunos: Aluno[];
   /** Rótulos das subcolunas de cada disciplina (MAC/NPT/MT, MT1…MFD). */
   subRotulos: string[];
@@ -130,8 +130,17 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
       const colUltima = cfg.ultimaColuna.largura;
       const areaDisciplinas =
         larguraTabela - colNum - cfg.larguraNome - colIdade - colSexo - colUltima;
-      const colDisciplina = cfg.disciplinas.length ? areaDisciplinas / cfg.disciplinas.length : 0;
-      const colNota = cfg.subRotulos.length ? colDisciplina / cfg.subRotulos.length : 0;
+      // Cada disciplina desenha os componentes do seu modelo efectivo
+      // (geral MAC/NPT/MT, técnico MAC/NPP/NPT/MT): a largura é
+      // proporcional ao número de subcolunas, nunca fixa por pauta.
+      const subRotulosDe = (disciplina: { subRotulos?: string[] }) =>
+        disciplina.subRotulos?.length ? disciplina.subRotulos : cfg.subRotulos;
+      const totalSubColunas = cfg.disciplinas.reduce(
+        (total, disciplina) => total + subRotulosDe(disciplina).length, 0,
+      );
+      const colNota = totalSubColunas ? areaDisciplinas / totalSubColunas : 0;
+      const colDisciplinaDe = (disciplina: { subRotulos?: string[] }) =>
+        colNota * subRotulosDe(disciplina).length;
       const alturaCabecalho = cfg.disciplinasRodadas ? 106 : 48;
       const alturaSubRotulos = 16;
 
@@ -172,6 +181,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
           x += largura;
         }
         for (const disciplina of cfg.disciplinas) {
+          const colDisciplina = colDisciplinaDe(disciplina);
           caixa(p, x, yTopo, colDisciplina, alturaCabecalho, true);
           const alturaNome = alturaCabecalho - alturaSubRotulos;
           if (cfg.disciplinasRodadas) {
@@ -190,7 +200,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
             start: { x, y: yTopo - alturaNome }, end: { x: x + colDisciplina, y: yTopo - alturaNome },
             thickness: 0.7, color: BORDA,
           });
-          cfg.subRotulos.forEach((rotulo, i) => {
+          subRotulosDe(disciplina).forEach((rotulo, i) => {
             const cx = x + i * colNota;
             if (i > 0) {
               p.drawLine({
@@ -225,6 +235,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
           centrado(p, cfg.sexo(aluno), cx, colSexo, yTexto, 7, font);
           cx += colSexo;
           for (const disciplina of cfg.disciplinas) {
+            const colDisciplina = colDisciplinaDe(disciplina);
             caixa(p, cx, y, colDisciplina, cfg.alturaLinha);
             cfg.notas(aluno, disciplina.id).forEach((nota, i) => {
               const nx = cx + i * colNota;
@@ -309,14 +320,21 @@ export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Ar
       { rotulo: "Turno", valor: metadata.turno },
       { rotulo: "Trimestre", valor: `${metadata.trimestre}º` },
     ],
-    disciplinas,
+    disciplinas: disciplinas.map((disciplina) => ({
+      ...disciplina,
+      subRotulos: [...(disciplina.componentes?.length ? disciplina.componentes : ["MAC", "NPT"]), "MT"],
+    })),
     alunos,
     subRotulos: ["MAC", "NPT", "MT"],
     notas: (aluno, disciplinaId) => {
+      const disciplina = disciplinas.find((item) => item.id === disciplinaId);
+      const componentes = disciplina?.componentes?.length ? disciplina.componentes : ["MAC", "NPT"];
       const notas = aluno.disciplinas[disciplinaId] ?? { mac: "-", npt: "-", mt: "-" };
+      const valor = (codigo: string) =>
+        notas.componentes?.[codigo] ??
+        (codigo === "MAC" ? notas.mac : codigo === "NPP" ? notas.npp ?? "-" : codigo === "NPT" ? notas.npt : "-");
       return [
-        { texto: String(notas.mac) },
-        { texto: String(notas.npt) },
+        ...componentes.map((codigo) => ({ texto: String(valor(codigo)) })),
         { texto: String(notas.mt), negrito: true },
       ];
     },
@@ -329,7 +347,10 @@ export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Ar
     alturaLinha: 24,
     disciplinasRodadas: false,
     temNF: alunos.some((aluno) =>
-      Object.values(aluno.disciplinas).some((nota) => nota.mac === "NF" || nota.npt === "NF" || nota.mt === "NF"),
+      Object.values(aluno.disciplinas).some(
+        (nota) => nota.mac === "NF" || nota.npp === "NF" || nota.npt === "NF" || nota.mt === "NF" ||
+          Object.values(nota.componentes ?? {}).includes("NF"),
+      ),
     ),
   });
 }

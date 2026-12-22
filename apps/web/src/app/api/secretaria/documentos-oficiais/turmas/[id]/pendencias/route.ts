@@ -27,9 +27,14 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
 
+    const trimestreParam = new URL(_req.url).searchParams.get("trimestre")
+    const trimestre = trimestreParam === null ? null : Number(trimestreParam)
+    if (trimestre !== null && ![1,2,3].includes(trimestre)) {
+      return NextResponse.json({ ok: false, error: "Trimestre inválido." }, { status: 400 })
+    }
     if(operation.pedagogical){
       const year=await resolveAcademicYearScope(supabase,{escolaId,requestedAcademicYearId:new URL(_req.url).searchParams.get("ano_letivo_id"),operation:"READ"})
-      const items=await readPedagogicalDocumentPages(supabase,"klasse_pedagogical_document_pending_v1",{p_school:escolaId,p_year:year.id,p_turma:turmaId})
+      const items=await readPedagogicalDocumentPages(supabase,"klasse_pedagogical_document_pending_v2",{p_school:escolaId,p_year:year.id,p_turma:turmaId,p_term:trimestre})
       return NextResponse.json({ok:true,items,resumo:{total_pendencias:items.length}},{headers:{"Cache-Control":"private, no-store"}})
     }
     const year = await resolveAcademicYearScope(supabase, {
@@ -39,7 +44,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ ok: true, items: [], resumo: { total_pendencias: 0 } }, { headers: { "Cache-Control": "private, no-store" } })
     }
     const { data, error } = await supabase.rpc("document_gaps_v2", {
-      s: escolaId, y: year.id, classes: [turmaId], detail: true,
+      s: escolaId, y: year.id, classes: [turmaId], detail: true, term: trimestre,
     })
     if (error) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
@@ -60,7 +65,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
           total_alunos: total,
           notas_lancadas: row.notas_lancadas ?? 0,
           pendentes,
-          status: !row.avaliacao_id ? "SEM_AVALIACAO" : pendentes > 0 ? "NOTAS_PENDENTES" : "OK",
+          status: row.tipo === "MODELO_PENDENTE" ? "MODELO_PENDENTE" : !row.avaliacao_id ? "SEM_AVALIACAO" : pendentes > 0 ? "NOTAS_PENDENTES" : "OK",
           has_pending: hasPending,
         }
       })

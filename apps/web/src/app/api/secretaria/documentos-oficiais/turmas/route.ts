@@ -36,8 +36,13 @@ export async function GET(req: Request) {
       operation: "READ",
     })
 
+    const trimestreParam = new URL(req.url).searchParams.get("trimestre")
+    const trimestre = trimestreParam === null ? null : Number(trimestreParam)
+    if (trimestre !== null && ![1,2,3].includes(trimestre)) {
+      return NextResponse.json({ ok: false, error: "Trimestre inválido." }, { status: 400 })
+    }
     if(operation.pedagogical){
-      const items=await readPedagogicalDocumentPages(supabase,"klasse_pedagogical_document_classes_v1",{p_school:escolaId,p_year:year.id})
+      const items=await readPedagogicalDocumentPages(supabase,"klasse_pedagogical_document_classes_v2",{p_school:escolaId,p_year:year.id,p_term:trimestre})
       return NextResponse.json({ok:true,items,context:{anoLetivoId:year.id,mode:year.status}},{headers:{"Cache-Control":"private, no-store"}})
     }
     let turmasQuery = supabase
@@ -69,7 +74,7 @@ export async function GET(req: Request) {
         for (const [turmaId, count] of counts) alunosMap.set(turmaId, count)
       } else {
         const { data: counts, error } = await supabase.rpc("document_gaps_v2", {
-          s: escolaId, y: year.id, classes: turmaIds, detail: false,
+          s: escolaId, y: year.id, classes: turmaIds, detail: false, term: trimestre,
         })
         if (error || !Array.isArray(counts) || counts.length !== turmaIds.length) {
           return NextResponse.json({ ok: false, error: "Não foi possível verificar as pendências das turmas." }, { status: 503 })
