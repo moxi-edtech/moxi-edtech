@@ -115,8 +115,18 @@ try{
     }
     const classListUrl=base+"/?module=turmas&role="+role+"&q=teste";
     await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
-    const filter=page.getByRole("textbox",{name:"Pesquisar turma"});
+    const filter=page.getByRole("searchbox",{name:"Pesquisar turma"});
+    assert.equal(await filter.inputValue(),"teste","Turmas restaura a pesquisa da URL");
+    await page.getByRole("combobox",{name:"Curso / Nível",exact:true}).waitFor();
+    await page.getByRole("combobox",{name:"Classe",exact:true}).waitFor();
+    await page.getByRole("combobox",{name:"Turno",exact:true}).waitFor();
     await filter.fill("Manter filtro");
+    await page.getByRole("button",{name:"Tabela",exact:true}).click();
+    const directoryTable=page.getByRole("table",{name:"Lista de turmas"});
+    await directoryTable.getByRole("columnheader",{name:"Ocupação",exact:true}).waitFor();
+    assert.equal(await directoryTable.getByRole("columnheader",{name:"Saúde",exact:true}).count(),0);
+    await directoryTable.getByText("Por confirmar",{exact:false}).waitFor();
+    assert.equal(await filter.inputValue(),"Manter filtro","mudar de visualização mantém a pesquisa");
     const timetableTrigger=page.getByRole("button",{name:"Horário de 10.ª A",exact:true});
     await timetableTrigger.click();
     const editor=page.getByRole("dialog");
@@ -130,6 +140,11 @@ try{
     assert.equal(await filter.inputValue(),"Manter filtro");
     await page.waitForFunction(el=>document.activeElement===el,await timetableTrigger.elementHandle(),{timeout:3000});
     row.classTimetable={opened:true,routeUnchanged:true,filterPreserved:true,focusRestored:true};
+    const detailLink=directoryTable.getByRole("link",{name:"10.ª A",exact:true});
+    assert.equal(new URL(await detailLink.getAttribute("href"),base).searchParams.get("q"),"teste");
+    await page.goto(classListUrl+"&turma=00000000-0000-4000-8000-000000000001",{waitUntil:"domcontentloaded"});
+    await page.getByRole("heading",{level:1,name:/10\.ª A/}).waitFor();
+    await page.getByRole("button",{name:"Atribuir professores",exact:true}).waitFor();
     if(role==="academic"){
      await page.goto(base+"/?module=professores&area=professores",{waitUntil:"domcontentloaded"});
      const turma=page.getByRole("combobox",{name:"Turma",exact:true});
