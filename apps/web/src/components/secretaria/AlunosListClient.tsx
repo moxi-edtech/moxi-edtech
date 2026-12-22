@@ -1,6 +1,8 @@
 // apps/web/src/components/secretaria/AlunosListClient.tsx
 "use client";
 
+import { isKlasseStudentSearch } from "@/lib/alunos/student-search-mode";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -317,13 +319,15 @@ export default function AlunosListClient() {
 
       {/* Table card */}
       <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
-        {/* Filters share one accessible surface; neither URL nor API query semantics change. */}
         <div className="border-b border-border p-3 sm:p-4">
           <OperationalTableFilterBar
             label="Pesquisar alunos"
             query={q}
-            onQueryChange={setQ}
-            placeholder="Pesquisar por nome, número de processo ou login…"
+            onQueryChange={(value) => {
+              if (isKlasseStudentSearch(value) !== isKlasseStudentSearch(q)) setItems([]);
+              setQ(value);
+            }}
+            placeholder="Nome ou número do aluno…"
             activeFilters={Number(status !== "pendente") + Number(Boolean(q.trim()))}
             onClearFilters={() => { setQ(""); setStatus("pendente"); setPage(1); pageCursorsRef.current = [null]; }}
           >
@@ -392,7 +396,7 @@ export default function AlunosListClient() {
                     const identificador =
                       aluno.numero_processo || aluno.numero_processo_login || "—";
                     const identificadorLabel = aluno.numero_processo
-                      ? "Proc."
+                      ? "N.º"
                       : aluno.numero_processo_login
                         ? "Login"
                         : "—";
