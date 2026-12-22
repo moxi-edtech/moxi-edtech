@@ -1,0 +1,134 @@
+name: Cloudflare Homologação
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: "PR aberta, do próprio repositório (número)"
+        required: true
+        type: string
+      head_sha:
+        description: "SHA completo do head aprovado e validado"
+        required: true
+        type: string
+      perimeter_only:
+        description: "Só validar isolamento Access (sem atestar saúde da aplicação)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  checks: read
+concurrency:
+  group: cloudflare-homologacao
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      COREPACK_ENABLE_AUTO_PIN: "0"
+      KLASSE_CF_TARGET: homologacao
+      NEXT_PUBLIC_SUPABASE_URL: https://hjmcxqchhqrjxdwrootk.supabase.co
+      NEXT_PUBLIC_KLASSE_K12_URL: https://klasse-app-homologacao.fornet069.workers.dev
+      NEXT_PUBLIC_KLASSE_AUTH_URL: https://klasse-auth-homologacao.fornet069.workers.dev
+      NEXT_PUBLIC_KLASSE_FORMACAO_URL: https://klasse-app-homologacao.fornet069.workers.dev
+      NEXT_PUBLIC_KLASSE_COOKIE_DOMAIN: ""
+      NEXT_PUBLIC_KLASSE_AUTH_COOKIE_DOMAIN: ""
+      NEXT_PUBLIC_KLASSE_COOKIE_SAMESITE: lax
+      NEXT_PUBLIC_KLASSE_AUTH_COOKIE_SAMESITE: lax
+      NEXT_PUBLIC_BASE_URL: https://klasse-app-homologacao.fornet069.workers.dev
+      NEXT_PUBLIC_APP_URL: https://klasse-app-homologacao.fornet069.workers.dev
+      NEXT_PUBLIC_VALIDATION_BASE_URL: https://klasse-app-homologacao.fornet069.workers.dev
+      NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF: "true"
+      NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE: "true"
+      NEXT_PUBLIC_KLASSE_CURRICULUM_ATOMIC_EDIT: "true"
+      KLASSE_INSTITUTIONAL_PORTAL: "true"
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+      STAGE_HEAD: ${{ inputs.head_sha }}
+      STAGE_PR: ${{ inputs.pull_request }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify approved candidate and public staging configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_homologacao.py'
+          python3 scripts/ci/cloudflare_homologacao.py candidate
+          python3 scripts/ci/cloudflare_homologacao.py build-env
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.head_sha }}
+          persist-credentials: false
+          path: candidate
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Build staging binaries without deployment credentials
+        working-directory: candidate
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          test "$(git rev-parse HEAD)" = "$STAGE_HEAD"
+          pnpm install --frozen-lockfile
+          pnpm -C apps/auth build:vinext
+          pnpm -C apps/web build:vinext
+      - name: Pack only prebuilt artifacts
+        run: python3 scripts/ci/cloudflare_homologacao.py pack candidate stage-release.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage-release-${{ inputs.head_sha }}
+          path: stage-release.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech'
+    needs: build
+    environment: cloudflare-homologacao
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      KLASSE_CF_TARGET: homologacao
+      STAGE_HEAD: ${{ inputs.head_sha }}
+      STAGE_PR: ${{ inputs.pull_request }}
+      STAGE_PERIMETER_ONLY: ${{ inputs.perimeter_only }}
+      CLOUDFLARE_ACCOUNT_ID: 0af60d45b087ac9bda2bcbc3485d9ebf
+      STAGE_CF_TOKEN_ID: ${{ vars.KLASSE_HOMOLOGACAO_CF_TOKEN_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Revalidate exact candidate before privileged step
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/cloudflare_homologacao.py candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage-release-${{ inputs.head_sha }}
+          path: stage-download
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Install trusted main release CLI without secrets or PR cache
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Validate and extract exact staging artifact
+        run: python3 scripts/ci/cloudflare_homologacao.py unpack stage-download/stage-release.tar.gz
+      - name: Activate only existing staging Workers and roll back on failed smoke
+        env:
+          STAGE_CF_API_TOKEN: ${{ secrets.KLASSE_HOMOLOGACAO_CF_API_TOKEN }}
+          STAGE_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          STAGE_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/cloudflare_homologacao.py deploy
