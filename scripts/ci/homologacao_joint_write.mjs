@@ -30,6 +30,62 @@ export const SCENARIOS={
   blockers:["06b5d4a2-3a68-4f81-add1-4d70eb9d7876","e493a4c3-0143-4aa9-8884-c950f70defd8","813054ff-e007-4ca1-a752-5f704a2f3285"],
   unrelated:"68a827db-be0a-4cd6-aaa4-3beacf3a61c8",jointSlots:[id(2111),id(2112),id(2113)],oldSlots:[id(2121),id(2122),id(2123)],draftSlot:id(2126)}
 };
+// Exact canonical active matrices for the three published synthetic curricula.
+// Every class must materialize this full set, not merely the joint subject.
+export const MATRIX_FIXTURES={
+  "08600000-0000-4000-8000-000000001011": {
+    "curriculo": "96119e52-51c6-4c2e-91d5-026f9297ee2e",
+    "ids": [
+      "0aea2cb7-5a06-4771-9424-8d1483aee612",
+      "0ba3e817-833d-432f-a5e8-51ae05fd5202",
+      "33fecf43-4264-4d1a-a781-48a6153d8cba",
+      "5541abd7-993e-470f-a8c6-87758fee549c",
+      "7f1a83a6-578e-4a74-920d-621367afb4b7",
+      "8f521dbf-4bf0-4c35-87ce-e8d1aa8adc6e",
+      "a15e636c-9587-452f-97c5-9d3f06954cd4",
+      "beb66394-4d23-4fe0-bcfb-58ec6745114d",
+      "cac15776-5c5b-4ede-8694-79019e07f1a6",
+      "d36b8f50-d2cb-4ccd-acdc-966a1663396b",
+      "f1b06de0-e741-4b6c-a9d0-c0f498fc30a0"
+    ]
+  },
+  "08600000-0000-4000-8000-000000001021": {
+    "curriculo": "694d2efb-2285-47ff-a7e8-4ab5417ad835",
+    "ids": [
+      "040e64a1-6abd-43a5-b926-882098d2683c",
+      "20475d10-0204-4688-bf86-fc3cb7387e98",
+      "52037fc1-81ab-47f7-b333-93d08d264556",
+      "7e5dab13-c1d9-483e-9a59-b4a41cf09862",
+      "bb33b38a-027d-4008-a5ae-14ea78208b77",
+      "e223d9c0-364e-4ce3-ad0b-69b25c0e3ed7",
+      "ea4a1c6c-de09-4d90-878b-be73315d221f",
+      "ed5cb507-0c4f-4c8c-8037-8707e67a7a91",
+      "f844719d-28d1-469b-86e0-cc8bc25f783a",
+      "fa692382-009c-4323-9eab-fcdc09a51fbc",
+      "fe71c3e6-3fa0-4518-a760-408f8cf1bf81"
+    ]
+  },
+  "08600000-0000-4000-8000-000000002011": {
+    "curriculo": "3b12e534-ab48-4900-a72b-d8ef89ba2599",
+    "ids": [
+      "0e12a5fa-9798-4476-a511-9e2639bffa2d",
+      "357e17e6-8d8e-4a0f-9127-75bf495703dd",
+      "582b229e-0d16-407e-b725-a7757be9d007",
+      "9c450a0d-df00-4dad-8fee-fdc93c322347",
+      "9f119366-34d0-49b3-85ce-635079fe91ee",
+      "a55d5fef-2cbe-406e-b44e-ee514219ed00",
+      "c7375675-1238-4e03-bfae-5e7216a98db4",
+      "d3b59d5b-c841-4265-93df-12b0dbf2a58d",
+      "f2057849-2d04-439a-8f62-41e41cf329d6"
+    ]
+  }
+};
+export function assertOffers(spec,offers){
+ const expected=MATRIX_FIXTURES[spec.grade];
+ need(expected&&Array.isArray(offers)&&offers.length===expected.ids.length&&offers.every(x=>valid(x.id)&&valid(x.curso_matriz_id))
+  &&new Set(offers.map(x=>x.id)).size===offers.length&&equal(offers.map(x=>x.curso_matriz_id).sort(),expected.ids.slice().sort()),"FIXTURE_CANONICAL_MATRIX_MISMATCH");
+ return offers;
+}
 export function validateContext(e){
  need(e.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&e.GITHUB_REF==="refs/heads/main"&&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.KLASSE_CF_TARGET==="homologacao","UNAUTHORIZED_CONTEXT");
  need(["true","false"].includes(e.PREPARE_JOINT)&&["true","false"].includes(e.CONFIRM_JOINT)&&(e.PREPARE_JOINT==="true"||e.CONFIRM_JOINT==="true"),"EXPLICIT_OPT_IN_REQUIRED");
@@ -96,9 +152,9 @@ async function lookup(reader,f,spec){
  const rows=await reader.read("turmas",CLASS_FIELDS,{turma_codigo:"eq."+spec.code});
  need(rows.length<=1,"DUPLICATE_FIXTURE_CODE");return rows.length?assertClass(rows[0],f,spec):null;
 }
-async function assertEmpty(reader,f,turma){
+async function assertEmpty(reader,f,turma,spec){
  const registrations=await reader.read("matriculas","id",{turma_id:"eq."+turma});need(registrations.length===0,"FIXTURE_HAS_ENROLMENTS");
- const offers=await reader.read("turma_disciplinas","id,curso_matriz_id,professor_id",{turma_id:"eq."+turma});need(offers.length>0&&offers.every(x=>valid(x.id)&&valid(x.curso_matriz_id)),"FIXTURE_CURRICULUM_MISSING");
+ const offers=assertOffers(spec,await reader.read("turma_disciplinas","id,curso_matriz_id,professor_id",{turma_id:"eq."+turma}));
  const assessments=await reader.read("avaliacoes","id",{turma_disciplina_id:"in.("+offers.map(x=>x.id).join(",")+")"});
  if(assessments.length){const notes=await reader.read("notas","id",{avaliacao_id:"in.("+assessments.map(x=>x.id).join(",")+")"});need(notes.length===0,"FIXTURE_HAS_NOTES");}
  // Attendance belongs to a matrícula, not a turma. With zero matrícula rows
@@ -115,12 +171,17 @@ async function catalogPreflight(reader,f){
  for(const spec of [f.anchor,f.target]){
   const c=only(await reader.read("classes","id,nome,numero,curso_id",{id:"eq."+spec.grade}),"CLASS_DEFINITION_MISSING");
   need(c.numero===f.grade&&c.nome===f.grade+"ª Classe"&&c.curso_id===spec.course,"CLASS_DEFINITION_CHANGED");
+  const expected=MATRIX_FIXTURES[spec.grade];
+  const curriculum=only(await reader.read("curso_curriculos","id,curso_id,classe_id,ano_letivo_id,status",{id:"eq."+expected.curriculo}),"CANONICAL_CURRICULUM_MISSING");
+  need(curriculum.curso_id===spec.course&&curriculum.classe_id===spec.grade&&curriculum.ano_letivo_id===f.year&&curriculum.status==="published","CANONICAL_CURRICULUM_CHANGED");
+  const matrix=await reader.read("curso_matriz","id,grupo_opcao_turma",{curso_curriculo_id:"eq."+expected.curriculo,curso_id:"eq."+spec.course,classe_id:"eq."+spec.grade,ativo:"eq.true"});
+  need(matrix.every(x=>x.grupo_opcao_turma===null)&&equal(matrix.map(x=>x.id).sort(),expected.ids.slice().sort()),"CANONICAL_PUBLISHED_MATRIX_CHANGED");
  }
  for(const [spec,matrix] of [[f.anchor,f.anchorMatrix],[f.target,f.targetMatrix]]){
   const m=only(await reader.read("curso_matriz","id,curso_id,classe_id,curso_curriculo_id,disciplina_id,carga_horaria_semanal,ativo,entra_no_horario",{id:"eq."+matrix}),"MATRIX_MISSING");
   need(m.curso_id===spec.course&&m.classe_id===spec.grade&&m.disciplina_id===f.subject&&m.carga_horaria_semanal===3&&m.ativo===true&&m.entra_no_horario===true,"MATRIX_CHANGED");
   const cc=only(await reader.read("curso_curriculos","id,ano_letivo_id,status",{id:"eq."+m.curso_curriculo_id}),"CURRICULUM_MISSING");
-  need(cc.ano_letivo_id===f.year&&cc.status==="published","CURRICULUM_CHANGED");
+  need(cc.ano_letivo_id===f.year&&cc.status==="published"&&cc.id===MATRIX_FIXTURES[spec.grade].curriculo,"CURRICULUM_CHANGED");
  }
  const teacher=only(await reader.read("professores","id,profile_id",{id:"eq."+f.teacher}),"QA_TEACHER_MISSING");
  need(teacher.profile_id===f.teacherProfile,"QA_TEACHER_CHANGED");
@@ -189,7 +250,7 @@ export function assertApplied(f,state,slotMap,before=null){
  return {official:ov.id,draft:dv.id,previous:old.id,proof:itemHash([sortRows(ov.items),sortRows(dv.items)])};
 }
 async function stateOf(reader,f,ids){
- const [a,t]=await Promise.all([assertEmpty(reader,f,ids.anchor),assertEmpty(reader,f,ids.target)]);
+ const [a,t]=await Promise.all([assertEmpty(reader,f,ids.anchor,f.anchor),assertEmpty(reader,f,ids.target,f.target)]);
  const anchorOwner=only(a.filter(x=>x.curso_matriz_id===f.anchorMatrix),"ANCHOR_BINDING_MISSING").professor_id;
  const targetOwner=only(t.filter(x=>x.curso_matriz_id===f.targetMatrix),"TARGET_BINDING_MISSING").professor_id;
  need(a.filter(x=>x.professor_id!==null).every(x=>x.curso_matriz_id===f.anchorMatrix&&x.professor_id===f.teacher)
@@ -317,7 +378,7 @@ async function createClass(session,reader,f,spec){
  // Readback only. No submit retry regardless of response or persistence.
  let turma=null;
  for(let attempt=0;attempt<5&&!turma;attempt++){turma=await lookup(reader,f,spec);if(!turma)await sleep(1000);}
- need(turma,"CLASS_CREATION_READBACK_MISSING");await assertEmpty(reader,f,turma);
+ need(turma,"CLASS_CREATION_READBACK_MISSING");await assertEmpty(reader,f,turma,spec);
  console.log("QA_PHASE "+f.slug+" "+spec.code+" CLASS_CREATED_EMPTY");
  return turma;
 }

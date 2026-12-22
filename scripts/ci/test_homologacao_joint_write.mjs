@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {SCENARIOS,assertClass,assertPrepared,assertApplied,valid45,validatePreview,exactCreationPayload,safeAppRequest,validateContext,canonicalCreationRequest,safePhaseCode} from "./homologacao_joint_write.mjs";
+import {SCENARIOS,assertClass,assertPrepared,assertApplied,valid45,validatePreview,exactCreationPayload,safeAppRequest,validateContext,canonicalCreationRequest,safePhaseCode,MATRIX_FIXTURES,assertOffers} from "./homologacao_joint_write.mjs";
 import {ROLES,CLASS_FIXTURES,APP} from "./homologacao_qa.mjs";
 const id=n=>"08600000-0000-4000-8000-"+String(n).padStart(12,"0");
 const rev="a".repeat(32);
@@ -87,4 +87,15 @@ test("transport diagnostic never leaks the underlying error",()=>{
  sensitive.name="TimeoutError";
  assert.equal(safePhaseCode("CLASS_MODAL",sensitive),"CLASS_MODAL_TIMEOUT");
  assert.equal(safePhaseCode("LOGIN_NAV",new Error("private token")),"LOGIN_NAV_FAILED");
+});
+
+test("every created class requires the full exact active published matrix; missing, duplicate or foreign rows denied",()=>{
+ for(const f of Object.values(SCENARIOS))for(const spec of [f.anchor,f.target]){
+  const expected=MATRIX_FIXTURES[spec.grade];
+  const fixture=expected.ids.map((curso_matriz_id,i)=>({id:id(9700+i),curso_matriz_id,professor_id:null}));
+  assert.equal(assertOffers(spec,fixture).length,expected.ids.length);
+  assert.throws(()=>assertOffers(spec,fixture.slice(1)),/FIXTURE_CANONICAL_MATRIX_MISMATCH/);
+  assert.throws(()=>assertOffers(spec,[...fixture.slice(1),fixture[1]]),/FIXTURE_CANONICAL_MATRIX_MISMATCH/);
+  assert.throws(()=>assertOffers(spec,[...fixture.slice(1),{id:id(9944),curso_matriz_id:id(9945)}]),/FIXTURE_CANONICAL_MATRIX_MISMATCH/);
+ }
 });
