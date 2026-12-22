@@ -110,17 +110,18 @@ class OfficialSlotIntegrity(unittest.TestCase):
         self.assertEqual(self.psql(SCHEMA).returncode, 0)
         args = ["psql", "-q", "-X", "-v", "ON_ERROR_STOP=1",
                 *shlex.split(os.environ["KLASSE_DISPOSABLE_PG"])]
-        writer = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True)
+        writer = subprocess.Popen(
+            args + ["-c", "BEGIN; LOCK TABLE public.quadro_horarios IN ROW EXCLUSIVE MODE; SELECT pg_sleep(8); ROLLBACK;"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
-            writer.stdin.write("BEGIN; LOCK TABLE public.quadro_horarios IN ROW EXCLUSIVE MODE; SELECT 'writer_locked';\\n")
-            writer.stdin.flush()
-            # An independently observed table lock, not a fixed sleep.
+            # Observe the independent writer's lock, not an assumed delay.
             import time
-            for _ in range(40):
-                locked = self.scalar("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation='public.quadro_horarios'::regclass AND mode='RowExclusiveLock' AND granted)")
+            for _ in range(50):
+                locked = self.scalar("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND relation='public.quadro_horarios'::regclass AND mode='RowExclusiveLock' AND granted)")
                 if locked == "t":
                     break
+                if writer.poll() is not None:
+                    self.fail("writer ended early: " + writer.communicate()[1])
                 time.sleep(.1)
             else:
                 self.fail("writer did not obtain its lock")
@@ -129,9 +130,8 @@ class OfficialSlotIntegrity(unittest.TestCase):
             self.assertIn("could not obtain lock", result.stderr)
             self.assertEqual(self.scalar("SELECT to_regprocedure('internal.horario_official_slot_integrity_check()') IS NULL"), "t")
         finally:
-            writer.stdin.write("ROLLBACK;\\n\\\\q\\n")
-            writer.stdin.flush()
-            writer.communicate(timeout=30)
+            _, stderr = writer.communicate(timeout=30)
+            self.assertEqual(writer.returncode, 0, stderr)
         self.assertEqual(self.psql(None, CANDIDATE).returncode, 0)
 
     def test_installer_refuses_when_invariant_already_broken(self):
