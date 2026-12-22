@@ -120,3 +120,59 @@ G04 — PENDENTE: testes negativos com cache quente, revogação e isolamento de
 G05 — PENDENTE: CPU, memória, RPCs, quotas e custo antes/depois. US$0 é meta, não resultado.
 
 Decisão: manter HTTP no-store; optimizar SQL e carregamento selectivo primeiro; reutilizar padrões de deduplicação existentes, sem copiar cache client-side de dados protegidos. Cache server-side limitado por isolate permanece candidato, exclusivamente para agregados autorizados e sujeito aos gates anteriores. Não introduzir Redis, KV ou Worker adicional. Sem prova de benefício líquido, não activar. Nenhuma alteração executável, configuração Cloudflare, migration ou deploy foi realizada nesta validação.
+
+
+## 8. Evidência experimental — contagens access e inventário de índices (2026-12-22)
+
+**Decisão revista: manter as contagens separadas.** O candidato FILTER da secção 1 tem paridade limitada comprovada, mas não demonstrou melhoria de desempenho. Não promover este delta automaticamente.
+
+### E08.1 — inventário real, sem DDL
+Consultados pg_index, pg_class, pg_namespace e pg_get_indexdef nos dois ambientes (produção e homologação). Todos os índices devolvidos estão válidos: 12 em audit_logs e 4 em admin_activity_events por ambiente.
+
+| Índice existente | Definição relevante | Homologação | Produção |
+|---|---|---:|---:|
+| idx_admin_activity_events_escola_occurred_desc | (escola_id, occurred_at DESC, id DESC) | 16 kB | 936 kB |
+| idx_audit_logs_escola_lookup | (escola_id, created_at DESC) | 248 kB | 5216 kB |
+| audit_logs_cc_source_time | (command_center_source, created_at DESC) WHERE source IS NOT NULL (nome real: command_center_source) | 16 kB | 48 kB |
+| audit_logs_cc_portal_bucket | índice único parcial command_center_source = 'portal_report' | 16 kB | 64 kB |
+
+**Retirar obs_activity_school_at_id_idx da lista de criação:** equivalente exacto já existe em ambos. Manter os dois candidatos parciais login/page como hipóteses, não instalar sem benchmark e custo de escrita. Índice existente de escola/tempo não cobre a expressão de login nem o desempate id.
+
+### E08.2 — microbenchmark em homologação PG 17.12
+Catálogo: 14.847 linhas estimadas em audit_logs, heap 16 MB, índices 2352 kB; admin_activity_events com estimativa zero. Amostra: escola de maior volume (14.017 eventos, **zero LOGIN e zero PAGE_VIEW**); janela UTC [15/12, 22/12). Não representa distribuição real de acessos do Zinga. Consultas directas SELECT, não RPC autenticada. EXPLAIN (ANALYZE, BUFFERS, SETTINGS, TIMING OFF, FORMAT JSON), sem limpar caches, sem concorrência induzida. Uma medição inicial por variante e três alternadas; valores de Execution Time, excluem planeamento e rede.
+
+| Métrica | Original | FILTER |
+|---|---:|---:|
+| Amostras (ms, em ordem de execução por variante) | 18.594; 15.987; 15.522; 16.030 | 18.488; 17.615; 17.944; 18.088 |
+| Mediana (ms) | 16.009 | 18.016 |
+| Shared hit blocks por execução | 1919 | 1918 |
+| Shared read / temp written | 0 / 0 | 0 / 0 |
+| Contagens | 0 / 0 | 0 / 0 |
+
+FILTER ficou aproximadamente 12.5% mais lento na mediana observada; poupa 1 bloco (0,052%). Amostra pequena, não inferir p95 nem regressão estatisticamente significativa. Plano original: ramo login faz Index Scan audit_logs_escola_id_idx, elimina 14.017 linhas; ramo page usa audit_logs_cc_portal_bucket, 1 bloco. FILTER faz Index Scan audit_logs_escola_id_idx e elimina as mesmas 14.017 linhas. A hipótese de duas passagens caras não se verificou: a segunda já é selectiva. Não há motivo empírico para substituir original nesta distribuição.
+
+Reprodução (substituir o UUID da fixture de homologação e intervalo se necessário; dados de produção não foram executados com ANALYZE):
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS, SETTINGS, TIMING OFF, FORMAT JSON)
+SELECT (SELECT count(*) FROM public.audit_logs WHERE escola_id='58ae9042-8b08-4083-8ac3-c4050096d86b'::uuid AND created_at >= '2026-12-15 00:00+00'::timestamptz AND created_at < '2026-12-22 00:00+00'::timestamptz AND upper(coalesce(action,acao,''))='LOGIN') AS logins, (SELECT count(*) FROM public.audit_logs WHERE escola_id='58ae9042-8b08-4083-8ac3-c4050096d86b'::uuid AND created_at >= '2026-12-15 00:00+00'::timestamptz AND created_at < '2026-12-22 00:00+00'::timestamptz AND command_center_source='portal_report' AND action='PAGE_VIEW') AS page_views;
+EXPLAIN (ANALYZE, BUFFERS, SETTINGS, TIMING OFF, FORMAT JSON)
+SELECT count(*) FILTER (WHERE upper(coalesce(action,acao,''))='LOGIN') AS logins, count(*) FILTER (WHERE command_center_source='portal_report' AND action='PAGE_VIEW') AS page_views FROM public.audit_logs WHERE escola_id='58ae9042-8b08-4083-8ac3-c4050096d86b'::uuid AND created_at >= '2026-12-15 00:00+00'::timestamptz AND created_at < '2026-12-22 00:00+00'::timestamptz AND ((upper(coalesce(action,acao,''))='LOGIN') OR (command_center_source='portal_report' AND action='PAGE_VIEW'));
+```
+
+### E08.3 — paridade semântica das contagens
+A mesma janela real devolveu 0/0 em ambas e igualdade true. Complemento: fixture sintética somente CTE VALUES, 13 eventos, seis cenários com resultados esperados; EXCEPT ALL bidireccional. Cobertura: case-insensitive login, fallback acao, action vazio/não nulo não substituído por acao, NULL, PAGE_VIEW estritamente portal_report, fronteira inicial inclusiva/final exclusiva, outra escola e escola ausente. Resultado observado: cases=6, differing_rows=0, incorrect_original=0, incorrect_candidate=0.
+
+```sql
+WITH fixture(school,at,action,acao,source) AS (VALUES
+('A',0,'LOGIN',null::text,null::text),('A',1,'login',null,null),('A',1,null,'LOGIN',null),('A',1,'','LOGIN',null),('A',1,'PAGE_VIEW',null,'portal_report'),('A',1,'PAGE_VIEW',null,null),('A',1,'PAGE_VIEW',null,'other'),('A',1,null,null,'portal_report'),('A',1,'OTHER','LOGIN',null),('A',2,'LOGIN',null,null),('A',-1,'PAGE_VIEW',null,'portal_report'),('B',1,'LOGIN',null,null),('B',1,'PAGE_VIEW',null,'portal_report')), scenarios(school,lo,hi,expected_l,expected_p) AS (VALUES ('A',0,2,3,1),('B',0,2,1,1),('C',0,2,0,0),('A',1,2,2,1),('A',2,3,1,0),('A',-1,0,0,1)), original AS (SELECT s.*, (SELECT count(*) FROM fixture f WHERE f.school=s.school AND f.at>=s.lo AND f.at<s.hi AND upper(coalesce(f.action,f.acao,''))='LOGIN') AS l, (SELECT count(*) FROM fixture f WHERE f.school=s.school AND f.at>=s.lo AND f.at<s.hi AND f.source='portal_report' AND f.action='PAGE_VIEW') AS p FROM scenarios s), candidate AS (SELECT s.*, c.l,c.p FROM scenarios s CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE upper(coalesce(f.action,f.acao,''))='LOGIN') AS l,count(*) FILTER (WHERE f.source='portal_report' AND f.action='PAGE_VIEW') AS p FROM fixture f WHERE f.school=s.school AND f.at>=s.lo AND f.at<s.hi AND (upper(coalesce(f.action,f.acao,''))='LOGIN' OR (f.source='portal_report' AND f.action='PAGE_VIEW'))) c), diffs AS ((SELECT * FROM original EXCEPT ALL SELECT * FROM candidate) UNION ALL (SELECT * FROM candidate EXCEPT ALL SELECT * FROM original)) SELECT (SELECT count(*) FROM scenarios) AS cases,(SELECT count(*) FROM diffs) AS differing_rows,(SELECT count(*) FROM original WHERE l<>expected_l OR p<>expected_p) AS incorrect_original,(SELECT count(*) FROM candidate WHERE l<>expected_l OR p<>expected_p) AS incorrect_candidate;
+```
+
+### Gate actualizado
+- Inventário de índices destas duas tabelas: PASS nos dois ambientes; excluir índice duplicado.
+- Paridade isolada das duas contagens: PASS nas seis fixtures + uma janela real vazia, não valida RPC, last_login, paginação nem autorização.
+- G03: PARCIAL (microbenchmark quente, 4 amostras por variante, distribuição sem acessos); sem vantagem demonstrada. Falta fixture realista com LOGIN/PAGE_VIEW, medir os índices parciais em ambiente descartável, 30 amostras por cenário e concorrência.
+- G04/G05: continuam pendentes; nenhum cache interno foi implementado, logo não há prova de revogação quente ou redução de custo.
+- G01: a referência à #797 em secção 3 não constitui prova de read model ou cache server-side reutilizável para observabilidade; confirmar contrato específico antes de integrar.
+
+Nenhuma alteração de schema, dado de escola, configuração, cache, merge ou deploy. Apenas consultas de catálogo em produção, consultas de leitura/fixture em homologação e documentação. O candidato original permanece documentado para comparação, mas não autorizado por este resultado.
