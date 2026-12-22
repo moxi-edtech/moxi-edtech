@@ -169,7 +169,7 @@ try{
  await repairCell.getByRole("region",{name:"Atribuição docente rápida"}).getByRole("button",{name:"Atribuir professor",exact:true}).click();
  await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).waitFor();
  await repairCell.getByText("2 alterações em 1 turma",{exact:true}).click();
- await repairCell.getByText("Seg 10:00 → Seg 11:00–11:45",{exact:true}).waitFor();
+ await repairCell.locator("details li").filter({hasText:"Seg 10:00 → Seg 11:00–11:45"}).waitFor();
  assert.equal(requests.length,1,"preview has no hidden confirmation");
  await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).click();
  await repairCell.getByRole("button",{name:"Actualizar proposta",exact:true}).waitFor();
