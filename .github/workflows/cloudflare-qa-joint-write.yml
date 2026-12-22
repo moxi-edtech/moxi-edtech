@@ -5,6 +5,9 @@ on:
       - '.github/workflows/cloudflare-qa-joint-write.yml'
       - 'scripts/ci/homologacao_joint_write.mjs'
       - 'scripts/ci/test_homologacao_joint_write.mjs'
+      - '.github/workflows/cloudflare-homologacao.yml'
+      - 'scripts/ci/homologacao_lifecycle.mjs'
+      - 'scripts/ci/test_homologacao_lifecycle.mjs'
   workflow_dispatch:
     inputs:
       prepare_joint:
@@ -31,7 +34,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.21.0
-      - run: node --test scripts/ci/test_homologacao_joint_write.mjs
+      - run: node --test scripts/ci/test_homologacao_joint_write.mjs scripts/ci/test_homologacao_lifecycle.mjs
   joint-stage:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && (inputs.prepare_joint || inputs.confirm_joint)
     needs: contract
