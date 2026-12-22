@@ -68,6 +68,15 @@ BEGIN
   UPDATE internal.matricula_curricular_opcoes SET selected=true WHERE escola_id=v_school;
   IF (SELECT generation FROM internal.boletim_refresh_school_queue WHERE escola_id=v_school)<>v_before+3
   THEN RAISE EXCEPTION 'QUEUE_CURRICULAR_OPTIONS_MISSING'; END IF;
+
+  -- Changes omitted by the current global UPDATE OF dirty triggers. Capture
+  -- them in the shadow queue without altering those installed triggers.
+  UPDATE public.turma_disciplinas SET avaliacao_modelo_snapshot=avaliacao_modelo_snapshot WHERE escola_id=v_school;
+  UPDATE public.curso_matriz SET obrigatoria=obrigatoria,grupo_opcao_turma=grupo_opcao_turma WHERE escola_id=v_school;
+  UPDATE public.matriculas SET session_id=session_id WHERE escola_id=v_school;
+  UPDATE public.modelos_avaliacao SET tipo=tipo WHERE escola_id=v_school;
+  IF (SELECT generation FROM internal.boletim_refresh_school_queue WHERE escola_id=v_school)<>v_before+7
+  THEN RAISE EXCEPTION 'QUEUE_ADDITIONAL_DEPENDENT_FIELDS_MISSING'; END IF;
 END $$;
 ROLLBACK;
 

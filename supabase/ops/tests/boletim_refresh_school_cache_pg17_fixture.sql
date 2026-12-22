@@ -236,7 +236,7 @@ DECLARE
  c uuid := internal.fixture_id(p_school,'course',0);
  k uuid := internal.fixture_id(p_school,'class',0);
  y uuid := internal.fixture_id(p_school,'year',2026);
- v_formula jsonb := '{"tipo":"aritmetica_simples","mt_formula":["MAC","NPP","PT"]}';
+ v_formula jsonb := '{"tipo":"ponderada","mt_formula":["MAC","NPP","PT"],"pesos":{"MAC":1,"NPP":2,"PT":3}}';
 BEGIN
  INSERT INTO public.configuracoes_escola VALUES (s,'SIMPLIFICADO','{}');
  INSERT INTO public.modelos_avaliacao VALUES
@@ -246,7 +246,7 @@ BEGIN
  FROM generate_series(1,12) d;
  INSERT INTO public.curso_matriz
  SELECT internal.fixture_id(p_school,'matrix',d),s,c,k,internal.fixture_id(p_school,'disc',d),
-        'custom',internal.fixture_id(p_school,'model',1),NULL,NULL,true,d<>11,NULL
+        CASE WHEN d=8 THEN 'inherit_disciplina' ELSE 'custom' END,internal.fixture_id(p_school,'model',1),internal.fixture_id(p_school,'disc',d),NULL,true,d<>11,NULL
  FROM generate_series(1,12) d;
  INSERT INTO public.matriculas
  SELECT internal.fixture_id(p_school,'m',i),s,internal.fixture_id(p_school,'student',i),
