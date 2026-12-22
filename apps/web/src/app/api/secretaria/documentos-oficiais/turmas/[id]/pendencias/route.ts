@@ -32,16 +32,15 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       const items=await readPedagogicalDocumentPages(supabase,"klasse_pedagogical_document_pending_v1",{p_school:escolaId,p_year:year.id,p_turma:turmaId})
       return NextResponse.json({ok:true,items,resumo:{total_pendencias:items.length}},{headers:{"Cache-Control":"private, no-store"}})
     }
-    const { data, error } = await supabase
-      .from("vw_professor_pendencias")
-      .select(
-        "turma_id, turma_disciplina_id, disciplina_id, disciplina_nome, tipo, trimestre, avaliacao_id, total_alunos, notas_lancadas, pendentes"
-      )
-      .eq("escola_id", escolaId)
-      .eq("turma_id", turmaId)
-      .order("disciplina_nome", { ascending: true })
-      .order("trimestre", { ascending: true })
-
+    const year = await resolveAcademicYearScope(supabase, {
+      escolaId, requestedAcademicYearId: new URL(_req.url).searchParams.get("ano_letivo_id"), operation: "READ",
+    })
+    if (year.status === "CLOSED") {
+      return NextResponse.json({ ok: true, items: [], resumo: { total_pendencias: 0 } }, { headers: { "Cache-Control": "private, no-store" } })
+    }
+    const { data, error } = await supabase.rpc("document_gaps_v2", {
+      s: escolaId, y: year.id, classes: [turmaId], detail: true,
+    })
     if (error) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
     }
