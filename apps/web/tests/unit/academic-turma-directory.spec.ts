@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { academicTurmaDirectoryState, academicTurmaTurns } from "../../src/lib/ui/academic-turma-directory";
-import { canAccessDirectorArea, directorRouteAlias } from "../../src/lib/institutional-access/director-routes";
+import { canAccessDirectorArea, directorNavigation, directorRouteAlias, pedagogicalNavigation, pedagogicalActiveHref } from "../../src/lib/institutional-access/director-routes";
 import type { InstitutionalAuthority } from "../../src/lib/institutional-access/authority-contract";
 
 const course = "5adbf9fa-bcc2-441d-ac36-3e7b749085c4";
@@ -33,6 +33,34 @@ test("the pedagogical director reaches the same list from existing portal addres
     assert.equal(directorRouteAlias(path, "diretor"), null);
   }
   assert.equal(directorRouteAlias("/secretaria/turmas/financeiro", "diretor_pedagogico"), null);
+});
+
+test("academic list entry never broadens authority to another director, role, or tenant", () => {
+  const dp: InstitutionalAuthority = {
+    schoolId: course, userId: classId, membershipRole: "diretor_pedagogico",
+    portal: "operacoes", capabilities: ["dashboard.read", "classes.read"], approvedRouteTemplates: [],
+  };
+  const dg: InstitutionalAuthority = { ...dp, membershipRole: "diretor", portal: "admin" };
+  assert.equal(canAccessDirectorArea(dp, "turmas"), true);
+  for (const membershipRole of ["diretor", "secretaria", "professor", "admin_financeiro"]) {
+    assert.equal(canAccessDirectorArea({ ...dp, membershipRole }, "turmas"), false);
+  }
+  assert.equal(canAccessDirectorArea({ ...dp, capabilities: ["dashboard.read"] }, "turmas"), false);
+  assert.equal(canAccessDirectorArea(null, "turmas"), false);
+  assert.ok(directorNavigation(dg, course, classId).length);
+  assert.equal(directorRouteAlias("/operacoes/turmas", dg.membershipRole), null);
+  assert.equal(pedagogicalActiveHref(course, "turmas"), "/escola/" + course + "/operacoes/turmas");
+  assert.equal(pedagogicalNavigation(dp, "other-school", classId, false).length, 0);
+  assert.equal(pedagogicalNavigation(dp, course, "other-user", false).length, 0);
+  const canonical = read("app/escola/[id]/(portal)/operacoes/turmas/page.tsx");
+  assert.match(canonical, /export \{ default \} from .*admin\/turmas\/page/);
+  const general = read("app/escola/[id]/(portal)/admin/turmas/page.tsx");
+  assert.match(general, /resolveEscolaIdForUser\(supabase as any, user\.id, escolaIdParam\)/);
+  const page = read("app/escola/[id]/direccao/page.tsx");
+  assert.match(page, /if\(showClasses&&!canAccessDirectorArea\(authority,"turmas"\)\)notFound\(\)/);
+  assert.match(page, /readInstitutionalAuthority\(db, escolaId\)/);
+  assert.match(page, /if\(typeof query\.turma==="string"&&requestedClass\)rows=rows\.eq\("id",query\.turma\)/);
+  assert.match(page, /assignmentClasses\?\.data\?\.some\(t=>t\.id===query\.turma\)/);
 });
 
 test("both hosts use the same filter surface while the academic host retains scoped reads and writers", () => {

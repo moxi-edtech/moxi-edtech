@@ -157,6 +157,9 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   if(showCalendar&&(!exactPedagogical||!canAccessDirectorArea(authority,"calendario")))notFound();
   const showDashboard=exactPedagogical&&(query.area===undefined||query.area==="dashboard");
   if(exactPedagogical&&query.area==="curriculo"&&!canOpenCurriculum)notFound();
+  // This is the dedicated pedagogical directory; the Director-General keeps
+  // the canonical operations list. Opening the area directly is not a grant.
+  if(showClasses&&!canAccessDirectorArea(authority,"turmas"))notFound();
   if(showAssignments&&!showClasses&&!canAssign)notFound();
   // Same canonical active-year order as the assignment writer. RLS scopes
   // turmas by tenant and polo; no personnel or finance data is selected.
