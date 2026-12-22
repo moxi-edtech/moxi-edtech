@@ -18,8 +18,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - app: auth
-            worker: klasse-auth-homologacao
           - app: web
             worker: klasse-app-homologacao
     env:
@@ -36,11 +34,11 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
       STAGE_APP: ${{ matrix.app }}
       STAGE_WORKER: ${{ matrix.worker }}
-      SOURCE_SHA: e8ee7d23db876a35f7fd3c61bfca90afc85de5ad
+      SOURCE_SHA: 170c679b64d7f384a20bdf8d369321d382a1f0fa
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: e8ee7d23db876a35f7fd3c61bfca90afc85de5ad
+          ref: 170c679b64d7f384a20bdf8d369321d382a1f0fa
           persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
@@ -51,6 +49,10 @@ jobs:
           cache: pnpm
       - name: Install pinned dependencies
         run: pnpm install --frozen-lockfile
+      - name: Verify the student search UI and backwards compatibility
+        run: |
+          cd apps/web
+          node --import tsx --test tests/unit/student-search-mode.spec.ts tests/unit/pedagogical-student-list-ui.spec.cjs
       - name: Build exact candidate with staging origins
         shell: bash
         run: |
@@ -95,7 +97,7 @@ jobs:
           sha256sum "$STAGE_WORKER.tar.gz" > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.worker }}-843-e8ee7d23
+          name: ${{ matrix.worker }}-843-170c679b
           path: |
             ${{ matrix.worker }}.tar.gz
             SOURCE_SHA
