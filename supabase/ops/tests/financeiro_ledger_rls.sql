@@ -39,6 +39,12 @@ CREATE POLICY financeiro_ledger_select ON financeiro_ledger FOR SELECT TO authen
 CREATE POLICY "Acesso Ledger por Escola" ON financeiro_ledger FOR ALL
   USING (escola_id IN (SELECT escola_id FROM escola_users WHERE user_id = auth.uid()));
 GRANT SELECT ON escola_users, financeiro_ledger TO authenticated;
+-- Trigger reduzido, com os direitos do chamador como no histórico de migrações.
+CREATE TABLE pagamentos (escola_id uuid, aluno_id uuid, valor numeric);
+CREATE FUNCTION public.fn_sync_financeiro_ledger() RETURNS trigger LANGUAGE plpgsql SET search_path = public AS
+$$ BEGIN INSERT INTO public.financeiro_ledger(escola_id,aluno_id,valor) VALUES (NEW.escola_id,NEW.aluno_id,NEW.valor); RETURN NEW; END $$;
+CREATE TRIGGER t AFTER INSERT ON pagamentos FOR EACH ROW EXECUTE FUNCTION public.fn_sync_financeiro_ledger();
+GRANT INSERT ON pagamentos TO authenticated;
 
 CREATE FUNCTION pg_temp.u(k int) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT ('00000000-0000-0000-0000-'||lpad(k::text,12,'0'))::uuid $$;
 -- Escolas 1 e 2. Alunos: 101 e 102 na escola 1; 201 na escola 2.
@@ -84,3 +90,15 @@ SELECT pg_temp.eq(pg_temp.vis(30),'201:4','financeiro da escola 2 não lê a esc
 SELECT pg_temp.eq(pg_temp.vis(31),'201:4','papel conta por escola: professor na 1, financeiro na 2');
 SELECT pg_temp.eq(pg_temp.vis(99),'101:2,102:3,201:4','super admin mantém acesso');
 SELECT pg_temp.eq((SELECT string_agg(policyname||'/'||cmd,',') FROM pg_policies WHERE tablename='financeiro_ledger'),'financeiro_ledger_select/SELECT','fica uma só política permissiva, apenas de leitura');
+
+DO $$ BEGIN
+  PERFORM set_config('test.uid', pg_temp.u(20)::text, true);
+  SET LOCAL ROLE authenticated;
+  INSERT INTO public.pagamentos VALUES (pg_temp.u(1), pg_temp.u(101), 5);
+  BEGIN
+    INSERT INTO public.financeiro_ledger(escola_id,aluno_id,valor) VALUES (pg_temp.u(1), pg_temp.u(101), 5);
+    RAISE EXCEPTION 'FALHOU: escrita directa no ledger foi aceite';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  RESET ROLE;
+END $$;
+SELECT pg_temp.eq(pg_temp.vis(20),'101:3,102:3','trigger continua a gravar e a escrita directa é recusada');

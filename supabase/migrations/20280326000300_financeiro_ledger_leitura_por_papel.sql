@@ -18,6 +18,12 @@ BEGIN;
 -- O histórico cria "Acesso Ledger por Escola"; os ambientes instalados têm
 -- financeiro_ledger_select. Removem-se os dois nomes para não sobrar uma política
 -- permissiva antiga.
+--
+-- A política antiga também era a única que deixava o trigger inserir numa base criada
+-- pelo histórico, onde a função corre com os direitos do chamador. Fixa-se o modo já
+-- instalado em produção e homologação. O search_path vem de 20270718134000.
+ALTER FUNCTION public.fn_sync_financeiro_ledger() SECURITY DEFINER;
+
 DROP POLICY IF EXISTS "Acesso Ledger por Escola" ON public.financeiro_ledger;
 DROP POLICY IF EXISTS financeiro_ledger_select ON public.financeiro_ledger;
 CREATE POLICY financeiro_ledger_select ON public.financeiro_ledger
