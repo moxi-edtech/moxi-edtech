@@ -54,10 +54,10 @@ BEGIN
     JOIN public.turmas t ON t.id=m.turma_id AND t.escola_id=g.school_id AND t.session_id=g.year_id AND t.ano_letivo_id=g.year_id
     JOIN public.horario_versoes v ON v.turma_id=t.id AND v.escola_id=t.escola_id AND v.status='publicada'
     JOIN public.quadro_horarios q ON q.versao_id=v.id AND q.escola_id=t.escola_id AND q.turma_id=t.id
-     AND q.slot_id=s.slot_id AND q.disciplina_id=g.subject_id AND q.professor_id=g.professor_id AND q.sala_id=g.room_id
+     AND q.slot_id=s.slot_id AND q.disciplina_id=g.subject_id AND q.professor_id=g.professor_id AND q.sala_id IS NOT DISTINCT FROM g.room_id
      AND q.aula_conjunta_turma_id IS NOT DISTINCT FROM CASE WHEN m.is_anchor THEN NULL ELSE g.anchor_turma_id END
     JOIN public.horario_slots h ON h.id=q.slot_id AND h.escola_id=q.escola_id
-     AND h.dia_semana=extract(isodow FROM p_day)::integer AND NOT coalesce(h.is_intervalo,false)
+     AND h.dia_semana=extract(isodow FROM p_day)::integer AND h.retired_at IS NULL AND NOT coalesce(h.is_intervalo,false)
     JOIN public.turma_disciplinas td ON td.turma_id=t.id AND td.escola_id=t.escola_id
      AND td.curso_matriz_id=m.matrix_id AND td.professor_id=g.professor_id
     JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=t.escola_id
@@ -109,7 +109,7 @@ GRANT EXECUTE ON FUNCTION public.shared_attendance_capture_v1(uuid,date,integer)
 
 -- Read-only agenda reference mapping; capture independently revalidates on open.
 CREATE FUNCTION public.shared_attendance_agenda_refs_v1(p_year uuid)
-RETURNS TABLE(group_id uuid,occurrence_no integer,turma_id uuid,slot_id uuid,subject_id uuid)
+RETURNS TABLE(group_id uuid,occurrence_no integer,turma_id uuid,slot_id uuid,subject_id uuid,available_from timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $refs$
  WITH actor_groups AS (
   SELECT g.* FROM internal.shared_lesson_groups g JOIN public.professores pr
@@ -120,29 +120,30 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $refs$
    AND public.user_has_role_in_school(g.school_id,ARRAY['professor']) IS TRUE
  ), active_members AS (
   SELECT g.id,g.school_id,g.year_id,g.subject_id,g.professor_id,g.room_id,g.anchor_turma_id,
-    m.turma_id,m.is_anchor,m.matrix_id
+    m.turma_id,m.is_anchor,m.matrix_id,g.valid_from,m.joined_at
   FROM actor_groups g JOIN internal.shared_lesson_members m ON m.group_id=g.id
   WHERE m.school_id=g.school_id AND m.year_id=g.year_id AND m.subject_id=g.subject_id AND m.left_applied_at IS NULL
  ), matches AS (
-  SELECT m.id,s.occurrence_no,m.turma_id,s.slot_id,m.subject_id,h.dia_semana,h.inicio,h.fim
+  SELECT m.id,s.occurrence_no,m.turma_id,s.slot_id,m.subject_id,h.dia_semana,h.inicio,h.fim,
+    greatest(m.valid_from,m.joined_at,v.publicado_em) AS available_from
   FROM active_members m JOIN internal.shared_lesson_group_slots s ON s.group_id=m.id AND s.turma_id=m.turma_id
   JOIN public.turmas t ON t.id=m.turma_id AND t.escola_id=m.school_id AND t.ano_letivo_id=m.year_id AND t.session_id=m.year_id
   JOIN public.horario_versoes v ON v.escola_id=t.escola_id AND v.turma_id=t.id AND v.status='publicada'
   JOIN public.quadro_horarios q ON q.versao_id=v.id AND q.escola_id=m.school_id AND q.turma_id=m.turma_id AND q.slot_id=s.slot_id
-    AND q.disciplina_id=m.subject_id AND q.professor_id=m.professor_id AND q.sala_id=m.room_id
+    AND q.disciplina_id=m.subject_id AND q.professor_id=m.professor_id AND q.sala_id IS NOT DISTINCT FROM m.room_id
     AND q.aula_conjunta_turma_id IS NOT DISTINCT FROM (CASE WHEN m.is_anchor THEN NULL ELSE m.anchor_turma_id END)
-  JOIN public.horario_slots h ON h.id=q.slot_id AND h.escola_id=q.escola_id AND NOT coalesce(h.is_intervalo,false)
+  JOIN public.horario_slots h ON h.id=q.slot_id AND h.escola_id=q.escola_id AND h.retired_at IS NULL AND NOT coalesce(h.is_intervalo,false)
   JOIN public.turma_disciplinas td ON td.turma_id=t.id AND td.escola_id=t.escola_id AND td.curso_matriz_id=m.matrix_id AND td.professor_id=m.professor_id
   WHERE cc_security.allowed_turma(m.school_id,t.id,t.ano_letivo) IS TRUE
-    AND t.status_fecho='ABERTO' AND t.status_validacao='ativo'
+    AND t.status_fecho='ABERTO' AND t.status_validacao='ativo' AND v.publicado_em IS NOT NULL
  ), proven AS (
-  SELECT x.id,x.occurrence_no
+  SELECT x.id,x.occurrence_no,max(x.available_from) AS available_from
   FROM matches x GROUP BY x.id,x.occurrence_no
   HAVING count(*)>=2 AND count(*)=count(DISTINCT x.turma_id)
     AND count(DISTINCT (x.dia_semana,x.inicio,x.fim))=1
     AND count(*)=(SELECT count(*) FROM active_members m WHERE m.id=x.id)
  )
- SELECT x.id,x.occurrence_no,x.turma_id,x.slot_id,x.subject_id
+ SELECT x.id,x.occurrence_no,x.turma_id,x.slot_id,x.subject_id,p.available_from
  FROM matches x JOIN proven p ON p.id=x.id AND p.occurrence_no=x.occurrence_no
  ORDER BY x.id,x.occurrence_no,x.turma_id;
 $refs$;

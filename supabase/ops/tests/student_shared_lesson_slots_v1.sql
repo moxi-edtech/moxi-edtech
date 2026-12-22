@@ -19,6 +19,7 @@ CREATE TABLE public.matriculas(id uuid,aluno_id uuid,escola_id uuid,turma_id uui
 CREATE TABLE public.turmas(id uuid,escola_id uuid,ano_letivo_id uuid,session_id uuid);
 CREATE TABLE public.horario_versoes(id uuid,escola_id uuid,turma_id uuid,status text);
 CREATE TABLE public.quadro_horarios(escola_id uuid,turma_id uuid,versao_id uuid,slot_id uuid,disciplina_id uuid,professor_id uuid,sala_id uuid,aula_conjunta_turma_id uuid);
+CREATE TABLE public.horario_slots(id uuid,escola_id uuid,retired_at timestamptz,is_intervalo boolean);
 CREATE TABLE public.turma_disciplinas(id uuid,escola_id uuid,turma_id uuid,curso_matriz_id uuid);
 CREATE TABLE internal.shared_lesson_groups(id uuid,school_id uuid,year_id uuid,subject_id uuid,valid_until timestamptz,professor_id uuid,room_id uuid,anchor_turma_id uuid);
 CREATE TABLE internal.shared_lesson_members(group_id uuid,school_id uuid,year_id uuid,subject_id uuid,turma_id uuid,left_applied_at timestamptz,is_anchor boolean,matrix_id uuid);
@@ -28,11 +29,12 @@ INSERT INTO public.matriculas SELECT fid(10+i),fid(20+i),fid(1),fid(30+i),fid(2)
 INSERT INTO public.turmas SELECT fid(30+i),fid(1),fid(2),fid(2) FROM generate_series(1,4) g(i);
 INSERT INTO public.horario_versoes SELECT fid(40+i),fid(1),fid(30+i),'publicada' FROM generate_series(1,4) g(i);
 INSERT INTO public.horario_versoes VALUES(fid(49),fid(1),fid(31),'arquivada');
+INSERT INTO public.horario_slots SELECT fid(50+i),fid(1),NULL,false FROM generate_series(1,5) g(i);
 INSERT INTO public.turma_disciplinas SELECT fid(60+i),fid(1),fid(30+i),fid(70+i) FROM generate_series(1,4) g(i);
-INSERT INTO internal.shared_lesson_groups VALUES(fid(3),fid(1),fid(2),fid(4),NULL,fid(5),fid(6),fid(31));
+INSERT INTO internal.shared_lesson_groups VALUES(fid(3),fid(1),fid(2),fid(4),NULL,fid(5),NULL,fid(31));
 INSERT INTO internal.shared_lesson_members SELECT fid(3),fid(1),fid(2),fid(4),fid(30+i),NULL,i=1,fid(70+i) FROM generate_series(1,3) g(i);
 INSERT INTO internal.shared_lesson_group_slots SELECT fid(3),fid(30+i),fid(50+i) FROM generate_series(1,3) g(i);
-INSERT INTO public.quadro_horarios SELECT fid(1),fid(30+i),fid(40+i),fid(50+i),fid(4),fid(5),fid(6),
+INSERT INTO public.quadro_horarios SELECT fid(1),fid(30+i),fid(40+i),fid(50+i),fid(4),fid(5),NULL,
  CASE WHEN i=1 THEN NULL ELSE fid(31) END FROM generate_series(1,3) g(i);
 -- An unrelated lesson and a matching-looking archived version must remain unmarked.
 INSERT INTO public.quadro_horarios VALUES(fid(1),fid(31),fid(41),fid(55),fid(4),fid(5),fid(6),NULL),

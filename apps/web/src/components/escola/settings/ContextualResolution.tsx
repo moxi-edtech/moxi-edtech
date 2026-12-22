@@ -17,6 +17,9 @@ const Banking = dynamic(() => import("@/app/escola/[id]/(portal)/admin/configura
 const Calendar = dynamic(() => import("@/components/escola/settings/PendingCalendarResolution"), { loading });
 const Curriculum = dynamic(() => import("@/components/escola/settings/PendingCurriculumResolution"), { loading });
 const Academic = dynamic(() => import("@/components/escola/onboarding/AcademicSetupWizard"), { loading });
+// Painel Terminaram/Faltam da #810, reutilizado como resolvedor no lugar:
+// consultar notas dentro do painel, sem mudar de contexto.
+const GradeLaunch = dynamic(() => import("@/components/layout/operacoes/GradeProgressCard").then(m => m.GradeProgressPanel), { loading });
 
 function BankingResolution({ escolaId, onSaved }: { escolaId: string; onSaved: () => void }) {
   const [data,setData] = useState<BankingData>({banco:"",titular_conta:"",iban:"",numero_conta:"",kwik_chave:""});
@@ -24,6 +27,7 @@ function BankingResolution({ escolaId, onSaved }: { escolaId: string; onSaved: (
 }
 export function ContextualResolution({ kind, code, escolaId, year, expectedCount, snapshot, onSaved, onComplete, onRefresh, closeGuardRef }:  { kind: ResolutionKind; code?: string; escolaId: string; year?: number | null; expectedCount?: number | null; snapshot?: SetupResolutionSnapshot; onSaved: () => void; onComplete: () => void;onRefresh?:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null> }) {
   switch (kind) {
+    case "grades-launch": return <GradeLaunch key={escolaId} escolaId={escolaId} />;
     case "council-minutes": return <CouncilMinutes escolaId={escolaId} yearId={snapshot?.session_id} closeGuardRef={closeGuardRef}/>;
     case "assessment-realization": return <AssessmentRealization escolaId={escolaId} sessionId={snapshot?.session_id} onSaved={onComplete}/>;
     case "timetables": return <Timetables escolaId={escolaId} snapshot={snapshot} code={code} closeGuardRef={closeGuardRef} onComplete={onComplete}/>;

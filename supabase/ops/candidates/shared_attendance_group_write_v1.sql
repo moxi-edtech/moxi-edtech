@@ -310,5 +310,3 @@ END $group$;
 REVOKE ALL ON FUNCTION public.shared_attendance_batch_v1(uuid,text,jsonb,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.shared_attendance_batch_v1(uuid,text,jsonb,boolean) TO authenticated;
 COMMIT;
-
-

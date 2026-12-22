@@ -53,4 +53,3 @@ CREATE TRIGGER shared_attendance_members_immutable BEFORE UPDATE OR DELETE OR TR
 -- Predecessor remains unchanged: existing daily attendance readers and writers
 -- retain their previous behaviour. No portal may write this foundation yet.
 COMMIT;
-

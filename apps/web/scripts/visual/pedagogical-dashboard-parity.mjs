@@ -12,7 +12,7 @@ const names=[
  ["Planos por rever","Revisão de planos de aula","Equações"],
  ["Reabertura de notas","Reabertura de notas","Por decidir"],
  ["Foco da operação","Foco da operação","Turmas pendentes"],
- ["Conclusão das notas","Conclusão das notas","10.ª A · Matemática"],
+ ["Conclusão das notas","Conclusão das notas","Ana Fictícia"],
  ["Quadro de Horários","Quadro de horários","Horários das turmas"],
  ["Central de provas","Central de provas","Ainda não existem provas."],
  ["Alunos","Alunos","564"],
@@ -58,6 +58,19 @@ try{
      assert.match(await dialog.getByRole("heading").first().innerText(),new RegExp("^"+title+"$","i"));
      const bounds=await dialog.evaluate(e=>{const b=e.getBoundingClientRect();return {width:Math.round(b.width),height:Math.round(b.height),horizontalOverflow:b.left< -1||b.right>innerWidth+1};});
      assert.equal(bounds.horizontalOverflow,false,name+" overflow");
+     if(name==="Conclusão das notas"&&width===1440){
+      const search=dialog.getByRole("textbox",{name:"Pesquisar professor"});
+      await search.fill("Ana Ficticia");
+      await dialog.getByText("Ana Fictícia",{exact:true}).waitFor();
+      const action=dialog.getByRole("button",{name:"Consultar notas de Matemática, 10.ª A",exact:true});
+      await action.waitFor();
+      assert.equal(await dialog.getByRole("button",{name:/Ver o que falta/}).isVisible(),false,"uma única pauta abre sem expandir");
+      await action.click();
+      await dialog.getByText("Aluno Sintético",{exact:true}).waitFor();
+      await dialog.getByRole("button",{name:/Voltar/}).click();
+      assert.equal(await search.inputValue(),"Ana Ficticia","a pesquisa mantém-se ao voltar da pauta");
+      await page.waitForFunction(element=>document.activeElement===element,await action.elementHandle(),{timeout:3000});
+     }
      await page.screenshot({path:dir+"/"+role+"-"+width+"-"+names.findIndex(v=>v[0]===name)+".png",animations:"disabled"});
      await page.keyboard.press("Escape");
      await page.getByRole("dialog").waitFor({state:"hidden",timeout:10000});
@@ -66,10 +79,54 @@ try{
      await page.waitForFunction(el=>document.activeElement===el,await trigger.elementHandle(),{timeout:3000});
      row.modals.push({name,title,bounds,closed:true,focusRestored:true});
     }
+    if(width===1440){
+     // The same real components in both roles: an unavailable reader must
+     // never be reported as zero, and a no-enrolment teacher is not finished.
+     await page.goto(base+"/?module=dashboard&role="+role+"&gradeState=partial",{waitUntil:"domcontentloaded"});
+     await page.getByRole("button",{name:/^Conclusão das notas/i}).first().click();
+     const dialog=page.getByRole("dialog");
+     const ana=dialog.getByRole("article").filter({hasText:"Ana Fictícia"});
+     const berta=dialog.getByRole("article").filter({hasText:"Berta Fictícia"});
+     await berta.getByText("Pautas por verificar",{exact:true}).waitFor();
+     assert.doesNotMatch(await berta.innerText(),/Terminou tudo/);
+     assert.match(await dialog.getByRole("tab",{name:/Terminaram tudo/}).innerText(),/0$/);
+     await ana.getByRole("button",{name:"Ver situação do professor"}).click();
+     const situacao=ana.getByRole("region",{name:"Situação do professor"});
+     await situacao.getByText(/Indisponível: Aulas previstas/).waitFor();
+     await situacao.getByText(/A zero: Aulas finalizadas/).waitFor();
+     await situacao.getByText("Dados de notas indisponíveis neste trimestre.",{exact:true}).waitFor();
+     await situacao.getByText("Dados dos planos de aula indisponíveis.",{exact:true}).waitFor();
+     await situacao.getByText("Sem pedidos nem autorizações de reabertura neste trimestre.",{exact:true}).waitFor();
+     assert.equal(await situacao.getByText("Sem aulas nem chamadas registadas hoje.",{exact:true}).count(),0);
+     assert.equal(await situacao.getByText("Nada por rever nem pedidos de reabertura neste trimestre.",{exact:true}).count(),0);
+     await dialog.getByRole("tab",{name:/Terminaram tudo/}).click();
+     const carla=dialog.getByRole("article").filter({hasText:"Carla Fictícia"});
+     await carla.getByText("Sem alunos elegíveis",{exact:true}).waitFor();
+     assert.doesNotMatch(await carla.innerText(),/Terminou tudo/);
+     await carla.getByRole("button",{name:"Ver situação do professor"}).click();
+     const zero=carla.getByRole("region",{name:"Situação do professor"});
+     await zero.getByText("Sem aulas nem chamadas registadas hoje.",{exact:true}).waitFor();
+     await zero.getByText("Nada por rever nem pedidos de reabertura neste trimestre.",{exact:true}).waitFor();
+     await zero.getByText("Sem alunos elegíveis",{exact:true}).waitFor();
+     assert.equal(await zero.getByText(/Dados de .* indisponíveis/).count(),0);
+     await page.keyboard.press("Escape");
+     await dialog.waitFor({state:"hidden"});
+     row.gradeStates={partialUnavailable:true,zeroDistinct:true,noEnrolmentNotComplete:true};
+    }
     const classListUrl=base+"/?module=turmas&role="+role+"&q=teste&joint=1";
     await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
-    const filter=page.getByRole("textbox",{name:"Pesquisar turma"});
+    const filter=page.getByRole("searchbox",{name:"Pesquisar turma"});
+    assert.equal(await filter.inputValue(),"teste","Turmas restaura a pesquisa da URL");
+    await page.getByRole("combobox",{name:"Curso / Nível",exact:true}).waitFor();
+    await page.getByRole("combobox",{name:"Classe",exact:true}).waitFor();
+    await page.getByRole("combobox",{name:"Turno",exact:true}).waitFor();
     await filter.fill("Manter filtro");
+    await page.getByRole("button",{name:"Tabela",exact:true}).click();
+    const directoryTable=page.getByRole("table",{name:"Lista de turmas"});
+    await directoryTable.getByRole("columnheader",{name:"Ocupação",exact:true}).waitFor();
+    assert.equal(await directoryTable.getByRole("columnheader",{name:"Saúde",exact:true}).count(),0);
+    await directoryTable.getByText("Por confirmar",{exact:false}).waitFor();
+    assert.equal(await filter.inputValue(),"Manter filtro","mudar de visualização mantém a pesquisa");
     const timetableTrigger=page.getByRole("button",{name:"Horário de 10.ª A",exact:true});
     await timetableTrigger.click();
     const editor=page.getByRole("dialog");
@@ -97,6 +154,32 @@ try{
     assert.equal(await filter.inputValue(),"Manter filtro");
     await page.waitForFunction(el=>document.activeElement===el,await timetableTrigger.elementHandle(),{timeout:3000});
     row.classTimetable={opened:true,routeUnchanged:true,filterPreserved:true,focusRestored:true};
+    if(width===1440){
+     await page.goto(base+"/?module=turmas&role="+role+"&q=teste&joint=legacy",{waitUntil:"domcontentloaded"});
+     await page.getByRole("button",{name:"Horário de 10.ª A",exact:true}).click();
+     const legacyEditor=page.getByRole("dialog");
+     await legacyEditor.locator("[data-timetable-slot]").first().getByRole("button",{name:"Separar",exact:true}).click();
+     const legacyPanel=legacyEditor.getByRole("region",{name:"Separar aula conjunta"});
+     await legacyPanel.getByText("Aula conjunta já publicada",{exact:true}).waitFor();
+     await legacyPanel.getByText("Segunda · 08:00–08:45",{exact:true}).waitFor();
+     assert.doesNotMatch(await page.locator("aside pre").textContent(),/^POST .*horarios/m);
+     await legacyPanel.getByRole("button",{name:"Reconhecer aula conjunta",exact:true}).click();
+     assert.doesNotMatch(await page.locator("aside pre").textContent(),/^POST .*horarios/m);
+     await legacyPanel.getByRole("button",{name:"Confirmar aula conjunta existente",exact:true}).click();
+     await legacyPanel.getByText("Aula conjunta reconhecida. Os horários e registos anteriores mantêm-se.",{exact:true}).waitFor();
+     const requests=await page.locator("aside pre").textContent();
+     assert.equal((requests.match(/^POST .*horarios\/aulas-partilhadas/gm)||[]).length,1);
+     assert.doesNotMatch(requests,/^POST .*horarios\/quadro/m);
+     row.legacyAdoption={roomFree:true,reviewed:true,metadataConfirmationOnly:true};
+     await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
+     await page.getByRole("button",{name:"Tabela",exact:true}).click();
+    }
+
+    const detailLink=directoryTable.getByRole("link",{name:"10.ª A",exact:true});
+    assert.equal(new URL(await detailLink.getAttribute("href"),base).searchParams.get("q"),"teste");
+    await page.goto(classListUrl+"&turma=00000000-0000-4000-8000-000000000001",{waitUntil:"domcontentloaded"});
+    await page.getByRole("heading",{level:1,name:/10\.ª A/}).waitFor();
+    await page.getByRole("button",{name:"Atribuir professores",exact:true}).waitFor();
     if(role==="academic"){
      await page.goto(base+"/?module=professores&area=professores",{waitUntil:"domcontentloaded"});
      const turma=page.getByRole("combobox",{name:"Turma",exact:true});

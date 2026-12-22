@@ -1,4 +1,5 @@
 "use client";
+import { createUuid, timeoutSignal } from "@/lib/browser-compat";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -123,7 +124,7 @@ interface AiChatWidgetProps {
 }
 
 function uid() {
-  return crypto.randomUUID();
+  return createUuid();
 }
 
 function ai(text: string, extra?: Partial<Message>): Message {
@@ -1102,7 +1103,7 @@ export default function AiChatWidget({
               (!activeAcademicYearId || intelligenceConversationRef.current.filters.academicYearId === activeAcademicYearId)
                 ? intelligenceConversationRef.current : undefined,
           }),
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(7_500)]),
+          signal: timeoutSignal(7_500, controller.signal),
         });
         json = await res.json().catch(() => null) as AssistantResponsePayload | null;
         if (requestEpoch !== queryEpochRef.current) return;

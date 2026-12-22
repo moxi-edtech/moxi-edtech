@@ -7,7 +7,17 @@ INSERT INTO public.cursos VALUES(fid(6),fid(1),'Curso de teste');
 CREATE TABLE public.alunos(id uuid,escola_id uuid,nome text);
 INSERT INTO public.alunos SELECT fid(i),fid(1),'Aluno '||i FROM unnest(ARRAY[40,41,42,81,82]) i;
 CREATE UNIQUE INDEX aulas_fixture_slot ON public.aulas(escola_id,turma_disciplina_id,data,slot_id) WHERE slot_id IS NOT NULL;
-ALTER TABLE public.frequencias ADD COLUMN id uuid DEFAULT pg_catalog.gen_random_uuid() NOT NULL;
+-- Exercise #776 in the actual grouped writer path, not a fixture-only
+-- default. The original fixture table is empty and has no dependencies.
+DROP TABLE public.frequencias;
+CREATE TABLE public.frequencias(
+ id uuid NOT NULL,escola_id uuid,matricula_id uuid,data date,aula_id uuid,status text,periodo_letivo_id uuid,
+ UNIQUE(escola_id,matricula_id,data,aula_id)
+) PARTITION BY RANGE(data);
+CREATE TABLE public.frequencias_dec_fixture PARTITION OF public.frequencias
+ FOR VALUES FROM ('2026-12-01') TO ('2027-01-01');
+CREATE TABLE public.frequencias_default_fixture PARTITION OF public.frequencias DEFAULT;
+\ir ../patches/frequencias_uuid_default_contract.sql
 CREATE TABLE internal.shared_lesson_groups(id uuid PRIMARY KEY);
 \ir shared_attendance_canonical_predecessor_fixture.sql
 REVOKE ALL ON FUNCTION public.upsert_frequencias_batch(uuid,uuid,uuid,date,jsonb) FROM PUBLIC,anon;
@@ -56,7 +66,7 @@ END
 $verify$;
 RESET ROLE;
 SELECT assert_true((SELECT count(*)=7 FROM public.aulas),'same-date two grouped slots plus legacy');
-SELECT assert_true((SELECT count(*)=13 FROM public.frequencias),'10 grouped and 3 original legacy rows');
+SELECT assert_true((SELECT count(*)=13 AND count(DISTINCT id)=13 FROM public.frequencias),'10 grouped and 3 original legacy rows; canonical parent UUIDs');
 SELECT assert_true((SELECT count(*)=0 FROM public.frequencias f JOIN public.aulas a ON a.id=f.aula_id JOIN public.turma_disciplinas d ON d.id=a.turma_disciplina_id JOIN public.matriculas m ON m.id=f.matricula_id WHERE m.turma_id<>d.turma_id),'original enrolment preserved');
 
 -- A genuinely empty origin class may be included, but a non-empty class
@@ -127,4 +137,3 @@ SET ROLE authenticated;
 SELECT public.reject($q$SELECT public.shared_attendance_batch_v1(fid(103),'all-closed',
  jsonb_build_object(fid(5)::text,jsonb_build_object('mode','write')),true)$q$,'PT409');
 RESET ROLE;
-

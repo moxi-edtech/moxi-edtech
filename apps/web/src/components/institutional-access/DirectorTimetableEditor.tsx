@@ -135,6 +135,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    const slot=slotsById.get(slotId),subject=subjects.get(subjectId);
    if(!slot||!subject)return false;
    // Older deployments return own-turn slots only. Never claim off-turn access on that shape.
+   if(slot.disciplina_excepcional_id) return slot.disciplina_excepcional_id===subject.id;
    if(!homeTurno||!slot.turno_id)return normalizarJanela(subject.janela_horario)==="turno_da_turma";
    return slotPermitidoParaDisciplina({turno_id:slot.turno_id,dia_semana:slot.dia_semana},homeTurno,subject.janela_horario);
  };

@@ -2,6 +2,7 @@
 import { SupabaseClient, type User } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { readK12SchoolAuthority } from "@/lib/auth/k12-school-authority";
+import { resolveVerifiedUser } from "@/lib/auth/verified-user";
 import type { Database } from "~types/supabase";
 import { isRoleAllowedForProduct, roleMatchesAllowedRoles, type ProductContext } from "@/lib/permissions";
 
@@ -44,8 +45,7 @@ export async function requireRoleInSchool(params: RequireRoleInSchoolParams): Pr
 
 /** Request-local verified identity. No caller-supplied user or cross-request cache. */
 export async function createSchoolRoleGuard(supabase: SupabaseClient) {
-  const { data, error: authError } = await supabase.auth.getUser();
-  const user = authError ? null : data?.user ?? null;
+  const { user } = await resolveVerifiedUser(supabase as never);
   return {
     user,
     requireRoleInSchool: (params: Omit<RequireRoleInSchoolParams, "supabase">) =>

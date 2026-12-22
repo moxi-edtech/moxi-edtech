@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sharedLessonCancelSeparationReceipt, sharedLessonCancelSeparationSchema, sharedLessonReadReceiptSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "../../src/lib/horarios/shared-lesson-write";
+import { sharedLessonAdoptionRequestSchema, sharedLessonAdoptionReceipt, verifiedAdoptionPreview, sharedLessonCancelSeparationReceipt, sharedLessonCancelSeparationSchema, sharedLessonReadReceiptSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "../../src/lib/horarios/shared-lesson-write";
 const id = (i: number) => "77900000-0000-4000-8000-" + String(i).padStart(12,"0");
 const join = {
   expected_school_id:id(1),expected_actor_id:id(2),ano_letivo_id:id(3),turma_origem_id:id(4),
@@ -121,4 +121,23 @@ test("cancellation requires exact context and scope; only boolean true is a rece
   assert.equal(failure.status,503);
   assert.match(failure.error,/O horário mantém-se/);
   assert.doesNotMatch(failure.error,/deployment details/);
+});
+
+test("legacy adoption only accepts exact complete scoped room-free occurrence proof",()=>{
+  const request={acao:"adopt_legacy",expected_school_id:id(1),expected_actor_id:id(2),ano_letivo_id:id(3),
+    turma_origem_id:id(4),turma_par_id:id(5),disciplina_id:id(6),confirmation:"a".repeat(32)};
+  assert.equal(sharedLessonAdoptionRequestSchema.safeParse(request).success,true);
+  assert.equal(sharedLessonAdoptionRequestSchema.safeParse({...request,turma_par_id:id(4)}).success,false);
+  assert.equal(sharedLessonAdoptionRequestSchema.safeParse({...request,confirmation:"bad"}).success,false);
+  const members=[4,5,9].map(i=>({turma_id:id(i),revision:"b".repeat(32),official_id:id(i+20)}));
+  const slots=[4,5,9].map(i=>({turma_id:id(i),slot_id:id(i+30),occurrence_no:1,day:1,start:"08:00",end:"08:45"}));
+  const plan={status:"ready",school_id:id(1),year_id:id(3),subject_id:id(6),anchor_id:id(4),professor_id:id(7),room_id:null,
+    occurrence_count:1,members,slots,confirmation:"c".repeat(32)};
+  assert.equal(verifiedAdoptionPreview(plan,id(1),request)?.status,"ready");
+  assert.equal(verifiedAdoptionPreview({...plan,slots:[...slots.slice(0,2),slots[0]]},id(1),request),null);
+  assert.equal(verifiedAdoptionPreview({...plan,slots:[...slots.slice(0,2),{...slots[2],end:"08:50"}]},id(1),request),null);
+  assert.equal(verifiedAdoptionPreview(plan,id(99),request),null);
+  assert.equal(verifiedAdoptionPreview({status:"blocked"},id(1),request)?.status,"blocked");
+  assert.equal(sharedLessonAdoptionReceipt({status:"ready",group_id:id(1)}),null);
+  assert.deepEqual(sharedLessonAdoptionReceipt({status:"adopted",group_id:id(1)}),{action:"adopt_legacy",group_id:id(1)});
 });

@@ -6,6 +6,7 @@ import React, {
 } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { isKlasseStudentSearch } from "@/lib/alunos/student-search-mode";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
@@ -804,10 +805,23 @@ export default function AlunosListClient({
   const [tab,          setTab]          = useState<"ativos" | "arquivados">("ativos");
   const [q,            setQ]            = useState(academicState?.q ?? "");
   const debouncedQ                       = useDebounce(q, 300);
+  const klasseSearch = isKlasseStudentSearch(q);
+  const [resultKlasseSearch, setResultKlasseSearch] = useState(klasseSearch);
   const [alunos,       setAlunos]       = useState<Aluno[]>(initialAlunos);
   const [turmas,       setTurmas]       = useState<Turma[]>(initialTurmas);
   const [nextCursor,   setNextCursor]   = useState<string | null>(initialCursor);
   const [loading,      setLoading]      = useState(initialAlunos.length === 0);
+  const changingSearchMode = klasseSearch !== resultKlasseSearch;
+
+  function handleStudentQueryChange(next: string) {
+    if (isKlasseStudentSearch(next) !== klasseSearch) {
+      setSelected(new Set());
+      setNextCursor(null);
+      setNextOffset(null);
+      setShowExport(false);
+    }
+    setQ(next);
+  }
   const [loadingMore,  setLoadingMore]  = useState(false);
   const [creating,     startCreate]     = useTransition();
   const [showForm,     setShowForm]     = useState(false);
@@ -918,7 +932,11 @@ export default function AlunosListClient({
       error("Erro ao listar alunos", e.message);
       if (!opts?.append) setAlunos([]);
     } finally {
-      if (!controller.signal.aborted) { setLoadingMore(false); setLoading(false); }
+      if (!controller.signal.aborted) {
+        setResultKlasseSearch(isKlasseStudentSearch(debouncedQ));
+        setLoadingMore(false);
+        setLoading(false);
+      }
     }
   }, [academicOnly, debouncedQ, escolaId, filtros, orderBy, tab]);
 
@@ -1043,6 +1061,7 @@ export default function AlunosListClient({
   // ── Exportação ──────────────────────────────────────────────────────────────
 
   const handleExport = async (tipo: "excel" | "pdf") => {
+    if (q !== debouncedQ || changingSearchMode) return;
     setShowExport(false);
     setExporting(true);
     try {
@@ -1274,23 +1293,24 @@ export default function AlunosListClient({
 
         {/* ── Barra de pesquisa + filtros + exportar ─────────────────────── */}
         <div className="flex flex-wrap items-center gap-2">
-          <form onSubmit={e => { e.preventDefault(); setNextCursor(null); fetchAlunos(); }}
+          <form onSubmit={e => { e.preventDefault(); if (q === debouncedQ) { setNextCursor(null); void fetchAlunos(); } }}
             className="flex min-w-0 basis-full items-center gap-2 sm:flex-1 sm:basis-auto">
             <div className="relative flex-1">
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="search"
                 aria-label="Pesquisar alunos"
-                placeholder={academicOnly ? "Pesquisar por nome ou n.º de processo…" : "Pesquisar por nome, n.º de processo ou BI…"}
+                placeholder="Nome ou número do aluno…"
                 className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-border bg-card
                   text-sm focus:outline-none focus:ring-2 focus:ring-klasse-gold/20
                   focus:border-klasse-gold shadow-sm"
                 value={q}
-                onChange={e => setQ(e.target.value)}
+                onChange={e => handleStudentQueryChange(e.target.value)}
               />
               {q && (
                 <button type="button"
-                  onClick={() => { setQ(""); fetchAlunos(); }}
+                  aria-label="Limpar pesquisa"
+                  onClick={() => handleStudentQueryChange("")}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground">
                   <X size={14} />
                 </button>
@@ -1348,7 +1368,7 @@ export default function AlunosListClient({
           {!academicOnly && <div className="relative">
             <button
               onClick={() => setShowExport(e => !e)}
-              disabled={exporting}
+              disabled={exporting || q !== debouncedQ || changingSearchMode}
               className="flex items-center gap-2 rounded-xl border border-border bg-card
                 px-4 py-2.5 text-sm font-semibold text-muted-foreground hover:bg-muted
                 shadow-sm transition-colors disabled:opacity-50"
@@ -1449,7 +1469,7 @@ export default function AlunosListClient({
               <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
                 {tab === "ativos" ? "Alunos activos" : "Alunos arquivados"}
               </span>
-              {!loading && !listError && (
+              {!loading && !changingSearchMode && !listError && (
                 <span className="text-xs text-muted-foreground">
                   — {alunos.length}{nextCursor || nextOffset !== null ? "+" : ""} registos
                 </span>
@@ -1479,7 +1499,7 @@ export default function AlunosListClient({
                       }
                     </button>
                   </th>}
-                  {(academicOnly ? ["Nº Processo", "Aluno", "Turma", "Matrícula", "Acções"] : ["Nº Processo", "Aluno", "Turma", "Situação Financeira", "Matrícula", "Acções"]).map((h, i) => (
+                  {(["Número do aluno", "Aluno", "Turma", ...(!academicOnly ? ["Situação Financeira"] : []), "Matrícula", "Acções"]).map((h, i) => (
                     <th key={h}
                       className={`px-4 py-3 text-left text-[10px] font-bold uppercase
                         tracking-widest text-muted-foreground ${i === 5 ? "text-center" : ""}`}>
@@ -1490,7 +1510,7 @@ export default function AlunosListClient({
               </thead>
 
               <tbody className={academicOnly ? "block divide-y divide-border sm:table-row-group" : "divide-y divide-border"}>
-                {loading ? (
+                {loading || changingSearchMode ? (
                   Array.from({ length: 6 }).map((_, i) => academicOnly ? <tr key={i}><td colSpan={5} className="h-14 animate-pulse bg-muted/40"><span className="sr-only">A carregar alunos</span></td></tr> : <RowSkeleton key={i} />)
                 ) : listError && alunos.length === 0 ? <tr><td colSpan={academicOnly ? 5 : 7} className="p-6 text-center text-muted-foreground">Consulta indisponível. Tente novamente acima.</td></tr> : alunos.length === 0 ? (
                   <tr>
@@ -1502,7 +1522,7 @@ export default function AlunosListClient({
                         </p>
                         {(q || filtrosActivos > 0) && (
                           <button
-                            onClick={() => { setQ(""); setFiltros(FILTROS_VAZIOS); fetchAlunos(); }}
+                            onClick={() => { setQ(""); setFiltros(FILTROS_VAZIOS); }}
                             className="mt-1 text-xs text-klasse-green dark:text-klasse-green-300 font-semibold hover:underline"
                           >
                             Limpar pesquisa e filtros
@@ -1514,6 +1534,7 @@ export default function AlunosListClient({
                 ) : (
                   alunos.map(aluno => {
                     const isSelected = selected.has(aluno.id);
+                    const searchNumber = aluno.numero_processo || (!klasseSearch && !academicOnly ? aluno.numero_processo_login : null);
                     return (
                       <tr key={aluno.id}
                         className={`group transition-colors
@@ -1533,10 +1554,10 @@ export default function AlunosListClient({
 
                         {/* Nº Processo */}
                         <td className={academicOnly ? "col-start-1 row-start-2 min-w-0 sm:table-cell sm:px-4 sm:py-3.5" : "px-4 py-3.5"}>
-                          {academicOnly && <span className="mr-1 text-xs text-muted-foreground sm:hidden">Processo</span>}
-                          {(!academicOnly && aluno.numero_processo_login) || aluno.numero_processo
+                          {academicOnly && <span className="mr-1 text-xs text-muted-foreground sm:hidden">Número</span>}
+                          {searchNumber
                             ? <span className="font-mono text-sm font-semibold text-foreground">
-                                {(!academicOnly && aluno.numero_processo_login) || aluno.numero_processo}
+                                {searchNumber}
                               </span>
                             : <span className="text-xs text-muted-foreground">—</span>
                           }

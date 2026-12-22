@@ -14,7 +14,7 @@ const TimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, 'For
 
 const SlotSchema = z.object({
   id: z.string().optional(),
-  turno_id: z.string().min(1),
+  turno_id: z.enum(['matinal','tarde','noite']),
   ordem: z.number().int().min(1),
   inicio: TimeSchema,
   fim: TimeSchema,
@@ -127,7 +127,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     let slotsQuery = supabase
       .from('horario_slots')
       .select('id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo, escola_id', { count: 'exact' })
-      .eq('escola_id', escolaIdResolved).is('retired_at',null)
+      .eq('escola_id', escolaIdResolved).is('retired_at',null).in('turno_id',['matinal','tarde','noite'])
 
     slotsQuery = applyKf2ListInvariants(slotsQuery, {
       defaultLimit: 500,
@@ -287,7 +287,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if (error.message?.includes('TEACHER_DURATION_LOAD_EXCEEDED_OR_UNDEFINED')) {
         return NextResponse.json({ ok: false, error: 'Reveja a duração dos tempos antes de guardar.' }, { status: 409 })
       }
-      if (/SLOT_REORDER_STALE|HORARIO_REVISION_STALE|could not obtain lock/.test(error.message||'')) {
+      // Antes da regra geral de PT409: e uma violacao do invariante, nao uma revisao desactualizada.
+      if (/HORARIO_OFFICIAL_RETIRED_SLOT/.test(error.message || '')) {
+        return NextResponse.json({ok:false,error:'A alteração deixaria horários oficiais a usar tempos desactivados. Nenhum tempo foi alterado.'},{status:409})
+      }
+      if (error.code === 'PT409' || /SLOT_REORDER_STALE|HORARIO_REVISION_STALE|HORARIO_COMBINED_STALE|could not obtain lock/.test(error.message||'')) {
         return NextResponse.json({ok:false,error:'Os tempos mudaram. Reabra o dia antes de mover o intervalo.'},{status:409})
       }
       if (/HORARIO_REVISION_REMAP_REQUIRED|HORARIO_REVISION_CONFLICT/.test(error.message || '')) {
@@ -317,3 +321,4 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
 }
+

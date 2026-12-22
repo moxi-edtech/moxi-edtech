@@ -1,6 +1,7 @@
 "use client"
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState"
 import {
   createColumnHelper,
@@ -48,6 +49,10 @@ type GradeEntryGridProps = {
   showIsento?: boolean
   studentMode?: boolean
   compact?: boolean
+  mobileSequential?: boolean
+  onMobileEditStart?: () => void
+  confirmedProgressRows?: readonly StudentGradeRow[]
+  mobileOffline?: boolean
   showCompleteness?: boolean
   readOnly?: boolean
   notaMaxima?: number
@@ -55,6 +60,8 @@ type GradeEntryGridProps = {
 }
 
 const INPUT_COLUMNS = ["mac1", "npp1", "npt1"] as const
+type MobileGradeCell = { studentId: string; column: typeof INPUT_COLUMNS[number] }
+type MobileGradeDraft = MobileGradeCell & { value: string; original: string }
 
 const clampNota = (value: string, notaMaxima: number) => {
   const normalized = value.replace(",", ".").trim()
@@ -93,6 +100,10 @@ export function GradeEntryGrid({
   showIsento = false,
   studentMode = false,
   compact = false,
+  mobileSequential = false,
+  onMobileEditStart,
+  confirmedProgressRows,
+  mobileOffline = false,
   readOnly: requestedReadOnly = false,
   notaMaxima = 20,
   notaCorte = 10,
@@ -110,6 +121,12 @@ export function GradeEntryGrid({
   const [pasteColumn, setPasteColumn] = useState<typeof INPUT_COLUMNS[number]>("mac1")
   const [pasteText, setPasteText] = useState("")
   const [inputError, setInputError] = useState<string | null>(null)
+  const [mobileDraft, setMobileDraft] = useState<MobileGradeDraft | null>(null)
+  const [lastMobileCell, setLastMobileCell] = useState<MobileGradeCell | null>(null)
+  const [mobileError, setMobileError] = useState<string | null>(null)
+  const mobileField = useRef<HTMLInputElement>(null)
+  const mobileGradeIdentity = useId()
+  const mobileOrigin = useRef<HTMLButtonElement | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const lastPendingIndex = useRef(-1)
   const required = useMemo(() => showCompleteness ? requiredGradeComponents(componentesAtivos) : null, [showCompleteness, componentesAtivos])
@@ -126,7 +143,7 @@ export function GradeEntryGrid({
   const navigation = usePortalDrawerNavigation()
   const drawerEmbedded = Boolean(navigation)
   const hasPendingGrades = data.some(row => row._status !== "synced")
-  usePortalDrawerGuard(hasPendingGrades || (showPasteModal && Boolean(pasteText.trim())), isSaving)
+  usePortalDrawerGuard(hasPendingGrades || Boolean(mobileDraft && mobileDraft.value !== mobileDraft.original) || (showPasteModal && Boolean(pasteText.trim())), isSaving)
 
   const gradeInputs = useMemo(() => {
     if (singleAssessment) return [{label:singleAssessment.label,key:singleAssessment.key,tipo:singleAssessment.label}]
@@ -526,6 +543,92 @@ export function GradeEntryGrid({
     getCoreRowModel: getCoreRowModel(),
   })
 
+  const activeMobileRow = mobileDraft ? data.find(row => row.id === mobileDraft.studentId && !row.is_isento) : undefined
+  const activeMobileColumn = mobileDraft ? gradeInputs.find(item => item.key === mobileDraft.column) : undefined
+  const mobileCells = useMemo<MobileGradeCell[]>(() => mobileSequential && !readOnly
+    ? data.flatMap(row => row.is_isento ? [] : gradeInputs.map(item => ({ studentId: row.id, column: item.key }))) : [],
+    [data, gradeInputs, mobileSequential, readOnly])
+  const mobileIndex = mobileDraft
+    ? mobileCells.findIndex(cell => cell.studentId === mobileDraft.studentId && cell.column === mobileDraft.column) : -1
+  const nextMobileCell = mobileIndex >= 0 ? mobileCells[mobileIndex + 1] : undefined
+  const mobileProgress = useMemo(() => {
+    const eligible = (confirmedProgressRows ?? savedRows).filter(row => !row.is_isento)
+    const progress = gradeCompleteness(eligible, componentesAtivos)
+    return { total: eligible.length, complete: progress.known ? eligible.length - progress.incomplete : 0 }
+  }, [confirmedProgressRows, savedRows, componentesAtivos])
+  const firstIncompleteMobileCell = useMemo(() => {
+    if (!mobileSequential || readOnly) return undefined
+    for (const row of data) {
+      if (row.is_isento) continue
+      const item = gradeInputs.find(field => row[field.key] == null)
+      if (item) return { studentId: row.id, column: item.key }
+    }
+  }, [data, gradeInputs, mobileSequential, readOnly])
+  const resumeMobileCell = lastMobileCell && mobileCells.some(cell => cell.studentId === lastMobileCell.studentId && cell.column === lastMobileCell.column) ? lastMobileCell : null
+  const resumeMobileRow = resumeMobileCell ? data.find(row => row.id === resumeMobileCell.studentId) : null
+  const resumeMobileColumn = resumeMobileCell ? gradeInputs.find(item => item.key === resumeMobileCell.column) : null
+  const activateMobileCell = (target: MobileGradeCell, origin?: HTMLButtonElement) => {
+    const row = dataRef.current.find(item => item.id === target.studentId && !item.is_isento)
+    if (readOnly || !row || !gradeInputs.some(item => item.key === target.column)) return
+    const value = row[target.column] == null ? "" : String(row[target.column])
+    onMobileEditStart?.()
+    if (origin) mobileOrigin.current = origin
+    // Keep the current DOM input and do not re-focus it when it is already active.
+    // The initial mount still happens in the gesture so iOS can open the keyboard.
+    flushSync(() => {
+      setMobileError(null)
+      setMobileDraft({ ...target, value, original: value })
+    })
+    const input = mobileField.current
+    if (input) {
+      if (input.ownerDocument.activeElement !== input) input.focus({ preventScroll: true })
+      input.setSelectionRange(0, input.value.length)
+    }
+  }
+  const commitMobile = () => {
+    if (!mobileDraft || readOnly || !activeMobileRow || !activeMobileColumn) return false
+    if (mobileDraft.value === mobileDraft.original) return true
+    const rowIndex = dataRef.current.findIndex(row => row.id === mobileDraft.studentId && !row.is_isento)
+    if (rowIndex < 0) return false
+    try {
+      const parsed = parseStoredGradeInput(mobileDraft.value, notaMaxima)
+      updateGrade(rowIndex, mobileDraft.column, parsed == null ? "" : String(parsed))
+      setMobileError(null)
+      setMobileDraft(current => current ? { ...current, original: current.value } : current)
+      flushNow()
+      return true
+    } catch (error) {
+      setMobileError((error as Error).message)
+      return false
+    }
+  }
+  // A tap on a different grade must not blur the only native input before click.
+  const preserveMobileFocus = (event: React.PointerEvent<HTMLButtonElement> | React.MouseEvent<HTMLButtonElement>) => {
+    const input = mobileField.current
+    if (input && input.ownerDocument.activeElement === input) event.preventDefault()
+  }
+  const openMobileCell = (target: MobileGradeCell, origin?: HTMLButtonElement) => {
+    if (mobileDraft && !commitMobile()) { mobileField.current?.focus(); return }
+    activateMobileCell(target, origin)
+  }
+  const closeMobile = () => {
+    const returnTarget = gridRef.current?.querySelector<HTMLButtonElement>('[data-mobile-grade-cell][aria-pressed="true"]') ?? mobileOrigin.current
+    flushSync(() => {
+      if (mobileDraft) setLastMobileCell({studentId:mobileDraft.studentId,column:mobileDraft.column})
+      setMobileDraft(null)
+      setMobileError(null)
+    })
+    returnTarget?.focus({ preventScroll: true })
+    returnTarget?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }
+  const stepMobile = (target?: MobileGradeCell) => {
+    if (!commitMobile()) { mobileField.current?.focus(); return }
+    if (target) activateMobileCell(target)
+    else closeMobile()
+  }
+  const activeMobileStudentId = activeMobileRow?.id
+  // Stepping changes the active cell without scrolling the page or the drawer.
+
   const hasSaveError = data.some((row) => row._status === "error")
   const hasPendingSave = data.some((row) => row._status === "pending")
   const savingIndicator = isSaving || hasPendingSave
@@ -533,6 +636,50 @@ export function GradeEntryGrid({
     : hasSaveError
       ? { label: "Falha ao guardar", icon: <AlertCircle className="w-3.5 h-3.5" />, tone: "text-red-700 bg-red-50 border-red-200" }
       : { label: "Guardado", icon: <CheckCircle2 className="w-3.5 h-3.5" />, tone: "text-emerald-700 bg-emerald-50 border-emerald-200" }
+
+  const compactMobileEditor = mobileSequential && !readOnly && gradeInputs.length > 0
+  const classSummary = singleAssessment ? null : !studentMode && deferredAverage ? <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground"><span className="font-semibold text-foreground">{stats.lancados} / {stats.total} alunos com notas registadas.</span> A média do terceiro trimestre é calculada com as notas dos trimestres anteriores.</div> : !studentMode ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="rounded-xl border border-border bg-card p-4">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">{showCompleteness ? "Média dos completos" : "Média da Turma"}</span>
+            <TrendingUp size={16} className="text-emerald-600" />
+          </div>
+          <p className="text-xl font-semibold tabular-nums text-foreground mt-1">
+            {stats.mediaTurma !== null ? `${stats.mediaTurma} / ${notaMaxima}` : "—"}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-4">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">{`Aprovados (≥${notaCorte})`}</span>
+            <CheckCircle size={16} className="text-emerald-600" />
+          </div>
+          <div className="flex items-baseline gap-2 mt-1">
+            <span className="text-xl font-semibold tabular-nums text-emerald-700">{stats.aprovados}</span>
+            <span className="text-xs font-bold text-muted-foreground">({stats.percAprovados}%)</span>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-4">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">{`Em risco (<${notaCorte})`}</span>
+            <AlertCircle size={16} className="text-rose-500" />
+          </div>
+          <p className="text-xl font-black text-rose-600 mt-1">
+            {stats.reprovados}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-4">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium">{showCompleteness ? "Alunos completos" : "Lançamentos"}</span>
+            <Users size={16} className="text-muted-foreground" />
+          </div>
+          <p className="text-xl font-semibold tabular-nums text-foreground mt-1">
+            {stats.lancados} <span className="text-xs font-bold text-muted-foreground">/ {stats.total}</span>
+          </p>
+        </div>
+      </div> : null
 
   if (studentMode && data[0]) {
     const row = data[0]
@@ -614,50 +761,9 @@ export function GradeEntryGrid({
       {inputError && <p role="alert" className="rounded-xl border border-red-200 p-3 text-sm text-red-700">{inputError}</p>}
       {!singleAssessment && !requiredGradeComponents(componentesAtivos) && <p role="status" className="rounded-xl border border-border p-3 text-sm">Componentes de avaliação indisponíveis. Actualize a pauta.</p>}
       {/* BARRA DE ESTATÍSTICAS EM TEMPO REAL DA TURMA */}
-      {singleAssessment ? null : !studentMode && deferredAverage ? <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground"><span className="font-semibold text-foreground">{stats.lancados} / {stats.total} alunos com notas registadas.</span> A média do terceiro trimestre é calculada com as notas dos trimestres anteriores.</div> : !studentMode ? <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">{showCompleteness ? "Média dos completos" : "Média da Turma"}</span>
-            <TrendingUp size={16} className="text-emerald-600" />
-          </div>
-          <p className="text-xl font-semibold tabular-nums text-foreground mt-1">
-            {stats.mediaTurma !== null ? `${stats.mediaTurma} / ${notaMaxima}` : "—"}
-          </p>
-        </div>
+      {compactMobileEditor ? <div className="hidden md:block">{classSummary}</div> : classSummary}
 
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">{`Aprovados (≥${notaCorte})`}</span>
-            <CheckCircle size={16} className="text-emerald-600" />
-          </div>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-xl font-semibold tabular-nums text-emerald-700">{stats.aprovados}</span>
-            <span className="text-xs font-bold text-muted-foreground">({stats.percAprovados}%)</span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">{`Em risco (<${notaCorte})`}</span>
-            <AlertCircle size={16} className="text-rose-500" />
-          </div>
-          <p className="text-xl font-black text-rose-600 mt-1">
-            {stats.reprovados}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">{showCompleteness ? "Alunos completos" : "Lançamentos"}</span>
-            <Users size={16} className="text-muted-foreground" />
-          </div>
-          <p className="text-xl font-semibold tabular-nums text-foreground mt-1">
-            {stats.lancados} <span className="text-xs font-bold text-muted-foreground">/ {stats.total}</span>
-          </p>
-        </div>
-      </div> : null}
-
-      {showCompleteness && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5" aria-live="polite">
+      {showCompleteness && <div className={`${compactMobileEditor && completeness.known ? "hidden md:flex" : "flex"} flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5`} aria-live="polite">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground">{!completeness.known ? "Componentes por confirmar" : completeness.missing ? completeness.missing + " notas em falta · " + completeness.incomplete + " alunos" : "Todos os componentes preenchidos"}</p>
           {completeness.known && completeness.missing > 0 && <p className="text-xs text-muted-foreground">{Object.entries(completeness.byComponent).map(([code, count]) => code + ": " + count).join(" · ")} · médias incompletas são provisórias.</p>}
@@ -666,9 +772,9 @@ export function GradeEntryGrid({
       </div>}
 
       {/* CONTAINER DA GRELHA PRINCIPAL */}
-      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
+      <div className={`bg-card rounded-xl border border-border shadow-sm ${compactMobileEditor ? "md:overflow-hidden" : "overflow-hidden"}`}>
         {/* HEADER DA GRELHA */}
-        <div className="p-4 border-b border-border bg-muted/80 flex flex-wrap justify-between items-center gap-3">
+        <div className="rounded-t-xl p-3 md:p-4 border-b border-border bg-muted/80 flex flex-wrap justify-between items-center gap-2 md:gap-3">
           <div>
             <h3 className="text-sm font-semibold text-foreground uppercase tracking-tight">{title}</h3>
             {subtitle ? <p className="text-xs font-medium text-muted-foreground">{subtitle}</p> : null}
@@ -684,7 +790,7 @@ export function GradeEntryGrid({
               <span>Colar Coluna do Excel</span>
             </button> : null}
 
-            <MotionFeedback label={savingIndicator.label} icon={savingIndicator.icon} className={savingIndicator.tone} />
+            <span className={compactMobileEditor ? "hidden md:inline-flex" : "inline-flex"}><MotionFeedback label={savingIndicator.label} icon={savingIndicator.icon} className={savingIndicator.tone} /></span>
           </div>
         </div>
 
@@ -757,15 +863,102 @@ export function GradeEntryGrid({
 
         {/* VISÃO MOBILE DE CARDS */}
         <div className={compact ? "block" : "block md:hidden"}>
-          <div className="divide-y divide-border">
+          {compactMobileEditor && (
+            <div className="klasse-academic-mobile sticky top-0 z-10 space-y-2 border-b border-border bg-card px-3 py-2 md:hidden">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-foreground">{mobileProgress.complete} de {mobileProgress.total} alunos completos</span>
+                {mobileOffline ? <span className="text-xs text-muted-foreground">Sem ligação</span> : <MotionFeedback
+                  label={savingIndicator.label}
+                  icon={savingIndicator.icon} className={savingIndicator.tone} />}
+              </div>
+              <div role="progressbar" aria-label="Alunos com notas guardadas" aria-valuemin={0}
+                aria-valuemax={mobileProgress.total || 1} aria-valuenow={mobileProgress.complete}
+                aria-valuetext={`${mobileProgress.complete} de ${mobileProgress.total} alunos completos`}
+                className="h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full bg-klasse-green motion-safe:transition-[width] motion-safe:duration-200"
+                  style={{ width: `${mobileProgress.total ? 100 * mobileProgress.complete / mobileProgress.total : 0}%` }} />
+              </div>
+              {activeMobileRow && activeMobileColumn && mobileDraft ? (
+                <section aria-label="Editor de nota" className="space-y-1 rounded-xl border border-border bg-background p-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p id={mobileGradeIdentity} className="h-10 overflow-y-auto break-words text-sm font-semibold leading-5" aria-live="polite" aria-atomic="true">{activeMobileRow.nome} · {activeMobileColumn.label}</p>
+                    </div>
+                    <button type="button" onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus} onClick={()=>stepMobile()}
+                      className="min-h-11 shrink-0 px-2 text-xs font-semibold text-muted-foreground">Ver turma</button>
+                  </div>
+                  <div role="group" aria-label="Notas do aluno" className="grid gap-1"
+                    style={{gridTemplateColumns:`repeat(${Math.min(3,gradeInputs.length + (singleAssessment ? 0 : 1))},minmax(0,1fr))`}}>
+                    {gradeInputs.map(item => (
+                      <button key={item.key} type="button"
+                        aria-label={`Editar ${item.label} de ${activeMobileRow.nome}`}
+                        aria-describedby={`${mobileGradeIdentity}-${item.key}`}
+                        aria-pressed={mobileDraft.column === item.key}
+                        onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus}
+                        onClick={()=>stepMobile({studentId:activeMobileRow.id,column:item.key})}
+                        className="flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-lg border border-border bg-card px-2 text-xs font-semibold aria-pressed:border-primary aria-pressed:bg-primary/10">
+                        <span className="text-muted-foreground">{item.label}</span>
+                        <span id={`${mobileGradeIdentity}-${item.key}`} className="tabular-nums">{activeMobileRow[item.key] ?? "—"}</span>
+                      </button>
+                    ))}
+                    {!singleAssessment && (
+                      <div className="flex min-h-11 min-w-0 items-center justify-between gap-1 rounded-lg border border-border bg-muted px-2 text-xs font-semibold">
+                        <span className="text-muted-foreground">{averageLabel}</span>
+                        <span className="tabular-nums">{deferredAverage ? "A calcular" : activeMobileRow.mt1 ?? "—"}</span>
+                        {!deferredAverage && showCompleteness && activeMobileRow.mt1 !== null && (!required || missingGradeComponents(activeMobileRow, required).length > 0) && (
+                          <abbr title="Média provisória" aria-label="Média provisória" className="shrink-0 text-[10px] text-amber-700 no-underline dark:text-amber-300">Prov.</abbr>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input ref={mobileField} type="text" inputMode="decimal" value={mobileDraft.value}
+                      aria-label="Nota em edição" aria-describedby={mobileGradeIdentity} aria-invalid={Boolean(mobileError)}
+                      enterKeyHint={nextMobileCell ? "next" : "done"}
+                      onChange={event=>{setMobileError(null);setMobileDraft({...mobileDraft,value:event.target.value})}}
+                      onBlur={()=>{commitMobile()}}
+                      onPaste={event=>{
+                        const value=event.clipboardData.getData("text")
+                        if (!value.includes("\n") && !value.includes("\t")) return
+                        event.preventDefault()
+                        if (!commitMobile()) return
+                        const rowIndex=dataRef.current.findIndex(row=>row.id===mobileDraft.studentId)
+                        if (rowIndex<0) return
+                        handleBatchPaste(rowIndex,mobileDraft.column,value)
+                        activateMobileCell(mobileDraft)
+                      }}
+                      onKeyDown={event=>{
+                        if(event.key==="Escape"){event.preventDefault();event.stopPropagation();closeMobile()}
+                        if(event.key==="Enter"&&!event.nativeEvent.isComposing){event.preventDefault();stepMobile(nextMobileCell)}
+                      }}
+                      className="min-h-12 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-lg font-semibold outline-none focus:ring-2 focus:ring-ring"
+                    />
+                    <button type="button" onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus} onClick={()=>stepMobile(nextMobileCell)}
+                      className="min-h-12 shrink-0 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground">{nextMobileCell ? "Seguinte" : "Guardar"}</button>
+                  </div>
+                  {mobileError && <p role="alert" className="text-sm text-destructive">{mobileError}</p>}
+                </section>
+              ) : resumeMobileCell && resumeMobileRow && resumeMobileColumn ? (
+                <button type="button" onClick={event=>openMobileCell(resumeMobileCell,event.currentTarget)}
+                  className="min-h-11 rounded-xl border border-border px-3 text-left text-sm font-semibold">
+                  Retomar {resumeMobileRow.nome} · {resumeMobileColumn.label}
+                </button>
+              ) : firstIncompleteMobileCell && (
+                <button type="button" onClick={event=>openMobileCell(firstIncompleteMobileCell,event.currentTarget)}
+                  className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold">Próximo por completar</button>
+              )}
+            </div>
+          )}
+          <div data-mobile-grade-roster className={compactMobileEditor && activeMobileStudentId ? "invisible divide-y divide-border md:visible" : "divide-y divide-border"}>
             {table.getRowModel().rows.map((row) => {
               const isHighlighted = highlightId && row.original.id === highlightId
               return (
                 <div
                   key={row.id}
                   data-grade-row={row.index}
+                  data-mobile-row-active={activeMobileStudentId === row.original.id ? "true" : undefined}
                   tabIndex={-1}
-                  className={`p-4 ${isHighlighted ? "bg-emerald-50/60" : "bg-card"}`}
+                  className={`${compactMobileEditor ? "px-3 py-2.5 md:p-4" : "p-4"} ${isHighlighted ? "bg-emerald-50/60" : "bg-card"} ${compactMobileEditor && !activeMobileStudentId && resumeMobileRow?.id === row.original.id ? "ring-1 ring-inset ring-primary md:ring-0" : ""}`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
@@ -791,11 +984,20 @@ export function GradeEntryGrid({
                     </label>
                   )}
 
-                  <div className="mt-4 grid grid-cols-2 gap-3">
+                  <div className={compactMobileEditor ? `mt-2 grid ${gradeInputs.length === 2 && !singleAssessment ? "grid-cols-3" : "grid-cols-2"} gap-2 md:mt-4 md:grid-cols-2 md:gap-3` : "mt-4 grid grid-cols-2 gap-3"}>
                     {gradeInputs.map((item) => (
-                      <div key={item.label} className="rounded-xl border border-border bg-muted p-2.5">
+                      <div key={item.label} className={compactMobileEditor ? "min-w-0 rounded-lg border border-border bg-muted px-1.5 py-1 md:rounded-xl md:p-2.5" : "rounded-xl border border-border bg-muted p-2.5"}>
                         <p className="text-[10px] font-black uppercase text-muted-foreground">{item.label}</p>
-                        <div className="mt-1.5">
+                        {mobileSequential && <button type="button"
+                          data-mobile-grade-cell
+                          aria-label={`Editar ${item.label} de ${row.original.nome}`}
+                          aria-pressed={mobileDraft?.studentId === row.original.id && mobileDraft?.column === item.key}
+                          disabled={readOnly || row.original.is_isento}
+                          onPointerDown={preserveMobileFocus} onMouseDown={preserveMobileFocus}
+                          onClick={event=>openMobileCell({studentId:row.original.id,column:item.key},event.currentTarget)}
+                          className="mt-1.5 min-h-11 w-full rounded-lg border border-border bg-card px-2 text-base font-semibold aria-pressed:ring-2 aria-pressed:ring-primary motion-safe:transition-colors md:hidden"
+                        >{row.original.is_isento ? "Isento" : row.original[item.key] ?? "—"}</button>}
+                        <div className={mobileSequential ? "mt-1.5 hidden md:block" : "mt-1.5"}>
                           <GradeInput
                             inputRef={() => null}
                             disabled={!!row.original.is_isento}
@@ -813,7 +1015,7 @@ export function GradeEntryGrid({
                         </div>
                       </div>
                     ))}
-                    {!singleAssessment && <div className="rounded-xl border border-border bg-card p-2.5 text-center">
+                    {!singleAssessment && <div className={compactMobileEditor ? "min-w-0 rounded-lg border border-border bg-card px-1.5 py-1 text-center md:rounded-xl md:p-2.5" : "rounded-xl border border-border bg-card p-2.5 text-center"}>
                       <p className="text-[10px] font-black uppercase text-muted-foreground">{averageLabel}</p>
                       <div className="mt-1.5 text-base font-black text-foreground">
                         {deferredAverage ? "A calcular" : row.original.mt1 ?? "—"}
@@ -826,6 +1028,13 @@ export function GradeEntryGrid({
             })}
           </div>
         </div>
+
+        {compactMobileEditor && !singleAssessment && (
+          <details className="border-t border-border px-3 md:hidden">
+            <summary className="cursor-pointer py-3 text-sm font-semibold">Resumo da turma</summary>
+            <div className="pb-3">{classSummary}</div>
+          </details>
+        )}
 
         {/* TABELA DESKTOP COM NAVEGAÇÃO E CORES VIVAS */}
         <div className={compact ? "hidden" : "hidden md:block overflow-x-auto"}>

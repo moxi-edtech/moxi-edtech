@@ -37,7 +37,7 @@ test("both timetable editors mount the compact picker; full class assignment rem
   assert.doesNotMatch(editor,/<TurmaAtribuirProfessoresModal/);
  }
  const host=source("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
- assert.match(host,/area!=="horarios"&&assignmentTurma&&<TurmaAtribuirProfessoresModal/);
+ assert.match(host,/area!=="professores"&&area!=="horarios"&&canAssign&&assignmentTurma&&<TurmaAtribuirProfessoresModal/);
  assert.match(host,/canAssignTeachers=\{assignmentPermissions\?\.assign===true\}/);
  assert.match(host,/canReplaceTeachers=\{assignmentPermissions\?\.replace===true\}/);
 });

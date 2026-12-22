@@ -19,6 +19,7 @@ import { ProfessorExamList as ExamList } from "@/components/professor/ProfessorE
 import { PortalWelcomeCard } from "@/components/portal/ui/PortalWelcomeCard";
 import { PortalSection } from "@/components/portal/ui/PortalSection";
 import { ProfessorGroupedAttendanceWorkspace } from "@/components/professor/ProfessorGroupedAttendanceWorkspace";
+import { jointAttendanceAvailability } from "@/lib/professor/link-joint-attendance";
 import { groupedAttendanceRef, type GroupedAttendanceRef } from "@/lib/professor/shared-attendance-ui";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
@@ -47,7 +48,7 @@ type AgendaItem = {
 
 type JointAgenda = {
   members: AgendaItem[];
-  reference: Omit<GroupedAttendanceRef, "day"> | null;
+  reference: (Omit<GroupedAttendanceRef, "day"> & {availableFrom:string}) | null;
 };
 const agendaContextKey = (item: AgendaItem) => `${item.turma_id}:${item.disciplina_id}:${item.slot_id ?? item.inicio}`;
 
@@ -187,7 +188,8 @@ export default function Page() {
               const members=(occurrence.members as AgendaItem[]).filter(item=>item?.turma_id&&item?.disciplina_id&&item?.slot_id&&item?.turma_nome);
               if(members.length<2||new Set(members.map(item=>item.turma_id)).size!==members.length)continue;
               const ref=groupedAttendanceRef.omit({day:true}).safeParse(occurrence.attendance);
-              const group={members,reference:ref.success?ref.data:null};
+              const availableFrom=occurrence.attendance?.availableFrom;
+              const group={members,reference:ref.success&&typeof availableFrom==="string"&&Number.isFinite(Date.parse(availableFrom))?{...ref.data,availableFrom}:null};
               for(const item of members)joints.set(agendaContextKey(item),group);
             }
           }
@@ -401,8 +403,13 @@ export default function Page() {
     const joint=jointAgenda.get(agendaContextKey(item));
     if(!joint)return base;
     const day=getSchoolNow(new Date(nowTick)).date;
-    if(joint.reference) {
-      const reference={...joint.reference,day};
+    const availability=joint.reference&&item.dia_semana===getSchoolNow(new Date(nowTick)).day
+      ? jointAttendanceAvailability(joint.reference.availableFrom,day,item.inicio,new Date(nowTick)):"legacy";
+    if(availability==="future")return {...base,title:"Chamada da aula conjunta",
+      description:"A chamada fica disponível no início desta aula.",content:<p>Abra novamente a aula à hora prevista.</p>};
+    if(joint.reference&&availability==="ready") {
+      const {availableFrom: _availableFrom,...scope}=joint.reference;
+      const reference={...scope,day};
       return {...base,id:JSON.stringify([operationScope,"joint-attendance",reference]),title:"Chamada da aula conjunta",
         description:"Regista a presença por turma de origem e guarda numa única chamada.",
         content:<ProfessorGroupedAttendanceWorkspace reference={reference}/>};

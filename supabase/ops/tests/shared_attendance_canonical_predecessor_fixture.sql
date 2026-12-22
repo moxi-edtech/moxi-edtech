@@ -162,4 +162,3 @@ BEGIN
  END IF;
  RETURN v_result;
 END $attendance$;
-

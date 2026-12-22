@@ -28,7 +28,7 @@ CREATE TABLE internal.shared_lesson_groups (
  id uuid PRIMARY KEY DEFAULT pg_catalog.gen_random_uuid(),
  school_id uuid NOT NULL, year_id uuid NOT NULL, subject_id uuid NOT NULL,
  anchor_turma_id uuid NOT NULL,
- professor_id uuid NOT NULL, room_id uuid NOT NULL,
+ professor_id uuid NOT NULL, room_id uuid,
  valid_from timestamptz NOT NULL, valid_until timestamptz,
  created_by uuid NOT NULL, closed_by uuid,
  CHECK (valid_until IS NULL OR valid_until>=valid_from),
@@ -88,35 +88,14 @@ ALTER TABLE internal.shared_lesson_group_slots ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON internal.shared_lesson_groups,internal.shared_lesson_members,internal.shared_lesson_group_slots
  FROM PUBLIC,anon,authenticated,service_role;
 
--- Two non-anchor rows collide under the historic pair-only predicate.
--- Recognise them only when they are registered in the same exact occurrence.
-CREATE FUNCTION internal.shared_lesson_confirmed_peer(
- p_school uuid,p_year uuid,p_subject uuid,p_teacher uuid,p_room uuid,
- p_anchor uuid,p_other_anchor uuid,p_turma uuid,p_slot uuid,p_other_turma uuid,p_other_slot uuid
-) RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $fn$
- SELECT p_anchor IS NOT NULL AND p_anchor=p_other_anchor AND p_turma<>p_other_turma AND EXISTS (
-  SELECT 1 FROM internal.shared_lesson_groups g
-  JOIN internal.shared_lesson_members a ON a.group_id=g.id AND a.turma_id=p_turma AND a.left_applied_at IS NULL AND NOT a.is_anchor
-  JOIN internal.shared_lesson_members b ON b.group_id=g.id AND b.turma_id=p_other_turma AND b.left_applied_at IS NULL AND NOT b.is_anchor
-  JOIN internal.shared_lesson_group_slots sa ON sa.group_id=g.id AND sa.turma_id=a.turma_id AND sa.slot_id=p_slot
-  JOIN internal.shared_lesson_group_slots sb ON sb.group_id=g.id AND sb.turma_id=b.turma_id AND sb.slot_id=p_other_slot AND sb.occurrence_no=sa.occurrence_no
-  WHERE g.school_id=p_school AND g.year_id=p_year AND g.subject_id=p_subject
-    AND g.professor_id=p_teacher AND g.room_id=p_room AND g.anchor_turma_id=p_anchor AND g.valid_until IS NULL
- );
-$fn$;
-REVOKE ALL ON FUNCTION internal.shared_lesson_confirmed_peer(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid)
- FROM PUBLIC,anon,authenticated,service_role;
-
+-- Production already verifies every sibling against the exact unflagged
+-- official anchor, including nullable room and active 45-minute slot identity.
+-- Preserve that publisher unchanged and fail closed on predecessor drift.
 DO $publisher$
-DECLARE
- definition text:=pg_get_functiondef('public.trg_horario_publication_guard()'::regprocedure);
- before text:='(q.aula_conjunta_turma_id=other.turma_id OR other.aula_conjunta_turma_id=q.turma_id)';
- after text:='(q.aula_conjunta_turma_id=other.turma_id OR other.aula_conjunta_turma_id=q.turma_id OR internal.shared_lesson_confirmed_peer(q.escola_id,v_year,q.disciplina_id,q.professor_id,q.sala_id,q.aula_conjunta_turma_id,other.aula_conjunta_turma_id,q.turma_id,q.slot_id,other.turma_id,other.slot_id))';
 BEGIN
- IF md5(definition) IS DISTINCT FROM 'e7bd8fad11c1f4bc2cc90fc151d5f495'
- OR length(definition)-length(replace(definition,before,''))<>length(before)
+ IF md5(pg_get_functiondef('public.trg_horario_publication_guard()'::regprocedure)) IS DISTINCT FROM 'd79ac0cd835e43f04b81de2735a245f4'
+ OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('internal.same_published_joint_anchor_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid)')) IS DISTINCT FROM 'd3077f0bb4288ff01d598e6c85dc9ad5'
  THEN RAISE EXCEPTION 'SHARED_LESSON_PUBLICATION_PREDECESSOR_DRIFT'; END IF;
- EXECUTE replace(definition,before,after);
 END $publisher$;
 
 -- Guard: at commit, every active group touching the changed turma must
@@ -154,9 +133,17 @@ BEGIN
  IF EXISTS (
    SELECT 1
    FROM internal.shared_lesson_groups g
-   JOIN internal.shared_lesson_members changed
-     ON changed.group_id=g.id AND changed.turma_id=v_turma AND changed.left_applied_at IS NULL
    WHERE g.school_id=v_school AND g.valid_until IS NULL
+   AND (EXISTS (SELECT 1 FROM internal.shared_lesson_members changed
+      WHERE changed.group_id=g.id AND changed.turma_id=v_turma AND changed.left_applied_at IS NULL)
+     OR EXISTS (SELECT 1 FROM public.horario_versoes v
+       JOIN public.quadro_horarios q ON (q.versao_id,q.escola_id,q.turma_id)=(v.id,v.escola_id,v.turma_id)
+       JOIN public.horario_slots qsl ON (qsl.id,qsl.escola_id)=(q.slot_id,q.escola_id)
+       JOIN internal.shared_lesson_group_slots asl ON asl.group_id=g.id AND asl.turma_id=g.anchor_turma_id
+       JOIN public.horario_slots asl_t ON (asl_t.id,asl_t.escola_id)=(asl.slot_id,g.school_id)
+       WHERE v.escola_id=v_school AND v.turma_id=v_turma AND v.status='publicada'
+        AND q.disciplina_id=g.subject_id AND q.aula_conjunta_turma_id=g.anchor_turma_id
+        AND q.professor_id=g.professor_id AND (qsl.dia_semana,qsl.inicio,qsl.fim)=(asl_t.dia_semana,asl_t.inicio,asl_t.fim)))
    AND (
      -- A member occurrence missing or altered on the published board.
      EXISTS (
@@ -173,7 +160,7 @@ BEGIN
            JOIN public.quadro_horarios q ON (q.versao_id,q.escola_id,q.turma_id)=(v.id,v.escola_id,v.turma_id)
            WHERE v.escola_id=g.school_id AND v.turma_id=m.turma_id AND v.status='publicada'
              AND q.slot_id=s.slot_id AND q.disciplina_id=g.subject_id
-             AND q.professor_id=g.professor_id AND q.sala_id=g.room_id
+             AND q.professor_id=g.professor_id AND q.sala_id IS NOT DISTINCT FROM g.room_id
              AND q.aula_conjunta_turma_id IS NOT DISTINCT FROM
                  (CASE WHEN m.is_anchor THEN NULL ELSE g.anchor_turma_id END)))
      )
@@ -185,7 +172,7 @@ BEGIN
        WHERE m.group_id=g.id AND m.left_applied_at IS NULL
          AND q.disciplina_id=g.subject_id AND q.aula_conjunta_turma_id IS NOT NULL
          AND NOT (NOT m.is_anchor AND q.aula_conjunta_turma_id=g.anchor_turma_id
-              AND q.professor_id=g.professor_id AND q.sala_id=g.room_id
+              AND q.professor_id=g.professor_id AND q.sala_id IS NOT DISTINCT FROM g.room_id
               AND EXISTS (SELECT 1 FROM internal.shared_lesson_group_slots s
                           WHERE s.group_id=g.id AND s.turma_id=m.turma_id AND s.slot_id=q.slot_id))
      )
@@ -233,7 +220,7 @@ DECLARE v_authority jsonb;
 BEGIN
  v_authority:=public.klasse_institutional_membership_authority(p_school);
  IF klasse_private.pedagogical_domain_restricted(p_school) THEN
-   IF NOT coalesce((v_authority->'capabilities') ? 'schedules.manage',false)
+   IF NOT (coalesce((v_authority->'capabilities') ? 'schedules.manage',false) OR coalesce(internal.joint_assignment_capabilities_v1(p_school) ? 'schedules.manage',false))
    THEN RAISE EXCEPTION 'SHARED_LESSON_FORBIDDEN' USING ERRCODE='42501'; END IF;
  ELSE
    IF v_authority->>'user_id' IS DISTINCT FROM auth.uid()::text OR v_authority->>'school_id' IS DISTINCT FROM p_school::text
@@ -248,7 +235,7 @@ CREATE FUNCTION internal.assert_shared_lesson_turma_scope(p_school uuid,p_year u
 RETURNS void LANGUAGE plpgsql STABLE SET search_path='' AS $fn$
 BEGIN
  IF klasse_private.pedagogical_domain_restricted(p_school)
- AND NOT coalesce(klasse_private.pedagogical_assignment_allowed(p_school,p_turma,p_year),false)
+ AND NOT (coalesce(klasse_private.pedagogical_assignment_allowed(p_school,p_turma,p_year),false) OR coalesce(internal.joint_assignment_class_allowed_v1(p_school,p_turma,p_year),false))
  THEN RAISE EXCEPTION 'SHARED_LESSON_FORBIDDEN' USING ERRCODE='42501'; END IF;
 END $fn$;
 REVOKE ALL ON FUNCTION internal.assert_shared_lesson_turma_scope(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -261,6 +248,18 @@ BEGIN
  PERFORM internal.assert_shared_lesson_turma_scope(p_school,p_year,p_secondary_turma);
 END $fn$;
 REVOKE ALL ON FUNCTION internal.assert_shared_lesson_scope(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Classes are course-specific catalogue records: equal UUID is not equal
+-- grade level. Use the school's canonical numeric class and current year.
+CREATE FUNCTION internal.shared_lesson_grade_number_v1(p_school uuid,p_year uuid,p_turma uuid)
+RETURNS integer LANGUAGE sql STABLE SET search_path='' AS $grade$
+ SELECT cl.numero::integer FROM public.turmas t JOIN public.classes cl
+ ON (cl.id,cl.escola_id,cl.curso_id)=(t.classe_id,t.escola_id,t.curso_id)
+ WHERE t.escola_id=p_school AND t.id=p_turma AND t.ano_letivo_id=p_year AND t.session_id=p_year
+ AND (cl.ano_letivo_id IS NULL OR cl.ano_letivo_id=p_year) AND cl.numero BETWEEN 1 AND 13
+ AND (to_jsonb(t)->>'classe_num' IS NULL OR to_jsonb(t)->>'classe_num'=cl.numero::text)
+$grade$;
+REVOKE ALL ON FUNCTION internal.shared_lesson_grade_number_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Authoritative per-turma snapshot through the canonical editor reader.
 CREATE FUNCTION internal.shared_lesson_snapshot(p_school uuid,p_year uuid,p_turma uuid,p_subject uuid,p_require_published boolean)
@@ -329,7 +328,7 @@ BEGIN
    AND NOT EXISTS (SELECT 1 FROM public.quadro_horarios q
      WHERE q.escola_id=p_school AND q.turma_id=p_turma AND q.versao_id=p_version
        AND q.slot_id=s.slot_id AND q.disciplina_id=p_subject
-       AND q.professor_id=p_professor AND q.sala_id=p_room
+       AND q.professor_id=p_professor AND q.sala_id IS NOT DISTINCT FROM p_room
        AND q.aula_conjunta_turma_id IS NOT DISTINCT FROM (CASE WHEN p_is_anchor THEN NULL ELSE p_anchor END))
  ) OR (SELECT count(*) FROM internal.shared_lesson_group_slots WHERE group_id=p_group AND turma_id=p_turma)=0
  THEN RAISE EXCEPTION 'SHARED_LESSON_GROUP_STALE' USING ERRCODE='PT409'; END IF;
@@ -765,6 +764,10 @@ BEGIN
    ORDER BY id FOR UPDATE;
  GET DIAGNOSTICS v_locked = ROW_COUNT;
  IF v_locked<>2 THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+ IF internal.shared_lesson_grade_number_v1(p_school,p_year,p_primary_turma) IS NULL
+ OR internal.shared_lesson_grade_number_v1(p_school,p_year,p_primary_turma)
+    IS DISTINCT FROM internal.shared_lesson_grade_number_v1(p_school,p_year,p_secondary_turma)
+ THEN RAISE EXCEPTION 'SHARED_LESSON_CLASS_MISMATCH' USING ERRCODE='PT409'; END IF;
  -- Resolve the group: explicit, inferred from the primary member, or new.
  IF p_action='join' AND p_group IS NULL THEN
    SELECT mem.group_id INTO v_group_id FROM internal.shared_lesson_members mem
@@ -789,9 +792,17 @@ BEGIN
    GET DIAGNOSTICS v_locked = ROW_COUNT;
    IF v_locked<>coalesce(array_length(v_member_turmas,1),0)
    THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+   IF p_action='join' AND cardinality(v_member_turmas)>=40 THEN
+     RAISE EXCEPTION 'SHARED_LESSON_MEMBER_LIMIT' USING ERRCODE='PT409';
+   END IF;
    FOR m IN SELECT turma_id FROM internal.shared_lesson_members
      WHERE group_id=g.id AND left_applied_at IS NULL
-   LOOP PERFORM internal.assert_shared_lesson_turma_scope(p_school,p_year,m.turma_id); END LOOP;
+   LOOP
+     PERFORM internal.assert_shared_lesson_turma_scope(p_school,p_year,m.turma_id);
+     IF internal.shared_lesson_grade_number_v1(p_school,p_year,m.turma_id)
+        IS DISTINCT FROM internal.shared_lesson_grade_number_v1(p_school,p_year,p_primary_turma)
+     THEN RAISE EXCEPTION 'SHARED_LESSON_CLASS_MISMATCH' USING ERRCODE='PT409'; END IF;
+   END LOOP;
    IF NOT (p_primary_turma=ANY(v_member_turmas))
       OR (p_action IN ('separate','edit') AND NOT (p_secondary_turma=ANY(v_member_turmas)))
    THEN RAISE EXCEPTION 'SHARED_LESSON_GROUP_STALE' USING ERRCODE='PT409'; END IF;
@@ -886,8 +897,7 @@ BEGIN
         WHERE q.escola_id=p_school AND q.turma_id=p_primary_turma
           AND q.versao_id=(v_state->p_primary_turma::text->>'official_id')::uuid
           AND q.slot_id=item.primary_slot_id AND q.disciplina_id=p_subject AND q.professor_id=v_teacher;
-       IF NOT FOUND OR v_primary_item.sala_id IS NULL
-          OR (v_room IS NOT NULL AND v_primary_item.sala_id<>v_room)
+       IF NOT FOUND OR (cardinality(v_slots_remove)>0 AND v_primary_item.sala_id IS DISTINCT FROM v_room)
        THEN RAISE EXCEPTION 'SHARED_LESSON_ANCHOR_CHANGED' USING ERRCODE='PT409'; END IF;
        IF v_primary_item.aula_conjunta_turma_id IS NOT NULL
        THEN RAISE EXCEPTION 'SHARED_LESSON_ANCHOR_ALREADY_SHARED' USING ERRCODE='PT409'; END IF;
@@ -1149,13 +1159,13 @@ BEGIN
        ON mv.primary_slot_id=s.slot_id
      WHERE s.group_id=g.id AND s.turma_id=g.anchor_turma_id
    LOOP
-     IF item.moved OR v_new_teacher<>g.professor_id OR v_new_room<>g.room_id THEN
+     IF item.moved OR v_new_teacher<>g.professor_id OR v_new_room IS DISTINCT FROM g.room_id THEN
        PERFORM internal.assert_shared_lesson_destination_free(
          p_school,g.id,p_subject,v_new_teacher,v_new_room,item.final_slot_id,NULL);
      END IF;
    END LOOP;
    v_receipt_turmas:=v_member_turmas;
-   IF v_new_teacher<>g.professor_id OR v_new_room<>g.room_id OR v_pairs>0 THEN
+   IF v_new_teacher<>g.professor_id OR v_new_room IS DISTINCT FROM g.room_id OR v_pairs>0 THEN
      PERFORM internal.stage_shared_lesson_republication(g.id,p_school,v_state);
      IF v_new_teacher<>g.professor_id THEN
        -- Canonical assignment sees no transient, superseded official board.
@@ -1287,10 +1297,9 @@ GRANT EXECUTE ON FUNCTION public.pedagogical_shared_lesson_write_v1(
 -- Re-open the group in another session without a prior write receipt.
 -- Returns the active group containing p_primary_turma (else the one
 -- containing p_secondary_turma) for the subject, with every member and
--- occurrence slot, plus legacy primary(=anchor)/secondary fields. Lazy
--- apply runs first, so this RPC is volatile and must be called with POST,
--- not as a read-only GET; a due separation that cannot apply yet stays
--- visible as separation_pending with separation_error.
+-- occurrence slot, plus legacy primary(=anchor)/secondary fields. Read-only:
+-- never apply a pending separation on GET. The executor or explicit apply
+-- action owns publication; pending/error remain visible here.
 CREATE FUNCTION public.pedagogical_shared_lesson_read_v1(
  p_school uuid,p_year uuid,p_primary_turma uuid,p_secondary_turma uuid,p_subject uuid
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
@@ -1303,7 +1312,6 @@ BEGIN
  OR p_primary_turma=p_secondary_turma
  THEN RAISE EXCEPTION 'SHARED_LESSON_INVALID' USING ERRCODE='22023'; END IF;
  PERFORM internal.assert_shared_lesson_scope(p_school,p_year,p_primary_turma,p_secondary_turma);
- PERFORM internal.apply_due_shared_lesson_separations(p_school,NULL,NULL,false);
  SELECT grp.* INTO g FROM internal.shared_lesson_groups grp
  JOIN internal.shared_lesson_members mem ON mem.group_id=grp.id
  WHERE grp.school_id=p_school AND grp.year_id=p_year AND grp.subject_id=p_subject

@@ -111,5 +111,3 @@ export async function handleSharedAttendance(request: Request, action: "resolve"
     return reply({ok:false,error:"Não foi possível aceder à chamada conjunta."},503);
   }
 }
-
-

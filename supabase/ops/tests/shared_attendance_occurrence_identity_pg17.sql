@@ -35,4 +35,3 @@ BEGIN
  EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
 END
 $test$;
-

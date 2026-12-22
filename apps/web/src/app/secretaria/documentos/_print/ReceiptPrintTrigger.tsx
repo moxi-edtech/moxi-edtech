@@ -1,4 +1,5 @@
 "use client";
+import { createUuid, timeoutSignal } from "@/lib/browser-compat";
 import { useRef, useState } from "react";
 import { Printer } from "lucide-react";
 
@@ -16,12 +17,12 @@ export default function ReceiptPrintTrigger({ docId, initialCount, requireStuden
     setBusy(true);
     setError("");
     try {
-      const attemptId = pending.current ??= crypto.randomUUID();
+      const attemptId = pending.current ??= createUuid();
       const response = await fetch("/api/documentos/recibo/print-attempt", {
         method: "POST", credentials: "same-origin", cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ docId, attemptId, requireStudentOwnership }),
-        signal: AbortSignal.timeout(15000),
+        signal: timeoutSignal(15000),
       });
       const data = await response.json();
       if (!response.ok || !Number.isInteger(data.print_count)) throw Error("print_attempt");

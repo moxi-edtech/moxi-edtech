@@ -1,0 +1,210 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { luandaToday } from "@/lib/api/gradeLaunchSnapshot";
+import { enqueueOutboxEvent } from "@/lib/outbox";
+import { dispatchDirectorNotificacao } from "@/lib/notificacoes/dispatchDirectorNotificacao";
+import {
+  planGradeDeadlineSchool,
+  type GradeDeadlineAction,
+} from "@/lib/notificacoes/grade-deadline-job";
+
+/**
+ * Job diário dos prazos de notas (marcos 7/3/1/expirado).
+ *
+ * Padrão existente dos jobs (/api/jobs/outbox): token x-job-token/
+ * CRON_SECRET + cliente admin service_role — é o único service_role aqui,
+ * justificado por não haver sessão de utilizador num cron; o mesmo padrão
+ * já serve outbox/billing. Agendamento: Edge Function schedule diária
+ * (runbook outbox), sem polling no cliente.
+ *
+ * Fail-closed: gate por escola desligado por omissão; sem as tabelas/
+ * contrato do candidato grade_deadline_digest_job_v1.sql aplicado, responde
+ * 503 contrato_pendente e nada é enviado. O snapshot vem de
+ * grade_deadline_job_snapshot_v1 (só service_role, escola gated), que
+ * reutiliza o núcleo partilhado do leitor canónico — sem impersonar
+ * utilizador nem segundo diagnóstico.
+ */
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
+function isAuthorizedJobRequest(req: Request) {
+  const token = req.headers.get("x-job-token") ||
+    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+  const expected = [process.env.OUTBOX_JOB_TOKEN, process.env.CRON_SECRET]
+    .map((value) => String(value || "").trim()).filter(Boolean);
+  return Boolean(token && expected.includes(token.trim()));
+}
+
+function getAdminClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key);
+}
+
+type SnapshotContract = {
+  snapshot: Parameters<typeof planGradeDeadlineSchool>[0]["snapshot"];
+  directores: Array<{ user_id: string; email: string | null }>;
+  professores: Array<{ professor_id: string; user_id: string | null; email: string | null }>;
+  pendencias: Array<{
+    professor_id: string; professor_nome?: string | null;
+    turma_nome: string; turma_classe_num?: number | null;
+    turma_curso_nome?: string | null; turma_turno?: string | null;
+    turma_letra?: string | null; disciplina_nome: string;
+    alunos_sem_notas?: number | null; alunos_total?: number | null;
+    notas_em_falta: number; lancar_url: string | null;
+  }>;
+};
+
+async function runJob(req: Request) {
+  if (!isAuthorizedJobRequest(req)) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+  const admin = getAdminClient();
+  if (!admin) {
+    return NextResponse.json({ ok: false, error: "Server misconfigured" }, { status: 500 });
+  }
+
+  const { data: gates, error: gatesError } = await admin
+    .from("grade_deadline_digest_gates")
+    .select("escola_id")
+    .eq("enabled", true);
+  if (gatesError) {
+    // Candidato SQL ainda não aplicado: nada enviado, sem fingir sucesso.
+    return NextResponse.json(
+      { ok: false, error: "contrato_pendente", escolas: 0, accoes: 0 },
+      { status: 503 },
+    );
+  }
+
+  const todayLuanda = luandaToday();
+  const weekdayLuanda = new Date(`${todayLuanda}T12:00:00Z`).getUTCDay();
+  let accoes = 0;
+  const escolas: Array<{ escola_id: string; accoes: number; erro?: string }> = [];
+
+  for (const gate of gates ?? []) {
+    const escolaId = String(gate.escola_id);
+    try {
+      const { data, error } = await (admin as any).rpc(
+        "grade_deadline_job_snapshot_v1", { p_escola_id: escolaId });
+      if (error) {
+        escolas.push({ escola_id: escolaId, accoes: 0, erro: "snapshot_indisponivel" });
+        continue;
+      }
+      if (!data) {
+        // Gate desligado entre a leitura e o snapshot: nada acontece.
+        escolas.push({ escola_id: escolaId, accoes: 0 });
+        continue;
+      }
+      const contract = data as SnapshotContract;
+
+      const { data: prefs } = await admin
+        .from("notificacao_email_preferencias")
+        .select("user_id, enabled, cadence")
+        .eq("escola_id", escolaId);
+      const prefByUser = new Map((prefs ?? []).map((p: any) => [
+        String(p.user_id),
+        { enabled: p.enabled === true, cadence: p.cadence },
+      ]));
+      const { data: sent } = await admin
+        .from("grade_deadline_dispatch_log")
+        .select("idempotency_key")
+        .eq("escola_id", escolaId);
+      const alreadySent = new Set((sent ?? []).map((r: any) => String(r.idempotency_key)));
+
+      const snapshot = contract.snapshot;
+      const actions = planGradeDeadlineSchool({
+        escolaId,
+        gateEnabled: true,
+        snapshot,
+        directores: (contract.directores ?? []).map((d) => ({
+          userId: d.user_id, email: d.email,
+          preference: prefByUser.get(d.user_id) ?? null,
+        })),
+        professores: (contract.professores ?? []).map((p) => ({
+          professorId: p.professor_id, email: p.email,
+          // Opt-in persistido por user_id (profile); sem preferência
+          // registada não envia (fail-closed).
+          preference: (p.user_id ? prefByUser.get(p.user_id) : undefined) ?? null,
+        })),
+        pendencias: (contract.pendencias ?? []).map((p) => ({
+          professorId: p.professor_id, escolaId,
+          trimestre: snapshot?.trimestre ?? 0,
+          turmaNome: p.turma_nome, disciplinaNome: p.disciplina_nome,
+          turmaClasseNum: p.turma_classe_num ?? null,
+          turmaCursoNome: p.turma_curso_nome ?? null,
+          turmaTurno: p.turma_turno ?? null,
+          turmaLetra: p.turma_letra ?? null,
+          professorNome: p.professor_nome ?? null,
+          alunosSemNotas: p.alunos_sem_notas ?? null,
+          alunosTotal: p.alunos_total ?? null,
+          notasEmFalta: p.notas_em_falta,
+          prazoEfectivoEm: snapshot?.prazo_efectivo_em ?? null,
+          lancarUrl: p.lancar_url,
+        })),
+        alreadySent,
+        todayLuanda,
+        weekdayLuanda,
+      });
+
+      // Reivindicação persistida em lote: só as chaves novas executam.
+      // Custo: 1 snapshot agregado/escola/execução + 2 leituras (preferências,
+      // log) + 1 insert em lote; e-mails são 1 por pessoa/marco, nunca por
+      // nota ou pauta. Outbox processa em lote (claim 25) no worker existente.
+      const { data: claimed } = actions.length ? await admin
+        .from("grade_deadline_dispatch_log")
+        .upsert(actions.map((a) => ({
+          escola_id: escolaId, idempotency_key: a.idempotencyKey, kind: a.kind,
+        })), { onConflict: "idempotency_key", ignoreDuplicates: true })
+        .select("idempotency_key") : { data: [] };
+      const claimedKeys = new Set((claimed ?? []).map((r: any) => String(r.idempotency_key)));
+      let escolaAccoes = 0;
+      for (const action of actions) {
+        if (!claimedKeys.has(action.idempotencyKey)) continue;
+        await executeAction(admin, escolaId, action);
+        escolaAccoes += 1;
+      }
+      accoes += escolaAccoes;
+      escolas.push({ escola_id: escolaId, accoes: escolaAccoes });
+    } catch {
+      escolas.push({ escola_id: escolaId, accoes: 0, erro: "falha_escola" });
+    }
+  }
+
+  return NextResponse.json({ ok: true, escolas, accoes });
+}
+
+async function executeAction(
+  admin: NonNullable<ReturnType<typeof getAdminClient>>,
+  escolaId: string,
+  action: GradeDeadlineAction,
+) {
+  if (action.kind === "email") {
+    await enqueueOutboxEvent(admin, {
+      escolaId,
+      eventType: "grade_deadline_digest_email",
+      payload: { to: action.to, subject: action.subject, text: action.text },
+      idempotencyKey: action.idempotencyKey,
+    });
+    return;
+  }
+  await dispatchDirectorNotificacao({
+    supabase: admin as any,
+    escolaId,
+    key: action.notificacaoKey,
+    params: {
+      trimestre: action.trimestre,
+      diasParaPrazo: action.diasParaPrazo,
+      pautasPendentes: action.pautasPendentes,
+      professoresFaltam: action.professoresFaltam,
+    },
+    agrupamentoSufixo: action.agrupamentoSufixo,
+    agrupamentoTTLHoras: 24 * 30,
+  });
+}
+
+export async function POST(req: Request) {
+  return runJob(req);
+}

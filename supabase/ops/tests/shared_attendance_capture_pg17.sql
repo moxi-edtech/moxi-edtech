@@ -6,22 +6,22 @@ CREATE TABLE internal.shared_lesson_members(group_id uuid,turma_id uuid,school_i
 CREATE TABLE internal.shared_lesson_group_slots(group_id uuid,turma_id uuid,slot_id uuid,occurrence_no integer);
 CREATE TABLE public.horario_versoes(id uuid,escola_id uuid,turma_id uuid,status text,publicado_em timestamptz);
 CREATE TABLE public.quadro_horarios(versao_id uuid,escola_id uuid,turma_id uuid,slot_id uuid,disciplina_id uuid,professor_id uuid,sala_id uuid,aula_conjunta_turma_id uuid);
-CREATE TABLE public.horario_slots(id uuid,escola_id uuid,inicio time,fim time,dia_semana integer,is_intervalo boolean);
+CREATE TABLE public.horario_slots(id uuid,escola_id uuid,inicio time,fim time,dia_semana integer,is_intervalo boolean,retired_at timestamptz);
 \ir ../candidates/shared_attendance_occurrence_identity_v1.sql
 \ir ../candidates/shared_attendance_capture_v1.sql
 CREATE FUNCTION public.test_occ_day() RETURNS date LANGUAGE sql STABLE AS $$SELECT (now() AT TIME ZONE 'Africa/Luanda')::date$$;
 UPDATE public.anos_letivos SET data_inicio=test_occ_day()-30,data_fim=test_occ_day()+30;
 INSERT INTO public.turmas SELECT fid(n),escola_id,session_id,ano_letivo_id,curso_id,classe_id,status_fecho,status_validacao,ano_letivo,nome FROM public.turmas,generate_series(51,52) n WHERE id=fid(5);
 INSERT INTO public.turma_disciplinas SELECT fid(n+10),fid(1),fid(n),fid(3),fid(9),now() FROM generate_series(51,52) n;
-INSERT INTO internal.shared_lesson_groups VALUES(fid(99),fid(1),fid(4),fid(10),fid(3),fid(200),fid(5),now()-interval '2 days',NULL);
+INSERT INTO internal.shared_lesson_groups VALUES(fid(99),fid(1),fid(4),fid(10),fid(3),NULL,fid(5),now()-interval '2 days',NULL);
 INSERT INTO internal.shared_lesson_members
  SELECT fid(99),fid(t),fid(1),fid(4),fid(10),fid(9),t=5,now()-interval '1 day',NULL,NULL
  FROM (VALUES(5),(51),(52)) x(t);
 INSERT INTO internal.shared_lesson_group_slots
  SELECT fid(99),fid(t),fid(n*1000+t),n FROM (VALUES(5),(51),(52)) x(t),generate_series(1,3) n;
-INSERT INTO public.horario_slots SELECT slot_id,fid(1),make_time(0,0,0)+(occurrence_no-1)*interval '1 second',make_time(0,1,0)+(occurrence_no-1)*interval '1 second',extract(isodow FROM test_occ_day()),false FROM internal.shared_lesson_group_slots;
+INSERT INTO public.horario_slots(id,escola_id,inicio,fim,dia_semana,is_intervalo) SELECT slot_id,fid(1),make_time(0,0,0)+(occurrence_no-1)*interval '1 second',make_time(0,1,0)+(occurrence_no-1)*interval '1 second',extract(isodow FROM test_occ_day()),false FROM internal.shared_lesson_group_slots;
 INSERT INTO public.horario_versoes SELECT fid(300+t),fid(1),fid(t),'publicada',now()-interval '1 day' FROM (VALUES(5),(51),(52)) x(t);
-INSERT INTO public.quadro_horarios SELECT hv.id,fid(1),m.turma_id,m.slot_id,fid(10),fid(3),fid(200),CASE WHEN m.turma_id=fid(5) THEN NULL ELSE fid(5) END
+INSERT INTO public.quadro_horarios SELECT hv.id,fid(1),m.turma_id,m.slot_id,fid(10),fid(3),NULL,CASE WHEN m.turma_id=fid(5) THEN NULL ELSE fid(5) END
  FROM public.horario_versoes hv JOIN internal.shared_lesson_group_slots m USING(turma_id);
 -- A due but unapplied separation must not remove this pupil group from
 -- the original board or from a newly captured register.

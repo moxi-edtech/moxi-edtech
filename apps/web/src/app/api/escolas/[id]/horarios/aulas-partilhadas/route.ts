@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { sharedLessonCancelSeparationReceipt, sharedLessonCancelSeparationSchema, sharedLessonReadMatchesOrigin, sharedLessonReadReceiptSchema, sharedLessonReadSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "@/lib/horarios/shared-lesson-write";
+import { sharedLessonAdoptionReceipt, sharedLessonAdoptionRequestSchema, verifiedAdoptionPreview, sharedLessonCancelSeparationReceipt, sharedLessonCancelSeparationSchema, sharedLessonReadMatchesOrigin, sharedLessonReadReceiptSchema, sharedLessonReadSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "@/lib/horarios/shared-lesson-write";
 import { matchSharedLessonSeparationPreview, sharedLessonSeparationPreviewQuery } from "@/lib/horarios/shared-lesson-separation-preview";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -60,7 +60,21 @@ export async function GET(request: Request, context: {params: Promise<{id:string
     // when the selected peer is a new member. It checks all current members.
     if (group && !sharedLessonReadMatchesOrigin(group,body))
       return fail(502,"SHARED_LESSON_UNCONFIRMED","Não foi possível confirmar o estado da aula conjunta.");
-    return NextResponse.json({ok:true,data:receipt.data},{headers});
+    // Read-only explicit legacy-link discovery; no hidden promotion or writes.
+    let legacy: ReturnType<typeof verifiedAdoptionPreview> = null;
+    if (!group && params.get("legacy") === "1") {
+      const adoption=await db.rpc("pedagogical_shared_lesson_adopt_v1",{
+        p_school:school,p_year:body.ano_letivo_id,p_primary:body.turma_origem_id,
+        p_secondary:body.turma_par_id,p_subject:body.disciplina_id,p_confirmation:null,
+      });
+      if(adoption.error){
+        const failure=sharedLessonWriteFailure(adoption.error.code,adoption.error.message);
+        return fail(failure.status,failure.code,failure.error);
+      }
+      legacy=verifiedAdoptionPreview(adoption.data,school,body);
+      if(!legacy)return fail(502,"SHARED_LESSON_UNCONFIRMED","Não foi possível verificar a ligação existente.");
+    }
+    return NextResponse.json({ok:true,data:{...receipt.data,legacy}},{headers});
   } catch {
     return fail(500,"SHARED_LESSON_READ_ERROR","Não foi possível consultar a aula conjunta.");
   }
@@ -76,6 +90,22 @@ export async function POST(request: Request, context: {params: Promise<{id:strin
     const school = await resolveEscolaIdForUser(db, auth.data.user.id, id, id);
     if (!school) return fail(403,"SHARED_LESSON_FORBIDDEN","Sem permissão para aceder a esta escola.");
     const input: unknown = await request.json().catch(() => null);
+    if(input && typeof input==="object" && "acao" in input && input.acao==="adopt_legacy"){
+      const parsed=sharedLessonAdoptionRequestSchema.safeParse(input);
+      if(!parsed.success)return fail(400,"SHARED_LESSON_INVALID","Reveja a ligação existente.");
+      const body=parsed.data;
+      if(body.expected_school_id!==school || body.expected_actor_id!==auth.data.user.id)
+        return fail(409,"SHARED_LESSON_CONTEXT_CHANGED","A escola ou a sessão mudou. Reabra o quadro.");
+      const {data,error}=await db.rpc("pedagogical_shared_lesson_adopt_v1",{
+        p_school:school,p_year:body.ano_letivo_id,p_primary:body.turma_origem_id,
+        p_secondary:body.turma_par_id,p_subject:body.disciplina_id,p_confirmation:body.confirmation,
+      });
+      if(error){const failure=sharedLessonWriteFailure(error.code,error.message);return fail(failure.status,failure.code,failure.error);}
+      const receipt=sharedLessonAdoptionReceipt(data);
+      if(!receipt)return fail(409,"SHARED_LESSON_STALE","A ligação mudou. Reabra o quadro e reveja a proposta.");
+      return NextResponse.json({ok:true,data:receipt},{headers});
+    }
+
     if (input && typeof input === "object" && "acao" in input && input.acao === "cancel_separation") {
       const parsed = sharedLessonCancelSeparationSchema.safeParse(input);
       if (!parsed.success)

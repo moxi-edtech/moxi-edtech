@@ -60,7 +60,7 @@ DO $cross$
 DECLARE
  s uuid:='a7000000-0000-4000-8000-000000000001';
  original_matrix uuid:='a7000000-0000-4000-8000-000000000014';
- src public.curso_matriz%ROWTYPE; spec record;
+ src public.curso_matriz%ROWTYPE; spec record; new_class uuid;
 BEGIN
  SELECT * INTO STRICT src FROM public.curso_matriz WHERE id=original_matrix AND escola_id=s;
  FOR spec IN SELECT * FROM (VALUES
@@ -73,10 +73,13 @@ BEGIN
  ) AS t(course,curriculum,matrix,turma,nome,codigo,turma_nome,turma_codigo)
  LOOP
    INSERT INTO public.cursos SELECT (jsonb_populate_record(NULL::public.cursos,to_jsonb(c)||jsonb_build_object('id',spec.course,'nome',spec.nome,'codigo',spec.codigo,'course_code',spec.codigo))).* FROM public.cursos c WHERE c.id=src.curso_id AND c.escola_id=s;
-   INSERT INTO public.curso_curriculos SELECT (jsonb_populate_record(NULL::public.curso_curriculos,to_jsonb(c)||jsonb_build_object('id',spec.curriculum,'curso_id',spec.course))).*
+   new_class:=gen_random_uuid();
+   INSERT INTO public.classes SELECT (jsonb_populate_record(NULL::public.classes,to_jsonb(cl)||jsonb_build_object('id',new_class,'curso_id',spec.course))).*
+   FROM public.classes cl WHERE cl.id=src.classe_id AND cl.escola_id=s;
+   INSERT INTO public.curso_curriculos SELECT (jsonb_populate_record(NULL::public.curso_curriculos,to_jsonb(c)||jsonb_build_object('id',spec.curriculum,'curso_id',spec.course,'classe_id',new_class))).*
    FROM public.curso_curriculos c WHERE c.id=src.curso_curriculo_id AND c.escola_id=s;
-   INSERT INTO public.curso_matriz SELECT (jsonb_populate_record(NULL::public.curso_matriz,to_jsonb(src)||jsonb_build_object('id',spec.matrix,'curso_id',spec.course,'curso_curriculo_id',spec.curriculum))).*;
-   INSERT INTO public.turmas SELECT (jsonb_populate_record(NULL::public.turmas,to_jsonb(t)||jsonb_build_object('id',spec.turma,'curso_id',spec.course,'nome',spec.turma_nome,'turma_codigo',spec.turma_codigo))).* FROM public.turmas t WHERE t.escola_id=s AND t.id='a7000000-0000-4000-8000-000000000005';
+   INSERT INTO public.curso_matriz SELECT (jsonb_populate_record(NULL::public.curso_matriz,to_jsonb(src)||jsonb_build_object('id',spec.matrix,'curso_id',spec.course,'classe_id',new_class,'curso_curriculo_id',spec.curriculum))).*;
+   INSERT INTO public.turmas SELECT (jsonb_populate_record(NULL::public.turmas,to_jsonb(t)||jsonb_build_object('id',spec.turma,'curso_id',spec.course,'classe_id',new_class,'nome',spec.turma_nome,'turma_codigo',spec.turma_codigo))).* FROM public.turmas t WHERE t.escola_id=s AND t.id='a7000000-0000-4000-8000-000000000005';
  END LOOP;
 END $cross$;
 INSERT INTO public.escola_user_polos SELECT escola_id,'a7000000-0000-4000-8000-000000000022'::uuid,polo_id FROM public.escola_turma_polos WHERE escola_id='a7000000-0000-4000-8000-000000000001' AND turma_id='a7000000-0000-4000-8000-000000000005' ON CONFLICT DO NOTHING;
@@ -143,6 +146,97 @@ BEGIN
  snapshot:=public.pedagogical_timetable_editor_v1(s,b,y);
  snapshot:=public.upsert_quadro_horarios_versao_atomic(s,b,y,snapshot->>'revision',jsonb_build_array(jsonb_build_object('slot_id',separate_slot,'disciplina_id',d,'professor_id',p,'sala_id',room,'aula_conjunta_turma_id',NULL)),true);
  rb:=snapshot->>'revision'; original_secondary:=(snapshot->>'official_id')::uuid;
+ -- Legacy adoption is a distinct, metadata-only transition. Exercise the
+ -- exact room-free official board through its canonical publisher and roll
+ -- back only this nested scenario before continuing normal join tests.
+ DECLARE legacy_plan jsonb; legacy_receipt jsonb; old_a uuid; old_b uuid; token text;
+ BEGIN
+   IF public.pedagogical_shared_lesson_adopt_v1(s,y,a,b,d)->>'status' <> 'none'
+   THEN RAISE EXCEPTION 'SIMILAR_SCHEDULE_INFERRED_AS_GROUP'; END IF;
+   snapshot:=public.pedagogical_timetable_editor_v1(s,a,y);
+   snapshot:=public.upsert_quadro_horarios_versao_atomic(s,a,y,snapshot->>'revision',
+     jsonb_build_array(jsonb_build_object('slot_id',anchor_slot,'disciplina_id',d,'professor_id',p,'sala_id',NULL,'aula_conjunta_turma_id',NULL)),true);
+   old_a:=(snapshot->>'official_id')::uuid;
+   snapshot:=public.pedagogical_timetable_editor_v1(s,b,y);
+   snapshot:=public.upsert_quadro_horarios_versao_atomic(s,b,y,snapshot->>'revision',
+     jsonb_build_array(jsonb_build_object('slot_id',anchor_slot,'disciplina_id',d,'professor_id',p,'sala_id',NULL,'aula_conjunta_turma_id',a)),true);
+   old_b:=(snapshot->>'official_id')::uuid;
+   SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+   legacy_plan:=public.pedagogical_shared_lesson_adopt_v1(s,y,a,b,d);
+   IF legacy_plan->>'status' IS DISTINCT FROM 'ready' OR legacy_plan->>'room_id' IS NOT NULL
+   OR legacy_plan->>'occurrence_count' IS DISTINCT FROM '1'
+   OR jsonb_array_length(legacy_plan->'members')<>2 OR jsonb_array_length(legacy_plan->'slots')<>2
+   OR public.pedagogical_shared_lesson_read_v1(s,y,a,b,d)->'group' <> 'null'::jsonb
+   THEN RAISE EXCEPTION 'LEGACY_PREVIEW_BAD %',legacy_plan; END IF;
+   BEGIN
+     PERFORM public.pedagogical_shared_lesson_adopt_v1(s,y,a,b,d,repeat('0',32));
+     RAISE EXCEPTION 'LEGACY_STALE_TOKEN_ACCEPTED';
+   EXCEPTION WHEN SQLSTATE 'PT409' THEN NULL; END;
+   BEGIN
+     PERFORM public.pedagogical_shared_lesson_adopt_v1('a7000000-0000-4000-8000-000000000002',y,a,b,d);
+     RAISE EXCEPTION 'LEGACY_CROSS_TENANT_ACCEPTED';
+   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+   token:=legacy_plan->>'confirmation';
+   legacy_receipt:=public.pedagogical_shared_lesson_adopt_v1(s,y,a,b,d,token);
+   readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,b,d);
+   IF legacy_receipt->>'status' IS DISTINCT FROM 'adopted'
+   OR readback->'group'->>'room_id' IS NOT NULL
+   OR readback->'group'->>'primary_official_id' IS DISTINCT FROM old_a::text
+   OR readback->'group'->>'secondary_official_id' IS DISTINCT FROM old_b::text
+   OR (readback->'group'->>'valid_from')::timestamptz<statement_timestamp()
+   OR public.pedagogical_shared_lesson_adopt_v1(s,y,a,b,d,token)->>'status'='adopted'
+   THEN RAISE EXCEPTION 'LEGACY_ADOPT_BAD % %',legacy_receipt,readback; END IF;
+   -- An outsider claiming an existing canonical group cannot publish
+   -- by bypassing group registration. The same exact confirmed join,
+   -- registered in the same transaction, retains the group's identity.
+   BEGIN
+     snapshot:=public.pedagogical_timetable_editor_v1(s,c,y);
+     PERFORM public.upsert_quadro_horarios_versao_atomic(s,c,y,snapshot->>'revision',
+       jsonb_build_array(jsonb_build_object('slot_id',anchor_slot,'disciplina_id',d,'professor_id',p,'sala_id',NULL,'aula_conjunta_turma_id',a)),true);
+     SET CONSTRAINTS ALL IMMEDIATE;
+     RAISE EXCEPTION 'UNREGISTERED_OUTSIDER_ACCEPTED';
+   EXCEPTION WHEN SQLSTATE 'PT409' THEN
+     IF SQLERRM<>'SHARED_LESSON_OFFICIAL_DETACHED' THEN RAISE; END IF;
+   END;
+   SET CONSTRAINTS ALL DEFERRED;
+   snapshot:=public.pedagogical_timetable_editor_v1(s,c,y);
+   snapshot:=public.upsert_quadro_horarios_versao_atomic(s,c,y,snapshot->>'revision',
+     jsonb_build_array(jsonb_build_object('slot_id',anchor_slot,'disciplina_id',d,'professor_id',p,'sala_id',NULL,'aula_conjunta_turma_id',a)),true);
+   legacy_plan:=public.pedagogical_shared_lesson_adopt_v1(s,y,c,a,d);
+   IF legacy_plan->>'status' IS DISTINCT FROM 'ready' OR jsonb_array_length(legacy_plan->'members')<>3
+     OR jsonb_array_length(legacy_plan->'slots')<>3 THEN RAISE EXCEPTION 'ROOM_FREE_THIRD_PREVIEW_BAD %',legacy_plan; END IF;
+   IF public.pedagogical_shared_lesson_adopt_v1(s,y,c,a,d,legacy_plan->>'confirmation')->>'group_id'
+      IS DISTINCT FROM legacy_receipt->>'group_id' THEN RAISE EXCEPTION 'ROOM_FREE_THIRD_GROUP_REPLACED'; END IF;
+   SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+   readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,c,d);
+   IF jsonb_array_length(readback->'group'->'members')<>3
+    OR readback->'group'->>'room_id' IS NOT NULL
+    OR (SELECT count(*) FROM jsonb_array_elements(readback->'group'->'members') m
+      WHERE (m->>'turma_id'=a::text AND m->>'official_id'=old_a::text)
+         OR (m->>'turma_id'=b::text AND m->>'official_id'=old_b::text)
+         OR (m->>'turma_id'=c::text AND m->>'official_id'=snapshot->>'official_id'))<>3
+   THEN RAISE EXCEPTION 'ROOM_FREE_THIRD_CHANGED_HISTORY %',readback; END IF;
+   -- Re-publish the same official board without changing grouped slots.
+   snapshot:=public.pedagogical_timetable_editor_v1(s,b,y);
+   PERFORM public.upsert_quadro_horarios_versao_atomic(s,b,y,snapshot->>'revision',
+     jsonb_build_array(jsonb_build_object('slot_id',anchor_slot,'disciplina_id',d,'professor_id',p,'sala_id',NULL,'aula_conjunta_turma_id',a)),true);
+   SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
+   RAISE EXCEPTION 'rollback-legacy-adoption-fixture';
+ EXCEPTION WHEN raise_exception THEN
+   IF SQLERRM<>'rollback-legacy-adoption-fixture' THEN RAISE; END IF;
+ END;
+ SET CONSTRAINTS ALL DEFERRED;
+ -- Distinct class UUIDs from different courses are valid at the same
+ -- canonical class level. A different numeric grade must fail closed.
+ BEGIN
+   RESET ROLE;
+   UPDATE public.classes SET numero=numero+1 WHERE id=(SELECT classe_id FROM public.turmas WHERE id=b);
+   SET LOCAL ROLE authenticated;
+   PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,
+     jsonb_build_array(jsonb_build_object('primary_slot_id',anchor_slot,'secondary_slot_id',anchor_slot,'secondary_from_slot_id',separate_slot)),'join');
+   RAISE EXCEPTION 'CROSS_GRADE_JOIN_ACCEPTED';
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'SHARED_LESSON_CLASS_MISMATCH' THEN RAISE; END IF; END;
+ SET LOCAL ROLE authenticated;
  plan:=jsonb_build_array(jsonb_build_object('primary_slot_id',anchor_slot,'secondary_slot_id',anchor_slot,'secondary_from_slot_id',separate_slot));
  BEGIN
    PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,repeat('0',32),rb,d,plan,'join');
@@ -367,8 +461,8 @@ BEGIN
          set_config('fixture.ob',ob::text,true),set_config('fixture.oc',oc::text,true);
 END $assert$;
 RESET ROLE;
--- Force the scheduled separation due; the next authenticated read must
--- apply it lazily (no cron in the disposable fixture).
+-- Force the scheduled separation due; read remains non-mutating while an
+-- explicit authenticated apply replaces the cron in this disposable fixture.
 UPDATE internal.shared_lesson_members SET left_at=clock_timestamp()-interval '1 minute'
  WHERE group_id=current_setting('fixture.group_id')::uuid
    AND turma_id='a7000000-0000-4000-8000-000000000096' AND left_applied_at IS NULL;
@@ -397,6 +491,9 @@ DECLARE
  oc uuid:=current_setting('fixture.oc')::uuid;
  readback jsonb; receipt jsonb; snapshot jsonb; rb text; b_dest uuid; oc2 uuid;
 BEGIN
+ readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,c,d);
+ IF jsonb_array_length(readback->'group'->'members')<>3 THEN RAISE EXCEPTION 'GET_MUTATED_DUE_SEPARATION'; END IF;
+ PERFORM public.pedagogical_shared_lesson_apply_due_v1(s);
  readback:=public.pedagogical_shared_lesson_read_v1(s,y,a,c,d);
  SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED;
  IF jsonb_array_length(readback->'group'->'members')<>2

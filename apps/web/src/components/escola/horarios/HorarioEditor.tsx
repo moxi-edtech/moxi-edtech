@@ -7,12 +7,15 @@ import { Save, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, 
 import { SchedulerBoard, TimetableEditorActions, type SchedulerAula } from "@/components/escola/horarios/SchedulerBoard";
 import { readTimetableEditor, readTimetableVersionItems, saveTimetableRevision, timetableRevisionPayload, timetableSource, canAssignInPublishedTimetable, TimetableEditorError, copyTimetableDistribution, mapCopiedDistribution, type TimetableEditorSnapshot, type TimetableRevision } from "@/lib/horarios/timetable-editor-contract";
 import { recoverTimetableEdits, projectRecoveredGrid } from "@/lib/horarios/recover-timetable-edits";
+import { SharedLessonPreviewPanel } from "@/components/escola/horarios/SharedLessonPreviewPanel";
+import type { SharedLessonCell } from "@/lib/horarios/shared-lesson-cell";
 import { TimetablePendingActions } from "@/components/escola/horarios/TimetablePendingActions";
 import {assignmentTurmaLabel} from "@/lib/professores/joint-assignment";
 import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
 import {TeacherEligibilityQuickEditor} from "@/components/professores/TeacherEligibilityQuickEditor";
 import {RoomQuickEditor} from "./RoomQuickEditor";
 import {SubjectWindowQuickEditor} from "./SubjectWindowQuickEditor";
+import { ExceptionalTimeQuickEditor } from "./ExceptionalTimeQuickEditor";
 import { normalizarJanela, slotPermitidoParaDisciplina, TURNO_OPOSTO, type TurnoId } from "@/lib/horarios/janela-disciplina";
 import {ShiftSlotsQuickEditor} from "./ShiftSlotsQuickEditor";
 import {TeachingLoadQuickEditor} from "./TeachingLoadQuickEditor";
@@ -41,6 +44,7 @@ import { reviewCurriculumPublication } from "@/lib/academico/curriculum-publicat
 import { timetableProposalMessage } from "@/lib/academico/operational-preflight";
 
 const DIAS_SEMANA = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"];
+const exceptionalGrade = (label: string) => label.match(/\b(1[0-3]|[1-9])\b/)?.[1] ?? null;
 
 type PublishWarning = {
   code?: "CARGA_HORARIA_MISSING" | "CARGA_HORARIA_MISMATCH" | string;
@@ -151,6 +155,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [publishedProof,setPublishedProof]=useState<{scope:string}|null>(null);
   const [showPublishedDetails,setShowPublishedDetails]=useState(false);
   const [jointDraftFeedback,setJointDraftFeedback]=useState<{scope:string;key:string;peer:string}|null>(null);
+  const [sharedLessonPanel,setSharedLessonPanel]=useState<{scope:string;key:string;cell:SharedLessonCell}|null>(null);
   const [previewProfessor,setPreviewProfessor]=useState(false);
   const [autoConfiguring, setAutoConfiguring] = useState(false);
   const [autoScheduling, setAutoScheduling] = useState(false);
@@ -226,15 +231,23 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     () => mapSlots(hasOppositeWindow && janelaTurno ? rawSlots.filter((slot) => slot.turno_id === janelaTurno) : [], `janela-${janelaTurno ?? "oposto"}`),
     [rawSlots, hasOppositeWindow, janelaTurno]
   );
+  const exceptionalSlots = useMemo(() =>
+    (revisionSnapshot?.slots ?? []).filter(slot => slot.disciplina_excepcional_id && slot.turno_id)
+      .map(slot => ({ ...slot, turno_id: slot.turno_id!, ordem: slot.ordem ?? 1 })),
+    [revisionSnapshot]);
+  const exceptionRows = useMemo(() => exceptionalSlots.map(slot => mapSlots([slot], `especial-${slot.id}`)), [exceptionalSlots]);
   const { slots, slotLookup } = useMemo(
-    () => ({ slots: [...primarySlots.slots, ...windowSlots.slots], slotLookup: { ...primarySlots.slotLookup, ...windowSlots.slotLookup } }),
-    [primarySlots, windowSlots]
+    () => ({
+      slots: [...primarySlots.slots, ...windowSlots.slots, ...exceptionRows.flatMap(row => row.slots)],
+      slotLookup: Object.assign({}, primarySlots.slotLookup, windowSlots.slotLookup, ...exceptionRows.map(row => row.slotLookup)),
+    }),
+    [primarySlots, windowSlots, exceptionRows]
   );
   const diasSemana = useMemo(
-    () => (turnoId && rawSlots.some((slot) => slot.turno_id === turnoId && slot.dia_semana === 6 && !slot.is_intervalo)
-      ? [...DIAS_SEMANA, "Sábado"]
-      : DIAS_SEMANA),
-    [rawSlots, turnoId]
+    () => (exceptionalSlots.some(slot => slot.dia_semana === 6)
+      || (turnoId && rawSlots.some(slot => slot.turno_id === turnoId && slot.dia_semana === 6 && !slot.is_intervalo))
+      ? [...DIAS_SEMANA, "Sábado"] : DIAS_SEMANA),
+    [rawSlots, turnoId, exceptionalSlots]
   );
 
   const {
@@ -249,14 +262,17 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     setAulas,
     setGrid,
   } = useHorarioTurmaData({ escolaId, turmaId, versaoId, slotLookup, refreshToken: turmaRefreshToken, revisionSnapshot:revisionMode?revisionSnapshot:undefined, recoveredGrid:recoveredGrid?.scope===revisionReadScope?recoveredGrid:null });
-  const rawSlotById = useMemo(() => new Map(rawSlots.map((slot) => [slot.id, slot])), [rawSlots]);
+  const rawSlotById = useMemo(() => new Map([...rawSlots, ...exceptionalSlots].map(slot => [slot.id, slot])), [rawSlots, exceptionalSlots]);
+  const exceptionalSubjectBySlot = useMemo(() => new Map(exceptionalSlots.map(slot => [slot.id, slot.disciplina_excepcional_id])), [exceptionalSlots]);
   const aulaByIdMap = useMemo(() => new Map(aulas.map((aula) => [aula.id, aula])), [aulas]);
   const slotAllowsAula = useCallback((slotKey: string, aulaId: string) => {
     const rawSlot = rawSlotById.get(slotLookup[slotKey] ?? "");
     const aula = aulaByIdMap.get(aulaId);
     if (!rawSlot || !aula || !turnoId) return false;
+    const exceptionalSubject = exceptionalSubjectBySlot.get(rawSlot.id);
+    if (exceptionalSubject) return exceptionalSubject === aulaId;
     return slotPermitidoParaDisciplina(rawSlot, turnoId as Parameters<typeof slotPermitidoParaDisciplina>[1], aula.janelaHorario);
-  }, [rawSlotById, slotLookup, aulaByIdMap, turnoId]);
+  }, [rawSlotById, slotLookup, aulaByIdMap, turnoId, exceptionalSubjectBySlot]);
   const refreshTurmaData = () => { setValidated(false); setTurmaRefreshToken((prev) => prev + 1); };
   const hasMissingLoadInAulas = aulas.some((aula) => aula.missingLoad);
   useEffect(() => {
@@ -1599,15 +1615,19 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     finally{setRecovering(false);}
   };
 
-  const jointActions:Record<string,{label:string;peer:string;room:string|null;professor:string}>={};
+  const activeSharedLesson=sharedLessonPanel?.scope===revisionReadScope&&!actorChanged?sharedLessonPanel:null;
+  const jointActions:Record<string,{label:string;peer:string;room:string|null;professor:string;joined?:boolean}>={};
   if(revisionMode&&revisionSnapshot?.joint_candidates&&persistence.ready&&!saving&&!publishing&&!validating&&!recovering){
     for(const [key,subject] of Object.entries(grid)){
       if(!subject)continue;
       const lesson=buildLocalLessons({[key]:subject})[0];
       if(!lesson)continue;
       const peers=revisionSnapshot.joint_candidates.filter(p=>p.slot_id===lesson.slot_id&&p.disciplina_id===subject);
+      const linked=peers.find(p=>p.joint_with_current&&p.professor_id===lesson.professor_id&&p.sala_id===lesson.sala_id);
       if(lesson.aula_conjunta_turma_id){
-        jointActions[key]={label:"Desvincular aula conjunta",peer:lesson.aula_conjunta_turma_id,room:lesson.sala_id,professor:lesson.professor_id??""};
+        jointActions[key]={label:"Desvincular aula conjunta",peer:lesson.aula_conjunta_turma_id,room:lesson.sala_id,professor:lesson.professor_id??"",joined:true};
+      }else if(linked&&revisionSnapshot.official_id&&!revisionSnapshot.draft_id&&!autoDraftDirty){
+        jointActions[key]={label:"Gerir aula conjunta",peer:linked.turma_id,room:lesson.sala_id,professor:linked.professor_id,joined:true};
       }else if(peers.length===1&&(!lesson.professor_id||lesson.professor_id===peers[0].professor_id)){
         const p=peers[0]; jointActions[key]={label:"Aula conjunta · "+assignmentTurmaLabel(p.turma_nome),peer:p.turma_id,room:p.sala_id,professor:p.professor_id};
       }
@@ -1616,6 +1636,22 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const toggleJoint=async(key:string)=>{
     const action=jointActions[key], subject=grid[key]; if(!action||!subject||writeLock.current||confirmationLock.current)return;
     const lesson=buildLocalLessons({[key]:subject})[0]; if(!lesson)return;
+    // Clean official boards share the same group-aware panel as the
+    // institutional editor. A local draft or first assignment retains its
+    // legacy edit, never silently publishes another class's draft.
+    const slot=revisionSnapshot?.slots.find(s=>s.id===lesson.slot_id);
+    if(revisionSnapshot?.official_id&&!revisionSnapshot.draft_id&&!autoDraftDirty&&!revisionStale&&!actorChanged&&
+      lesson.professor_id&&slot&&yearId&&turmaId){
+      const verified=!!lesson.aula_conjunta_turma_id&&revisionSnapshot.joint_candidates?.some(p=>
+        p.slot_id===lesson.slot_id&&p.disciplina_id===lesson.disciplina_id&&p.turma_id===lesson.aula_conjunta_turma_id&&
+        p.professor_id===lesson.professor_id&&p.sala_id===lesson.sala_id);
+      setSharedLessonPanel({scope:revisionReadScope,key,cell:{subjectId:subject,subjectName:aulas.find(a=>a.id===subject)?.disciplina??"Disciplina",
+        slotId:lesson.slot_id,day:slot.dia_semana,start:slot.inicio,end:slot.fim,mode:action.joined?"separate":"join",
+        initialPeerId:action.peer,suggestedPeerIds:action.joined?[]:[action.peer],professorId:lesson.professor_id,
+        roomId:lesson.sala_id??undefined,roomName:revisionSnapshot.rooms.find(r=>r.id===lesson.sala_id)?.nome,
+        legacyLinkVerified:verified}});
+      return;
+    }
     const unlink=!!lesson.aula_conjunta_turma_id;
     confirmationLock.current=true;
     let accepted=false;
@@ -1626,7 +1662,17 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     editGrid({...grid},{scope:versionScope,rows});
     setJointDraftFeedback(unlink?null:{scope:versionScope,key,peer:action.peer});
   };
-  const quickOpen=!!(teacherResolution||roomResolution||shiftResolution||loadResolution||eligibilityResolution||windowResolution||quickBusy);
+  const unlinkVerifiedLegacy=()=>{
+    const active=activeSharedLesson;
+    if(!active?.cell.legacyLinkVerified||autoDraftDirty||revisionStale||actorChanged||writeLock.current)return false;
+    const lesson=buildLocalLessons({[active.key]:active.cell.subjectId})[0];
+    if(!lesson?.aula_conjunta_turma_id||lesson.aula_conjunta_turma_id!==active.cell.initialPeerId)return false;
+    const rows=new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,
+      {professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]));
+    rows.set(`${lesson.slot_id}:${lesson.disciplina_id}`,{professor_id:lesson.professor_id,sala_id:lesson.sala_id,aula_conjunta_turma_id:null});
+    editGrid({...grid},{scope:versionScope,rows});setSharedLessonPanel(null);setJointDraftFeedback(null);return true;
+  };
+  const quickOpen=!!(teacherResolution||roomResolution||shiftResolution||loadResolution||eligibilityResolution||windowResolution||quickBusy||activeSharedLesson);
   const canOpenQuick=async()=>{if(quickOpen||writeLock.current||saving||publishing||validating||autoScheduling||recovering||!persistence.ready)return false;
     if(autoDraftDirty&&!await submitQuadro(grid,"draft",{automatic:true})){warning("Não foi possível sincronizar o rascunho","As alterações permanecem no editor. Resolva o erro de gravação antes de alterar a configuração.");return false;}
     return true;
@@ -1705,6 +1751,21 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               <Button type="button" variant="outline" disabled={!canSyncMissingTeachers} onClick={() => void handleSyncMissingTeachers()}><UserCheck size={16}/> Sincronizar docentes</Button>
             </div>
           )}
+          {revisionMode && revisionSnapshot && yearId && turnoId && selectedTurma && escolaId && (
+            <ExceptionalTimeQuickEditor
+              key={turmaId}
+              schoolId={revisionSnapshot.school_id ?? escolaId} yearId={yearId} turmaId={selectedTurma.id}
+              defaultTurn={janelaTurno ?? turnoId} subjects={revisionSnapshot.subjects}
+              peers={selectedTurma.classe_id ? turmas.filter(t => t.id !== selectedTurma.id && (t.classe_id === selectedTurma.classe_id || (exceptionalGrade(selectedTurma.classe?.nome ?? selectedTurma.turma_codigo ?? selectedTurma.nome ?? "") !== null && exceptionalGrade(t.classe?.nome ?? t.turma_codigo ?? t.nome ?? "") === exceptionalGrade(selectedTurma.classe?.nome ?? selectedTurma.turma_codigo ?? selectedTurma.nome ?? ""))) && (t.ano_letivo_id ?? t.session_id) === yearId).map(t => ({id:t.id, nome:formatHorarioTurmaNome(t)})) : []}
+              disabled={saving || publishing || validating || autoScheduling || recovering || autoDraftDirty || quickOpen || !persistence.ready || revisionStale}
+              onBusyChange={setQuickBusy}
+              onCreated={refreshTurmaData}
+            />
+          )}
+          {activeSharedLesson&&yearId&&<SharedLessonPreviewPanel key={activeSharedLesson.scope+":"+activeSharedLesson.key}
+            schoolId={revisionSnapshot?.school_id??escolaId} yearId={yearId} turmaId={turmaId}
+            cell={activeSharedLesson.cell} hasLocalChanges={autoDraftDirty} onClose={()=>setSharedLessonPanel(null)}
+            onSaved={async()=>{await recoverRevision();}} onLegacyUnlink={activeSharedLesson.cell.legacyLinkVerified?unlinkVerifiedLegacy:undefined}/>}
           <div id="montador-timetable-grid"><SchedulerBoard
             externalActions
             key={turmaId}
@@ -2050,3 +2111,4 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     </>
   );
 }
+

@@ -177,6 +177,9 @@ export function unexpectedOperationalCssColors(source) {
   // Central semantic token definitions and light-only portal classes are reviewed.
   const rest = source
     .replace(/\/\*[\s\S]*?\*\//g, "")
+    // Safari 15 fallback: hex/rgba equivalents of the semantic oklch tokens,
+    // scoped to browsers without oklch support — reviewed token definitions.
+    .replace(/@supports not \(color: oklch\(1 0 0\)\) \{[\s\S]*?\n\}/g, "")
     .replace(/(?:^|\n)\s*:root\s*\{[^}]*\}/g, "")
     .replace(/(?:^|\n)\s*\.dark\s*\{[^}]*\}/g, "")
     .replace(/(?:^|\n)\s*\.klasse-portal-theme[^{}]*\{[^}]*\}/g, "");
@@ -186,7 +189,8 @@ const globalCssColorViolations = unexpectedOperationalCssColors(
   readFileSync(path.join(root, "apps/web/src/app/globals.css"),"utf8")
 );
 const nonPrintColorLiterals = inlineStyle.filter(item =>
-  item.colorLiteral && !item.source.includes("/templates/pdf/") &&
+  item.colorLiteral && !/\/app\/(?:global-)?error\.tsx$/.test(item.source) &&
+  !item.source.includes("/templates/pdf/") &&
   !item.source.includes("/print/") && !item.source.includes("/pdf/"));
 const unexpectedCss = cssFiles.filter(item =>
   item.path !== "apps/web/src/app/globals.css" &&

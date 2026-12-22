@@ -276,7 +276,7 @@ CREATE FUNCTION internal.shared_lesson_scheduled_publication_peer(
   WHERE c.xid=txid_current()
    AND internal.shared_lesson_scheduled_turma_allowed(p_school,g.year_id,p_peer,a.approved_by,a.approved_role)
    AND (
-    (g.subject_id=p_subject AND g.professor_id=p_teacher AND g.room_id=p_room
+    (g.subject_id=p_subject AND g.professor_id=p_teacher AND g.room_id IS NOT DISTINCT FROM p_room
       AND internal.shared_lesson_scheduled_member_scope(p_school,g.year_id,p_peer)
       AND EXISTS(SELECT 1 FROM internal.shared_lesson_group_slots s
                  WHERE (s.group_id,s.turma_id,s.slot_id)=(g.id,p_turma,p_slot)))
@@ -427,7 +427,7 @@ DO $patch$
 DECLARE f regprocedure; def text; acl aclitem[]; old text;
 BEGIN
   f := 'public.upsert_quadro_horarios_versao_atomic(uuid,uuid,uuid,jsonb,boolean)'::regprocedure;
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) IS DISTINCT FROM '0e4f65fd62421c766c76323d0ded45de'
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) IS DISTINCT FROM '84248326f9e105d25d0f17cb0f960c57'
   THEN RAISE EXCEPTION 'SHARED_LESSON_SCHEDULER_PREDECESSOR_DRIFT: %',f; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=f
      AND pg_get_userbyid(p.proowner)=current_user AND p.prosecdef=true
@@ -495,7 +495,7 @@ BEGIN
   IF (SELECT proacl FROM pg_proc WHERE oid=f) IS DISTINCT FROM acl
   THEN RAISE EXCEPTION 'SHARED_LESSON_SCHEDULER_ACL_DRIFT: %',f; END IF;
   f := 'public.trg_horario_publication_guard()'::regprocedure;
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) IS DISTINCT FROM '248f8d14f5def804f4ff35508b9be7a0'
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) IS DISTINCT FROM '4dc00fa5c1945b85b73288f0bed53ff7'
   THEN RAISE EXCEPTION 'SHARED_LESSON_SCHEDULER_PREDECESSOR_DRIFT: %',f; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid=f
      AND pg_get_userbyid(p.proowner)=current_user AND p.prosecdef=true

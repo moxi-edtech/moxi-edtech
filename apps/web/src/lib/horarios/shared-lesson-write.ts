@@ -132,6 +132,44 @@ export const sharedLessonReadReceiptSchema = z.object({
 });
 export type SharedLessonGroup = NonNullable<z.infer<typeof sharedLessonReadReceiptSchema>["group"]>;
 
+export const sharedLessonAdoptionRequestSchema = z.object({
+  acao: z.literal("adopt_legacy"), expected_school_id: uuid, expected_actor_id: uuid,
+  ano_letivo_id: uuid, turma_origem_id: uuid, turma_par_id: uuid, disciplina_id: uuid, confirmation: revision,
+}).strict().refine(args => args.turma_origem_id !== args.turma_par_id);
+export const sharedLessonAdoptionPreviewSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("none") }),
+  z.object({ status: z.literal("blocked") }),
+  z.object({
+    status: z.literal("ready"), school_id: uuid, year_id: uuid, subject_id: uuid,
+    anchor_id: uuid, professor_id: uuid, room_id: uuid.nullable(), confirmation: revision,
+    occurrence_count: z.number().int().min(1).max(30),
+    members: z.array(z.object({ turma_id: uuid, revision, official_id: uuid })).min(2).max(40),
+    slots: z.array(occurrenceSlotSchema.extend({day:z.number().int().min(1).max(7),start:z.string(),end:z.string()})).min(2).max(1200),
+  }),
+]);
+export type SharedLessonAdoptionPreview = z.infer<typeof sharedLessonAdoptionPreviewSchema>;
+export function verifiedAdoptionPreview(data: unknown, school: string, body: z.infer<typeof sharedLessonReadSchema>) {
+  const result = sharedLessonAdoptionPreviewSchema.safeParse(data);
+  if (!result.success) return null;
+  const plan = result.data;
+  if (plan.status !== "ready") return plan;
+  const memberIds = new Set(plan.members.map(m=>m.turma_id));
+  if (plan.school_id!==school || plan.year_id!==body.ano_letivo_id || plan.subject_id!==body.disciplina_id ||
+      !memberIds.has(body.turma_origem_id) || !memberIds.has(body.turma_par_id) || !memberIds.has(plan.anchor_id) ||
+      memberIds.size!==plan.members.length || plan.slots.length!==plan.occurrence_count*memberIds.size) return null;
+  for(let n=1;n<=plan.occurrence_count;n++){
+    const slots=plan.slots.filter(s=>s.occurrence_no===n);
+    if(slots.length!==memberIds.size || new Set(slots.map(s=>s.turma_id)).size!==memberIds.size ||
+      slots.some(s=>!memberIds.has(s.turma_id)) ||
+      new Set(slots.map(s=>JSON.stringify([s.day,s.start,s.end]))).size!==1)return null;
+  }
+  return plan;
+}
+export function sharedLessonAdoptionReceipt(data:unknown){
+  const result=z.object({status:z.literal("adopted"),group_id:uuid}).safeParse(data);
+  return result.success?{action:"adopt_legacy" as const,group_id:result.data.group_id}:null;
+}
+
 export function sharedLessonReadMatchesOrigin(
   group: SharedLessonGroup,
   args: z.infer<typeof sharedLessonReadSchema>,
@@ -157,7 +195,7 @@ export function sharedLessonRpcArgs(school: string, request: Request) {
     p_group: request.acao === "join" ? null : request.grupo_id,
     p_effective_from: request.acao === "separate" ? request.data_efectiva ?? null : null,
     p_teacher: request.acao === "edit" ? request.professor_id ?? null : null,
-    // p_room NULL keeps the current room; a joint lesson always has a room.
+    // p_room NULL preserves the current optional room; never invent a room.
     p_room: request.acao === "edit" ? request.sala_id ?? null : null,
     p_revisions: request.acao === "join" ? null : request.revisoes ?? null,
   };
@@ -188,6 +226,9 @@ const reasons: Record<string, { status: number; error: string }> = {
 };
 
 export function sharedLessonWriteFailure(code: string | undefined, databaseMessage = "") {
+  if (code === "PT409" && databaseMessage.includes("SHARED_LESSON_MEMBER_LIMIT")) return {status:409,code:"SHARED_LESSON_MEMBER_LIMIT",error:"Esta aula conjunta atingiu o limite de 40 turmas."};
+  if (code === "PT409" && databaseMessage.includes("SHARED_LESSON_CLASS_MISMATCH")) return {status:409,code:"SHARED_LESSON_CLASS_MISMATCH",error:"As aulas conjuntas devem pertencer à mesma classe, mesmo em cursos diferentes."};
+  if (code === "PT409" && /SHARED_LESSON_GROUP_REVIEW_REQUIRED|SHARED_LESSON_OFFICIAL_DETACHED/.test(databaseMessage)) return {status:409,code:"SHARED_LESSON_GROUP_REVIEW_REQUIRED",error:"A aula conjunta já está registada. Abra o seu cartão para rever as turmas e os tempos, sem alterar as restantes aulas."};
   for (const [reason, failure] of Object.entries(reasons)) {
     if (databaseMessage.includes(`SHARED_LESSON_${reason}`)) {
       return { status: failure.status, code: `SHARED_LESSON_${reason}`, error: failure.error };

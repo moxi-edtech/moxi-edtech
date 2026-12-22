@@ -6,7 +6,8 @@ const read = (path: string) => readFileSync(new URL("../../src/" + path, import.
 
 test("Director opens choices for the selected turma, not the class template", () => {
   const workspace = read("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
-  assert.match(workspace, /onManageCurriculum=\{canManageCurriculum\?item=>setCurriculumTurmaId\(item.id\)/);
+  assert.match(workspace, /const manageCurriculum=canManageCurriculum\?\(item:TurmaItem\)=>setCurriculumTurmaId\(item.id\)/);
+  assert.match(workspace, /onManageCurriculum=\{manageCurriculum\}/);
   assert.match(workspace, /TurmaCurriculoModal[\s\S]*id:curriculumTurma.id[\s\S]*turmaChoicesOnly/);
   const modal = read("components/secretaria/TurmaCurriculoModal.tsx");
   assert.match(modal, /classTurmas\.filter\(\(row\) => row.id === turma.id\)/);
