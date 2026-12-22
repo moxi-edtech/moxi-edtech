@@ -40,44 +40,8 @@ export async function GET(req: Request) {
       ano: ano ? parseInt(ano, 10) : null,
     });
 
-    // Buscar débitos (saídas) do ledger para o ano solicitado
-    // Usamos financeiro_ledger onde tipo = 'debito'
-    let query = supabase
-      .from("financeiro_ledger")
-      .select("valor, data_movimento, descricao, tipo_evento")
-      .eq("escola_id", escolaId)
-      .eq("tipo", "debito");
-
-    if (anoScope?.dataInicio && anoScope?.dataFim) {
-      query = query
-        .gte("data_movimento", `${anoScope.dataInicio}T00:00:00`)
-        .lte("data_movimento", `${anoScope.dataFim}T23:59:59`);
-    } else if (ano) {
-      query = query
-        .gte("data_movimento", `${ano}-01-01T00:00:00`)
-        .lte("data_movimento", `${ano}-12-31T23:59:59`);
-    }
-
-    const { data: ledgerData, error: ledgerError } = await query.order("data_movimento", { ascending: false });
-
-    if (ledgerError) throw ledgerError;
-
-    // Agrupar por categoria (tipo_evento ou parse da descrição)
-    const categorias: Record<string, { label: string; total: number; qtd: number }> = {};
-    let totalGeral = 0;
-
-    (ledgerData || []).forEach((item) => {
-      const catKey = item.tipo_evento || "Outras Despesas";
-      if (!categorias[catKey]) {
-        categorias[catKey] = { label: catKey, total: 0, qtd: 0 };
-      }
-      categorias[catKey].total += Number(item.valor);
-      categorias[catKey].qtd += 1;
-      totalGeral += Number(item.valor);
-    });
-
-    const items = Object.values(categorias).sort((a, b) => b.total - a.total);
-
+    // O KLASSE ainda não tem registo de despesas. Os débitos de financeiro_ledger são
+    // dívida de alunos e não podem ser apresentados como gastos da escola.
     return NextResponse.json({
       ok: true,
       anoLetivo: anoScope?.ano ?? null,
@@ -86,9 +50,10 @@ export async function GET(req: Request) {
         inicio: anoScope?.dataInicio ?? null,
         fim: anoScope?.dataFim ?? null,
       },
-      items,
-      totalGeral,
-      count: ledgerData?.length ?? 0
+      disponivel: false,
+      items: [],
+      totalGeral: null,
+      count: 0,
     });
   } catch (err: unknown) {
     console.error("Error fetching expenses:", err);

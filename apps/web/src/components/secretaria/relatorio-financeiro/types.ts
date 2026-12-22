@@ -69,7 +69,7 @@ export type ResumoFinanceiro = {
   pagoAdiantado: number;
   parcialEmAberto: number;
   atraso: number;
-  despesasTotal: number;
+  estornosTotal: number;
   entradasTotal: number;
   saldoAnterior: number;
   saldoPeriodo: number;

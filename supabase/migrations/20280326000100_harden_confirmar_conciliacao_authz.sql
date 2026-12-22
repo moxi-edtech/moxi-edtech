@@ -14,6 +14,8 @@ BEGIN;
 --   O parâmetro p_user_id é mantido por compatibilidade da assinatura, mas ignorado.
 -- - Exige sessão autenticada.
 -- - Exige papel financeiro/administrativo na escola p_escola_id.
+-- - Corpo baseado na definição instalada (inclui 20260718134000: enums de origem e
+--   método, e lancamentoId em aluno_match_details).
 -- - Mantém a lógica transaccional, os locks e a auditoria existentes.
 -- =================================================================
 
@@ -91,7 +93,7 @@ BEGIN
         SET
             status = v_status_mensalidade,
             data_pagamento_efetiva = v_transacao_importada.data,
-            metodo_pagamento = v_transacao_importada.banco,
+            metodo_pagamento = 'transferencia', -- método canónico para transação bancária
             updated_at = NOW()
         WHERE id = p_mensalidade_id;
     END IF;
@@ -117,11 +119,11 @@ BEGIN
         p_aluno_id,
         COALESCE(v_mensalidade.matricula_id, (SELECT id FROM public.matriculas WHERE aluno_id = p_aluno_id AND escola_id = p_escola_id ORDER BY created_at DESC LIMIT 1)),
         'credito',
-        'conciliacao_bancaria',
+        (CASE WHEN p_mensalidade_id IS NULL THEN 'ajuste' ELSE 'mensalidade' END)::public.financeiro_origem,
         'Pagamento conciliado: ' || v_transacao_importada.descricao || ' (' || v_transacao_importada.referencia || ')',
         v_transacao_importada.valor,
         NOW(),
-        v_transacao_importada.banco,
+        'transferencia'::public.metodo_pagamento_enum,
         v_actor_id,
         EXTRACT(MONTH FROM v_transacao_importada.data),
         EXTRACT(YEAR FROM v_transacao_importada.data),
@@ -133,8 +135,11 @@ BEGIN
     UPDATE public.financeiro_transacoes_importadas
     SET
         status = 'conciliado',
-        aluno_match_details = jsonb_set(COALESCE(aluno_match_details, '{}'::jsonb), '{mensalidadeConciliadaId}', to_jsonb(p_mensalidade_id)),
-        lancamento_id = v_lancamento_id,
+        aluno_match_details = COALESCE(aluno_match_details, '{}'::jsonb)
+          || jsonb_build_object(
+            'mensalidadeConciliadaId', p_mensalidade_id,
+            'lancamentoId', v_lancamento_id
+          ),
         updated_at = NOW()
     WHERE id = p_transacao_id;
 
