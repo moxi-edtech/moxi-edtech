@@ -86,7 +86,7 @@ export async function readLiveClassDirectory(supabase: any, o: DirectoryOptions)
     byTurn.set(key, (byTurn.get(key) ?? 0) + 1);
     totalAlunos += t.ocupacao_atual;
   }
-  const last = items.at(-1);
+  const last = items[items.length - 1];
   return { ok: true as const, items, total: items.length,
     stats: { totalTurmas: items.length, totalAlunos, porTurno: [...byTurn].map(([turno,total])=>({turno,total})) },
     next_cursor: data.length > limit && last ? `${last.turma_nome},${last.id}` : null };
