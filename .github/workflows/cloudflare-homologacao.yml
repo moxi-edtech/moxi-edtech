@@ -14,6 +14,10 @@ on:
         description: "Entrar com perfis sintéticos Alfa/Beta e verificar isolamento e leitores"
         type: boolean
         default: false
+      financial_qa:
+        description: "Com authenticated_qa: verificar também acessos financeiros (exige as migrações de #849, #850 e #854 em homologação)"
+        type: boolean
+        default: false
       perimeter_only:
         description: "Só validar isolamento Access (sem atestar saúde da aplicação)"
         type: boolean
@@ -146,7 +150,7 @@ jobs:
     needs: deploy
     environment: cloudflare-homologacao-qa
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -167,6 +171,8 @@ jobs:
           STAGE_HEAD: ${{ inputs.head_sha }}
           STAGE_APP_VERSION: ${{ needs.deploy.outputs.app_version }}
           STAGE_AUTH_VERSION: ${{ needs.deploy.outputs.auth_version }}
+          KLASSE_QA_FINANCE: ${{ inputs.financial_qa }}
+          KLASSE_QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
           KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}

@@ -198,6 +198,82 @@ function statusCode(actual,expected){
  require(expected.includes(actual),"HTTP_"+String(actual)+"_EXPECTED_"+expected.join("_"));
 }
 
+// Financial checks are opt-in: they require the RLS migrations of #849, #850 and
+// #854 on the stage database, which this workflow never applies.
+const FINANCE_ALLOWED=new Set(["diretor","admin_financeiro","secretaria"]);
+const FINANCE_DENIED=new Set(["diretor_pedagogico","professor","aluno"]);
+const FINANCE_TABLES=["financeiro_ledger","pagamentos"];
+// The secretary goes first: it proves that there are rows to hide.
+export const FINANCE_TABLE_ROLES=["secretaria","diretor","diretor_pedagogico","professor","aluno"];
+const financeRoutes=school=>({
+ "payments-list":"/api/financeiro/pagamentos?days=all",
+ "ledger-balance":"/api/financeiro/dashboard/saldo-consolidado",
+ "cash-summary":"/api/financeiro/relatorios/resumo?escolaId="+school.school_id
+});
+export function financeKey(raw){
+ let claims;
+ try{claims=JSON.parse(Buffer.from(raw.split(".")[1],"base64url").toString("utf8"));}catch{throw new QaFailure("INVALID_PUBLIC_STAGE_KEY");}
+ require(claims?.role==="anon"&&DB==="https://"+claims.ref+".supabase.co","INVALID_PUBLIC_STAGE_KEY");
+ return raw;
+}
+// Row scope seen by one role straight from the Data API, without the application.
+export function assertFinanceRows(rows,role,school){
+ require(Array.isArray(rows)&&rows.every(r=>validId(r?.escola_id)&&validId(r?.aluno_id)),"FINANCE_ROWS_UNAVAILABLE");
+ if(role==="professor"||role==="diretor_pedagogico"){require(rows.length===0,"FINANCE_ROWS_EXPOSED");return;}
+ require(rows.length>0,"FINANCE_ROWS_MISSING");
+ require(rows.every(r=>r.escola_id===school.school_id),"FINANCE_CROSS_SCHOOL_ROWS");
+ if(role==="aluno")require(rows.every(r=>r.aluno_id===school.student_id),"FINANCE_OTHER_STUDENT_ROWS");
+}
+export async function certifyFinanceTables({school,foreign,key,request,record,pause}){
+ const proven=new Set(FINANCE_TABLES);
+ for(const role of FINANCE_TABLE_ROLES){
+  await pause();
+  let token=null;
+  await record(role,"data-api-login",async()=>{
+   const res=await request(DB+"/auth/v1/token?grant_type=password",{method:"POST",headers:{apikey:key,"content-type":"application/json"},
+    body:JSON.stringify({email:school.accounts[role].email,password:school.accounts[role].password})});
+   statusCode(res.status,[200]);
+   require(typeof res.body?.access_token==="string","DATA_API_SESSION_MISSING");token=res.body.access_token;
+  });
+  if(!token){
+   // Without the secretary there is no baseline, so an empty list proves nothing.
+   if(role==="secretaria")return;
+   continue;
+  }
+  const headers={apikey:key,authorization:"Bearer "+token};
+  const read=async(table,filter)=>{
+   const res=await request(DB+"/rest/v1/"+table+"?select=escola_id,aluno_id&order=id&limit=1000"+filter,{headers});
+   statusCode(res.status,[200]);return res.body;
+  };
+  try{
+   for(const table of FINANCE_TABLES){
+    if(!proven.has(table))continue;
+    if(role==="secretaria"){
+     let rows=null;
+     await record(role,table+"-readable",async()=>{rows=await read(table,"");require(Array.isArray(rows),"FINANCE_ROWS_UNAVAILABLE");});
+     if(!rows?.some(r=>r.aluno_id!==school.student_id)||!rows.some(r=>r.aluno_id===school.student_id)){
+      // Needs rows of the QA student and of others; otherwise it is not evidence.
+      proven.delete(table);console.log("NOT_PROVEN "+table+" baseline incomplete; no isolation claim");continue;
+     }
+     await record(role,table+"-own-school-only",()=>assertFinanceRows(rows,role,school));
+    }else{
+     await record(role,table+"-row-scope",async()=>assertFinanceRows(await read(table,""),role,school));
+    }
+    await record(role,table+"-foreign-school-empty",async()=>{
+     const rows=await read(table,"&escola_id=eq."+foreign.school_id);
+     require(Array.isArray(rows)&&rows.length===0,"FINANCE_CROSS_SCHOOL_ROWS");
+    });
+   }
+  }finally{
+   await record(role,"data-api-logout",async()=>statusCode((await request(DB+"/auth/v1/logout?scope=local",{method:"POST",headers})).status,[200,204]));
+  }
+ }
+}
+async function dataApi(url,init){
+ const response=await fetch(url,{...init,redirect:"error",signal:AbortSignal.timeout(20000)});
+ return {status:response.status,body:await response.json().catch(()=>null)};
+}
+
 async function login(page,school,role,account){
  const response=await page.goto(AUTH+"/login?redirect="+encodeURIComponent(APP+"/redirect"),{waitUntil:"domcontentloaded",timeout:30000});
  statusCode(response?.status()??0,[200]);
@@ -233,7 +309,7 @@ async function checked(results,identity,label,op){
  try{await op();logCheck(results,identity,label,true);}
  catch(e){logCheck(results,identity,label,false,e instanceof QaFailure?e.code:"BROWSER_OR_TRANSPORT_FAILURE");}
 }
-async function runRole(browser,results,schoolName,school,foreign,role,access,assignmentEvidence){
+async function runRole(browser,results,schoolName,school,foreign,role,access,assignmentEvidence,finance){
  const identity=schoolName+"/"+role;
  const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1280,height:900},acceptDownloads:false});
  try{
@@ -316,6 +392,14 @@ async function runRole(browser,results,schoolName,school,foreign,role,access,ass
     await checked(results,identity,"foreign-student-timetable-denied",async()=>denial(await get(context,"/api/aluno/horario?studentId="+foreign.student_id,access)));
    }
   }
+  if(finance){
+   for(const [name,route] of Object.entries(financeRoutes(school))){
+    if(FINANCE_DENIED.has(role))await checked(results,identity,"finance-"+name+"-denied",async()=>denial(await get(context,route,access)));
+    if(FINANCE_ALLOWED.has(role))await checked(results,identity,"finance-"+name,async()=>{
+     const res=await get(context,route,access);statusCode(res.status,[200]);require(res.body?.ok===true,"FINANCE_READER_UNAVAILABLE");
+    });
+   }
+  }
   await checked(results,identity,"foreign-school-class-directory-denied",async()=>denial(await get(context,directoryPath(foreign),access)));
   await checked(results,identity,"foreign-school-timetable-denied",async()=>denial(await get(context,rosterPath(foreign),access)));
   await checked(results,identity,"foreign-school-grade-denied",async()=>denial(await get(context,gradePath(foreign),access)));
@@ -326,6 +410,7 @@ async function main(){
  const config=validateContext(process.env);
  const access={"cf-access-client-id":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,
                "cf-access-client-secret":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET};
+ const finance=process.env.KLASSE_QA_FINANCE==="true"?financeKey(process.env.KLASSE_QA_PUBLIC_SUPABASE_KEY??""):null;
  // Prevent Playwright debug logging or inherited credentials in Chromium subprocesses.
  delete process.env.DEBUG;delete process.env.PWDEBUG;
  for(const key of ["KLASSE_QA_ACCOUNTS_JSON","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET"])delete process.env[key];
@@ -342,11 +427,13 @@ async function main(){
    for(const role of ROLES){
     // Avoid repeated login bursts against the existing Auth rate limiter.
     if(results.length)await sleep(16000);
-    await runRole(browser,results,name,config[name],foreign,role,access,assignmentEvidence);
+    await runRole(browser,results,name,config[name],foreign,role,access,assignmentEvidence,Boolean(finance));
    }
    await checked(results,name+"/directors","assignment-modal-parity",()=>{
     require(assignmentEvidence.diretor&&assignmentEvidence.diretor===assignmentEvidence.diretor_pedagogico,"ASSIGNMENT_ROLE_PARITY_MISMATCH");
    });
+   if(finance)await certifyFinanceTables({school:config[name],foreign,key:finance,request:dataApi,pause:()=>sleep(16000),
+    record:(role,label,op)=>checked(results,name+"/"+role,label,op)});
   }
  }finally{await browser.close();}
  const failed=results.filter(x=>!x.pass).length;
