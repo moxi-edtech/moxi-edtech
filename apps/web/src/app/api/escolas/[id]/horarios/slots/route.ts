@@ -287,6 +287,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if (error.message?.includes('TEACHER_DURATION_LOAD_EXCEEDED_OR_UNDEFINED')) {
         return NextResponse.json({ ok: false, error: 'Reveja a duração dos tempos antes de guardar.' }, { status: 409 })
       }
+      // Antes da regra geral de PT409: e uma violacao do invariante, nao uma revisao desactualizada.
+      if (/HORARIO_OFFICIAL_RETIRED_SLOT/.test(error.message || '')) {
+        return NextResponse.json({ok:false,error:'A alteração deixaria horários oficiais a usar tempos desactivados. Nenhum tempo foi alterado.'},{status:409})
+      }
       if (error.code === 'PT409' || /SLOT_REORDER_STALE|HORARIO_REVISION_STALE|HORARIO_COMBINED_STALE|could not obtain lock/.test(error.message||'')) {
         return NextResponse.json({ok:false,error:'Os tempos mudaram. Reabra o dia antes de mover o intervalo.'},{status:409})
       }
