@@ -1,5 +1,6 @@
 import type { SetupGradeLaunchSnapshot } from "../setupStateContract";
 import { gradeLaunchDaysToDeadline } from "../assist/grade-launch";
+import { formatTurmaNomeCompleto, type ProfessorPendencia } from "./professor-digest";
 
 /**
  * Digest por e-mail aos directores — desenho gated, desligado por omissão.
@@ -34,6 +35,8 @@ export function planDirectorDigest(args: {
   /** Dia da semana Luanda 0=domingo..6=sábado, para cadência semanal (segunda). */
   weekdayLuanda: number;
   dashboardUrl?: string | null;
+  /** Pendências por pauta (mesmo snapshot) para nomear quem falta e onde. */
+  pendencias?: readonly ProfessorPendencia[];
 }): DirectorDigestPlan {
   const no = (reason: DirectorDigestPlan["reason"]): DirectorDigestPlan =>
     ({ send: false, reason, idempotencyKey: null, subject: null, text: null });
@@ -59,6 +62,32 @@ export function planDirectorDigest(args: {
   const professores = gl.professores_faltam
     ? ` ${gl.professores_faltam} ${gl.professores_faltam === 1 ? "professor por terminar" : "professores por terminar"}.`
     : "";
+  // Quem falta, em que turmas e quantos alunos sem notas — agrupado por
+  // professor para o e-mail não virar 275 linhas. Aluno pode repetir entre
+  // pautas do mesmo professor; a soma é por pauta, declarada no texto.
+  const porProfessor = new Map<string, ProfessorPendencia[]>();
+  for (const pend of args.pendencias ?? []) {
+    const lista = porProfessor.get(pend.professorId) ?? [];
+    lista.push(pend);
+    porProfessor.set(pend.professorId, lista);
+  }
+  const detalhe = [...porProfessor.values()]
+    .sort((a, b) => (b.length - a.length)
+      || (a[0].professorNome ?? "").localeCompare(b[0].professorNome ?? ""))
+    .map((lista) => {
+      const nome = lista[0].professorNome?.trim() || "Professor sem nome registado";
+      const turmas = [...new Set(lista.map((pend) => formatTurmaNomeCompleto(pend)))];
+      const turmasLabel = turmas.length <= 4
+        ? turmas.join("; ")
+        : `${turmas.slice(0, 4).join("; ")}; e mais ${turmas.length - 4} ${turmas.length - 4 === 1 ? "turma" : "turmas"}`;
+      const comAlunos = lista.every((pend) => typeof pend.alunosSemNotas === "number");
+      const alunos = comAlunos
+        ? lista.reduce((sum, pend) => sum + (pend.alunosSemNotas ?? 0), 0)
+        : null;
+      return `- ${nome}: ${lista.length} ${lista.length === 1 ? "pauta" : "pautas"} por concluir` +
+        (alunos !== null ? `, ${alunos} ${alunos === 1 ? "aluno sem notas" : "alunos sem notas"} no conjunto das pautas` : "") +
+        `\n  Turmas: ${turmasLabel}`;
+    });
   return {
     send: true,
     reason: "enviar",
@@ -66,6 +95,8 @@ export function planDirectorDigest(args: {
     subject: `KLASSE — Notas do ${gl.trimestre}.º trimestre: ${pending} ${pending === 1 ? "pauta por concluir" : "pautas por concluir"}`,
     text: [
       `Conclusão das notas do ${gl.trimestre}.º trimestre: ${gl.concluidas} concluídas, ${pending} por concluir.${professores}${prazo}`,
+      ...(detalhe.length ? ["Quem falta:", ...detalhe,
+        "«Alunos sem notas» são os alunos com pelo menos um componente obrigatório por lançar em cada pauta."] : []),
       args.dashboardUrl ? `Ver quem falta: ${args.dashboardUrl}` : null,
     ].filter(Boolean).join("\n\n"),
   };

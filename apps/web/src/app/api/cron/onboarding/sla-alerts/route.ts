@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { sendMail } from "@/lib/mailer";
+import { sendMail, buildKlasseEmailHtml } from "@/lib/mailer";
+
+const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -122,30 +124,20 @@ export async function GET(req: NextRequest) {
       const trackingUrl = `${baseUrl}/onboarding/acompanhar/${trackingToken}`;
       const partnerUrl = `${baseUrl}/parceiros/${request.financeiro?.influencer_codigo || ""}`;
 
-      const html = `
-        <div style="font-family: sans-serif; line-height: 1.6; color: #0f172a; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px;">
-          <h2 style="color: #ef4444; margin-top: 0;">Alerta de SLA Excedido!</h2>
-          <p>Olá,</p>
-          <p>Este é um aviso automático informando que o processo de onboarding do centro <strong>${escolaNome}</strong> tem uma etapa pendente de atenção imediata.</p>
-          
-          <div style="background-color: #fef2f2; border-left: 4px solid #ef4444; padding: 12px; margin: 18px 0; border-radius: 4px;">
-            <p style="margin: 0; font-weight: bold; color: #991b1b;">Etapa Atrasada:</p>
-            <p style="margin: 4px 0 0 0; font-size: 15px; color: #7f1d1d;">${stepTitle} (Responsável: ${ownerType.toUpperCase()})</p>
-            <p style="margin: 4px 0 0 0; font-size: 13px; color: #7f1d1d;"><strong>Prazo Limite:</strong> ${new Date(step.deadline_at!).toLocaleDateString("pt-PT")} às ${new Date(step.deadline_at!).toLocaleTimeString("pt-PT")}</p>
+      const html = buildKlasseEmailHtml({
+        title: "Alerta de SLA excedido",
+        bodyHtml: `
+          <p style="margin:0 0 12px;">Olá,</p>
+          <p style="margin:0 0 12px;">Este é um aviso automático informando que o processo de onboarding do centro <strong>${escapeHtml(escolaNome)}</strong> tem uma etapa pendente de atenção imediata.</p>
+          <div style="background-color:#fef2f2;border-left:4px solid #ef4444;padding:12px;margin:18px 0;border-radius:4px;">
+            <p style="margin:0;font-weight:bold;color:#991b1b;">Etapa atrasada:</p>
+            <p style="margin:4px 0 0;font-size:15px;color:#7f1d1d;">${escapeHtml(stepTitle)} (Responsável: ${escapeHtml(ownerType.toUpperCase())})</p>
+            <p style="margin:4px 0 0;font-size:13px;color:#7f1d1d;"><strong>Prazo limite:</strong> ${new Date(step.deadline_at!).toLocaleDateString("pt-PT")} às ${new Date(step.deadline_at!).toLocaleTimeString("pt-PT")}</p>
           </div>
-
-          <p>Por favor, realize a ação necessária ou faça o follow-up para desbloquear o onboarding:</p>
-          
-          <div style="margin: 20px 0; text-align: center;">
-            <a href="${ownerType === "parceiro" ? partnerUrl : trackingUrl}" style="background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: bold; display: inline-block;">
-              Aceder ao Portal do Onboarding
-            </a>
-          </div>
-
-          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
-          <p style="font-size: 12px; color: #64748b; margin: 0;">Esta mensagem foi enviada para ${emailDestino} devido ao status operacional do onboarding.</p>
-        </div>
-      `;
+          <p style="margin:0;">Por favor, realize a ação necessária ou faça o follow-up para desbloquear o onboarding.</p>`,
+        action: { label: "Aceder ao Portal do Onboarding", url: ownerType === "parceiro" ? partnerUrl : trackingUrl },
+        footerNote: `Esta mensagem foi enviada para ${emailDestino} devido ao status operacional do onboarding.`,
+      });
 
       // Enviar e-mail
       const mailRes = await sendMail({
