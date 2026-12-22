@@ -116,7 +116,7 @@ test("reopening status is plain language and expiry is its own state", () => {
   const past = new Date(Date.now() - 3600_000).toISOString();
   assert.equal(reopeningStatusLabel("PENDENTE", future), "Aguarda decisão");
   assert.equal(reopeningStatusLabel("PENDENTE", past), "Pedido com prazo terminado");
-  assert.equal(reopeningStatusLabel("APROVADO", future), "Aprovado pela escola");
+  assert.match(reopeningStatusLabel("APROVADO", future), /^Aprovado pela escola · válido até /);
   assert.equal(reopeningStatusLabel("APROVADO", past), "Autorização com prazo terminado");
   assert.equal(reopeningStatusLabel("EXPIRADO", future), "Autorização revogada");
   assert.equal(reopeningStatusLabel("CODIGO_INTERNO"), "Estado por confirmar");
@@ -126,7 +126,7 @@ test("approval impact is one factual line: who, turma, disciplina, duration", ()
   const impact = reopeningDecisionImpact("APROVADO", {
     professor: "Ana Miguel", turma: "7ª A", disciplina: "Matemática", anoLectivo: 2026, trimestre: 2,
   }, 24);
-  assert.equal(impact, "Aprovar a reabertura para Ana Miguel · 7ª A · Matemática · 2.º trimestre · ano lectivo 2026, durante 24 horas.");
+  assert.equal(impact, "Aprovar a reabertura para Ana Miguel · 7ª A · Matemática · 2.º trimestre · ano lectivo 2026, durante 24 horas. O professor é avisado com esta validade.");
   assert.doesNotMatch(impact, /ofertas|servidor|garante|não altera/i);
   const revoke = reopeningDecisionImpact("EXPIRADO", { professor: "Ana Miguel", turma: "7ª A", disciplina: "Matemática", trimestre: 2 });
   assert.equal(revoke, "Revogar a autorização de Ana Miguel · 7ª A · Matemática · 2.º trimestre.");
