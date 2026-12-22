@@ -52,8 +52,10 @@ test("primary filters remain independent of the result page, class is server sco
   assert.match(component, /loadCatalog\("\/cursos"\)/);
   assert.match(component, /loadCatalog\("\/classes"\)/);
   assert.match(component, /params\.set\("classe_id", filters\.classe\)/);
-  assert.match(api, /query\.eq\('classe_id', classeId\)/);
-  assert.match(api, /fallbackQuery\.eq\('classe_id', classeId\)/);
+  const reader = readFileSync(new URL("../../src/lib/academico/live-class-directory.ts", import.meta.url), "utf8");
+  assert.match(api, /readLiveClassDirectory\(supabase,/);
+  assert.match(reader, /query\.eq\("classe_id", o\.classeId\)/);
+  assert.doesNotMatch(reader, /vw_turmas_para_matricula/);
   assert.match(component, /measureRow=\{rowVirtualizer\.measureElement\}/);
   const table = readFileSync(new URL("../../src/components/secretaria/TurmaDirectoryTable.tsx", import.meta.url), "utf8");
   assert.match(table, /whitespace-normal \[overflow-wrap:anywhere\]/);

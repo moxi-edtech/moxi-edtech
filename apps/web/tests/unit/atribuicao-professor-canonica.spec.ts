@@ -100,8 +100,11 @@ test("quadro: selector na célula, sem botão duplicado no topo", () => {
   assert.match(picker, /repair\?\.alteracoes\.length\?"Juntar e ajustar":joint\?"Confirmar aula conjunta"/);
   assert.match(picker, /row\?\.currentProfessorId\?"Trocar professor":"Atribuir professor"/);
   assert.match(modal, /singleRetry\.repair\?\.alteracoes\.length\?"Juntar e ajustar":"Confirmar aula conjunta"/);
-  assert.match(picker, /body\.apenas_verificar_conflito!==true/);
-  assert.match(picker, /signal:controller\.signal/);
+  // Opening or refreshing the proposal must be read-only, even for a
+  // professor whose conflict was only found during confirmation.
+  const previewEffect = picker.slice(picker.indexOf("if(!row||row.currentProfessorId"), picker.indexOf("function selectTeacher"));
+  assert.match(previewEffect, /body:JSON\.stringify\(\{\.\.\.body,apenas_verificar_conflito:true\}\),signal:controller\.signal/);
+  assert.doesNotMatch(previewEffect, /confirmacao_ajuste_conjunto|onSaved\(/);
   assert.match(picker, /min-h-11 w-full/);
 });
 

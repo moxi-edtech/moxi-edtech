@@ -104,8 +104,7 @@ export default function QuickActionsSection({
           opensModal: true,
           icon: Table2,
           href: buildPortalHref(escolaParam, "/operacoes/horarios/quadro"),
-          disabled: !turmasOk,
-          reason: "Crie turmas antes de gerir horários.",
+          // O quadro confirma as turmas no seu leitor autorizado, mesmo se o resumo falhar.
           variant: "yellow",
         },
         {
