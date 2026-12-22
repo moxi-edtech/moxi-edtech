@@ -33,6 +33,7 @@ DECLARE
     v_mensalidade public.mensalidades;
     v_saldo numeric;
     v_pagamento public.pagamentos;
+    v_estornos integer;
 BEGIN
     IF v_actor_id IS NULL THEN
         RETURN jsonb_build_object('ok', FALSE, 'erro', 'Não autenticado.');
@@ -89,6 +90,13 @@ BEGIN
         END IF;
     END IF;
 
+    -- A chave muda depois de um estorno; senão o escritor devolveria o pagamento anulado.
+    SELECT count(*) INTO v_estornos
+    FROM public.pagamentos p
+    WHERE p.escola_id = p_escola_id
+      AND p.status = 'voided'
+      AND p.meta->>'transacao_importada_id' = v_transacao.id::text;
+
     v_pagamento := public.financeiro_registrar_pagamento_secretaria(
         p_escola_id,
         p_aluno_id,
@@ -102,6 +110,7 @@ BEGIN
             'origem', 'conciliacao_bancaria',
             'transacao_importada_id', v_transacao.id,
             'idempotency_key', 'conciliacao:' || v_transacao.id::text
+                || CASE WHEN v_estornos > 0 THEN ':' || v_estornos ELSE '' END
         )
     );
 

@@ -36,6 +36,7 @@ GRANT SELECT ON escola_users, anos_letivos, financeiro_ledger TO authenticated;
 
 \ir ../../migrations/20280326000100_harden_confirmar_conciliacao_authz.sql
 \ir ../../migrations/20280326000200_fluxo_mensal_caixa_canonica.sql
+\ir ../../migrations/20280326000250_conciliacao_reabre_apos_estorno.sql
 GRANT SELECT ON vw_relatorio_financeiro_escolar_fluxo_mensal TO authenticated;
 
 -- Escola A = a..., escola B = b...; utilizadores: a1 financeiro A, a2 professor A, b1 financeiro B
@@ -87,6 +88,23 @@ SELECT pg_temp.check((confirmar_conciliacao_transacao(:A,:T2,:AL,:MS)->>'erro') 
 RESET ROLE;
 SELECT pg_temp.check((SELECT count(*) FROM pagamentos)=2,'recusas não criam pagamentos');
 SELECT pg_temp.check(NOT has_function_privilege('anon','confirmar_conciliacao_transacao(uuid,uuid,uuid,uuid,uuid)','execute'),'anon sem EXECUTE');
+
+-- Estorno reabre a linha do extracto
+UPDATE financeiro_transacoes_importadas SET status='conciliado' WHERE id=:T2;
+UPDATE pagamentos SET status='voided' WHERE mensalidade_id=:MS;
+SELECT pg_temp.check((SELECT status='pendente' AND NOT aluno_match_details ? 'pagamentoId' FROM financeiro_transacoes_importadas WHERE id=:T1),'estorno reabre a linha do extracto');
+SELECT pg_temp.check((SELECT status='conciliado' FROM financeiro_transacoes_importadas WHERE id=:T2),'estorno não toca noutras linhas');
+SET ROLE authenticated;
+SELECT pg_temp.check((confirmar_conciliacao_transacao(:A,:T1,:AL,:MS)->>'ok')::boolean,'linha reaberta volta a conciliar');
+RESET ROLE;
+SELECT pg_temp.check((SELECT count(DISTINCT meta->>'idempotency_key')=2 FROM pagamentos WHERE meta->>'transacao_importada_id'=:T1),'nova conciliação usa chave nova');
+UPDATE pagamentos SET status=status WHERE status='voided';
+SELECT pg_temp.check((SELECT status='conciliado' FROM financeiro_transacoes_importadas WHERE id=:T1),'pagamento já estornado não reabre a nova conciliação');
+INSERT INTO financeiro_transacoes_importadas(id,escola_id,valor,status) VALUES ('aaaaaaaa-0000-0000-0000-0000000000c3',:A,10,'conciliado'),('bbbbbbbb-0000-0000-0000-0000000000c3',:B,10,'conciliado');
+INSERT INTO pagamentos(escola_id,valor_pago,status,meta) VALUES (:A,10,'settled','{"transacao_id":"aaaaaaaa-0000-0000-0000-0000000000c3"}'),(:A,10,'settled','{"transacao_id":"bbbbbbbb-0000-0000-0000-0000000000c3"}');
+UPDATE pagamentos SET status='voided' WHERE meta ? 'transacao_id';
+SELECT pg_temp.check((SELECT status='pendente' FROM financeiro_transacoes_importadas WHERE id='aaaaaaaa-0000-0000-0000-0000000000c3'),'pagamento de /settle também reabre');
+SELECT pg_temp.check((SELECT status='conciliado' FROM financeiro_transacoes_importadas WHERE id='bbbbbbbb-0000-0000-0000-0000000000c3'),'nunca reabre linha de outra escola');
 
 -- Fluxo de caixa
 INSERT INTO anos_letivos VALUES (gen_random_uuid(),:A,2026,'2026-09-01','2026-12-15'),(gen_random_uuid(),:B,2026,'2026-09-10','2026-12-15');

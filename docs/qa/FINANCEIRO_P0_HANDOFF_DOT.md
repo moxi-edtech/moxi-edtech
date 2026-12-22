@@ -6,6 +6,10 @@ O código está escrito. Falta homologar com sessões reais. As migrações dest
 
 Verificado em homologação por SQL, com funções e triggers reais e os 14 perfis QA simulados numa transacção revertida: conciliação válida, recusas (professor, outra escola, débito, valor diferente, repetição), leitura por papel e isolamento entre escolas. Falta concorrência, SMS, recibo, fecho de caixa, encarregado, rotas e ecrãs.
 
+Reabertura após estorno verificada da mesma forma: aluno errado, estorno, aluno certo, novo estorno, terceira conciliação.
+
+**Bloqueio no ecrã de conciliação (anterior a esta PR):** o botão chama `/api/financeiro/conciliacao/settle` sem o cabeçalho `Idempotency-Key`, que a rota exige, por isso recebe 400. Até ser corrigido, testar por `POST /api/financeiro/conciliacao/confirmar`.
+
 Para a QA automática (#856), criar nas duas escolas pagamentos em dinheiro para o aluno QA e para outro aluno. Pagamentos com comprovativo não servem: o `diretor` não os vê, por uma regra anterior.
 
 ## O que mudou
@@ -14,6 +18,7 @@ Para a QA automática (#856), criar nas duas escolas pagamentos em dinheiro para
 |---|---|---|
 | Conciliação | Actor vem da sessão; exige papel financeiro na escola; só aceita créditos do extracto; o valor tem de ser igual ao saldo da mensalidade | `supabase/migrations/20280326000100_harden_confirmar_conciliacao_authz.sql` |
 | Conciliação | Cria e liquida um registo em `pagamentos` pelas RPC canónicas; antes só marcava a mensalidade como paga | mesma migração |
+| Estorno de conciliação | A linha do extracto volta a `pendente` e pode ser conciliada outra vez | `supabase/migrations/20280326000250_conciliacao_reabre_apos_estorno.sql` |
 | Fluxo mensal | Caixa = pagamentos liquidados menos estornos; leitura directa do ledger; exige papel financeiro ou `diretor` | `supabase/migrations/20280326000200_fluxo_mensal_caixa_canonica.sql` |
 | Relatórios | As 13 rotas em `api/financeiro/relatorios/**` exigem cargo | `K12_RELATORIOS_FINANCEIROS_ROLE_GROUP` em `apps/web/src/lib/roles.ts` |
 | Relatórios | `resumo`, `despesas` e `escolar/full` não tratam dívida como despesa; `escolar/full` devolve 500 se uma consulta falhar | rotas respectivas |
@@ -23,7 +28,7 @@ Para a QA automática (#856), criar nas duas escolas pagamentos em dinheiro para
 
 - `tsc --noEmit` em `apps/web`: sem erros.
 - `financeiro-conciliacao-authz-contract.spec.mjs`: 4 testes passam. São sobretudo verificações do texto das rotas.
-- `supabase/ops/tests/financeiro_conciliacao_fluxo_caixa.sql` em PostgreSQL 16 descartável: 19 verificações passam. **As RPC canónicas de pagamento e a função de papéis são versões reduzidas nesse teste.** Não prova a integração com os triggers reais.
+- `supabase/ops/tests/financeiro_conciliacao_fluxo_caixa.sql` em PostgreSQL 16 descartável: 26 verificações passam. **As RPC canónicas de pagamento e a função de papéis são versões reduzidas nesse teste.** Não prova a integração com os triggers reais.
 
 ## Testes a fazer
 
@@ -46,6 +51,7 @@ O ecrã de conciliação usa `/settle`, não esta rota; testar por chamada direc
 | Professor e aluno | 403 |
 | Linha de débito, ou valor diferente do saldo | 422 com motivo claro |
 | Existe mensalidade anterior em aberto | 422 com a mensagem da ordem de dívida |
+| Estornar um pagamento conciliado e conciliar a mesma linha com outro aluno | A linha reabre; é criado um pagamento novo; o anulado mantém-se |
 | Sem mensalidade | 200; pagamento sem alocação |
 | Extracto de um mês anterior | `data_pagamento` igual à data do extracto |
 
