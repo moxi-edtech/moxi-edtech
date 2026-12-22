@@ -5,6 +5,8 @@ import { RodapeDocumento } from '../RodapeDocumento'
 import { CabecalhoDocumento } from '../CabecalhoDocumento'
 
 type NotaTrimestre = {
+  componentes?: Record<string, number | null>
+  npp?: number | null
   mac: number | null
   npt: number | null
   mt: number | null
@@ -39,6 +41,8 @@ type PautaTrimestralProps = {
     brasaoUrl?: string
     qrCodeDataUrl?: string
     conferencia?: boolean
+    componentesPorTrimestre?: Partial<Record<1 | 2 | 3, string[]>>
+    notaCorte?: number | null
   }
   alunos: AlunoPauta[]
   trimestre: 1 | 2 | 3
@@ -51,10 +55,10 @@ const formatNota = (valor: number | null) => {
 
 type PdfStyle = (typeof s)[keyof typeof s]
 
-const getNotaStyle = (valor: number | null, isBold = false): PdfStyle[] => {
+const getNotaStyle = (valor: number | null, isBold = false, notaCorte = 10): PdfStyle[] => {
   const styles: PdfStyle[] = []
   if (isBold) styles.push(s.bold)
-  if (typeof valor === 'number' && valor < 10) styles.push(s.redText)
+  if (typeof valor === 'number' && valor < notaCorte) styles.push(s.redText)
   return styles
 }
 
@@ -74,6 +78,9 @@ const paginarAlunos = <T,>(alunos: T[]): T[][] => {
 
 export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, alunos, trimestre }) => {
   const paginas = paginarAlunos(alunos)
+  const columns = [...(metadata.componentesPorTrimestre?.[trimestre] ?? ['MAC', 'NPT']).filter(code => code !== 'MT'), 'MT']
+  const gradeWidth = `${45 / columns.length}%`
+  const notaCorte = metadata.notaCorte ?? 10
   return (
   <Document title={`Mini-Pauta Trimestral - ${metadata.turma} - ${metadata.disciplina}`}>
     {paginas.map((chunk, pageIndex) => (
@@ -120,9 +127,7 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
         <View style={[s.row, s.headerRow, { height: 25 }]}>
           <Text style={[s.cell, { width: '6%' }]}>Nº</Text>
           <Text style={[s.cell, s.cellLeft, { width: '34%' }]}>Nome Completo</Text>
-          <Text style={[s.cell, { width: '15%' }]}>MAC</Text>
-          <Text style={[s.cell, { width: '15%' }]}>NPT</Text>
-          <Text style={[s.cell, { width: '15%' }]}>MT</Text>
+          {columns.map(code => <Text key={code} style={[s.cell, { width: gradeWidth }]}>{code}</Text>)}
           <Text style={[s.cell, { width: '15%' }]}>OBS</Text>
         </View>
 
@@ -132,15 +137,11 @@ export const PautaTrimestralV1: React.FC<PautaTrimestralProps> = ({ metadata, al
             <View key={aluno.id} style={[s.row, { backgroundColor: idx % 2 === 0 ? '#fff' : '#f9fafb' }]}>
               <Text style={[s.cell, { width: '6%' }]}>{aluno.numero}</Text>
               <Text style={[s.cell, s.cellLeft, { width: '34%' }]}>{aluno.nome}</Text>
-              <Text style={[s.cell, { width: '15%' }, ...getNotaStyle(notas.mac)]}>
-                {formatNota(notas.mac)}
-              </Text>
-              <Text style={[s.cell, { width: '15%' }, ...getNotaStyle(notas.npt)]}>
-                {formatNota(notas.npt)}
-              </Text>
-              <Text style={[s.cell, { width: '15%', backgroundColor: '#f0fdf4' }, ...getNotaStyle(notas.mt, true)]}>
-                {formatNota(notas.mt)}
-              </Text>
+              {columns.map(code => {
+                const value = code === 'MT' ? notas.mt : notas.componentes ? notas.componentes[code] ?? null :
+                  code === 'MAC' ? notas.mac : code === 'NPP' ? notas.npp ?? null : code === 'NPT' ? notas.npt : null
+                return <Text key={code} style={[s.cell, { width: gradeWidth }, ...(code === 'MT' ? [{ backgroundColor: '#f0fdf4' }] : []), ...getNotaStyle(value, code === 'MT', notaCorte)]}>{formatNota(value)}</Text>
+              })}
               <Text style={[s.cell, { width: '15%' }]}>{aluno.obs || '-'}</Text>
             </View>
           )

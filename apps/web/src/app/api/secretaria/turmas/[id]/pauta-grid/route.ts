@@ -41,6 +41,7 @@ const Query = z.object({
   // Consulta no lugar não usa metadados do documento; quem baixa a
   // mini-pauta continua a recebê-los por omissão.
   documento: z.enum(['0', '1']).optional(),
+  consulta: z.enum(['1']).optional(),
 })
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -57,7 +58,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const alunoId = searchParams.get('alunoId') ?? searchParams.get('aluno_id') ?? undefined
     const anoLetivoId = searchParams.get('anoLetivoId') ?? searchParams.get('ano_letivo_id') ?? undefined
     const turmaDisciplinaId = searchParams.get('turmaDisciplinaId') ?? searchParams.get('turma_disciplina_id') ?? undefined
-    const parsed = Query.safeParse({ disciplinaId, trimestre, alunoId, anoLetivoId, turmaDisciplinaId, documento: searchParams.get('documento') ?? undefined })
+    const parsed = Query.safeParse({ disciplinaId, trimestre, alunoId, anoLetivoId, turmaDisciplinaId, documento: searchParams.get('documento') ?? undefined, consulta: searchParams.get('consulta') ?? undefined })
     if (!parsed.success) {
       return NextResponse.json({ ok: false, error: 'Parâmetros inválidos' }, { status: 400, headers: NO_STORE })
     }
@@ -262,7 +263,29 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       order: [{ column: 'id', ascending: true }],
     })
 
-    const [modelo, regime, matriculasResult] = await Promise.all([modeloPromise, regimePromise, matriculasQuery])
+    // Institutional progress uses the same scoped grades.read authority as
+    // its summary. Raw matrícula/aluno RLS deliberately fences DP privacy.
+    // No fallback from a failed scoped read to a misleading empty raw list.
+    const scopedConsulta = parsed.data.consulta === '1'
+    if (scopedConsulta && (!gradesRead.allowed || !parsed.data.turmaDisciplinaId || parsed.data.alunoId || academicContext.mode !== 'CURRENT')) {
+      return NextResponse.json({ ok: false, error: 'Sem acesso a esta consulta de pauta.' }, { status: 403, headers: NO_STORE })
+    }
+    const scopedPromise = scopedConsulta
+      ? supabase.rpc('school_grade_pauta_read_v1', {
+          p_school: escolaId, p_year: academicContext.anoLetivoId, p_turma: turmaId,
+          p_subject: parsed.data.disciplinaId, p_offering: turmaDisciplina.id,
+          p_term: parsed.data.trimestre, p_all_terms: parsed.data.documento !== '0',
+        }).then(({data,error}: any) => {
+          if(error || data?.ok !== true || data.turma_disciplina_id !== turmaDisciplina.id ||
+            data.ano_letivo_id !== academicContext.anoLetivoId || data.trimestre !== parsed.data.trimestre ||
+            !Array.isArray(data.matriculas) || !Array.isArray(data.notas) ||
+            data.roster_state !== (data.matriculas.length ? 'ready' : 'sem_alunos')) {
+            return { data: null, error: error ?? new Error('SCHOOL_GRADE_PAUTA_CONTRACT_INVALID'), notas: [], rosterState: null }
+          }
+          return { data: data.matriculas, error: null, notas: data.notas, rosterState: data.roster_state }
+        })
+      : Promise.resolve(matriculasQuery).then(result => ({...result, notas: null, rosterState: null}))
+    const [modelo, regime, matriculasResult] = await Promise.all([modeloPromise, regimePromise, scopedPromise])
     const { data: matriculas, error: matriculasError } = matriculasResult
     const periodContract = modelo.formula.raa_106_26_periods !== undefined
     const periodComponents = periodContract ? resolvePeriodComponents(modelo, parsed.data.trimestre) : modelo.componentes
@@ -282,7 +305,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
           ? 10
           : null
 
-    if (matriculasError) {
+    if (matriculasError || (scopedConsulta && componentesAtivos.length === 0)) {
       return unavailable()
     }
 
@@ -296,8 +319,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     )
     const matriculaIds = matriculaRows.map((row: any) => row.id)
 
-    let notasRows: any[] = []
-    if (matriculaIds.length > 0) {
+    let notasRows: any[] = matriculasResult.notas ?? []
+    if (!scopedConsulta && matriculaIds.length > 0) {
       let notasQuery = supabase
         .from('notas')
         .select('id, valor, is_isento, matricula_id, avaliacoes!inner ( trimestre, turma_disciplina_id, tipo, nome, peso, ano_letivo )')
@@ -376,6 +399,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       items: payload,
       meta: {
         documento,
+        roster_state: matriculasResult.rosterState,
         componentes_ativos: componentesAtivos,
         media_modo: averageMode,
         turma_disciplina_id: turmaDisciplina.id,

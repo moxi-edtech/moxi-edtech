@@ -24,7 +24,7 @@
     "cap:open:ios": "cap open ios",
     "test:unit:theme": "node --test --import tsx tests/unit/theme-preference.spec.ts",
     "dev:vinext": "vite dev --port 3102",
-    "build:vinext": "vite build",
+    "build:vinext": "vite build && node scripts/qa/normalize-vinext-asset-headers.mjs",
     "start:vinext": "vite preview"
   },
   "dependencies": {

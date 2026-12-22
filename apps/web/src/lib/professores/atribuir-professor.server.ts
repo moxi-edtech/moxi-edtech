@@ -301,6 +301,12 @@ export async function handleAtribuirProfessor(
         return NextResponse.json({ ok: false, code: 'TEACHER_ASSIGNMENT_BUSY',
           error: 'Há outra alteração em curso no horário. Tente novamente em instantes.', requestId }, { status: 409, headers })
       }
+      if (rpcErr.code === 'PT409' && msg === 'HORARIO_SYNC_SLOT_UNRESOLVED') {
+        emitObs('error', 409, { error_code: 'HORARIO_SYNC_SLOT_UNRESOLVED', rpc_code: rpcErr.code })
+        return NextResponse.json({ ok: false, code: 'HORARIO_SYNC_SLOT_UNRESOLVED',
+          error: 'O horário publicado tem um tempo desactivado sem substituto compatível. Reveja o quadro e publique o horário antes de atribuir. Nenhuma atribuição foi alterada.',
+          requestId }, { status: 409, headers })
+      }
       const status =
         (rpcErr.code==='40001' || rpcErr.code==='PT409') ? 409 : rpcErr.code==='42501' ? 403 :
         msg.includes('NOT_FOUND')
@@ -317,7 +323,7 @@ export async function handleAtribuirProfessor(
       })
       const errorMessage = msg.includes('PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED')
         ? 'Esta disciplina já está no horário. Atribua pelo quadro de horários para manter os dados sincronizados.'
-        : msg.includes("professor ocupado no horário do rascunho") ? "Professor ocupado neste horário. Escolha outro professor ou ajuste o horário da turma. Nenhuma atribuição foi alterada." : /HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(msg) ? 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.' : msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
+        : msg.includes("professor ocupado no horário do rascunho") ? "Professor ocupado neste horário. Escolha outro professor ou ajuste o horário da turma. Nenhuma atribuição foi alterada." : /HORARIO_REVISION_STALE|HORARIO_SYNC_SLOT_REMOVED/.test(msg) ? 'Os tempos do horário mudaram. Actualize o quadro e tente novamente. Nenhuma atribuição foi alterada.' : /HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(msg) ? 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.' : msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
         ? 'O professor já está ocupado nesse horário noutra disciplina ou turma.'
         : msg.includes('ALREADY_ASSIGNED')
           ? 'O professor actual mudou. Actualize a turma antes de continuar.'

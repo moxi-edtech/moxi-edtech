@@ -1,3 +1,4 @@
+import { buildLegacyDocumentTerms, documentGradeColumns, emptyDocumentTerm, readDocumentGradeNotes, type DocumentGradeRow } from '@/lib/academico/document-pauta-terms'
 import { readMarkedDocumentOffers, loadMarkedDocumentRows, raaDocumentKey } from "@/lib/pedagogico/raa-document-contract"
 import { loadDocumentCurricularSelections, documentSubjectEligible } from "@/lib/academico/matricula-curricular"
 import { NextResponse } from 'next/server'
@@ -181,32 +182,12 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }
     >()
 
+    let notasRows: DocumentGradeRow[] = []
     if (!marked && matriculaIds.length > 0) {
-      let notasQuery = supabase
-        .from('notas')
-        .select('valor, matricula_id, avaliacoes ( trimestre, turma_disciplina_id, tipo, nome, peso )')
-        .eq('escola_id', escolaId)
-        .eq('avaliacoes.turma_disciplina_id', turmaDisciplina.id)
-        .in('matricula_id', matriculaIds)
-
-      if (usarTrimestres) {
-        notasQuery = notasQuery.eq('avaliacoes.trimestre', parsed.data.periodoNumero)
-      }
-
-      const { data: notasRows, error: notasError } = await notasQuery
-
-      if (notasError) {
-        return NextResponse.json({ ok: false, error: notasError.message }, { status: 400 })
-      }
-
-      for (const row of (notasRows || []) as Array<{
-        valor: number | null
-        matricula_id: string
-        avaliacoes:
-          | { trimestre: number | null; tipo?: string | null; nome?: string | null; peso?: number | null }
-          | Array<{ trimestre: number | null; tipo?: string | null; nome?: string | null; peso?: number | null }>
-          | null
-      }>) {
+      notasRows = await readDocumentGradeNotes(supabase, escolaId, turmaDisciplina.id,
+        Number(turma.ano_letivo), matriculaIds, usarTrimestres ? parsed.data.periodoNumero : undefined)
+      // Non-quarterly legacy assessment retains its existing final-grade reader.
+      for (const row of usarTrimestres ? [] : notasRows) {
         const avaliacao = Array.isArray(row.avaliacoes) ? row.avaliacoes[0] : row.avaliacoes
         const trimestre = usarTrimestres
           ? (typeof avaliacao?.trimestre === 'number' ? avaliacao.trimestre : 0)
@@ -228,6 +209,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }
     }
 
+    const legacyTerm = buildLegacyDocumentTerms(notasRows, modelo)
     const calcularNota = (
       stats: {
         sum: Record<number, number>
@@ -298,6 +280,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         diretor: diretorNome ?? escola?.diretor_nome ?? escola?.responsavel ?? '—',
         emissao: new Date().toLocaleString('pt-PT'),
         hash: crypto.randomUUID(),
+        ...(usarTrimestres ? { componentesPorTrimestre: Object.fromEntries(([1, 2, 3] as const).map(n => [n, documentGradeColumns(modelo, n)])) } : {}),
       },
       alunos: eligibleRows.map((row: any, index: number) => {
         if (marked) {
@@ -311,7 +294,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
           return { id: row.alunos?.id, numero: row.numero_chamada ?? index+1, nome: row.alunos?.nome ?? 'Sem nome', genero: sexo==='F'||sexo==='f'?'F':'M', trim1:term(1), trim2:term(2), trim3:term(3), mfd: null, obs:'' }
         }
         const stats = notasPorMatricula.get(row.id)
-        const t = calcularNota(stats, usarTrimestres ? parsed.data.periodoNumero : 0)
+        const t = usarTrimestres ? null : calcularNota(stats, 0)
         const generoRaw = row?.alunos?.profiles?.sexo ?? null
         const genero = generoRaw === 'F' || generoRaw === 'f' ? 'F' : 'M'
         return {
@@ -319,9 +302,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
           numero: row.numero_chamada ?? index + 1,
           nome: row.alunos?.nome ?? 'Sem nome',
           genero,
-          trim1: { mac: null, npp: null, npt: null, mt: parsed.data.periodoNumero === 1 ? t : null },
-          trim2: { mac: null, npp: null, npt: null, mt: parsed.data.periodoNumero === 2 ? t : null },
-          trim3: { mac: null, npp: null, npt: null, mt: parsed.data.periodoNumero === 3 ? t : null },
+          trim1: parsed.data.periodoNumero === 1 ? (usarTrimestres ? legacyTerm(row.id, 1) : { ...emptyDocumentTerm(), mt: t }) : emptyDocumentTerm(),
+          trim2: parsed.data.periodoNumero === 2 ? (usarTrimestres ? legacyTerm(row.id, 2) : { ...emptyDocumentTerm(), mt: t }) : emptyDocumentTerm(),
+          trim3: parsed.data.periodoNumero === 3 ? (usarTrimestres ? legacyTerm(row.id, 3) : { ...emptyDocumentTerm(), mt: t }) : emptyDocumentTerm(),
           mfd: null,
           obs: '',
         }

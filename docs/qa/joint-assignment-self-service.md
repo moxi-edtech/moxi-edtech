@@ -14,3 +14,7 @@ A atribuição rápida já sabe apresentar uma prévia antes de «Juntar e ajust
 2. A confirmação mostra os destinos e publica somente o plano aprovado. O rascunho não é publicado; o horário anterior permanece no histórico. Refazer com uma confirmação já obsoleta: não escrever nada e voltar à prévia no quadro.
 3. Testar zero movimentos, choque do professor numa turma fora do plano, reclamação de sala, perfil de outra escola, mais de oito origens e ausência de destino. Uma falha nunca abre a publicação do rascunho inteiro.
 4. O ensaio descartável cobre os limites e o determinismo do selector e reaplica os testes de publicação e isolamento para os dois perfis. Antes de promover, confirmar o percurso visual em desktop com sessão legítima e comparar a latência com a do planeador anterior.
+
+## Reconciliação com #838 e #845
+
+Mantém o escritor e o publicador existentes, incluindo erros PT409 determinísticos e a integridade dos tempos oficiais activos; nenhum corpo de função da #838 é substituído pelo candidato. Os testes de sincronização de sucessores da #836 continuam no workflow, tal como a fronteira de permissões de atribuição no workspace da #845. A prova de navegador usa o quadro real e respostas HTTP sintéticas: conflito descoberto ao atribuir, remanejamentos visíveis, confirmação obsoleta recusada, professor preservado e actualização apenas em leitura antes de confirmação explícita. Não é uma sessão autenticada alojada.
