@@ -162,29 +162,32 @@ print("PASS signed JWT agenda writer/audit/raw-write denial, scoped selectors, i
 # Real Storage HTTP with synthetic bytes, never direct storage.objects DML.
 for bucket in ("pautas_zip","pautas_oficiais_fechadas"):
  ok(http("/storage/v1/bucket",service,{"id":bucket,"name":bucket,"public":False},key=service))
-# A valid blank PDF with padding: functional byte delivery, not legal document proof.
-pdf=bytearray(b"%PDF-1.4\n%"+b"x"*900+b"\n")
-offsets=[0]
-for number,obj in enumerate((b"<< /Type /Catalog /Pages 2 0 R >>",b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>"),1):
- offsets.append(len(pdf));pdf.extend(str(number).encode()+b" 0 obj\n"+obj+b"\nendobj\n")
-xref=len(pdf);pdf.extend(b"xref\n0 4\n0000000000 65535 f \n")
-for offset in offsets[1:]:pdf.extend(f"{offset:010d} 00000 n \n".encode())
-pdf.extend(f"trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF".encode())
-pdf=bytes(pdf)
+# Production renderer, synthetic roster, genuine private Storage and JWT.
+from pathlib import Path
+pdf=Path("turma.pdf").read_bytes()
+assert pdf.startswith(b"%PDF-") and len(pdf)>1000
 pdf_path=claim["pdf_path"]
 binary_ok(object_http("/object/pautas_oficiais_fechadas/"+pdf_path,service,pdf,"POST","application/pdf",service))
 ok(rpc("pauta_lote_publicacao_v1",token,{**publication,"p_action":"confirm","p_token":claim["token"]}))
 checksum=hashlib.sha256(pdf).hexdigest()
 zip_path=f"{school}/{job['job_id']}/documentos_oficiais_trimestral.zip"
 manifest_path=f"{school}/{job['job_id']}/manifest.json"
-archive=io.BytesIO()
-with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as bundle:bundle.writestr("synthetic.pdf",pdf)
-zip_bytes=archive.getvalue();zip_hash=hashlib.sha256(zip_bytes).hexdigest()
+zip_bytes=Path("turmas.zip").read_bytes()
+with zipfile.ZipFile(io.BytesIO(zip_bytes)) as bundle:
+ assert bundle.testzip() is None
+ manifest=bundle.read("manifest.json")
+ assert json.loads(manifest)["files"]==[{"name":"turma.pdf","sha256":checksum}]
+ assert bundle.read("turma.pdf")==pdf
+zip_hash=hashlib.sha256(zip_bytes).hexdigest()
 binary_ok(object_http("/object/pautas_zip/"+zip_path,service,zip_bytes,"POST","application/zip",service))
-binary_ok(object_http("/object/pautas_zip/"+manifest_path,service,b'{"synthetic":true}',"POST","application/json",service))
+binary_ok(object_http("/object/pautas_zip/"+manifest_path,service,manifest,"POST","application/json",service))
 sql(f"""UPDATE public.pautas_lote_itens SET status='SUCCESS',pdf_path='{pdf_path}',checksum_sha256='{checksum}' WHERE job_id='{job['job_id']}';
 UPDATE public.pautas_lote_jobs SET status='SUCCESS',zip_path='{zip_path}',manifest_path='{manifest_path}',zip_checksum_sha256='{zip_hash}',processed=1,success_count=1 WHERE id='{job['job_id']}';""")
-assert hashlib.sha256(binary_ok(object_http("/object/pautas_zip/"+zip_path,token))).hexdigest()==zip_hash
+received=binary_ok(object_http("/object/pautas_zip/"+zip_path,token))
+assert hashlib.sha256(received).hexdigest()==zip_hash
+with zipfile.ZipFile(io.BytesIO(received)) as downloaded:
+ assert downloaded.read("turma.pdf")==pdf and downloaded.read("manifest.json")==manifest
+print("PASS authenticated quarterly PDF + ZIP round trip, intact manifest and contents")
 assert binary_ok(object_http("/object/pautas_oficiais_fechadas/"+pdf_path,token))==pdf
 ok(rpc("klasse_pedagogical_document_artifact_v1",token,{"p_school":school,"p_job":job["job_id"]}))
 unknown=f"{school}/{job['job_id']}/unregistered.zip"
