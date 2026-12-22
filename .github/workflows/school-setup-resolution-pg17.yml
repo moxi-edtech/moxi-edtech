@@ -39,6 +39,10 @@ on:
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_coordinated_self_service_v1.sql'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_self_service_assert.sql'
+      - 'supabase/ops/candidates/director_class_timetable_authority_parity_v1.sql'
+      - 'supabase/ops/tests/director_class_timetable_authority_parity_assert.sql'
       - 'supabase/ops/candidates/joint_assignment_director_authority_v1.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
@@ -221,6 +225,24 @@ jobs:
           for scenario in compatible missing changed-clock; do
             psql -X -v ON_ERROR_STOP=1 -v slot_case="$scenario" -f supabase/ops/tests/teacher_timetable_sync_active_slots_assert.sql
           done
+
+      - name: Generate a bounded self-service timetable repair (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_self_service_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_self_service_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+
+      - name: Exact directors share gated classes and timetable authority (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/director_class_timetable_authority_parity_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/director_class_timetable_authority_parity_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
 
       - name: Shared lesson join and separation (disposable PG17)
         run: |

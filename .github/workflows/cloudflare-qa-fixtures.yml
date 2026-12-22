@@ -1,0 +1,33 @@
+name: Homologação QA - preparar currículos sintéticos
+on:
+  workflow_dispatch:
+    inputs:
+      prepare_curricula:
+        description: "Autorizar só os três currículos QA já definidos (sem gerar turmas)"
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: cloudflare-homologacao
+  cancel-in-progress: false
+jobs:
+  curricula:
+    if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech' && inputs.prepare_curricula
+    environment: cloudflare-homologacao-qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test exact fixture, actor and request contract
+        run: python3 -m unittest discover -s scripts/ci -p 'test_homologacao_qa_fixtures.py'
+      - name: Prepare published curricula using actual synthetic school admin sessions
+        env:
+          KLASSE_CF_TARGET: homologacao
+          PREPARE_CURRICULA: ${{ inputs.prepare_curricula }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+        run: python3 scripts/ci/homologacao_qa_fixtures.py

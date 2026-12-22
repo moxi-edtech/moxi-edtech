@@ -30,7 +30,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
  useEffect(()=>{heading.current?.focus({preventScroll:true});},[]);
  useEffect(()=>{
   const controller=new AbortController();
-  setRows([]);setTeacher("");setChosen(matrixId??"");setError("");setConflict(false);setJoint(null);setRepair(null);setChecking(false);setPreviewError(false);setLoading(true);
+  setRows([]);setTeacher("");setChosen(matrixId??"");setError("");setConflict(false);setJoint(null);setRepair(null);setChecking(false);setPreviewError(false);setPreviewRetry(0);setLoading(true);
   if(!canAssign&&!canReplace){setLoading(false);return ()=>controller.abort();}
   void (async()=>{
    try{
@@ -51,14 +51,14 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
  // A flagged first assignment only opens the existing read-only preview contract.
  // A changed selection aborts the old preview; only an explicit click confirms it.
  useEffect(()=>{
-  if(!row||row.currentProfessorId||!selected?.timetableConflict||!canAssign)return;
+  if(!row||row.currentProfessorId||!selected||(!selected.timetableConflict&&previewRetry===0)||!canAssign)return;
   const controller=new AbortController();
   setChecking(true);setPreviewError(false);
   void (async()=>{
    try{
     const {url,body}=quickAssignmentRequest({schoolId,yearId,turmaId,matrixId,canAssign,canReplace},row,selected.profileId);
-    if(!("apenas_verificar_conflito" in body)||body.apenas_verificar_conflito!==true)throw new Error();
-    const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:controller.signal});
+    // All retries here are read-only, including conflicts that only appeared at confirmation.
+    const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...body,apenas_verificar_conflito:true}),signal:controller.signal});
     const result=await response.json().catch(()=>null);
     if(response.status!==409||result?.code!=="TIMETABLE_CONFLICT")throw new Error();
     if(!controller.signal.aborted){setConflict(true);setJoint(jointAssignmentItems(result.aula_conjunta));setRepair(jointRepairPlan(result.ajuste_conjunto));setJointLabels(result.aula_conjunta_rotulos??{});}
@@ -68,7 +68,7 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
   return ()=>controller.abort();
  },[row,selected,schoolId,yearId,turmaId,matrixId,canAssign,canReplace,previewRetry]);
  function selectTeacher(profileId:string){
-  setTeacher(profileId);setJoint(null);setRepair(null);setConflict(false);setChecking(false);setPreviewError(false);
+  setTeacher(profileId);setJoint(null);setRepair(null);setConflict(false);setChecking(false);setPreviewError(false);setPreviewRetry(0);
  }
  async function save(confirmed?:JointAssignmentItem[], repairConfirmation?:string){
   if(writeLock.current||loading||!row||!selected||(selected.timetableConflict&&!confirmed&&!repairConfirmation)||(row.currentProfessorId&&(confirmed||repairConfirmation))||(row.currentProfessorId?!canReplace:!canAssign))return;
@@ -102,16 +102,16 @@ export function TeacherAssignmentQuickPicker({schoolId,yearId,turmaId,matrixId,c
        {candidates.map(c=><option key={c.professorId} value={c.profileId}>{c.name}</option>)}
       </select>
      </label>
-     {checking?<p role="status" className="text-sm text-muted-foreground">A verificar aula conjunta…</p>:joint?<ul className="space-y-1 text-sm text-muted-foreground">{jointAssignmentGroups(joint,jointLabels).map(group=><li key={group.id}><strong className="font-medium text-foreground">{group.label}</strong><br/>{group.times}</li>)}</ul>:blocked&&!previewError?<p role="status" className="text-sm text-destructive">{teacherConflictLabel(selected)} Escolha outro professor na lista.</p>:null}
+     {checking?<p role="status" className="text-sm text-muted-foreground">A verificar aula conjunta…</p>:joint?<ul className="space-y-1 text-sm text-muted-foreground">{jointAssignmentGroups(joint,jointLabels).map(group=><li key={group.id}><strong className="font-medium text-foreground">{group.label}</strong><br/>{group.times}</li>)}</ul>:blocked&&!previewError?<p role="status" className="text-sm text-destructive">{teacherConflictLabel(selected)} Não há um ajuste automático disponível. Volte ao quadro para ajustar os tempos ou escolha outro professor.</p>:null}
      {repair&&!checking&&!previewError&&<JointRepairChanges plan={repair}/>}
-     {previewError&&<p role="status" className="text-sm text-destructive">Não foi possível confirmar a aula conjunta. Escolha novamente ou tente outra vez.</p>}
+     {previewError&&<p role="status" className="text-sm text-destructive">A aula conjunta não foi guardada. Actualize a proposta antes de confirmar.</p>}
      {!candidates.length&&<p className="text-sm text-muted-foreground">Nenhum professor activo disponível.</p>}
     </>}
    </>}
    <div className="flex flex-wrap justify-end gap-2">
-    <Button variant="outline" disabled={saving} onClick={onClose}>Cancelar</Button>
+    <Button variant="outline" disabled={saving} onClick={onClose}>{blocked || previewError ? "Voltar ao quadro" : "Cancelar"}</Button>
     {error&&<Button variant="outline" disabled={saving||loading} onClick={()=>setReload(n=>n+1)}>Actualizar docentes</Button>}
-    {previewError&&selected?.timetableConflict&&!row?.currentProfessorId&&<Button variant="outline" disabled={saving||checking} onClick={()=>setPreviewRetry(n=>n+1)}>Tentar novamente</Button>}
+    {previewError&&selected&&!row?.currentProfessorId&&<Button variant="outline" disabled={saving||checking} onClick={()=>setPreviewRetry(n=>n+1)}>Actualizar proposta</Button>}
     {(!blocked||joint)&&!previewError&&<Button tone="gold" loading={saving} disabled={loading||checking||saving||!selected} onClick={()=>void save(joint??undefined,repair?.confirmation)}>{repair?.alteracoes.length?"Juntar e ajustar":joint?"Confirmar aula conjunta":row?.currentProfessorId?"Trocar professor":"Atribuir professor"}</Button>}
    </div>
  </section>;
