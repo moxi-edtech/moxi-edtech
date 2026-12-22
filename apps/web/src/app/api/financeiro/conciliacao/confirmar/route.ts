@@ -43,13 +43,12 @@ export async function POST(request: Request) {
 
     const { transacaoId, alunoId, mensalidadeId } = parsedBody.data;
 
-    // Start a database transaction
-    const { error: rpcError } = await supabase.rpc('confirmar_conciliacao_transacao', {
+    // O actor é derivado de auth.uid() dentro da RPC; não é enviado pelo cliente.
+    const { data, error: rpcError } = await supabase.rpc('confirmar_conciliacao_transacao', {
         p_escola_id: escolaId,
         p_transacao_id: transacaoId,
         p_aluno_id: alunoId,
         p_mensalidade_id: mensalidadeId,
-        p_user_id: user.id
     });
 
     if (rpcError) {
@@ -57,7 +56,18 @@ export async function POST(request: Request) {
         throw rpcError;
     }
 
-    return NextResponse.json({ ok: true, message: 'Transação conciliada com sucesso!' });
+    // A RPC devolve { ok: false, erro } para recusas de negócio ou autorização.
+    // Não tratar essas recusas como sucesso.
+    const result = (data ?? {}) as { ok?: boolean; erro?: string; lancamento_id?: string };
+    if (result.ok !== true) {
+        const status = result.erro?.startsWith('Sem permissão') || result.erro === 'Não autenticado.' ? 403 : 422;
+        return NextResponse.json(
+            { ok: false, error: result.erro ?? 'Não foi possível conciliar a transação.' },
+            { status },
+        );
+    }
+
+    return NextResponse.json({ ok: true, lancamentoId: result.lancamento_id, message: 'Transação conciliada com sucesso!' });
 
   } catch (e: any) {
     console.error('Erro na API de confirmação de conciliação:', e);
