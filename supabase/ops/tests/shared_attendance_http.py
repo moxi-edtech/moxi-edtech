@@ -79,6 +79,9 @@ omit = ("CREATE SCHEMA auth;", "CREATE FUNCTION auth.uid()", "CREATE FUNCTION pu
         "CREATE FUNCTION public.klasse_auth_session_live()", "CREATE FUNCTION public.user_has_role_in_school(",
         "CREATE FUNCTION cc_security.allowed_turma(", "CREATE FUNCTION internal.matricula_curricular_eligible_v1(")
 assert all(sum(l.startswith(prefix) for l in fixture.splitlines())==1 for prefix in omit)
+policy_lines=[l for l in fixture.splitlines() if l.startswith("CREATE POLICY legacy ON public.idempotency_keys")]
+assert len(policy_lines)==1
+fixture=fixture.replace(policy_lines[0], "")
 fixture="CREATE SCHEMA internal; CREATE SCHEMA cc_security;\n"+"\n".join(l for l in fixture.splitlines() if not l.startswith(omit))
 fixture=fixture.replace('GRANT USAGE ON SCHEMA auth,internal,cc_security TO authenticated;', 'GRANT USAGE ON SCHEMA internal,cc_security TO authenticated;')
 sql(fixture)
@@ -108,6 +111,7 @@ migration=ROOT/"supabase/migrations"
 auth=read(migration/"20260310000024_update_safe_auth_uid.sql")
 sql(section(auth,"CREATE OR REPLACE FUNCTION public.safe_auth_uid()","CREATE OR REPLACE FUNCTION public.user_has_role_in_school("))
 sql(read(migration/"20260322000001_fix_current_tenant_escola_id_cast.sql"))
+sql(policy_lines[0])
 sql(read(migration/"20260325000003_fix_current_user_role_claims.sql"))
 sql(read(migration/"20271112060000_balcao_secretaria_role_aliases.sql"))
 s=read(migration/"20280126000300_school_staff_session_guard.sql")
