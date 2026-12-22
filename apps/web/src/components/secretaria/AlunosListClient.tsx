@@ -327,7 +327,7 @@ export default function AlunosListClient() {
               if (isKlasseStudentSearch(value) !== isKlasseStudentSearch(q)) setItems([]);
               setQ(value);
             }}
-            placeholder="Nome ou processo da escola…"
+            placeholder="Nome ou número do aluno…"
             activeFilters={Number(status !== "pendente") + Number(Boolean(q.trim()))}
             onClearFilters={() => { setQ(""); setStatus("pendente"); setPage(1); pageCursorsRef.current = [null]; }}
           >
@@ -396,7 +396,7 @@ export default function AlunosListClient() {
                     const identificador =
                       aluno.numero_processo || aluno.numero_processo_login || "—";
                     const identificadorLabel = aluno.numero_processo
-                      ? (isKlasseStudentSearch(q) ? "Nº KLASSE" : "Proc.")
+                      ? "N.º"
                       : aluno.numero_processo_login
                         ? "Login"
                         : "—";

@@ -1300,7 +1300,7 @@ export default function AlunosListClient({
               <input
                 type="search"
                 aria-label="Pesquisar alunos"
-                placeholder="Nome ou processo da escola…"
+                placeholder="Nome ou número do aluno…"
                 className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-border bg-card
                   text-sm focus:outline-none focus:ring-2 focus:ring-klasse-gold/20
                   focus:border-klasse-gold shadow-sm"
@@ -1499,7 +1499,7 @@ export default function AlunosListClient({
                       }
                     </button>
                   </th>}
-                  {([klasseSearch ? "Nº KLASSE" : "Nº Processo", "Aluno", "Turma", ...(!academicOnly ? ["Situação Financeira"] : []), "Matrícula", "Acções"]).map((h, i) => (
+                  {(["Número do aluno", "Aluno", "Turma", ...(!academicOnly ? ["Situação Financeira"] : []), "Matrícula", "Acções"]).map((h, i) => (
                     <th key={h}
                       className={`px-4 py-3 text-left text-[10px] font-bold uppercase
                         tracking-widest text-muted-foreground ${i === 5 ? "text-center" : ""}`}>
@@ -1554,7 +1554,7 @@ export default function AlunosListClient({
 
                         {/* Nº Processo */}
                         <td className={academicOnly ? "col-start-1 row-start-2 min-w-0 sm:table-cell sm:px-4 sm:py-3.5" : "px-4 py-3.5"}>
-                          {academicOnly && <span className="mr-1 text-xs text-muted-foreground sm:hidden">{klasseSearch ? "Nº KLASSE" : "Processo"}</span>}
+                          {academicOnly && <span className="mr-1 text-xs text-muted-foreground sm:hidden">Número</span>}
                           {searchNumber
                             ? <span className="font-mono text-sm font-semibold text-foreground">
                                 {searchNumber}

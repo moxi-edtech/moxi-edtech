@@ -37,7 +37,7 @@ test("as buscas do portal não apresentam selector de número interno", () => {
   ]) {
     assert.doesNotMatch(read(component), /StudentSearchModeToggle|Número KLASSE…/);
   }
-  assert.match(shared, /placeholder="Nome ou processo da escola…"/);
+  assert.match(shared, /placeholder="Nome ou número do aluno…"/);
   assert.match(shared, /value=\{q\}/);
   assert.match(shared, /searchParams\.set\("q", debouncedQ\.trim\(\)\)/);
   assert.match(shared, /loading \|\| changingSearchMode/);

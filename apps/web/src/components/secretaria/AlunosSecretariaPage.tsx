@@ -1468,7 +1468,7 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
                   if (isKlasseStudentSearch(event.target.value) !== isKlasseStudentSearch(q)) setItems([]);
                   setQ(event.target.value);
                 }}
-                placeholder="Nome ou processo da escola…"
+                placeholder="Nome ou número do aluno…"
                 className="min-h-11 w-full rounded-xl border border-border bg-background py-2.5 pl-10 pr-10 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
               />
               {q && (
@@ -1673,7 +1673,7 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
                   items.map((aluno) => {
                     const isLead = aluno.origem === "candidatura";
                     const id = aluno.numero_processo
-                      ? `${isKlasseStudentSearch(q) ? "Nº KLASSE" : "Proc."} ${aluno.numero_processo}`
+                      ? `N.º ${aluno.numero_processo}`
                       : aluno.numero_processo_login
                         ? `Login ${aluno.numero_processo_login}`
                         : null;

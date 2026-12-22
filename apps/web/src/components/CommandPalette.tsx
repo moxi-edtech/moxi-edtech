@@ -362,7 +362,7 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
             {!entityContext && (
               <div className="flex items-center border-b border-border px-4 py-3">
                 <Search className="mr-3 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
-                <Command.Input value={query} onValueChange={setQuery} placeholder={academicOnly ? "Nome ou processo da escola…" : "Quem ou o que procura?"} className="min-w-0 flex-1 bg-transparent text-lg text-foreground placeholder:text-muted-foreground outline-none" />
+                <Command.Input value={query} onValueChange={setQuery} placeholder={academicOnly ? "Nome ou número do aluno…" : "Quem ou o que procura?"} className="min-w-0 flex-1 bg-transparent text-lg text-foreground placeholder:text-muted-foreground outline-none" />
                 {loading ? <Loader2 className="ml-2 h-5 w-5 animate-spin text-emerald" aria-hidden /> : <kbd className="mr-1 hidden h-6 select-none items-center gap-1 rounded border border-border bg-muted px-2 font-mono text-[10px] font-medium text-muted-foreground sm:flex">ESC</kbd>}
                 <button type="button" onClick={() => handleOpenChange(false)} className="ml-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted" aria-label="Fechar pesquisa"><X className="h-4 w-4" aria-hidden /></button>
               </div>

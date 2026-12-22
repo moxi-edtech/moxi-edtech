@@ -54,7 +54,7 @@ test("canonical academic list renders real academic rows without private fields 
  assert.match(html,/Aluno de teste/);assert.match(html,/Turma A/);assert.match(html,/>Activa</);
  assert.match(html,/Consultar ficha de Aluno de teste/);
  assert.match(html,/order_by=nome_asc/);assert.match(html,/area=alunos/);
- assert.match(html,/placeholder="Nome ou processo da escola…"/);
+ assert.match(html,/placeholder="Nome ou número do aluno…"/);
  assert.doesNotMatch(html,/Nº KLASSE|Número KLASSE/);
  assert.doesNotMatch(html,/PRIVATE-|Situação Financeira|Registar pagamento|Adicionar aluno|Arquivar|Pedir Prioridade|Exportar|Sem documento|Documento indisponível/);
 });
@@ -68,8 +68,8 @@ test("old explicit links remain usable without a primary number toggle or login 
  const state=nav.academicAlunoListState({q:"KLASSE: 0042"});
  const html=renderToStaticMarkup(React.createElement(Component,{escolaId:school,academicOnly:true,embedded:true,initialAlunos:[{...row,numero_processo:"0042"}],academicState:state}));
  assert.match(html,/value="KLASSE: 0042"/);
- assert.match(html,/placeholder="Nome ou processo da escola…"/);
- assert.doesNotMatch(html,/<button[^>]*>\s*Nº KLASSE\s*<\/button>/);
+ assert.match(html,/placeholder="Nome ou número do aluno…"/);
+ assert.doesNotMatch(html,/Nº KLASSE|Número KLASSE|Número interno|Número legado/);
  assert.match(html,/>0042</);
  assert.match(html,/q=KLASSE%3A\+0042/);
  assert.doesNotMatch(html,/PRIVATE-/);
