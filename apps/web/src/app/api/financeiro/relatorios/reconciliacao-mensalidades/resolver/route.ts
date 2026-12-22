@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { z } from "zod";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -29,6 +31,13 @@ export async function POST(req: Request) {
     const requestedEscolaId = new URL(req.url).searchParams.get("escolaId") || req.headers.get("x-escola-id");
     const escolaId = await resolveEscolaIdForUser(supabase, userRes.user.id, requestedEscolaId);
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: supabase as any,
+      escolaId,
+      roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP],
+    });
+    if (roleError) return roleError;
 
     const { data, error } = await (supabase as any).rpc("resolve_financeiro_mensalidade_reconciliacao", {
       p_escola_id: escolaId,
