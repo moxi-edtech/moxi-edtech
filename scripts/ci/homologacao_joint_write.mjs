@@ -96,7 +96,7 @@ export function validateContext(e){
  return {config:parseAccounts(e.KLASSE_QA_ACCOUNTS_JSON),key,prepare:e.PREPARE_JOINT==="true",confirm:e.CONFIRM_JOINT==="true"};
 }
 function claims(token){try{need(typeof token==="string"&&token.split(".").length===3,"INVALID_JWT");return JSON.parse(Buffer.from(token.split(".")[1],"base64url").toString("utf8"));}catch{throw new QA("INVALID_JWT");}}
-const TABLES=new Set(["escola_users","anos_letivos","cursos","classes","curso_matriz","curso_curriculos","turmas","professores","teachers","matriculas","avaliacoes","notas","frequencias","turma_disciplinas","turma_disciplinas_professores","horario_versoes","quadro_horarios","horario_slots"]);
+const TABLES=new Set(["escola_users","anos_letivos","cursos","classes","curso_matriz","curso_curriculos","turmas","professores","teachers","matriculas","avaliacoes","notas","aulas","frequencias","turma_disciplinas","turma_disciplinas_professores","horario_versoes","quadro_horarios","horario_slots"]);
 class StageRead{
  constructor(f,key){this.f=f;this.key=key;this.token=null;}
  async send(method,relative,body,count=false){
@@ -142,24 +142,37 @@ const seedItems=f=>({
 const itemHash=rows=>createHash("sha256").update(JSON.stringify(rows)).digest("hex");
 export function assertClass(row,f,spec){
  need(row&&valid(row.id)&&row.escola_id===f.school_id&&row.ano_letivo_id===f.year&&row.session_id===f.year
-  &&row.curso_id===spec.course&&row.classe_id===spec.grade&&row.classe_num===f.grade&&row.turma_codigo===spec.code
+  &&row.curso_id===spec.course&&row.classe_id===spec.grade&&row.classe_num===f.grade&&row.turma_codigo===null&&row.turma_code===null&&row.ano_letivo===2026&&row.sala===null&&equal(row.opcoes_curriculares_turma,{})
   &&row.nome===f.grade+"ª Classe — Turma "+spec.letter&&row.letra===spec.letter&&row.turno==="M"&&row.status_validacao==="ativo"&&row.status_fecho==="ABERTO"
   &&row.capacidade_maxima===30&&row.regime_docencia==="pluridocencia"&&(row.tempo_lectivo_minutos===null||row.tempo_lectivo_minutos===45)&&row.is_classe_exame===false,"CLASS_SCOPE_OR_IDENTITY");
  return row.id;
 }
-const CLASS_FIELDS="id,escola_id,ano_letivo_id,session_id,curso_id,classe_id,classe_num,turma_codigo,nome,letra,turno,status_validacao,status_fecho,capacidade_maxima,regime_docencia,tempo_lectivo_minutos,is_classe_exame";
-async function lookup(reader,f,spec){
- const rows=await reader.read("turmas",CLASS_FIELDS,{turma_codigo:"eq."+spec.code});
- need(rows.length<=1,"DUPLICATE_FIXTURE_CODE");return rows.length?assertClass(rows[0],f,spec):null;
+const CLASS_FIELDS="id,escola_id,ano_letivo_id,session_id,curso_id,classe_id,classe_num,turma_codigo,turma_code,ano_letivo,sala,opcoes_curriculares_turma,updated_by,nome,letra,turno,status_validacao,status_fecho,capacidade_maxima,regime_docencia,tempo_lectivo_minutos,is_classe_exame";
+export async function lookup(reader,f,spec){
+ // The actual POST contract intentionally leaves both code columns null.
+ // Refuse any existing generated-code collision before considering the tuple.
+ const collisions=await reader.read("turmas","id",{or:"(turma_codigo.eq."+spec.code+",turma_code.eq."+spec.code+")"});
+ need(collisions.length===0,"FIXTURE_CODE_ALREADY_EXISTS");
+ const tuple={curso_id:"eq."+spec.course,classe_id:"eq."+spec.grade,ano_letivo:"eq.2026",turno:"eq.M"};
+ const [letters,names]=await Promise.all([reader.read("turmas",CLASS_FIELDS,{...tuple,letra:"eq."+spec.letter}),reader.read("turmas",CLASS_FIELDS,{...tuple,nome:"eq."+creationPayload(f,spec).nome})]);
+ const rows=Array.from(new Map([...letters,...names].map(row=>[row.id,row])).values());
+ need(rows.length<=1,"DUPLICATE_FIXTURE_TUPLE");
+ return rows.length?assertClass(rows[0],f,spec):null;
 }
-async function assertEmpty(reader,f,turma,spec){
+export async function assertEmpty(reader,f,turma,spec){
  const registrations=await reader.read("matriculas","id",{turma_id:"eq."+turma});need(registrations.length===0,"FIXTURE_HAS_ENROLMENTS");
  const offers=assertOffers(spec,await reader.read("turma_disciplinas","id,curso_matriz_id,professor_id",{turma_id:"eq."+turma}));
  const assessments=await reader.read("avaliacoes","id",{turma_disciplina_id:"in.("+offers.map(x=>x.id).join(",")+")"});
  if(assessments.length){const notes=await reader.read("notas","id",{avaliacao_id:"in.("+assessments.map(x=>x.id).join(",")+")"});need(notes.length===0,"FIXTURE_HAS_NOTES");}
- // Attendance belongs to a matrícula, not a turma. With zero matrícula rows
- // of every status, no attendance is associated with this class. Don't scan
- // other students or pretend an active-only count proves this invariant.
+ // Attendance joins to an aula by a validated FK. Read the actual class's
+ // lesson IDs via canonical offerings, and reject attendance or lesson history.
+ const lessons=await reader.read("aulas","id",{turma_disciplina_id:"in.("+offers.map(x=>x.id).join(",")+")"});
+ if(lessons.length){
+  need(lessons.every(x=>valid(x.id)),"FIXTURE_LESSON_SCOPE");
+  const attendance=await reader.read("frequencias","id",{aula_id:"in.("+lessons.map(x=>x.id).join(",")+")"});
+  need(attendance.length===0,"FIXTURE_HAS_ATTENDANCE");
+  throw new QA("FIXTURE_HAS_LESSON_HISTORY");
+ }
  return offers;
 }
 async function catalogPreflight(reader,f){
@@ -277,10 +290,11 @@ export function validatePreview(f,ids,result){
  need(changes.every(x=>x.turma===f.grade+"ª Classe — Turma "+f.target.letter||x.turma===ids.target||x.turma===f.target.code),"PREVIEW_OTHER_CLASS");
  return b.ajuste_conjunto.confirmation;
 }
-export function exactCreationPayload(f,spec,raw){
- try{const a=JSON.parse(raw);return Array.isArray(a)&&a.length===1&&equal(Object.keys(a[0]).sort(),["escola_id","curso_id","classe_id","ano_letivo_id","ano_letivo","letra","turno","sala","capacidade","opcoes_curriculares_turma","is_classe_exame"].sort())
-  &&a[0].escola_id===f.school_id&&a[0].curso_id===spec.course&&a[0].classe_id===spec.grade&&a[0].ano_letivo_id===f.year&&a[0].ano_letivo==="2026"&&a[0].letra===spec.letter
-  &&a[0].turno==="M"&&a[0].sala===""&&a[0].capacidade===30&&a[0].is_classe_exame===false&&equal(a[0].opcoes_curriculares_turma,{});}catch{return false;}
+export function creationPayload(f,spec){
+ return {nome:f.grade+"ª Classe — Turma "+spec.letter,turno:"M",sala:null,ano_letivo_id:f.year,ano_letivo:2026,capacidade_maxima:30,curso_id:spec.course,classe_id:spec.grade,letra:spec.letter,classe_num:f.grade,opcoes_curriculares_turma:{}};
+}
+export function exactCreationPayload(f,spec,body){
+ return [f.anchor,f.target].some(x=>equal(x,spec))&&equal(body,creationPayload(f,spec));
 }
 // Fixed labels only. Never include a Playwright error message, stack, URL,
 // request body, HTML, email, cookie or token in Actions output.
@@ -291,11 +305,10 @@ export function safePhaseCode(label,error){
 async function phase(label,fn){
  try{return await fn();}catch(e){throw new QA(safePhaseCode(label,e));}
 }
-export function canonicalCreationRequest(f,spec,requestUrl,method,headers,raw){
+export function canonicalCreationRequest(f,role,spec,requestUrl,method,body){
  try{
   const u=new URL(requestUrl);
-  const paths=[f.school_id,f.slug].map(x=>"/escola/"+x+"/admin/turmas");
-  return method==="POST"&&u.origin===APP&&paths.includes(u.pathname)&&!u.search&&!u.hash&&!!headers["next-action"]&&exactCreationPayload(f,spec,raw);
+  return role==="admin_escola"&&method==="POST"&&u.origin===APP&&u.pathname==="/api/escolas/"+f.school_id+"/turmas"&&!u.search&&!u.hash&&exactCreationPayload(f,spec,body);
  }catch{return false;}
 }
 const closedContexts=new WeakSet();
@@ -312,16 +325,10 @@ async function closeBrowserSession(context,access){
 }
 async function browserSession(browser,f,school,role,access){
  const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1280,height:900},acceptDownloads:false});
- const state={creating:null,createdPosts:0,rejectedPosts:0};
+ // Browser navigation is always read-only apart from the existing login/handoff.
+ // Hosted fixture mutations are explicitly scoped APIRequestContext calls.
  await context.route("**/*",async route=>{
-  const req=route.request();let decision=requestDecision(req.url(),req.method());
-  if(decision==="deny"&&state.creating&&req.method()==="POST"){
-   const u=new URL(req.url());
-   const relevant=u.origin===APP&&[f.school_id,f.slug].some(x=>u.pathname==="/escola/"+x+"/admin/turmas")&&!!req.headers()["next-action"];
-   if(relevant&&state.createdPosts===0&&canonicalCreationRequest(f,state.creating,req.url(),req.method(),req.headers(),req.postData())){
-    state.createdPosts++;decision="access";
-   }else if(relevant){state.rejectedPosts++;}
-  }
+  const req=route.request(),decision=requestDecision(req.url(),req.method());
   if(decision==="deny")return route.abort("blockedbyclient");
   return route.continue({headers:safeHeaders(req.headers(),decision,access)});
  });
@@ -335,59 +342,37 @@ async function browserSession(browser,f,school,role,access){
   await phase("LOGIN_PASSWORD",()=>page.locator('input[name="password"]').fill(account.password,{timeout:30000}));
   await phase("LOGIN_LANDING",()=>Promise.all([page.waitForURL(u=>landingMatches(u.href,school,role),{waitUntil:"commit",timeout:90000}),page.getByRole("button",{name:"Entrar no portal",exact:true}).click({timeout:30000})]));
   console.log("QA_PHASE "+f.slug+" "+role+" LOGIN_OK");
-  return {context,page,state,f,role,ids:null,confirmation:null};
+  return {context,page,f,role,ids:null,confirmation:null,creating:null};
  }catch(e){await closeBrowserSession(context,access);throw e;}
 }
-async function createClass(session,reader,f,spec){
- const {page,state}=session;
- need(await lookup(reader,f,spec)===null,"FIXTURE_ALREADY_EXISTS");
- // admin_escola's own canonical class directory. Do not traverse another
- // portal's alias when creating a fixture.
- const p="/escola/"+f.slug+"/admin/turmas";
- const res=await phase("CLASS_NAV",()=>page.goto(APP+p,{waitUntil:"commit",timeout:60000}));
- need(res?.status()===200,"CLASS_DIRECTORY_HTTP_"+(res?.status()??0));
- await phase("CLASS_SCOPE_LANDING",()=>page.waitForURL(u=>u.origin===APP&&[f.slug,f.school_id].some(x=>u.pathname==="/escola/"+x+"/admin/turmas"),{waitUntil:"commit",timeout:60000}));
- await phase("CLASS_DIRECTORY_HEADING",()=>page.getByRole("heading",{name:"Turmas",exact:true,level:1}).waitFor({state:"visible",timeout:60000}));
- await phase("CLASS_OPEN_MODAL",()=>page.getByRole("button",{name:"Nova turma",exact:true}).click({timeout:60000}));
- const heading=page.getByRole("heading",{name:"Nova Turma",exact:true,level:3});
- await phase("CLASS_MODAL",()=>heading.waitFor({state:"visible",timeout:30000}));
- // The modal owns the stable form, not its submit button whose text changes
- // to 'A criar...' while the canonical action is pending.
- const form=heading.locator("xpath=../..").locator("form");
- await phase("CLASS_FORM",()=>form.waitFor({state:"visible",timeout:60000}));
- await phase("CLASS_COURSE",()=>form.getByLabel("Curso / Nível",{exact:true}).selectOption(spec.course,{timeout:60000}));
- await phase("CLASS_GRADE",()=>form.getByLabel("Classe",{exact:true}).selectOption(spec.grade,{timeout:60000}));
- await phase("CLASS_SECTION",()=>form.getByLabel("Turma",{exact:true}).selectOption(spec.letter,{timeout:30000}));
- await phase("CLASS_SHIFT",()=>form.getByRole("radio",{name:"Manhã",exact:true}).check({timeout:30000}));
- await phase("CLASS_CAPACITY",()=>form.getByLabel("Capacidade",{exact:true}).fill("30",{timeout:30000}));
- await phase("CLASS_ROOM",()=>form.getByLabel("Sala",{exact:true}).fill("",{timeout:30000}));
- // Only a single matching canonical action may cross the mutation guard.
- state.creating=spec;state.createdPosts=0;state.rejectedPosts=0;
+async function createClass(session,reader,f,spec,access){
+ need(session.role==="admin_escola"&&session.f===f&&await lookup(reader,f,spec)===null,"FIXTURE_ALREADY_EXISTS_OR_ROLE_MISMATCH");
+ const payload=creationPayload(f,spec);
+ session.creating=spec;
+ let response;
  try{
-  let action;
-  try{
-   [action]=await Promise.all([
-    page.waitForResponse(r=>canonicalCreationRequest(f,spec,r.url(),r.request().method(),r.request().headers(),r.request().postData()),{timeout:90000}),
-    form.getByRole("button",{name:"Criar turma",exact:true}).click({timeout:60000})
-   ]);
-  }catch(e){throw new QA(state.rejectedPosts>0?"CLASS_CANONICAL_PAYLOAD_REJECTED":safePhaseCode("CLASS_CANONICAL_RESPONSE",e));}
-  need(state.createdPosts===1&&state.rejectedPosts===0,"CANONICAL_CREATION_NOT_PROVEN");
-  need(action.status()===200,"CLASS_CANONICAL_HTTP_"+action.status());
-  await phase("CLASS_MODAL_CLOSE",()=>heading.waitFor({state:"hidden",timeout:90000}));
- }finally{state.creating=null;}
- // Readback only. No submit retry regardless of response or persistence.
+  response=await phase("CLASS_CANONICAL_POST",()=>api(session,access,"POST","/api/escolas/"+f.school_id+"/turmas",payload));
+ }finally{session.creating=null;}
+ need(response.status===200&&response.body?.ok===true,"CLASS_CANONICAL_HTTP_"+response.status);
+ const row=response.body.data;
+ const returnedId=assertClass(row,f,spec);
+ need(row.updated_by===f.admin,"CLASS_CREATION_ACTOR_MISMATCH");
+ // Readback only: no replay or re-submit, even if the response or lookup fails.
  let turma=null;
  for(let attempt=0;attempt<5&&!turma;attempt++){turma=await lookup(reader,f,spec);if(!turma)await sleep(1000);}
- need(turma,"CLASS_CREATION_READBACK_MISSING");await assertEmpty(reader,f,turma,spec);
- console.log("QA_PHASE "+f.slug+" "+spec.code+" CLASS_CREATED_EMPTY");
+ need(turma===returnedId,"CLASS_CREATION_READBACK_MISMATCH");
+ await assertEmpty(reader,f,turma,spec);
+ console.log("QA_PHASE "+f.slug+" "+spec.code+" CLASS_CREATED_EMPTY_MATRIX_EXACT");
  return turma;
 }
 const routeBase=(f,turma)=>"/api/escolas/"+f.school_id+"/turmas/"+turma+"/atribuir-professor";
 const boardPath=f=>"/api/escolas/"+f.school_id+"/horarios/quadro";
 export function safeAppRequest(session,method,relative,body){
- const {f,role,ids,confirmation}=session;
- if(!f||!ids||!valid(ids.anchor)||!valid(ids.target)||ids.anchor===ids.target)return false;
+ const {f,role,ids,confirmation,creating}=session;
+ if(!f)return false;
  const u=new URL(relative,APP);
+ if(creating&&canonicalCreationRequest(f,role,creating,u.href,method,body)&&relative.startsWith("/")&&!relative.startsWith("//"))return true;
+ if(!ids||!valid(ids.anchor)||!valid(ids.target)||ids.anchor===ids.target)return false;
  if(u.origin!==APP||!relative.startsWith("/")||relative.startsWith("//"))return false;
  if(method==="GET"){const q=u.searchParams;return u.pathname===boardPath(f)&&q.size===3&&q.get("editor")==="1"&&[ids.anchor,ids.target].includes(q.get("turma_id"))&&q.get("ano_letivo_id")===f.year;}
  if(method!=="POST"||u.search||!body)return false;
@@ -484,8 +469,8 @@ async function main(){
    for(const [name,f] of Object.entries(SCENARIOS)){
     const x=states[name],school=env.config[name];
     const admin=await browserSession(browser,f,school,"admin_escola",access);sessions.push(admin.context);
-    x.ids.anchor=await createClass(admin,x.reader,f,f.anchor);
-    x.ids.target=await createClass(admin,x.reader,f,f.target);
+    x.ids.anchor=await createClass(admin,x.reader,f,f.anchor,access);
+    x.ids.target=await createClass(admin,x.reader,f,f.target,access);
     admin.ids=x.ids;
     await prepareFixture(x.reader,admin,access,f,x.ids);
     await closeBrowserSession(admin.context,access);

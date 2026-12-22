@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {SCENARIOS,assertClass,assertPrepared,assertApplied,valid45,validatePreview,exactCreationPayload,safeAppRequest,validateContext,canonicalCreationRequest,safePhaseCode,MATRIX_FIXTURES,assertOffers} from "./homologacao_joint_write.mjs";
+import {SCENARIOS,assertClass,assertPrepared,assertApplied,valid45,validatePreview,exactCreationPayload,safeAppRequest,validateContext,canonicalCreationRequest,safePhaseCode,MATRIX_FIXTURES,assertOffers,creationPayload,lookup,assertEmpty} from "./homologacao_joint_write.mjs";
 import {ROLES,CLASS_FIXTURES,APP} from "./homologacao_qa.mjs";
 const id=n=>"08600000-0000-4000-8000-"+String(n).padStart(12,"0");
 const rev="a".repeat(32);
@@ -20,22 +20,30 @@ const fixture=f=>{
 };
 for(const [name,f] of Object.entries(SCENARIOS)){
 test(name+" exact class identity rejects foreign and long periods",()=>{
- const spec=f.anchor, row={id:id(9999),escola_id:f.school_id,ano_letivo_id:f.year,session_id:f.year,curso_id:spec.course,classe_id:spec.grade,classe_num:f.grade,turma_codigo:spec.code,nome:f.grade+"ª Classe — Turma "+spec.letter,letra:spec.letter,turno:"M",status_validacao:"ativo",status_fecho:"ABERTO",capacidade_maxima:30,regime_docencia:"pluridocencia",tempo_lectivo_minutos:45,is_classe_exame:false};
+ const spec=f.anchor, row={id:id(9999),escola_id:f.school_id,ano_letivo_id:f.year,session_id:f.year,curso_id:spec.course,classe_id:spec.grade,classe_num:f.grade,turma_codigo:null,turma_code:null,ano_letivo:2026,sala:null,opcoes_curriculares_turma:{},nome:f.grade+"ª Classe — Turma "+spec.letter,letra:spec.letter,turno:"M",status_validacao:"ativo",status_fecho:"ABERTO",capacidade_maxima:30,regime_docencia:"pluridocencia",tempo_lectivo_minutos:45,is_classe_exame:false};
  assert.equal(assertClass(row,f,spec),row.id);
  for(const [key,value] of Object.entries({escola_id:id(9099),classe_num:13,turma_codigo:"OTHER",tempo_lectivo_minutos:50,status_validacao:"draft",ano_letivo_id:id(1030)}))assert.throws(()=>assertClass({...row,[key]:value},f,spec),/CLASS_SCOPE/);
 });
 test(name+" exact payload and scoped API rejects unauthorized mutation",()=>{
- const spec=f.anchor, payload={escola_id:f.school_id,curso_id:spec.course,classe_id:spec.grade,ano_letivo_id:f.year,ano_letivo:"2026",letra:spec.letter,turno:"M",sala:"",capacidade:30,opcoes_curriculares_turma:{},is_classe_exame:false};
- assert(exactCreationPayload(f,spec,JSON.stringify([payload])));
- assert(!exactCreationPayload(f,spec,JSON.stringify([{...payload,curso_id:id(9999)}])));
- assert(!exactCreationPayload(f,spec,JSON.stringify([{...payload,unexpected:true}])));
- const pagePath=APP+"/escola/"+f.slug+"/admin/turmas";
- const post=JSON.stringify([payload]), headers={"next-action":"synthetic-test"};
- assert(canonicalCreationRequest(f,spec,pagePath,"POST",headers,post));
- assert(!canonicalCreationRequest(f,spec,pagePath.replace("/admin/","/operacoes/"),"POST",headers,post));
- assert(!canonicalCreationRequest(f,spec,pagePath+"?other=1","POST",headers,post));
- assert(!canonicalCreationRequest(f,spec,pagePath,"POST",{},post));
- assert(!canonicalCreationRequest(f,spec,pagePath,"POST",headers,JSON.stringify([{...payload,escola_id:id(9999)}])));
+ const spec=f.anchor, payload=creationPayload(f,spec);
+ assert(exactCreationPayload(f,spec,payload));
+ assert(!exactCreationPayload(f,spec,{...payload,curso_id:id(9999)}));
+ assert(!exactCreationPayload(f,spec,{...payload,unexpected:true}));
+ assert(!exactCreationPayload(f,{...spec,letter:"X"},payload));
+ const pagePath=APP+"/api/escolas/"+f.school_id+"/turmas";
+ assert(canonicalCreationRequest(f,"admin_escola",spec,pagePath,"POST",payload));
+ assert(!canonicalCreationRequest(f,f.role,spec,pagePath,"POST",payload));
+ assert(!canonicalCreationRequest(f,"admin_escola",spec,pagePath+"?other=1","POST",payload));
+ assert(!canonicalCreationRequest(f,"admin_escola",spec,pagePath,"GET",payload));
+ assert(!canonicalCreationRequest(f,"admin_escola",spec,pagePath.replace(f.school_id,id(9999)),"POST",payload));
+ assert(!canonicalCreationRequest(f,"admin_escola",spec,pagePath,"POST",{...payload,classe_id:id(9999)}));
+ assert(!canonicalCreationRequest(f,"admin_escola",spec,pagePath,"POST",{...payload,turma_codigo:spec.code}));
+ const creationSession={f,role:"admin_escola",creating:spec,ids:null};
+ const relative="/api/escolas/"+f.school_id+"/turmas";
+ assert(safeAppRequest(creationSession,"POST",relative,payload));
+ assert(!safeAppRequest({...creationSession,creating:null},"POST",relative,payload));
+ assert(!safeAppRequest({...creationSession,role:f.role},"POST",relative,payload));
+ assert(!safeAppRequest(creationSession,"POST",relative,{...payload,ano_letivo_id:id(9999)}));
  const {ids}=fixture(f);
  const session={f,ids,role:f.role,confirmation:rev};
  const route="/api/escolas/"+f.school_id+"/turmas/"+ids.target+"/atribuir-professor";
@@ -98,4 +106,26 @@ test("every created class requires the full exact active published matrix; missi
   assert.throws(()=>assertOffers(spec,[...fixture.slice(1),fixture[1]]),/FIXTURE_CANONICAL_MATRIX_MISMATCH/);
   assert.throws(()=>assertOffers(spec,[...fixture.slice(1),{id:id(9944),curso_matriz_id:id(9945)}]),/FIXTURE_CANONICAL_MATRIX_MISMATCH/);
  }
+});
+
+test("fixture lookup denies generated-code collision and duplicate tuple without any write",async()=>{
+ const f=SCENARIOS.alfa,spec=f.anchor;
+ const r1={read:async(table,select,filters)=>{assert.equal(table,"turmas");return filters.or?[{id:id(9991)}]:[];}};
+ await assert.rejects(()=>lookup(r1,f,spec),/FIXTURE_CODE_ALREADY_EXISTS/);
+ const r2={read:async(table,select,filters)=>filters.or?[]:filters.letra?[{id:id(9991)}]:[{id:id(9992)}]};
+ await assert.rejects(()=>lookup(r2,f,spec),/DUPLICATE_FIXTURE_TUPLE/);
+});
+test("exact offering readback also rejects lesson history and attendance",async()=>{
+ const f=SCENARIOS.beta,spec=f.anchor;
+ const offers=MATRIX_FIXTURES[spec.grade].ids.map((curso_matriz_id,i)=>({id:id(9500+i),curso_matriz_id,professor_id:null}));
+ const calls=[];
+ const reader={read:async(table,select,filters)=>{
+  calls.push(table);
+  if(table==="turma_disciplinas")return offers;
+  if(table==="aulas"){assert(filters.turma_disciplina_id.includes(offers[0].id));return [{id:id(9599)}];}
+  if(table==="frequencias"){assert.equal(filters.aula_id,"in.("+id(9599)+")");return [{id:id(9598)}];}
+  return [];
+ }};
+ await assert.rejects(()=>assertEmpty(reader,f,id(9999),spec),/FIXTURE_HAS_ATTENDANCE/);
+ assert(calls.includes("matriculas")&&calls.includes("avaliacoes")&&calls.includes("frequencias"));
 });
