@@ -18,7 +18,7 @@ test("o modo KLASSE é explícito e volta ao padrão sem perder o número", () =
   assert.equal(studentSearchValue(studentSearchQuery("", true)), "");
 });
 
-test("o selector existe na lista canónica da Secretaria e da Direcção Pedagógica", () => {
+test("as buscas do portal não apresentam selector de número interno", () => {
   const read = (path: string) => readFileSync(new URL(`../../src/${path}`, import.meta.url), "utf8");
   const shared = read("components/escola-admin/AlunosListClient.tsx");
   for (const page of [
@@ -28,8 +28,17 @@ test("o selector existe na lista canónica da Secretaria e da Direcção Pedagó
     assert.match(read(page), /import AlunosListClient from "@\/components\/escola-admin\/AlunosListClient"/);
     assert.match(read(page), /<AlunosListClient\b/);
   }
-  assert.match(shared, /<StudentSearchModeToggle query=\{q\}/);
-  assert.match(shared, /value=\{visibleQuery\}/);
+  for (const component of [
+    "components/escola-admin/AlunosListClient.tsx",
+    "components/secretaria/AlunosListClient.tsx",
+    "components/secretaria/AlunosSecretariaPage.tsx",
+    "components/CommandPalette.tsx",
+    "components/GlobalSearch.tsx",
+  ]) {
+    assert.doesNotMatch(read(component), /StudentSearchModeToggle|Número KLASSE…/);
+  }
+  assert.match(shared, /placeholder="Nome ou processo da escola…"/);
+  assert.match(shared, /value=\{q\}/);
   assert.match(shared, /searchParams\.set\("q", debouncedQ\.trim\(\)\)/);
   assert.match(shared, /loading \|\| changingSearchMode/);
 });

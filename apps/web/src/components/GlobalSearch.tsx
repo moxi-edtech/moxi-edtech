@@ -1,8 +1,5 @@
 "use client";
 
-import { StudentSearchModeToggle } from "@/components/shared/StudentSearchModeToggle";
-import { isKlasseStudentSearch, studentSearchQuery, studentSearchValue } from "@/lib/alunos/student-search-mode";
-
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpenCheck, BriefcaseBusiness, FileText, Loader2, RefreshCcw, Search, User, WalletCards } from "lucide-react";
@@ -33,15 +30,14 @@ export function GlobalSearch({ escolaId, placeholder, disabledText, portal, onAc
 
   return (
     <div className="relative w-full max-w-lg">
-      <div className="mb-1 flex justify-end"><StudentSearchModeToggle query={query} onChange={setQuery} disabled={isDisabled} /></div>
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <input
           type="text"
-          value={studentSearchValue(query)}
+          value={query}
           disabled={isDisabled}
           onChange={(e) => {
-            setQuery(studentSearchQuery(e.target.value, isKlasseStudentSearch(query)));
+            setQuery(e.target.value);
             setIsOpen(true);
           }}
           onFocus={() => setIsOpen(true)}
@@ -49,7 +45,7 @@ export function GlobalSearch({ escolaId, placeholder, disabledText, portal, onAc
           placeholder={
             isDisabled
               ? disabledText || "Associe-se a uma escola para pesquisar"
-              : isKlasseStudentSearch(query) ? "Número KLASSE…" : placeholder || ((portal === "secretaria" || portal === "operacoes")
+              : placeholder || ((portal === "secretaria" || portal === "operacoes")
                 ? "Pesquisar aluno ou candidato..."
                 : "Nome ou processo da escola…")
           }

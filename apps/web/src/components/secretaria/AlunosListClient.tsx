@@ -1,8 +1,7 @@
 // apps/web/src/components/secretaria/AlunosListClient.tsx
 "use client";
 
-import { StudentSearchModeToggle } from "@/components/shared/StudentSearchModeToggle";
-import { isKlasseStudentSearch, studentSearchQuery, studentSearchValue } from "@/lib/alunos/student-search-mode";
+import { isKlasseStudentSearch } from "@/lib/alunos/student-search-mode";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -320,17 +319,18 @@ export default function AlunosListClient() {
 
       {/* Table card */}
       <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
-        {/* Keep the student number mode beside the existing accessible filters. */}
         <div className="border-b border-border p-3 sm:p-4">
           <OperationalTableFilterBar
             label="Pesquisar alunos"
-            query={studentSearchValue(q)}
-            onQueryChange={(value) => setQ(studentSearchQuery(value, isKlasseStudentSearch(q)))}
-            placeholder={isKlasseStudentSearch(q) ? "Número KLASSE…" : "Nome ou processo da escola…"}
+            query={q}
+            onQueryChange={(value) => {
+              if (isKlasseStudentSearch(value) !== isKlasseStudentSearch(q)) setItems([]);
+              setQ(value);
+            }}
+            placeholder="Nome ou processo da escola…"
             activeFilters={Number(status !== "pendente") + Number(Boolean(q.trim()))}
             onClearFilters={() => { setQ(""); setStatus("pendente"); setPage(1); pageCursorsRef.current = [null]; }}
           >
-            <StudentSearchModeToggle query={q} onChange={(next) => { setItems([]); setQ(next); }} />
             <div role="group" aria-label="Filtrar alunos por estado" className="flex min-w-0 flex-wrap items-center gap-2">
               {statusOptions.map((option) => {
                 const active = status === option.value;

@@ -6,8 +6,7 @@ import React, {
 } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { StudentSearchModeToggle } from "@/components/shared/StudentSearchModeToggle";
-import { isKlasseStudentSearch, studentSearchQuery, studentSearchValue } from "@/lib/alunos/student-search-mode";
+import { isKlasseStudentSearch } from "@/lib/alunos/student-search-mode";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
@@ -807,13 +806,22 @@ export default function AlunosListClient({
   const [q,            setQ]            = useState(academicState?.q ?? "");
   const debouncedQ                       = useDebounce(q, 300);
   const klasseSearch = isKlasseStudentSearch(q);
-  const visibleQuery = studentSearchValue(q);
   const [resultKlasseSearch, setResultKlasseSearch] = useState(klasseSearch);
   const [alunos,       setAlunos]       = useState<Aluno[]>(initialAlunos);
   const [turmas,       setTurmas]       = useState<Turma[]>(initialTurmas);
   const [nextCursor,   setNextCursor]   = useState<string | null>(initialCursor);
   const [loading,      setLoading]      = useState(initialAlunos.length === 0);
   const changingSearchMode = klasseSearch !== resultKlasseSearch;
+
+  function handleStudentQueryChange(next: string) {
+    if (isKlasseStudentSearch(next) !== klasseSearch) {
+      setSelected(new Set());
+      setNextCursor(null);
+      setNextOffset(null);
+      setShowExport(false);
+    }
+    setQ(next);
+  }
   const [loadingMore,  setLoadingMore]  = useState(false);
   const [creating,     startCreate]     = useTransition();
   const [showForm,     setShowForm]     = useState(false);
@@ -1292,29 +1300,22 @@ export default function AlunosListClient({
               <input
                 type="search"
                 aria-label="Pesquisar alunos"
-                placeholder={klasseSearch ? "Número KLASSE…" : "Nome ou processo da escola…"}
+                placeholder="Nome ou processo da escola…"
                 className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-border bg-card
                   text-sm focus:outline-none focus:ring-2 focus:ring-klasse-gold/20
                   focus:border-klasse-gold shadow-sm"
-                value={visibleQuery}
-                onChange={e => setQ(studentSearchQuery(e.target.value, klasseSearch))}
+                value={q}
+                onChange={e => handleStudentQueryChange(e.target.value)}
               />
-              {visibleQuery && (
+              {q && (
                 <button type="button"
                   aria-label="Limpar pesquisa"
-                  onClick={() => setQ(studentSearchQuery("", klasseSearch))}
+                  onClick={() => handleStudentQueryChange("")}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground">
                   <X size={14} />
                 </button>
               )}
             </div>
-            <StudentSearchModeToggle query={q} onChange={next => {
-              setSelected(new Set());
-              setNextCursor(null);
-              setNextOffset(null);
-              setShowExport(false);
-              setQ(next);
-            }} />
             <button type="submit"
               className="rounded-xl border border-border bg-card px-4 py-2.5 text-sm
                 font-semibold text-muted-foreground hover:bg-muted shadow-sm transition-colors">
