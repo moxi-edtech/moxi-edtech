@@ -403,6 +403,11 @@ def deploy():
         raise
     print("Stage release",head,"Access perimeter only; application health NOT certified" if perimeter_only else "machine health passed; interactive QA still required")
     for worker,versions in attempted.items():print(worker,versions[0]["version_id"])
+    # Export only non-secret immutable deployment IDs after successful smoke.
+    if e.get("GITHUB_OUTPUT"):
+        with open(e["GITHUB_OUTPUT"],"a",encoding="utf-8") as output:
+            output.write("app_version="+attempted[WORKERS["web"]][0]["version_id"]+"\n")
+            output.write("auth_version="+attempted[WORKERS["auth"]][0]["version_id"]+"\n")
 
 if __name__=="__main__":
     cmd=sys.argv[1:]

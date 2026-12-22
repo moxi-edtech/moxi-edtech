@@ -10,6 +10,10 @@ on:
         description: "SHA completo do head aprovado e validado"
         required: true
         type: string
+      authenticated_qa:
+        description: "Entrar com perfis sintéticos Alfa/Beta e verificar isolamento e leitores"
+        type: boolean
+        default: false
       perimeter_only:
         description: "Só validar isolamento Access (sem atestar saúde da aplicação)"
         type: boolean
@@ -59,6 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_homologacao.py'
+          node --test scripts/ci/test_homologacao_qa.mjs
           python3 scripts/ci/cloudflare_homologacao.py candidate
           python3 scripts/ci/cloudflare_homologacao.py build-env
       - uses: actions/checkout@v4
@@ -92,6 +97,9 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech'
     needs: build
+    outputs:
+      app_version: ${{ steps.activate.outputs.app_version }}
+      auth_version: ${{ steps.activate.outputs.auth_version }}
     environment: cloudflare-homologacao
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -126,9 +134,40 @@ jobs:
       - name: Validate and extract exact staging artifact
         run: python3 scripts/ci/cloudflare_homologacao.py unpack stage-download/stage-release.tar.gz
       - name: Activate only existing staging Workers and roll back on failed smoke
+        id: activate
         env:
           STAGE_CF_API_TOKEN: ${{ secrets.KLASSE_HOMOLOGACAO_CF_API_TOKEN }}
           STAGE_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           STAGE_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/cloudflare_homologacao.py deploy
+  authenticated-qa:
+    if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech' && inputs.authenticated_qa
+    needs: deploy
+    environment: cloudflare-homologacao-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Validate QA contract and install pinned browser without credentials
+        run: |
+          node --test scripts/ci/test_homologacao_qa.mjs
+          npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Real synthetic profile and tenant smoke (read-only)
+        env:
+          KLASSE_CF_TARGET: homologacao
+          STAGE_HEAD: ${{ inputs.head_sha }}
+          STAGE_APP_VERSION: ${{ needs.deploy.outputs.app_version }}
+          STAGE_AUTH_VERSION: ${{ needs.deploy.outputs.auth_version }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_qa.mjs
