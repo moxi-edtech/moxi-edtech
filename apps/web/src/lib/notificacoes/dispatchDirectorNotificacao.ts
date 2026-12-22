@@ -18,6 +18,8 @@ const EVENTO_TIPO_MAP: Record<DirectorNotificacaoKey, string> = {
   NOTAS_CONCLUIDAS: "notas.concluidas_directores",
   REABERTURA_PEDIDA: "notas.reabertura_pedida",
   REABERTURA_DECIDIDA: "notas.reabertura_decidida",
+  PAUTA_ALUNOS_NOVOS_SEM_NOTAS: "pauta.alunos_novos_sem_notas",
+  PAUTA_TRIMESTRAL_DISPONIVEL: "pauta.trimestral_disponivel",
 };
 
 /**

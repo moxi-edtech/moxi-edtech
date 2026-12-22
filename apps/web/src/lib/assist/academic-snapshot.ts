@@ -11,7 +11,7 @@ import type { SetupBlocker } from "../setupStateContract";
 // setupContextualResolution, sem importar a cadeia client para o servidor).
 // Código novo só atravessa depois de entrar aqui deliberadamente.
 const ACADEMIC_CODES = new Set([
-  "GRADES_LAUNCH_PENDING", "ASSESSMENT_REALIZATION_PENDING",
+  "GRADES_LAUNCH_PENDING", "PAUTA_TRIMESTRAL_DISPONIVEL", "ASSESSMENT_REALIZATION_PENDING",
   "HORARIOS_SLOTS_MISSING", "HORARIOS_PUBLISH_MISSING",
   "TEAM_TEACHERS_MISSING", "TEAM_TEACHER_CONSISTENCY", "TEACHER_ASSIGNMENTS_MISSING",
   "TEACHER_ASSIGNMENT_MIRROR_PENDING", "TEACHER_ASSIGNMENT_INCONSISTENCY",

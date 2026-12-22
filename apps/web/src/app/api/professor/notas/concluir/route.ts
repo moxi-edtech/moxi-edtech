@@ -8,6 +8,8 @@ import {
   resolveAcademicYearContext,
 } from "@/lib/academic-year/context";
 import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
+import { dispatchPautaNotificacao } from "@/lib/notificacoes/pauta-notificacoes";
+import { formatTurmaNomeCompleto } from "@/lib/notificacoes/professor-digest";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -95,6 +97,27 @@ export async function POST(req: Request) {
       }, { status: error.code === "42501" ? 403 : error.code === "P0001" ? 409 : 503 });
     }
 
+    if (!(data as any)?.already_completed) {
+      // Pauta trimestral disponível: avisa DG+DP+professor, agrupado por
+      // pauta+trimestre (dedupe 24h), best-effort — nunca bloqueia concluir.
+      try {
+        const [{ data: turma }, { data: disciplina }] = await Promise.all([
+          supabase.from("turmas").select("nome, classe_num, turno, letra, cursos(nome)").eq("id", body.turma_id).eq("escola_id", escolaId).maybeSingle(),
+          supabase.from("disciplinas").select("nome").eq("id", body.disciplina_id).maybeSingle(),
+        ]);
+        await dispatchPautaNotificacao({
+          supabase, escolaId, caso: "disponivel",
+          turmaDisciplinaId: body.turma_disciplina_id, trimestre: body.trimestre,
+          turmaNome: turma ? formatTurmaNomeCompleto({ turmaNome: turma.nome, turmaClasseNum: turma.classe_num, turmaCursoNome: (turma as any).cursos?.nome ?? null, turmaTurno: turma.turno, turmaLetra: turma.letra }) : "Turma",
+          disciplinaNome: disciplina?.nome ?? "Disciplina",
+          professorUserId: auth.user.id,
+          actionUrl: `/api/secretaria/turmas/${body.turma_id}/pauta-trimestral?disciplinaId=${body.disciplina_id}&periodoNumero=${body.trimestre}&ano_letivo_id=${body.ano_letivo_id}`,
+          actorId: auth.user.id,
+        });
+      } catch (notifyError) {
+        console.error("[pauta-concluir] aviso pauta disponível falhou", notifyError);
+      }
+    }
     return NextResponse.json({
       ok: true,
       already_completed: Boolean((data as any)?.already_completed),
