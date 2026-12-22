@@ -68,6 +68,9 @@ jobs:
           if [[ "$STAGE_APP" == web ]]; then
             grep -Fq 'sourcemap: process.env.KLASSE_CF_TARGET !== "production"' apps/web/vite.config.ts
             sed -i 's/sourcemap: process.env.KLASSE_CF_TARGET !== "production"/sourcemap: false/' apps/web/vite.config.ts
+          else
+            grep -Fxq 'export default defineConfig({' apps/auth/vite.config.ts
+            sed -i '/^export default defineConfig({$/a\  build: { sourcemap: false },' apps/auth/vite.config.ts
           fi
           pnpm -C "apps/$STAGE_APP" build:vinext
       - name: Fail closed on any non-staging deployment metadata
