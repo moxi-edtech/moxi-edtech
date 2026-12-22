@@ -76,8 +76,10 @@ export async function GET(req: Request) {
         ? supabase.from("vw_relatorio_financeiro_escolar_capitacao_mensal").select("*").eq("escola_id", escolaId).eq("ano_letivo", anoLetivo)
         : Promise.resolve({ data: [], error: null }),
 
-      // 5. Despesas
-      supabase.from("financeiro_lancamentos").select("categoria, valor_total, status").eq("escola_id", escolaId).eq("tipo", "saida").eq("ano_referencia", anoLetivo),
+      // 5. Despesas: o modelo instalado não tem fonte de saídas (financeiro_tipo_transacao só tem
+      // 'debito' | 'credito'; o filtro 'saida' devolvia sempre vazio). Marcado como indisponível
+      // em vez de zero (ver despesasDisponivel na resposta).
+      Promise.resolve({ data: null as null | Array<{ categoria: string | null; valor_total: number | null }>, error: null }),
 
       // 6. Fluxo Mensal
       sessionId 
@@ -183,7 +185,8 @@ export async function GET(req: Request) {
     // Processamento Despesas
     const despesasMap: Record<string, { label: string, total: number, qtd: number }> = {};
     let totalDespesas = 0;
-    (despesasRes.data || []).forEach(d => {
+    const despesasDisponivel = despesasRes.data !== null;
+    (despesasRes.data ?? []).forEach(d => {
       const cat = d.categoria || 'outros';
       if (!despesasMap[cat]) despesasMap[cat] = { label: cat.charAt(0).toUpperCase() + cat.slice(1), total: 0, qtd: 0 };
       const val = Number(d.valor_total || 0);
@@ -200,7 +203,8 @@ export async function GET(req: Request) {
       porTurma,
       captacao: Object.values(captacaoMap),
       despesas: Object.values(despesasMap),
-      totalDespesas,
+      totalDespesas: despesasDisponivel ? totalDespesas : null,
+      despesasDisponivel,
       fluxoMensal: (fluxoMensalRes.data || []).map(f => ({
         mesRef: f.mes_ref,
         saldoAnterior: Number(f.saldo_anterior || 0),

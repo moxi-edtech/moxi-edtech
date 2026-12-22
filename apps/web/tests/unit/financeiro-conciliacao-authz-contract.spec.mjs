@@ -50,3 +50,18 @@ test('rota não trata data.ok=false como sucesso', () => {
   assert.match(route, /if \(result\.ok !== true\)/);
   assert.doesNotMatch(route, /message: 'Transação conciliada com sucesso!' \}\);\n\s*\}\s*\n\s*catch/);
 });
+
+const fluxoMigFile = readdirSync(migrationsDir).find((f) => f.endsWith('fluxo_mensal_debitos_nao_sao_saidas.sql'));
+const fluxoMig = readFileSync(resolve(migrationsDir, fluxoMigFile), 'utf8');
+const relatorioRoute = readFileSync(resolve(root, 'apps/web/src/app/api/financeiro/relatorios/escolar/full/route.ts'), 'utf8');
+
+test('fluxo mensal: débitos do ledger não contam como saídas nem reduzem o saldo', () => {
+  assert.match(fluxoMig, /0::numeric\(14,2\) AS saidas_total/);
+  assert.doesNotMatch(fluxoMig, /WHEN fl\.tipo = 'debito' THEN -fl\.valor/);
+  assert.doesNotMatch(fluxoMig, /FILTER \(WHERE fl\.tipo = 'debito'\)/);
+});
+
+test('relatório escolar: filtro inexistente tipo=saida removido e despesas marcadas indisponíveis', () => {
+  assert.doesNotMatch(relatorioRoute, /eq\("tipo", "saida"\)/);
+  assert.match(relatorioRoute, /despesasDisponivel/);
+});
