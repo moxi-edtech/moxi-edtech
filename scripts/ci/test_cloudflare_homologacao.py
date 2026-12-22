@@ -120,4 +120,15 @@ class StageTests(unittest.TestCase):
         self.assertEqual([w for w,_ in transitions],list(stage.WORKERS.values())+list(reversed(stage.WORKERS.values())))
         self.assertEqual(current,old)
 
+    def test_failed_second_upload_never_activates_first(self):
+        env={**CONTEXT,"CLOUDFLARE_ACCOUNT_ID":stage.ACCOUNT,"STAGE_CF_TOKEN_ID":"a"*32,
+             "STAGE_CF_API_TOKEN":"stage-token","STAGE_PERIMETER_ONLY":"true"}
+        token={"success":True,"result":{"status":"active","id":"a"*32}}
+        old=[{"version_id":"old","percentage":100}]
+        version={"items":[{"id":"new","annotations":{"workers/message":"GitHub homologacao "+HEAD+" 123.1"}}]}
+        with patch.dict(os.environ,env,clear=True),patch.object(stage,"get_json",return_value=token),patch.object(stage,"candidate"),patch.object(stage,"verify_config"),patch.object(stage,"subdomain"),patch.object(stage,"active",return_value={"versions":old}),patch.object(stage,"bindings",return_value=({"secret"},{})),patch.object(stage,"cf",return_value=version) as cf,patch.object(stage,"smoke"),patch.object(stage.subprocess,"run",side_effect=[MagicMock(returncode=0),MagicMock(returncode=1)]),self.assertRaisesRegex(RuntimeError,"upload failed"):
+            stage.deploy()
+        self.assertEqual(cf.call_args_list[0].args[0],"/workers/scripts/klasse-auth-homologacao/versions")
+        self.assertEqual(cf.call_count,1)
+
 if __name__=="__main__":unittest.main()

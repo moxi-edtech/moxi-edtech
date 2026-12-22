@@ -345,7 +345,7 @@ def deploy():
         subdomain(worker)
         old[worker]=active(worker)["versions"]
         old_bindings[app]=bindings(app,old[worker][0]["version_id"])
-        smoke(app,perimeter_only) # verify expected Access/app scope before any upload
+        smoke(app,True) # require the existing Access perimeter; allow recovery from broken application health
     try:
         for app,worker in WORKERS.items():
             candidate()
@@ -367,6 +367,10 @@ def deploy():
             require(len(uploaded)==1 and uploaded[0]!=old[worker][0]["version_id"],"Missing or ambiguous uploaded version")
             attempted[worker]=[{"version_id":uploaded[0],"percentage":100}]
             require(bindings(app,uploaded[0])==old_bindings[app],"Stage bindings changed before activation")
+            subdomain(worker)
+        # Verify both uploads and their binding sets before activating either Worker.
+        for app,worker in WORKERS.items():
+            candidate()
             subdomain(worker)
             require(active(worker)["versions"]==old[worker],"Stage deployment changed since upload")
             touched.append(worker)
