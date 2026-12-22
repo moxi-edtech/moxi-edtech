@@ -169,8 +169,17 @@ try{
      assert.deepEqual(await legacyWrites(),[],"review must not write");
      await legacyPanel.getByRole("button",{name:"Reconhecer aula conjunta",exact:true}).click();
      assert.deepEqual(await legacyWrites(),[],"review must not write");
-     await legacyPanel.getByRole("button",{name:"Confirmar aula conjunta existente",exact:true}).click();
-     await legacyPanel.getByText("Aula conjunta reconhecida. Os horários e registos anteriores mantêm-se.",{exact:true}).waitFor();
+     // This harness's Next refresh stub deliberately hard reloads the route.
+     // Assert the saved canonical readback, not a transient toast which that
+     // reload may remove before Playwright observes it.
+     await Promise.all([
+      page.waitForNavigation({waitUntil:"domcontentloaded"}),
+      legacyPanel.getByRole("button",{name:"Confirmar aula conjunta existente",exact:true}).click(),
+     ]);
+     await page.getByRole("button",{name:"Horário de 10.ª A",exact:true}).click();
+     await legacyEditor.locator("[data-timetable-slot]").first().getByRole("button",{name:"Separar",exact:true}).click();
+     await legacyPanel.getByText("Aula conjunta activa de Matemática",{exact:true}).waitFor();
+     assert.equal(await legacyPanel.getByRole("button",{name:"Reconhecer aula conjunta",exact:true}).count(),0);
      await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
      const writes=await legacyWrites();
      assert.equal(writes.length,1,"one confirmed metadata write, no board write");
