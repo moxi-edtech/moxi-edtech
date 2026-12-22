@@ -54,8 +54,14 @@ BEGIN
  a:=public.klasse_institutional_membership_authority(s);
  IF a IS NULL OR coalesce(a->'capabilities' ?| required,false)
  THEN RAISE EXCEPTION 'disabled school gates bypassed'; END IF;
+ RESET ROLE;
+ -- The fixture installs the real live-session guard during later PG17 tests.
+ -- Revoke the actual disposable session, not merely the old fixture flag.
+ DELETE FROM auth.sessions WHERE id='a7000000-0000-4000-8000-000000000098' AND user_id=actor;
+ IF NOT FOUND THEN RAISE EXCEPTION 'missing disposable session to revoke'; END IF;
  PERFORM set_config('fixture.live','false',true);
- IF public.klasse_institutional_membership_authority(s) IS NOT NULL THEN RAISE EXCEPTION 'revoked session returned authority'; END IF;
+ SET LOCAL ROLE authenticated;
+ IF coalesce(public.klasse_auth_session_live(),false) OR public.klasse_institutional_membership_authority(s) IS NOT NULL THEN RAISE EXCEPTION 'revoked session returned authority'; END IF;
  RESET ROLE;
 END $check$;
 ROLLBACK;
