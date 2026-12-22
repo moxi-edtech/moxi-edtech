@@ -106,6 +106,34 @@ class OfficialSlotIntegrity(unittest.TestCase):
         result = self.psql(f"UPDATE public.horario_slots SET retired_at=now() WHERE id='{SLOT_T}';")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_installer_refuses_concurrent_writer_without_partial_install(self):
+        self.assertEqual(self.psql(SCHEMA).returncode, 0)
+        args = ["psql", "-q", "-X", "-v", "ON_ERROR_STOP=1",
+                *shlex.split(os.environ["KLASSE_DISPOSABLE_PG"])]
+        writer = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True)
+        try:
+            writer.stdin.write("BEGIN; LOCK TABLE public.quadro_horarios IN ROW EXCLUSIVE MODE; SELECT 'writer_locked';\\n")
+            writer.stdin.flush()
+            # An independently observed table lock, not a fixed sleep.
+            import time
+            for _ in range(40):
+                locked = self.scalar("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation='public.quadro_horarios'::regclass AND mode='RowExclusiveLock' AND granted)")
+                if locked == "t":
+                    break
+                time.sleep(.1)
+            else:
+                self.fail("writer did not obtain its lock")
+            result = self.psql(None, CANDIDATE)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("could not obtain lock", result.stderr)
+            self.assertEqual(self.scalar("SELECT to_regprocedure('internal.horario_official_slot_integrity_check()') IS NULL"), "t")
+        finally:
+            writer.stdin.write("ROLLBACK;\\n\\\\q\\n")
+            writer.stdin.flush()
+            writer.communicate(timeout=30)
+        self.assertEqual(self.psql(None, CANDIDATE).returncode, 0)
+
     def test_installer_refuses_when_invariant_already_broken(self):
         self.assertEqual(self.psql(SCHEMA).returncode, 0)
         self.assertEqual(self.psql(f"UPDATE public.horario_slots SET retired_at=now() WHERE id='{SLOT1}';").returncode, 0)

@@ -11,6 +11,7 @@
 -- horario_guard_row_lock (lock, mantem 40001) e convertem para PT409:
 -- nenhum precisa de alteracao.
 BEGIN;
+SET LOCAL lock_timeout = '4s';
 DO $pre$
 BEGIN
   IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('internal.horario_current_slot_id(uuid,uuid)'))
@@ -23,13 +24,15 @@ END $pre$;
 CREATE FUNCTION pg_temp.horario_slot_stale_patch(p_sig text,p_md5 text[],p_pairs jsonb,p_optional boolean)
 RETURNS void LANGUAGE plpgsql AS $patch$
 DECLARE fn regprocedure; src text; ddl text; pair jsonb; n integer;
+  keep_owner oid; keep_acl aclitem[]; keep_definer boolean;
 BEGIN
   fn:=to_regprocedure(p_sig);
   IF fn IS NULL THEN
     IF p_optional THEN RAISE NOTICE 'horario slot stale: % ausente, ignorada.',p_sig; RETURN; END IF;
     RAISE EXCEPTION 'horario slot stale: % ausente; reconciliar.',p_sig;
   END IF;
-  SELECT prosrc,pg_get_functiondef(oid) INTO STRICT src,ddl FROM pg_proc WHERE oid=fn;
+  SELECT prosrc,pg_get_functiondef(oid),proowner,proacl,prosecdef
+    INTO STRICT src,ddl,keep_owner,keep_acl,keep_definer FROM pg_proc WHERE oid=fn;
   IF NOT (md5(btrim(src))=ANY(p_md5)) THEN
     RAISE EXCEPTION 'horario slot stale: predecessor divergente em % (md5 %); reconciliar.',p_sig,md5(btrim(src));
   END IF;
@@ -41,6 +44,10 @@ BEGIN
     ddl:=replace(ddl,pair->>0,pair->>1);
   END LOOP;
   EXECUTE ddl;
+  IF EXISTS (SELECT 1 FROM pg_proc WHERE oid=fn AND
+    (proowner<>keep_owner OR proacl IS DISTINCT FROM keep_acl OR prosecdef<>keep_definer)) THEN
+    RAISE EXCEPTION 'horario slot stale: privilegios divergentes em %.',p_sig;
+  END IF;
 END $patch$;
 -- flush: predecessor = producao apos #836 (21/12 21:02 UTC). O payload continua a ser
 -- resolvido pelo bloco da #836 (substituto so com a mesma hora; hora diferente -> PT409

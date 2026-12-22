@@ -18,6 +18,12 @@
 BEGIN;
 SET LOCAL lock_timeout = '4s';
 
+-- Keep the precheck and trigger installation in one write-free window.
+-- These are metadata locks; readers continue, and a busy school aborts
+-- this rollout immediately rather than queuing operational writers.
+LOCK TABLE public.horario_slots, public.horario_versoes, public.quadro_horarios
+  IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+
 DO $pre$
 BEGIN
   IF to_regclass('public.horario_slots') IS NULL OR to_regclass('public.horario_versoes') IS NULL
