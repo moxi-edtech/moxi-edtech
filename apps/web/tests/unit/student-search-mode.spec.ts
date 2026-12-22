@@ -33,3 +33,12 @@ test("o selector existe na lista canónica da Secretaria e da Direcção Pedagó
   assert.match(shared, /searchParams\.set\("q", debouncedQ\.trim\(\)\)/);
   assert.match(shared, /loading \|\| changingSearchMode/);
 });
+
+test("student search release keeps the private-reader attestation in the same transaction", () => {
+  const sql = readFileSync(new URL("../../../../supabase/ops/candidates/student_search_separate_identifiers_v1.sql", import.meta.url), "utf8");
+  assert.equal((sql.match(/^COMMIT;$/gm) ?? []).length, 1);
+  assert.match(sql, /END \$student_process\$;[\s\S]*DO \$student_search_attestation\$/);
+  assert.match(sql, /reader_fingerprint IS DISTINCT FROM reviewed/);
+  assert.match(sql, /pedagogical_read_boundary_ready\(\) IS DISTINCT FROM true/);
+  assert.match(sql, /END \$student_search_attestation\$;\s*COMMIT;\s*$/);
+});

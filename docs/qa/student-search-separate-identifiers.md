@@ -14,3 +14,7 @@ O número de processo da escola é a referência padrão. Uma consulta que é um
 - Exercitar a lista partilhada usada pelas rotas da Secretaria e da Direcção Pedagógica: introduzir um número com colisão, alternar para Nº KLASSE sem redigitar, confirmar que o resultado antigo desaparece e voltar ao processo da escola. Limpar o valor em Nº KLASSE mantém o modo e não lista alunos.
 - Teste do cliente mantém números com zeros, alterna o modo sem perder o valor e mantém a consulta normal sem marcador.
 - Ordem: confirmar hashes na instalação, aplicar só `student_search_separate_identifiers_v1.sql`, publicar selector de forma coordenada. Medir pesquisa exacta no KLASSE e repetir a prova de colisão com dados de teste. Não executar junto do candidato anterior, que já está activo.
+
+### Atestação de privacidade
+
+O leitor pedagógico tem uma versão fixada na atestação de privacidade. Alterar o leitor sem actualizar a referência devolve 503 no portal mesmo quando a RPC, isoladamente, responde. O incremento altera na mesma transacção apenas a referência ao corpo revisto, preserva a atestação e exige todas as verificações de RLS, Storage, funções e permissões. Nunca activar o leitor ignorando a atestação. A prova do SQL completo requer o esquema de homologação; o fixture sintético só prova o comportamento dos leitores e não simula a atestação.

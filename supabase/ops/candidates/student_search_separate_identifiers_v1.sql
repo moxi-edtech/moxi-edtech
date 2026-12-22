@@ -182,4 +182,33 @@ BEGIN
     END IF;
   END LOOP;
 END $student_process$;
+
+-- The private-reader attestation pins the exact reviewed student reader.
+-- Change only that pin; retain every RLS/Storage check and fail closed.
+DO $student_search_attestation$
+DECLARE
+  guard_oid regprocedure := to_regprocedure('klasse_private.pedagogical_read_boundary_ready()');
+  reader_oid regprocedure := to_regprocedure('public.klasse_pedagogical_students_page_v1(uuid,uuid,jsonb)');
+  baseline text := '192d7138b8393c28c4133862834fcfdd';
+  reviewed text := 'e431e348f2eb468ec77088fad8908035';
+  ddl text; fingerprint text; reader_fingerprint text;
+  keep_owner oid; keep_acl aclitem[]; keep_definer boolean;
+BEGIN
+  SELECT pg_get_functiondef(oid),md5(prosrc),proowner,proacl,prosecdef
+    INTO STRICT ddl,fingerprint,keep_owner,keep_acl,keep_definer FROM pg_proc WHERE oid=guard_oid;
+  SELECT md5(btrim(prosrc)) INTO STRICT reader_fingerprint FROM pg_proc WHERE oid=reader_oid;
+  IF fingerprint IS DISTINCT FROM '4e00ceacac980caea597fa7ca41488de'
+    OR reader_fingerprint IS DISTINCT FROM reviewed
+    OR length(ddl)-length(replace(ddl,baseline,''))<>length(baseline) THEN
+    RAISE EXCEPTION 'Student search privacy attestation predecessor mismatch';
+  END IF;
+  EXECUTE replace(ddl,baseline,reviewed);
+  IF EXISTS(SELECT 1 FROM pg_proc WHERE oid=guard_oid AND
+    (proowner<>keep_owner OR proacl IS DISTINCT FROM keep_acl OR prosecdef<>keep_definer)) THEN
+    RAISE EXCEPTION 'Student search privacy attestation changed privileges';
+  END IF;
+  IF klasse_private.pedagogical_read_boundary_ready() IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Student search privacy boundary is not ready';
+  END IF;
+END $student_search_attestation$;
 COMMIT;
