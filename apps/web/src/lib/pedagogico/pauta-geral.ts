@@ -190,12 +190,10 @@ export async function buildPautaGeralPayload({
     { numero: number; nome: string; idade: number | "-"; sexo: string }
   >()
   // As notas são indexadas pela matrícula, não pelo aluno: nunca misturar IDs.
-  const matriculaIdPorAluno = new Map<string, string>()
   matriculaRows.forEach((row: any, index: number) => {
     const aluno = row.alunos
     const numero = row.numero_chamada ?? index + 1
     const sexoRaw = (aluno?.sexo ?? "").toString().toUpperCase()
-    matriculaIdPorAluno.set(aluno.id, row.id)
     alunoInfo.set(aluno.id, {
       numero,
       nome: aluno?.nome ?? "Sem nome",
