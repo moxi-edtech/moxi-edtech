@@ -113,7 +113,7 @@ test("professor: só as suas pendências, agrupadas num e-mail, com link", () =>
   assert.equal(plan.send, true);
   assert.equal(plan.marco, "3d");
   assert.match(plan.subject ?? "", /2 pautas/);
-  assert.match(plan.text ?? "", /10\.ª A · Matemática: 5 notas em falta/);
+  assert.match(plan.text ?? "", /10\.ª A — Matemática: 5 notas em falta/);
   assert.match(plan.text ?? "", /Lançar: https:\/\/app\.klasse\.ao\/lancar\/1/);
   assert.doesNotMatch(plan.text ?? "", /Química|9\.ª D|8\.ª E/);
 });
