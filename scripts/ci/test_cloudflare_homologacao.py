@@ -56,6 +56,59 @@ class StageTests(unittest.TestCase):
         with patch.dict(os.environ,CONTEXT,clear=True),patch.object(stage,"gh",side_effect=[pr,{"workflow_runs":[run]},{"total_count":1,"workflow_runs":[run]},jobs]):
             stage.candidate()
 
+    def check_replay(self, accept="true", run=None, jobs=None, total=None):
+        path=".github/workflows/klasse-connect-full-schema.yml"
+        pr={"state":"open","draft":False,"head":{"sha":HEAD,"repo":{"full_name":stage.REPO}},
+              "base":{"ref":"main","repo":{"full_name":stage.REPO}}}
+        green={"id":1,"head_sha":HEAD,"event":"pull_request","pull_requests":[{"number":840}],
+               "workflow_id":99,"run_number":1,"run_attempt":1,"status":"completed","conclusion":"success"}
+        replay={**green,"id":2,"workflow_id":100,"path":path,"conclusion":"failure",**(run or {})}
+        if jobs is None:jobs=[self.replay_job(),{"name":"web-contract","conclusion":"success"}]
+        validate={"jobs":[{"name":"validate","conclusion":"success","steps":[{"name":"Full web unit suite before merge (no exclusions)","conclusion":"success"}]}]}
+        def gh(url):
+            if url.startswith("/pulls/"):return pr
+            if "cloudflare-production.yml" in url:return {"workflow_runs":[green]}
+            if url.startswith("/actions/runs?"):return {"total_count":2,"workflow_runs":[green,replay]}
+            if url.startswith("/actions/runs/2/"):return {"total_count":len(jobs) if total is None else total,"jobs":jobs}
+            if url.startswith("/actions/runs/1/"):return validate
+            raise AssertionError(url)
+        with patch.dict(os.environ,{**CONTEXT,"STAGE_ACCEPT_REPLAY_FAILURE":accept},clear=True),patch.object(stage,"gh",side_effect=gh):
+            stage.candidate()
+
+    def replay_job(self, step=None, **overrides):
+        name=stage.REPLAY_STEPS[".github/workflows/klasse-connect-full-schema.yml"]
+        return {"name":"full-schema","conclusion":"failure","steps":[{"name":"Set up job","conclusion":"success"},
+                {"name":step or name,"conclusion":"failure"},{"name":"later","conclusion":"skipped"}],**overrides}
+
+    def test_replay_failure_accepted_only_when_requested(self):
+        self.check_replay()
+        for accept in ("false","","TRUE","1"):
+            with self.subTest(accept=accept),self.assertRaisesRegex(RuntimeError,"not green"):self.check_replay(accept=accept)
+
+    def test_replay_exception_never_hides_another_failure(self):
+        job=self.replay_job
+        two=job(); two["steps"]=two["steps"]+[{"name":"other","conclusion":"failure"}]
+        cases={"other workflow":{"run":{"path":".github/workflows/klasse-portal-consolidation.yml"}},
+               "missing path":{"run":{"path":None}},
+               "still running":{"run":{"status":"in_progress","conclusion":None}},
+               "cancelled":{"run":{"conclusion":"cancelled"}},
+               "timed out":{"run":{"conclusion":"timed_out"}},
+               "other step":{"jobs":[job(step="Stage audited historical replay and compile forward migration")]},
+               "two steps":{"jobs":[two]},
+               "no steps":{"jobs":[job(steps=[])]},
+               "other job":{"jobs":[job(name="web-contract")]},
+               "second failed job":{"jobs":[job(),{"name":"web-contract","conclusion":"failure"}]},
+               "pending job":{"jobs":[job(),{"name":"web-contract","conclusion":None}]},
+               "truncated jobs":{"total":101},"no jobs":{"jobs":[]}}
+        for name,case in cases.items():
+            with self.subTest(name),self.assertRaisesRegex(RuntimeError,"not green"):self.check_replay(**case)
+
+    def test_replay_steps_exist_in_workflows(self):
+        for path,step in stage.REPLAY_STEPS.items():
+            text=(stage.ROOT/path).read_text()
+            self.assertIn("\n  full-schema:\n",text)
+            self.assertEqual(text.count("- name: "+step+"\n"),1)
+
     def test_path_traversal_rejected(self):
         for name in ("/etc/passwd","auth/../secrets","auth\\..\\secrets","./x","x//y"):
             with self.subTest(name=name),self.assertRaises(RuntimeError):stage.safe_name(name)
