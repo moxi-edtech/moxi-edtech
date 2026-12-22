@@ -80,9 +80,11 @@ function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,
  const faltaCount=teacher.em_falta.length;
  const chip=faltaCount>0
   ?{text:"Faltam "+pautasLabel(faltaCount),cls:"bg-amber-500/15 text-amber-800 dark:text-amber-300"}
+  :teacher.indisponivel>0
+  ?{text:"Pautas por verificar",cls:"bg-amber-500/15 text-amber-800 dark:text-amber-300"}
   :teacher.pautas_total>0
   ?{text:"Terminou tudo",cls:"bg-klasse-green/10 text-klasse-green dark:text-emerald-300"}
-  :{text:"Sem pautas para lançar",cls:"bg-muted text-muted-foreground"};
+  :{text:teacher.sem_alunos>0?"Sem alunos elegíveis":"Sem pautas para lançar",cls:"bg-muted text-muted-foreground"};
  return <article className="rounded-xl border border-border bg-card p-3 shadow-sm">
   <div className="flex flex-wrap items-center gap-3">
    <span aria-hidden="true" className={"flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-bold "+(teacher.professor_id?"bg-klasse-green/10 text-klasse-green dark:text-emerald-300":"bg-muted text-muted-foreground")}>{teacher.professor_id?initials(name):"—"}</span>
@@ -92,9 +94,9 @@ function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,
      {teacher.nome_divergente&&<span className="text-xs font-normal text-muted-foreground">nome registado de formas diferentes</span>}
     </p>
     <div className="mt-1.5 flex items-center gap-2">
-     <div className="w-36 max-w-[45%]"><ProgressBar value={teacher.concluidas} total={teacher.pautas_total} label={"Pautas concluídas de "+name}/></div>
+     {teacher.pautas_total>0&&<div className="w-36 max-w-[45%]"><ProgressBar value={teacher.concluidas} total={teacher.pautas_total} label={"Pautas concluídas de "+name}/></div>}
      <p className="text-xs tabular-nums text-muted-foreground">
-      {teacher.pautas_total>0?<><strong className="text-foreground">{teacher.concluidas}/{teacher.pautas_total}</strong> pautas</>:"Sem pautas"}
+      {teacher.pautas_total>0?<><strong className="text-foreground">{teacher.concluidas}/{teacher.pautas_total}</strong> pautas</>:"Sem pautas elegíveis confirmadas"}
       {teacher.missing_total>0&&<> · <strong className="text-foreground">{teacher.missing_total}</strong> notas por lançar</>}
       {apart&&<> · {apart}</>}
      </p>
@@ -125,7 +127,7 @@ function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,
      <th scope="row" className="px-3 py-2 text-left font-semibold">{pauta.turma_nome??"Turma"}</th>
      <td className="px-3 py-2">{pauta.disciplina_nome??"Disciplina"}</td>
      <td className="px-3 py-2"><span className={"rounded-full px-2.5 py-0.5 text-[11px] font-bold "+estadoChip(pauta.estado)}>{pauta.estado==="notas_pendentes"?"Por lançar":"Por concluir"}</span></td>
-     <td className="px-3 py-2 text-right font-bold tabular-nums">{pauta.missing!=null&&pauta.missing>0?pauta.missing:"—"}</td>
+     <td className="px-3 py-2 text-right font-bold tabular-nums">{pauta.missing??<span aria-label="Indisponível" title="Indisponível">—</span>}</td>
      <td className="px-3 py-1.5 text-right">
       <button type="button" onClick={event=>onConsultar(pauta,teacher.professor_nome,event.currentTarget)}
        aria-label={"Consultar notas de "+(pauta.disciplina_nome??"disciplina")+", "+(pauta.turma_nome??"turma")}
@@ -208,8 +210,12 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
  const termo=searchKey(teacherSearch);
  const filtra=(lista:Teacher[])=>termo?lista.filter(t=>searchKey(t.professor_nome??"Sem professor atribuído").includes(termo)):lista;
  const faltam=teachers?[...filtra(teachers.professores.faltam)].sort(byTeacherPriority):[];
- const terminaram=teachers?filtra(teachers.professores.terminaram):[];
- const semPautas=teachers?filtra(teachers.professores.sem_pautas_accionaveis):[];
+ // The canonical aggregate excludes unavailable and empty offerings from
+ // actionable totals. Never turn an unverified offering into completion.
+ const terminaramConfirmados=teachers?teachers.professores.terminaram.filter(t=>t.indisponivel===0):[];
+ const terminaram=filtra(terminaramConfirmados);
+ const porVerificar=teachers?filtra([...teachers.professores.terminaram,...teachers.professores.sem_pautas_accionaveis].filter(t=>t.indisponivel>0)):[];
+ const semPautas=teachers?filtra(teachers.professores.sem_pautas_accionaveis.filter(t=>t.indisponivel===0)):[];
  const semProfessor=teachers?.professores.sem_professor&&(!termo||searchKey("Sem professor atribuído").includes(termo))?teachers.professores.sem_professor:null;
  const tabBtn=(valor:"faltam"|"terminaram",rotulo:string,count:number)=><button type="button" role="tab" aria-selected={tab===valor} onClick={()=>setTab(valor)}
   className={"inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 "+(tab===valor?"bg-klasse-green font-bold text-background":"text-muted-foreground hover:text-foreground")}>
@@ -223,16 +229,16 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
    <div className="flex flex-wrap items-start gap-3">
     <div className="min-w-[220px] flex-1">
      <p className="text-xs font-bold uppercase tracking-wide opacity-80">{headline.trimestre}.º trimestre</p>
-     <p className="mt-1 text-lg font-bold leading-tight">{summary.concluida} de {pautasAccionaveis} pautas concluídas</p>
+     <p className="mt-1 text-lg font-bold leading-tight">{pautasAccionaveis>0?<>{summary.concluida} de {pautasAccionaveis} pautas concluídas</>:summary.indisponivel>0?"Conclusão por verificar":"Sem pautas elegíveis para concluir"}</p>
      <p className="mt-0.5 text-sm opacity-90 md:hidden">{gradeLaunchSummaryLabel(headline.summary)}</p>
-     <p className="mt-0.5 hidden text-sm opacity-90 md:block">{summary.notas_pendentes} com notas por lançar · {summary.por_concluir} prontas para concluir</p>
+     <p className="mt-0.5 hidden text-sm opacity-90 md:block">{summary.notas_pendentes} com notas por lançar · {summary.por_concluir} prontas para concluir{summary.sem_alunos>0&&<> · {summary.sem_alunos} sem alunos elegíveis</>}{summary.indisponivel>0&&<> · {summary.indisponivel} por verificar</>}</p>
     </div>
     {prazoLabel&&<p className={"inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-bold "+(prazoUrgente?"bg-klasse-gold text-klasse-gold-900":"bg-background/15")}>
      <CalendarClock size={16} aria-hidden="true"/>{prazoLabel}</p>}
    </div>
-   <div className="mt-3"><ProgressBar dark value={summary.concluida} total={pautasAccionaveis} label="Pautas concluídas na escola"/></div>
+   {pautasAccionaveis>0&&<div className="mt-3"><ProgressBar dark value={summary.concluida} total={pautasAccionaveis} label="Pautas concluídas na escola"/></div>}
    {teachers&&<div className="mt-3 flex flex-wrap gap-2 text-sm">
-    <span className="rounded-xl bg-background/10 px-3 py-2"><strong className="tabular-nums">{teachers.professores.terminaram.length}</strong> professores terminaram</span>
+    <span className="rounded-xl bg-background/10 px-3 py-2"><strong className="tabular-nums">{terminaramConfirmados.length}</strong> professores terminaram</span>
     <span className="rounded-xl bg-background/10 px-3 py-2"><strong className="tabular-nums">{teachers.professores.faltam.length}</strong> ainda faltam</span>
     <span className="rounded-xl bg-background/10 px-3 py-2 md:hidden"><strong className="tabular-nums">{summary.notas_pendentes}</strong> pautas com notas por lançar</span>
    </div>}
@@ -281,9 +287,14 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
   :view==="professores"&&teachers?<div className="space-y-3">
    {tab==="faltam"?<>
     {semProfessor&&teacherCard(semProfessor)}
-    {faltam.length===0&&!semProfessor?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">{termo?"Nenhum professor corresponde à pesquisa.":"Nenhum professor com pautas por terminar."}</p>:faltam.map(teacherCard)}
+    {faltam.length===0&&!semProfessor&&porVerificar.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">{termo?"Nenhum professor corresponde à pesquisa.":"Nenhum professor com pautas por terminar."}</p>:faltam.map(teacherCard)}
+    {porVerificar.length>0&&<section className="space-y-2 pt-2">
+     <h3 className="text-sm font-semibold text-muted-foreground">Pautas por verificar ({porVerificar.length} professores)</h3>
+     <p className="text-xs text-muted-foreground">Há pautas indisponíveis. Não é possível confirmar a conclusão. Actualize a consulta.</p>
+     {porVerificar.map(teacherCard)}
+    </section>}
    </>:<>
-    {terminaram.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">{termo?"Nenhum professor corresponde à pesquisa.":"Nenhum professor terminou todas as pautas ainda."}</p>:terminaram.map(teacherCard)}
+    {terminaram.length===0&&semPautas.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">{termo?"Nenhum professor corresponde à pesquisa.":"Nenhum professor terminou todas as pautas ainda."}</p>:terminaram.map(teacherCard)}
     {semPautas.length>0&&<section className="space-y-2 pt-2">
      <h3 className="text-sm font-semibold text-muted-foreground">Sem pautas para lançar neste trimestre ({semPautas.length})</h3>
      {semPautas.map(teacherCard)}
@@ -307,7 +318,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
      </th>
      <td className="px-3 py-2.5">{row.professor_nome??"Sem professor atribuído"}</td>
      <td className="px-3 py-2.5"><span className={"rounded-full px-2.5 py-0.5 text-[11px] font-bold "+estadoChip(row.estado)}>{labels[row.estado]}</span></td>
-     <td className="px-3 py-2.5 text-right font-bold tabular-nums">{row.missing!=null&&row.missing>0?row.missing:"—"}</td>
+     <td className="px-3 py-2.5 text-right font-bold tabular-nums">{row.missing??<span aria-label="Indisponível" title="Indisponível">—</span>}</td>
      <td className="px-3 py-2"><div className="flex justify-end gap-2">
       {row.componentes&&row.estado!=="indisponivel"&&<button type="button" aria-expanded={expanded===row.id} onClick={()=>setExpanded(expanded===row.id?null:row.id)} className="inline-flex min-h-10 items-center rounded-xl border border-border px-3 text-sm font-medium hover:border-klasse-gold/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30">Componentes</button>}
       <button type="button" onClick={()=>openPauta({id:row.id,turma_id:row.turma_id,disciplina_id:row.disciplina_id,turma_nome:row.turma_nome,disciplina_nome:row.disciplina_nome,professor_nome:row.professor_nome,estado:row.estado,missing:row.missing,anoLetivoId:result.anoLetivoId,trimestre:result.trimestre})}

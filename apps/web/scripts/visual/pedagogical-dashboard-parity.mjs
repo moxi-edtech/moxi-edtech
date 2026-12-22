@@ -79,6 +79,40 @@ try{
      await page.waitForFunction(el=>document.activeElement===el,await trigger.elementHandle(),{timeout:3000});
      row.modals.push({name,title,bounds,closed:true,focusRestored:true});
     }
+    if(width===1440){
+     // The same real components in both roles: an unavailable reader must
+     // never be reported as zero, and a no-enrolment teacher is not finished.
+     await page.goto(base+"/?module=dashboard&role="+role+"&gradeState=partial",{waitUntil:"domcontentloaded"});
+     await page.getByRole("button",{name:/^Conclusão das notas/i}).first().click();
+     const dialog=page.getByRole("dialog");
+     const ana=dialog.getByRole("article").filter({hasText:"Ana Fictícia"});
+     const berta=dialog.getByRole("article").filter({hasText:"Berta Fictícia"});
+     await berta.getByText("Pautas por verificar",{exact:true}).waitFor();
+     assert.doesNotMatch(await berta.innerText(),/Terminou tudo/);
+     assert.match(await dialog.getByRole("tab",{name:/Terminaram tudo/}).innerText(),/0$/);
+     await ana.getByRole("button",{name:"Ver situação do professor"}).click();
+     const situacao=ana.getByRole("region",{name:"Situação do professor"});
+     await situacao.getByText(/Indisponível: Aulas previstas/).waitFor();
+     await situacao.getByText(/A zero: Aulas finalizadas/).waitFor();
+     await situacao.getByText("Dados de notas indisponíveis neste trimestre.",{exact:true}).waitFor();
+     await situacao.getByText("Dados dos planos de aula indisponíveis.",{exact:true}).waitFor();
+     await situacao.getByText("Sem pedidos nem autorizações de reabertura neste trimestre.",{exact:true}).waitFor();
+     assert.equal(await situacao.getByText("Sem aulas nem chamadas registadas hoje.",{exact:true}).count(),0);
+     assert.equal(await situacao.getByText("Nada por rever nem pedidos de reabertura neste trimestre.",{exact:true}).count(),0);
+     await dialog.getByRole("tab",{name:/Terminaram tudo/}).click();
+     const carla=dialog.getByRole("article").filter({hasText:"Carla Fictícia"});
+     await carla.getByText("Sem alunos elegíveis",{exact:true}).waitFor();
+     assert.doesNotMatch(await carla.innerText(),/Terminou tudo/);
+     await carla.getByRole("button",{name:"Ver situação do professor"}).click();
+     const zero=carla.getByRole("region",{name:"Situação do professor"});
+     await zero.getByText("Sem aulas nem chamadas registadas hoje.",{exact:true}).waitFor();
+     await zero.getByText("Nada por rever nem pedidos de reabertura neste trimestre.",{exact:true}).waitFor();
+     await zero.getByText("Sem alunos elegíveis",{exact:true}).waitFor();
+     assert.equal(await zero.getByText(/Dados de .* indisponíveis/).count(),0);
+     await page.keyboard.press("Escape");
+     await dialog.waitFor({state:"hidden"});
+     row.gradeStates={partialUnavailable:true,zeroDistinct:true,noEnrolmentNotComplete:true};
+    }
     const classListUrl=base+"/?module=turmas&role="+role+"&q=teste";
     await page.goto(classListUrl,{waitUntil:"domcontentloaded"});
     const filter=page.getByRole("textbox",{name:"Pesquisar turma"});

@@ -7,6 +7,8 @@ export type GradeLaunchSummary = {
   concluida?: number | null;
   por_concluir?: number | null;
   notas_pendentes?: number | null;
+  sem_alunos?: number | null;
+  indisponivel?: number | null;
 };
 
 const count = (value: number | null | undefined): number =>
@@ -18,11 +20,15 @@ export function gradeLaunchSummaryLabel(summary: GradeLaunchSummary | null | und
   const porConcluir = count(summary.por_concluir);
   const porLancar = count(summary.notas_pendentes);
   const concluidas = count(summary.concluida);
-  if (!porConcluir && !porLancar && !concluidas) return "Sem pautas neste trimestre.";
+  const semAlunos = count(summary.sem_alunos);
+  const indisponiveis = count(summary.indisponivel);
+  if (!porConcluir && !porLancar && !concluidas && !semAlunos && !indisponiveis) return "Sem pautas neste trimestre.";
   const parts: string[] = [];
   if (porConcluir) parts.push(`${porConcluir} ${porConcluir === 1 ? "pauta" : "pautas"} por concluir`);
   if (porLancar) parts.push(`${porLancar} com notas por lançar`);
   if (concluidas) parts.push(`${concluidas} ${concluidas === 1 ? "concluída" : "concluídas"}`);
+  if (semAlunos) parts.push(`${semAlunos} ${semAlunos === 1 ? "pauta" : "pautas"} sem alunos elegíveis`);
+  if (indisponiveis) parts.push(`${indisponiveis} ${indisponiveis === 1 ? "pauta por verificar" : "pautas por verificar"}`);
   return parts.join(" · ") + ".";
 }
 

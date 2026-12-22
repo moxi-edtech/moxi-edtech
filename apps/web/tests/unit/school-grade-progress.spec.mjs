@@ -189,7 +189,7 @@ test("painel de conclusão é legível: resumo, tabs, busca, cartões e situaç�
  assert.match(situation,/grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4/);
  assert.match(situation,/Sem aulas nem chamadas registadas hoje\./);
  assert.match(situation,/Nada por rever nem pedidos de reabertura/);
- assert.match(situation,/temAlgum\(hoje\)/);
+ assert.match(situation,/Metrics items=\{hoje\}/);
  assert.doesNotMatch(situation,/escopo autorizado|fora das competências|rascunhos privados/);
  assert.doesNotMatch(panel,/escopo autorizado/);
 });
@@ -200,4 +200,25 @@ test("desktop prioriza notas em falta e abre a única pauta sem expandir",()=>{
  assert.match(panel,/faltaCount===1&&<button type="button" data-desktop-grade-open/);
  assert.match(panel,/normalize\("NFD"\)/);
  assert.match(panel,/pautaTrigger\.current\.focus\(\{preventScroll:true\}\)/);
+});
+
+
+test("conclusão e situação não confundem pautas indisponíveis ou sem alunos com sucesso",()=>{
+ const panel=src("components/layout/operacoes/GradeProgressCard.tsx");
+ assert.match(panel,/teacher\.indisponivel>0[\s\S]*?Pautas por verificar[\s\S]*?teacher\.pautas_total>0[\s\S]*?Terminou tudo/);
+ assert.match(panel,/teacher\.sem_alunos>0\?"Sem alunos elegíveis"/);
+ assert.match(panel,/terminaram\.filter\(t=>t\.indisponivel===0\)/);
+ assert.match(panel,/sem_pautas_accionaveis\]\s*\.filter\(t=>t\.indisponivel>0\)/);
+ assert.match(panel,/terminaramConfirmados\.length/);
+ assert.match(panel,/pauta\.missing\?\?/);
+ assert.match(panel,/row\.missing\?\?/);
+ const situation=src("components/professores/TeacherOperationalSituation.tsx");
+ assert.match(situation,/items\.filter\(i=>i\.count==null\)/);
+ assert.match(situation,/items\.filter\(i=>i\.count===0\)/);
+ assert.match(situation,/!data\.daily\?vazio\("Dados de aulas e chamadas indisponíveis hoje\."\)/);
+ assert.match(situation,/!data\.grades\?vazio\("Dados de notas indisponíveis neste trimestre\."\)/);
+ assert.match(situation,/data\.grades\.summary\.sem_alunos/);
+ assert.match(situation,/Dados dos planos de aula indisponíveis/);
+ assert.match(situation,/Dados das reaberturas indisponíveis/);
+ assert.match(situation,/g\.missing\?\?/);
 });

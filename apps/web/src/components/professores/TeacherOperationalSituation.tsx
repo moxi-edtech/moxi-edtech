@@ -28,6 +28,18 @@ function Tiles({items}:{items:TileData[]}){
  </div>;
 }
 const temAlgum=(items:TileData[])=>items.some(i=>i.count!=null&&i.count>0);
+// Keep compact non-zero tiles, but present distinct zero and unavailable
+// metrics. A null reader or missing count is never evidence of zero.
+function Metrics({items,empty}:{items:TileData[];empty:string}){
+ const indisponiveis=items.filter(i=>i.count==null).map(i=>i.label);
+ const zeros=items.filter(i=>i.count===0).map(i=>i.label);
+ if(!temAlgum(items)&&indisponiveis.length===0)return vazio(empty);
+ return <>
+  <Tiles items={items}/>
+  {zeros.length>0&&vazio("A zero: "+zeros.join(" · ")+".")}
+  {indisponiveis.length>0&&vazio("Indisponível: "+indisponiveis.join(" · ")+".")}
+ </>;
+}
 function Section({title,children}:{title:string;children:ReactNode}){
  return <div className="space-y-2 border-t border-border pt-3">
   <h4 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{title}</h4>{children}
@@ -69,8 +81,9 @@ export default function TeacherOperationalSituation({schoolId,profileId}:{school
  const notas:TileData[]=data?.grades?[
   {label:"Pautas concluídas",count:data.grades.summary.concluida},
   {label:"Por concluir",count:data.grades.summary.por_concluir,alert:true},
-  {label:"Notas por lançar",count:data.grades.summary.notas_pendentes,alert:true},
-  {label:"Indisponível",count:data.grades.summary.indisponivel},
+  {label:"Pautas com notas por lançar",count:data.grades.summary.notas_pendentes,alert:true},
+  {label:"Sem alunos elegíveis",count:data.grades.summary.sem_alunos},
+  {label:"Pautas indisponíveis",count:data.grades.summary.indisponivel,alert:true},
  ]:[];
  const planos:TileData[]=data?.plans?[
   {label:"Planos por rever",count:data.plans.enviado,alert:true},
@@ -116,10 +129,10 @@ export default function TeacherOperationalSituation({schoolId,profileId}:{school
     </ul>}
    </>}
    <Section title="Aulas e chamadas · hoje">
-    {!data.daily||!temAlgum(hoje)?vazio("Sem aulas nem chamadas registadas hoje."): <Tiles items={hoje}/>}
+    {!data.daily?vazio("Dados de aulas e chamadas indisponíveis hoje."):<Metrics items={hoje} empty="Sem aulas nem chamadas registadas hoje."/>}
    </Section>
    <Section title="Notas · trimestre">
-    {!data.grades?vazio("Sem dados de notas neste trimestre."):temAlgum(notas)?<Tiles items={notas}/>:vazio("Sem pautas neste trimestre.")}
+    {!data.grades?vazio("Dados de notas indisponíveis neste trimestre."):<Metrics items={notas} empty="Sem pautas neste trimestre."/>}
     {data.grades&&data.grades.items.length>0&&<>
      <button type="button" aria-expanded={expanded==="grades"} onClick={()=>setExpanded(expanded==="grades"?null:"grades")}
       className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-klasse-green hover:border-klasse-gold/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 dark:text-emerald-300">
@@ -137,7 +150,7 @@ export default function TeacherOperationalSituation({schoolId,profileId}:{school
         <th scope="row" className="px-3 py-2 text-left font-semibold">{g.turma}</th>
         <td className="px-3 py-2">{g.disciplina}</td>
         <td className="px-3 py-2"><span className={"rounded-full px-2.5 py-0.5 text-[11px] font-bold "+estadoChip(g.estado)}>{states[g.estado]??g.estado}</span></td>
-        <td className="px-3 py-2 text-right font-bold tabular-nums">{g.missing!=null&&g.missing>0?g.missing:"—"}</td>
+        <td className="px-3 py-2 text-right font-bold tabular-nums">{g.missing??<span aria-label="Indisponível" title="Indisponível">—</span>}</td>
        </tr>)}</tbody>
       </table>
       {data.grades.total>data.grades.items.length&&<p className="px-3 py-2 text-xs text-muted-foreground">Primeiras {data.grades.items.length} de {data.grades.total} pautas.</p>}
@@ -145,7 +158,10 @@ export default function TeacherOperationalSituation({schoolId,profileId}:{school
     </>}
    </Section>
    <Section title="Planos de aula e reaberturas · trimestre">
-    {temAlgum(planos)||temAlgum(reabertura)?<Tiles items={[...planos,...reabertura]}/>:vazio("Nada por rever nem pedidos de reabertura neste trimestre.")}
+    {data.plans&&data.reopening?<Metrics items={[...planos,...reabertura]} empty="Nada por rever nem pedidos de reabertura neste trimestre."/>:<>
+     {data.plans?<Metrics items={planos} empty="Sem planos de aula submetidos neste trimestre."/>:vazio("Dados dos planos de aula indisponíveis.")}
+     {data.reopening?<Metrics items={reabertura} empty="Sem pedidos nem autorizações de reabertura neste trimestre."/>:vazio("Dados das reaberturas indisponíveis.")}
+    </>}
    </Section>
   </>}
  </section>;

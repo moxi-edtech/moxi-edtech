@@ -25,3 +25,11 @@ test("no configured deadline means no invented date", () => {
   assert.equal(gradeLaunchDeadlineLabel(undefined), null);
   assert.equal(gradeLaunchDeadlineLabel("não é data"), null);
 });
+
+
+test("only unavailable or no-enrolment records do not imply an empty or complete trimester", () => {
+  const zero = { concluida: 0, por_concluir: 0, notas_pendentes: 0 };
+  assert.equal(gradeLaunchSummaryLabel({ ...zero, sem_alunos: 2, indisponivel: 0 }), "2 pautas sem alunos elegíveis.");
+  assert.equal(gradeLaunchSummaryLabel({ ...zero, sem_alunos: 0, indisponivel: 1 }), "1 pauta por verificar.");
+  assert.equal(gradeLaunchSummaryLabel({ ...zero, concluida: 1, indisponivel: 2 }), "1 concluída · 2 pautas por verificar.");
+});
