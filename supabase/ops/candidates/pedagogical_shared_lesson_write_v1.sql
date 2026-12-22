@@ -758,12 +758,12 @@ BEGIN
  THEN RAISE EXCEPTION 'SHARED_LESSON_RETRY' USING ERRCODE='40001'; END IF;
  PERFORM public.horario_guard_row_lock(p_school);
  PERFORM 1 FROM public.anos_letivos WHERE id=p_year AND escola_id=p_school AND ativo AND arquivado_em IS NULL FOR SHARE;
- IF NOT FOUND THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+ IF NOT FOUND THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='PT409'; END IF;
  PERFORM 1 FROM public.turmas WHERE escola_id=p_school AND id IN(p_primary_turma,p_secondary_turma)
    AND ano_letivo_id=p_year AND session_id=p_year AND status_validacao='ativo' AND status_fecho='ABERTO'
    ORDER BY id FOR UPDATE;
  GET DIAGNOSTICS v_locked = ROW_COUNT;
- IF v_locked<>2 THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+ IF v_locked<>2 THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='PT409'; END IF;
  IF internal.shared_lesson_grade_number_v1(p_school,p_year,p_primary_turma) IS NULL
  OR internal.shared_lesson_grade_number_v1(p_school,p_year,p_primary_turma)
     IS DISTINCT FROM internal.shared_lesson_grade_number_v1(p_school,p_year,p_secondary_turma)
@@ -791,7 +791,7 @@ BEGIN
      ORDER BY id FOR UPDATE;
    GET DIAGNOSTICS v_locked = ROW_COUNT;
    IF v_locked<>coalesce(array_length(v_member_turmas,1),0)
-   THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+   THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='PT409'; END IF;
    IF p_action='join' AND cardinality(v_member_turmas)>=40 THEN
      RAISE EXCEPTION 'SHARED_LESSON_MEMBER_LIMIT' USING ERRCODE='PT409';
    END IF;
@@ -830,18 +830,18 @@ BEGIN
      IF p_revisions IS NULL AND coalesce(array_length(v_member_turmas,1),0)>2
      THEN RAISE EXCEPTION 'SHARED_LESSON_INVALID' USING ERRCODE='22023'; END IF;
      v_expected:=coalesce(p_revisions->>m.turma_id::text,v_expected);
-     IF v_expected IS NULL THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+     IF v_expected IS NULL THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='PT409'; END IF;
    END IF;
    IF p_action='separate' AND p_revisions IS NOT NULL THEN
      -- A reviewed separation must use every snapshot returned by the
      -- preview. Unreviewed legacy callers can still send just two.
      IF p_revisions->>m.turma_id::text IS NULL
         OR (v_expected IS NOT NULL AND p_revisions->>m.turma_id::text IS DISTINCT FROM v_expected)
-     THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+     THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='PT409'; END IF;
      v_expected:=p_revisions->>m.turma_id::text;
    END IF;
    IF v_expected IS NOT NULL AND v_snapshot->>'revision' IS DISTINCT FROM v_expected
-   THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+   THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='PT409'; END IF;
    IF v_snapshot->>'official_id' IS NULL OR v_snapshot->>'draft_id' IS NOT NULL
    THEN RAISE EXCEPTION 'SHARED_LESSON_NEEDS_PUBLISHED_BOARDS' USING ERRCODE='PT409'; END IF;
    IF v_group_id IS NOT NULL AND m.turma_id=ANY(v_member_turmas) THEN

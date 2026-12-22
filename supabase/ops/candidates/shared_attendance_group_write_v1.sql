@@ -92,7 +92,7 @@ BEGIN
   SELECT result INTO v_receipt FROM public.idempotency_keys WHERE escola_id=v_school AND scope=v_scope AND key=v_key;
   IF FOUND THEN
    IF v_receipt->>'hash' IS DISTINCT FROM v_hash OR v_receipt->'response' IS NULL
-   THEN RAISE EXCEPTION 'ATTENDANCE_MUTATION_CONFLICT' USING ERRCODE='40001'; END IF;
+   THEN RAISE EXCEPTION 'ATTENDANCE_MUTATION_CONFLICT' USING ERRCODE='PT409'; END IF;
    RETURN (v_receipt->'response')||jsonb_build_object('replayed',true);
   END IF;
   IF v_mode='receipt' THEN RETURN jsonb_build_object('found',false); END IF;
@@ -113,7 +113,7 @@ BEGIN
     AND cc_security.allowed_turma(v_school,t.id,t.ano_letivo)
   FOR SHARE OF td,t,y,cm,cc;
  EXCEPTION WHEN no_data_found THEN RAISE EXCEPTION 'ATTENDANCE_OFFERING_DENIED' USING ERRCODE='42501';
- WHEN too_many_rows THEN RAISE EXCEPTION 'ATTENDANCE_OFFERING_AMBIGUOUS' USING ERRCODE='40001'; END;
+ WHEN too_many_rows THEN RAISE EXCEPTION 'ATTENDANCE_OFFERING_AMBIGUOUS' USING ERRCODE='PT409'; END;
  IF v_portal OR public.user_has_role_in_school(v_school,ARRAY['admin','admin_escola']) IS DISTINCT FROM true THEN
   IF public.user_has_role_in_school(v_school,ARRAY['professor']) IS DISTINCT FROM true
   OR NOT EXISTS(SELECT 1 FROM public.professores pr WHERE pr.id=v_professor AND pr.escola_id=v_school AND pr.profile_id=v_actor)
@@ -152,14 +152,14 @@ BEGIN
         AND ci.data_fim=p.data_fim AND ci.peso IS NOT DISTINCT FROM p.peso
         AND ct.data_inicio=c.data_inicio AND ct.data_fim=c.data_fim AND y.data_inicio=c.data_inicio AND y.data_fim=c.data_fim
     )) FOR SHARE OF p;
- EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'ATTENDANCE_PERIOD_INVALID' USING ERRCODE='40001'; END;
+ EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'ATTENDANCE_PERIOD_INVALID' USING ERRCODE='PT409'; END;
  IF p_occurrence IS NULL AND v_portal AND (p_presencas->>'periodo_letivo_id')::uuid IS DISTINCT FROM v_period
- THEN RAISE EXCEPTION 'ATTENDANCE_PERIOD_CHANGED' USING ERRCODE='40001'; END IF;
+ THEN RAISE EXCEPTION 'ATTENDANCE_PERIOD_CHANGED' USING ERRCODE='PT409'; END IF;
  -- Serialize this canonical writer for a daily occurrence.
  PERFORM pg_advisory_xact_lock(hashtextextended('attendance-day:'||v_school::text||':'||v_td::text||':'||p_data::text,0));
  PERFORM pg_advisory_xact_lock_shared(hashtextextended('attendance-period:'||v_school::text||':'||p_turma_id::text||':'||v_period::text,0));
  v_closed:=EXISTS(SELECT 1 FROM public.frequencia_status_periodo f WHERE f.escola_id=v_school AND f.turma_id=p_turma_id AND f.periodo_letivo_id=v_period);
- IF v_closed AND v_mode<>'snapshot' THEN RAISE EXCEPTION 'ATTENDANCE_PERIOD_CLOSED' USING ERRCODE='40001'; END IF;
+ IF v_closed AND v_mode<>'snapshot' THEN RAISE EXCEPTION 'ATTENDANCE_PERIOD_CLOSED' USING ERRCODE='PT409'; END IF;
  SELECT array_agg(m.id ORDER BY m.id),count(*) INTO v_eligible,v_roster
  FROM public.matriculas m
  WHERE m.escola_id=v_school AND m.turma_id=p_turma_id AND m.session_id=v_year
@@ -172,7 +172,7 @@ BEGIN
   AND (p_occurrence IS NULL OR a.slot_id=v_slot)
   FOR UPDATE;
  EXCEPTION WHEN no_data_found THEN v_aula:=NULL;
- WHEN too_many_rows THEN RAISE EXCEPTION 'ATTENDANCE_LESSON_AMBIGUOUS' USING ERRCODE='40001'; END;
+ WHEN too_many_rows THEN RAISE EXCEPTION 'ATTENDANCE_LESSON_AMBIGUOUS' USING ERRCODE='PT409'; END;
 
  v_day_key:='day:'||v_td::text||':'||p_data::text;
  IF p_occurrence IS NOT NULL THEN v_day_key:=v_day_key||':shared:'||p_occurrence::text; END IF;
@@ -196,12 +196,12 @@ BEGIN
     WHERE f.escola_id=v_school AND f.aula_id=v_aula AND f.data=p_data AND m.id=ANY(v_eligible)),'{}'::jsonb));
  END IF;
  IF v_portal AND p_presencas->>'base_version' IS DISTINCT FROM v_base THEN
-  RAISE EXCEPTION 'ATTENDANCE_VERSION_CONFLICT' USING ERRCODE='40001'; END IF;
+  RAISE EXCEPTION 'ATTENDANCE_VERSION_CONFLICT' USING ERRCODE='PT409'; END IF;
  SELECT count(*) INTO v_matched FROM public.matriculas m JOIN jsonb_to_recordset(v_normalized) r(aluno_id uuid,status text) ON r.aluno_id=m.aluno_id
  WHERE m.id=ANY(v_eligible);
  IF v_matched<>v_expected OR (v_portal AND v_roster<>v_expected)
  OR EXISTS(SELECT 1 FROM public.matriculas m WHERE m.id=ANY(v_eligible) GROUP BY m.aluno_id HAVING count(*)>1)
- THEN RAISE EXCEPTION 'ATTENDANCE_ROSTER_CHANGED' USING ERRCODE='40001'; END IF;
+ THEN RAISE EXCEPTION 'ATTENDANCE_ROSTER_CHANGED' USING ERRCODE='PT409'; END IF;
 
 
  IF v_aula IS NULL THEN
@@ -231,7 +231,7 @@ BEGIN
  AND f.periodo_letivo_id=v_period AND m.escola_id=v_school AND m.turma_id=p_turma_id
  AND m.id=ANY(v_eligible) AND NOT (m.id=ANY(v_new_matriculas));
  GET DIAGNOSTICS v_updated=ROW_COUNT;
- IF v_inserted+v_updated<>v_expected THEN RAISE EXCEPTION 'ATTENDANCE_WRITE_INCOMPLETE' USING ERRCODE='40001'; END IF;
+ IF v_inserted+v_updated<>v_expected THEN RAISE EXCEPTION 'ATTENDANCE_WRITE_INCOMPLETE' USING ERRCODE='PT409'; END IF;
  INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,portal,details)
  VALUES(v_school,v_actor,'FREQUENCIA_UPSERT_BATCH','frequencias','professor',
  jsonb_build_object('aula_id',v_aula,'turma_id',p_turma_id,'disciplina_id',p_disciplina_id,'data',p_data,'inserted_count',v_inserted,'updated_count',v_updated));

@@ -235,7 +235,7 @@ export function sharedLessonWriteFailure(code: string | undefined, databaseMessa
     }
   }
   if (code === "42501") return { status: 403, code: "SHARED_LESSON_FORBIDDEN", error: "Sem permissão para alterar os horários destas turmas." };
-  if (code === "40001" || code === "55P03") return { status: 409, code: "SHARED_LESSON_STALE", error: "Um dos horários mudou ou está a ser editado. Actualize os dois quadros antes de repetir." };
+  if ((code === "PT409" && databaseMessage === "SHARED_LESSON_STALE") || code === "40001" || code === "55P03") return { status: 409, code: "SHARED_LESSON_STALE", error: "Um dos horários mudou ou está a ser editado. Actualize os dois quadros antes de repetir." };
   if (code === "PGRST202" || code === "42883") return { status: 503, code: "SHARED_LESSON_UNAVAILABLE", error: "A gravação de aulas conjuntas ainda não está disponível." };
   if (/HORARIO_CONFLICT|SHARED_LESSON_(CONFLICT|DRAFT|MISMATCH|PENDING)/.test(databaseMessage) || code === "PT409" || code === "23514" || code === "23505") return {
     status: 409, code: "SHARED_LESSON_CONFLICT", error: "Não foi possível conciliar os dois horários. Reveja os tempos, a disciplina e o professor nos quadros.",

@@ -141,3 +141,11 @@ test("legacy adoption only accepts exact complete scoped room-free occurrence pr
   assert.equal(sharedLessonAdoptionReceipt({status:"ready",group_id:id(1)}),null);
   assert.deepEqual(sharedLessonAdoptionReceipt({status:"adopted",group_id:id(1)}),{action:"adopt_legacy",group_id:id(1)});
 });
+
+
+test("deterministic stale shared lesson remains human-readable HTTP409",()=>{
+  const failure=sharedLessonWriteFailure("PT409","SHARED_LESSON_STALE");
+  assert.equal(failure.status,409);
+  assert.equal(failure.code,"SHARED_LESSON_STALE");
+  assert.match(failure.error,/Actualize os dois quadros/);
+});

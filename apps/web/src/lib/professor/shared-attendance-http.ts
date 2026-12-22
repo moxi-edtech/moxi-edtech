@@ -1,3 +1,4 @@
+import { attendanceConflictMessage } from "./attendance-conflicts";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -59,6 +60,8 @@ function failure(error: {message:string; code?:string}) {
     case "ATTENDANCE_MUTATION_CONFLICT":
       return reply({ok:false,error:"Os dados da chamada mudaram. Abra a aula de novo para carregar a lista actual."},409);
   }
+  const businessConflict = attendanceConflictMessage(error.message);
+  if (businessConflict) return reply({ok:false,error:businessConflict},409);
   if (error.code === "42501") return reply({ ok:false, error:"Sem acesso à chamada de uma das turmas." },403);
   if (error.code === "22023") return reply({ ok:false, error:"A chamada não corresponde às turmas desta aula." },400);
   if (error.code === "23505" || error.code === "40001" || error.code === "PT409") return reply({ ok:false, error:"A chamada mudou. Abra a aula novamente; nenhuma presença foi alterada." },409);

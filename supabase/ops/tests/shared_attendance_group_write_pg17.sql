@@ -53,7 +53,7 @@ BEGIN
   IF i=101 THEN
    BEGIN
     PERFORM public.shared_attendance_batch_v1(fid(i),'test',jsonb_set(pay,ARRAY[fid(52)::text,'base_version'],to_jsonb(repeat('0',64))));
-   EXCEPTION WHEN serialization_failure THEN failed:=true; END;
+   EXCEPTION WHEN SQLSTATE 'PT409' THEN failed:=true; END;
    IF NOT failed THEN RAISE EXCEPTION 'bad member did not fail'; END IF;
    IF public.shared_attendance_batch_v1(fid(i),NULL,public.shared_fixture_payload('snapshot'))->'members' IS DISTINCT FROM snap
    THEN RAISE EXCEPTION 'earlier member partially committed'; END IF;
@@ -93,6 +93,32 @@ $mixed$;
 RESET ROLE;
 SELECT assert_true((SELECT count(*)=3 FROM original_group_ids x JOIN public.frequencias f ON (f.id,f.matricula_id)=(x.id,x.matricula_id)), 'original partition UUIDs preserved');
 SELECT assert_true((SELECT count(*)=4 FROM public.frequencias f JOIN public.aulas a ON a.id=f.aula_id WHERE a.shared_attendance_occurrence_id=fid(101) AND a.turma_disciplina_id=fid(11)), 'new pupil inserted once');
+ROLLBACK;
+
+-- A corrupt/null prior period must fail closed, not rewrite or report success.
+BEGIN;
+UPDATE public.frequencias f SET periodo_letivo_id=NULL FROM public.aulas a
+ WHERE a.id=f.aula_id AND a.shared_attendance_occurrence_id=fid(101) AND f.matricula_id=fid(32);
+CREATE TEMP TABLE original_conflict_marks AS SELECT id,matricula_id,aula_id,status,periodo_letivo_id FROM public.frequencias;
+SET LOCAL ROLE authenticated;
+DO $bad_period$
+DECLARE snap jsonb; pay jsonb; rejected boolean:=false;
+BEGIN
+ snap:=public.shared_attendance_batch_v1(fid(101),NULL,public.shared_fixture_payload('snapshot'))->'members';
+ SELECT jsonb_object_agg(k,v||jsonb_build_object('base_version',snap->k->>'base_version')) INTO pay
+ FROM jsonb_each(public.shared_fixture_payload('write')) d(k,v);
+ BEGIN
+  PERFORM public.shared_attendance_batch_v1(fid(101),'wrong-prior-period',pay);
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
+  IF SQLERRM<>'ATTENDANCE_WRITE_INCOMPLETE' THEN RAISE; END IF;
+  rejected:=true;
+ END;
+ PERFORM assert_true(rejected,'invalid existing period must require explicit review, not retry');
+END
+$bad_period$;
+RESET ROLE;
+SELECT assert_true(NOT EXISTS(SELECT id,matricula_id,aula_id,status,periodo_letivo_id FROM original_conflict_marks
+ EXCEPT ALL SELECT id,matricula_id,aula_id,status,periodo_letivo_id FROM public.frequencias), 'failed group write left original marks and ids intact');
 ROLLBACK;
 
 -- A genuinely empty origin class may be included, but a non-empty class
@@ -141,7 +167,7 @@ BEGIN
  fail:=false;
  BEGIN
   PERFORM public.shared_attendance_batch_v1(fid(103),'normal',pay);
- EXCEPTION WHEN serialization_failure THEN fail:=true; END;
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN fail:=true; END;
  PERFORM assert_true(fail,'unconfirmed full batch still fails closed');
  fail:=false;
  BEGIN

@@ -241,7 +241,7 @@ BEGIN
  BEGIN
    PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,repeat('0',32),rb,d,plan,'join');
    RAISE EXCEPTION 'STALE_EDITOR_ACCEPTED';
- EXCEPTION WHEN serialization_failure THEN IF SQLERRM<>'SHARED_LESSON_STALE' THEN RAISE; END IF; END;
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'SHARED_LESSON_STALE' THEN RAISE; END IF; END;
  BEGIN
    PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,plan||plan,'join');
    RAISE EXCEPTION 'DUPLICATE_PAIRS_ACCEPTED';
@@ -418,14 +418,14 @@ BEGIN
    PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,preview_pairs,'separate',group_id,
      (preview->>'effective_from')::timestamptz,NULL,NULL,(preview->'revisions')-c::text);
    RAISE EXCEPTION 'SEPARATION_PREVIEW_INCOMPLETE_CAS_ACCEPTED';
- EXCEPTION WHEN serialization_failure THEN
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
    IF SQLERRM <> 'SHARED_LESSON_STALE' THEN RAISE; END IF;
  END;
  BEGIN
    PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,b,ra,rb,d,preview_pairs,'separate',group_id,
      (preview->>'effective_from')::timestamptz,NULL,NULL,(preview->'revisions')||jsonb_build_object(c,repeat('0',32)));
    RAISE EXCEPTION 'SEPARATION_PREVIEW_THIRD_MEMBER_STALE_ACCEPTED';
- EXCEPTION WHEN serialization_failure THEN
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN
    IF SQLERRM <> 'SHARED_LESSON_STALE' THEN RAISE; END IF;
  END;
  BEGIN
@@ -525,7 +525,7 @@ BEGIN
    PERFORM public.pedagogical_shared_lesson_write_v1(s,y,a,c,ra,rc,d,'[]'::jsonb,'edit',group_id,NULL,NULL,
      'a7000000-0000-4000-8000-000000000091',jsonb_build_object(a::text,ra,c::text,repeat('0',32)));
    RAISE EXCEPTION 'STALE_EDIT_ACCEPTED';
- EXCEPTION WHEN serialization_failure THEN IF SQLERRM<>'SHARED_LESSON_STALE' THEN RAISE; END IF; END;
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN IF SQLERRM<>'SHARED_LESSON_STALE' THEN RAISE; END IF; END;
  -- The separated turma rejoins, then the anchor leaves with two members
  -- remaining: the designated member is promoted and the group continues.
  SELECT q.slot_id INTO b_dest FROM public.quadro_horarios q

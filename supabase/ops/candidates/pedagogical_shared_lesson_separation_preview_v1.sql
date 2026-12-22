@@ -33,7 +33,7 @@ BEGIN
  THEN RAISE EXCEPTION 'SHARED_LESSON_INVALID' USING ERRCODE='22023'; END IF;
  IF NOT EXISTS (SELECT 1 FROM public.anos_letivos
    WHERE id=p_year AND escola_id=p_school AND ativo AND arquivado_em IS NULL)
- THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+ THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='PT409'; END IF;
  SELECT * INTO grp FROM internal.shared_lesson_groups
   WHERE id=p_group AND school_id=p_school AND year_id=p_year AND valid_until IS NULL;
  IF NOT FOUND THEN RAISE EXCEPTION 'SHARED_LESSON_GROUP_STALE' USING ERRCODE='PT409'; END IF;
@@ -64,7 +64,7 @@ BEGIN
  LOOP
    IF NOT EXISTS (SELECT 1 FROM public.turmas WHERE id=member.turma_id AND escola_id=p_school
      AND ano_letivo_id=p_year AND session_id=p_year AND status_validacao='ativo' AND status_fecho='ABERTO')
-   THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='40001'; END IF;
+   THEN RAISE EXCEPTION 'SHARED_LESSON_STALE' USING ERRCODE='PT409'; END IF;
    v_snapshot:=internal.shared_lesson_snapshot(p_school,p_year,member.turma_id,grp.subject_id,true);
    IF v_snapshot->>'professor_id' IS DISTINCT FROM grp.professor_id::text
       OR v_snapshot->>'matrix_id' IS DISTINCT FROM member.matrix_id::text
