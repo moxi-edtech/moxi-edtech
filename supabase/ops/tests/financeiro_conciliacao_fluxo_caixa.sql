@@ -89,7 +89,7 @@ SELECT pg_temp.check((SELECT count(*) FROM pagamentos)=2,'recusas não criam pag
 SELECT pg_temp.check(NOT has_function_privilege('anon','confirmar_conciliacao_transacao(uuid,uuid,uuid,uuid,uuid)','execute'),'anon sem EXECUTE');
 
 -- Fluxo de caixa
-INSERT INTO anos_letivos VALUES (gen_random_uuid(),:A,2026,'2026-09-01','2026-12-15'),(gen_random_uuid(),:B,2026,'2026-09-01','2026-12-15');
+INSERT INTO anos_letivos VALUES (gen_random_uuid(),:A,2026,'2026-09-01','2026-12-15'),(gen_random_uuid(),:B,2026,'2026-09-10','2026-12-15');
 INSERT INTO financeiro_ledger VALUES
  (:A,'debito','mensalidade','mensalidades',25000,'2026-10-01','2026-10-01'),
  (:A,'debito','ajuste','mensalidades',700,'2026-10-01','2026-10-01'),
@@ -98,6 +98,9 @@ INSERT INTO financeiro_ledger VALUES
  (:A,'credito','mensalidade','pagamentos',1000,'2026-08-20','2026-08-20'),
  (:A,'credito','mensalidade','pagamentos',20000,'2026-10-31','2026-11-02'),
  (:A,'debito','estorno','pagamentos',3000,'2026-10-31','2026-11-05'),
+ (:A,'credito','mensalidade','pagamentos',4000,'2026-12-31','2026-12-31'),
+ (:B,'credito','mensalidade','pagamentos',50,'2026-09-05','2026-09-05'),
+ (:B,'credito','mensalidade','pagamentos',7,'2026-12-15','2026-12-15'),
  (:B,'credito','mensalidade','pagamentos',999,'2026-10-10','2026-10-10');
 SET ROLE authenticated;
 SELECT set_config('test.uid',:A1,false);
@@ -106,6 +109,10 @@ SELECT pg_temp.check((SELECT array_agg((saldo_anterior,entradas_total,saidas_tot
  = ARRAY['(1000.00,0.00,0.00,0.00,1000.00)','(1000.00,20000.00,0.00,20000.00,21000.00)','(21000.00,0.00,3000.00,-3000.00,18000.00)','(18000.00,0.00,0.00,0.00,18000.00)'],
  'só pagamentos e estornos movem caixa, no mês correcto');
 SELECT pg_temp.check((SELECT count(*) FROM vw_relatorio_financeiro_escolar_fluxo_mensal WHERE escola_id=:B)=0,'escola A não vê a escola B');
+SELECT set_config('test.uid',:B1,false);
+SELECT pg_temp.check((SELECT array_agg((saldo_anterior,entradas_total)::text ORDER BY mes_ref) FROM vw_relatorio_financeiro_escolar_fluxo_mensal)
+ = ARRAY['(50.00,0.00)','(50.00,999.00)','(1049.00,0.00)','(1049.00,7.00)'],
+ 'ano que começa e acaba a meio do mês respeita os dias exactos');
 SELECT set_config('test.uid',:A2,false);
 SELECT pg_temp.check((SELECT count(*) FROM vw_relatorio_financeiro_escolar_fluxo_mensal)=0,'professor não vê o fluxo de caixa');
 RESET ROLE;

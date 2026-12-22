@@ -19,7 +19,7 @@ O código está escrito. Falta homologar. As migrações **não foram aplicadas*
 
 - `tsc --noEmit` em `apps/web`: sem erros.
 - `financeiro-conciliacao-authz-contract.spec.mjs`: 4 testes passam. São sobretudo verificações do texto das rotas.
-- `supabase/ops/tests/financeiro_conciliacao_fluxo_caixa.sql` em PostgreSQL 16 descartável: 18 verificações passam. **As RPC canónicas de pagamento e a função de papéis são versões reduzidas nesse teste.** Não prova a integração com os triggers reais.
+- `supabase/ops/tests/financeiro_conciliacao_fluxo_caixa.sql` em PostgreSQL 16 descartável: 19 verificações passam. **As RPC canónicas de pagamento e a função de papéis são versões reduzidas nesse teste.** Não prova a integração com os triggers reais.
 
 ## Testes a fazer
 
@@ -68,4 +68,4 @@ O ecrã de conciliação usa `/settle`, não esta rota; testar por chamada direc
 
 ## CI
 
-Os dois jobs `full-schema` falham com `cannot change return type of existing function` logo após `20261128020002`, antes de chegar às migrações desta PR. Ver #510.
+Os dois jobs `full-schema` falham com `cannot change return type of existing function` logo após `20261128020002`, antes de chegar às migrações desta PR. Ver #510. O histórico não é corrigido aqui. Atenção: o workflow **Cloudflare Homologação** recusa candidatos com jobs vermelhos, por isso não aceita esta PR enquanto estes dois falharem.

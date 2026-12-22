@@ -13,6 +13,9 @@ BEGIN;
 -- data de registo. O mês da reversão é a data em que foi registada, porque aí
 -- data_competencia repete a data do pagamento original.
 --
+-- O primeiro e o último mês respeitam o dia em que o ano lectivo começa e acaba: o
+-- que é anterior entra no saldo anterior e o que é posterior fica fora.
+--
 -- A vista passa a agregar em tempo real, com as mesmas colunas, e deixa de estar
 -- aberta a qualquer membro da escola: exige papel financeiro ou de direcção. A MV
 -- internal.mv_relatorio_financeiro_escolar_fluxo_mensal deixa de ser lida; não é
@@ -24,8 +27,8 @@ WITH anos AS (
     al.escola_id,
     al.id AS ano_letivo_id,
     al.ano AS ano_letivo,
-    date_trunc('month', al.data_inicio::timestamp)::date AS inicio_mes,
-    date_trunc('month', al.data_fim::timestamp)::date AS fim_mes
+    al.data_inicio::date AS data_inicio,
+    al.data_fim::date AS data_fim
   FROM public.anos_letivos al
   WHERE al.data_inicio IS NOT NULL
     AND al.data_fim IS NOT NULL
@@ -34,10 +37,10 @@ WITH anos AS (
       ARRAY['secretaria', 'financeiro', 'secretaria_financeiro', 'admin_financeiro', 'admin', 'admin_escola', 'staff_admin', 'diretor']
     )
 ),
-caixa_mes AS (
+caixa_dia AS (
   SELECT
     mov.escola_id,
-    mov.mes_ref,
+    mov.dia,
     COALESCE(SUM(mov.valor) FILTER (WHERE mov.tipo = 'credito'), 0) AS entradas,
     COALESCE(SUM(mov.valor) FILTER (WHERE mov.tipo = 'debito'), 0) AS saidas
   FROM (
@@ -45,35 +48,45 @@ caixa_mes AS (
       fl.escola_id,
       fl.tipo,
       fl.valor,
-      date_trunc('month', CASE
-        WHEN fl.tipo = 'credito' THEN fl.data_competencia::timestamp
-        ELSE fl.data_movimento AT TIME ZONE 'Africa/Luanda'
-      END)::date AS mes_ref
+      CASE
+        WHEN fl.tipo = 'credito' THEN fl.data_competencia
+        ELSE (fl.data_movimento AT TIME ZONE 'Africa/Luanda')::date
+      END AS dia
     FROM public.financeiro_ledger fl
     WHERE fl.referencia_tabela = 'pagamentos'
       AND fl.escola_id IN (SELECT a.escola_id FROM anos a)
   ) mov
-  GROUP BY mov.escola_id, mov.mes_ref
+  GROUP BY mov.escola_id, mov.dia
 ),
-base AS (
+meses AS (
   SELECT
     a.escola_id,
     a.ano_letivo_id,
     a.ano_letivo,
     gs::date AS mes_ref,
-    COALESCE(cm.entradas, 0) AS entradas,
-    COALESCE(cm.saidas, 0) AS saidas,
-    COALESCE((
-      SELECT SUM(ant.entradas - ant.saidas)
-      FROM caixa_mes ant
-      WHERE ant.escola_id = a.escola_id
-        AND ant.mes_ref < gs::date
-    ), 0) AS saldo_anterior
+    GREATEST(gs::date, a.data_inicio) AS desde,
+    LEAST((gs + interval '1 month')::date - 1, a.data_fim) AS ate
   FROM anos a
-  CROSS JOIN LATERAL generate_series(a.inicio_mes::timestamp, a.fim_mes::timestamp, interval '1 month') AS gs
-  LEFT JOIN caixa_mes cm
-    ON cm.escola_id = a.escola_id
-   AND cm.mes_ref = gs::date
+  CROSS JOIN LATERAL generate_series(
+    date_trunc('month', a.data_inicio::timestamp),
+    date_trunc('month', a.data_fim::timestamp),
+    interval '1 month'
+  ) AS gs
+),
+base AS (
+  SELECT
+    m.escola_id,
+    m.ano_letivo_id,
+    m.ano_letivo,
+    m.mes_ref,
+    COALESCE(SUM(cd.entradas) FILTER (WHERE cd.dia >= m.desde), 0) AS entradas,
+    COALESCE(SUM(cd.saidas) FILTER (WHERE cd.dia >= m.desde), 0) AS saidas,
+    COALESCE(SUM(cd.entradas - cd.saidas) FILTER (WHERE cd.dia < m.desde), 0) AS saldo_anterior
+  FROM meses m
+  LEFT JOIN caixa_dia cd
+    ON cd.escola_id = m.escola_id
+   AND cd.dia <= m.ate
+  GROUP BY m.escola_id, m.ano_letivo_id, m.ano_letivo, m.mes_ref, m.desde
 )
 SELECT
   b.escola_id,
