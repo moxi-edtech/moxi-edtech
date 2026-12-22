@@ -1,0 +1,101 @@
+name: KLASSE 843 staging build
+on:
+  push:
+    branches: [qa/843-homologacao-build]
+    paths:
+      - .github/workflows/klasse-843-homologacao.yml
+permissions:
+  contents: read
+concurrency:
+  group: klasse-843-staging-build
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/qa/843-homologacao-build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: auth
+            worker: klasse-auth-homologacao
+          - app: web
+            worker: klasse-app-homologacao
+    env:
+      KLASSE_CF_TARGET: homologacao
+      NEXT_PUBLIC_SUPABASE_URL: https://hjmcxqchhqrjxdwrootk.supabase.co
+      # Browser-public key for the isolated staging project. No privileged credentials.
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_6bFlC9pr5_HYBki6vM8wNA_K8Qn032i
+      NEXT_PUBLIC_KLASSE_K12_URL: https://klasse-app-homologacao.fornet069.workers.dev
+      NEXT_PUBLIC_KLASSE_AUTH_URL: https://klasse-auth-homologacao.fornet069.workers.dev
+      NEXT_PUBLIC_KLASSE_FORMACAO_URL: https://klasse-app-homologacao.fornet069.workers.dev
+      NEXT_PUBLIC_BASE_URL: https://klasse-app-homologacao.fornet069.workers.dev
+      NEXT_PUBLIC_APP_URL: https://klasse-app-homologacao.fornet069.workers.dev
+      AUTH_ADMIN_BASE_URL: https://klasse-app-homologacao.fornet069.workers.dev
+      NODE_OPTIONS: --max-old-space-size=6144
+      STAGE_APP: ${{ matrix.app }}
+      STAGE_WORKER: ${{ matrix.worker }}
+      SOURCE_SHA: e8ee7d23db876a35f7fd3c61bfca90afc85de5ad
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e8ee7d23db876a35f7fd3c61bfca90afc85de5ad
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - name: Install pinned dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build exact candidate with staging origins
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$STAGE_APP:$STAGE_WORKER" = 'auth:klasse-auth-homologacao' || test "$STAGE_APP:$STAGE_WORKER" = 'web:klasse-app-homologacao'
+          host="$STAGE_WORKER.fornet069.workers.dev"
+          export NEXT_PUBLIC_KLASSE_COOKIE_DOMAIN="$host"
+          export NEXT_PUBLIC_KLASSE_AUTH_COOKIE_DOMAIN="$host"
+          export KLASSE_COOKIE_DOMAIN="$host"
+          export KLASSE_AUTH_COOKIE_DOMAIN="$host"
+          export KLASSE_COOKIE_SAMESITE=lax
+          export KLASSE_AUTH_COOKIE_SAMESITE=lax
+          export SUPABASE_URL="$NEXT_PUBLIC_SUPABASE_URL"
+          if [[ "$STAGE_APP" == web ]]; then
+            grep -Fq 'sourcemap: process.env.KLASSE_CF_TARGET !== "production"' apps/web/vite.config.ts
+            sed -i 's/sourcemap: process.env.KLASSE_CF_TARGET !== "production"/sourcemap: false/' apps/web/vite.config.ts
+          fi
+          pnpm -C "apps/$STAGE_APP" build:vinext
+      - name: Fail closed on any non-staging deployment metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib
+          app = os.environ["STAGE_APP"]
+          path = pathlib.Path("apps") / app / ".cloudflare/output/v1/workers/default"
+          cfg = json.loads((path / "worker.config.json").read_text())
+          assert cfg["name"] == os.environ["STAGE_WORKER"], "wrong worker"
+          assert not cfg.get("domains") and not cfg.get("routes"), "production route forbidden"
+          assert cfg.get("workersDev") is False and cfg.get("previewUrls") is False, "unexpected managed URL activation"
+          assert set(cfg.get("env", {})) <= {"ASSETS"}, "unexpected build-time runtime binding"
+          assert "nodejs_compat" in cfg.get("compatibilityFlags", []), "unexpected runtime flags"
+          assert not any((path / "bundle").rglob("*.map")), "source maps forbidden"
+          print("Checked", cfg["name"])
+          PY
+          tar -C "apps/$STAGE_APP/.cloudflare/output/v1" -czf "$STAGE_WORKER.tar.gz" .
+          printf '%s\n' "$SOURCE_SHA" > SOURCE_SHA
+          sha256sum "$STAGE_WORKER.tar.gz" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.worker }}-843-e8ee7d23
+          path: |
+            ${{ matrix.worker }}.tar.gz
+            SOURCE_SHA
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 2
