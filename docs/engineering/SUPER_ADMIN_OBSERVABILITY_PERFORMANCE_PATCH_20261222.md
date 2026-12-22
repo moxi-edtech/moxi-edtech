@@ -1,6 +1,6 @@
 # Patch candidato — custo de observabilidade (2026-12-22)
 
-Estado: proposta não executada; integrar na função efectiva após reconciliar #815 e main. Não editar 0002–0004 nem reaplicar histórico. Sem deploy, DDL remoto ou cache HTTP compartilhado. AGENTS.md exige no-store para rotas sem excepção; a proposta anterior de TTL HTTP não é autorizada.
+Estado: proposta não executada; integrar na função efectiva após reconciliar #815 e main. Não editar 0002–0004 nem reaplicar histórico. Sem deploy, DDL remoto ou cache HTTP compartilhado. AGENTS.md exige no-store para rotas sem excepção; TTL HTTP compartilhado continua proibido. Cache interno de agregados é candidato condicionado à validação da infraestrutura e aprovação de excepção específica; não altera AGENTS.md globalmente.
 
 ## 1. Delta SQL: access (0004, linhas 294–325)
 A função executa duas contagens separadas no mesmo intervalo. Substituir somente o início do ramo e as duas expressões de contagem pelo seguinte; preservar last_login, items, cursor, autorização, assinatura vigente e restante JSON.
@@ -57,6 +57,49 @@ Usar fixture representativa, JWT real e papel authenticated; nunca service_role 
 
 ## 5. Frontend e custos
 No-store; carregar summary e separador activo; presença apenas sob demanda ou enquanto visível com intervalo >=60s se necessário; cancelar requests obsoletos, deduplicar por sessão/escola/secção/período/cursor/as_of, limpar estado na troca de identidade. Sem Realtime, polling em background, cache persistente de PII ou serviço pago. Revalidar autorização em cada chamada; não reutilizar resposta após revogação. Métricas técnicas globais via fornecedores existentes, sem atribuir Warp a escola sem evidência. Separar indisponível de zero. Meta custo incremental US$0, não garantia.
+
+## 6. Revisão da política de cache — HTTP no-store + agregados internos
+
+Manter Cache-Control: private, no-store e rota dinâmica. Não usar CDN cache, force-cache ou revalidate HTTP. O cache interno é optimização de leitura, não autoridade nem fonte de verdade.
+
+| Secção | TTL máximo candidato |
+|---|---|
+| Summary, adoption e modules (somente agregados sem PII) | 300s |
+| Contagens agregadas de access e errors | 60s |
+| Métricas técnicas globais dos fornecedores | 60s |
+| Presence, activity, users, listas nominativas e páginas com cursor | Sem cache interno de payload |
+| Permissões, sessão, notas oficiais e pagamentos transaccionais | Sem cache |
+
+Presence sob demanda; se necessário, actualizar a cada 60s apenas enquanto visível. Separar agregados de listas apenas se o contrato canónico puder evoluir sem duplicar leitores nem aumentar custo; caso contrário manter a secção inteira no-store sem cache interno.
+
+### Patch de integração (pseudocódigo, não executável)
+```ts
+// Reutilizar helpers reais após inventário; não criar autoridade paralela.
+const authority = await requireLiveGlobalAuthority(request);
+const scope = await validateSchoolAndReportParameters(authority, request);
+if (!isApprovedAggregateOnly(scope)) return readCanonicalReport(scope);
+const key = canonicalKey({
+  version: contractVersion,
+  actor: authority.userId,
+  session: authority.sessionId,
+  school: scope.schoolId,
+  section: scope.section,
+  period: scope.normalizedPeriod,
+  filters: scope.normalizedFilters,
+  asOf: scope.asOf ?? "rolling",
+});
+return existingBoundedCache.getOrLoad(key, ttlFor(scope), async () => {
+  const report = await readCanonicalReport(scope);
+  return validateAggregateOnlyPayload(report);
+});
+```
+
+Validar sessão viva, papel global efectivo e escola activa antes de qualquer hit, inclusive pedidos de actualização manual; falhar fechado quando a autoridade estiver indisponível. Reutilizar autoridade instalada, nunca confiar apenas em claims JWT ou papel no frontend. Não guardar tokens, nomes, IDs de alunos ou payloads de logs no cache. Chaves normalizadas, versão de contrato, escopo de identidade e escola; limitar cardinalidade, tamanho e TTL; single-flight por chave, sem partilha entre sessões. Não cachear erros, respostas incompletas ou dados sem cobertura como zero. Não servir stale após falha de autorização. Preservar as_of real da leitura e apresentar última actualização; refresh manual limitado inicialmente a uma vez por 60s por chave, sem contornar autorização. Períodos móveis usam chave estável e devolvem janela real do snapshot; intervalos explícitos e as_of distintos nunca colidem.
+
+Inventariar cache existente e comportamento multi-isolate Cloudflare antes de implementar; cache em memória local não garante hits globais. Sem Redis, KV novo, Workers adicionais ou escrita de telemetria no PostgreSQL. Se não houver mecanismo existente adequado, manter no-store sem cache interno. Excepção documentada e aprovada apenas para estes agregados, sem modificar política global.
+
+### Gate adicional
+Testar hit/miss/expiry, concorrência, isolamento entre escolas e sessões, revogação com cache quente, escola desactivada, troca de identidade, falha de autorização, limites de memória/cardinalidade e refresh manual. Medir hit ratio, RPCs de relatório evitadas, custo das verificações de autorização, latência e quotas reais. Exemplo teórico: 600 leituras/hora de uma chave estável podem cair para 12 com TTL 300s; não inclui verificações de autoridade nem invalidações, e não constitui benchmark. Sem ganho líquido comprovado, não activar.
 
 ## Rollout
 Reconciliar branch com main e #815; confirmar ledger e assinatura efectiva; aplicar apenas incremento novo em homologação após gates; testar ACL, sessão revogada, perfis escolares negados, isolamento, paridade, CI PG17. Sem merge/deploy nesta intervenção. Este documento contém patch candidato, não código instalado.
