@@ -1,24 +1,20 @@
 BEGIN;
 
--- =================================================================
--- HARDENING: confirmar_conciliacao_transacao
+-- confirmar_conciliacao_transacao: autorização e escritor canónico.
 --
--- PROBLEMA (P0, confirmado por leitura do código e das permissões):
--- 1. A função é SECURITY DEFINER (contorna RLS) e não verifica se o
---    chamador pertence à escola p_escola_id.
--- 2. O actor era resolvido a partir de um parâmetro do cliente, ou seja, o cliente
---    podia indicar a identidade do operador.
+-- A versão instalada é SECURITY DEFINER, não validava a escola do chamador e
+-- aceitava o actor por parâmetro. Marcava a mensalidade como paga sem criar registo
+-- em pagamentos, por isso o valor não chegava ao ledger, às alocações nem à caixa.
 --
--- CORRECÇÃO:
--- - O actor é sempre derivado de auth.uid() (via safe_auth_uid()).
---   O parâmetro p_user_id é mantido por compatibilidade da assinatura, mas ignorado.
--- - Exige sessão autenticada.
--- - Exige papel financeiro/administrativo na escola p_escola_id.
--- - Corpo baseado na definição instalada (inclui 20260718134000: enums de origem e
---   método, e lancamentoId em aluno_match_details).
--- - Mantém a lógica transaccional, os locks e a auditoria existentes.
--- =================================================================
-
+-- Agora:
+-- - o actor vem da sessão; p_user_id mantém-se na assinatura mas é ignorado;
+-- - exige papel financeiro em p_escola_id;
+-- - só aceita linhas de crédito do extracto;
+-- - o pagamento é criado e liquidado por financeiro_registrar_pagamento_secretaria e
+--   financeiro_settle_pagamento, que tratam ordem de dívida, alocação e ledger.
+--
+-- A mensalidade é lida sem lock: o escritor canónico adquire primeiro o lock do aluno
+-- e revalida o saldo. Bloqueá-la aqui inverteria a ordem e permitiria deadlocks.
 CREATE OR REPLACE FUNCTION public.confirmar_conciliacao_transacao(
     p_escola_id uuid,
     p_transacao_id uuid,
@@ -32,26 +28,24 @@ SECURITY DEFINER
 SET search_path TO 'public'
 AS $function$
 DECLARE
-    v_transacao_importada public.financeiro_transacoes_importadas;
-    v_mensalidade public.mensalidades;
-    v_lancamento_id UUID;
-    v_status_mensalidade TEXT := 'pago';
     v_actor_id uuid := public.safe_auth_uid();
+    v_transacao public.financeiro_transacoes_importadas;
+    v_mensalidade public.mensalidades;
+    v_saldo numeric;
+    v_pagamento public.pagamentos;
 BEGIN
-    -- 0. Autenticação e autorização (antes de qualquer leitura ou escrita)
     IF v_actor_id IS NULL THEN
         RETURN jsonb_build_object('ok', FALSE, 'erro', 'Não autenticado.');
     END IF;
 
-    IF p_escola_id IS NULL OR NOT public.user_has_role_in_school(
+    IF p_escola_id IS NULL OR public.user_has_role_in_school(
         p_escola_id,
         ARRAY['secretaria', 'financeiro', 'secretaria_financeiro', 'admin_financeiro', 'admin', 'admin_escola', 'staff_admin']
-    ) THEN
+    ) IS NOT TRUE THEN
         RETURN jsonb_build_object('ok', FALSE, 'erro', 'Sem permissão para conciliar movimentos nesta escola.');
     END IF;
 
-    -- 1. Validar transação importada (com lock)
-    SELECT * INTO v_transacao_importada
+    SELECT * INTO v_transacao
     FROM public.financeiro_transacoes_importadas
     WHERE id = p_transacao_id AND escola_id = p_escola_id
     FOR UPDATE;
@@ -60,111 +54,101 @@ BEGIN
         RETURN jsonb_build_object('ok', FALSE, 'erro', 'Transação importada não encontrada ou não pertence à escola.');
     END IF;
 
-    IF v_transacao_importada.status <> 'pendente' THEN
+    IF v_transacao.status <> 'pendente' THEN
         RETURN jsonb_build_object('ok', FALSE, 'erro', 'Transação importada já foi processada.');
     END IF;
 
-    -- 2. Validar aluno
-    PERFORM id FROM public.alunos WHERE id = p_aluno_id AND escola_id = p_escola_id;
+    IF v_transacao.tipo IS DISTINCT FROM 'credito' THEN
+        RETURN jsonb_build_object('ok', FALSE, 'erro', 'Só entradas do extracto podem ser conciliadas como pagamento de aluno.');
+    END IF;
+
+    PERFORM 1 FROM public.alunos WHERE id = p_aluno_id AND escola_id = p_escola_id;
     IF NOT FOUND THEN
         RETURN jsonb_build_object('ok', FALSE, 'erro', 'Aluno não encontrado ou não pertence à escola.');
     END IF;
 
-    -- 3. Processar mensalidade (se fornecida)
     IF p_mensalidade_id IS NOT NULL THEN
         SELECT * INTO v_mensalidade
         FROM public.mensalidades
-        WHERE id = p_mensalidade_id AND aluno_id = p_aluno_id AND escola_id = p_escola_id
-        FOR UPDATE;
+        WHERE id = p_mensalidade_id AND aluno_id = p_aluno_id AND escola_id = p_escola_id;
 
         IF NOT FOUND THEN
             RETURN jsonb_build_object('ok', FALSE, 'erro', 'Mensalidade não encontrada ou não corresponde ao aluno/escola.');
         END IF;
 
-        IF v_mensalidade.status = 'pago' THEN
+        v_saldo := GREATEST(COALESCE(v_mensalidade.valor_previsto, v_mensalidade.valor, 0) - COALESCE(v_mensalidade.valor_pago_total, 0), 0);
+
+        IF v_mensalidade.status = 'pago' OR v_saldo = 0 THEN
             RETURN jsonb_build_object('ok', FALSE, 'erro', 'Mensalidade já está paga.');
         END IF;
 
-        IF v_transacao_importada.valor < v_mensalidade.valor THEN
-            RETURN jsonb_build_object('ok', FALSE, 'erro', 'Valor da transação inferior ao valor da mensalidade. Pagamentos parciais não são suportados nesta conciliação automática.');
+        IF abs(v_transacao.valor - v_saldo) > 0.01 THEN
+            RETURN jsonb_build_object('ok', FALSE, 'erro', format(
+                'O valor da transação (%s Kz) é diferente do saldo da mensalidade (%s Kz). Registe este pagamento na Secretaria.',
+                round(v_transacao.valor, 2), round(v_saldo, 2)));
         END IF;
-
-        UPDATE public.mensalidades
-        SET
-            status = v_status_mensalidade,
-            data_pagamento_efetiva = v_transacao_importada.data,
-            metodo_pagamento = 'transferencia', -- método canónico para transação bancária
-            updated_at = NOW()
-        WHERE id = p_mensalidade_id;
     END IF;
 
-    -- 4. Criar lançamento financeiro
-    INSERT INTO public.financeiro_lancamentos (
-        escola_id,
-        aluno_id,
-        matricula_id,
-        tipo,
-        origem,
-        descricao,
-        valor_original,
-        data_pagamento,
-        metodo_pagamento,
-        created_by,
-        mes_referencia,
-        ano_referencia,
-        status,
-        data_vencimento
-    ) VALUES (
+    v_pagamento := public.financeiro_registrar_pagamento_secretaria(
         p_escola_id,
         p_aluno_id,
-        COALESCE(v_mensalidade.matricula_id, (SELECT id FROM public.matriculas WHERE aluno_id = p_aluno_id AND escola_id = p_escola_id ORDER BY created_at DESC LIMIT 1)),
-        'credito',
-        (CASE WHEN p_mensalidade_id IS NULL THEN 'ajuste' ELSE 'mensalidade' END)::public.financeiro_origem,
-        'Pagamento conciliado: ' || v_transacao_importada.descricao || ' (' || v_transacao_importada.referencia || ')',
-        v_transacao_importada.valor,
-        NOW(),
-        'transferencia'::public.metodo_pagamento_enum,
-        v_actor_id,
-        EXTRACT(MONTH FROM v_transacao_importada.data),
-        EXTRACT(YEAR FROM v_transacao_importada.data),
-        'pago',
-        v_transacao_importada.data
-    ) RETURNING id INTO v_lancamento_id;
+        p_mensalidade_id,
+        v_transacao.valor,
+        'transfer'::public.pagamento_metodo,
+        v_transacao.referencia,
+        'extrato-bancario:' || v_transacao.id::text,
+        NULL,
+        jsonb_build_object(
+            'origem', 'conciliacao_bancaria',
+            'transacao_importada_id', v_transacao.id,
+            'idempotency_key', 'conciliacao:' || v_transacao.id::text
+        )
+    );
 
-    -- 5. Atualizar estado da transação importada
+    -- A data do recebimento é a do extracto, não a da conciliação.
+    IF v_pagamento.status = 'pending' AND v_transacao.data IS NOT NULL THEN
+        UPDATE public.pagamentos
+        SET data_pagamento = v_transacao.data, conciliado = TRUE
+        WHERE id = v_pagamento.id;
+    END IF;
+
+    v_pagamento := public.financeiro_settle_pagamento(
+        p_escola_id,
+        v_pagamento.id,
+        jsonb_build_object('origem', 'conciliacao_bancaria')
+    );
+
     UPDATE public.financeiro_transacoes_importadas
     SET
         status = 'conciliado',
         aluno_match_details = COALESCE(aluno_match_details, '{}'::jsonb)
           || jsonb_build_object(
             'mensalidadeConciliadaId', p_mensalidade_id,
-            'lancamentoId', v_lancamento_id
+            'pagamentoId', v_pagamento.id
           ),
         updated_at = NOW()
-    WHERE id = p_transacao_id;
+    WHERE id = v_transacao.id;
 
-    -- 6. Auditoria
     INSERT INTO public.audit_logs (escola_id, actor_id, action, entity, entity_id, portal, details)
     VALUES (
         p_escola_id,
         v_actor_id,
         'CONCILIACAO_TRANSACAO_CONFIRMADA',
         'financeiro_transacoes_importadas',
-        p_transacao_id::text,
+        v_transacao.id::text,
         'financeiro',
         jsonb_build_object(
             'aluno_id', p_aluno_id,
             'mensalidade_id', p_mensalidade_id,
-            'valor_transacao', v_transacao_importada.valor,
-            'lancamento_id', v_lancamento_id
+            'valor_transacao', v_transacao.valor,
+            'pagamento_id', v_pagamento.id
         )
     );
 
-    RETURN jsonb_build_object('ok', TRUE, 'lancamento_id', v_lancamento_id);
+    RETURN jsonb_build_object('ok', TRUE, 'pagamento_id', v_pagamento.id);
 END;
 $function$;
 
--- Apenas utilizadores autenticados (a autorização interna decide o resto).
 REVOKE EXECUTE ON FUNCTION public.confirmar_conciliacao_transacao(uuid, uuid, uuid, uuid, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.confirmar_conciliacao_transacao(uuid, uuid, uuid, uuid, uuid) TO authenticated, service_role;
 

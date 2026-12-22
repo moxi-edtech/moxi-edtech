@@ -53,12 +53,19 @@ export async function POST(request: Request) {
 
     if (rpcError) {
         console.error('Erro na RPC confirmar_conciliacao_transacao:', rpcError);
+        // RAISE EXCEPTION do escritor canónico: regra de negócio com mensagem para o utilizador.
+        if (rpcError.code === 'P0001') {
+            return NextResponse.json(
+                { ok: false, error: rpcError.message.replace(/^(DATA|STATE|AUTH|IMMUTABILITY):\s*/, '') },
+                { status: 422 },
+            );
+        }
         throw rpcError;
     }
 
     // A RPC devolve { ok: false, erro } para recusas de negócio ou autorização.
     // Não tratar essas recusas como sucesso.
-    const result = (data ?? {}) as { ok?: boolean; erro?: string; lancamento_id?: string };
+    const result = (data ?? {}) as { ok?: boolean; erro?: string; pagamento_id?: string };
     if (result.ok !== true) {
         const status = result.erro?.startsWith('Sem permissão') || result.erro === 'Não autenticado.' ? 403 : 422;
         return NextResponse.json(
@@ -67,7 +74,7 @@ export async function POST(request: Request) {
         );
     }
 
-    return NextResponse.json({ ok: true, lancamentoId: result.lancamento_id, message: 'Transação conciliada com sucesso!' });
+    return NextResponse.json({ ok: true, pagamentoId: result.pagamento_id, message: 'Transação conciliada com sucesso!' });
 
   } catch (e: any) {
     console.error('Erro na API de confirmação de conciliação:', e);

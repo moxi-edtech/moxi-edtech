@@ -13,7 +13,8 @@ BEGIN;
 -- data de registo. O mês da reversão é a data em que foi registada, porque aí
 -- data_competencia repete a data do pagamento original.
 --
--- A vista passa a agregar em tempo real, com as mesmas colunas e permissões. A MV
+-- A vista passa a agregar em tempo real, com as mesmas colunas, e deixa de estar
+-- aberta a qualquer membro da escola: exige papel financeiro ou de direcção. A MV
 -- internal.mv_relatorio_financeiro_escolar_fluxo_mensal deixa de ser lida; não é
 -- removida aqui.
 CREATE OR REPLACE VIEW public.vw_relatorio_financeiro_escolar_fluxo_mensal
@@ -28,10 +29,9 @@ WITH anos AS (
   FROM public.anos_letivos al
   WHERE al.data_inicio IS NOT NULL
     AND al.data_fim IS NOT NULL
-    AND al.escola_id IN (
-      SELECT eu.escola_id
-      FROM public.escola_users eu
-      WHERE eu.user_id = auth.uid()
+    AND public.user_has_role_in_school(
+      al.escola_id,
+      ARRAY['secretaria', 'financeiro', 'secretaria_financeiro', 'admin_financeiro', 'admin', 'admin_escola', 'staff_admin', 'diretor']
     )
 ),
 caixa_mes AS (
