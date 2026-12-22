@@ -48,7 +48,7 @@ CREATE OR REPLACE FUNCTION internal.matricula_curricular_offers_v1(p_school uuid
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO ''
-AS $function$;
+AS $function$
  SELECT td.id,cm.disciplina_id,cm.id,(cm.obrigatoria IS DISTINCT FROM false OR cm.grupo_opcao_turma IS NOT NULL),
    CASE WHEN (cm.obrigatoria IS DISTINCT FROM false OR cm.grupo_opcao_turma IS NOT NULL) OR NOT internal.matricula_curricular_enabled_v1() THEN true
         WHEN NOT EXISTS(SELECT 1 FROM internal.matricula_curricular_opcoes x WHERE x.matricula_id=m.id) THEN true
@@ -66,7 +66,7 @@ CREATE OR REPLACE FUNCTION internal.matricula_curricular_eligible_v1(p_school uu
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO ''
-AS $function$;
+AS $function$
 BEGIN
  IF NOT internal.matricula_curricular_enabled_v1() OR NOT EXISTS(
    SELECT 1 FROM internal.matricula_curricular_opcoes o WHERE o.matricula_id=p_enrollment
@@ -91,7 +91,7 @@ CREATE OR REPLACE FUNCTION internal.raa_general_period_components_v1(p_snapshot 
  LANGUAGE plpgsql
  IMMUTABLE
  SET search_path TO ''
-AS $function$;
+AS $function$
 DECLARE v_rules jsonb; v_component jsonb; v_codes text[]:=ARRAY[]::text[]; v_code text;
 BEGIN
   v_rules:=p_snapshot->'formula'->'raa_106_26_periods';
@@ -123,7 +123,7 @@ CREATE OR REPLACE FUNCTION internal.raa_general_period_summary_v1(p_formula json
  LANGUAGE plpgsql
  IMMUTABLE
  SET search_path TO ''
-AS $function$;
+AS $function$
 DECLARE s jsonb; codes text[]; code text; item jsonb; v jsonb; legacy_pt jsonb;
   total integer:=0; recorded integer:=0; sum_grade numeric:=0; sum_weight numeric:=0;
   w numeric; note_value numeric; selected jsonb:='{}'::jsonb;
@@ -164,7 +164,7 @@ CREATE OR REPLACE FUNCTION public.calcular_media_trimestral(p_notas jsonb, p_reg
  LANGUAGE plpgsql
  IMMUTABLE
  SET search_path TO 'pg_catalog', 'public', 'auth', 'extensions'
-AS $function$;
+AS $function$
 DECLARE
   v_tipo text;
   v_chaves jsonb;
