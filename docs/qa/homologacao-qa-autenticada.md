@@ -41,3 +41,5 @@ Falha QA deixa o workflow vermelho, sem reverter automaticamente uma versão por
 ## Evidência e limite
 
 Testes locais de contrato cobrem esquema exacto, perfis/senhas únicos, escolas distintas, origem protegida, ausência de token privilegiado, isolamento de rede e bloqueio de escrita, landing por papel, roster/grade exatos e fixture conjunta opcional. Nenhuma conta, policy, token, matrícula, horário ou deploy criada/alterada por esta PR; os testes reais dependem do provisionamento e da sua primeira execução autorizada.
+
+Preparação curricular explícita por Auth/RPC: [Workflow e limites](homologacao-qa-curriculos.md). Não substitui a QA da UI.

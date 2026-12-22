@@ -58,6 +58,7 @@ jobs:
       - run: python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_release.py'
       - run: python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_homologacao.py'
       - run: node --test scripts/ci/test_homologacao_qa.mjs
+      - run: python3 -m unittest discover -s scripts/ci -p 'test_homologacao_qa_fixtures.py'
       - run: python3 scripts/ci/check_capacity_envelope.py
       - run: python3 -m unittest discover -s scripts/ci -p 'test_capacity_envelope.py'
       - name: Draft CI scope policy tests
