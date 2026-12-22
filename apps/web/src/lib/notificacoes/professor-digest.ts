@@ -19,9 +19,23 @@ export type ProfessorPendencia = {
   professorId: string;
   escolaId: string;
   trimestre: number;
+  /** Código/nome registado da turma (ex.: CCH-12-M-C) — nunca sozinho no e-mail. */
   turmaNome: string;
+  /** Partes do nome completo, quando o snapshot as transporta. */
+  turmaClasseNum?: number | null;
+  turmaCursoNome?: string | null;
+  turmaTurno?: string | null;
+  turmaLetra?: string | null;
   disciplinaNome: string;
-  /** Notas em falta nesta pauta (contagem, nunca nomes). */
+  professorNome?: string | null;
+  /**
+   * Alunos sem notas nesta pauta: alunos distintos com pelo menos um
+   * componente obrigatório por lançar. null = snapshot antigo sem o dado.
+   */
+  alunosSemNotas?: number | null;
+  /** Total de alunos da pauta, quando conhecido. */
+  alunosTotal?: number | null;
+  /** Componentes em falta (elegibilidade e fallback pré-SQL v2). */
   notasEmFalta: number;
   /** Prazo real (prazo_efectivo_em); null = sem alerta inventado. */
   prazoEfectivoEm: string | null;
@@ -41,6 +55,42 @@ export type ProfessorDigestPlan = {
   /** Marco do escalonamento quando envia. */
   marco: "7d" | "3d" | "1d" | "expirado" | null;
 };
+
+const TURNO_NOME: Record<string, string> = {
+  M: "Manhã", MANHA: "Manhã", MANHÃ: "Manhã", MATUTINO: "Manhã",
+  T: "Tarde", TARDE: "Tarde", VESPERTINO: "Tarde",
+  N: "Noite", NOITE: "Noite", NOTURNO: "Noite", NOCTURNO: "Noite",
+};
+
+/**
+ * Nome completo e legível da turma para e-mails:
+ * «12.ª Classe · Ciências Humanas · Manhã · Turma C».
+ * Sem partes estruturadas cai para o nome registado, nunca inventa.
+ */
+export function formatTurmaNomeCompleto(p: Pick<ProfessorPendencia,
+  "turmaNome" | "turmaClasseNum" | "turmaCursoNome" | "turmaTurno" | "turmaLetra">): string {
+  const letra = p.turmaLetra?.trim()
+    || p.turmaNome.trim().match(/-([A-Za-z]{1,3})$/)?.[1]?.toUpperCase()
+    || null;
+  const turnoRaw = p.turmaTurno?.trim().toUpperCase() || null;
+  const partes = [
+    p.turmaClasseNum ? `${p.turmaClasseNum}.ª Classe` : null,
+    p.turmaCursoNome?.trim() || null,
+    turnoRaw ? (TURNO_NOME[turnoRaw] ?? null) : null,
+    letra ? `Turma ${letra}` : null,
+  ].filter(Boolean);
+  return partes.length >= 2 ? partes.join(" · ") : p.turmaNome;
+}
+
+/** «8 alunos sem notas (de 32)» — ou fallback honesto pré-SQL v2. */
+export function formatAlunosSemNotas(p: ProfessorPendencia): string {
+  if (typeof p.alunosSemNotas === "number" && Number.isSafeInteger(p.alunosSemNotas)) {
+    const base = `${p.alunosSemNotas} ${p.alunosSemNotas === 1 ? "aluno sem notas" : "alunos sem notas"}`;
+    return typeof p.alunosTotal === "number" && p.alunosTotal > 0
+      ? `${base} (de ${p.alunosTotal})` : base;
+  }
+  return `${p.notasEmFalta} ${p.notasEmFalta === 1 ? "nota em falta" : "notas em falta"}`;
+}
 
 function marcoForDays(days: number): ProfessorDigestPlan["marco"] {
   if (days < 0) return "expirado";
@@ -93,11 +143,18 @@ export function planProfessorDigest(args: {
     : days === 0 ? "O prazo termina hoje."
     : `Faltam ${days} ${days === 1 ? "dia" : "dias"} para o prazo.`;
   const linhas = [...mine]
-    .sort((a, b) => a.turmaNome.localeCompare(b.turmaNome) || a.disciplinaNome.localeCompare(b.disciplinaNome))
+    .sort((a, b) => formatTurmaNomeCompleto(a).localeCompare(formatTurmaNomeCompleto(b))
+      || a.disciplinaNome.localeCompare(b.disciplinaNome))
     .map((p) =>
-      `- ${p.turmaNome} · ${p.disciplinaNome}: ${p.notasEmFalta} ${p.notasEmFalta === 1 ? "nota em falta" : "notas em falta"}` +
+      `- ${formatTurmaNomeCompleto(p)} — ${p.disciplinaNome}: ${formatAlunosSemNotas(p)}` +
       (p.lancarUrl ? `\n  Lançar: ${p.lancarUrl}` : ""));
-  const totalNotas = mine.reduce((sum, p) => sum + p.notasEmFalta, 0);
+  const comAlunos = mine.every((p) => typeof p.alunosSemNotas === "number");
+  const total = comAlunos
+    ? mine.reduce((sum, p) => sum + (p.alunosSemNotas ?? 0), 0)
+    : mine.reduce((sum, p) => sum + p.notasEmFalta, 0);
+  const totalLabel = comAlunos
+    ? `${total} ${total === 1 ? "aluno sem notas" : "alunos sem notas"} no conjunto das pautas`
+    : `${total} ${total === 1 ? "nota em falta" : "notas em falta"}`;
   return {
     send: true,
     reason: "enviar",
@@ -109,8 +166,11 @@ export function planProfessorDigest(args: {
       `do ${args.trimestre}.º trimestre por concluir`,
     text: [
       `${prazo} Tem ${mine.length} ${mine.length === 1 ? "pauta" : "pautas"} por concluir ` +
-        `(${totalNotas} ${totalNotas === 1 ? "nota em falta" : "notas em falta"}):`,
+        `(${totalLabel}):`,
       ...linhas,
+      ...(comAlunos
+        ? ["«Alunos sem notas» são os alunos com pelo menos um componente obrigatório por lançar em cada pauta."]
+        : []),
     ].join("\n\n"),
     marco,
   };

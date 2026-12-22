@@ -112,6 +112,7 @@ export function planGradeDeadlineSchool(
       todayLuanda: input.todayLuanda,
       weekdayLuanda: input.weekdayLuanda,
       dashboardUrl: input.dashboardUrl,
+      pendencias: input.pendencias,
     });
     if (plan.send && plan.idempotencyKey && plan.subject && plan.text) {
       push({
