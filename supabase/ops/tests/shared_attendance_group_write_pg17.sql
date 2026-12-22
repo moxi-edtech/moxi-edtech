@@ -69,6 +69,32 @@ SELECT assert_true((SELECT count(*)=7 FROM public.aulas),'same-date two grouped 
 SELECT assert_true((SELECT count(*)=13 AND count(DISTINCT id)=13 FROM public.frequencias),'10 grouped and 3 original legacy rows; canonical parent UUIDs');
 SELECT assert_true((SELECT count(*)=0 FROM public.frequencias f JOIN public.aulas a ON a.id=f.aula_id JOIN public.turma_disciplinas d ON d.id=a.turma_disciplina_id JOIN public.matriculas m ON m.id=f.matricula_id WHERE m.turma_id<>d.turma_id),'original enrolment preserved');
 
+-- Mixed existing + newly eligible pupil: ordinary partition-parent RETURNING
+-- reports an exact 1 insert / 3 updates without replacing original UUIDs.
+BEGIN;
+CREATE TEMP TABLE original_group_ids AS SELECT f.id,f.matricula_id FROM public.frequencias f
+ JOIN public.aulas a ON a.id=f.aula_id WHERE a.shared_attendance_occurrence_id=fid(101) AND a.turma_disciplina_id=fid(11);
+INSERT INTO public.alunos VALUES(fid(83),fid(1),'Novo aluno sintético');
+INSERT INTO public.matriculas VALUES(fid(73),fid(1),fid(5),fid(4),fid(83),true,'ativo');
+SET LOCAL ROLE authenticated;
+DO $mixed$
+DECLARE snap jsonb; pay jsonb; receipt jsonb; replay jsonb;
+BEGIN
+ snap:=public.shared_attendance_batch_v1(fid(101),NULL,public.shared_fixture_payload('snapshot'))->'members';
+ SELECT jsonb_object_agg(k,v||jsonb_build_object('base_version',snap->k->>'base_version')) INTO pay
+ FROM jsonb_each(public.shared_fixture_payload('write')) d(k,v);
+ pay:=jsonb_set(pay,ARRAY[fid(5)::text,'presencas'],(pay->fid(5)::text->'presencas')||jsonb_build_array(jsonb_build_object('aluno_id',fid(83),'status','presente')));
+ receipt:=public.shared_attendance_batch_v1(fid(101),'mixed',pay)->'members'->fid(5)::text;
+ PERFORM assert_true((receipt->>'inserted')::int=1 AND (receipt->>'updated')::int=3,'mixed exact counts');
+ replay:=public.shared_attendance_batch_v1(fid(101),'mixed',pay)->'members'->fid(5)::text;
+ PERFORM assert_true((replay->>'replayed')::boolean AND (replay->>'inserted')::int=1 AND (replay->>'updated')::int=3,'mixed receipt idempotent');
+END
+$mixed$;
+RESET ROLE;
+SELECT assert_true((SELECT count(*)=3 FROM original_group_ids x JOIN public.frequencias f ON (f.id,f.matricula_id)=(x.id,x.matricula_id)), 'original partition UUIDs preserved');
+SELECT assert_true((SELECT count(*)=4 FROM public.frequencias f JOIN public.aulas a ON a.id=f.aula_id WHERE a.shared_attendance_occurrence_id=fid(101) AND a.turma_disciplina_id=fid(11)), 'new pupil inserted once');
+ROLLBACK;
+
 -- A genuinely empty origin class may be included, but a non-empty class
 -- cannot be saved as empty. The original individual writer remains strict.
 BEGIN;

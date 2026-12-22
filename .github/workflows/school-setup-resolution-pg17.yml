@@ -35,6 +35,7 @@ on:
       - 'supabase/ops/tests/student_shared_lesson_slots_v1.sql'
       - 'supabase/ops/candidates/shared_attendance_*_v1.sql'
       - 'supabase/ops/tests/shared_attendance_*_pg17.sql'
+      - 'supabase/ops/tests/shared_attendance_group_concurrent.py'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
@@ -261,3 +262,4 @@ jobs:
             psql -X -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE $fixture"
             psql -X -v ON_ERROR_STOP=1 -d "$fixture" -f "supabase/ops/tests/shared_attendance_${test}_pg17.sql"
           done
+          PGDATABASE=setup_resolution_attendance_group_write_fixture python3 supabase/ops/tests/shared_attendance_group_concurrent.py

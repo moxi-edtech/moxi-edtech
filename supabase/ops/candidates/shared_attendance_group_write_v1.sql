@@ -51,7 +51,7 @@ DECLARE
  v_portal boolean:=jsonb_typeof(p_presencas)='object';
  v_rows jsonb; v_normalized jsonb; v_key text; v_hash text; v_receipt jsonb; v_result jsonb;
  v_expected integer; v_distinct integer; v_roster integer; v_matched integer; v_inserted integer; v_updated integer;
- v_eligible uuid[];
+ v_eligible uuid[]; v_new_matriculas uuid[];
  v_mode text:=coalesce(p_presencas->>'mode','write');
  v_base text; v_day_key text; v_day_revision text; v_official jsonb; v_closed boolean;
  v_scope constant text:='professor_attendance_atomic_v1';
@@ -213,14 +213,24 @@ BEGIN
   VALUES(v_school,v_td,p_data,v_actor,v_professor,v_slot,p_occurrence) RETURNING id INTO v_aula;
  END IF;
 
+ -- Partitioned attendance parents cannot return system columns (xmax).
+ -- The unique key arbitrates inserts; the canonical attendance-day lock
+ -- serializes both legacy and grouped writers for the same offering/day.
+ -- Update only the exact submitted existing rows, preserving their UUIDs.
  WITH written AS (
   INSERT INTO public.frequencias(escola_id,matricula_id,data,aula_id,status,periodo_letivo_id)
   SELECT v_school,m.id,p_data,v_aula,r.status,v_period FROM public.matriculas m
   JOIN jsonb_to_recordset(v_normalized) r(aluno_id uuid,status text) ON r.aluno_id=m.aluno_id WHERE m.id=ANY(v_eligible)
-  ON CONFLICT(escola_id,matricula_id,data,aula_id) DO UPDATE SET status=EXCLUDED.status
-  RETURNING (xmax=0) AS inserted
+  ON CONFLICT(escola_id,matricula_id,data,aula_id) DO NOTHING
+  RETURNING matricula_id
  )
- SELECT count(*) FILTER(WHERE inserted),count(*) FILTER(WHERE NOT inserted) INTO v_inserted,v_updated FROM written;
+ SELECT count(*),coalesce(array_agg(matricula_id),'{}'::uuid[]) INTO v_inserted,v_new_matriculas FROM written;
+ UPDATE public.frequencias f SET status=r.status
+ FROM public.matriculas m JOIN jsonb_to_recordset(v_normalized) r(aluno_id uuid,status text) ON r.aluno_id=m.aluno_id
+ WHERE f.escola_id=v_school AND f.matricula_id=m.id AND f.data=p_data AND f.aula_id=v_aula
+ AND f.periodo_letivo_id=v_period AND m.escola_id=v_school AND m.turma_id=p_turma_id
+ AND m.id=ANY(v_eligible) AND NOT (m.id=ANY(v_new_matriculas));
+ GET DIAGNOSTICS v_updated=ROW_COUNT;
  IF v_inserted+v_updated<>v_expected THEN RAISE EXCEPTION 'ATTENDANCE_WRITE_INCOMPLETE' USING ERRCODE='40001'; END IF;
  INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,portal,details)
  VALUES(v_school,v_actor,'FREQUENCIA_UPSERT_BATCH','frequencias','professor',
