@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_RELATORIOS_FINANCEIROS_ROLE_GROUP } from "@/lib/roles";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -20,6 +22,13 @@ export async function GET(req: Request) {
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Perfil sem escola vinculada" }, { status: 400 });
     }
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: supabase as any,
+      escolaId,
+      roles: [...K12_RELATORIOS_FINANCEIROS_ROLE_GROUP],
+    });
+    if (roleError) return roleError;
 
     const anoLetivoId =
       searchParams.get("ano_letivo_id") ||

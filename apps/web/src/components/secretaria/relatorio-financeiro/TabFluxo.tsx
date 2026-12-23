@@ -1,12 +1,10 @@
 "use client";
 
 import React from "react";
-import { DespesaItem, FluxoMensalItem } from "./types";
+import { FluxoMensalItem } from "./types";
 import { kwanza, EducationalEmptyState } from "./utils";
 
 interface TabFluxoProps {
-  despesas: DespesaItem[];
-  totalDespesas: number;
   totalEntradasResultado: number;
   totalSaidasResultado: number;
   saldoFinalResultado: number;
@@ -16,8 +14,6 @@ interface TabFluxoProps {
 }
 
 export function TabFluxo({
-  despesas,
-  totalDespesas,
   totalEntradasResultado,
   totalSaidasResultado,
   saldoFinalResultado,
@@ -29,51 +25,16 @@ export function TabFluxo({
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-          <div className="mb-4 flex items-end justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-foreground">Saídas e Despesas</h2>
-              <p className="text-xs text-muted-foreground">Resumo de débitos registrados.</p>
-            </div>
-            <div className="text-right">
-              <p className="text-[10px] uppercase font-bold text-muted-foreground">Total Despesas</p>
-              <p className="text-lg font-bold text-rose-600">{kwanza.format(totalDespesas)}</p>
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-[11px] leading-tight">
-              <thead>
-                <tr className="border-b bg-muted/50 text-left text-muted-foreground">
-                  <th className="py-2 px-3 font-bold uppercase tracking-wider">Categoria</th>
-                  <th className="py-2 px-3 text-right font-bold uppercase tracking-wider">Qtd</th>
-                  <th className="py-2 px-3 text-right font-bold uppercase tracking-wider">Total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {despesas.map((d) => (
-                  <tr key={d.label} className="hover:bg-muted/50">
-                    <td className="py-1.5 px-3 font-medium text-foreground">{d.label}</td>
-                    <td className="py-1.5 px-3 text-right text-muted-foreground">{d.qtd}</td>
-                    <td className="py-1.5 px-3 text-right font-bold text-rose-600">{kwanza.format(d.total)}</td>
-                  </tr>
-                ))}
-                {despesas.length === 0 ? (
-                  <EducationalEmptyState
-                    colSpan={3}
-                    title="Despesas ainda não lançadas"
-                    message="Parece que você ainda não lançou as despesas deste mês."
-                    ctaHref={`/escola/${escolaId}/secretaria`}
-                    ctaLabel="Lançar agora"
-                  />
-                ) : null}
-              </tbody>
-            </table>
-          </div>
+          <h2 className="text-base font-semibold text-foreground">Despesas da escola</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            O KLASSE ainda não regista despesas. Os valores ao lado mostram apenas pagamentos recebidos e estornados.
+          </p>
         </div>
 
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/30 p-4 shadow-sm">
           <div className="mb-4">
-            <h2 className="text-base font-semibold text-emerald-900">Resultado do Período</h2>
-            <p className="text-xs text-emerald-700">Balanço entre arrecadação e despesas.</p>
+            <h2 className="text-base font-semibold text-emerald-900">Recebimentos do período</h2>
+            <p className="text-xs text-emerald-700">Pagamentos recebidos menos estornos.</p>
           </div>
           <div className="space-y-4">
             <div className="flex items-center justify-between border-b border-emerald-100 pb-2">
@@ -81,11 +42,11 @@ export function TabFluxo({
               <span className="font-bold text-emerald-700">{kwanza.format(totalEntradasResultado)}</span>
             </div>
             <div className="flex items-center justify-between border-b border-emerald-100 pb-2">
-              <span className="text-sm text-rose-800 font-medium">Total Saídas (Despesas)</span>
+              <span className="text-sm text-rose-800 font-medium">Estornos de pagamentos</span>
               <span className="font-bold text-rose-700">-{kwanza.format(totalSaidasResultado)}</span>
             </div>
             <div className="flex items-center justify-between pt-2">
-              <span className="text-base font-bold text-foreground">Saldo Final</span>
+              <span className="text-base font-bold text-foreground">Saldo de recebimentos</span>
               <span className={`text-xl font-black ${saldoFinalResultado >= 0 ? "text-emerald-800" : "text-rose-800"}`}>
                 {kwanza.format(saldoFinalResultado)}
               </span>
@@ -97,7 +58,7 @@ export function TabFluxo({
       <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
         <div className="mb-4">
           <h2 className="text-base font-semibold text-foreground">Fluxo mensal ({anoLetivoAtivo})</h2>
-          <p className="text-xs text-muted-foreground">Saldo anterior, entradas, saídas e saldo final.</p>
+          <p className="text-xs text-muted-foreground">Recebimentos e estornos de pagamentos. Não inclui despesas da escola.</p>
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-full text-[11px] leading-tight">
@@ -106,7 +67,7 @@ export function TabFluxo({
                 <th className="sticky top-0 py-2 px-3 font-bold uppercase tracking-wider">Mês</th>
                 <th className="sticky top-0 py-2 px-3 text-right font-bold uppercase tracking-wider">Saldo Ant.</th>
                 <th className="sticky top-0 py-2 px-3 text-right font-bold uppercase tracking-wider">Entradas</th>
-                <th className="sticky top-0 py-2 px-3 text-right font-bold uppercase tracking-wider">Saídas</th>
+                <th className="sticky top-0 py-2 px-3 text-right font-bold uppercase tracking-wider">Estornos</th>
                 <th className="sticky top-0 py-2 px-3 text-right font-bold uppercase tracking-wider">Dif.</th>
                 <th className="sticky top-0 py-2 px-3 text-right font-bold uppercase tracking-wider">Saldo Final</th>
               </tr>
@@ -132,7 +93,7 @@ export function TabFluxo({
                 <EducationalEmptyState
                   colSpan={6}
                   title="Fluxo mensal indisponível"
-                  message="Sem entradas e saídas consolidadas."
+                  message="Sem recebimentos neste período."
                   ctaHref={`/escola/${escolaId}/secretaria`}
                   ctaLabel="Atualizar fluxo"
                 />
