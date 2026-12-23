@@ -5,6 +5,8 @@ import {CalendarDays,RefreshCw} from "lucide-react";
 import {TimetableEditingTools,TimetableUndoRedo,TimetableCopyDialog,TimetableHistoryDialog,TimetableSummary,TimetableMoreOptions,TimetableActionBar} from "@/components/escola/horarios/TimetableEditingTools";
 import {SharedLessonPreviewPanel} from "@/components/escola/horarios/SharedLessonPreviewPanel";
 import {jointTurmaLabel} from "@/lib/horarios/shared-lesson-peers";
+import {teacherBusyMap} from "@/lib/horarios/teacher-occupancy";
+import {useTeacherOccupancy} from "@/hooks/useTeacherOccupancy";
 import type {SharedLessonCell} from "@/lib/horarios/shared-lesson-cell";
 import {ImportHorarioDialog} from "@/components/escola/horarios/ImportHorarioDialog";
 import {downloadHorarioTurmaPdf} from "@/lib/horarios/downloadHorarioTurmaPdf";
@@ -59,6 +61,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
     }).catch(()=>{/* Existing verified peer labels remain usable offline. */});
    return ()=>controller.abort();
  },[schoolId,yearId,turmaId,jointPeerSignature,actorChanged]);
+ const occupancy=useTeacherOccupancy(online&&!actorChanged?snapshot?.school_id??schoolId:null,turmaId,yearId,snapshot&&snapshot.revision+":"+snapshot.subjects.map(s=>s.professor_id??"").join());
  const [busy,setBusy]=useState(false);
  const [generating,setGenerating]=useState(false);
  const [publishing,setPublishing]=useState(false);
@@ -193,6 +196,16 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    return !!working?.aula_conjunta_turma_id&&!snapshot?.items.some(item=>item.slot_id===slotId
      &&item.disciplina_id===working.disciplina_id&&item.aula_conjunta_turma_id===working.aula_conjunta_turma_id);
  })?.[0]??null:null;
+ const teacherBusy=teacherBusyMap({occupancy,turmaId,slotLookup:board?.slotLookup??{},slots:slotsById,
+   subjects:(snapshot?.subjects??[]).map(s=>({id:s.id,professorId:s.professor_id})),candidates:snapshot?.joint_candidates});
+ // The local link is the installed draft contract; publication revalidates the pair.
+ function placeJointLesson(key:string,subjectId:string){
+   const slotId=board?.slotLookup[key],join=teacherBusy[key]?.[subjectId]?.join;
+   if(!slotId||!join||busy||stale||quickOpen||!canEdit||lock.current||!persistence.ready||actorChanged||!slotIsAllowed(slotId,subjectId))return;
+   const current=items.find(i=>i.slot_id===slotId);
+   if(current&&current.disciplina_id!==subjectId)return;
+   editItems([...items.filter(i=>i!==current),{slot_id:slotId,disciplina_id:subjectId,professor_id:join.professorId,sala_id:join.roomId,aula_conjunta_turma_id:join.turmaId}]);
+ }
  function openSharedLesson(key:string,requested:JointCellMode="join"){
    const mode=requested==="edit"?"separate":requested;
    if(busy||stale||quickOpen||!canEdit||!online||!persistence.ready||actorChanged)return;
@@ -494,7 +507,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
           jointPicker={sharedLessonCell&&sharedLessonTrigger.current?{slotKey:sharedLessonTrigger.current.key,content:<SharedLessonPreviewPanel key={yearId+":"+turmaId+":"+sharedLessonCell.slotId+":"+sharedLessonCell.mode} schoolId={snapshot.school_id??schoolId} yearId={yearId} turmaId={turmaId}
          cell={sharedLessonCell} hasLocalChanges={dirty} onClose={closeSharedLesson}
          onLegacyUnlink={sharedLessonCell.legacyLinkVerified?unlinkVerifiedLegacyLesson:undefined} onSaved={async()=>{await load();onSaved();}}/>}:null}
-          conflictSlots={conflictSlots} conflictReasons={conflictReasons} jointActions={jointActions} onJointAction={openSharedLesson} jointDraftFeedbackSlot={jointDraftFeedbackSlot} canReplaceProfessor={canReplaceHere} slotAllowsAula={slotAllowsAula} prepareSubjectTime={prepareSubjectTime} configureSubjectWindow={configureSubjectWindow}
+          conflictSlots={conflictSlots} conflictReasons={conflictReasons} teacherBusy={teacherBusy} onPlaceJoint={placeJointLesson} jointActions={jointActions} onJointAction={openSharedLesson} jointDraftFeedbackSlot={jointDraftFeedbackSlot} canReplaceProfessor={canReplaceHere} slotAllowsAula={slotAllowsAula} prepareSubjectTime={prepareSubjectTime} configureSubjectWindow={configureSubjectWindow}
          aulas={snapshot.subjects.map(s=>({id:s.id,cursoMatrizId:s.curso_matriz_id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null,janelaHorario:s.janela_horario}))}
          existingAssignments={items} salas={snapshot.rooms} showRoomControl={false} turmaSala={roomName} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>void requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey&&!sharedLessonCell)||!persistence.ready}
          onUndo={undoEdit} onRedo={redoEdit} canUndo={undo.length>0} canRedo={redo.length>0}

@@ -7,6 +7,8 @@ import { Save, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, 
 import { SchedulerBoard, TimetableEditorActions, type SchedulerAula, type JointCellMode } from "@/components/escola/horarios/SchedulerBoard";
 import { readTimetableEditor, readTimetableVersionItems, saveTimetableRevision, timetableRevisionPayload, timetableSource, canAssignInPublishedTimetable, TimetableEditorError, copyTimetableDistribution, mapCopiedDistribution, type TimetableEditorSnapshot, type TimetableRevision } from "@/lib/horarios/timetable-editor-contract";
 import { recoverTimetableEdits, projectRecoveredGrid } from "@/lib/horarios/recover-timetable-edits";
+import { teacherBusyMap } from "@/lib/horarios/teacher-occupancy";
+import { useTeacherOccupancy } from "@/hooks/useTeacherOccupancy";
 import { SharedLessonPreviewPanel } from "@/components/escola/horarios/SharedLessonPreviewPanel";
 import { jointPeerRoster, jointTurmaLabel } from "@/lib/horarios/shared-lesson-peers";
 import type { SharedLessonCell } from "@/lib/horarios/shared-lesson-cell";
@@ -275,6 +277,10 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     if (exceptionalSubject) return exceptionalSubject === aulaId;
     return slotPermitidoParaDisciplina(rawSlot, turnoId as Parameters<typeof slotPermitidoParaDisciplina>[1], aula.janelaHorario);
   }, [rawSlotById, slotLookup, aulaByIdMap, turnoId, exceptionalSubjectBySlot]);
+  const occupancy = useTeacherOccupancy(revisionMode && !actorChanged ? revisionSnapshot?.school_id ?? escolaId : null, turmaId, yearId,
+    revisionSnapshot && revisionSnapshot.revision + ":" + revisionSnapshot.subjects.map((subject) => subject.professor_id ?? "").join());
+  const teacherBusy = useMemo(() => teacherBusyMap({ occupancy, turmaId: turmaId ?? "", slotLookup, slots: rawSlotById, subjects: aulas, candidates: revisionSnapshot?.joint_candidates }),
+    [occupancy, turmaId, slotLookup, rawSlotById, aulas, revisionSnapshot]);
   const refreshTurmaData = () => { setValidated(false); setTurmaRefreshToken((prev) => prev + 1); };
   const hasMissingLoadInAulas = aulas.some((aula) => aula.missingLoad);
   useEffect(() => {
@@ -1684,6 +1690,15 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     sharedFocus.current=key;
     setDraftJointPicker({scope:revisionReadScope,key,subject,peer:lesson.aula_conjunta_turma_id??(draftJointOptions[key]?.length===1?draftJointOptions[key][0].peer:null)});
   };
+  // Colocar e ligar numa só alteração, pelo mesmo contrato de rascunho de applyDraftJoint.
+  const placeJointLesson=(key:string,subject:string)=>{
+    const slotId=slotLookup[key],join=teacherBusy[key]?.[subject]?.join;
+    if(!slotId||!join||writeLock.current||confirmationLock.current||revisionStale||actorChanged||quickOpen||grid[key]&&grid[key]!==subject||!slotAllowsAula(key,subject))return;
+    const rows=new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]));
+    rows.set(`${slotId}:${subject}`,{professor_id:join.professorId,sala_id:join.roomId,aula_conjunta_turma_id:join.turmaId});
+    editGrid({...grid,[key]:subject},{scope:versionScope,rows});
+    setJointDraftFeedback({scope:versionScope,key,peer:join.turmaId});
+  };
   const applyDraftJoint=()=>{
     if(!activeDraftJoint?.peer||writeLock.current||confirmationLock.current||revisionStale||actorChanged||grid[activeDraftJoint.key]!==activeDraftJoint.subject)return;
     const lesson=buildLocalLessons({[activeDraftJoint.key]:activeDraftJoint.subject})[0];if(!lesson)return;
@@ -1822,7 +1837,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             prepareSubjectTime={prepareSubjectTime}
             existingAssignments={existingAssignments}
             conflictSlots={conflictSlots}
-            conflictReasons={conflictReasons}
+            conflictReasons={conflictReasons} teacherBusy={teacherBusy} onPlaceJoint={revisionMode?placeJointLesson:undefined}
             jointPrimaryLabel={selectedTurma?jointTurmaLabel(selectedTurma):undefined} jointLinks={jointLinks} jointMapDraft={autoDraftDirty||!!revisionSnapshot?.draft_id}
              jointPicker={activeSharedLesson&&yearId?{slotKey:activeSharedLesson.key,content:<SharedLessonPreviewPanel key={activeSharedLesson.scope+":"+activeSharedLesson.key}
             schoolId={revisionSnapshot?.school_id??escolaId} yearId={yearId} turmaId={turmaId}

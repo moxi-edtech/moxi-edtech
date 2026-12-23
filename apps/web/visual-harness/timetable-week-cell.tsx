@@ -15,9 +15,14 @@ const slotLookup=Object.fromEntries(keys.map(k=>[k,`slot-${k}`]));
 const inicial=Object.fromEntries(keys.map((k,i)=>[k,k==="Sexta-tempo-6"?null:`d${(i+Math.floor(i/6))%6}`]));
 
 const vazio=new URLSearchParams(location.search).has("vazio");
+const ocupacao=new URLSearchParams(location.search).has("ocupacao");
 const joint=!new URLSearchParams(location.search).has("sem-conjunta");
 
+// d0: outra turma, outra disciplina. d1: mesma disciplina na 11.ª B, pode ser uma só aula.
+const teacherBusy=ocupacao?{"Segunda-tempo-1":{d0:{label:"11.ª A"},d1:{label:"11.ª B",join:{turmaId:"b",professorId:"p1",roomId:null}}},"Terça-tempo-1":{d0:{label:"11.ª A"}}}:undefined;
+
 function Fixture(){
+ const [linked,setLinked]=useState<Record<string,string[]>>({});
  const [history,setHistory]=useState<Record<string,string|null>[]>([vazio?{}:inicial]);
  const [log,setLog]=useState("");
  const grid=history[history.length-1];
@@ -26,7 +31,8 @@ function Fixture(){
    grid={grid} onGridChange={next=>setHistory(h=>[...h,next])}
    canUndo={history.length>1} onUndo={()=>setHistory(h=>h.length>1?h.slice(0,-1):h)}
    conflictSlots={vazio?{}:{"Terça-tempo-2":true}} conflictReasons={vazio?{}:{"Terça-tempo-2":["Docente ocupado na 11.ª A neste tempo"]}}
-   jointPrimaryLabel="12.ª A" jointLinks={joint?{"Quarta-tempo-1":["12.ª B"]}:{}}
+   jointPrimaryLabel="12.ª A" jointLinks={ocupacao?linked:joint?{"Quarta-tempo-1":["12.ª B"]}:{}}
+   teacherBusy={teacherBusy} onPlaceJoint={ocupacao?(key,id)=>{setHistory(h=>[...h,{...h[h.length-1],[key]:id}]);setLinked({[key]:["11.ª B"]});}:undefined}
    jointActions={joint?{"Quarta-tempo-1":[{label:"Juntar com outra turma",mode:"join"},{label:"Separar",mode:"separate"}]}:{}} onJointAction={(key,mode)=>setLog(`joint:${mode}:${key}`)}
    canReplaceProfessor onRequestProfessor={(aula,key)=>setLog(`professor:${aula.id}:${key}`)}
    onEditTime={key=>setLog("time:"+key)}/>

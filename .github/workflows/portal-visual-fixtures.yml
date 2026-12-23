@@ -15,6 +15,7 @@ on:
       - 'apps/web/scripts/visual/timetable-published-edit.mjs'
       - 'apps/web/scripts/visual/timetable-slots-edit.mjs'
       - 'apps/web/scripts/visual/timetable-week-cell.mjs'
+      - 'apps/web/scripts/visual/timetable-teacher-busy.mjs'
       - 'apps/web/scripts/visual/timetable-quick-entry.mjs'
       - 'apps/web/scripts/visual/timetable-window-preparation.mjs'
       - 'apps/web/src/hooks/useTimetableDraftPersistence.ts'
@@ -198,6 +199,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/timetable-week-cell.mjs
+      - name: Teacher occupancy — busy times and joint lesson opportunity
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-teacher-busy.mjs
       - name: Timetable quick entry — type in cells and paste from a spreadsheet
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs

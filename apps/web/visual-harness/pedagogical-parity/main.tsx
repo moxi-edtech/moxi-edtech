@@ -63,10 +63,13 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
    items:legacy?[{slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:null,aula_conjunta_turma_id:own?conjuntaPeer.id:null}]:
     (qs.get("joint")==="1"||compatible)?[{slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:course}]:[],
    joint_candidates:legacy?[{slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:null,
-    turma_id:own?conjuntaPeer.id:id,turma_nome:own?conjuntaPeer.nome:"10.ª A",joint_with_current:true}]:[],
+    turma_id:own?conjuntaPeer.id:id,turma_nome:own?conjuntaPeer.nome:"10.ª A",joint_with_current:true}]:
+    qs.get("joint")==="ocupada"?[{slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:course,turma_id:conjuntaPeer.id,turma_nome:conjuntaPeer.nome,joint_with_current:false}]:[],
    slots:[{id:period,dia_semana:1,inicio:"08:00",fim:"08:45",turno_id:"matinal"}],
    subjects:[{id:grade,curso_matriz_id:grade,nome:"Matemática",professor_id:teacher,professor:"Ana Fictícia",carga:1}],rooms:[{id:course,nome:"Sala 1"}]}});}
 
+ if(p.endsWith("/horarios/ocupacao"))return respond({ok:true,turmas:[{...turmas[0],classe:{nome:"10.ª Classe"}},{...conjuntaPeer,classe:{nome:"10.ª Classe"}}],
+  items:qs.get("joint")==="ocupada"?[{slot_id:period,turma_id:conjuntaPeer.id,disciplina_id:grade,professor_id:teacher,sala_id:course,aula_conjunta_turma_id:null,dia_semana:1,inicio:"08:00",fim:"08:45"}]:[]});
  if(p.endsWith("/horarios/slots"))return respond({ok:true,items:[{id:period,dia_semana:1,ordem:1,inicio:"08:00",fim:"08:45",turno_id:"matinal",is_intervalo:false}]});
  if(p.endsWith("/horarios/aulas-partilhadas")){
   if(qs.get("joint")!=="legacy")return respond({ok:true,data:{group:null}});

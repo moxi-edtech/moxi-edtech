@@ -1,11 +1,12 @@
 "use client";
 import * as React from "react";
 import { suggestSubjects } from "@/lib/horarios/quick-entry";
+import type { TeacherBusy } from "@/lib/horarios/teacher-occupancy";
 import { timetableProgress, type SchedulerAula } from "./SchedulerBoard";
 
 /** Célula em escrita: digitar, Enter desce, Tab avança, Esc cancela. */
-export function SubjectEntry({ label, seed, subjects, onChoose, onLeave, onClose }: {
-  label: string; seed: string; subjects: SchedulerAula[];
+export function SubjectEntry({ label, seed, subjects, busy, canJoin, onChoose, onLeave, onClose }: {
+  label: string; seed: string; subjects: SchedulerAula[]; busy?: Record<string, TeacherBusy>; canJoin?: boolean;
   onChoose: (id: string, move: "down" | "right") => void;
   onLeave: (move: "down" | "right" | "stay") => void; onClose: () => void;
 }) {
@@ -13,7 +14,10 @@ export function SubjectEntry({ label, seed, subjects, onChoose, onLeave, onClose
   const [picked, setPicked] = React.useState<number | null>(null);
   const input = React.useRef<HTMLInputElement>(null), list = React.useRef<HTMLUListElement>(null);
   const listId = React.useId();
-  const found = suggestSubjects(text, subjects);
+  const taken = (id: string) => Boolean(busy?.[id] && !(canJoin && busy[id].join));
+  const matches = suggestSubjects(text, subjects);
+  // Sem texto, primeiro quem pode dar aula neste tempo.
+  const found = text.trim() ? matches : [...matches.filter((item) => !taken(item.id)), ...matches.filter((item) => taken(item.id))];
   // Sem texto nada fica escolhido: Enter só avança.
   const active = picked !== null ? Math.min(picked, found.length - 1) : text.trim() ? 0 : -1;
 
@@ -61,7 +65,7 @@ export function SubjectEntry({ label, seed, subjects, onChoose, onLeave, onClose
         return <li key={subject.id} id={`${listId}-${index}`} role="option" aria-selected={index === active}
           onPointerDown={(event) => event.preventDefault()} onClick={() => onChoose(subject.id, "down")}
           className={"flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-lg px-3 hover:bg-muted " + (index === active ? "bg-muted font-medium" : "")}>
-          <span className="min-w-0 break-words">{subject.disciplina}</span>
+          <span className={"min-w-0 break-words " + (taken(subject.id) ? "text-muted-foreground" : "")}>{subject.disciplina}{busy?.[subject.id] && <span className={"block text-xs font-normal " + (taken(subject.id) ? "text-muted-foreground" : "text-klasse-green")}>{taken(subject.id) ? `Professor na ${busy[subject.id].label}` : `Juntar com ${busy[subject.id].label}`}</span>}</span>
           <span className="shrink-0 text-xs font-normal text-muted-foreground">{progress.expected === null ? progress.allocated : `${progress.allocated}/${progress.expected}`}</span>
         </li>;
       })}

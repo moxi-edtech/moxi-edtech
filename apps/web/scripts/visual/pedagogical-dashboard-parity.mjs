@@ -188,6 +188,19 @@ try{
      assert.doesNotMatch(await page.locator("aside pre").textContent(),/^(?:POST|PUT|PATCH|DELETE) .*horarios/m,"candidate discovery and selection are read-only");
      await contextual.getByRole("button",{name:"Fechar",exact:true}).click();
      await contextual.waitFor({state:"hidden"});
+     // Professor ocupado com a mesma disciplina noutra turma: um clique coloca e liga.
+     // Contexto próprio: o rascunho local desta cena não pode chegar às seguintes.
+     const busyContext=await browser.newContext({viewport:{width,height:1000},reducedMotion:"reduce"});
+     await busyContext.route("**/*",r=>r.request().url().startsWith(base+"/")?r.continue():r.abort());
+     const busyPage=await busyContext.newPage();
+     await busyPage.goto(base+"?module=turmas&role="+role+"&q=teste&joint=ocupada",{waitUntil:"domcontentloaded"});
+     await busyPage.getByRole("button",{name:"Horário de 10.ª A",exact:true}).click();
+     const busyEditor=busyPage.getByRole("dialog");
+     await busyEditor.locator("[data-discipline-card]").first().click();
+     await busyEditor.getByRole("button",{name:/^Juntar com 10.ª B/}).click();
+     assert.match(await busyEditor.getByText(/Mapa de aulas conjuntas/).textContent(),/10.ª B.*Humanas/);
+     assert.equal(await busyEditor.getByText(/^Professor na/).count(),0);
+     await busyContext.close();
      // The real save refreshes the class route; the fixture's direct request
      // trace and mock DB state survive that refresh, unlike the aside DOM.
      await page.evaluate(()=>{sessionStorage.removeItem("qa789-legacy-requests");sessionStorage.removeItem("qa789-adopted-legacy");});
