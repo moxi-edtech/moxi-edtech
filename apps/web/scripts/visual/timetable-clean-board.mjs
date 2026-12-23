@@ -45,6 +45,18 @@ try{
  await tools.getByRole("button",{name:/^Preencher tempos livres \(\d+\)/}).waitFor();await shot("na-mao");
  await page.keyboard.press("Escape");
 
+ // Sem nada na mão, o tempo livre fica vazio; "Adicionar" só com o rato ou o teclado na célula.
+ const livre=slot("Quinta-tempo-3"),opacidade=()=>livre.getByRole("button").evaluate(node=>getComputedStyle(node).opacity);
+ await page.mouse.move(2,2);await page.locator("h2").first().click();assert.equal(await opacidade(),"0");await shot("vazio");
+ await livre.hover();assert.equal(await opacidade(),"1");await page.mouse.move(2,2);assert.equal(await opacidade(),"0");
+ await livre.focus();assert.equal(await opacidade(),"1");
+ await card(2).click();assert.equal(await slot("Sexta-tempo-2").getByRole("button").evaluate(node=>getComputedStyle(node).opacity),"1");await page.keyboard.press("Escape");
+ // Ecrã táctil: não há rato, por isso fica visível.
+ const toque=await browser.newPage({viewport:{width:1024,height:1000},hasTouch:true,isMobile:true});
+ await toque.goto(base+"?vazio");await toque.getByRole("button",{name:"Semana"}).click();
+ const botao=toque.locator('[data-timetable-slot="Quinta-tempo-3"]').getByRole("button");await botao.waitFor();
+ assert.equal(await botao.evaluate(node=>getComputedStyle(node).opacity),"1");await toque.close();
+
  // Clicar e arrastar mostram as mesmas opções no mesmo tempo.
  const juntar=slot("Segunda-tempo-1").getByRole("button",{name:"Juntar com "+turmaB});
  await card(1).click();await juntar.waitFor();await page.keyboard.press("Escape");assert.equal(await juntar.count(),0);

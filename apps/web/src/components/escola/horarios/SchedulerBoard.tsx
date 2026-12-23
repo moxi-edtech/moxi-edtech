@@ -1170,6 +1170,7 @@ const GridCell = React.memo(({
 
   const progress = aula ? timetableProgress(aula) : null;
   const canPlace = Boolean((selectedAula || draggingNew) && (!windowRestricted || windowTarget));
+  const offersPlace = canPlace || Boolean(draggingLesson && (!windowRestricted || windowTarget));
   const handBusy: TeacherBusy | undefined = inHand && movingSlot?.key !== slotId && inHand !== aulaId ? teacherBusy?.[inHand] : undefined;
   const joinHere = Boolean(handBusy?.join && onPlaceJoint && !aula && !movingSlot && canPlace);
   const joinPlaced = Boolean(aulaId && hasConflict && onPlaceJoint && !jointLinks?.length && teacherBusy?.[aulaId]?.join);
@@ -1208,7 +1209,7 @@ const GridCell = React.memo(({
         busy={teacherBusy} canJoin={Boolean(onPlaceJoint && !aula)}
         onChoose={(id, move) => { if (!aula && onPlaceJoint && teacherBusy?.[id]?.join) onPlaceJoint(slotId, id); else onSelectSlot(slotId, id); onLeaveEntry(slotId, move); }}
         onLeave={(move) => onLeaveEntry(slotId, move)} onClose={() => setEditingSlot(null)}/> : aula ? null : joinHere ? <button type="button" disabled={assignmentOpen} onClick={()=>onPlaceJoint(slotId,inHand)} className="flex min-h-12 w-full flex-1 items-center justify-center rounded-xl border border-klasse-green bg-klasse-green/5 px-3 py-2 text-sm font-medium text-klasse-green">Juntar com {handBusy!.label}</button>
-        : handBusy ? <p data-teacher-busy className="flex min-h-12 flex-1 items-center justify-center px-2 text-center text-sm text-muted-foreground">Na {handBusy.label}</p> : movingSlot ? canFinishMove?.(slotId)&&<button type="button" disabled={assignmentOpen} onClick={()=>onFinishMove(slotId)} className="flex min-h-12 w-full flex-1 items-center justify-center rounded-xl border-2 border-dashed border-klasse-green px-2 py-2 text-sm font-medium text-klasse-green">Mover aqui</button> : <button type="button" disabled={assignmentOpen} onClick={()=>canPlace&&selectedAula?onPlaceAt?.(slotId):setEditingSlot(slotId)} aria-label={canPlace&&selectedAula?`Colocar ${selectedAula.disciplina}: ${dia}, ${horarioDia}`:`Adicionar disciplina: ${dia}, ${horarioDia}`} className="flex min-h-12 w-full flex-1 items-center justify-center gap-1 rounded-xl border border-dashed border-border px-2 py-2 text-sm text-muted-foreground hover:border-klasse-gold hover:text-foreground"><Plus size={14}/> {canPlace||draggingLesson&&(!windowRestricted||windowTarget)?"Colocar aqui":"Adicionar"}</button>}
+        : handBusy ? <p data-teacher-busy className="flex min-h-12 flex-1 items-center justify-center px-2 text-center text-sm text-muted-foreground">Na {handBusy.label}</p> : movingSlot ? canFinishMove?.(slotId)&&<button type="button" disabled={assignmentOpen} onClick={()=>onFinishMove(slotId)} className="flex min-h-12 w-full flex-1 items-center justify-center rounded-xl border-2 border-dashed border-klasse-green px-2 py-2 text-sm font-medium text-klasse-green">Mover aqui</button> : <button type="button" disabled={assignmentOpen} onClick={()=>canPlace&&selectedAula?onPlaceAt?.(slotId):setEditingSlot(slotId)} aria-label={canPlace&&selectedAula?`Colocar ${selectedAula.disciplina}: ${dia}, ${horarioDia}`:`Adicionar disciplina: ${dia}, ${horarioDia}`} className={"flex min-h-12 w-full flex-1 items-center justify-center gap-1 rounded-xl border border-dashed border-border px-2 py-2 text-sm text-muted-foreground hover:border-klasse-gold hover:text-foreground"+(offersPlace?"":" [@media(hover:hover)]:not-group-hover/slot:not-group-focus-within/slot:opacity-0")}><Plus size={14}/> {offersPlace?"Colocar aqui":"Adicionar"}</button>}
     </DroppableSlot>
   );
 });
@@ -1337,7 +1338,7 @@ const DroppableSlot = ({ id, children, dimmed, jointActive, hasConflict, isFille
       onClick={onClick}
       onKeyDown={onKeyDown}
       className={`
-        p-2 border-r border-border transition-all h-full min-h-[72px] flex flex-col focus:ring-4 focus:ring-inset focus:ring-klasse-gold/20
+        group/slot p-2 border-r border-border transition-all h-full min-h-[72px] flex flex-col focus:ring-4 focus:ring-inset focus:ring-klasse-gold/20
         ${dimmed ? "bg-muted" : ""}
         ${isOver && !isFilled ? "bg-amber/5 ring-2 ring-inset ring-amber/30" : ""}
         ${jointActive ? "ring-2 ring-inset ring-klasse-green bg-klasse-green/5" : ""}
