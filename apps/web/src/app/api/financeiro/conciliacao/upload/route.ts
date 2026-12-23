@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { requireRoleInSchool } from '@/lib/authz';
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles';
-import { chavesDosMovimentos, lerExtracto } from '@/lib/financeiro/extracto-bancario';
+import { aplicarDecisoes, lerExtracto, planearImportacao } from '@/lib/financeiro/extracto-bancario';
 import crypto from 'crypto'; // Node.js crypto module
 import type { Database } from '~types/supabase';
 
@@ -74,6 +74,44 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'O ficheiro não tem movimentos com data e valor.' }, { status: 422 });
     }
 
+    const existentes: string[] = [];
+    const datas = extracto.movimentos.map((m) => m.data).sort();
+    for (let ultimaChave = ''; ; ) {
+      const { data, error } = await supabase
+        .from('financeiro_transacoes_importadas')
+        .select('chave_movimento')
+        .eq('escola_id', escolaId)
+        .gte('data', datas[0])
+        .lte('data', datas[datas.length - 1])
+        .gt('chave_movimento', ultimaChave)
+        .order('chave_movimento')
+        .limit(500);
+      if (error) throw error;
+      for (const linha of data) if (linha.chave_movimento) existentes.push(linha.chave_movimento);
+      if (data.length < 500) break;
+      ultimaChave = existentes[existentes.length - 1];
+    }
+
+    let decisoes: unknown = null;
+    try {
+      decisoes = JSON.parse(String(formData.get('decisoes') ?? 'null'));
+    } catch {
+      return NextResponse.json({ error: 'Não foi possível ler as escolhas. Tente de novo.' }, { status: 400 });
+    }
+    const plano = planearImportacao(extracto.movimentos, existentes, banco, conta);
+    const confirmados = aplicarDecisoes(plano.duvidas, decisoes);
+    if (!confirmados) {
+      // Nada é guardado até a escola responder.
+      return NextResponse.json(
+        {
+          error: 'Há movimentos por confirmar.',
+          duvidas: plano.duvidas.map(({ chave, data, descricao, referencia, valor, saldo }) => ({ chave, data, descricao, referencia, valor, saldo })),
+        },
+        { status: 409 }
+      );
+    }
+    const aImportar = [...plano.novos, ...confirmados];
+
     const importId = crypto.randomUUID();
     const filePath = `${escolaId}/${importId}.${extensao}`;
 
@@ -127,11 +165,10 @@ export async function POST(request: Request) {
       console.warn('Falha ao criar log de auditoria para upload de extrato:', auditError);
     }
 
-    const chaves = chavesDosMovimentos(extracto.movimentos, banco, conta);
-    const linhas: FinanceiroTransacaoInsert[] = extracto.movimentos.map((m, i) => ({
+    const linhas: FinanceiroTransacaoInsert[] = aImportar.map((m) => ({
       escola_id: escolaId,
       import_id: importId,
-      chave_movimento: chaves[i],
+      chave_movimento: m.chave,
       data: m.data,
       descricao: m.descricao,
       referencia: m.referencia,
@@ -144,13 +181,13 @@ export async function POST(request: Request) {
       raw_data: m.original as FinanceiroTransacaoInsert['raw_data'],
     }));
 
-    // Movimentos já importados são ignorados pela base de dados.
+    // Se outra importação entrar ao mesmo tempo, a chave repetida dá erro em vez de perder o movimento.
     let importados = 0;
-    let insertError: { message: string } | null = null;
+    let insertError: { message: string; code?: string } | null = null;
     for (let i = 0; i < linhas.length && !insertError; i += 500) {
       const { data, error } = await supabase
         .from('financeiro_transacoes_importadas')
-        .upsert(linhas.slice(i, i + 500), { onConflict: 'escola_id,chave_movimento', ignoreDuplicates: true })
+        .insert(linhas.slice(i, i + 500))
         .select('id');
       insertError = error;
       importados += data?.length ?? 0;
@@ -159,6 +196,9 @@ export async function POST(request: Request) {
     if (insertError) {
       await supabase.from('conciliacao_uploads').update({ status: 'error', error_details: insertError.message }).eq('id', importId);
       console.error('Erro ao inserir transações no banco de dados:', insertError);
+      if (insertError.code === '23505') {
+        return NextResponse.json({ error: 'Outra importação estava a decorrer. Importe o ficheiro de novo.' }, { status: 409 });
+      }
       throw insertError;
     }
 
@@ -169,7 +209,7 @@ export async function POST(request: Request) {
       ok: true,
       importId,
       importados,
-      repetidos: linhas.length - importados,
+      repetidos: extracto.movimentos.length - importados,
       linhasNaoLidas: extracto.linhasNaoLidas,
     });
   } catch (e: unknown) {

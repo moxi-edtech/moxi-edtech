@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
-import { chavesDosMovimentos, lerData, lerExtracto, lerValor } from "../../src/lib/financeiro/extracto-bancario";
+import { aplicarDecisoes, lerData, lerExtracto, lerValor, planearImportacao } from "../../src/lib/financeiro/extracto-bancario";
 import { resumoImportacao } from "../../src/lib/financeiro/resumo-importacao";
 
 const csv = (t: string) => lerExtracto(new TextEncoder().encode(t), "csv");
@@ -69,15 +69,56 @@ test("ficheiro sem colunas conhecidas é recusado", () => {
   assert.equal(csv("a;b\n1;2\n").ok, false);
 });
 
-test("a chave é estável entre importações e distingue movimentos iguais", () => {
-  const linhas = "10/12/2026;A;100,00\n10/12/2026;A;100,00\n";
-  const um = csv("Data;Descricao;Valor\n" + linhas);
-  const dois = csv("Data;Descricao;Valor\n" + linhas + "11/12/2026;B;5,00\n");
-  assert.ok(um.ok && dois.ok);
-  const [k1, k2] = [chavesDosMovimentos(um.movimentos, "BAI", ""), chavesDosMovimentos(dois.movimentos, "BAI", "")];
-  assert.equal(new Set(k1).size, 2);
-  assert.deepEqual(k2.slice(0, 2), k1);
-  assert.notDeepEqual(chavesDosMovimentos(um.movimentos, "BFA", ""), k1);
+test("o separador vem dos títulos, não das descrições", () => {
+  assert.deepEqual(movimentos(csv('data,descricao,referencia,valor\n10/12/2026,"PROPINA; OUTUBRO",R1,1000\n')), [["2026-12-10", "PROPINA; OUTUBRO", "R1", 1000, "credito"]]);
+  assert.deepEqual(movimentos(csv('Banco; conta 1\n\ndata,descricao,valor\n10/12/2026,"A;B;C;D","1.000,00"\n')), [["2026-12-10", "A;B;C;D", "", 1000, "credito"]]);
+  assert.deepEqual(movimentos(csv("Data;Descricao;Valor\n10/12/2026;A, B, C, D;1.000,00\n")), [["2026-12-10", "A, B, C, D", "", 1000, "credito"]]);
+  assert.deepEqual(movimentos(csv("Data\tDescricao\tValor\n10/12/2026\tA; B, C\t1.000,00\n")), [["2026-12-10", "A; B, C", "", 1000, "credito"]]);
+});
+
+const ler = (linhas: string[], saldo = true) => {
+  const r = csv(`Data;Descricao;Valor${saldo ? ";Saldo" : ""}\n${linhas.join("\n")}\n`);
+  assert.ok(r.ok);
+  return r.movimentos;
+};
+const plano = (movs: ReturnType<typeof ler>, existentes: string[] = [], banco = "BAI") => planearImportacao(movs, existentes, banco, "");
+const contar = (p: ReturnType<typeof plano>) => [p.novos.length, p.duvidas.length, p.repetidos];
+const chaves = (p: ReturnType<typeof plano>) => p.novos.map((m) => m.chave);
+
+test("com saldo, o mesmo movimento é repetido e um saldo diferente é perguntado", () => {
+  const a = "10/12/2026;TRF PROPINA;25.000,00;100.000,00";
+  const b = "10/12/2026;TRF PROPINA;25.000,00;125.000,00";
+  const guardadas = chaves(plano(ler([a])));
+  assert.deepEqual(contar(plano(ler([a]), guardadas)), [0, 0, 1]);
+  assert.deepEqual(contar(plano(ler([b]), guardadas)), [0, 1, 0]);
+  assert.deepEqual(contar(plano(ler([a, b]), guardadas)), [1, 0, 1]);
+  assert.deepEqual(contar(plano(ler([b, a]), guardadas)), [1, 0, 1]);
+  assert.deepEqual(contar(plano(ler([a]), guardadas, "BFA")), [1, 0, 0]);
+});
+
+test("sem saldo, um movimento igual nunca é descartado em silêncio", () => {
+  const l = "10/12/2026;TRF PROPINA;25.000,00";
+  const guardadas = chaves(plano(ler([l], false)));
+  assert.deepEqual(contar(plano(ler([l], false), guardadas)), [0, 1, 0]);
+  assert.deepEqual(contar(plano(ler([l, l, l], false), guardadas)), [2, 1, 0]);
+  // Um extracto com saldo e outro sem saldo também se comparam.
+  assert.deepEqual(contar(plano(ler([l + ";1.000,00"]), guardadas)), [0, 1, 0]);
+  assert.deepEqual(contar(plano(ler([l], false), chaves(plano(ler([l + ";1.000,00"]))))), [0, 1, 0]);
+});
+
+test("as chaves nunca colidem e a resposta só vale para o estado que a escola viu", () => {
+  const l = "10/12/2026;TRF PROPINA;25.000,00";
+  const guardadas = chaves(plano(ler([l], false)));
+  const p = plano(ler([l, l], false), guardadas);
+  const todas = [...guardadas, ...chaves(p), ...p.duvidas.map((d) => d.chave)];
+  assert.equal(new Set(todas).size, 3);
+
+  const sim = Object.fromEntries(p.duvidas.map((d) => [d.chave, true]));
+  assert.equal(aplicarDecisoes(p.duvidas, sim)?.length, 1);
+  assert.deepEqual(aplicarDecisoes(p.duvidas, { [p.duvidas[0].chave]: false }), []);
+  for (const invalida of [null, {}, [], "x", { [p.duvidas[0].chave]: "true" }]) assert.equal(aplicarDecisoes(p.duvidas, invalida), null);
+  // Repetir o mesmo pedido depois de gravado volta a perguntar em vez de duplicar.
+  assert.equal(aplicarDecisoes(plano(ler([l, l], false), todas).duvidas, sim), null);
 });
 
 test("mensagem da importação", () => {
