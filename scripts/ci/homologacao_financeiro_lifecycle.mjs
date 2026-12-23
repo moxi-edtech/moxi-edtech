@@ -27,7 +27,7 @@ const CONF="/api/financeiro/conciliacao/confirmar";
 const REV="/api/financeiro/mensalidades/estornar";
 export const marker=(run,n)=>{need(/^[0-9]+-[0-9]+$/.test(run)&&Object.hasOwn(FIXTURES,n),"RUN_ID");return "QA-FIN-"+run+"-"+n;};
 export function csvFor(tag,value,invalid=false){
- need(/^QA-FIN-[0-9]+-[0-9]+-(alfa|beta)(?:-parse|-partial)?$/.test(tag)&&[25000,35000].includes(value),"UPLOAD_SCOPE");
+ need(/^QA-FIN-[0-9]+-[0-9]+-(alfa|beta)(?:-parse|-partial|-ui-parse)?$/.test(tag)&&[25000,35000].includes(value),"UPLOAD_SCOPE");
  const amount=value===25000?"25.000,00":"35.000,00";
  return "Data;Descrição;Referência;Valor\n10/12/2026;"+tag+";"+tag+";"+amount+"\n"+(invalid?"11/12/2026;"+tag+"-invalid;invalid;abc\n":"");
 }
@@ -76,13 +76,27 @@ async function browserLogin(browser,school,role,access){
   need(r?.status()===200,"LOGIN_HTTP");await page.locator('input[name="identifier"]').fill(school.accounts[role].email);await page.locator('input[name="password"]').fill(school.accounts[role].password);
   await Promise.all([page.waitForURL(u=>landingMatches(u.href,school,role),{timeout:45000}),page.getByRole("button",{name:"Entrar no portal",exact:true}).click()]);
   need(landingMatches(page.url(),school,role),"WRONG_LANDING");
-  return {context,page,allowUpload:(tag,value)=>{need(role==="secretaria","WRITE_ROLE");allowedUpload={tag,filename:tag+".csv",csv:csvFor(tag,value)};}};
+  return {context,page,cancelUpload:()=>{allowedUpload=null;},allowUpload:(tag,value)=>{need(role==="secretaria","WRITE_ROLE");allowedUpload={tag,filename:tag+".csv",csv:csvFor(tag,value)};}};
  }catch(e){await context.close();throw e;}
+}
+export async function boundedRequest(method, operation, wait=sleep){
+ // A timeout on a read is evidence, even if retry recovers it.
+ // Never resubmit a write: the server may already have committed it.
+ try{return await operation();}catch(e){
+  if(method!=="GET"||e?.name!=="TimeoutError")throw e;
+  console.log("WARN QA_READ_TIMEOUT_RETRY_ONCE");
+  await wait(3000);
+  const value=await operation();console.log("OBSERVED QA_READ_TIMEOUT_RECOVERED");return value;
+ }
 }
 async function http(session,access,relative,options={}){
  const u=new URL(relative,APP);need(u.origin===APP&&relative.startsWith("/")&&!relative.startsWith("//"),"APP_SCOPE");
- const resp=await session.context.request.fetch(u.href,{...options,headers:{...access,...(options.headers??{})},maxRedirects:0,timeout:30000});
- try{return {status:resp.status(),body:await resp.json().catch(()=>null)};}finally{await resp.dispose();}
+ const method=options.method??"GET";
+ return boundedRequest(method,async()=>{
+  const started=Date.now();
+  const resp=await session.context.request.fetch(u.href,{...options,headers:{...access,...(options.headers??{})},maxRedirects:0,timeout:30000});
+  try{console.log("HTTP "+method+" "+resp.status()+" "+(Date.now()-started)+"ms");return {status:resp.status(),body:await resp.json().catch(()=>null)};}finally{await resp.dispose();}
+ });
 }
 const ok=(r,c)=>{need(r.status===200&&r.body?.ok===true,c+"_HTTP_"+r.status);return r.body;};
 const denied=(r,c)=>need([403,404].includes(r.status)&&r.body?.ok!==true,c+"_HTTP_"+r.status);
@@ -114,18 +128,28 @@ async function scenario({browser,accounts,key,access,n,run,foreignTx=null}){
  try{
   step("reader-login");await r.login(s.accounts.secretaria,"secretaria");await sleep(16000);step("browser-login");sec=await browserLogin(browser,s,"secretaria",access);
   step("fixture-contacts");for(const student of f.students)safeContact(one(await r.read("alunos","id,escola_id,telefone,encarregado_telefone,telefone_responsavel,responsavel_contato,email,encarregado_email",{id:"eq."+student}),"FIXTURE_MISSING"),f);
-  step("open-debts");const mids=await Promise.all(f.students.map(debt));
+  // Avoid competing login/dashboard refreshes with baseline HTTP requests.
+  // The deliberate race remains only the atomic confirmation scenario.
+  await sec.page.goto("about:blank");
+  step("open-debts");const mids=[];for(const student of f.students)mids.push(await debt(student));
   step("cash-baseline");const cash0=await cash(sec,access);step("month-baseline");const flow0=await monthRow(sec,access);
-  // The browser can read the real page; business POSTs below are scoped, canonical requests.
-  step("open-conciliation");const page=await sec.page.goto(APP+"/escola/"+s.slug+"/financeiro/conciliacao",{waitUntil:"domcontentloaded"});need(page?.status()===200,"CONCILIATION_PAGE");
-  step("upload-heading");await sec.page.getByRole("heading",{name:"Importar extrato bancário",exact:true}).waitFor({state:"visible",timeout:15000});
   const upload=async(t,v,invalid=false)=>ok(await http(sec,access,UP,{method:"POST",multipart:{file:{name:t+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(t,v,invalid))},banco:"BAI",conta:t}}),"UPLOAD");
-  const uiTag=tag+"-parse";
-  step("bank-select");await sec.page.getByRole("button",{name:"BAI",exact:true}).click({timeout:15000});step("account-fill");await sec.page.getByPlaceholder("Número da conta",{exact:true}).fill(uiTag,{timeout:15000});
-  step("file-select-and-response");sec.allowUpload(uiTag,25000);const [uiResponse]=await Promise.all([sec.page.waitForResponse(x=>x.url()===APP+UP&&x.request().method()==="POST",{timeout:45000}),sec.page.locator('input[type="file"]').setInputFiles({name:uiTag+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(uiTag,25000))})]);
-  step("ui-upload-result");const uploaded=ok({status:uiResponse.status(),body:await uiResponse.json()},"UPLOAD_UI");need(uploaded.importados===1&&uploaded.repetidos===0,"UPLOAD_COUNT");
-  step("ui-upload-visible");await sec.page.getByText(uiTag,{exact:false}).first().waitFor({state:"visible",timeout:15000});
-  step("parsed-read");const parsed=one((await trans()).filter(x=>x.referencia===tag+"-parse"),"PARSED_LINE");
+  const uiTag=tag+"-ui-parse";
+  let uiProven=false;
+  try{
+   step("open-conciliation");const page=await sec.page.goto(APP+"/escola/"+s.slug+"/financeiro/conciliacao",{waitUntil:"domcontentloaded"});need(page?.status()===200,"CONCILIATION_PAGE");
+   step("upload-heading");await sec.page.getByRole("heading",{name:"Importar extrato bancário",exact:true}).waitFor({state:"visible",timeout:15000});
+   step("bank-select");await sec.page.getByRole("button",{name:"BAI",exact:true}).click({timeout:15000});step("account-fill");await sec.page.getByPlaceholder("Número da conta",{exact:true}).fill(uiTag,{timeout:15000});
+   step("file-select-and-response");sec.allowUpload(uiTag,25000);const [uiResponse]=await Promise.all([sec.page.waitForResponse(x=>x.url()===APP+UP&&x.request().method()==="POST",{timeout:45000}),sec.page.locator('input[type="file"][accept*=".csv"]').setInputFiles({name:uiTag+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(uiTag,25000))},{timeout:15000})]);
+   step("ui-upload-result");const uploaded=ok({status:uiResponse.status(),body:await uiResponse.json()},"UPLOAD_UI");need(uploaded.importados===1&&uploaded.repetidos===0,"UPLOAD_COUNT");
+   step("ui-upload-visible");await sec.page.getByText(uiTag,{exact:false}).first().waitFor({state:"visible",timeout:15000});
+   const uiRow=one((await trans()).filter(x=>x.referencia===uiTag),"UI_PARSE_ROW");need(Number(uiRow.valor)===25000&&String(uiRow.data).slice(0,10)==="2026-12-10","UI_PARSE_PERSISTED");uiProven=true;check(n,"01 browser upload and UI confirmation");
+  }catch(e){console.log("NOT_PROVEN "+n+" 01 browser upload "+(e?.name==="TimeoutError"?"TIMEOUT":"FAILED"));}
+  finally{sec.cancelUpload();await sec.page.goto("about:blank");}
+  // Independent unique direct tag: never resubmit an uncertain UI write.
+  const parseTag=tag+"-parse";
+  const direct=await upload(parseTag,25000);need(direct.importados===1&&direct.repetidos===0,"DIRECT_PARSE_COUNT");
+  step("parsed-read");const parsed=one((await trans()).filter(x=>x.referencia===parseTag),"PARSED_LINE");
   need(Number(parsed.valor)===25000&&String(parsed.data).slice(0,10)==="2026-12-10","PARSE_AMOUNT_DATE");check(n,"01 CSV 25k and date");
   step("duplicate");const dupe=await upload(tag+"-parse",25000);need(dupe.importados===0&&dupe.repetidos===1,"DUPLICATE_IMPORT");check(n,"02 duplicate");
   step("partial");const partial=await upload(tag+"-partial",25000,true);need(partial.importados===1&&JSON.stringify(partial.linhasNaoLidas)==="[3]","PARTIAL_LINE");check(n,"03 partial invalid row");
@@ -133,7 +157,9 @@ async function scenario({browser,accounts,key,access,n,run,foreignTx=null}){
   if(foreignTx){step("foreign-confirm");const cross=await post(sec,CONF,safeConfirm(f,foreignTx,f.students[0],mids[0]));need([403,404,422].includes(cross.status)&&cross.body?.ok!==true,"FOREIGN_CONFIRM");need(!(await trans()).some(x=>x.id===foreignTx),"FOREIGN_READ");check(n,"09 foreign transaction excluded and mutation denied");}
   restore.set(f.students[0],mids[0]);
   const payload=safeConfirm(f,tx,f.students[0],mids[0]);
-  step("concurrent-confirm");const both=await Promise.all([post(sec,CONF,payload),post(sec,CONF,payload)]);
+  step("concurrent-confirm");const outcomes=await Promise.allSettled([post(sec,CONF,payload),post(sec,CONF,payload)]);
+  need(outcomes.every(x=>x.status==="fulfilled"),"CONCURRENT_RESPONSE_UNCERTAIN");
+  const both=outcomes.map(x=>x.value);
   need(both.filter(x=>x.status===200&&x.body?.ok===true).length===1&&both.filter(x=>[409,422].includes(x.status)&&x.body?.ok!==true).length===1,"CONCURRENT_CONFIRM");
   step("payment-read");const first=one((await payRows(f.students[0],tx)).filter(x=>x.status==="settled"),"PAYMENT_NOT_UNIQUE");
   const m=one(await r.read("mensalidades","id,aluno_id,status,valor_pago_total",{id:"eq."+mids[0]}),"DEBT_READ");
@@ -163,7 +189,7 @@ async function scenario({browser,accounts,key,access,n,run,foreignTx=null}){
   // RLS proof requires actual own and other payment records, including the reversed audit.
   step("payment-scope");const studentReader=new Reader(key,f);
   try{await sleep(16000);await studentReader.login(s.accounts.aluno,"aluno");const mine=await studentReader.read("pagamentos","id,escola_id,aluno_id",{id:"in.("+[first.id,second.id].join(",")+")"});need(mine.some(x=>x.id===first.id)&&mine.every(x=>x.aluno_id===f.students[0]),"STUDENT_PAYMENT_SCOPE");check(n,"10 student payment rows only (guardian/PDF not checked)");}finally{await studentReader.close();}
-  return tx;
+  return {tx,uiProven};
  }finally{
   try{if(sec&&tx)step("cleanup");if(sec&&tx)for(const [student,mid] of restore)await reverse(student,mid,tx);}
   finally{if(sec)await sec.context.close();await r.close();}
@@ -175,6 +201,6 @@ async function main(){
  for(const k of ["KLASSE_QA_ACCOUNTS_JSON","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET","DEBUG","PWDEBUG"])delete process.env[k];
  const browserEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(TOKEN|SECRET|PASSWORD|CREDENTIAL|KEY)$/i.test(k)));
  const {chromium}=await import(pathToFileURL(path.join(process.env.RUNNER_TEMP,"klasse-qa/node_modules/playwright/index.mjs")).href);const browser=await chromium.launch({headless:true,env:browserEnv});
- try{const a=await scenario({browser,...env,access,n:"alfa",run});await sleep(16000);await scenario({browser,...env,access,n:"beta",run,foreignTx:a});console.log("NOT_PROVEN formal cash closing workflow, guardian, external SMS/receipt delivery, real bank samples; no external contact permitted.");}finally{await browser.close();}
+ try{const a=await scenario({browser,...env,access,n:"alfa",run});await sleep(16000);const b=await scenario({browser,...env,access,n:"beta",run,foreignTx:a.tx});console.log("NOT_PROVEN formal cash closing workflow, guardian, external SMS/receipt delivery, real bank samples; no external contact permitted.");need(a.uiProven&&b.uiProven,"BROWSER_UPLOAD_NOT_PROVEN");}finally{await browser.close();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error("Finance QA halted: "+(e instanceof Stop?e.code:e?.name==="TimeoutError"?"QA_TIMEOUT":"UNEXPECTED_FINANCE_QA_FAILURE"));process.exitCode=1;});

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint} from "./homologacao_financeiro_lifecycle.mjs";
+import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint,boundedRequest} from "./homologacao_financeiro_lifecycle.mjs";
 test("finance fixtures are disjoint; candidate test imports exact decimal values and date",()=>{
  const a=FIXTURES.alfa,b=FIXTURES.beta;
  assert.notEqual(a.school,b.school);assert.equal(new Set([...a.students,...b.students]).size,4);
@@ -25,4 +25,13 @@ test("diagnostic labels cannot expose secrets or arbitrary values",()=>{
  assert.throws(()=>checkpoint("alfa","untrusted-url-or-secret"),/DIAGNOSTIC_SCOPE/);
  assert.throws(()=>checkpoint("production","browser-login"),/DIAGNOSTIC_SCOPE/);
  assert.doesNotThrow(()=>checkpoint("alfa","file-select-and-response"));
+});
+
+test("only idempotent GET timeouts get one retry; writes never replay", async()=>{
+ const timeout=()=>Object.assign(new Error("synthetic"),{name:"TimeoutError"});
+ let n=0; const op=async()=>{if(++n===1)throw timeout();return 42};const wait=async()=>{};
+ assert.equal(await boundedRequest("GET",op,wait),42);assert.equal(n,2);
+ n=0;await assert.rejects(boundedRequest("POST",op,wait),/synthetic/);assert.equal(n,1);
+ n=0;await assert.rejects(boundedRequest("GET",async()=>{n++;throw timeout()},wait),/synthetic/);assert.equal(n,2);
+ n=0;await assert.rejects(boundedRequest("GET",async()=>{n++;throw new Error("denied")},wait),/denied/);assert.equal(n,1);
 });
