@@ -10,9 +10,7 @@ export type DirectorNotificacaoKey =
   | "NOTAS_PRAZO_EXPIRADO"
   | "NOTAS_CONCLUIDAS"
   | "REABERTURA_PEDIDA"
-  | "REABERTURA_DECIDIDA"
-  | "PAUTA_ALUNOS_NOVOS_SEM_NOTAS"
-  | "PAUTA_TRIMESTRAL_DISPONIVEL";
+  | "REABERTURA_DECIDIDA";
 
 export type DirectorNotificacaoParams = {
   trimestre?: number | null;
@@ -23,7 +21,6 @@ export type DirectorNotificacaoParams = {
   turmaNome?: string | null;
   disciplinaNome?: string | null;
   decisao?: string | null;
-  alunosNovos?: number | null;
   actionUrl?: string | null;
 };
 
@@ -94,22 +91,6 @@ export function buildDirectorNotificacao(
         action_url: params.actionUrl ?? null,
         gatilho: "H", tipo: "A",
         agrupamento_chave: "reabertura_pedida",
-      };
-    case "PAUTA_ALUNOS_NOVOS_SEM_NOTAS":
-      return {
-        titulo: `Alunos novos sem notas${trim}`,
-        corpo: [contexto || null, params.alunosNovos ? `${plural(params.alunosNovos, "aluno novo sem notas", "alunos novos sem notas")}. A pauta voltou a pendente.` : "A pauta voltou a pendente."].filter(Boolean).join(" · "),
-        prioridade: "aviso", action_label: "Lançar notas",
-        action_url: params.actionUrl ?? null, gatilho: "S", tipo: "A",
-        agrupamento_chave: `pauta_alunos_novos:${params.trimestre ?? "actual"}`,
-      };
-    case "PAUTA_TRIMESTRAL_DISPONIVEL":
-      return {
-        titulo: `Pauta trimestral${trim} disponível para baixar`,
-        corpo: contexto || null,
-        prioridade: "info", action_label: "Baixar pauta",
-        action_url: params.actionUrl ?? null, gatilho: "S", tipo: "I",
-        agrupamento_chave: `pauta_disponivel:${params.trimestre ?? "actual"}`,
       };
     case "REABERTURA_DECIDIDA":
       return {

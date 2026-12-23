@@ -9,9 +9,7 @@ export type ProfessorNotificacaoKey =
   | "ALUNO_CANCELADO"
   | "ALUNO_REINTEGRADO"
   | "PRAZO_NOTAS_3D"
-  | "PRAZO_NOTAS_EXPIRADO"
-  | "PAUTA_ALUNOS_NOVOS_SEM_NOTAS"
-  | "PAUTA_TRIMESTRAL_DISPONIVEL";
+  | "PRAZO_NOTAS_EXPIRADO";
 
 export type ProfessorNotificacaoPayload = {
   titulo: string;
@@ -28,9 +26,6 @@ export type ProfessorNotificacaoPayload = {
 type TemplateParams = {
   turmaNome?: string | null;
   alunoNome?: string | null;
-  disciplinaNome?: string | null;
-  trimestre?: number | null;
-  alunosNovos?: number | null;
   actionUrl?: string | null;
 };
 
@@ -98,22 +93,6 @@ const PROFESSOR_NOTIFICACOES: Record<ProfessorNotificacaoKey, ProfessorNotificac
     prioridade: "info",
     gatilho: "H",
     tipo: "I",
-  },
-  PAUTA_ALUNOS_NOVOS_SEM_NOTAS: {
-    titulo: ({ trimestre }) => `Alunos novos sem notas${trimestre ? ` do ${trimestre}.º trimestre` : ""}`,
-    corpo: ({ turmaNome, disciplinaNome, alunosNovos }) => [turmaNome, disciplinaNome].filter(Boolean).join(" · ") + (alunosNovos ? `: ${alunosNovos} ${alunosNovos === 1 ? "aluno novo sem notas" : "alunos novos sem notas"}. A pauta voltou a pendente.` : ". A pauta voltou a pendente."),
-    prioridade: "aviso", action_label: "Lançar notas",
-    action_url: ({ actionUrl }) => actionUrl ?? null,
-    gatilho: "S", tipo: "A", modal_id: "lancamento_notas",
-    agrupamento_chave: "pauta_alunos_novos_professor",
-  },
-  PAUTA_TRIMESTRAL_DISPONIVEL: {
-    titulo: ({ trimestre }) => `Pauta trimestral${trimestre ? ` do ${trimestre}.º trimestre` : ""} disponível para baixar`,
-    corpo: ({ turmaNome, disciplinaNome }) => [turmaNome, disciplinaNome].filter(Boolean).join(" · ") || null,
-    prioridade: "info", action_label: "Baixar pauta",
-    action_url: ({ actionUrl }) => actionUrl ?? null,
-    gatilho: "S", tipo: "I",
-    agrupamento_chave: "pauta_disponivel_professor",
   },
   PRAZO_NOTAS_3D: {
     titulo: () => "Prazo de lançamento de notas em 3 dias",

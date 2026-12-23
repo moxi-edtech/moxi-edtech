@@ -1,11 +1,9 @@
 import type { SetupBlocker } from "../setupStateContract";
 
 /**
- * KLASSE Assist — pauta trimestral disponível (David 22/12): aviso com
- * resolução no lugar, download no contexto onde a pessoa já está.
- * Advisory: nunca bloqueia nem vira pendência da escola; só aparece
- * quando há pauta concluída do trimestre por baixar. Sem facto
- * canónico (pautas concluídas reais), não sugere.
+ * KLASSE Assist — completed subject receipts are not generated documents.
+ * This advisory leads to the existing document workspace; it never promises
+ * a file download until a genuine completed publication exists.
  */
 export function pautaDisponivelFinding(args: {
   trimestre: number;
@@ -19,10 +17,10 @@ export function pautaDisponivelFinding(args: {
     area: "academico",
     severity: "low",
     advisory: true,
-    title: `Pauta trimestral do ${args.trimestre}.º trimestre disponível`,
+    title: `Lançamentos concluídos do ${args.trimestre}.º trimestre`,
     detail: n === 1
-      ? "1 pauta concluída já pode ser baixada."
-      : `${n} pautas concluídas já podem ser baixadas.`,
-    fix_cta: { label: "Baixar pauta", href: args.downloadUrl },
+      ? "1 pauta de disciplina concluída. Consulte o estado dos documentos."
+      : `${n} pautas de disciplina concluídas. Consulte o estado dos documentos.`,
+    fix_cta: { label: "Consultar documentos", href: args.downloadUrl },
   };
 }

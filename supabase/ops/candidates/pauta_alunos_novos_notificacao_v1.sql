@@ -58,7 +58,10 @@ BEGIN
    IF NOT pg_try_advisory_xact_lock(hashtextextended('pauta-notice:'||m.escola_id::text||':'||v_chave,0)) THEN CONTINUE; END IF;
    SELECT array_agg(DISTINCT eu.user_id) INTO v_destinatarios
    FROM public.escola_users eu
-   WHERE eu.escola_id=m.escola_id
+   JOIN public.profiles p ON p.user_id=eu.user_id AND p.escola_id=eu.escola_id AND p.deleted_at IS NULL AND p.role::text=eu.papel::text
+   JOIN auth.users u ON u.id=eu.user_id AND u.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until<=now())
+   WHERE eu.escola_id=m.escola_id AND eu.tenant_type='k12'
+   AND NOT EXISTS(SELECT FROM klasse_presence_private.school_staff_suspensions s WHERE s.school_id=eu.escola_id AND s.user_id=eu.user_id)
    AND (eu.papel IN ('diretor','diretor_pedagogico')
         OR (eu.papel='professor' AND EXISTS(
              SELECT 1 FROM public.professores pf
@@ -83,7 +86,11 @@ BEGIN
    INSERT INTO public.notificacoes(escola_id,evento_id,destinatario_id,titulo,corpo,prioridade,action_label,action_url,gatilho,tipo,agrupamento_chave)
    SELECT m.escola_id,v_evento,d,'Alunos novos sem notas do '||r.trimestre||'.º trimestre',
           v_turma||' · '||r.disciplina_nome||': há alunos novos sem notas. A pauta voltou a pendente.',
-          'aviso',NULL,NULL,'S','A',v_chave FROM unnest(v_destinatarios) d;
+          'aviso',CASE WHEN p.role::text='professor' THEN 'Lançar notas' ELSE 'Consultar pauta' END,
+          CASE WHEN p.role::text='professor' THEN '/escola/'||m.escola_id||'/professor/notas?ano_letivo_id='||m.session_id||'&turma_id='||m.turma_id||'&disciplina_id='||r.disciplina_id||'&trimestre='||r.trimestre
+           ELSE '/escola/'||m.escola_id||'/operacoes/documentos-oficiais?ano_letivo_id='||m.session_id END,
+          'S','A',v_chave FROM unnest(v_destinatarios) d
+          JOIN public.profiles p ON p.user_id=d AND p.escola_id=m.escola_id AND p.deleted_at IS NULL;
   END LOOP;
  RETURN NEW;
 EXCEPTION WHEN OTHERS THEN

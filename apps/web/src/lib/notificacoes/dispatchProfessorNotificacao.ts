@@ -18,9 +18,6 @@ type DispatchParams = {
   key: ProfessorNotificacaoKey;
   params?: {
     turmaNome?: string | null;
-    disciplinaNome?: string | null;
-    trimestre?: number | null;
-    alunosNovos?: number | null;
     alunoNome?: string | null;
     actionUrl?: string | null;
   };
@@ -28,7 +25,6 @@ type DispatchParams = {
   actorId?: string | null;
   actorRole?: string | null;
   agrupamentoTTLHoras?: number;
-  agrupamentoSufixo?: string | null;
 };
 
 const PROFESSOR_ROLES = ["professor"];
@@ -43,8 +39,6 @@ const EVENTO_TIPO_MAP: Record<ProfessorNotificacaoKey, string> = {
   ALUNO_REINTEGRADO: "matricula.aluno_reintegrado",
   PRAZO_NOTAS_3D: "notas.prazo_3d",
   PRAZO_NOTAS_EXPIRADO: "notas.prazo_expirado",
-  PAUTA_ALUNOS_NOVOS_SEM_NOTAS: "pauta.alunos_novos_sem_notas",
-  PAUTA_TRIMESTRAL_DISPONIVEL: "pauta.trimestral_disponivel",
 };
 
 export async function dispatchProfessorNotificacao({
@@ -56,7 +50,6 @@ export async function dispatchProfessorNotificacao({
   actorId = null,
   actorRole = null,
   agrupamentoTTLHoras = 24,
-  agrupamentoSufixo = null,
 }: DispatchParams) {
   const client = supabase ?? await supabaseServerTyped<Database>().catch(() => null);
   if (!client || (!supabase && !(await client.auth.getUser()).data.user)) {
@@ -65,7 +58,6 @@ export async function dispatchProfessorNotificacao({
   }
 
   const payload = buildProfessorNotificacao(key, params);
-  if (agrupamentoSufixo && payload.agrupamento_chave) payload.agrupamento_chave = `${payload.agrupamento_chave}:${agrupamentoSufixo}`;
 
   let recipientList: Array<{ user_id: string }> = [];
   if (recipientIds && recipientIds.length > 0) {
