@@ -227,10 +227,12 @@ async function resolveReciboPrintPayload({
       .from("documentos_emitidos")
       .select("public_id, created_at, numero_sequencial, dados_snapshot")
       .eq("id", docId)
+      .eq("escola_id", escolaId)
+      .is("revoked_at", null)
       .maybeSingle(),
     supabase
       .from("escolas")
-      .select("logo_url")
+      .select("nome, logo_url")
       .eq("id", escolaId)
       .maybeSingle(),
   ]);
@@ -243,7 +245,7 @@ async function resolveReciboPrintPayload({
     escola_nome:
       typeof snapshot.escola_nome === "string" && snapshot.escola_nome.trim()
         ? snapshot.escola_nome
-        : "Escola",
+        : escola?.nome?.trim() || "Escola",
     aluno_nome:
       typeof snapshot.aluno_nome === "string" && snapshot.aluno_nome.trim()
         ? snapshot.aluno_nome
@@ -333,6 +335,9 @@ export async function POST(req: NextRequest) {
           docId: cachedResult.doc_id,
           escolaId,
         });
+        if (cachedResult.fiscal === null && !print) {
+          return NextResponse.json({ ok: false, code: "RECIBO_REVOGADO_OU_INDISPONIVEL", error: "Recibo revogado ou indisponível." }, { status: 409 });
+        }
         return NextResponse.json({ ...cachedResult, print }, { status: 200 });
       }
       return NextResponse.json(existingIdempotency.result, { status: 200 });
@@ -456,19 +461,7 @@ export async function POST(req: NextRequest) {
         };
 
         if (legacyDocId) {
-          await enrichReciboSnapshot({
-            supabase,
-            docId: legacyDocId,
-            escolaId,
-            alunoId: mensalidade.aluno_id ?? null,
-            mensalidadeId,
-            extraSnapshot: {
-              tipo_comprovativo: receiptType,
-              itens_pagamento: receiptItems,
-              referencia: receiptItems.map((item) => item.descricao).join(", "),
-              valor_pago: valorRecibo,
-            },
-          });
+          // The operational RPC owns the immutable snapshot. Do not attempt a direct update.
           response.print = await resolveReciboPrintPayload({
             supabase,
             docId: legacyDocId,

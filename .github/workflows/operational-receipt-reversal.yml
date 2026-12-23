@@ -1,0 +1,46 @@
+name: Operational Receipt Reversal · PG17
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/operational_receipt_reversal_v1.sql'
+      - 'supabase/ops/tests/operational_receipt_reversal_*.sql'
+      - '.github/workflows/operational-receipt-reversal.yml'
+permissions:
+  contents: read
+jobs:
+  pg17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: receipt_test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: fixture
+      PGHOST: localhost
+      PGUSER: postgres
+      PGDATABASE: receipt_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Isolated PG17 fixture and candidate
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/operational_receipt_batch_ssot_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20271204020000_operational_receipt_batch_ssot.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/operational_receipt_batch_ssot_regression.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/operational_receipt_reversal_fixture.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/candidates/operational_receipt_reversal_v1.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/operational_receipt_reversal_assert.sql
+      - name: Receipt issue and reversal in independent sessions
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -c "BEGIN; SELECT public.emitir_recibo_system('00000000-0000-0000-0000-000000000007'); SELECT pg_sleep(2); COMMIT" >/tmp/qa-issued &
+          issuer=$!
+          sleep 0.5
+          psql -v ON_ERROR_STOP=1 -c "BEGIN; UPDATE public.mensalidades SET status='pendente',valor_pago_total=0 WHERE id='00000000-0000-0000-0000-000000000007'; UPDATE public.pagamentos SET status='voided' WHERE id='00000000-0000-0000-0000-000000000023'; COMMIT"
+          wait "$issuer"
+          test "$(psql -Atc "SELECT count(*) FROM public.documentos_emitidos WHERE mensalidade_id='00000000-0000-0000-0000-000000000007' AND revoked_at IS NULL")" = 0
+          test "$(psql -Atc "SELECT public.emitir_recibo_system('00000000-0000-0000-0000-000000000007')->>'ok'")" = false
