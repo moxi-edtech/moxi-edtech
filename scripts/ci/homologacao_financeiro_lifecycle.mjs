@@ -24,7 +24,11 @@ export function validate(e){
 const TX="/api/financeiro/conciliacao/transacoes?status=todos";
 const UP="/api/financeiro/conciliacao/upload";
 const CONF="/api/financeiro/conciliacao/confirmar";
-const REV="/api/financeiro/mensalidades/estornar";
+export function reversalPath(paymentId){need(isId(paymentId),"REVERSE_PAYMENT_ID");return "/api/financeiro/pagamentos/"+paymentId+"/reverter";}
+const recovery=Object.freeze({tag:"QA-FIN-51329948867-1-alfa",tx:"3911f07c-647c-4c86-b78a-deee8395ed1c",payment:"5faf5763-b095-4c0e-a349-e5272e0ff913",debt:"b8bd0955-80c6-48cc-bb10-92e639c25a52",student:FIXTURES.alfa.students[0]});
+export function checkRecoveryScope(row,f){
+ need(f===FIXTURES.alfa&&row.id===recovery.payment&&row.escola_id===f.school&&row.aluno_id===recovery.student&&row.evidence_url==="extrato-bancario:"+recovery.tx&&Number(row.valor_pago)===f.value&&row.fiscal_documento_id===null&&["settled","voided"].includes(row.status),"RECOVERY_SCOPE");
+}
 export const marker=(run,n)=>{need(/^[0-9]+-[0-9]+$/.test(run)&&Object.hasOwn(FIXTURES,n),"RUN_ID");return "QA-FIN-"+run+"-"+n;};
 export function csvFor(tag,value,invalid=false){
  need(/^QA-FIN-[0-9]+-[0-9]+-(alfa|beta)(?:-parse|-partial|-ui-parse)?$/.test(tag)&&[25000,35000].includes(value),"UPLOAD_SCOPE");
@@ -104,7 +108,7 @@ const dateToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Luanda",ye
 const cash=(session,access)=>http(session,access,"/api/secretaria/balcao/resumo-caixa").then(x=>ok(x,"CASH_TODAY"));
 const monthRow=async(session,access)=>one(ok(await http(session,access,"/api/financeiro/relatorios/fluxo-mensal?ano=2026"),"MONTH_FLOW").items.filter(x=>x.mesRef==="2026-12-01"),"DECEMBER_FLOW");
 const check=(n,c)=>console.log("PASS "+n+" "+c+" "+new Date().toISOString());
-const checkpoints=new Set(["reader-login","browser-login","fixture-contacts","open-debts","cash-baseline","month-baseline","open-conciliation","upload-heading","bank-select","account-fill","file-select-and-response","ui-upload-result","ui-upload-visible","parsed-read","duplicate","partial","match-import","foreign-confirm","concurrent-confirm","payment-read","cash-delta","pupil-login","pupil-read","reverse","reassign","monthly","report-page","report-tab","report-download","role-checks","payment-scope","cleanup"]);
+const checkpoints=new Set(["reader-login","browser-login","fixture-contacts","recover-prior-payment","open-debts","cash-baseline","month-baseline","open-conciliation","upload-heading","bank-select","account-fill","file-select-and-response","ui-upload-result","ui-upload-visible","parsed-read","duplicate","partial","match-import","foreign-confirm","concurrent-confirm","payment-read","cash-delta","pupil-login","pupil-read","reverse","reassign","monthly","report-page","report-tab","report-download","role-checks","payment-scope","cleanup"]);
 export function checkpoint(n,phase){
  need(Object.hasOwn(FIXTURES,n)&&checkpoints.has(phase),"DIAGNOSTIC_SCOPE");
  console.log("STEP "+n+" "+phase);
@@ -122,7 +126,8 @@ async function scenario({browser,accounts,key,access,n,run,foreignTx=null}){
   if(live.length===0)return;need(live.length===1,"REVERSE_NONUNIQUE");
   const m=one(await r.read("mensalidades","id,aluno_id,status",{id:"eq."+mid}),"DEBT_RECHECK");
   need(m.aluno_id===student&&m.status==="pago","REVERSE_DEBT_SCOPE");
-  ok(await post(sec,REV,{mensalidadeId:mid,motivo:tag},{"Idempotency-Key":randomUUID()}),"REVERSE");
+  need(isId(live[0].id),"REVERSE_PAYMENT_ID");
+  ok(await post(sec,reversalPath(live[0].id),{motivo:tag},{"Idempotency-Key":"qa-"+tag+"-"+live[0].id}),"REVERSE");
   const after=await payRows(student,tid);need(after.length===rows.length&&after.every(x=>x.status!=="settled"),"REVERSE_NOT_PERSISTED");need(await debt(student)===mid,"DEBT_NOT_RESTORED");
  };
  try{
@@ -131,13 +136,35 @@ async function scenario({browser,accounts,key,access,n,run,foreignTx=null}){
   // Avoid competing login/dashboard refreshes with baseline HTTP requests.
   // The deliberate race remains only the atomic confirmation scenario.
   await sec.page.goto("about:blank");
+  if(n==="alfa"){
+   step("recover-prior-payment");
+   const prior=one(await r.read("pagamentos","id,escola_id,aluno_id,status,valor_pago,evidence_url,fiscal_documento_id",{id:"eq."+recovery.payment}),"RECOVERY_PAYMENT_MISSING");
+   checkRecoveryScope(prior,f);
+   const priorTx=one((await trans()).filter(x=>x.id===recovery.tx&&x.referencia===recovery.tag&&Number(x.valor)===f.value),"RECOVERY_TRANSACTION");
+   const oldDebt=one(await r.read("mensalidades","id,aluno_id,status,valor_pago_total",{id:"eq."+recovery.debt}),"RECOVERY_DEBT");
+   need(oldDebt.aluno_id===recovery.student,"RECOVERY_STUDENT");
+   if(prior.status==="settled"){
+    need(priorTx.status==="conciliado"&&oldDebt.status==="pago"&&Number(oldDebt.valor_pago_total)===f.value,"RECOVERY_PRECONDITION");
+    ok(await post(sec,reversalPath(prior.id),{motivo:"QA isolated prior run cleanup"},{"Idempotency-Key":"qa-recover-"+recovery.payment}),"RECOVERY_REVERSAL");
+   }else need(priorTx.status==="pendente"&&oldDebt.status==="pendente"&&Number(oldDebt.valor_pago_total)===0,"RECOVERY_ALREADY_VOIDED");
+   const after=one(await r.read("pagamentos","id,escola_id,aluno_id,status,valor_pago,evidence_url,fiscal_documento_id",{id:"eq."+recovery.payment}),"RECOVERY_PAYMENT_AFTER");
+   checkRecoveryScope(after,f);need(after.status==="voided","RECOVERY_NOT_VOIDED");
+   const afterDebt=one(await r.read("mensalidades","id,aluno_id,status,valor_pago_total",{id:"eq."+recovery.debt}),"RECOVERY_DEBT_AFTER");
+   need(afterDebt.aluno_id===recovery.student&&afterDebt.status==="pendente"&&Number(afterDebt.valor_pago_total)===0,"RECOVERY_DEBT_NOT_RESTORED");
+   need(one((await trans()).filter(x=>x.id===recovery.tx),"RECOVERY_TX_AFTER").status==="pendente","RECOVERY_TX_NOT_REOPENED");
+   check(n,"06 prior run restored through canonical reversal");
+  }
   step("open-debts");const mids=[];for(const student of f.students)mids.push(await debt(student));
   step("cash-baseline");const cash0=await cash(sec,access);step("month-baseline");const flow0=await monthRow(sec,access);
   const upload=async(t,v,invalid=false)=>ok(await http(sec,access,UP,{method:"POST",multipart:{file:{name:t+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(t,v,invalid))},banco:"BAI",conta:t}}),"UPLOAD");
   const uiTag=tag+"-ui-parse";
   let uiProven=false;
   try{
-   step("open-conciliation");const page=await sec.page.goto(APP+"/escola/"+s.slug+"/financeiro/conciliacao",{waitUntil:"domcontentloaded"});need(page?.status()===200,"CONCILIATION_PAGE");
+   step("open-conciliation");
+   // The heading may exist in server HTML before React attaches onDrop.
+   // The authenticated transaction request originates from its hydrated effect.
+   const [page,hydrated]=await Promise.all([sec.page.goto(APP+"/escola/"+s.slug+"/financeiro/conciliacao",{waitUntil:"domcontentloaded"}),sec.page.waitForResponse(x=>x.url().startsWith(APP+"/api/financeiro/conciliacao/transacoes?")&&x.request().method()==="GET"&&x.status()===200,{timeout:30000})]);
+   need(page?.status()===200&&hydrated.ok(),"CONCILIATION_PAGE");
    step("upload-heading");await sec.page.getByRole("heading",{name:"Importar extrato bancário",exact:true}).waitFor({state:"visible",timeout:15000});
    step("bank-select");await sec.page.getByRole("button",{name:"BAI",exact:true}).click({timeout:15000});step("account-fill");await sec.page.getByPlaceholder("Número da conta",{exact:true}).fill(uiTag,{timeout:15000});
    step("file-select-and-response");sec.allowUpload(uiTag,25000);const [uiResponse]=await Promise.all([sec.page.waitForResponse(x=>x.url()===APP+UP&&x.request().method()==="POST",{timeout:45000}),sec.page.locator('input[type="file"][accept*=".csv"]').setInputFiles({name:uiTag+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(uiTag,25000))},{timeout:15000})]);
