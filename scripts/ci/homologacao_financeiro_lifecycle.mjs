@@ -228,6 +228,7 @@ export function residualClosePayload(f){
  need(Object.values(FIXTURES).includes(f),"CLOSE_SCOPE");
  return {escolaId:f.school,day_key:RESIDUAL_CLOSE_DATE,declared:{cash:0,tpa:0,transfer:0,mcx:0}};
 }
+export const normalizeReceiptText=s=>String(s??"").normalize("NFC").replace(/\s+/g," ").trim().toLocaleLowerCase("pt");
 export function safeReceiptPath(doc){
  need(isId(doc),"RECEIPT_ID");
  return "/aluno/documentos/"+doc+"/recibo/print";
@@ -267,11 +268,11 @@ async function residualReceipt({browser,accounts,key,access,n,run}){
    need(page?.status()===200,"RECEIPT_PRINT_HTTP");
    await pupil.page.getByText("Recibo de Pagamento",{exact:true}).first().waitFor({state:"visible",timeout:20000});
    const body=await pupil.page.locator("body").innerText();
-   need(body.includes(issued.print.aluno_nome)&&body.includes(issued.print.escola_nome),"RECEIPT_PRINT_IDENTITY");
+   need(normalizeReceiptText(issued.print.escola_nome)===normalizeReceiptText("KLASSE Homologação "+(n==="alfa"?"Alfa":"Beta"))&&normalizeReceiptText(body).includes(normalizeReceiptText(issued.print.aluno_nome))&&normalizeReceiptText(body).includes(normalizeReceiptText(issued.print.escola_nome)),"RECEIPT_PRINT_IDENTITY");
    const file=path.join(process.env.RUNNER_TEMP,"qa-receipt-"+n+".pdf");
    const pdf=await pupil.page.pdf({path:file,printBackground:true,format:"A4"});
    const txt=execFileSync("pdftotext",[file,"-"],{encoding:"utf8",timeout:15000});
-   need(pdf.subarray(0,5).toString()==="%PDF-"&&txt.includes("Recibo de Pagamento")&&txt.includes(issued.print.aluno_nome),"RECEIPT_PDF_CONTENT");check(n,"student receipt linkage and printable PDF");
+   need(pdf.subarray(0,5).toString()==="%PDF-"&&txt.includes("Recibo de Pagamento")&&normalizeReceiptText(txt).includes(normalizeReceiptText(issued.print.aluno_nome))&&normalizeReceiptText(txt).includes(normalizeReceiptText(issued.print.escola_nome)),"RECEIPT_PDF_CONTENT");check(n,"student receipt linkage and printable PDF");
   }finally{await pupil.context.close();}
   await sleep(16000);const foreign=await browserLogin(browser,accounts[n==="alfa"?"beta":"alfa"],"aluno",access);
   try{
