@@ -407,7 +407,7 @@ export default function RadarInadimplenciaActive({
           <div className="text-xl font-bold text-[#7A5200]">
             {mounted && resumo ? `${resumo.inadimplencia.toLocaleString("pt-AO")} Kz` : "—"}
           </div>
-          <div className="text-sm text-slate-500">Valor em atraso</div>
+          <div className="text-sm text-muted-foreground">Valor em atraso</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-[#1F6B3B]">
@@ -627,9 +627,9 @@ export default function RadarInadimplenciaActive({
                 </tr>
               ) : falhou ? (
                 <tr>
-                  <td colSpan={8} className="p-8 text-center text-slate-600">
+                  <td colSpan={8} className="p-8 text-center text-foreground">
                     <p role="alert">Não foi possível carregar os atrasos.</p>
-                    <button type="button" onClick={() => setTentativa((n) => n + 1)} className="mt-3 min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold hover:bg-slate-50">
+                    <button type="button" onClick={() => setTentativa((n) => n + 1)} className="mt-3 min-h-11 rounded-xl border border-border px-4 text-sm font-semibold hover:bg-muted">
                       Tentar novamente
                     </button>
                   </td>
