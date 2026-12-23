@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint,boundedRequest} from "./homologacao_financeiro_lifecycle.mjs";
+import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint,boundedRequest,reversalPath,checkRecoveryScope} from "./homologacao_financeiro_lifecycle.mjs";
 test("finance fixtures are disjoint; candidate test imports exact decimal values and date",()=>{
  const a=FIXTURES.alfa,b=FIXTURES.beta;
  assert.notEqual(a.school,b.school);assert.equal(new Set([...a.students,...b.students]).size,4);
@@ -34,4 +34,12 @@ test("only idempotent GET timeouts get one retry; writes never replay", async()=
  n=0;await assert.rejects(boundedRequest("POST",op,wait),/synthetic/);assert.equal(n,1);
  n=0;await assert.rejects(boundedRequest("GET",async()=>{n++;throw timeout()},wait),/synthetic/);assert.equal(n,2);
  n=0;await assert.rejects(boundedRequest("GET",async()=>{n++;throw new Error("denied")},wait),/denied/);assert.equal(n,1);
+});
+
+test("canonical reversal requires payment UUID, not a debt route, and recovery is exact Alfa only",()=>{
+ const a=FIXTURES.alfa,row={id:"5faf5763-b095-4c0e-a349-e5272e0ff913",escola_id:a.school,aluno_id:a.students[0],evidence_url:"extrato-bancario:3911f07c-647c-4c86-b78a-deee8395ed1c",valor_pago:25000,fiscal_documento_id:null,status:"settled"};
+ assert.equal(reversalPath(row.id),"/api/financeiro/pagamentos/"+row.id+"/reverter");assert.throws(()=>reversalPath("other"),/REVERSE_PAYMENT_ID/);
+ assert.doesNotThrow(()=>checkRecoveryScope(row,a));assert.doesNotThrow(()=>checkRecoveryScope({...row,status:"voided"},a));
+ for(const change of [{id:a.students[1]},{aluno_id:a.students[1]},{escola_id:FIXTURES.beta.school},{valor_pago:25001},{fiscal_documento_id:a.students[0]},{status:"pending"},{evidence_url:"other"}])assert.throws(()=>checkRecoveryScope({...row,...change},a),/RECOVERY_SCOPE/);
+ assert.throws(()=>checkRecoveryScope(row,FIXTURES.beta),/RECOVERY_SCOPE/);
 });
