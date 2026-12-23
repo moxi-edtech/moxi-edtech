@@ -3,15 +3,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+const noStore = { "Cache-Control": "no-store" };
+
 function badRequest(msg: string) {
-  return NextResponse.json({ ok: false, error: msg }, { status: 400 });
+  return NextResponse.json({ ok: false, error: msg }, { status: 400, headers: noStore });
 }
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { publicId: string } }
+  { params }: { params: Promise<{ publicId: string }> }
 ) {
-  const publicId = (params.publicId ?? "").trim();
+  const publicId = ((await params).publicId ?? "").trim();
   const hash = (req.nextUrl.searchParams.get("hash") ?? "").trim();
 
   if (!publicId) return badRequest("missing publicId");
@@ -22,7 +26,7 @@ export async function GET(
   if (!supabaseUrl || !anonKey) {
     return NextResponse.json(
       { ok: false, error: "server misconfigured" },
-      { status: 500 }
+      { status: 500, headers: noStore }
     );
   }
 
@@ -37,13 +41,13 @@ export async function GET(
 
   if (error) {
     // não vazar detalhes
-    return NextResponse.json({ ok: false, error: "not found" }, { status: 404 });
+    return NextResponse.json({ ok: false, error: "not found" }, { status: 404, headers: noStore });
   }
 
   // rpc retorna array (table function)
   const row = Array.isArray(data) ? data[0] : null;
   if (!row) {
-    return NextResponse.json({ ok: false, error: "not found" }, { status: 404 });
+    return NextResponse.json({ ok: false, error: "not found" }, { status: 404, headers: noStore });
   }
 
   const payload = (row.payload ?? {}) as Record<string, unknown>;
@@ -66,6 +70,6 @@ export async function GET(
       created_at: row.emitted_at ?? null,
       documento: row,
     },
-    { status: 200 }
+    { status: 200, headers: noStore }
   );
 }

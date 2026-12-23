@@ -4,7 +4,7 @@ DECLARE
   p uuid:='00000000-0000-0000-0000-000000000021';
   school uuid:='00000000-0000-0000-0000-000000000001';
   student uuid:='00000000-0000-0000-0000-000000000002';
-  first_result jsonb; second_result jsonb; old_doc uuid; new_doc uuid; batch_doc uuid; foreign_doc uuid; snapshot jsonb; public_key uuid;
+  first_result jsonb; second_result jsonb; old_doc uuid; new_doc uuid; batch_doc uuid; foreign_doc uuid; snapshot jsonb; public_key uuid; token text;
 BEGIN
   -- No real bank transactions are used: simulate the canonical settled-to-voided
   -- transition while the actual trigger and actual monthly issuer run in PG17.
@@ -12,7 +12,8 @@ BEGIN
   old_doc:=(first_result->>'doc_id')::uuid;
   second_result:=public.emitir_recibo_system(m);
   IF old_doc IS NULL OR (second_result->>'doc_id')::uuid IS DISTINCT FROM old_doc THEN RAISE EXCEPTION 'manual / system identity mismatch: % / %',first_result,second_result; END IF;
-  SELECT dados_snapshot,public_id INTO STRICT snapshot,public_key FROM public.documentos_emitidos WHERE id=old_doc;
+  SELECT dados_snapshot,public_id,hash_validacao INTO STRICT snapshot,public_key,token FROM public.documentos_emitidos WHERE id=old_doc;
+  IF (SELECT count(*) FROM public.public_get_documento_by_token(public_key,token))<>1 THEN RAISE EXCEPTION 'valid QR not accepted'; END IF;
   IF snapshot->>'escola_nome' IS DISTINCT FROM 'QA Alfa' THEN RAISE EXCEPTION 'school snapshot missing'; END IF;
   INSERT INTO public.documentos_emitidos(escola_id,aluno_id,tipo,dados_snapshot,hash_validacao)
     VALUES ('00000000-0000-0000-0000-000000000101',student,'recibo',jsonb_build_object('pagamento_id',p),'FOREIGN_TEST')
@@ -21,6 +22,7 @@ BEGIN
   UPDATE public.pagamentos SET status='voided',meta='{"reversao":{"motivo":"QA"}}' WHERE id=p;
   IF NOT EXISTS(SELECT 1 FROM public.documentos_emitidos WHERE id=old_doc AND revoked_at IS NOT NULL AND revoked_by=auth.uid()
     AND dados_snapshot=snapshot AND public_id=public_key) THEN RAISE EXCEPTION 'receipt not revoked or evidence rewritten'; END IF;
+  IF EXISTS(SELECT 1 FROM public.public_get_documento_by_token(public_key,token)) THEN RAISE EXCEPTION 'revoked QR still accepted'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.documentos_emitidos WHERE id=foreign_doc AND revoked_at IS NULL) THEN RAISE EXCEPTION 'cross-school revocation'; END IF;
   IF public.emitir_recibo_system(m)->>'ok'<>'false' THEN RAISE EXCEPTION 'unpaid document must not be emitted'; END IF;
   UPDATE public.pagamentos SET status='voided' WHERE id=p;

@@ -10,7 +10,8 @@ BEGIN
       ('internal.issue_operational_batch_receipt(uuid,uuid)','37f5b5e43594f1ebf3efef7b82877fa7'),
       ('public._emitir_recibo_operacional_internal(uuid)','aa6fab84f87ba0642450f68ff911bc99'),
       ('public._emitir_recibo_servicos_operacional_internal(uuid)','853b80a6e03aa6056388a040c3381d00'),
-      ('public.emitir_recibo_system(uuid)','6a05ab6ffb9f9c6bbb6a03f9d84f8be1')
+      ('public.emitir_recibo_system(uuid)','6a05ab6ffb9f9c6bbb6a03f9d84f8be1'),
+      ('public.public_get_documento_by_token(uuid,text)','0b3b58d2d374ef673196e14f4512d7bc')
     ) v(signature,expected)
     LEFT JOIN pg_proc p ON p.oid=to_regprocedure(v.signature)
     WHERE md5(p.prosrc) IS DISTINCT FROM v.expected
@@ -578,4 +579,48 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'doc_id', v_doc.id, 'public_id', v_doc.public_id, 'emitido_em', v_doc.created_at);
 END;
 $function$;
+
+-- The QR validation route uses this token RPC, not verificar_documento_publico.
+CREATE OR REPLACE FUNCTION public.public_get_documento_by_token(
+  p_public_id uuid,
+  p_hash text
+)
+RETURNS TABLE(
+  id uuid,
+  escola_id uuid,
+  tipo text,
+  emitted_at timestamp with time zone,
+  payload jsonb
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF p_public_id IS NULL THEN
+    RAISE EXCEPTION 'invalid token';
+  END IF;
+  IF p_hash IS NULL OR length(p_hash) < 16 THEN
+    RAISE EXCEPTION 'invalid token';
+  END IF;
+
+  RETURN QUERY
+  SELECT
+    de.id,
+    de.escola_id,
+    de.tipo::text,
+    de.created_at AS emitted_at,
+    CASE
+      WHEN de.dados_snapshot ? 'escola_nome' THEN de.dados_snapshot
+      ELSE jsonb_set(de.dados_snapshot, '{escola_nome}', to_jsonb(e.nome), true)
+    END AS payload
+  FROM public.documentos_emitidos de
+  LEFT JOIN public.escolas e ON e.id = de.escola_id
+  WHERE de.public_id = p_public_id
+    AND de.hash_validacao = p_hash
+    AND de.revoked_at IS NULL
+  LIMIT 1;
+END;
+$$;
+
 COMMIT;
