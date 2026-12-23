@@ -26,10 +26,10 @@ try{
   if(await menu.count())await menu.click();
   await editor.getByRole("button",{name:"Juntar com outra turma",exact:true}).first().click();
   const panel=editor.getByRole("region",{name:"Juntar com outra turma"});
-  // Cursos diferentes do mesmo ano; a que não pode diz porquê.
+  // Cursos diferentes do mesmo ano; só pares compatíveis aparecem.
   await panel.getByRole("checkbox",{name:/Ciências Humanas/}).check();
   await panel.getByRole("checkbox",{name:/Ciências Económicas/}).check();
-  assert.match(await panel.locator("[data-joint-blocked-peers]").innerText(),/Artes Visuais[\s\S]*Professor diferente/);
+  assert.equal(await panel.getByText(/Artes Visuais/).count(),0,"turmas incompatíveis não aparecem");
   const room=panel.getByRole("combobox",{name:"Sala"});
   assert.equal(await room.inputValue(),"Sala 1");
   await room.fill("Pavilhão B");

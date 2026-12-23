@@ -30,7 +30,7 @@ try{
    await panel.getByRole("checkbox",{name:/Ciências Humanas/}).check();
    await panel.getByRole("checkbox",{name:/Ciências Económicas/}).check();
    assert.match(await panel.innerText(),/Quarta[\s\S]*→ Segunda/);
-   assert.match(await panel.locator("[data-joint-blocked-peers]").innerText(),/Artes Visuais[\s\S]*Professor diferente/);
+   assert.equal(await panel.getByText(/Artes Visuais/).count(),0,"turmas incompatíveis não aparecem");
    assert.doesNotMatch(await panel.innerText(),/por publicar|Publique primeiro/i);
    await panel.getByRole("combobox",{name:"Sala"}).fill("Pavilhão B");
    assert.ok(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth+1),"sem corte horizontal");

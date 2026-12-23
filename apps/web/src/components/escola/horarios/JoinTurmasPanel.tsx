@@ -107,7 +107,7 @@ export function JoinTurmasPanel({ schoolId, yearId, turmaId, cell, hasLocalChang
       : !peers ? <p role="status" className="text-muted-foreground">A procurar turmas com {cell.subjectName}…</p>
       : <>
         {peers.linked.length > 0 && <p className="text-muted-foreground">Já juntas: {peers.linked.map(nameOf).join(", ")}</p>}
-        {!peers.ready.length && !peers.blocked.length && <p>Nenhuma turma do mesmo ano tem {cell.subjectName}.</p>}
+        {!peers.ready.length && <p role="status">Nenhuma outra turma compatível neste tempo.</p>}
         {peers.ready.length > 0 && <div role="group" aria-label={`Turmas com ${cell.subjectName}`} className="space-y-2">
           {peers.ready.map((peer) => <label key={peer.id} className={"flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 " + (chosen.includes(peer.id) ? "border-klasse-green bg-klasse-green/5" : "border-border")}>
             <input type="checkbox" className="size-4 shrink-0 accent-klasse-green" checked={chosen.includes(peer.id)} disabled={busy}
@@ -117,8 +117,7 @@ export function JoinTurmasPanel({ schoolId, yearId, turmaId, cell, hasLocalChang
                 {sharedLessonTimeLabel(move.from.day, move.from.start)} → {sharedLessonTimeLabel(move.day, move.start)}</span>)}</span>
           </label>)}
         </div>}
-        {peers.blocked.length > 0 && <ul data-joint-blocked-peers className="space-y-2 px-3 text-muted-foreground">
-          {peers.blocked.map((peer) => <li key={peer.id} className="flex flex-wrap justify-between gap-2"><span>{nameOf(peer.id)}</span><span>{peer.reason}</span></li>)}</ul>}
+
         {(peers.ready.length > 0 || (drafting && peers.linked.length > 0)) && <>
           <JointRoomField value={room} rooms={peers.rooms} disabled={busy} onChange={setRoom} />
           <Button type="button" tone="gold" className="min-h-11" disabled={busy || (!chosen.length && !roomOnly)} onClick={() => void join()}>
