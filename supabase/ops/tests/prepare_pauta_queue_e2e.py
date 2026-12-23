@@ -1,0 +1,39 @@
+"""Extend the existing disposable signed-JWT fixture for the real queue.
+No production connection. Preserve the existing source/readiness test doubles
+as explicit limits; install the actual job/claim/item and eligibility functions.
+"""
+import json,subprocess
+from pathlib import Path
+from urllib.parse import urlparse
+root=Path(__file__).resolve().parents[3]
+state=json.loads(subprocess.check_output(["supabase","status","-o","json"], text=True))
+db=state["DB_URL"]
+assert Path.cwd().name=="pedagogical-domains" and urlparse(db).hostname in {"127.0.0.1","localhost","::1"}
+def read(path):return (root/path).read_text()
+def install(sql):
+ subprocess.run(["psql",db,"-Xq","-v","ON_ERROR_STOP=1"],input=sql,text=True,check=True,stdout=subprocess.DEVNULL)
+install(read("supabase/ops/tests/pauta_queue_e2e_fixture.sql"))
+# Only exact DDL/function excerpts; no historical migration replay.
+base=read("supabase/migrations/20260127020139_remote_schema.sql")
+for name in ("get_my_escola_id","has_access_to_escola_fast"):
+ start=base.index('CREATE OR REPLACE FUNCTION "public"."'+name+'"')
+ end=base.index("$$;",start)+3
+ install(base[start:end])
+install("REVOKE EXECUTE ON FUNCTION public.get_my_escola_id(),public.has_access_to_escola_fast(uuid) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.get_my_escola_id(),public.has_access_to_escola_fast(uuid) TO authenticated;")
+eligibility=read("supabase/migration_candidates/matricula_curricular_selection_v1.sql")
+start=eligibility.index("CREATE TABLE internal.matricula_curricular_opcoes")
+end=eligibility.index("-- Reuse transactional",start)
+install(eligibility[start:end])
+install("ALTER TABLE internal.matricula_curricular_opcoes ENABLE ROW LEVEL SECURITY; REVOKE ALL ON internal.matricula_curricular_opcoes FROM PUBLIC,anon,authenticated,service_role;")
+cohort=read("supabase/migration_candidates/curricular_cohort_enrollment_v1.sql")
+install(cohort[cohort.index("CREATE OR REPLACE FUNCTION internal.matricula_curricular_offers_v1"):cohort.index("CREATE OR REPLACE FUNCTION klasse_private.matricula_curricular_set_v1")])
+install("REVOKE ALL ON FUNCTION internal.matricula_curricular_offers_v1(uuid,uuid),internal.matricula_curricular_eligible_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;")
+# The original fixture already installed the policy attestation and reader
+# fences. Use the real active metadata body, not a permissive double.
+activation=read("supabase/ops/candidates/pedagogical_private_read_activation.sql")
+install(activation[activation.index("CREATE OR REPLACE FUNCTION public.klasse_pedagogical_backend_contract_v1"):activation.index("-- Each reader still enforces")])
+install(read("supabase/migrations/20261128069000_add_pautas_lote_increment_rpc.sql"))
+install("REVOKE EXECUTE ON FUNCTION public.increment_pautas_lote_job(uuid,boolean,boolean) FROM PUBLIC,anon,authenticated; GRANT EXECUTE ON FUNCTION public.increment_pautas_lote_job(uuid,boolean,boolean) TO service_role;")
+install(read("supabase/migrations/20280129063700_pautas_lote_cancel_fence.sql"))
+install("NOTIFY pgrst,'reload schema';")
+print("Real batch worker fixture prepared; publication-source and MED-readiness doubles remain explicit")

@@ -31,3 +31,11 @@ Não promover a main antes dos gates e autorização.
 
 ### Rehearsal 23/12
 O primeiro ensaio aprovado falhou fechado no guard de reversão da notificação. Medição real de `pg_proc.prosrc` na transação descartável identificou os digests acima (incluem quebras de linha da definição); corrigido exclusivamente o guard inverso. O ensaio não instalou nada em homologação.
+
+### Execução integral da fila no CI descartável (23/12, 06h18 BRT)
+
+A homologação Cloudflare do head `47f1d888` obteve 120/120 verificações autenticadas nos 14 perfis Alfa/Beta. O ambiente publicado não possui bindings Inngest nem service role, esta última explicitamente proibida pelo deploy de homologação; enviar um evento de lote ali não é um teste seguro. Foi autorizado o ensaio descartável, sem serviço pago ou chave de produção.
+
+O novo job `real-pauta-queue` do workflow `pedagogical-documents-agenda-http.yml` sobe Supabase PG17, a aplicação Next real e o servidor Inngest dev pinado na mesma máquina GitHub. Usa o contrato de reserva autenticado e a fila/worker reais. O teste exige duas turmas, conclusão sem actualizações manuais de estado, leitura dos PDFs realmente renderizados, dois ficheiros no ZIP, hashes e manifesto, NPP, exclusão de outro aluno, rejeição de outro tenant/polo e sessão revogada, e reutilização idempotente de lote. Nenhum artefacto pré-gerado é usado no novo job.
+
+Limitações explícitas: a fixture de domínio permanece reduzida, com as dependências de versão da fonte e readiness MED já modeladas no ensaio anterior; a execução não prova o provisionamento do Inngest no Cloudflare. O resultado do novo CI ainda não foi recebido. Não declarar o P0 aprovado antes de verificar o job e a evidência.
