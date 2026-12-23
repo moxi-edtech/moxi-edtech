@@ -106,7 +106,8 @@ export async function POST(request: Request) {
     // Comparar antes de guardar o ficheiro: sem resposta da escola, nada fica gravado.
     const previsto = await importar(false);
     if (!previsto.ok) return porConfirmar(previsto);
-    if (previsto.importados === 0) return concluido(previsto);
+    // Com resposta da escola, grava mesmo sem novos: não se volta a perguntar.
+    if (previsto.importados === 0 && !decisao) return concluido(previsto);
 
     const { error: storageError } = await supabase.storage
       .from('conciliacao-extratos')
