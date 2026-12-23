@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_RELATORIOS_FINANCEIROS_ROLE_GROUP } from "@/lib/roles";
+import { resumirFluxoCaixa } from "@/lib/financeiro/fluxo-caixa";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -43,6 +46,13 @@ export async function GET(req: Request) {
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Perfil sem escola vinculada" }, { status: 400 });
     }
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: supabase as any,
+      escolaId,
+      roles: [...K12_RELATORIOS_FINANCEIROS_ROLE_GROUP],
+    });
+    if (roleError) return roleError;
 
     const anoLetivoId =
       searchParams.get("ano_letivo_id") ||
@@ -95,58 +105,22 @@ export async function GET(req: Request) {
 
     propinasRows = propinas ?? [];
 
-    let despesasTotal = 0;
-    let entradasTotal = 0;
-    let saldoAnterior = 0;
-
-    if (anoScope?.dataInicio && anoScope?.dataFim) {
-      const [despesasRes, entradasRes, saldoAnteriorRes] = await Promise.all([
-        supabase
-          .from("financeiro_ledger")
-          .select("valor")
-          .eq("escola_id", escolaId)
-          .eq("tipo", "debito")
-          .gte("data_movimento", `${anoScope.dataInicio}T00:00:00`)
-          .lte("data_movimento", `${anoScope.dataFim}T23:59:59`),
-        supabase
-          .from("financeiro_ledger")
-          .select("valor")
-          .eq("escola_id", escolaId)
-          .eq("tipo", "credito")
-          .gte("data_movimento", `${anoScope.dataInicio}T00:00:00`)
-          .lte("data_movimento", `${anoScope.dataFim}T23:59:59`),
-        supabase
-          .from("financeiro_ledger")
-          .select("tipo, valor")
-          .eq("escola_id", escolaId)
-          .lt("data_movimento", `${anoScope.dataInicio}T00:00:00`),
-      ]);
-
-      if (despesasRes.error) {
+    // Caixa agregada na base de dados: sem truncagem e sem confundir dívida com saídas.
+    let caixa = resumirFluxoCaixa([]);
+    if (anoScope?.id) {
+      const { data: fluxo, error: fluxoError } = await (supabase as any)
+        .from("vw_relatorio_financeiro_escolar_fluxo_mensal")
+        .select("mes_ref, saldo_anterior, entradas_total, saidas_total")
+        .eq("escola_id", escolaId)
+        .eq("ano_letivo_id", anoScope.id)
+        .order("mes_ref", { ascending: true });
+      if (fluxoError) {
         return NextResponse.json(
-          { ok: false, error: "Erro ao carregar despesas do período", details: despesasRes.error.message },
+          { ok: false, error: "Erro ao carregar fluxo de caixa do período", details: fluxoError.message },
           { status: 500 }
         );
       }
-      if (entradasRes.error) {
-        return NextResponse.json(
-          { ok: false, error: "Erro ao carregar entradas do período", details: entradasRes.error.message },
-          { status: 500 }
-        );
-      }
-      if (saldoAnteriorRes.error) {
-        return NextResponse.json(
-          { ok: false, error: "Erro ao calcular saldo anterior", details: saldoAnteriorRes.error.message },
-          { status: 500 }
-        );
-      }
-
-      despesasTotal = (despesasRes.data ?? []).reduce((sum, row) => sum + Number(row.valor ?? 0), 0);
-      entradasTotal = (entradasRes.data ?? []).reduce((sum, row) => sum + Number(row.valor ?? 0), 0);
-      saldoAnterior = (saldoAnteriorRes.data ?? []).reduce((sum, row) => {
-        const valor = Number(row.valor ?? 0);
-        return sum + (row.tipo === "credito" ? valor : -valor);
-      }, 0);
+      caixa = resumirFluxoCaixa(fluxo ?? []);
     }
 
     const resumo = propinasRows.reduce(
@@ -185,11 +159,7 @@ export async function GET(req: Request) {
       },
       resumo: {
         ...resumo,
-        despesasTotal,
-        entradasTotal,
-        saldoAnterior,
-        saldoPeriodo: entradasTotal - despesasTotal,
-        saldoAcumulado: saldoAnterior + entradasTotal - despesasTotal,
+        ...caixa,
         taxaAtrasoPct:
           resumo.mensalidades > 0 ? Number(((resumo.emAtraso / resumo.mensalidades) * 100).toFixed(1)) : 0,
       },

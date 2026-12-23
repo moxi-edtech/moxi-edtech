@@ -68,7 +68,7 @@ export function BoardExecutivePanel({
         <div className="mt-6 grid gap-3 md:grid-cols-3">
           {[
             { label: "Entradas", value: totalEntradasResultado, tone: "text-emerald-700 bg-emerald-50", icon: ArrowUpRight },
-            { label: "Saidas", value: totalSaidasResultado, tone: "text-rose-700 bg-rose-50", icon: ArrowDownRight },
+            { label: "Estornos", value: totalSaidasResultado, tone: "text-rose-700 bg-rose-50", icon: ArrowDownRight },
             { label: "Atraso", value: totalAtraso, tone: "text-amber-800 bg-amber-50", icon: AlertCircle },
           ].map((card) => (
             <div key={card.label} className={`rounded-2xl p-4 ${card.tone}`}>
