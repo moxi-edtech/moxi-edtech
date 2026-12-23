@@ -4,12 +4,18 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { readTeacherAssignments } from "@/lib/professor/read-teacher-assignments";
 import { resolveReopeningSubject } from "@/lib/academico/resolve-reopening-subject";
+import { resolveReopeningExpiry, REOPENING_VALIDITY_ERROR } from "@/lib/academico/reopening-validity";
 
 export const dynamic = "force-dynamic";
-const roles = ["diretor", "admin_escola", "admin", "staff_admin", "admin_financeiro"];
+const roles = ["diretor", "diretor_pedagogico", "admin_escola", "admin", "staff_admin", "admin_financeiro"];
 const uuid = z.string().uuid();
+const Validity = z.union([
+  z.object({ tipo: z.literal("preset"), horas: z.union([z.literal(1), z.literal(4), z.literal(24)]) }),
+  z.object({ tipo: z.literal("ate"), expiraEm: z.string().datetime() }),
+]);
 const Body = z.object({ user_id: uuid, turma_id: uuid, disciplina_id: uuid, ano_letivo_id: uuid,
-  trimestre: z.number().int().min(1).max(3), duracao_horas: z.number().int().min(1).max(24),
+  trimestre: z.number().int().min(1).max(3), validade: Validity.optional(),
+  duracao_horas: z.union([z.literal(1), z.literal(4), z.literal(24)]).optional(),
   motivo: z.string().trim().min(5).max(1000) });
 const fail = (error: string, status: number) => NextResponse.json({ok:false,error},{status});
 async function context(req: Request) {
@@ -71,12 +77,15 @@ export async function POST(req: Request) {
     const links=(turma.turma_disciplinas??[]).map((row:any)=>({...row,curso_matriz:Array.isArray(row.curso_matriz)?(row.curso_matriz.length===1?row.curso_matriz[0]:null):row.curso_matriz}));
     const subject=resolveReopeningSubject(links,b.disciplina_id);
     if (!subject.ok || subject.link.id!==match.turma_disciplina_id) return fail("A disciplina avaliada é ambígua ou não está reconciliada.",409);
+    const validity=b.validade ?? (b.duracao_horas ? {tipo:"preset" as const,horas:b.duracao_horas} : null);
+    const expiry=validity ? resolveReopeningExpiry(validity) : null;
+    if(!expiry) return fail(REOPENING_VALIDITY_ERROR,400);
     const now=new Date();
     const {data,error}=await supabase.from("excecoes_pauta").insert({
       escola_id:escolaId,user_id:b.user_id,turma_id:b.turma_id,disciplina_id:subject.assessedSubjectId,
       disciplina_catalogo_id:b.disciplina_id,ano_letivo_id:b.ano_letivo_id,trimestre:b.trimestre,
       motivo:b.motivo,decisao_motivo:b.motivo,criado_por:user.id,solicitado_por:null,aprovado_por:user.id,
-      decidido_em:now.toISOString(),expira_em:new Date(now.getTime()+b.duracao_horas*3600000).toISOString(),status:"APROVADO"
+      decidido_em:now.toISOString(),expira_em:expiry.toISOString(),status:"APROVADO"
     }).select("id,expira_em").single();
     if (error) {
       console.error("[administrative exception]",error);
