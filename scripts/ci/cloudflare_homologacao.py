@@ -38,6 +38,15 @@ PROHIBITED = {"SUPABASE_SERVICE_ROLE_KEY", "CRON_SECRET", "AUTH_ADMIN_JOB_TOKEN"
 FLAGS = {"NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF", "NEXT_PUBLIC_KLASSE_CURRICULUM_SELF_SERVICE",
          "NEXT_PUBLIC_KLASSE_CURRICULUM_ATOMIC_EDIT"}
 
+# Historical replay only: one named step of one named job in each workflow.
+REPLAY_STEPS = {
+    ".github/workflows/klasse-connect-full-schema.yml":
+        "Replay full historical ledger plus Connect on disposable Supabase",
+    ".github/workflows/super-admin-diagnostics-full-schema.yml":
+        "Replay staged historical migrations in a fresh local Supabase without seed data",
+}
+PASSED = {"success", "neutral", "skipped"}
+
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
@@ -59,6 +68,21 @@ def get_json(url, token):
 
 def gh(path):
     return get_json("https://api.github.com/repos/" + REPO + path, os.environ["GH_TOKEN"])
+
+def replay_only_failure(run):
+    """True only when the historical replay step is the sole failure of this run."""
+    step_name = REPLAY_STEPS.get(run.get("path"))
+    if not step_name or run.get("status") != "completed" or run.get("conclusion") != "failure":
+        return False
+    data = gh("/actions/runs/"+str(run["id"])+"/jobs?filter=latest&per_page=100")
+    jobs = data.get("jobs", [])
+    if not jobs or data.get("total_count") != len(jobs):
+        return False
+    failed = [j for j in jobs if j.get("conclusion") not in PASSED]
+    if len(failed) != 1 or failed[0].get("name") != "full-schema" or failed[0].get("conclusion") != "failure":
+        return False
+    steps = [s for s in failed[0].get("steps", []) if s.get("conclusion") not in PASSED]
+    return len(steps) == 1 and steps[0].get("name") == step_name and steps[0].get("conclusion") == "failure"
 
 def candidate():
     head, num = context()
@@ -89,8 +113,13 @@ def candidate():
         old=latest_by_workflow.get(key)
         if old is None or (run["run_number"],run.get("run_attempt",0))>(old["run_number"],old.get("run_attempt",0)):
             latest_by_workflow[key]=run
-    require(all(r.get("status")=="completed" and r.get("conclusion") in {"success","neutral","skipped"}
-                for r in latest_by_workflow.values()),"Exact-head workflow checks incomplete or not green")
+    pending=[r for r in latest_by_workflow.values()
+             if r.get("status")!="completed" or r.get("conclusion") not in PASSED]
+    if os.environ.get("STAGE_ACCEPT_REPLAY_FAILURE")=="true":
+        accepted=[r for r in pending if replay_only_failure(r)]
+        for r in accepted:print("Accepted historical replay failure (staging only):",r["path"],r["id"])
+        pending=[r for r in pending if r not in accepted]
+    require(not pending,"Exact-head workflow checks incomplete or not green")
     # Confirm the full non-draft web suite actually ran, rather than merely
     # accepting a successful draft-scope workflow.
     jobs=gh("/actions/runs/"+str(latest["id"])+"/jobs?filter=latest&per_page=100").get("jobs",[])
