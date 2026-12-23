@@ -12,6 +12,14 @@ assert Path.cwd().name=="pedagogical-domains" and urlparse(db).hostname in {"127
 def read(path):return (root/path).read_text()
 def install(sql):
  subprocess.run(["psql",db,"-Xq","-v","ON_ERROR_STOP=1"],input=sql,text=True,check=True,stdout=subprocess.DEVNULL)
+def install_storage_fixture_owner(sql):
+ # Same isolated maintenance role used by prepare_pedagogical_http.py.
+ # The exact backend attestation was created by supabase_admin during
+ # Storage fixture installation. No change to object ownership or grants.
+ container="supabase_db_pedagogical-domains"
+ assert Path.cwd().name=="pedagogical-domains"
+ assert subprocess.check_output(["docker","inspect","--format","{{.Name}}",container],text=True).strip()=="/"+container
+ subprocess.run(["docker","exec","-i",container,"sh","-ec",'export PGPASSWORD="${POSTGRES_PASSWORD:?disposable database password missing}"; exec psql -w -U supabase_admin -d postgres -Xq -v ON_ERROR_STOP=1'],input=sql,text=True,check=True,stdout=subprocess.DEVNULL)
 install(read("supabase/ops/tests/pauta_queue_e2e_fixture.sql"))
 # The reduced RPC fixture returns only two rotation fields. The real HTTP
 # middleware requires the full shape and enforces live GoTrue sessions.
@@ -37,7 +45,7 @@ install("REVOKE ALL ON FUNCTION internal.matricula_curricular_offers_v1(uuid,uui
 # The original fixture already installed the policy attestation and reader
 # fences. Use the real active metadata body, not a permissive double.
 activation=read("supabase/ops/candidates/pedagogical_private_read_activation.sql")
-install(activation[activation.index("CREATE OR REPLACE FUNCTION public.klasse_pedagogical_backend_contract_v1"):activation.index("-- Each reader still enforces")])
+install_storage_fixture_owner(activation[activation.index("CREATE OR REPLACE FUNCTION public.klasse_pedagogical_backend_contract_v1"):activation.index("-- Each reader still enforces")])
 install(read("supabase/migrations/20261128069000_add_pautas_lote_increment_rpc.sql"))
 install("REVOKE EXECUTE ON FUNCTION public.increment_pautas_lote_job(uuid,boolean,boolean) FROM PUBLIC,anon,authenticated; GRANT EXECUTE ON FUNCTION public.increment_pautas_lote_job(uuid,boolean,boolean) TO service_role;")
 install(read("supabase/migrations/20280129063700_pautas_lote_cancel_fence.sql"))
