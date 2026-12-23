@@ -61,10 +61,12 @@ test("turma server search is bounded, free of PostgREST operators and tenant sco
   assert.equal(parseTurmaSearch(null).valid, true);
   const api = source("app/api/escolas/[id]/turmas/route.ts");
   assert.match(api, /parseTurmaSearch\(url\.searchParams\.get\('busca'\)\)/);
-  assert.match(api, /\.eq\('escola_id', userEscolaId\)/);
-  assert.match(api, /\.eq\('session_id', context\.anoLetivoId\)/);
-  assert.match(api, /turma_nome\.ilike/);
-  assert.match(api, /fallbackQuery\.or\(`nome\.ilike/);
+  const reader = source("lib/academico/live-class-directory.ts");
+  assert.match(api, /schoolId: userEscolaId, yearId: context\.anoLetivoId/);
+  assert.match(reader, /\.eq\("escola_id", o\.schoolId\)\.eq\("session_id", o\.yearId\)/);
+  assert.match(reader, /\.or\(`nome\.ilike/);
+  assert.match(reader, /curso_search\.not\.is\.null,classe_search\.not\.is\.null/);
+  assert.doesNotMatch(reader, /vw_turmas_para_matricula/);
 });
 
 test("turma list scopes cursor and visible counts and prevents stale responses and cross-filter selection", () => {

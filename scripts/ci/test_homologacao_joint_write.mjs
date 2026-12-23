@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {SCENARIOS,assertClass,assertPrepared,assertApplied,valid45,validatePreview,exactCreationPayload,safeAppRequest,validateContext,canonicalCreationRequest,safePhaseCode,MATRIX_FIXTURES,assertOffers,creationPayload,lookup,assertEmpty} from "./homologacao_joint_write.mjs";
+import {SCENARIOS,assertClass,assertPrepared,assertApplied,valid45,validatePreview,exactCreationPayload,safeAppRequest,validateContext,canonicalCreationRequest,safePhaseCode,MATRIX_FIXTURES,assertOffers,creationPayload,lookup,assertEmpty,RESUME_ALFA,assertKnownResume,choosePhase,assertGrid} from "./homologacao_joint_write.mjs";
 import {ROLES,CLASS_FIXTURES,APP} from "./homologacao_qa.mjs";
 const id=n=>"08600000-0000-4000-8000-"+String(n).padStart(12,"0");
 const rev="a".repeat(32);
@@ -15,7 +15,7 @@ const fixture=f=>{
  const joint=f.jointSlots.map(s=>item(s,f.subject,f.teacher,ids.anchor));
  applied.targetVersions[1].items=[...joint,applied.targetVersions[1].items[3]];
  applied.targetVersions.push({id:id(9914),status:"publicada",items:[...joint,...f.oldSlots.map((s,i)=>item(s,f.blockers[i]))]});
- const slots=new Map([...f.jointSlots,...f.oldSlots,f.draftSlot].map(s=>[s,{turno_id:"M",retired_at:null,is_intervalo:false,inicio:"07:30",fim:"08:15"}]));
+ const slots=new Map([...f.jointSlots,...f.oldSlots,f.draftSlot].map(s=>[s,{turno_id:"matinal",retired_at:null,is_intervalo:false,inicio:"07:30",fim:"08:15"}]));
  return {ids,initial,applied,slots};
 };
 for(const [name,f] of Object.entries(SCENARIOS)){
@@ -86,8 +86,8 @@ test("explicit protected-main opt-in and stage public key only",()=>{
  const env={GITHUB_REPOSITORY:"moxi-edtech/moxi-edtech",GITHUB_REF:"refs/heads/main",GITHUB_EVENT_NAME:"workflow_dispatch",KLASSE_CF_TARGET:"homologacao",PREPARE_JOINT:"true",CONFIRM_JOINT:"false",QA_PUBLIC_SUPABASE_KEY:fake({role:"anon",ref:"hjmcxqchhqrjxdwrootk",exp:Math.floor(Date.now()/1000)+3600}),KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID:"test",KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET:"test",KLASSE_QA_ACCOUNTS_JSON:JSON.stringify(cfg)};
  assert.equal(validateContext(env).prepare,true);
  for(const patch of [{GITHUB_REF:"refs/heads/feature"},{GITHUB_EVENT_NAME:"pull_request"},{KLASSE_CF_TARGET:"production"},{PREPARE_JOINT:"false"},{SUPABASE_SERVICE_ROLE_KEY:"forbidden"},{QA_PUBLIC_SUPABASE_KEY:fake({role:"anon",ref:"production",exp:Math.floor(Date.now()/1000)+3600})}])assert.throws(()=>validateContext({...env,...patch}));
- assert(valid45({turno_id:"M",retired_at:null,is_intervalo:false,inicio:"07:30:00",fim:"08:15:00"}));
- assert(!valid45({turno_id:"M",retired_at:null,is_intervalo:false,inicio:"07:30",fim:"08:20"}));
+ assert(valid45({turno_id:"matinal",retired_at:null,is_intervalo:false,inicio:"07:30:00",fim:"08:15:00"}));
+ assert(!valid45({turno_id:"matinal",retired_at:null,is_intervalo:false,inicio:"07:30",fim:"08:20"}));
 });
 
 test("transport diagnostic never leaks the underlying error",()=>{
@@ -128,4 +128,31 @@ test("exact offering readback also rejects lesson history and attendance",async(
  }};
  await assert.rejects(()=>assertEmpty(reader,f,id(9999),spec),/FIXTURE_HAS_ATTENDANCE/);
  assert(calls.includes("matriculas")&&calls.includes("avaliacoes")&&calls.includes("frequencias"));
+});
+
+test("known Alfa partial resume skips duplicate class/assignment and rejects every other mixed state",()=>{
+ const f=SCENARIOS.alfa;
+ const state={anchorId:RESUME_ALFA.anchor,targetId:RESUME_ALFA.target,anchorOwner:f.teacher,targetOwner:null,anchorVersions:[],targetVersions:[]};
+ assert(assertKnownResume(f,state));
+ assert.equal(choosePhase("known_resume","absent"),"resume");
+ assert.equal(choosePhase("prepared","prepared"),"prepared");
+ assert.equal(choosePhase("applied","applied"),"applied");
+ for(const patch of [{anchorId:id(9998)},{targetId:id(9997)},{anchorOwner:null},{targetOwner:f.teacher},{anchorVersions:[{id:id(9981)}]},{targetVersions:[{id:id(9982)}]}])assert.throws(()=>assertKnownResume(f,{...state,...patch}),/UNAPPROVED_PARTIAL_STATE/);
+ assert.throws(()=>assertKnownResume(SCENARIOS.beta,state),/UNAPPROVED_PARTIAL_STATE/);
+ for(const [a,b] of [["absent","absent"],["known_resume","prepared"],["prepared","absent"],["applied","prepared"]])assert.throws(()=>choosePhase(a,b),/PARTIAL_SCENARIO_STATE_NO_RETRY/);
+ const session={f,role:"admin_escola",ids:RESUME_ALFA,preparation:"resume"};
+ const route="/api/escolas/"+f.school_id+"/turmas/"+RESUME_ALFA.anchor+"/atribuir-professor",body={curso_matriz_id:f.anchorMatrix,professor_id:f.teacher};
+ assert(!safeAppRequest(session,"POST",route,body));
+ assert(safeAppRequest({...session,preparation:"fresh"},"POST",route,body));
+});
+test("corrected canonical grid is exact 30+30 slots and old M or geometry changes are denied",()=>{
+ const times=[["07:30:00","08:15:00"],["08:20:00","09:05:00"],["09:10:00","09:55:00"],["10:10:00","10:55:00"],["11:00:00","11:45:00"],["11:50:00","12:35:00"]];
+ for(const [name,f] of Object.entries(SCENARIOS)){
+  const prefix=name==="alfa"?1100:2100;
+  const slots=Array.from({length:5},(_,d)=>times.map(([inicio,fim],i)=>({id:id(prefix+(d+1)*10+i+1),turno_id:"matinal",dia_semana:d+1,ordem:i+1,inicio,fim,retired_at:null,is_intervalo:false,predecessor_id:null}))).flat();
+  assert.doesNotThrow(()=>assertGrid(f,slots));
+  assert.throws(()=>assertGrid(f,[{...slots[0],turno_id:"M"},...slots.slice(1)]),/GRID_SCOPE_OR_CLOCK/);
+  assert.throws(()=>assertGrid(f,[{...slots[0],inicio:"07:31:00",fim:"08:16:00"},...slots.slice(1)]),/GRID_GEOMETRY_CHANGED/);
+  assert.throws(()=>assertGrid(f,slots.slice(1)),/GRID_SCOPE_OR_CLOCK/);
+ }
 });

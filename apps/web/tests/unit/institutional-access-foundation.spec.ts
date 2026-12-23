@@ -132,10 +132,10 @@ test("director navigation is exact, scoped, and does not use generic admin items
  for(const path of ["/admin/dashboard","/operacoes/financeiro","/financeiro","/direccao-extra","/direccao/unknown"]) assert.equal(isDirectorSchoolPath(path),false);
 });
 
-test("only the exact pedagogical director landing aliases the guarded workspace",()=>{
+test("both exact director landings alias the guarded workspace",()=>{
  assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor_pedagogico"),true);
  for(const path of ["/admin/dashboard/extra","/admin/notas/extra","/admin/configuracoes/financeiro","/operacoes/dashboard","/financeiro"])assert.equal(isDirectorSchoolPath(path,"diretor_pedagogico"),false,path);
- assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor"),false);
+ assert.equal(isDirectorSchoolPath("/admin/dashboard","diretor"),true);
 });
 
 test("pedagogical exam capabilities are explicit and cannot introduce finance or credential authority",()=>{
@@ -228,7 +228,7 @@ test("pedagogical compatibility aliases only use already authorized workspaces",
  for(const [path,area] of pairs){
   assert.equal(directorRouteAlias(path,"diretor_pedagogico"),area);
   assert.equal(directorRouteAlias(path+"/","diretor_pedagogico"),area);
-  assert.equal(directorRouteAlias(path,"diretor"),null);
+  assert.equal(directorRouteAlias(path,"diretor"),["dashboard","curriculo","turmas","horarios"].includes(area)?area:null);
   assert.equal(directorRouteAlias(path,"admin_financeiro"),null);
   assert.equal(directorRouteAlias(path+"/extra","diretor_pedagogico"),null);
   const query=new URLSearchParams("area=financeiro&area=provas&turma=t");
@@ -249,4 +249,31 @@ test("pedagogical compatibility aliases only use already authorized workspaces",
  const full=parseInstitutionalAuthority({...base,capabilities:[...base.capabilities,"grades.read","grades.reopen","exams.read","exams.review","exams.approve","classes.read","teachers.read","teachers.assign","schedules.read","schedules.publish_initial"]},"u","s");
  for(const area of ["notas","provas","docencia","turmas","professores","horarios","reaberturas"])assert.equal(canAccessDirectorArea(full,area),true);
  assert.equal(canAccessDirectorArea(null,"notas"),false);
+});
+
+test("general and pedagogical directors share exact gated classes and timetable pages, never finance or foreign authority",()=>{
+ const base={user_id:"u",school_id:"s",approved_route_templates:[],capabilities:["dashboard.read","academic.summary","curriculum.read","curriculum.manage"]};
+ const required=["classes.read","teachers.read","teachers.assign","classes.create","classes.edit","teachers.replace","teachers.remove","schedules.read","schedules.publish_initial","schedules.sync_assignments","schedules.manage"];
+ for(const role of ["diretor","diretor_pedagogico"]){
+  const wire={...base,membership_role:role,portal:role==="diretor"?"admin":"operacoes"};
+  const authority=parseInstitutionalAuthority({...wire,capabilities:[...base.capabilities,...required]},"u","s");
+  assert.ok(authority);
+  for(const [path,area] of [["/operacoes/turmas","turmas"],["/operacoes/horarios/quadro","horarios"]]){
+   assert.equal(directorRouteAlias(path,role),area);
+   assert.equal(canAccessDirectorArea(authority,area),true);
+   assert.equal(canAccessDirectorArea(parseInstitutionalAuthority(wire,"u","s"),area),false);
+   assert.equal(canAccessDirectorArea(parseInstitutionalAuthority({...wire,capabilities:[...base.capabilities,...required]},"u","foreign"),area),false);
+   assert.equal(canAccessDirectorArea({...authority,membershipRole:"professor"},area),false);
+   assert.equal(canAccessDirectorArea({...authority,membershipRole:"aluno"},area),false);
+  }
+  for(const path of ["/operacoes/financeiro","/financeiro","/operacoes/turmas/evil","/admin/configuracoes/financeiro"])assert.equal(directorRouteAlias(path,role),null);
+  assert.equal(parseInstitutionalAuthority({...wire,capabilities:[...base.capabilities,...required,"finance.read"]},"u","s"),null);
+ }
+ for(const role of ["professor","aluno"])for(const path of ["/admin/dashboard","/operacoes/turmas","/operacoes/horarios/quadro"])assert.equal(directorRouteAlias(path,role),null);
+ const general=parseInstitutionalAuthority({...base,membership_role:"diretor",portal:"admin",capabilities:[...base.capabilities,...required]},"u","s");
+ assert.ok(general);
+ assert.equal(canAccessDirectorArea(general,"provas"),false);
+ assert.equal(canAccessDirectorArea(general,"avaliacao"),false);
+ assert.deepEqual(directorNavigation(general,"foreign","u"),[]);
+ assert.deepEqual(directorNavigation(general,"s","u").map(i=>i.href),["/escola/s/direccao","/escola/s/operacoes/turmas","/escola/s/operacoes/horarios/quadro"]);
 });

@@ -14,6 +14,10 @@ on:
         description: "Entrar com perfis sintéticos Alfa/Beta e verificar isolamento e leitores"
         type: boolean
         default: false
+      lifecycle_qa:
+        description: "Certificar a #789: somente as três turmas sintéticas dedicadas"
+        type: boolean
+        default: false
       perimeter_only:
         description: "Só validar isolamento Access (sem atestar saúde da aplicação)"
         type: boolean
@@ -66,7 +70,10 @@ jobs:
       - name: Verify approved candidate and public staging configuration
         env:
           GH_TOKEN: ${{ github.token }}
+          LIFECYCLE_QA: ${{ inputs.lifecycle_qa }}
+          LIFECYCLE_AUTHENTICATED_QA: ${{ inputs.authenticated_qa }}
         run: |
+          if [[ "$LIFECYCLE_QA" == true ]]; then test "$STAGE_PR" = 789; test "$LIFECYCLE_AUTHENTICATED_QA" = true; fi
           python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_homologacao.py'
           node --test scripts/ci/test_homologacao_qa.mjs
           python3 scripts/ci/cloudflare_homologacao.py candidate
@@ -177,3 +184,37 @@ jobs:
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
         run: node scripts/ci/homologacao_qa.mjs
+  lifecycle-qa:
+    if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech' && inputs.lifecycle_qa && inputs.authenticated_qa && inputs.pull_request == '789'
+    needs: [deploy, authenticated-qa]
+    environment: cloudflare-homologacao-qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Test lifecycle guards and install browser without credentials
+        run: |
+          node --test scripts/ci/test_homologacao_lifecycle.mjs
+          npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Authenticated lifecycle with dedicated synthetic scope
+        env:
+          KLASSE_CF_TARGET: homologacao
+          LIFECYCLE_QA: ${{ inputs.lifecycle_qa }}
+          STAGE_PR: ${{ inputs.pull_request }}
+          STAGE_HEAD: ${{ inputs.head_sha }}
+          STAGE_APP_VERSION: ${{ needs.deploy.outputs.app_version }}
+          STAGE_AUTH_VERSION: ${{ needs.deploy.outputs.auth_version }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          KLASSE_QA_LIFECYCLE_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_LIFECYCLE_ACCOUNTS_JSON }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_lifecycle.mjs

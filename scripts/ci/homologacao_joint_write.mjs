@@ -16,6 +16,8 @@ class QA extends Error{constructor(code){super(code);this.code=code;}}
 const need=(value,code)=>{if(!value)throw new QA(code);};
 const id=n=>"08600000-0000-4000-8000-"+String(n).padStart(12,"0");
 const cls=(course,grade,letter,code)=>({course:id(course),grade:id(grade),letter,code});
+export const RESUME_ALFA={anchor:"4b2e909e-a471-448c-a6b1-010af47719e3",target:"439d0714-5fde-4f62-ad2c-df2ae612700a"};
+export const GRID_DIGESTS={alfa:"9a3178b86bad644f6b854f960315687a",beta:"d530d661be0588ac0c8fb00ade73ec8d"};
 export const SCENARIOS={
  alfa:{...SCHOOLS.alfa,role:"diretor",actor:"6d69dc9a-0ecc-4954-8fde-327df37deb59",admin:"d8d218b2-b2df-46d5-bdb5-8a3c00e60bf6",
   year:"610d003e-3a7e-444e-a7b5-245fc8a8edad",grade:11,teacher:id(1070),teacherProfile:"ba5d31d4-1033-4643-870f-90e7215cef76",
@@ -187,8 +189,10 @@ async function catalogPreflight(reader,f){
   const expected=MATRIX_FIXTURES[spec.grade];
   const curriculum=only(await reader.read("curso_curriculos","id,curso_id,classe_id,ano_letivo_id,status",{id:"eq."+expected.curriculo}),"CANONICAL_CURRICULUM_MISSING");
   need(curriculum.curso_id===spec.course&&curriculum.classe_id===spec.grade&&curriculum.ano_letivo_id===f.year&&curriculum.status==="published","CANONICAL_CURRICULUM_CHANGED");
-  const matrix=await reader.read("curso_matriz","id,grupo_opcao_turma",{curso_curriculo_id:"eq."+expected.curriculo,curso_id:"eq."+spec.course,classe_id:"eq."+spec.grade,ativo:"eq.true"});
+  const matrix=await reader.read("curso_matriz","id,grupo_opcao_turma,disciplina_id,entra_no_horario",{curso_curriculo_id:"eq."+expected.curriculo,curso_id:"eq."+spec.course,classe_id:"eq."+spec.grade,ativo:"eq.true"});
   need(matrix.every(x=>x.grupo_opcao_turma===null)&&equal(matrix.map(x=>x.id).sort(),expected.ids.slice().sort()),"CANONICAL_PUBLISHED_MATRIX_CHANGED");
+  const planned=spec===f.anchor?[f.subject]:[f.subject,...f.blockers,f.unrelated];
+  need(planned.every(subject=>matrix.filter(x=>x.disciplina_id===subject&&x.entra_no_horario===true).length===1),"CANONICAL_PLANNED_SUBJECT_MISSING");
  }
  for(const [spec,matrix] of [[f.anchor,f.anchorMatrix],[f.target,f.targetMatrix]]){
   const m=only(await reader.read("curso_matriz","id,curso_id,classe_id,curso_curriculo_id,disciplina_id,carga_horaria_semanal,ativo,entra_no_horario",{id:"eq."+matrix}),"MATRIX_MISSING");
@@ -200,13 +204,23 @@ async function catalogPreflight(reader,f){
  need(teacher.profile_id===f.teacherProfile,"QA_TEACHER_CHANGED");
  const staff=only(await reader.read("teachers","id,profile_id,turnos_disponiveis,carga_horaria_maxima",{profile_id:"eq."+f.teacherProfile}),"QA_STAFF_MISSING");
  need(staff.turnos_disponiveis.includes("Manhã")&&staff.carga_horaria_maxima>=3,"QA_TEACHER_UNAVAILABLE");
- const slots=await reader.read("horario_slots","id,turno_id,dia_semana,inicio,fim,retired_at,is_intervalo",{turno_id:"eq.M",retired_at:"is.null"});
+ const slots=await reader.read("horario_slots","id,turno_id,dia_semana,ordem,inicio,fim,retired_at,is_intervalo,predecessor_id",{turno_id:"eq.matinal",retired_at:"is.null"});
+ const oldSlots=await reader.read("horario_slots","id",{turno_id:"eq.M",retired_at:"is.null"});
+ need(oldSlots.length===0,"LEGACY_GRID_STILL_PRESENT");
+ assertGrid(f,slots);
  const pos=new Map(slots.map(x=>[x.id,x]));
  need([...f.jointSlots,...f.oldSlots,f.draftSlot].every(id=>valid45(pos.get(id))),"FIXTURE_SLOT_CHANGED");
  return pos;
 }
 const secs=t=>typeof t==="string"&&/^\d\d:\d\d(?::\d\d)?$/.test(t)?(t.length===5?t+":00":t).split(":").reduce((n,x)=>60*n+Number(x),0):NaN;
-export const valid45=slot=>!!slot&&slot.turno_id==="M"&&slot.retired_at===null&&slot.is_intervalo===false&&secs(slot.fim)-secs(slot.inicio)===2700;
+export const valid45=slot=>!!slot&&slot.turno_id==="matinal"&&slot.retired_at===null&&slot.is_intervalo===false&&secs(slot.fim)-secs(slot.inicio)===2700;
+export function assertGrid(f,slots){
+ const name=f.school_id===SCENARIOS.alfa.school_id?"alfa":f.school_id===SCENARIOS.beta.school_id?"beta":null;
+ need(name&&Array.isArray(slots)&&slots.length===30&&slots.every(x=>valid(x.id)&&valid45(x)&&x.predecessor_id===null&&Number.isInteger(x.ordem)&&Number.isInteger(x.dia_semana))&&new Set(slots.map(x=>x.id)).size===30,"GRID_SCOPE_OR_CLOCK");
+ const sorted=slots.slice().sort((a,b)=>a.dia_semana-b.dia_semana||a.ordem-b.ordem);
+ const digest=createHash("md5").update(sorted.map(x=>[x.id,x.dia_semana,x.ordem,x.inicio,x.fim,String(x.is_intervalo)].join("|")).join(",")).digest("hex");
+ need(digest===GRID_DIGESTS[name],"GRID_GEOMETRY_CHANGED");
+}
 async function teacherScope(reader,f,allowed){
  const t=await reader.read("turma_disciplinas","id,turma_id,curso_matriz_id",{professor_id:"eq."+f.teacher});
  const q=await reader.read("quadro_horarios","id,turma_id",{professor_id:"eq."+f.teacher});
@@ -234,6 +248,17 @@ export function assertPrepared(f,state){
  need(equal(sortRows(ov.items),sortRows(seed.official))&&equal(sortRows(dv.items),sortRows(seed.draft)),"TARGET_SEED_MISMATCH");
  need(state.anchorOwner===f.teacher&&state.targetOwner===null,"FIRST_ASSIGNMENT_SCOPE_CHANGED");
  return {anchor:av,official:ov,draft:dv,unrelated:only(dv.items.filter(x=>x.disciplina_id===f.unrelated),"UNRELATED_DRAFT_MISSING")};
+}
+export function assertKnownResume(f,state){
+ need(f.school_id===SCENARIOS.alfa.school_id&&state.anchorId===RESUME_ALFA.anchor&&state.targetId===RESUME_ALFA.target
+  &&state.anchorOwner===f.teacher&&state.targetOwner===null&&state.anchorVersions.length===0&&state.targetVersions.length===0,"UNAPPROVED_PARTIAL_STATE");
+ return true;
+}
+export function choosePhase(stateAlfa,stateBeta){
+ if(stateAlfa==="known_resume"&&stateBeta==="absent")return "resume";
+ if(stateAlfa==="prepared"&&stateBeta==="prepared")return "prepared";
+ if(stateAlfa==="applied"&&stateBeta==="applied")return "applied";
+ throw new QA("PARTIAL_SCENARIO_STATE_NO_RETRY");
 }
 export function assertApplied(f,state,slotMap,before=null){
  const seed=seedItems(f);
@@ -377,7 +402,7 @@ export function safeAppRequest(session,method,relative,body){
  if(method==="GET"){const q=u.searchParams;return u.pathname===boardPath(f)&&q.size===3&&q.get("editor")==="1"&&[ids.anchor,ids.target].includes(q.get("turma_id"))&&q.get("ano_letivo_id")===f.year;}
  if(method!=="POST"||u.search||!body)return false;
  if(role==="admin_escola"){
-  if(u.pathname===routeBase(f,ids.anchor))return equal(body,{curso_matriz_id:f.anchorMatrix,professor_id:f.teacher});
+  if(u.pathname===routeBase(f,ids.anchor))return session.preparation==="fresh"&&equal(body,{curso_matriz_id:f.anchorMatrix,professor_id:f.teacher});
   if(u.pathname!==boardPath(f)||!nonzero(body.expected_revision)||body.expected_actor_id!==f.admin||body.expected_school_id!==f.school_id||body.ano_letivo_id!==f.year)return false;
   const seed=seedItems(f);
   return (body.turma_id===ids.anchor&&body.mode==="publish"&&equal(body.items,seed.anchor))||(body.turma_id===ids.target&&((body.mode==="publish"&&equal(body.items,seed.official))||(body.mode==="draft"&&equal(body.items,seed.draft))));
@@ -401,17 +426,30 @@ async function editor(session,access,f,turma){
 async function saveBoard(session,access,f,turma,items,mode){
  const snap=await editor(session,access,f,turma);
  const r=await api(session,access,"POST",boardPath(f),{turma_id:turma,ano_letivo_id:f.year,expected_revision:snap.revision,expected_actor_id:session.role==="admin_escola"?f.admin:f.actor,expected_school_id:f.school_id,items,mode});
- need(r.status===200&&r.body?.ok===true&&nonzero(r.body?.data?.revision),"CANONICAL_TIMETABLE_SAVE_FAILED");
+ const code=["FORBIDDEN","STALE_REVISION","SCHEDULE_CONFLICT","ASSIGNMENT_INVALID","CURRICULUM_OR_SLOT","INVALID_SCHEDULE","RETRY_READ","ACTOR_CHANGED"].includes(r.body?.code)?r.body.code:"NO_CODE";
+ need(r.status===200&&r.body?.ok===true&&nonzero(r.body?.data?.revision),"CANONICAL_TIMETABLE_SAVE_HTTP_"+r.status+"_"+code);
 }
-async function prepareFixture(reader,session,access,f,ids){
+async function prepareFixture(reader,session,access,f,ids,resume){
  const initial=await stateOf(reader,f,ids);
- need(initial.anchorOwner===null&&initial.targetOwner===null&&initial.anchorVersions.length===0&&initial.targetVersions.length===0,"FIXTURE_NOT_EMPTY");
- const r=await phase("ANCHOR_ASSIGNMENT_TRANSPORT",()=>api(session,access,"POST",routeBase(f,ids.anchor),{curso_matriz_id:f.anchorMatrix,professor_id:f.teacher}));
- need(r.status===200&&r.body?.ok===true,"ANCHOR_ASSIGNMENT_FAILED");
+ session.preparation=resume?"resume":"fresh";
+ if(resume){
+  assertKnownResume(f,initial);
+  console.log("QA_PHASE alfa EXACT_ASSIGNMENT_PRESERVED");
+ }else{
+  need(initial.anchorOwner===null&&initial.targetOwner===null&&initial.anchorVersions.length===0&&initial.targetVersions.length===0,"FIXTURE_NOT_EMPTY");
+  const r=await phase("ANCHOR_ASSIGNMENT_TRANSPORT",()=>api(session,access,"POST",routeBase(f,ids.anchor),{curso_matriz_id:f.anchorMatrix,professor_id:f.teacher}));
+  need(r.status===200&&r.body?.ok===true,"ANCHOR_ASSIGNMENT_FAILED");
+  console.log("QA_PHASE beta ANCHOR_ASSIGNMENT_OK");
+ }
+ const before=await stateOf(reader,f,ids);
+ need(before.anchorOwner===f.teacher&&before.targetOwner===null&&before.anchorVersions.length===0&&before.targetVersions.length===0,"SEED_PRECONDITION_CHANGED");
  const seed=seedItems(f);
  await phase("ANCHOR_OFFICIAL_SAVE",()=>saveBoard(session,access,f,ids.anchor,seed.anchor,"publish"));
+ console.log("QA_PHASE "+f.slug+" ANCHOR_OFFICIAL_OK");
  await phase("TARGET_OFFICIAL_SAVE",()=>saveBoard(session,access,f,ids.target,seed.official,"publish"));
+ console.log("QA_PHASE "+f.slug+" TARGET_OFFICIAL_OK");
  await phase("TARGET_DRAFT_SAVE",()=>saveBoard(session,access,f,ids.target,seed.draft,"draft"));
+ console.log("QA_PHASE "+f.slug+" TARGET_DRAFT_OK");
  assertPrepared(f,await stateOf(reader,f,ids));
 }
 async function confirmFixture(reader,session,access,f,ids,slotMap){
@@ -454,25 +492,27 @@ async function main(){
    let phase="absent";
    if(ids.anchor){
     const current=await stateOf(reader,f,ids);
-    if(current.targetOwner===null){assertPrepared(f,current);phase="prepared";}
+    if(current.targetOwner===null&&current.anchorVersions.length===0&&current.targetVersions.length===0){assertKnownResume(f,current);phase="known_resume";}
+    else if(current.targetOwner===null){assertPrepared(f,current);phase="prepared";}
     else{assertApplied(f,current,slotMap);phase="applied";}
    }
    states[name]={reader,slotMap,ids,phase};
    console.log("QA_PHASE "+name+" PREFLIGHT_"+phase.toUpperCase());
    await sleep(16000);
   }
-  need(states.alfa.phase===states.beta.phase,"PARTIAL_SCENARIO_STATE_NO_RETRY");
-  const phase=states.alfa.phase;
+  const phase=choosePhase(states.alfa.phase,states.beta.phase);
   if(phase==="applied"){console.log("ALREADY_APPLIED_READBACK 2/2; no business writes or new certification");return;}
-  need(phase!=="absent"||env.prepare,"PREPARE_OPT_IN_REQUIRED");
-  if(phase==="absent"){
+  need(phase!=="resume"||env.prepare,"PREPARE_OPT_IN_REQUIRED");
+  if(phase==="resume"){
    for(const [name,f] of Object.entries(SCENARIOS)){
     const x=states[name],school=env.config[name];
     const admin=await browserSession(browser,f,school,"admin_escola",access);sessions.push(admin.context);
-    x.ids.anchor=await createClass(admin,x.reader,f,f.anchor,access);
-    x.ids.target=await createClass(admin,x.reader,f,f.target,access);
+    if(name==="beta"){
+     x.ids.anchor=await createClass(admin,x.reader,f,f.anchor,access);
+     x.ids.target=await createClass(admin,x.reader,f,f.target,access);
+    }
     admin.ids=x.ids;
-    await prepareFixture(x.reader,admin,access,f,x.ids);
+    await prepareFixture(x.reader,admin,access,f,x.ids,name==="alfa");
     await closeBrowserSession(admin.context,access);
     console.log("PASS "+name+" isolated preparation");
     await sleep(16000);

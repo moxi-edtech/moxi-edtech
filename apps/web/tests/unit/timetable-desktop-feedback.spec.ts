@@ -21,5 +21,6 @@ test("both schedules show a prepared joint lesson in its desktop cell, without c
   assert.match(general, /jointDraftFeedbackSlot=\{/);
   assert.match(pedagogy, /jointDraftFeedbackSlot=\{/);
   assert.match(general, /setPublishedProof\(\{scope:versionScope\}\);setShowPublishedDetails\(false\);setJointDraftFeedback\(null\)/);
-  assert.match(pedagogy, /setPublishedProof\(true\);setShowPublishedDetails\(false\);setJointDraftFeedback\(null\)/);
+  assert.match(pedagogy, /const jointDraftFeedbackSlot=dirty\?/);
+  assert.match(pedagogy, /setPublishedProof\(true\);setShowPublishedDetails\(false\)/);
 });
