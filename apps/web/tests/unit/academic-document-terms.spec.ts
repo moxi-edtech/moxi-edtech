@@ -65,3 +65,28 @@ test('both administrative document endpoints propagate model columns and per-off
   const pdf=readFileSync(new URL('../../src/templates/pdf/ministerio/PautaTrimestralV1.tsx',import.meta.url),'utf8')
   assert.match(pdf,/metadata.componentesPorTrimestre/);assert.match(pdf,/notas.componentes\[code\]/)
 })
+
+test('pauta geral reads the published offering model and never filters MAC/NPT only', () => {
+  const src=readFileSync(new URL('../../src/lib/pedagogico/pauta-geral.ts',import.meta.url),'utf8')
+  assert.match(src,/buildLegacyDocumentTerms\(\s*notasPorDisciplina/)
+  assert.match(src,/documentGradeColumns\(\s*modelo/)
+  assert.match(src,/turmaDisciplinaId,/)
+  assert.doesNotMatch(src,/\["MAC", "NPT"\]\.includes/)
+  assert.doesNotMatch(src,/GradeEngine/)
+  assert.match(src,/modelo\.tipo !== "trimestral"/)
+})
+test('document pending counts only the selected trimester end to end', () => {
+  const client=readFileSync(new URL('../../src/components/secretaria/DocumentosOficiaisBatchClient.tsx',import.meta.url),'utf8')
+  assert.match(client,/trimestreSelecionado/)
+  assert.match(client,/params\.set\("trimestre", String\(trimestreSelecionado\)\)/)
+  for(const route of ['turmas/route.ts','turmas/[id]/pendencias/route.ts']){
+    const src=readFileSync(new URL('../../src/app/api/secretaria/documentos-oficiais/'+route,import.meta.url),'utf8')
+    assert.match(src,/term: trimestre/)
+    assert.match(src,/p_term:trimestre/)
+  }
+  const sql=readFileSync(new URL('../../../../supabase/ops/candidates/pedagogical_pauta_revalidation_v2.sql',import.meta.url),'utf8')
+  assert.match(sql,/document_gaps_v2\(s uuid,y uuid,classes uuid\[\],detail boolean,term int/)
+  assert.match(sql,/klasse_pedagogical_document_classes_v2/)
+  assert.match(sql,/secretaria_financeiro/)
+  assert.match(sql,/diretor_pedagogico/)
+})

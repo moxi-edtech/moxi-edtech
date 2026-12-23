@@ -6,6 +6,7 @@ import { instrumentSupabaseClient, withRequestTelemetry } from "@/lib/perf/reque
 import { authorizePedagogicalOperation } from "@/lib/escola/disciplinas";
 import { readGradeLaunchSnapshot, luandaToday } from "@/lib/api/gradeLaunchSnapshot";
 import { gradeLaunchFinding } from "@/lib/assist/grade-launch";
+import { pautaDisponivelFinding } from "@/lib/assist/pauta-disponivel";
 import { filterSnapshotForAcademicScope } from "@/lib/assist/academic-snapshot";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -57,16 +58,18 @@ export const GET = withRequestTelemetry<RouteContext>(
         if (ano === null || !anoId) return NextResponse.json({ ok: false, error: "Ano lectivo alvo não encontrado." }, { status: 404 });
         const gradeLaunch = ativo ? await readGradeLaunchSnapshot(supabase, access.escolaId, anoId, ano) : null;
         const finding = gradeLaunch ? gradeLaunchFinding(gradeLaunch, luandaToday()) : null;
+        const pautaFinding = gradeLaunch ? pautaDisponivelFinding({ trimestre: gradeLaunch.trimestre, pautasConcluidas: gradeLaunch.concluidas, downloadUrl: `/escola/${access.escolaId}/operacoes/documentos-oficiais` }) : null;
+        const findings = [finding, pautaFinding].filter(Boolean);
         return NextResponse.json({ ok: true, data: {
           escola_id: access.escolaId, actor_id: auth.user.id, ano_letivo_id: anoId,
           ano_letivo_ativo: ativo, ano_letivo: ano, stage: "OPERATIONAL",
-          badges: {}, blockers: finding ? [finding] : [], assist_scope: "academic",
+          badges: {}, blockers: findings, assist_scope: "academic",
           onboarding_finalizado: loaded.ok ? loaded.onboardingFinalizado : true,
           needs_academic_setup: false, completion_percent: 0,
           operational_readiness_unavailable: gradeLaunch === null,
           operational_readiness: gradeLaunch === null ? null : {
             ok: true, ano_letivo: ano, summary: { academico_ok: !finding },
-            blockers: finding ? [finding] : [],
+            blockers: findings,
             resolution: { session_id: anoId, active: ativo, prices: [], grade_launch: gradeLaunch },
           },
         } }, { headers: { "Cache-Control": "private, no-store" } });
@@ -94,10 +97,12 @@ export const GET = withRequestTelemetry<RouteContext>(
           const gradeLaunch = await readGradeLaunchSnapshot(supabase, access.escolaId, anoLetivoId, anoLetivo);
           if (gradeLaunch) {
             const finding = gradeLaunchFinding(gradeLaunch, luandaToday());
+            const pautaFinding = pautaDisponivelFinding({ trimestre: gradeLaunch.trimestre, pautasConcluidas: gradeLaunch.concluidas, downloadUrl: `/escola/${access.escolaId}/operacoes/documentos-oficiais` });
+            const findings = [finding, pautaFinding].filter(Boolean);
             readiness = { ...readiness,
-              blockers: [...(readiness.blockers ?? []).filter((b: any) => b?.code !== "GRADES_LAUNCH_PENDING"), ...(finding ? [finding] : [])],
+              blockers: [...(readiness.blockers ?? []).filter((b: any) => b?.code !== "GRADES_LAUNCH_PENDING" && b?.code !== "PAUTA_TRIMESTRAL_DISPONIVEL"), ...findings],
               resolution: { ...readiness.resolution, grade_launch: gradeLaunch } };
-            if (blockers) blockers = [...blockers.filter((b: any) => b?.code !== "GRADES_LAUNCH_PENDING"), ...(finding ? [finding] : [])];
+            if (blockers) blockers = [...blockers.filter((b: any) => b?.code !== "GRADES_LAUNCH_PENDING" && b?.code !== "PAUTA_TRIMESTRAL_DISPONIVEL"), ...findings];
           }
         }
       }

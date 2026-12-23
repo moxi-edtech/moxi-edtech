@@ -3,7 +3,7 @@ import {z} from "zod";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {inngest} from "@/inngest/client";
 /** Exhaust bounded projections; never show a truncated class selector or pending drawer. */
-export async function readPedagogicalDocumentPages(db:SupabaseClient<any>,rpc:"klasse_pedagogical_document_classes_v1"|"klasse_pedagogical_document_pending_v1",args:{p_school:string;p_year:string;p_turma?:string}){
+export async function readPedagogicalDocumentPages(db:SupabaseClient<any>,rpc:"klasse_pedagogical_document_classes_v1"|"klasse_pedagogical_document_pending_v1"|"klasse_pedagogical_document_classes_v2"|"klasse_pedagogical_document_pending_v2",args:{p_school:string;p_year:string;p_turma?:string;p_term?:number|null}){
  const items:any[]=[];let offset=0;
  for(let page=0;page<100;page++){
   const {data,error}=await db.rpc(rpc,{...args,p_offset:offset});
