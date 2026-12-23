@@ -63,8 +63,8 @@ jobs:
           [[ "$STAGE_APP_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
           [[ "$STAGE_AUTH_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
           record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
-          test "$record" = "$(printf '51395151726\tcompleted\tsuccess')"
-          log="$(gh run view 51395151726 --repo moxi-edtech/moxi-edtech --log)"
+          test "$record" = "$(printf '51396242764\tcompleted\tsuccess')"
+          log="$(gh run view 51396242764 --repo moxi-edtech/moxi-edtech --log)"
           [[ "$log" == *'Approved candidate verified: a0f92412d29f2f9723c08e6b3358602f31a30ff7 PR 882'* ]]
           [[ "$log" == *"$STAGE_APP_VERSION"* && "$log" == *"$STAGE_AUTH_VERSION"* ]]
           unset log
