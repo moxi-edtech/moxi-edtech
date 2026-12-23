@@ -11,6 +11,7 @@ import SecretaryCardView from "@/components/secretaria/TurmaDirectoryCards";
 import {HorariosWorkspace} from "@/components/escola/horarios/HorariosWorkspace";
 import {ModalShell} from "@/components/ui/ModalShell";
 import {formatHorarioTurmaNome} from "@/utils/formatters";
+import {jointTurmaLabel} from "@/lib/horarios/shared-lesson-peers";
 import {OperationalCursorPagination} from "@/components/ui/OperationalTableStates";
 import { timetableStateLabels,type TimetablePublicationState } from "@/lib/horarios/timetable-publication-state";
 import DirectorTimetableEditor from "./DirectorTimetableEditor";
@@ -136,8 +137,8 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
     {timetable.state==="publicado"&&<p className="text-muted-foreground">{timetable.lessonCount==null?"Tempos publicados indisponíveis.":timetable.lessonCount+" tempos registados na versão publicada."}</p>}
   </section>}
   {area==="frequencia"&&turma&&<AttendanceWorkspace schoolId={schoolId} turmaId={turma.id} canClose={canCloseAttendance}/>}
-  {area==="horarios"&&turma&&canEditTimetable&&<DirectorTimetableEditor key={yearId+":"+turma.id} schoolId={schoolId} yearId={yearId} turmaId={turma.id} title={turma.nome} onBack={()=>navigate(rosterHref(rosterPage))} initialRoom={turma.sala} initialRoomUpdatedAt={turma.updatedAt??null} closeGuardRef={closeGuardRef} onSaved={()=>router.refresh()} initialOpen canAssignTeachers={assignmentPermissions?.assign===true} canReplaceTeachers={assignmentPermissions?.replace===true} canSyncTeacherAssignments={assignmentPermissions?.syncTimetable===true} curriculumScope={canManageCurriculum&&turma.courseId&&turma.gradeId?{courseId:turma.courseId,classId:turma.gradeId}:undefined} onResolveCurriculum={canManageCurriculum&&turma.courseId&&turma.gradeId?()=>navigate(base+"?"+new URLSearchParams({area:"curriculo",editarCurso:turma.courseId!,editarClasse:turma.gradeId!})):undefined}/>}
-  {timetableTurma&&<ModalShell open size="wide" mobileFullscreen title={formatHorarioTurmaNome(timetableTurma)}
+  {area==="horarios"&&turma&&canEditTimetable&&<DirectorTimetableEditor key={yearId+":"+turma.id} schoolId={schoolId} yearId={yearId} turmaId={turma.id} title={jointTurmaLabel(turma)} onBack={()=>navigate(rosterHref(rosterPage))} initialRoom={turma.sala} initialRoomUpdatedAt={turma.updatedAt??null} closeGuardRef={closeGuardRef} onSaved={()=>router.refresh()} initialOpen canAssignTeachers={assignmentPermissions?.assign===true} canReplaceTeachers={assignmentPermissions?.replace===true} canSyncTeacherAssignments={assignmentPermissions?.syncTimetable===true} curriculumScope={canManageCurriculum&&turma.courseId&&turma.gradeId?{courseId:turma.courseId,classId:turma.gradeId}:undefined} onResolveCurriculum={canManageCurriculum&&turma.courseId&&turma.gradeId?()=>navigate(base+"?"+new URLSearchParams({area:"curriculo",editarCurso:turma.courseId!,editarClasse:turma.gradeId!})):undefined}/>}
+  {timetableTurma&&<ModalShell open size="wide" mobileFullscreen title={jointTurmaLabel(timetableTurma)}
     onClose={()=>{if(!closeGuardRef.current?.())setTimetableTurmaId(null);}}
     onRestoreFocus={()=>{const trigger=timetableTriggerRef.current;timetableTriggerRef.current=null;if(trigger?.isConnected)trigger.focus({preventScroll:true});}}>
     <DirectorTimetableEditor key={yearId+":"+timetableTurma.id} schoolId={schoolId} yearId={yearId} turmaId={timetableTurma.id}
