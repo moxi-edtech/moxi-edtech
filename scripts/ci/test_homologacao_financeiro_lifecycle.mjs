@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {FIXTURES,marker,csvFor,safeConfirm,safeContact} from "./homologacao_financeiro_lifecycle.mjs";
+import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint} from "./homologacao_financeiro_lifecycle.mjs";
 test("finance fixtures are disjoint; candidate test imports exact decimal values and date",()=>{
  const a=FIXTURES.alfa,b=FIXTURES.beta;
  assert.notEqual(a.school,b.school);assert.equal(new Set([...a.students,...b.students]).size,4);
@@ -19,4 +19,10 @@ test("contact guard rejects real recipients and foreign students",()=>{
  assert.doesNotThrow(()=>safeContact(base,a));
  for(const change of [{telefone:"900000000"},{encarregado_telefone:"900000000"},{telefone_responsavel:"900000000"},{responsavel_contato:"123"},{encarregado_email:"other@example.org"},{email:"person@example.org"}])assert.throws(()=>safeContact({...base,...change},a),/EXTERNAL_CONTACT/);
  assert.throws(()=>safeContact({...base,id:FIXTURES.beta.students[0]},a),/CONTACT_SCOPE/);
+});
+
+test("diagnostic labels cannot expose secrets or arbitrary values",()=>{
+ assert.throws(()=>checkpoint("alfa","untrusted-url-or-secret"),/DIAGNOSTIC_SCOPE/);
+ assert.throws(()=>checkpoint("production","browser-login"),/DIAGNOSTIC_SCOPE/);
+ assert.doesNotThrow(()=>checkpoint("alfa","file-select-and-response"));
 });
