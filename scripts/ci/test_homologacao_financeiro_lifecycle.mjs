@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint,boundedRequest,reversalPath,checkRecoveryScope,residualClosePayload,RESIDUAL_CLOSE_DATE,safeReceiptPath} from "./homologacao_financeiro_lifecycle.mjs";
+import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint,boundedRequest,reversalPath,checkRecoveryScope,residualClosePayload,RESIDUAL_CLOSE_DATE,safeReceiptPath,receiptQrPath,RECEIPT_QA_DEBTS,normalizeReceiptText,RECEIPT_CANDIDATE} from "./homologacao_financeiro_lifecycle.mjs";
 test("finance fixtures are disjoint; candidate test imports exact decimal values and date",()=>{
  const a=FIXTURES.alfa,b=FIXTURES.beta;
  assert.notEqual(a.school,b.school);assert.equal(new Set([...a.students,...b.students]).size,4);
@@ -49,4 +49,15 @@ test("residual QA closes only historical synthetic bank date and print route use
  assert.equal(RESIDUAL_CLOSE_DATE,"2026-12-10");assert.throws(()=>residualClosePayload({...a}),/CLOSE_SCOPE/);
  assert.equal(safeReceiptPath(a.students[0]),"/aluno/documentos/"+a.students[0]+"/recibo/print");assert.throws(()=>safeReceiptPath("../other"),/RECEIPT_ID/);
  assert.match(csvFor(marker("123-1","alfa")+"-receipt",25000),/alfa-receipt/);
+});
+
+test("receipt retest is bounded to known synthetic debts and QR path",()=>{
+ assert.equal(RECEIPT_CANDIDATE,"5de09814a8ae25e28864a2be3bd212b213438c8a");
+ assert.equal(new Set(Object.values(RECEIPT_QA_DEBTS).flatMap(x=>[x.prior,x.target])).size,4);
+ const id=FIXTURES.alfa.students[0],hash="a".repeat(64);
+ assert.equal(receiptQrPath(id,hash),"/api/public/documentos/"+id+"?hash="+hash);
+ for(const [p,h] of [["../foreign",hash],[id,"abc"],[id,"a".repeat(63)+"&"]])assert.throws(()=>receiptQrPath(p,h),/RECEIPT_QR_IDENTITY/);
+ assert.equal(normalizeReceiptText("KLASSE HOMOLOGAÇÃO\nAlfa"),normalizeReceiptText("KLASSE Homologação Alfa"));
+ assert.match(csvFor(marker("123-1","beta")+"-receipt-prior",35000),/beta-receipt-prior/);
+ assert.match(csvFor(marker("123-1","alfa")+"-receipt-repay",25000),/alfa-receipt-repay/);
 });

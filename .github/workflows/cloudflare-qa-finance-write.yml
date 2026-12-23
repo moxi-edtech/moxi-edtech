@@ -16,6 +16,10 @@ on:
         description: 'Testar recibo operacional e fecho histórico apenas Alfa/Beta (sem repetir percurso principal)'
         type: boolean
         default: false
+      finance_receipt_retest:
+        description: 'Repetir só recibos na candidata #876, sem fechar novamente a caixa'
+        type: boolean
+        default: false
       stage_app_version:
         description: 'Versão activa comprovada do app em homologação'
         required: true
@@ -62,14 +66,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
           STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
+          RECEIPT_RETEST: ${{ inputs.finance_receipt_retest }}
+          RESIDUAL: ${{ inputs.finance_residual_qa }}
         run: |
           set -euo pipefail
           [[ "$STAGE_APP_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
           [[ "$STAGE_AUTH_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
           record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
-          test "$record" = "$(printf '51305647777\tcompleted\tsuccess')"
-          log="$(gh run view 51305647777 --repo moxi-edtech/moxi-edtech --log)"
-          [[ "$log" == *'Approved candidate verified: 032715f0d1b3223d3abebc1be62c1b6a301e370f PR 865'* ]]
+          if [[ "$RECEIPT_RETEST" == true ]]; then
+            test "$RESIDUAL" = false
+            IFS=$'\t' read -r run status conclusion <<< "$record"
+            [[ "$run" =~ ^[0-9]+$ && "$status" == completed && "$conclusion" == success ]]
+            log="$(gh run view "$run" --repo moxi-edtech/moxi-edtech --log)"
+            [[ "$log" == *'Approved candidate verified: 5de09814a8ae25e28864a2be3bd212b213438c8a PR 876'* ]]
+          else
+            test "$record" = "$(printf '51305647777\tcompleted\tsuccess')"
+            log="$(gh run view 51305647777 --repo moxi-edtech/moxi-edtech --log)"
+            [[ "$log" == *'Approved candidate verified: 032715f0d1b3223d3abebc1be62c1b6a301e370f PR 865'* ]]
+          fi
           [[ "$log" == *"$STAGE_APP_VERSION"* && "$log" == *"$STAGE_AUTH_VERSION"* ]]
           unset log
       - name: Install pinned browser without credentials
@@ -80,12 +94,13 @@ jobs:
       - name: Real finance lifecycle and scoped cleanup
         env:
           KLASSE_CF_TARGET: homologacao
-          STAGE_PR: '865'
-          STAGE_HEAD: '032715f0d1b3223d3abebc1be62c1b6a301e370f'
+          STAGE_PR: ${{ inputs.finance_receipt_retest && '876' || '865' }}
+          STAGE_HEAD: ${{ inputs.finance_receipt_retest && '5de09814a8ae25e28864a2be3bd212b213438c8a' || '032715f0d1b3223d3abebc1be62c1b6a301e370f' }}
           STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
           STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
           FINANCE_WRITE_QA: ${{ inputs.finance_write_qa }}
           FINANCE_RESIDUAL_QA: ${{ inputs.finance_residual_qa }}
+          FINANCE_RECEIPT_RETEST: ${{ inputs.finance_receipt_retest }}
           QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
           KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}

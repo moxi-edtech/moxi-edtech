@@ -7,6 +7,7 @@ import {readFile} from "node:fs/promises";
 import {setTimeout as sleep} from "node:timers/promises";
 import {APP,AUTH,DB,SCHOOLS,validateContext,financeKey,requestDecision,safeHeaders,landingMatches} from "./homologacao_qa.mjs";
 export const CANDIDATE="032715f0d1b3223d3abebc1be62c1b6a301e370f";
+export const RECEIPT_CANDIDATE="5de09814a8ae25e28864a2be3bd212b213438c8a";
 const id=n=>"08600000-0000-4000-8000-"+String(n).padStart(12,"0");
 export const FIXTURES=Object.freeze({alfa:{school:SCHOOLS.alfa.school_id,students:[id(1300),id(1301)],value:25000},beta:{school:SCHOOLS.beta.school_id,students:[id(2300),id(2301)],value:35000}});
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -16,7 +17,8 @@ const need=(v,c)=>{if(!v)throw new Stop(c);};
 const one=(x,c)=>{need(Array.isArray(x)&&x.length===1,c);return x[0];};
 export function validate(e){
  const accounts=validateContext(e);
- need(e.STAGE_PR==="865"&&e.STAGE_HEAD===CANDIDATE&&e.FINANCE_WRITE_QA==="true","FINANCE_WRITE_OPT_IN");
+ const retest=e.FINANCE_RECEIPT_RETEST==="true";
+ need(e.FINANCE_WRITE_QA==="true"&&(retest?e.STAGE_PR==="876"&&e.STAGE_HEAD===RECEIPT_CANDIDATE&&e.FINANCE_RESIDUAL_QA!=="true":e.STAGE_PR==="865"&&e.STAGE_HEAD===CANDIDATE),"FINANCE_WRITE_OPT_IN");
  for(const n of Object.keys(FIXTURES))need(accounts[n].school_id===FIXTURES[n].school&&accounts[n].student_id===FIXTURES[n].students[0],"FIXTURE_IDENTITY");
  return {accounts,key:financeKey(e.QA_PUBLIC_SUPABASE_KEY)};
 }
@@ -30,7 +32,7 @@ export function checkRecoveryScope(row,f){
 }
 export const marker=(run,n)=>{need(/^[0-9]+-[0-9]+$/.test(run)&&Object.hasOwn(FIXTURES,n),"RUN_ID");return "QA-FIN-"+run+"-"+n;};
 export function csvFor(tag,value,invalid=false){
- need(/^QA-FIN-[0-9]+-[0-9]+-(alfa|beta)(?:-parse|-partial|-ui-parse|-receipt)?$/.test(tag)&&[25000,35000].includes(value),"UPLOAD_SCOPE");
+ need(/^QA-FIN-[0-9]+-[0-9]+-(alfa|beta)(?:-parse|-partial|-ui-parse|-receipt|-receipt-prior|-receipt-repay)?$/.test(tag)&&[25000,35000].includes(value),"UPLOAD_SCOPE");
  const amount=value===25000?"25.000,00":"35.000,00";
  return "Data;Descrição;Referência;Valor\n10/12/2026;"+tag+";"+tag+";"+amount+"\n"+(invalid?"11/12/2026;"+tag+"-invalid;invalid;abc\n":"");
 }
@@ -333,6 +335,116 @@ async function residualClose({browser,accounts,key,access,n,run}){
  finally{if(foreign)await foreign.context.close();if(approver)await approver.context.close();if(sec)await sec.context.close();await r.close();}
 }
 
+// Re-test only the receipt lifecycle. The old September receipt is negative
+// evidence, not edited or reused. Settle the preceding obligation temporarily
+// through the canonical writer so October honours payment-order policy.
+export const RECEIPT_QA_DEBTS=Object.freeze({
+ alfa:{prior:"b8bd0955-80c6-48cc-bb10-92e639c25a52",target:"20a3764c-991f-4720-977c-3a3e480976c7"},
+ beta:{prior:"15cbb20b-7474-42b9-976b-e7d1875c92c5",target:"17b9fab2-5ac8-48b8-bf2c-c31a6670e1dc"}
+});
+export const normalizeReceiptText=s=>String(s??"").normalize("NFC").replace(/\s+/g," ").trim().toLocaleLowerCase("pt");
+export function receiptQrPath(publicId,hash){
+ need(isId(publicId)&&/^[0-9a-f]{64}$/.test(hash),"RECEIPT_QR_IDENTITY");
+ return "/api/public/documentos/"+publicId+"?hash="+hash;
+}
+async function retestReceipt({browser,accounts,key,access,n,run}){
+ const f=FIXTURES[n],s=accounts[n],student=f.students[0],scope=RECEIPT_QA_DEBTS[n],r=new Reader(key,f);
+ const entries=[];let sec,pupil,foreign,firstDoc,firstPublic;
+ const post=(session,url,data,k)=>http(session,access,url,{method:"POST",data,headers:{"Idempotency-Key":k}});
+ const trans=async()=>ok(await http(sec,access,TX),"RETEST_TX").transactions;
+ const debt=mid=>r.read("mensalidades","id,aluno_id,status,valor_previsto,valor_pago_total",{id:"eq."+mid}).then(x=>one(x,"RETEST_DEBT"));
+ const docs=()=>r.read("documentos_emitidos","id,public_id,hash_validacao,tipo,mensalidade_id,aluno_id,revoked_at",{mensalidade_id:"eq."+scope.target,tipo:"eq.recibo"});
+ const payments=e=>r.read("pagamentos","id,escola_id,aluno_id,status,valor_pago,fiscal_documento_id,evidence_url,mensalidade_id",{aluno_id:"eq."+student,evidence_url:"eq.extrato-bancario:"+e.tx});
+ const assertPending=async mid=>{const d=await debt(mid);need(d.aluno_id===student&&d.status==="pendente"&&Number(d.valor_previsto)===f.value&&Number(d.valor_pago_total)===0,"RETEST_DEBT_SCOPE");};
+ const reverse=async e=>{
+  const rows=await payments(e),live=rows.filter(p=>p.status==="settled");
+  need(live.length<=1&&rows.every(p=>p.aluno_id===student&&p.escola_id===f.school&&p.mensalidade_id===e.mid&&Number(p.valor_pago)===f.value&&p.fiscal_documento_id===null),"RETEST_CLEANUP_SCOPE");
+  if(live.length){ok(await post(sec,reversalPath(live[0].id),{motivo:e.tag},e.tag+"-reverse"),"RETEST_REVERSE");}
+  await assertPending(e.mid);
+  need((await payments(e)).every(x=>x.status==="voided"),"RETEST_PAYMENT_NOT_RESTORED");
+  need(one((await trans()).filter(x=>x.id===e.tx),"RETEST_TX_REOPEN").status==="pendente","RETEST_TX_NOT_REOPEN");
+  e.restored=true;
+ };
+ const settle=async(mid,suffix)=>{
+  const tag=marker(run,n)+suffix;await assertPending(mid);
+  const u=ok(await http(sec,access,UP,{method:"POST",multipart:{file:{name:tag+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(tag,f.value))},banco:"BAI",conta:tag}}),"RETEST_IMPORT");
+  need(u.importados===1,"RETEST_IMPORT_COUNT");
+  const tx=one((await trans()).filter(x=>x.referencia===tag&&Number(x.valor)===f.value),"RETEST_TX_SCOPE").id;
+  const e={mid,tag,tx,restored:false};entries.push(e);
+  ok(await post(sec,CONF,safeConfirm(f,tx,student,mid),tag+"-confirm"),"RETEST_CONFIRM");
+  const p=one((await payments(e)).filter(x=>x.status==="settled"),"RETEST_SETTLED");
+  need(p.escola_id===f.school&&p.aluno_id===student&&p.mensalidade_id===mid&&p.fiscal_documento_id===null&&Number(p.valor_pago)===f.value,"RETEST_PAYMENT_SCOPE");
+  return e;
+ };
+ const verifyStudent=async doc=>{
+  const body=ok(await http(pupil,access,"/api/aluno/financeiro?fromAno=2026&toAno=2027&studentId="+student),"RETEST_STUDENT");
+  return body.mensalidades?.find(x=>x.id===scope.target)?.recibo_id??null;
+ };
+ const verifyQr=async (d,active)=>{
+  const q=await http(pupil,access,receiptQrPath(d.public_id,d.hash_validacao));
+  need(active?q.status===200&&q.body?.ok===true&&q.body?.valid===true&&normalizeReceiptText(q.body.escola)===normalizeReceiptText("KLASSE Homologação "+(n==="alfa"?"Alfa":"Beta")):q.status===404&&q.body?.ok!==true&&q.body?.valid!==true,"RETEST_QR_"+(active?"VALID":"REVOKED"));
+ };
+ try{
+  await r.login(s.accounts.secretaria,"secretaria");await sleep(16000);sec=await browserLogin(browser,s,"secretaria",access);await sec.page.goto("about:blank");
+  safeContact(one(await r.read("alunos","id,escola_id,telefone,encarregado_telefone,telefone_responsavel,responsavel_contato,email,encarregado_email",{id:"eq."+student}),"RETEST_CONTACT"),f);
+  need((await r.read("aluno_encarregados","id",{aluno_id:"eq."+student})).length===0,"RETEST_GUARDIAN_CONTACT_UNKNOWN");
+  await assertPending(scope.prior);await assertPending(scope.target);
+  const before=await docs();need(before.every(d=>d.revoked_at!==null),"RETEST_ACTIVE_RECEIPT_PREEXISTS");
+  await settle(scope.prior,"-receipt-prior");check(n,"temporary preceding debt settled via canonical writer");
+  await sleep(16000);pupil=await browserLogin(browser,s,"aluno",access);
+  for(const [index,suffix] of ["-receipt","-receipt-repay"].entries()){
+   const e=await settle(scope.target,suffix);
+   const issued=ok(await post(sec,ISSUE,{mensalidadeId:scope.target},e.tag+"-issue"),"RETEST_ISSUE");
+   need(isId(issued.doc_id)&&issued.fiscal===null&&issued.print?.aluno_nome,"RETEST_OPERATIONAL_ONLY");
+   const d=one((await docs()).filter(x=>x.revoked_at===null),"RETEST_ONE_ACTIVE_RECEIPT");
+   need(d.id===issued.doc_id&&d.aluno_id===student&&d.mensalidade_id===scope.target&&d.tipo==="recibo","RETEST_RECEIPT_OWNERSHIP");
+   const replay=ok(await post(sec,ISSUE,{mensalidadeId:scope.target},e.tag+"-issue"),"RETEST_REPLAY");
+   need(replay.doc_id===d.id&&(await docs()).filter(x=>x.revoked_at===null).length===1,"RETEST_DUPLICATE");
+   need(normalizeReceiptText(issued.print.escola_nome)===normalizeReceiptText("KLASSE Homologação "+(n==="alfa"?"Alfa":"Beta")),"RETEST_SCHOOL_IDENTITY");
+   need(await verifyStudent(d.id)===d.id,"RETEST_STUDENT_RECEIPT_LINK");
+   await verifyQr(d,true);
+   if(index===0){
+    firstDoc=d.id;firstPublic=d.public_id;
+    const page=await pupil.page.goto(APP+safeReceiptPath(d.id),{waitUntil:"domcontentloaded"});
+    need(page?.status()===200,"RETEST_PRINT_HTTP");
+    await pupil.page.getByText("Recibo de Pagamento",{exact:true}).first().waitFor({state:"visible",timeout:20000});
+    const body=normalizeReceiptText(await pupil.page.locator("body").innerText());
+    need(body.includes(normalizeReceiptText(issued.print.aluno_nome))&&body.includes(normalizeReceiptText(issued.print.escola_nome)),"RETEST_PRINT_IDENTITY");
+    const file=path.join(process.env.RUNNER_TEMP,"qa-receipt-retest-"+n+".pdf"),pdf=await pupil.page.pdf({path:file,printBackground:true,format:"A4"});
+    const txt=normalizeReceiptText(execFileSync("pdftotext",[file,"-"],{encoding:"utf8",timeout:15000}));
+    need(pdf.subarray(0,5).toString()==="%PDF-"&&txt.includes("recibo de pagamento")&&txt.includes(normalizeReceiptText(issued.print.aluno_nome))&&txt.includes(normalizeReceiptText(issued.print.escola_nome)),"RETEST_PDF_CONTENT");
+    check(n,"student receipt PDF identity and QR valid");
+    await sleep(16000);foreign=await browserLogin(browser,accounts[n==="alfa"?"beta":"alfa"],"aluno",access);
+    const other=await foreign.page.goto(APP+safeReceiptPath(d.id),{waitUntil:"domcontentloaded"});
+    const content=await foreign.page.locator("body").innerText();
+    need([403,404].includes(other?.status())||/Documento não encontrado|Sem permissão/.test(content),"RETEST_FOREIGN_NOT_DENIED");
+    need(!normalizeReceiptText(content).includes(normalizeReceiptText(issued.print.aluno_nome))&&!content.includes("Recibo de Pagamento"),"RETEST_FOREIGN_LEAK");
+    await foreign.context.close();foreign=null;check(n,"other school student receipt denied");
+   }else{
+    need(d.id!==firstDoc&&d.public_id!==firstPublic,"RETEST_FRESH_IDENTITY");
+    need((await docs()).some(x=>x.id===firstDoc&&x.revoked_at!==null),"RETEST_OLD_RECEIPT_REACTIVATED");
+    check(n,"repayment issued distinct receipt, retry remained idempotent");
+   }
+   await reverse(e);
+   const revoked=one((await docs()).filter(x=>x.id===d.id),"RETEST_REVOKED_ROW");
+   need(revoked.revoked_at!==null&&revoked.public_id===d.public_id&&revoked.hash_validacao===d.hash_validacao,"RETEST_REVOKE_PERSISTENCE");
+   need(await verifyStudent(d.id)===null,"RETEST_REVOKED_STUDENT_LINK");
+   await verifyQr(d,false);
+   const old=await pupil.page.goto(APP+safeReceiptPath(d.id),{waitUntil:"domcontentloaded"});
+   const oldText=await pupil.page.locator("body").innerText();
+   need([403,404].includes(old?.status())||/Documento não encontrado|Sem permissão/.test(oldText),"RETEST_REVOKED_PRINT_VISIBLE");
+   check(n,"reversal revoked receipt, QR and print; restored original debt");
+  }
+  return true;
+ }catch(e){console.log("NOT_PROVEN "+n+" receipt retest "+safeFailure(e));return false;}
+ finally{
+  // Never replay an uncertain write. Re-read each exact tagged payment and
+  // clean it via the canonical reversal, in reverse order (October then Sept).
+  try{let errors=0;if(sec)for(const e of entries.slice().reverse())if(!e.restored){try{await reverse(e);}catch(err){errors++;console.log("NOT_PROVEN "+n+" cleanup "+safeFailure(err));}}need(errors===0,"RETEST_CLEANUP_NOT_PROVEN");}
+  finally{if(foreign)await foreign.context.close();if(pupil)await pupil.context.close();if(sec)await sec.context.close();await r.close();}
+ }
+}
+
 async function main(){
  const env=validate(process.env),access={"cf-access-client-id":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,"cf-access-client-secret":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET};
  const run=process.env.GITHUB_RUN_ID+"-"+process.env.GITHUB_RUN_ATTEMPT;marker(run,"alfa");const residual=process.env.FINANCE_RESIDUAL_QA==="true";
@@ -340,6 +452,10 @@ async function main(){
  const browserEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(TOKEN|SECRET|PASSWORD|CREDENTIAL|KEY)$/i.test(k)));
  const {chromium}=await import(pathToFileURL(path.join(process.env.RUNNER_TEMP,"klasse-qa/node_modules/playwright/index.mjs")).href);const browser=await chromium.launch({headless:true,env:browserEnv});
  try{
+ if(process.env.FINANCE_RECEIPT_RETEST==="true"){
+  let all=true;for(const n of ["alfa","beta"]){all=(await retestReceipt({browser,...env,access,n,run}))&&all;await sleep(16000);}
+  console.log("NOT_PROVEN guardian, external SMS/receipt delivery, real bank samples; no real recipient permitted.");need(all,"RECEIPT_RETEST_NOT_PROVEN");return;
+ }
  if(residual){
   let all=true;for(const n of ["alfa","beta"]){all=(await residualReceipt({browser,...env,access,n,run}))&&all;await sleep(16000);all=(await residualClose({browser,...env,access,n,run}))&&all;await sleep(16000);}
   console.log("NOT_PROVEN guardian, external SMS/receipt delivery, real bank samples; no real recipient permitted.");need(all,"RESIDUAL_SCENARIOS_NOT_PROVEN");return;
