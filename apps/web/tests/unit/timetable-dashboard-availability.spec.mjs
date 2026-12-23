@@ -10,7 +10,7 @@ test("the Operations timetable shortcut is independent from the dashboard setup 
  assert.ok(action);
  assert.match(action,/opensModal: true/);
  assert.doesNotMatch(action,/disabled:|turmasOk|anoLetivoOk/);
- assert.match(quick, /activeAction\?\.key === "horarios" && portalBase === "operacoes" && <ScopedHorarioWorkspace/);
+ assert.match(quick, /activeAction\?\.key === "horarios" && <ScopedHorarioWorkspace/);
 });
 
 test("the timetable picker distinguishes a confirmed empty roster from failure or filters",()=>{
@@ -19,7 +19,7 @@ test("the timetable picker distinguishes a confirmed empty roster from failure o
  assert.match(workspace,/error \? <div role="alert"[\s\S]*?Tentar novamente[\s\S]*?loading \? <div role="status"/);
  assert.match(workspace,/turmas.length===0&&!pageScoped\?"Não há turmas activas no ano lectivo\.":"Nenhuma turma corresponde aos filtros\."/);
  assert.match(modal,/horarios\/overview`.*cache:"no-store"/);
- assert.match(modal,/readOnly=\{snapshot\?\.permissions\.canEdit!==true\}/);
+ assert.match(modal,/const canEdit=snapshot\?\.permissions\.canEdit===true;[\s\S]*readOnly=\{!canEdit\}/);
 });
 
 test("the timetable picker remains behind the authenticated school and permission boundary",()=>{

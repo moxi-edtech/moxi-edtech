@@ -112,9 +112,8 @@ test("shared toolbar exposes only explicitly provided actions",()=>{
  assert.match(editable,/Gerar horário/);assert.match(editable,/Guardar rascunho/);assert.match(editable,/Publicar horário/);
 });
 
-test("both roles mount the same editing tools and immutable revision transport",()=>{
- const dg=source("components/escola/horarios/HorarioEditor.tsx"),dp=source("components/institutional-access/DirectorTimetableEditor.tsx");
- for(const editor of [dg,dp]){
+test("the single editor mounts every editing tool and immutable revision transport",()=>{
+ for(const editor of [source("components/institutional-access/DirectorTimetableEditor.tsx")]){
   for(const component of ["TimetableEditingTools","TimetableCopyDialog","TimetableHistoryDialog","ImportHorarioDialog"])assert.ok(editor.includes("<"+component),component);
   assert.match(editor,/await readTimetableEditor\(/);
   assert.match(editor,/await saveTimetableRevision\(/);

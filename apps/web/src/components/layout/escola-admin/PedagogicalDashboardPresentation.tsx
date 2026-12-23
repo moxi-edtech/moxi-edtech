@@ -21,7 +21,7 @@ export default function PedagogicalDashboardPresentation({description,estado,cal
     quickActions={!!links.length&&<QuickActionsSection key={(schoolId??estado?.escola_id??"")+":"+links.map(link=>link.area??link.href).join(",")+":"+Boolean(canManageTimetable)} escolaId={schoolId??estado?.escola_id??""} portalBase="operacoes" academicActions={links.map(({area,label,description,href,icon:Icon,action})=>({
     key:area??href,label,description,href,icon:<Icon className="h-5 w-5" aria-hidden="true"/>,
     kind:action?.kind??(area==="horarios"&&(!scopedTimetable||canManageTimetable)?"horarios":undefined),
-  }))} scopedTimetable={scopedTimetable}/>}
+  }))}/>}
     metrics={metrics}/>
   {pending?.some(item=>item.count===null||item.count>0)&&<section aria-labelledby="pedagogical-pending" className="space-y-3">
     <h2 id="pedagogical-pending" className="text-sm font-semibold text-foreground">Pendências</h2>

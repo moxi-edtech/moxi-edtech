@@ -1,8 +1,7 @@
 "use client";
-import {Suspense,useMemo,type MutableRefObject} from "react";
+import {useMemo,type MutableRefObject} from "react";
 import SchoolTimetableProposals from "./SchoolTimetableProposals";
-import {HorarioEditor} from "./HorarioEditor";
-import {HorarioDataProvider} from "./HorarioDataProvider";
+import TimetableWorkspace from "@/components/institutional-access/DirectorTimetableModalWorkspace";
 import {invalidateSetupStateCache} from "@/lib/setupStateClient";
 import type {SetupResolutionSnapshot} from "@/lib/setupStateContract";
 const shifts:Record<string,string>={M:"Manhã",T:"Tarde",N:"Noite"};
@@ -16,10 +15,6 @@ export default function PendingTimetableResolution({escolaId,snapshot,code,close
   {missingShifts.length>0&&<p className="text-sm text-muted-foreground">Tempos por confirmar: {missingShifts.join(", ")}.</p>}
   {protectedRows.length>0&&<div className="rounded-xl border border-border p-3 text-sm"><p className="font-semibold">Publicações por rever</p><p className="text-muted-foreground">Os horários existentes não serão substituídos nesta resolução.</p>{protectedRows.map(t=><p key={t.id}>{t.nome??"Turma"}</p>)}</div>}
   <SchoolTimetableProposals escolaId={escolaId} yearId={snapshot.session_id}/>
-  <Suspense fallback={<p role="status">A carregar horários…</p>}>
-   <HorarioDataProvider escolaId={escolaId} fresh>
-    <HorarioEditor escolaId={escolaId} dashboardModal inlineContext pendingIds={editable} initialSetup={code==="HORARIOS_SLOTS_MISSING"} closeGuardRef={closeGuardRef} onUpdated={()=>invalidateSetupStateCache(escolaId)}/>
-   </HorarioDataProvider>
-  </Suspense>
+  <TimetableWorkspace key={escolaId} escolaId={escolaId} pendingIds={editable} initialSetup={code==="HORARIOS_SLOTS_MISSING"} closeGuardRef={closeGuardRef} onUpdated={()=>invalidateSetupStateCache(escolaId)}/>
  </section>;
 }

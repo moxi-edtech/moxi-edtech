@@ -10,7 +10,7 @@ const read = (path: string) => readFileSync(new URL("../../src/" + path, import.
 test("standalone and contextual setup use one canonical configuration workspace", () => {
   const page = read("app/escola/[id]/(portal)/horarios/slots/page.tsx");
   const alias = read("app/escola/[id]/(portal)/operacoes/horarios/slots/page.tsx");
-  const editor = read("components/escola/horarios/HorarioEditor.tsx");
+  const editor = read("components/institutional-access/DirectorTimetableModalWorkspace.tsx");
   assert.match(page, /<HorarioWizard/);
   assert.match(editor, /<HorarioWizard/);
   assert.match(alias, /horarios\/slots\/page/);
@@ -26,7 +26,7 @@ test("read-only portals share presentation, not administrative capabilities", ()
   for (const path of ["components/aluno/tabs/TabHorario.tsx", "components/professor/ProfessorTurmaHorario.tsx", "components/secretaria/command-center/ExplorerHorario.tsx"]) {
     const source = read(path);
     assert.match(source, /<TimetableLessonRow/);
-    assert.doesNotMatch(source, /<HorarioEditor|<HorarioWizard|<SchedulerBoard|method:\s*["'](?:POST|PATCH|DELETE|PUT)/);
+    assert.doesNotMatch(source, /<DirectorTimetable|<TimetableWorkspace|<HorarioWizard|<SchedulerBoard|method:\s*["'](?:POST|PATCH|DELETE|PUT)/);
   }
   const html = renderToStaticMarkup(React.createElement(TimetableLessonRow, { start:"07:00:00",end:"07:45:00",title:"Matemática",detail:"Sala 1" }));
   assert.match(html, /07:00/);
