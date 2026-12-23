@@ -223,7 +223,10 @@ test("ambient keeps snapshot guards, title/detail and school/year preservation",
 
 test("every known finding code has a tested disposition, none unverified", () => {
   assert.equal(new Set(KNOWN_SETUP_FINDING_CODES).size, KNOWN_SETUP_FINDING_CODES.length, "códigos duplicados");
-  assert.equal(KNOWN_SETUP_FINDING_CODES.length, 42);
+  assert.equal(KNOWN_SETUP_FINDING_CODES.length, 43);
+  assert.ok(KNOWN_SETUP_FINDING_CODES.includes("PAUTA_TRIMESTRAL_DISPONIVEL"));
+  assert.deepEqual(setupFindingDisposition("PAUTA_TRIMESTRAL_DISPONIVEL"),
+    { mode: "workspace", owner: "escola", path: "/operacoes/documentos-oficiais", label: "Consultar documentos" });
   for (const code of KNOWN_SETUP_FINDING_CODES) {
     const disposition = setupFindingDisposition(code);
     assert.notEqual(disposition.owner, "unverified", code);

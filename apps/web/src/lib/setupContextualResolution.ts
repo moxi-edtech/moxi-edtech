@@ -76,6 +76,7 @@ export const KNOWN_SETUP_FINDING_CODES = [
   "SCHOOL_STATUS_BLOCKED", "PORTAL_ALUNO_DISABLED",
   "ACADEMIC_COURSES_MISSING", "FINANCE_CONFIG_MISSING", "TEAM_ADMIN_MISSING",
   "PORTAL_PROFESSOR_BLOCKED", "STUDENTS_MISSING", "ACADEMIC_ROOMS_REVIEW",
+  "PAUTA_TRIMESTRAL_DISPONIVEL",
 ] as const;
 export type KnownSetupFindingCode = (typeof KNOWN_SETUP_FINDING_CODES)[number];
 
@@ -125,6 +126,9 @@ export function setupFindingDisposition(code?: string) {
     case "PORTAL_PROFESSOR_BLOCKED": return {mode:"dependency",owner:"escola",path:"/admin/professores",label:"Gerir professores"} as const;
     case "STUDENTS_MISSING": return {mode:"workspace",owner:"escola",path:"/admin/migracao",label:"Importar alunos"} as const;
     case "ACADEMIC_ROOMS_REVIEW": return {mode:"workspace",owner:"escola",path:"/admin/turmas",label:"Conferir turmas e salas"} as const;
+    // Advisory de pauta concluída: workspace de documentos existente (mesma
+    // rota do fix_cta do finding), nunca «Pendência por verificar».
+    case "PAUTA_TRIMESTRAL_DISPONIVEL": return {mode:"workspace",owner:"escola",path:"/operacoes/documentos-oficiais",label:"Consultar documentos"} as const;
     default: {
       const policy=contextualResolutionPolicy(code);
       return policy ? {mode:"contextual",owner:"escola",policy} as const : {mode:"information",owner:"unverified",label:"Pendência por verificar"} as const;
