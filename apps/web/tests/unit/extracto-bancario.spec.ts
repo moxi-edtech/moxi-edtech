@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as XLSX from "xlsx";
 import { aplicarDecisoes, lerData, lerExtracto, lerValor, planearImportacao } from "../../src/lib/financeiro/extracto-bancario";
 import { resumoImportacao } from "../../src/lib/financeiro/resumo-importacao";
@@ -124,4 +125,11 @@ test("as chaves nunca colidem e a resposta só vale para o estado que a escola v
 test("mensagem da importação", () => {
   assert.deepEqual(resumoImportacao({ importados: 48, repetidos: 2, linhasNaoLidas: [12] }), { titulo: "48 movimentos importados.", detalhe: "2 já existiam. Linhas não lidas: 12." });
   assert.deepEqual(resumoImportacao({ importados: 0, repetidos: 1 }), { titulo: "Sem movimentos novos.", detalhe: "1 já existia." });
+});
+
+test("a rota pergunta antes de guardar e grava tudo num só pedido", () => {
+  const rota = readFileSync(new URL("../../src/app/api/financeiro/conciliacao/upload/route.ts", import.meta.url), "utf8");
+  assert.ok(rota.indexOf("if (!confirmados)") < rota.indexOf(".upload(filePath"));
+  assert.match(rota, /\.from\('financeiro_transacoes_importadas'\)\.insert\(linhas\)/);
+  assert.doesNotMatch(rota, /ignoreDuplicates/);
 });

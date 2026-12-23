@@ -74,6 +74,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'O ficheiro não tem movimentos com data e valor.' }, { status: 422 });
     }
 
+    // Leitura interna, em páginas: só as chaves voltam da base e nada disto vai para o ecrã.
     const existentes: string[] = [];
     const datas = extracto.movimentos.map((m) => m.data).sort();
     for (let ultimaChave = ''; ; ) {
@@ -181,17 +182,11 @@ export async function POST(request: Request) {
       raw_data: m.original as FinanceiroTransacaoInsert['raw_data'],
     }));
 
-    // Se outra importação entrar ao mesmo tempo, a chave repetida dá erro em vez de perder o movimento.
-    let importados = 0;
-    let insertError: { message: string; code?: string } | null = null;
-    for (let i = 0; i < linhas.length && !insertError; i += 500) {
-      const { data, error } = await supabase
-        .from('financeiro_transacoes_importadas')
-        .insert(linhas.slice(i, i + 500))
-        .select('id');
-      insertError = error;
-      importados += data?.length ?? 0;
-    }
+    // Um só pedido: ou entram todos ou nenhum. Se outra importação entrar ao mesmo tempo,
+    // a chave repetida dá erro em vez de perder o movimento.
+    const { error: insertError } = linhas.length > 0
+      ? await supabase.from('financeiro_transacoes_importadas').insert(linhas)
+      : { error: null };
 
     if (insertError) {
       await supabase.from('conciliacao_uploads').update({ status: 'error', error_details: insertError.message }).eq('id', importId);
@@ -208,8 +203,8 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       importId,
-      importados,
-      repetidos: extracto.movimentos.length - importados,
+      importados: linhas.length,
+      repetidos: extracto.movimentos.length - linhas.length,
       linhasNaoLidas: extracto.linhasNaoLidas,
     });
   } catch (e: unknown) {
