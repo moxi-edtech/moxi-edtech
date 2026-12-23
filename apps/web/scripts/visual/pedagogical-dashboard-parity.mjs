@@ -179,6 +179,8 @@ try{
      await page.goto(base+"/?module=turmas&role="+role+"&q=teste&joint=legacy",{waitUntil:"domcontentloaded"});
      await page.getByRole("button",{name:"Horário de 10.ª A",exact:true}).click();
      const legacyEditor=page.getByRole("dialog");
+     await legacyEditor.getByText(/Mapa de aulas conjuntas/).waitFor();
+     assert.match(await legacyEditor.getByText(/Mapa de aulas conjuntas/).textContent(),/10.ª B.*Humanas/,"joint map shows the linked class when opening the board");
      await legacyEditor.locator("[data-timetable-slot]").first().getByRole("button",{name:"Separar",exact:true}).click();
      const legacyPanel=legacyEditor.getByRole("region",{name:"Separar aula conjunta"});
      await legacyPanel.getByText("Aula conjunta já publicada",{exact:true}).waitFor();

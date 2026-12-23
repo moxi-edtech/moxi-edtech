@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {jointPeerRoster,jointPeerMatchesCell,readCompatibleJointPeers,jointTurmaLabel} from "../../src/lib/horarios/shared-lesson-peers";
+import {jointPeerRoster,jointPeerMatchesCell,readCompatibleJointPeers,jointTurmaLabel,jointBoardLinks} from "../../src/lib/horarios/shared-lesson-peers";
 import {buildSharedLessonPreview} from "../../src/lib/horarios/shared-lesson-preview";
 import type {TimetableEditorSnapshot} from "../../src/lib/horarios/timetable-editor-contract";
 const rows=[
@@ -43,4 +43,24 @@ test("discovery reads origin once and only listed peers, with no writes",async t
  });
  assert.deepEqual(await readCompatibleJointPeers({schoolId:"school",yearId:"year",turmaId:"a"},["b","c"],"math","a1","t"),["b"]);
  assert.deepEqual(calls,["a","b","c"]);
+});
+
+test("linked peers are not offered for another group's rescheduling",async t=>{
+ const linked=board("b");
+ linked.items[0].aula_conjunta_turma_id="already-joined";
+ assert.deepEqual([...jointBoardLinks(linked,"math").peers],["already-joined"]);
+ t.mock.method(globalThis,"fetch",async (input:Parameters<typeof fetch>[0])=>{
+   const id=new URL(String(input),"https://fixture.invalid").searchParams.get("turma_id")!;
+   return Response.json({ok:true,data:id==="b"?linked:board(id)});
+ });
+ assert.deepEqual(await readCompatibleJointPeers({schoolId:"school",yearId:"year",turmaId:"a"},["b","c"],"math","a1","t"),["c"]);
+});
+test("extension of an existing group needs every shared occurrence, not just the clicked slot",()=>{
+ const left=board("a");left.items[0].aula_conjunta_turma_id="existing";
+ left.slots.push({id:"a2",dia_semana:1,inicio:"09:00",fim:"09:45",turno_id:"matinal"});
+ left.items.push({...left.items[0],slot_id:"a2"});
+ const right=board("b");
+ const group=jointBoardLinks(left,"math").slots;
+ const preview=buildSharedLessonPreview(scope,[{turmaId:"a",board:left},{turmaId:"b",board:right}]);
+ assert.equal(jointPeerMatchesCell(preview,"math","a1","b","t",group),false);
 });

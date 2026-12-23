@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { formatHorarioTurmaNome } from "@/utils/formatters";
 import { useParams, useSearchParams, usePathname, useRouter } from "next/navigation";
 import { Save, Printer, FileDown, Wand2, ArrowLeft, Undo2, Redo2, CheckCircle2, Copy, FileSpreadsheet, History, UserCheck } from "lucide-react";
-import { SchedulerBoard, TimetableEditorActions, type SchedulerAula } from "@/components/escola/horarios/SchedulerBoard";
+import { SchedulerBoard, TimetableEditorActions, type SchedulerAula, type JointCellMode } from "@/components/escola/horarios/SchedulerBoard";
 import { readTimetableEditor, readTimetableVersionItems, saveTimetableRevision, timetableRevisionPayload, timetableSource, canAssignInPublishedTimetable, TimetableEditorError, copyTimetableDistribution, mapCopiedDistribution, type TimetableEditorSnapshot, type TimetableRevision } from "@/lib/horarios/timetable-editor-contract";
 import { recoverTimetableEdits, projectRecoveredGrid } from "@/lib/horarios/recover-timetable-edits";
 import { SharedLessonPreviewPanel } from "@/components/escola/horarios/SharedLessonPreviewPanel";
@@ -1658,7 +1658,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     const key=sharedFocus.current;sharedFocus.current=null;
     document.querySelector<HTMLButtonElement>('#montador-timetable-grid button[data-joint-slot="'+CSS.escape(key)+'"]')?.focus({preventScroll:true});
   },[activeSharedLesson,activeDraftJoint]);
-  const toggleJoint=async(key:string)=>{
+  const toggleJoint=async(key:string,mode?:JointCellMode)=>{
     const action=jointActions[key], subject=grid[key]; if(!action||!subject||writeLock.current||confirmationLock.current)return;
     const lesson=buildLocalLessons({[key]:subject})[0]; if(!lesson)return;
     // Clean official boards share the same group-aware panel as the
@@ -1670,12 +1670,13 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       const verified=!!lesson.aula_conjunta_turma_id&&revisionSnapshot.joint_candidates?.some(p=>
         p.slot_id===lesson.slot_id&&p.disciplina_id===lesson.disciplina_id&&p.turma_id===lesson.aula_conjunta_turma_id&&
         p.professor_id===lesson.professor_id&&p.sala_id===lesson.sala_id);
+      const joinMode=mode==="join"||!action.joined;
       sharedFocus.current=key;
       setSharedLessonPanel({scope:revisionReadScope,key,cell:{subjectId:subject,subjectName:aulas.find(a=>a.id===subject)?.disciplina??"Disciplina",
-        slotId:lesson.slot_id,day:slot.dia_semana,start:slot.inicio,end:slot.fim,mode:action.joined?"separate":"join",
-        initialPeerId:action.peer||undefined,suggestedPeerIds:action.joined?[]:revisionSnapshot.joint_candidates?.filter(p=>p.slot_id===lesson.slot_id&&p.disciplina_id===subject&&p.professor_id===lesson.professor_id).map(p=>p.turma_id),professorId:lesson.professor_id,
+        slotId:lesson.slot_id,day:slot.dia_semana,start:slot.inicio,end:slot.fim,mode:joinMode?"join":"separate",
+        initialPeerId:joinMode?undefined:action.peer||undefined,suggestedPeerIds:!joinMode?[]:revisionSnapshot.joint_candidates?.filter(p=>p.slot_id===lesson.slot_id&&p.disciplina_id===subject&&p.professor_id===lesson.professor_id).map(p=>p.turma_id),professorId:lesson.professor_id,
         roomId:lesson.sala_id??undefined,roomName:revisionSnapshot.rooms.find(r=>r.id===lesson.sala_id)?.nome,
-        legacyLinkVerified:verified}});
+        legacyLinkVerified:!joinMode&&verified}});
       return;
     }
     if(revisionStale||actorChanged)return;
@@ -1828,8 +1829,11 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             schoolId={revisionSnapshot?.school_id??escolaId} yearId={yearId} turmaId={turmaId}
             cell={activeSharedLesson.cell} hasLocalChanges={autoDraftDirty} onClose={()=>setSharedLessonPanel(null)}
             onSaved={async()=>{await recoverRevision();}} onLegacyUnlink={activeSharedLesson.cell.legacyLinkVerified?unlinkVerifiedLegacy:undefined}/>} : activeDraftJoint?{slotKey:activeDraftJoint.key,content:draftJointContent}:null}
-             jointActions={Object.fromEntries(Object.entries(jointActions).map(([key,action])=>[key,action.label]))}
-            onJointAction={key=>void toggleJoint(key)}
+             jointActions={Object.fromEntries(Object.entries(jointActions).map(([key,action])=>[
+               key,action.joined&&revisionSnapshot?.official_id&&!revisionSnapshot.draft_id&&!autoDraftDirty?
+                 [{label:"Juntar com outra turma",mode:"join" as const},{label:"Gerir aula conjunta",mode:"separate" as const}]:action.label
+             ]))}
+            onJointAction={(key,mode)=>void toggleJoint(key,mode)}
             jointDraftFeedbackSlot={jointDraftFeedback?.scope===versionScope&&jointActions[jointDraftFeedback.key]?.label==="Desvincular aula conjunta"&&jointActions[jointDraftFeedback.key]?.peer===jointDraftFeedback.peer?jointDraftFeedback.key:null}
             salas={salas}
             onRequestProfessor={!canResolveTeachers||!persistence.ready||quickOpen?undefined:(aula,slotKey)=>requestTeacherAssignment(aula.id,slotKey)}

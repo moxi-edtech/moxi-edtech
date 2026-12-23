@@ -1,7 +1,7 @@
 import { buildSharedLessonJoinPairs, buildSharedLessonPreview } from "./shared-lesson-preview";
 import { sharedLessonCellJoinPairs } from "./shared-lesson-cell";
 import { formatHorarioTurmaNome, formatTurnoDisplay } from "../../utils/formatters";
-import { readTimetableEditor } from "./timetable-editor-contract";
+import { readTimetableEditor, type TimetableEditorSnapshot } from "./timetable-editor-contract";
 
 export type JointRosterRow = {
   id: string; classe_id?: string | null; classe?: {nome?:string|null}|null;
@@ -24,10 +24,25 @@ export function jointPeerRoster<T extends JointRosterRow>(rows:readonly T[], ori
     (!!origin.classe_id&&origin.classe_id===row.classe_id||!!gradeName(origin)&&gradeName(origin)===gradeName(row)));
 }
 type Preview=ReturnType<typeof buildSharedLessonPreview>;
-export function jointPeerMatchesCell(preview:Preview,subjectId:string,slotId:string,peerId:string,professorId?:string):boolean {
+export function jointPeerMatchesCell(preview:Preview,subjectId:string,slotId:string,peerId:string,professorId?:string,groupSlots?:ReadonlySet<string>):boolean {
   const subject=preview.subjects.find(row=>row.subjectId===subjectId);
   if(!subject||!subject.canJoin||!professorId||subject.teacherId!==professorId)return false;
-  return sharedLessonCellJoinPairs(buildSharedLessonJoinPairs(subject.windows,subject.placements,peerId,new Set([slotId])),slotId).length===1;
+  const requested=groupSlots??new Set([slotId]);
+  return sharedLessonCellJoinPairs(buildSharedLessonJoinPairs(subject.windows,subject.placements,peerId,requested),slotId,groupSlots).length===requested.size;
+}
+/** Existing links must never be stolen by a rescheduling suggestion. */
+export function jointBoardLinks(board:TimetableEditorSnapshot,subjectId:string) {
+  const slots=new Set<string>(), peers=new Set<string>();
+  for(const item of board.items.filter(item=>item.disciplina_id===subjectId)){
+    if(item.aula_conjunta_turma_id){slots.add(item.slot_id);peers.add(item.aula_conjunta_turma_id);}
+    for(const candidate of board.joint_candidates??[]){
+      if(candidate.joint_with_current&&candidate.slot_id===item.slot_id&&candidate.disciplina_id===subjectId&&
+        candidate.professor_id===item.professor_id&&candidate.sala_id===item.sala_id){
+        slots.add(item.slot_id);peers.add(candidate.turma_id);
+      }
+    }
+  }
+  return {slots,peers};
 }
 /** Read only after a slot is opened; one origin read, three peer reads in flight at most.
  * Never use a name match as subject identity or treat a failed read as eligibility. */
@@ -35,13 +50,18 @@ export async function readCompatibleJointPeers(scope:{schoolId:string; yearId:st
   subjectId:string,slotId:string,professorId:string|undefined,signal?:AbortSignal):Promise<string[]> {
   if(!peerIds.length||!professorId)return [];
   const origin=await readTimetableEditor(scope,signal);
+  const linked=jointBoardLinks(origin,subjectId);
+  if(linked.slots.size&&!linked.slots.has(slotId))return [];
+  const groupSlots=linked.slots.size?linked.slots:undefined;
+  const availablePeerIds=peerIds.filter(id=>!linked.peers.has(id));
   const result:string[]=[];
-  for(let i=0;i<peerIds.length;i+=3){
+  for(let i=0;i<availablePeerIds.length;i+=3){
     if(signal?.aborted)throw new Error("Consulta cancelada.");
-    const batch=await Promise.all(peerIds.slice(i,i+3).map(async peerId=>{
+    const batch=await Promise.all(availablePeerIds.slice(i,i+3).map(async peerId=>{
       const peer=await readTimetableEditor({...scope,turmaId:peerId},signal);
+      if(jointBoardLinks(peer,subjectId).peers.size)return null;
       const preview=buildSharedLessonPreview({...scope,turmaIds:[scope.turmaId,peerId]},[{turmaId:scope.turmaId,board:origin},{turmaId:peerId,board:peer}]);
-      return jointPeerMatchesCell(preview,subjectId,slotId,peerId,professorId)?peerId:null;
+      return jointPeerMatchesCell(preview,subjectId,slotId,peerId,professorId,groupSlots)?peerId:null;
     }));
     result.push(...batch.filter((id):id is string=>!!id));
   }

@@ -4,6 +4,7 @@ import {useEffect,useRef,useState,type MutableRefObject} from "react";
 import {CalendarDays,RefreshCw} from "lucide-react";
 import {TimetableEditingTools,TimetableUndoRedo,TimetableCopyDialog,TimetableHistoryDialog,TimetableSummary,TimetableMoreOptions,TimetableActionBar} from "@/components/escola/horarios/TimetableEditingTools";
 import {SharedLessonPreviewPanel} from "@/components/escola/horarios/SharedLessonPreviewPanel";
+import {jointTurmaLabel} from "@/lib/horarios/shared-lesson-peers";
 import type {SharedLessonCell} from "@/lib/horarios/shared-lesson-cell";
 import {ImportHorarioDialog} from "@/components/escola/horarios/ImportHorarioDialog";
 import {downloadHorarioTurmaPdf} from "@/lib/horarios/downloadHorarioTurmaPdf";
@@ -40,6 +41,24 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const actorChanged=useTimetableActorBoundary(snapshot?.actor_id);
  const [items,setItems]=useState<Lesson[]>([]);
+ const [jointRosterLabels,setJointRosterLabels]=useState<Record<string,string>>({});
+ const jointPeerSignature=[...new Set([...items.flatMap(i=>i.aula_conjunta_turma_id?[i.aula_conjunta_turma_id]:[]),
+   ...(snapshot?.joint_candidates??[]).filter(p=>p.joint_with_current).map(p=>p.turma_id)])].sort().join(",");
+ useEffect(()=>{
+   setJointRosterLabels({});
+   if(!jointPeerSignature||actorChanged)return;
+   const controller=new AbortController();
+   const ids=new Set([turmaId,...jointPeerSignature.split(",")]);
+   void fetch(`/api/escolas/${encodeURIComponent(schoolId)}/horarios/overview`,{cache:"no-store",signal:controller.signal})
+    .then(async response=>{
+      const body=await response.json();
+      if(!response.ok||!body.ok||body.year?.id!==yearId||!Array.isArray(body.items))return;
+      const labels:Record<string,string>={};
+      for(const row of body.items)if(ids.has(row?.id))labels[row.id]=jointTurmaLabel(row);
+      if(!controller.signal.aborted)setJointRosterLabels(labels);
+    }).catch(()=>{/* Existing verified peer labels remain usable offline. */});
+   return ()=>controller.abort();
+ },[schoolId,yearId,turmaId,jointPeerSignature,actorChanged]);
  const [busy,setBusy]=useState(false);
  const [generating,setGenerating]=useState(false);
  const [publishing,setPublishing]=useState(false);
@@ -155,6 +174,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      conflictSlots[key]=true;
      conflictReasons[key]=[`Professor ocupado na turma ${assignmentTurmaLabel(peer.turma_nome)} às ${slot.inicio.slice(0,5)}`];
    }
+   const linkedIds=new Set([...peers.filter(p=>p.sala_id===lesson.sala_id&&(p.joint_with_current||p.turma_id===joinedPeerId)).map(p=>p.turma_id),...(joinedPeerId?[joinedPeerId]:[])]);
+   if(linkedIds.size)jointLinks[key]=[...linkedIds].map(id=>jointRosterLabels[id]??assignmentTurmaLabel(peers.find(p=>p.turma_id===id)?.turma_nome));
    if(!canEdit||!online)continue;
    sharedCellByKey.set(key,{cell:{subjectId:subject.id,subjectName:subject.nome,slotId,day:slot.dia_semana,start:slot.inicio,end:slot.fim,
      suggestedPeerIds:[...new Set(peers.filter(p=>p.turma_id!==joinedPeerId&&!p.joint_with_current).map(p=>p.turma_id))],
@@ -468,7 +489,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
 
        {timeUndo&&<button type="button" disabled={timeDisabled} className={secondary} onClick={()=>void undoInlineTime()}>Desfazer alteração de tempos</button>}
        {board&&snapshot.subjects.length>0&&<div id="pedagogical-timetable-grid" ref={sharedLessonBoard} tabIndex={-1}><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
-         jointPrimaryLabel={title} jointLinks={jointLinks} jointMapDraft={dirty||!!snapshot.draft_id}
+         jointPrimaryLabel={jointRosterLabels[turmaId]??title} jointLinks={jointLinks} jointMapDraft={dirty||!!snapshot.draft_id}
           jointPicker={sharedLessonCell&&sharedLessonTrigger.current?{slotKey:sharedLessonTrigger.current.key,content:<SharedLessonPreviewPanel key={yearId+":"+turmaId+":"+sharedLessonCell.slotId+":"+sharedLessonCell.mode} schoolId={snapshot.school_id??schoolId} yearId={yearId} turmaId={turmaId}
          cell={sharedLessonCell} hasLocalChanges={dirty} onClose={closeSharedLesson}
          onLegacyUnlink={sharedLessonCell.legacyLinkVerified?unlinkVerifiedLegacyLesson:undefined} onSaved={async()=>{await load();onSaved();}}/>}:null}
