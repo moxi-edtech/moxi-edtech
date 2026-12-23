@@ -36,14 +36,30 @@ try{
  assert.equal(await actions.count(),0);
  await page.waitForFunction(()=>document.activeElement?.getAttribute("data-timetable-slot")==="Segunda-tempo-1");
 
- // Mover: a linha não salta e o aviso desfaz exactamente esta alteração.
+ // Com rato, "Mover aula" não aparece: arrastar já move e troca. O foco segue para a primeira acção visível.
  await open("Segunda-tempo-1");
- await actions.getByRole("button",{name:"Mover aula"}).click();
- await slot("Terça-tempo-1").getByRole("button",{name:/^Trocar aqui/}).click();
- let now=await grid();
+ assert.equal(await actions.getByText("Mover aula",{exact:true}).isVisible(),false);
+ assert.equal(await page.evaluate(()=>document.activeElement?.textContent),"Trocar disciplina");
+ await page.keyboard.press("Escape");
+ // Em ecrã táctil mantém-se, e o aviso desfaz exactamente esta alteração.
+ const toque=await browser.newPage({viewport:{width:1024,height:1000},hasTouch:true,isMobile:true});toque.setDefaultTimeout(10000);
+ await toque.goto(url);await toque.getByRole("button",{name:"Semana"}).tap();
+ const celula=key=>toque.locator(`[data-timetable-slot="${key}"]`),estado=async()=>JSON.parse(await toque.getByTestId("grid").textContent());
+ const mover=async key=>{await celula(key).getByRole("button",{name:/^Acções da aula/}).tap();await toque.locator("[data-lesson-actions]").getByRole("button",{name:"Mover aula"}).tap();};
+ await mover("Segunda-tempo-1");
+ // Uma aula conjunta não é oferecida como destino de uma troca.
+ assert.equal(await celula("Quarta-tempo-1").getByRole("button",{name:/^Trocar aqui/}).count(),0);
+ await celula("Terça-tempo-1").getByRole("button",{name:/^Trocar aqui/}).tap();
+ const now=await estado();
  assert.equal(now["Terça-tempo-1"],initial["Segunda-tempo-1"]);assert.equal(now["Segunda-tempo-1"],initial["Terça-tempo-1"]);
- await notice.getByRole("button",{name:"Desfazer"}).click();
- assert.deepEqual(await grid(),initial);assert.equal(await notice.count(),0);
+ await toque.locator("[data-timetable-change]").getByRole("button",{name:"Desfazer"}).tap();
+ assert.deepEqual(await estado(),initial);
+ // Telemóvel, "Por dia": mover para outro dia.
+ await toque.setViewportSize({width:390,height:844});await toque.getByRole("button",{name:"Por dia"}).tap();
+ await toque.getByRole("button",{name:"Segunda",exact:true}).tap();await celula("Segunda-tempo-1").getByRole("button",{name:"Mover aula"}).tap();
+ await toque.getByRole("button",{name:"Sexta",exact:true}).tap();await celula("Sexta-tempo-6").getByRole("button",{name:"Mover aqui"}).tap();
+ assert.equal((await estado())["Sexta-tempo-6"],initial["Segunda-tempo-1"]);assert.equal((await estado())["Segunda-tempo-1"],null);
+ await toque.close();
 
  // Retirar e desfazer.
  await open("Quinta-tempo-3");
@@ -69,10 +85,6 @@ try{
  await slot(joint).focus();await page.keyboard.press("Delete");
  assert.match(await blocked.textContent(),/12\.ª B/);assert.deepEqual(await grid(),initial,"Delete");
  await blocked.getByRole("button",{name:"Fechar"}).click();
- // Como destino de uma troca não é oferecida.
- await open("Segunda-tempo-1");await actions.getByRole("button",{name:"Mover aula"}).click();
- assert.equal(await slot(joint).getByRole("button",{name:/^Trocar aqui/}).count(),0);
- await page.getByRole("button",{name:"Cancelar movimento"}).click();
  // Colocar outra disciplina por cima.
  await card.click();await slot(joint).click({position:{x:4,y:4}});
  assert.deepEqual(await grid(),initial,"colocar");await page.keyboard.press("Escape");

@@ -956,7 +956,7 @@ function LessonActions({jointWith,onEditJoint,onSeparateJoint,onJoin,aula,dia,ra
 }){
   const ref=React.useRef<HTMLDivElement>(null);
   const actions=React.useRef<HTMLDivElement>(null);
-  useEffect(()=>{actions.current?.querySelector("button")?.focus({preventScroll:true});ref.current?.scrollIntoView?.({block:"nearest"});},[aula.id,dia,range]);
+  useEffect(()=>{Array.from(actions.current?.querySelectorAll("button")??[]).find(button=>button.offsetParent)?.focus({preventScroll:true});ref.current?.scrollIntoView?.({block:"nearest"});},[aula.id,dia,range]);
   const quiet="min-h-11 px-3";
   return <div ref={ref} role="group" data-lesson-actions aria-label={`Acções: ${aula.disciplina}, ${dia}, ${range}`} className="border-b border-border bg-muted/30 px-5 py-4 text-sm">
     <div className="flex items-center justify-between gap-4">
@@ -968,7 +968,8 @@ function LessonActions({jointWith,onEditJoint,onSeparateJoint,onJoin,aula,dia,ra
         {onEditJoint&&<Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onEditJoint}>Editar em todas as turmas</Button>}
         {onSeparateJoint&&<Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onSeparateJoint}>Separar esta turma</Button>}
       </>:<>
-        <Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onMove}>Mover aula</Button>
+        {/* Com rato, arrastar já move e troca. */}
+        <Button type="button" variant="ghost" className={quiet+" [@media(hover:hover)]:hidden"} disabled={disabled} onClick={onMove}>Mover aula</Button>
         <Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onChangeSubject}>Trocar disciplina</Button>
       </>}
       {onChangeTeacher&&<Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onChangeTeacher}>Trocar professor</Button>}
