@@ -86,7 +86,7 @@ export async function GET(req:Request){
    ...aggregate.terminaram,...aggregate.faltam,...aggregate.sem_pautas_accionaveis,
   ]);
   const withProfile=(teacher:TeacherGradeProgress)=>({...teacher,profile_id:teacher.professor_id?profileByProfessor.get(teacher.professor_id)??null:null});
-  return respond({ok:true,...base,trimestre:period.numero,ano:year.ano,total:aggregate.total,summary:aggregate.summary,aggregate:"professores",professores:{
+  return respond({ok:true,...base,trimestre:period.numero,ano:year.ano,total:aggregate.total,summary:aggregate.summary,aggregate:"professores",notas:aggregate.notas,professores_resumo:aggregate.professores,professores:{
    terminaram:aggregate.terminaram.map(withProfile),
    faltam:aggregate.faltam.map(withProfile),
    sem_pautas_accionaveis:aggregate.sem_pautas_accionaveis.map(withProfile),

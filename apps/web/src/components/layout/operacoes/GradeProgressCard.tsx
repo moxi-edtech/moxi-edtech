@@ -12,8 +12,8 @@ type Status=keyof typeof labels;
 type Row={id:string;turma_id:string;turma_nome:string|null;turno:string|null;disciplina_id:string;disciplina_nome:string|null;professor_nome:string|null;estado:Status;motivo:string|null;alunos:number|null;expected:number|null;missing:number|null;concluido_em:string|null;componentes:{tipo:string;total:number;registadas:number;pendentes:number}[]|null};
 type Result={ok:true;escolaId:string;anoLetivoId:string;periodoId:string;prazo_efectivo_em:string|null;periodos:{id:string;numero:number;prazo_efectivo_em:string|null}[];trimestre:number;ano:number;total:number;summary:Record<Status,number>;items:Row[];page:number};
 type MissingPauta={id:string;turma_id:string;turma_nome:string|null;disciplina_id:string;disciplina_nome:string|null;estado:"por_concluir"|"notas_pendentes";missing:number|null};
-type Teacher={professor_id:string|null;profile_id:string|null;professor_nome:string|null;nome_divergente:boolean;pautas_total:number;concluidas:number;por_concluir:number;notas_pendentes:number;sem_alunos:number;indisponivel:number;missing_total:number;em_falta:MissingPauta[]};
-type TeacherResult={ok:true;escolaId:string;anoLetivoId:string;periodoId:string;prazo_efectivo_em:string|null;periodos:{id:string;numero:number;prazo_efectivo_em:string|null}[];trimestre:number;ano:number;total:number;summary:Record<Status,number>;aggregate:"professores";professores:{terminaram:Teacher[];faltam:Teacher[];sem_pautas_accionaveis:Teacher[];sem_professor:Teacher|null}};
+type Teacher={professor_id:string|null;profile_id:string|null;professor_nome:string|null;nome_divergente:boolean;pautas_total:number;concluidas:number;por_concluir:number;notas_pendentes:number;sem_alunos:number;indisponivel:number;missing_total:number;notas_previstas:number;notas_preenchidas:number;notas_em_falta:number;situacao_notas:"completo"|"parcial"|"sem_notas"|"por_verificar";em_falta:MissingPauta[]};
+type TeacherResult={ok:true;escolaId:string;anoLetivoId:string;periodoId:string;prazo_efectivo_em:string|null;periodos:{id:string;numero:number;prazo_efectivo_em:string|null}[];trimestre:number;ano:number;total:number;summary:Record<Status,number>;aggregate:"professores";notas:{previstas:number;preenchidas:number;em_falta:number;percentagem:number|null};professores_resumo:{completos:number;parciais:number;sem_notas:number;por_verificar:number};professores:{terminaram:Teacher[];faltam:Teacher[];sem_pautas_accionaveis:Teacher[];sem_professor:Teacher|null}};
 type SelectedPauta={id:string;turma_id:string;disciplina_id:string;turma_nome:string|null;disciplina_nome:string|null;professor_nome:string|null;estado:Status;missing:number|null;anoLetivoId:string;trimestre:number};
 type PautaAluno={aluno_id:string;nome:string;numero_chamada:number|null;mac:number|null;npp:number|null;npt:number|null;mt:number|null;mt_trimestres?:Array<number|null>|null;is_isento:boolean;componentes:Record<string,number|null>};
 const control="min-h-10 rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20 outline-none";
@@ -94,9 +94,9 @@ function TeacherCard({teacher,expanded,onToggle,situationOpen,onToggleSituation,
      {teacher.nome_divergente&&<span className="text-xs font-normal text-muted-foreground">nome registado de formas diferentes</span>}
     </p>
     <div className="mt-1.5 flex items-center gap-2">
-     {teacher.pautas_total>0&&<div className="w-36 max-w-[45%]"><ProgressBar value={teacher.concluidas} total={teacher.pautas_total} label={"Pautas concluídas de "+name}/></div>}
+     {teacher.notas_previstas>0&&<div className="w-36 max-w-[45%]"><ProgressBar value={teacher.notas_preenchidas} total={teacher.notas_previstas} label={"Notas lançadas de "+name}/></div>}
      <p className="text-xs tabular-nums text-muted-foreground">
-      {teacher.pautas_total>0?<><strong className="text-foreground">{teacher.concluidas}/{teacher.pautas_total}</strong> pautas</>:"Sem pautas elegíveis confirmadas"}
+      {teacher.notas_previstas>0?<><strong className="text-foreground">{Math.round(teacher.notas_preenchidas/teacher.notas_previstas*100)}%</strong> · {teacher.notas_preenchidas.toLocaleString("pt-AO")}/{teacher.notas_previstas.toLocaleString("pt-AO")} notas · {teacher.concluidas}/{teacher.pautas_total} pautas</>:"Sem pautas elegíveis confirmadas"}
       {teacher.missing_total>0&&<> · <strong className="text-foreground">{teacher.missing_total}</strong> notas por lançar</>}
       {apart&&<> · {apart}</>}
      </p>
@@ -159,7 +159,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
  const [expandedTeacher,setExpandedTeacher]=useState<string|null>(null);
  const [situationTeacher,setSituationTeacher]=useState<string|null>(null);
  const [selectedPauta,setSelectedPauta]=useState<SelectedPauta|null>(null);
- const [tab,setTab]=useState<"faltam"|"terminaram">("faltam");
+ const [tab,setTab]=useState<"todos"|"completo"|"parcial"|"sem_notas"|"faltam"|"terminaram">("todos");
  const [teacherSearch,setTeacherSearch]=useState("");
  const panelRef=useRef<HTMLElement>(null);
  const listScroll=useRef(0);
@@ -217,7 +217,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
  const porVerificar=teachers?filtra([...teachers.professores.terminaram,...teachers.professores.sem_pautas_accionaveis].filter(t=>t.indisponivel>0)):[];
  const semPautas=teachers?filtra(teachers.professores.sem_pautas_accionaveis.filter(t=>t.indisponivel===0)):[];
  const semProfessor=teachers?.professores.sem_professor&&(!termo||searchKey("Sem professor atribuído").includes(termo))?teachers.professores.sem_professor:null;
- const tabBtn=(valor:"faltam"|"terminaram",rotulo:string,count:number)=><button type="button" role="tab" aria-selected={tab===valor} onClick={()=>setTab(valor)}
+ const tabBtn=(valor:typeof tab,rotulo:string,count:number)=><button type="button" role="tab" aria-selected={tab===valor} onClick={()=>setTab(valor)}
   className={"inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 "+(tab===valor?"bg-klasse-green font-bold text-background":"text-muted-foreground hover:text-foreground")}>
   {rotulo}<span className={"rounded-full px-2 py-0.5 text-xs font-bold tabular-nums "+(tab===valor?"bg-background/20":"bg-muted")}>{count}</span></button>;
  const viewBtn=(valor:"professores"|"turmas",rotulo:string)=><button type="button" aria-pressed={view===valor} onClick={()=>setView(valor)}
@@ -236,7 +236,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
     {prazoLabel&&<p className={"inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-bold "+(prazoUrgente?"bg-klasse-gold text-klasse-gold-900":"bg-background/15")}>
      <CalendarClock size={16} aria-hidden="true"/>{prazoLabel}</p>}
    </div>
-   {pautasAccionaveis>0&&<div className="mt-3"><ProgressBar dark value={summary.concluida} total={pautasAccionaveis} label="Pautas concluídas na escola"/></div>}
+   {teachers?.notas&&teachers.notas.previstas>0?<div className="mt-3"><p className="text-3xl font-bold tabular-nums">{String(teachers.notas.percentagem).replace(".",",")}% <span className="text-sm font-medium opacity-90">das notas lançadas</span></p><div className="mt-2"><ProgressBar dark value={teachers.notas.preenchidas} total={teachers.notas.previstas} label="Notas lançadas na escola"/></div><p className="mt-2 text-sm tabular-nums">{teachers.notas.preenchidas.toLocaleString("pt-AO")} preenchidas · {teachers.notas.em_falta.toLocaleString("pt-AO")} em falta · {teachers.notas.previstas.toLocaleString("pt-AO")} previstas</p></div>:pautasAccionaveis>0&&<div className="mt-3"><ProgressBar dark value={summary.concluida} total={pautasAccionaveis} label="Pautas concluídas na escola"/></div>}
    {teachers&&<div className="mt-3 flex flex-wrap gap-2 text-sm">
     <span className="rounded-xl bg-background/10 px-3 py-2"><strong className="tabular-nums">{terminaramConfirmados.length}</strong> professores terminaram</span>
     <span className="rounded-xl bg-background/10 px-3 py-2"><strong className="tabular-nums">{teachers.professores.faltam.length}</strong> ainda faltam</span>
@@ -260,8 +260,10 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
   {view==="professores"&&teachers&&!loading&&!error&&<>
    <div className="flex flex-wrap items-center gap-2">
     <div className="flex rounded-xl border border-border p-1" role="tablist" aria-label="Professores por estado">
-     {tabBtn("faltam","Faltam",faltam.length)}
-     {tabBtn("terminaram","Terminaram tudo",terminaram.length)}
+     {tabBtn("todos","Todos",teachers.professores_resumo.completos+teachers.professores_resumo.parciais+teachers.professores_resumo.sem_notas)}
+     {tabBtn("completo","Completos",teachers.professores_resumo.completos)}
+     {tabBtn("parcial","Parciais",teachers.professores_resumo.parciais)}
+     {tabBtn("sem_notas","Sem notas",teachers.professores_resumo.sem_notas)}
     </div>
     <label className="relative min-w-[200px] flex-1">
      <span className="sr-only">Pesquisar professor</span>
@@ -285,7 +287,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
   {loading?null:error?<div role="alert" className="rounded-xl border border-border p-4 text-sm">{error}
     <button type="button" onClick={()=>setRevision(v=>v+1)} className="ml-2 font-bold text-klasse-green dark:text-emerald-300">Tentar novamente</button></div>
   :view==="professores"&&teachers?<div className="space-y-3">
-   {tab==="faltam"?<>
+   {tab!=="terminaram"?<>{(tab==="todos"||tab==="completo"||tab==="parcial"||tab==="sem_notas")?[...faltam,...terminaram].filter(t=>tab==="todos"||t.situacao_notas===tab).map(teacherCard):<>
     {semProfessor&&teacherCard(semProfessor)}
     {faltam.length===0&&!semProfessor&&porVerificar.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">{termo?"Nenhum professor corresponde à pesquisa.":"Nenhum professor com pautas por terminar."}</p>:faltam.map(teacherCard)}
     {porVerificar.length>0&&<section className="space-y-2 pt-2">
@@ -293,7 +295,7 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
      <p className="text-xs text-muted-foreground">Há pautas indisponíveis. Não é possível confirmar a conclusão. Actualize a consulta.</p>
      {porVerificar.map(teacherCard)}
     </section>}
-   </>:<>
+   </>}</>:<>
     {terminaram.length===0&&semPautas.length===0?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">{termo?"Nenhum professor corresponde à pesquisa.":"Nenhum professor terminou todas as pautas ainda."}</p>:terminaram.map(teacherCard)}
     {semPautas.length>0&&<section className="space-y-2 pt-2">
      <h3 className="text-sm font-semibold text-muted-foreground">Sem pautas para lançar neste trimestre ({semPautas.length})</h3>

@@ -42,6 +42,7 @@ export type GradeProgressRow = {
   professor_nome: string | null;
   estado: GradeProgressState;
   missing: number | null;
+  expected: number | null;
 };
 
 export type GradeProgressPage = {
@@ -75,12 +76,18 @@ export type TeacherGradeProgress = {
   sem_alunos: number;
   indisponivel: number;
   missing_total: number;
+  notas_previstas: number;
+  notas_preenchidas: number;
+  notas_em_falta: number;
+  situacao_notas: "completo"|"parcial"|"sem_notas"|"por_verificar";
   /** Pautas still to finish, only for teachers in "faltam". */
   em_falta: TeacherMissingPauta[];
 };
 
 export type TeacherGradeAggregate = {
   total: number;
+  notas: {previstas:number;preenchidas:number;em_falta:number;percentagem:number|null};
+  professores: {completos:number;parciais:number;sem_notas:number;por_verificar:number};
   summary: GradeProgressSummary;
   /** Every actionable pauta concluded, at least one actionable. */
   terminaram: TeacherGradeProgress[];
@@ -131,6 +138,14 @@ function parseRow(raw: unknown): GradeProgressRow | null {
   if (professorId !== null && !professorId) return null;
   const missing = raw.missing ?? null;
   if (missing !== null && !isCount(missing)) return null;
+  const expected = raw.expected ?? null;
+  if (expected !== null && !isCount(expected)) return null;
+  const actionable = estado==="concluida"||estado==="por_concluir"||estado==="notas_pendentes";
+  if (actionable && (!expected || expected<=0)) return null;
+  if (!actionable && expected !== null) return null;
+  if (estado==="concluida" && missing !== null) return null;
+  if (estado==="por_concluir" && missing !== 0) return null;
+  if (estado==="notas_pendentes" && (!missing || missing>expected)) return null;
   return {
     id: raw.id,
     turma_id: raw.turma_id,
@@ -141,6 +156,7 @@ function parseRow(raw: unknown): GradeProgressRow | null {
     professor_nome: professorNome,
     estado: estado as GradeProgressState,
     missing,
+    expected,
   };
 }
 
@@ -221,7 +237,7 @@ export function aggregateTeacherGradeProgress(
         notas_pendentes: 0,
         sem_alunos: 0,
         indisponivel: 0,
-        missing_total: 0,
+        missing_total: 0, notas_previstas:0, notas_preenchidas:0, notas_em_falta:0, situacao_notas:"por_verificar",
         em_falta: [],
       };
       return semProfessor.current;
@@ -238,7 +254,7 @@ export function aggregateTeacherGradeProgress(
         notas_pendentes: 0,
         sem_alunos: 0,
         indisponivel: 0,
-        missing_total: 0,
+        missing_total: 0, notas_previstas:0, notas_preenchidas:0, notas_em_falta:0, situacao_notas:"por_verificar",
         em_falta: [],
       };
       byTeacher.set(row.professor_id, group);
@@ -273,6 +289,7 @@ export function aggregateTeacherGradeProgress(
       rows += 1;
       counted[row.estado] += 1;
       const group = groupFor(row);
+      if (row.expected) { group.notas_previstas += row.expected; const falta=row.estado==="concluida"?0:(row.missing??0); group.notas_em_falta += falta; group.notas_preenchidas += row.expected-falta; }
       if (row.estado === "concluida") {
         group.concluidas += 1;
         group.pautas_total += 1;
@@ -323,9 +340,16 @@ export function aggregateTeacherGradeProgress(
     semProfessor.current.em_falta = [];
   }
 
+  const all=[...byTeacher.values(), ...(semProfessor.current?[semProfessor.current]:[])];
+  for (const g of all) g.situacao_notas = g.notas_previstas===0?"por_verificar":g.notas_preenchidas===g.notas_previstas?"completo":g.notas_preenchidas===0?"sem_notas":"parcial";
+  const notas=all.reduce((a,g)=>({previstas:a.previstas+g.notas_previstas,preenchidas:a.preenchidas+g.notas_preenchidas,em_falta:a.em_falta+g.notas_em_falta}),{previstas:0,preenchidas:0,em_falta:0});
+  const professores={completos:0,parciais:0,sem_notas:0,por_verificar:0};
+  for (const g of byTeacher.values()) professores[g.situacao_notas==="completo"?"completos":g.situacao_notas==="parcial"?"parciais":g.situacao_notas==="sem_notas"?"sem_notas":"por_verificar"]++;
   return {
     ok: true,
     aggregate: {
+      notas:{...notas,percentagem:notas.previstas?Math.round(notas.preenchidas/notas.previstas*1000)/10:null},
+      professores,
       total: first.total,
       summary: first.summary,
       terminaram,

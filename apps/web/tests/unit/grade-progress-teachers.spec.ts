@@ -25,6 +25,7 @@ const row = (
   professor_nome,
   estado,
   missing,
+  expected: estado==="sem_alunos"||estado==="indisponivel"?null:20,
 });
 
 const pageOf = (items: GradeProgressRow[], total = items.length): GradeProgressPage => {
@@ -236,3 +237,5 @@ test("page parser rejects shapes that cannot be trusted", () => {
   );
   assert.equal(parseGradeProgressPage(null), null);
 });
+
+test("notas globais e situação professores",()=>{const r=aggregate([pageOf([row("a","Ana","concluida"),row("b","Bruno","notas_pendentes",20),row("c","Carla","notas_pendentes",5)])]);assert.equal(r.ok,true);if(!r.ok)return;assert.deepEqual(r.aggregate.notas,{previstas:60,preenchidas:35,em_falta:25,percentagem:58.3});assert.deepEqual(r.aggregate.professores,{completos:1,parciais:1,sem_notas:1,por_verificar:0});});
