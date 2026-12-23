@@ -673,6 +673,8 @@ export default function TurmasListClient({
   return (
     <div className={`${PORTAL_PAGE_INSET} space-y-6 pb-24`}>
 
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold text-foreground">Turmas</h1>
       {canManagePedagogy && (
         <div className="flex justify-end">
           <button type="button" onClick={()=>{setEditingTurma(null);setShowForm(true);}}
@@ -681,6 +683,7 @@ export default function TurmasListClient({
           </button>
         </div>
       )}
+      </div>
 
       {!roleLoading && !canManagePedagogy && (userRole === "secretaria" || userRole === "financeiro") && (
         <div className="flex items-start gap-3 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">

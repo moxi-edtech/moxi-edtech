@@ -23,4 +23,9 @@ PY
 "${p[@]}" -f "$root/supabase/ops/tests/pedagogical_grade_period_assert.sql"
 
 "${p[@]}" -f "$root/supabase/ops/candidates/pedagogical_individual_grade_entry_v1.sql" -f "$root/supabase/ops/tests/pedagogical_grade_period_individual.sql"
+"${p[@]}" -f "$root/supabase/ops/candidates/pedagogical_grade_general_class_guard_v1.sql" -f "$root/supabase/ops/candidates/pedagogical_grade_grid_availability_v1.sql"
 "${p[@]}" -f "$root/supabase/ops/candidates/pedagogical_grade_roster_alphabetic_v1.sql" -f "$root/supabase/ops/tests/pedagogical_grade_period_alphabetic_roster.sql"
+
+# Alphabetic fixture previously installed this normalizer only inside its rolled-back transaction.
+"${p[@]}" -c "CREATE OR REPLACE FUNCTION public.normalize_search_text(VARIADIC parts text[]) RETURNS text LANGUAGE sql IMMUTABLE AS \$\$SELECT lower(btrim(array_to_string(parts,' ')))\$\$;"
+"${p[@]}" -f "$root/supabase/ops/candidates/pedagogical_technical_quarterly_grid_v1.sql" -f "$root/supabase/ops/tests/pedagogical_grade_period_assert.sql" -f "$root/supabase/ops/tests/pedagogical_grade_period_technical.sql"

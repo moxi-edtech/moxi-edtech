@@ -1264,7 +1264,7 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
             return finalizeResponse(request, createForbiddenResponse(response, false), allowedOrigin);
           }
           const directorArea = directorRouteAlias(suffix, fresh.role);
-          if (fresh.role==="diretor_pedagogico" && directorArea !== null) {
+          if (isDirectorRole(fresh.role) && directorArea !== null) {
             // Every alias enters the same live institutional guard. Never enter
             // a legacy administrator layout or elevate its role.
             const target=request.nextUrl.clone();
