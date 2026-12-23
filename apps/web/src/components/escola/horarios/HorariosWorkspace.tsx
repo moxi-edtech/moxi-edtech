@@ -1,6 +1,6 @@
 "use client";
 import React, { useMemo, useState } from "react";
-import { formatHorarioTurmaNome } from "@/utils/formatters";
+import { jointTurmaLabel } from "@/lib/horarios/shared-lesson-peers";
 import { Button } from "@/components/ui/Button";
 import { CalendarClock, CheckCircle2, Search, Pencil, Plus, RotateCcw, Settings } from "lucide-react";
 import { type TimetablePublicationState } from "@/lib/horarios/timetable-publication-state";
@@ -13,7 +13,7 @@ type Turma = {
 };
 const turnos: Record<string,string> = { M: "Manhã", T: "Tarde", N: "Noite" };
 const normalize = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-const turmaLabel = formatHorarioTurmaNome;
+const turmaLabel = jointTurmaLabel;
 export function HorariosWorkspace({turmas, onOpen, onRefresh, onConfigure, loading, error, pageScoped=false, readOnly=false}: {
   turmas: Turma[]; onOpen: (id: string) => void; onRefresh: () => void; onConfigure?: () => void; loading: boolean; error: string | null; pageScoped?:boolean; readOnly?:boolean;
 }) {
@@ -51,9 +51,9 @@ export function HorariosWorkspace({turmas, onOpen, onRefresh, onConfigure, loadi
           <select aria-label="Turno" value={turno} onChange={e=>setTurno(e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"><option value="">Todos os turnos</option>{Object.entries(turnos).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
           <select aria-label="Estado do horário" value={status} onChange={e=>setStatus(e.target.value)} className="min-h-11 min-w-0 max-w-full rounded-xl border border-border bg-card px-3 py-2 text-sm"><option value="">Todos os estados</option><option value="publicado">Publicado</option><option value="rascunho">Rascunho</option><option value="sem_horario">Sem horário</option></select>
         </div>
-        <div className="space-y-2 p-2 md:hidden">{visible.map(t=><article key={t.id} className="min-w-0 rounded-xl border border-border p-3"><p className="break-words font-semibold">{turmaLabel(t)}</p><p className="mt-1 break-words text-sm text-muted-foreground">{[t.classe?.nome,turnos[t.turno||""],t.sala].filter(Boolean).join(" · ")||"—"}</p><p className="mt-1 text-sm">{t.horario_status==="publicado"?"Publicado":t.horario_status==="rascunho"?"Rascunho":t.horario_status==="sem_horario"?"Sem horário":"Por confirmar"}</p><Button type="button" tone={t.horario_status==="sem_horario"?"gold":"gray"} variant={t.horario_status==="sem_horario"?"default":"outline"} onClick={()=>onOpen(t.id)} className="mt-3 min-h-11 w-full whitespace-normal">{readOnly?<CalendarClock size={16}/>:t.horario_status==="sem_horario"?<Plus size={16}/>:<Pencil size={16}/>} {readOnly?"Ver estado":t.horario_status==="sem_horario"?"Montar horário":t.horario_status==="rascunho"?"Continuar":"Editar horário"}</Button></article>)}</div>
+        <div className="space-y-2 p-2 md:hidden">{visible.map(t=><article key={t.id} data-timetable-class={t.id} className="min-w-0 rounded-xl border border-border p-3"><p className="break-words font-semibold">{turmaLabel(t)}</p><p className="mt-1 break-words text-sm text-muted-foreground">{[t.classe?.nome,turnos[t.turno||""],t.sala].filter(Boolean).join(" · ")||"—"}</p><p className="mt-1 text-sm">{t.horario_status==="publicado"?"Publicado":t.horario_status==="rascunho"?"Rascunho":t.horario_status==="sem_horario"?"Sem horário":"Por confirmar"}</p><Button type="button" tone={t.horario_status==="sem_horario"?"gold":"gray"} variant={t.horario_status==="sem_horario"?"default":"outline"} onClick={()=>onOpen(t.id)} className="mt-3 min-h-11 w-full whitespace-normal">{readOnly?<CalendarClock size={16}/>:t.horario_status==="sem_horario"?<Plus size={16}/>:<Pencil size={16}/>} {readOnly?"Ver estado":t.horario_status==="sem_horario"?"Montar horário":t.horario_status==="rascunho"?"Continuar":"Editar horário"}</Button></article>)}</div>
         <div className="hidden overflow-x-auto md:block"><table className="w-full text-left text-sm"><thead className="bg-muted/40 text-muted-foreground"><tr>{["Turma","Classe","Turno","Sala","Horário","Acção"].map(h=><th key={h} scope="col" className="px-4 py-3 font-medium">{h}</th>)}</tr></thead><tbody>
-          {visible.map(t=><tr key={t.id} className="border-t border-border hover:bg-muted/30">
+          {visible.map(t=><tr key={t.id} data-timetable-class={t.id} className="border-t border-border hover:bg-muted/30">
             <td className="min-w-[16rem] whitespace-normal break-words px-4 py-3 font-semibold">{turmaLabel(t)}</td><td className="px-4 py-3">{t.classe?.nome||"—"}</td><td className="px-4 py-3">{turnos[t.turno||""]||"—"}</td><td className="px-4 py-3">{t.sala||"—"}</td>
             <td className="px-4 py-3"><span className={"inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium "+(t.horario_status==="publicado"?"bg-green-50 text-klasse-green":"bg-muted text-muted-foreground")}>{t.horario_status==="publicado"?<CheckCircle2 size={14}/>:<CalendarClock size={14}/>} {t.horario_status==="publicado"?"Publicado":t.horario_status==="rascunho"?"Rascunho":t.horario_status==="sem_horario"?"Sem horário":"Por confirmar"}</span></td>
             <td className="px-4 py-3"><Button type="button" tone={t.horario_status==="sem_horario"?"gold":"gray"} variant={t.horario_status==="sem_horario"?"default":"outline"} onClick={()=>onOpen(t.id)} className="gap-2 whitespace-nowrap">{readOnly?<CalendarClock size={16}/>:t.horario_status==="sem_horario"?<Plus size={16}/>:<Pencil size={16}/>} {readOnly?"Ver estado":t.horario_status==="sem_horario"?"Montar horário":t.horario_status==="rascunho"?"Continuar":"Editar horário"}</Button></td>

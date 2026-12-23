@@ -265,9 +265,9 @@ test("horários: keep full name and errors visible outside collapsed options",()
   const editor=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
   const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
   const host=readFileSync("src/components/institutional-access/DirectorTimetableModalWorkspace.tsx","utf8");
-  assert.match(host,/const title=turma\?formatHorarioTurmaNome\(turma\)/);
-  assert.match(host,/nome:formatHorarioTurmaNome\(nextTurma\)/);
-  assert.match(workspace,/const turmaLabel = formatHorarioTurmaNome/);
+  assert.match(host,/const title=turma\?jointTurmaLabel\(turma\)/);
+  assert.match(host,/nome:jointTurmaLabel\(nextTurma\)/);
+  assert.match(workspace,/const turmaLabel = jointTurmaLabel/);
   assert.doesNotMatch(host,/turma_codigo\s*\|\|/);
   const errors=editor.indexOf('role={failed?"alert":"status"}');
   const options=editor.indexOf("<TimetableMoreOptions");
@@ -509,7 +509,7 @@ test("Director timetable has one room control at the top and no per-lesson foote
  assert.ok(editor.indexOf("<RoomQuickEditor")<editor.indexOf("<SchedulerBoard"));
  assert.match(editor,/showRoomControl=\{false\}/);
  assert.match(editor,/items\.map\(i=>\(\{\.\.\.i,sala_id:room\.id\}\)\)/);
- assert.match(workspace,/title=\{turma\.nome\} onBack=/);
+ assert.match(workspace,/title=\{jointTurmaLabel\(turma\)\} onBack=/);
 });
 
 test("aula conjunta requires explicit peer, same subject, teacher, room and exact time",()=>{

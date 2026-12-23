@@ -5,7 +5,7 @@ import {HorarioWizard} from "@/components/escola/horarios/HorarioWizard";
 import {ModalShell} from "@/components/ui/ModalShell";
 import {invalidateSetupStateCache} from "@/lib/setupStateClient";
 import {timetablePeersOfGrade} from "@/lib/horarios/timetable-roster";
-import {formatHorarioTurmaNome} from "@/utils/formatters";
+import {jointTurmaLabel} from "@/lib/horarios/shared-lesson-peers";
 import DirectorTimetableEditor from "./DirectorTimetableEditor";
 
 type Turma=ComponentProps<typeof HorariosWorkspace>["turmas"][number]&{updated_at?:string|null};
@@ -69,14 +69,14 @@ export default function DirectorTimetableModalWorkspace({escolaId,closeGuardRef,
  };
  const restoreFocus=()=>{if(trigger.current?.isConnected)trigger.current.focus({preventScroll:true});trigger.current=null;};
  const nextTurma=roster.find(t=>t.id!==selected&&(t.horario_status==="rascunho"||t.horario_status==="sem_horario"));
- const title=turma?formatHorarioTurmaNome(turma):"Quadro de horários";
+ const title=turma?jointTurmaLabel(turma):"Quadro de horários";
  const editor=turma&&snapshot&&(canEdit
   ?<DirectorTimetableEditor key={snapshot.year.id+":"+turma.id} schoolId={escolaId} yearId={snapshot.year.id} turmaId={turma.id} closeGuardRef={guard} onSaved={saved} initialOpen compact
     title={modal?undefined:title} onBack={modal?undefined:()=>leave(null)} initialRoom={turma.sala??null} initialRoomUpdatedAt={turma.updated_at??null}
     canAssignTeachers={snapshot.permissions.assign} canReplaceTeachers={snapshot.permissions.replace} canSyncTeacherAssignments={snapshot.permissions.syncTimetable} canFillLoads={snapshot.permissions.fillLoads}
     curriculumScope={snapshot.permissions.canManageCurriculum&&turma.curso_id&&turma.classe_id?{courseId:turma.curso_id,classId:turma.classe_id}:undefined}
-    peers={timetablePeersOfGrade(snapshot.items,turma.id).map(t=>({id:t.id,nome:formatHorarioTurmaNome(t)}))}
-    nextTurma={!onClose&&nextTurma?{id:nextTurma.id,nome:formatHorarioTurmaNome(nextTurma)}:null} onOpenTurma={id=>leave(id)} pendingIds={pendingIds}/>
+    peers={timetablePeersOfGrade(snapshot.items,turma.id).map(t=>({id:t.id,nome:jointTurmaLabel(t)}))}
+    nextTurma={!onClose&&nextTurma?{id:nextTurma.id,nome:jointTurmaLabel(nextTurma)}:null} onOpenTurma={id=>leave(id)} pendingIds={pendingIds}/>
   :<div className="flex flex-wrap items-center gap-3">{!modal&&<><button type="button" className="min-h-11 text-sm font-semibold text-klasse-green underline" onClick={()=>leave(null)}>Voltar às turmas</button><h3 className="text-base font-semibold">{title}</h3></>}<p className="text-sm text-muted-foreground">Consulta do horário.</p></div>);
  const wizard=<HorarioWizard escolaId={escolaId} onFinish={closeSetup} onBusyChange={setSetupBusy} embedded/>;
  const list=<HorariosWorkspace turmas={roster} loading={loading&&!snapshot} error={error} onRefresh={reload} readOnly={!canEdit} onOpen={openTurma} onConfigure={canEdit?openSetup:undefined}/>;

@@ -88,7 +88,52 @@ try{
   await page.waitForTimeout(500);await abrir();
   await cell.getByText(/Aula conjunta/).first().waitFor();
   assert.doesNotMatch(await editor.innerText(),/Nunca publicado|rascunho guardado/);
-  console.log("timetable-join-drafts",width,"PASS");
   await page.close();
+  // Horário novo: juntar logo depois de pôr a aula guarda primeiro, sem beco sem saída.
+  const novo=await browser.newPage({viewport:{width,height:width===390?844:1000}});novo.setDefaultTimeout(10000);
+  await novo.addInitScript(()=>sessionStorage.setItem("horario-novo","1"));
+  await novo.goto(base+"/?module=turmas&role=academic&q=teste&joint=rascunho");
+  const quadro=novo.getByRole("dialog").first(),tempo=quadro.locator("[data-timetable-slot]").first();
+  const abrirNovo=async()=>{await novo.getByRole("button",{name:"Horário de 10.ª A",exact:true}).click();await tempo.waitFor();};
+  await abrirNovo();
+  if(width===390)await quadro.locator("select").filter({has:novo.locator("option",{hasText:"Matemática"})}).first().selectOption({label:"Matemática"});
+  else{await quadro.locator("[data-discipline-card]",{hasText:"Matemática"}).click();await tempo.click();await novo.keyboard.press("Escape");}
+  await tempo.getByRole("button",{name:/^Acções da aula|^Juntar com outra turma/}).first().waitFor();
+  const accoes=tempo.getByRole("button",{name:/^Acções da aula/});if(await accoes.count())await accoes.click();
+  await quadro.getByRole("button",{name:"Juntar com outra turma"}).first().click();
+  const painel=quadro.getByRole("region",{name:"Juntar com outra turma"});
+  await painel.getByRole("checkbox",{name:/Ciências Humanas/}).check();
+  await painel.getByRole("button",{name:"Juntar",exact:true}).click();
+  const gravados=await pedidos(novo,2);
+  assert.deepEqual([gravados[0][0],gravados[1][1].acao],["quadro","rascunho_juntar"],"guarda e só depois junta");
+  // A leitura das turmas juntas falha ao abrir: nunca publicar esta turma sozinha.
+  await novo.evaluate(()=>sessionStorage.setItem("leitura-falha","1"));await novo.waitForTimeout(400);await novo.reload();await abrirNovo();
+  await tempo.getByRole("button",{name:/^Acções da aula|^Juntar com outra turma/}).first().waitFor();
+  const antes=(await pedidos(novo,2)).length,publicar=quadro.getByRole("button",{name:"Publicar horário",exact:true});
+  await publicar.click();await novo.getByText("Não foi possível consultar as turmas juntas.").first().waitFor();
+  assert.equal((await pedidos(novo,antes)).length,antes,"não publica às cegas");
+  await novo.evaluate(()=>sessionStorage.removeItem("leitura-falha"));await publicar.click();
+  const confirmar=novo.getByRole("dialog").filter({hasText:"Publicar horário?"}).last();
+  await confirmar.getByText(/10.ª B[^\n]*: só Matemática/).first().waitFor();
+  await confirmar.getByRole("button",{name:"Publicar horário",exact:true}).click();
+  assert.equal((await pedidos(novo,antes+1)).at(-1)[1].acao,"rascunho_publicar");
+  await novo.close();
+  // Juntou, mas a releitura falhou: o painel sai e o quadro pode ser recuperado.
+  const falha=await browser.newPage({viewport:{width,height:width===390?844:1000},hasTouch:width===390});falha.setDefaultTimeout(10000);
+  await falha.goto(base+"/?module=quadro&role=academic&q=teste&joint=rascunho&turmaId=00000000-0000-4000-8000-000000000001");
+  const aula=falha.locator("[data-timetable-slot]").first();await aula.waitFor();
+  const menuAula=aula.getByRole("button",{name:/^Acções da aula/});if(await menuAula.count())await menuAula.click();
+  await falha.getByRole("button",{name:"Juntar com outra turma"}).first().click();
+  const preso=falha.getByRole("region",{name:"Juntar com outra turma"});
+  await preso.getByRole("checkbox",{name:/Ciências Humanas/}).check();
+  await falha.evaluate(()=>sessionStorage.setItem("quadro-falha","1"));
+  await preso.getByRole("button",{name:"Juntar",exact:true}).click();
+  await falha.getByText("Quadro indisponível.").first().waitFor();await preso.waitFor({state:"hidden"});
+  await falha.evaluate(()=>sessionStorage.removeItem("quadro-falha"));
+  const recuperar=falha.getByRole("button",{name:"Recuperar alterações"}).first();
+  if(!await recuperar.isVisible())await falha.getByText("Ferramentas",{exact:true}).first().click();
+  await recuperar.click();await aula.getByText(/Aula conjunta/).first().waitFor();
+  console.log("timetable-join-drafts",width,"PASS");
+  await falha.close();
  }
 }finally{await browser.close();}

@@ -216,7 +216,7 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/timetable-teacher-busy.mjs
-      - name: Timetable quick entry — type in cells and paste from a spreadsheet
+      - name: Timetable quick entry — type in cells with the keyboard
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/timetable-quick-entry.mjs

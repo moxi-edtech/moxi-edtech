@@ -45,6 +45,9 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
   const guardar=()=>sessionStorage.setItem("rascunho",JSON.stringify(estado)),rev=(t:string)=>(estado.publicado?"c":estado.juntas.length?"b":"a").repeat(31)+t.slice(-1);
   if(m!=="GET"){estado.pedidos.push([p.split("/").pop(),JSON.parse(String(init?.body))]);guardar();}
   if(p.endsWith("/salas")&&m==="POST")return respond({ok:true,item:{id:"00000000-0000-4000-8000-000000000012",nome:JSON.parse(String(init?.body)).nome}});
+  const porGravar=!!sessionStorage.getItem("horario-novo")&&!estado.gravado;
+  if(p.endsWith("/horarios/quadro")&&m==="POST"){estado.gravado=true;guardar();return respond({ok:true,data:{revision:rev(id),official_id:null,draft_id:id,items:JSON.parse(String(init?.body)).items}});}
+  if(p.endsWith("/aulas-partilhadas")&&u.searchParams.get("acao")==="rascunho"&&sessionStorage.getItem("leitura-falha"))return respond({ok:false,error:"Não foi possível consultar as turmas juntas."},500);
   if(p.endsWith("/aulas-partilhadas")&&u.searchParams.get("acao")==="rascunho"){
    const membros=[id,...estado.juntas],pendente=estado.juntas.length&&!estado.publicado;
    return respond({ok:true,data:{links:pendente?estado.juntas.map((t:string)=>({slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:estado.sala,ancora_id:id,turma_id:t,grupo:false})):[],
@@ -58,10 +61,11 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
   }
   if(p.endsWith("/horarios/overview")&&sessionStorage.getItem("nomes-lentos"))await new Promise(done=>setTimeout(done,1500));
   if(p.endsWith("/horarios/overview"))return respond({ok:true,year:{id:year},items:[...turmas,...cursos].map(t=>({...t,horario_status:"rascunho"})),permissions:{assign:true,replace:true,canEdit:true,canManageCurriculum:true}});
+  if(p.endsWith("/horarios/quadro")&&m==="GET"&&u.searchParams.get("turma_id")===id&&sessionStorage.getItem("quadro-falha")&&estado.juntas.length)return respond({ok:false,error:"Quadro indisponível."},500);
   if(p.endsWith("/horarios/quadro")&&m==="GET"){
    const turma=u.searchParams.get("turma_id")!,docente=turma===cursos[2].id?id:teacher,junta=estado.juntas.includes(turma),noutra=turma===cursos[1].id&&!junta;
-   return respond({ok:true,data:{revision:rev(turma),school_id:id,actor_id:teacher,turno_turma:"matinal",official_id:estado.publicado||turma===cursos[1].id?turma:null,draft_id:estado.publicado||noutra?null:turma,
-    items:[{slot_id:noutra?course:period,disciplina_id:grade,professor_id:docente,sala_id:estado.juntas.length?estado.sala:course,aula_conjunta_turma_id:junta?id:null}],
+   return respond({ok:true,data:{revision:rev(turma),school_id:id,actor_id:teacher,turno_turma:"matinal",official_id:estado.publicado||turma===cursos[1].id?turma:null,draft_id:estado.publicado||noutra||porGravar&&turma===id?null:turma,
+    items:porGravar&&turma===id?[]:[{slot_id:noutra?course:period,disciplina_id:grade,professor_id:docente,sala_id:estado.juntas.length?estado.sala:course,aula_conjunta_turma_id:junta?id:null}],
     joint_candidates:estado.publicado&&turma===id?estado.juntas.map((j:string)=>({slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:estado.sala,turma_id:j,turma_nome:cursos.find(c=>c.id===j)!.nome,joint_with_current:true})):[],
     slots:[{id:period,dia_semana:1,inicio:"08:00",fim:"08:45",turno_id:"matinal"},{id:course,dia_semana:3,inicio:"08:00",fim:"08:45",turno_id:"matinal"}],
     subjects:[{id:grade,curso_matriz_id:grade,nome:"Matemática",professor_id:docente,professor:"Ana Fictícia",carga:1}],rooms:[{id:course,nome:"Sala 1"},{id:period,nome:"Auditório"},...(estado.sala===course?[]:[{id:estado.sala,nome:"Pavilhão B"}])]}});

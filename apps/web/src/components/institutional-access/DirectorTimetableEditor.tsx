@@ -59,6 +59,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const {online}=useOfflineStatus();
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const [jointDraft,setJointDraft]=useState<JointDraftState|null>(null);
+ const [jointUnread,setJointUnread]=useState(false);
  const actorChanged=useTimetableActorBoundary(snapshot?.actor_id);
  const [items,setItems]=useState<Lesson[]>([]);
  const [jointRosterLabels,setJointRosterLabels]=useState<Record<string,string>>({});
@@ -158,7 +159,10 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      const rebound=rebindConfirmedTeachers(next,data.subjects);
      changed=changed||rebound.changed;
      // Ligações por publicar só existem com rascunho; sem elas não há mais uma leitura.
-     setJointDraft(data.draft_id?await readJointDraft({...scope,schoolId:data.school_id??schoolId}).catch(()=>null):null);
+     // Falhar a leitura não é o mesmo que não haver: publicar volta a perguntar.
+     let unread=false;
+     setJointDraft(data.draft_id?await readJointDraft({...scope,schoolId:data.school_id??schoolId}).catch(()=>{unread=true;return null;}):null);
+     setJointUnread(unread);
      setSnapshot(data);setBoardTimeSlots(configuredTimes);setItems(rebound.items);setUndo([]);setRedo([]);setDirty(changed);setStale(false);setIssue(null);setPending([]);
      if(preserve)setMessage("Quadro actualizado. Reveja e publique quando estiver pronto.");
    }catch(e){setStale(true);setFailed(true);setMessage(e instanceof Error?e.message:"Quadro indisponível.");}
@@ -249,12 +253,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(current&&current.disciplina_id!==subjectId)return;
    editItems([...items.filter(i=>i!==current),{slot_id:slotId,disciplina_id:subjectId,professor_id:join.professorId,sala_id:join.roomId,aula_conjunta_turma_id:join.turmaId}]);
  }
- const reopenJoin=useRef<string|null>(null);
- useEffect(()=>{
-   const key=reopenJoin.current;
-   if(!key||dirty||busy)return;
-   reopenJoin.current=null;openSharedLesson(key,"join",true);
- },[dirty,busy]);
+ // Juntar logo após editar: o pedido fica à espera da gravação, também da automática.
+ const [reopenJoin,setReopenJoin]=useState<string|null>(null);
  function isDraftJoint(key:string){
    const slotId=board?.slotLookup[key],lesson=items.find(i=>i.slot_id===slotId);
    const links=(jointDraft?.links??[]).filter(link=>link.slot_id===slotId&&link.disciplina_id===lesson?.disciplina_id);
@@ -283,7 +283,12 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    const mode=requested==="edit"?draftJoint?"join":"separate":requested;
    if(requested==="separate"&&draftJoint){void separateDraft(key);return;}
    // Guarda o que ainda não foi guardado, para juntar o que está no ecrã.
-   if(mode==="join"&&dirty&&!flushed&&jointDraft){void save(false,true).then(saved=>{if(saved)reopenJoin.current=key;});return;}
+   if(mode==="join"&&dirty&&!flushed){
+     if(stale||quickOpen||!canEdit||!online||!persistence.ready||actorChanged)return;
+     setReopenJoin(key);
+     if(!lock.current)void save(false,true).then(saved=>{if(!saved)setReopenJoin(null);});
+     return;
+   }
    if(busy||stale||quickOpen||!canEdit||!online||!persistence.ready||actorChanged)return;
    const selected=sharedCellByKey.get(key);
    if(!selected||(mode==="separate"&&!selected.joinedPeerId))return;
@@ -302,6 +307,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  function closeSharedLesson(){
    setSharedLessonCell(null);
  }
+ // Gravou mas a releitura falhou: o painel ficaria preso no quadro bloqueado.
+ useEffect(()=>{if(stale)setSharedLessonCell(null);},[stale]);
  // Day-view cells remove their action while the joint panel owns interaction.
  // Resolve the new DOM button after React restores the board, not a stale node.
  useEffect(()=>{
@@ -502,7 +509,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
        const incomplete=snapshot.subjects.filter(s=>s.carga&&items.filter(i=>i.disciplina_id===s.id).length<s.carga).map(s=>s.nome);
        if(incomplete.length)pendingLines.push(`Carga por completar: ${incomplete.join(", ")}`);
        // Turmas juntas por publicar: sai a disciplina comum, na mesma operação.
-       if(jointDraft?.links.some(link=>!link.grupo)||items.some(i=>i.aula_conjunta_turma_id)){
+       if(jointUnread||jointDraft?.links.some(link=>!link.grupo)||items.some(i=>i.aula_conjunta_turma_id)){
          if(dirty){
            const saved=await saveTimetableRevision({...scope,schoolId:snapshot.school_id},snapshot.revision,items,"draft",snapshot.actor_id);
            base=saved;setSnapshot(old=>old?{...old,...saved}:null);setItems(saved.items);setDirty(false);
@@ -531,7 +538,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          ano_letivo_id:yearId,turma_id:turmaId,revisoes:Object.fromEntries(together.publicar.map(row=>[row.turma_id,row.revision]))});
        data=await readTimetableEditor({...scope,schoolId:snapshot.school_id});
      }else data=await saveTimetableRevision({...scope,schoolId:snapshot.school_id},base.revision,items,publish?"publish":"draft",snapshot.actor_id);
-     if(publish)setJointDraft(null);
+     if(publish){setJointDraft(null);setJointUnread(false);}
      setSnapshot(old=>old?{...old,...data}:null);
      setItems(data.items);if(publish){setUndo([]);setRedo([]);}setDirty(false);if(!automatic){setPending([]);setIssue(null);}if(!automatic){setMessage(publish?"Horário oficial publicado.":"Rascunho guardado.");onSaved();}
      if(publish&&!automatic){
@@ -547,6 +554,12 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const persistence=useTimetableDraftPersistence({scope:open&&!actorChanged?scope:null,snapshot:open&&!actorChanged?snapshot:null,dirty,items,online,
    blocked:busy||stale||unavailable||quickOpen||importOpen||copyOpen||historyOpen||lock.current,
    saveDraft:()=>save(false,true)});
+ useEffect(()=>{
+   if(!reopenJoin||busy)return;
+   if(failed||stale){setReopenJoin(null);return;}
+   if(dirty||!persistence.ready)return;
+   setReopenJoin(null);openSharedLesson(reopenJoin,"join",true);
+ },[reopenJoin,dirty,busy,failed,stale,persistence.ready]);
  const timeDisabled=busy||quickOpen||!online||!persistence.ready||stale;
  useEffect(()=>{
    if(!placeAfterLoad||!snapshot||busy||!persistence.ready)return;

@@ -31,3 +31,10 @@ test("the timetable picker remains behind the authenticated school and permissio
  assert.match(api,/\.eq\("status_validacao", "ativo"\)\.eq\("status_fecho","ABERTO"\)/);
  assert.match(api,/if \(error \|\| count !== \(turmas \|\| \[\]\).length\)/);
 });
+
+ test("the timetable list carries course-aware labels and the same class identity at both breakpoints",()=>{
+ const workspace=src("components/escola/horarios/HorariosWorkspace.tsx");
+ assert.match(workspace,/const turmaLabel = jointTurmaLabel/);
+ assert.match(workspace,/<article key=\{t.id\} data-timetable-class=\{t.id\}/);
+ assert.match(workspace,/<tr key=\{t.id\} data-timetable-class=\{t.id\}/);
+});

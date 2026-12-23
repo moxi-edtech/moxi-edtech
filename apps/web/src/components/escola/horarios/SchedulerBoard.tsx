@@ -12,7 +12,6 @@ import {
   useDraggable,
   useDroppable,
   KeyboardSensor, PointerSensor, useSensor, useSensors, MeasuringStrategy } from "@dnd-kit/core";
-import { parseClipboardTable, planTimetablePaste } from "@/lib/horarios/quick-entry";
 import type { TeacherBusy, TeacherBusyMap } from "@/lib/horarios/teacher-occupancy";
 import { SubjectEntry } from "./SubjectEntry";
 import { AlertOctagon, Check, GripVertical, Save, Wand2, Plus, ArrowLeftRight, Ellipsis, X } from "lucide-react"; // Adicionei Trash se precisar limpar
@@ -311,10 +310,9 @@ export function SchedulerBoard({
   const [batchPreview, setBatchPreview] = useState<{ kind: "repeat" | "fill"; plan: TimetableBatchPlan } | null>(null);
   const [actionsSlot, setActionsSlot] = useState<string | null>(null);
   const [jointBlockedSlot, setJointBlockedSlot] = useState<string | null>(null);
-  const [change, setChange] = useState<{ text: string; grid: TimetableGrid; info?: boolean } | null>(null);
+  const [change, setChange] = useState<{ text: string; grid: TimetableGrid } | null>(null);
   const [entrySeed, setEntrySeed] = useState("");
-  const [unknownPaste, setUnknownPaste] = useState<Array<{ text: string; cells: Array<{ key: string; before: string | null }> }>>([]);
-  const lastSlot = React.useRef<string | null>(null);
+
   // Sem distância mínima o arrasto começa ao premir e engole o clique que pega na disciplina.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor));
   const dragEndedAt = React.useRef(0);
@@ -587,7 +585,7 @@ export function SchedulerBoard({
   useEffect(() => { if (!editingSlot) setEntrySeed(""); }, [editingSlot]);
   const slotRow = useCallback((tempo: SchedulerSlot) => diasSemana.map((dia) => slotLookup?.[`${dia}-${tempo.id}`] ? `${dia}-${tempo.id}` : null), [diasSemana, slotLookup]);
   const slotRows = useMemo(() => (tempos ?? []).filter((tempo) => tempo.tipo !== "intervalo").map(slotRow), [slotRow, tempos]);
-  // Escrever em sequência e colar ficam dentro da mesma secção.
+  // Escrever em sequência fica dentro da mesma secção.
   const sectionRows = useCallback((slotKey: string | null) => {
     const section = tempos?.find((tempo) => slotKey?.endsWith(`-${tempo.id}`))?.seccao;
     return (tempos ?? []).filter((tempo) => tempo.tipo !== "intervalo" && tempo.seccao === section).map(slotRow);
@@ -609,59 +607,7 @@ export function SchedulerBoard({
     boardRef.current?.querySelector<HTMLElement>(`[data-timetable-slot="${CSS.escape(next ?? slotKey)}"]`)?.focus();
   }, [sectionRows]);
 
-  const pasteTable = useCallback((text: string, anchor: string | null) => {
-    const rows = parseClipboardTable(text);
-    if (!rows.length) return;
-    const slotRows = sectionRows(anchor);
-    const start = anchor ?? slotRows.flat().find(Boolean) ?? null;
-    const plan = planTimetablePaste({
-      rows, anchor: start, grid: currentGrid, days: diasSemana, slotRows, subjects: estoque, canUse: canUseSlot,
-      locked: (key) => Boolean(jointLinks?.[key]?.length),
-      startTime: (key) => {
-        const [dia] = key.split("-"), tempo = tempos?.find((item) => key === `${dia}-${item.id}`);
-        return (tempo?.horariosPorDia?.[dia] || tempo?.labelDefault)?.match(/\d{2}:\d{2}/)?.[0] ?? null;
-      },
-    });
-    setEditingSlot(null); setActionsSlot(null); setMovingSlot(null); setSelectedAulaId(null); setLastPlaced(null);
-    setUnknownPaste(plan.unknown.map(({ text: name, keys }) => ({ text: name, cells: keys.map((key) => ({ key, before: currentGrid[key] ?? null })) })));
-    const message = [plan.placed === 1 ? "1 aula colada." : `${plan.placed} aulas coladas.`, plan.kept ? `${plan.kept} sem alteração.` : "", plan.outside ? `${plan.outside} fora dos tempos da turma.` : ""].filter(Boolean).join(" ");
-    if (plan.placed) applyChange(plan.grid, message);
-    else if (!plan.unknown.length) { setChange({ text: message, grid: currentGrid, info: true }); setAnnouncement(message); }
-  }, [applyChange, canUseSlot, currentGrid, diasSemana, estoque, jointLinks, sectionRows, tempos]);
-
-  const resolvePaste = (index: number, aulaId: string) => {
-    const item = unknownPaste[index];
-    if (!item || busy || assignmentOpen) return;
-    const next = { ...currentGrid };
-    let count = 0;
-    // Só preenche o que continua como estava ao colar.
-    for (const { key, before } of item.cells) if ((currentGrid[key] ?? null) === before && !jointLinks?.[key]?.length && canUseSlot(key, aulaId)) { next[key] = aulaId; count++; }
-    setUnknownPaste((items) => items.filter((_, at) => at !== index));
-    if (count) applyChange(next, `${aulaById.get(aulaId)?.disciplina}: ${count} ${count === 1 ? "aula colada" : "aulas coladas"}.`);
-  };
-  const slotSignature = Object.values(slotLookup ?? {}).join();
-  useEffect(() => { setUnknownPaste([]); lastSlot.current = null; }, [slotSignature]);
-
   const boardReady = !quadroUnavailable && !quadroLoading && !disciplinasLoading && tempoIds.length > 0 && estoque.length > 0;
-  const canPaste = !busy && !assignmentOpen && boardReady;
-  useEffect(() => {
-    if (!canPaste) return;
-    const onPaste = (event: ClipboardEvent) => {
-      const target = event.target as HTMLElement | null, board = boardRef.current;
-      if (!board || !target || !(board.contains(target) || target.contains(board))) return;
-      const text = event.clipboardData?.getData("text/plain") ?? "", entry = target.closest("[data-subject-entry]");
-      if (!text.trim() || entry && !/[\t\n]/.test(text.trim())) return;
-      if (!entry && target.closest("input, select, textarea, [contenteditable='true']")) return;
-      event.preventDefault();
-      pasteTable(text, target.closest("[data-timetable-slot]")?.getAttribute("data-timetable-slot") ?? actionsSlot ?? lastSlot.current);
-    };
-    document.addEventListener("paste", onPaste);
-    return () => document.removeEventListener("paste", onPaste);
-  }, [actionsSlot, canPaste, pasteTable]);
-  const pasteFromClipboard = async () => {
-    try { pasteTable(await navigator.clipboard.readText(), lastSlot.current); }
-    catch { setChange({ text: "Prima Ctrl+V para colar.", grid: currentGrid, info: true }); setAnnouncement("Prima Ctrl+V para colar."); }
-  };
 
   // Teclado da grelha: só quando o foco está na própria célula.
   const handleCellKeyDown = useCallback((event: React.KeyboardEvent<HTMLElement>, slotKey: string) => {
@@ -779,7 +725,7 @@ export function SchedulerBoard({
   }, [activeId, estoque]);
 
   return (
-    <div ref={boardRef} onKeyDown={handleBoardKeyDown} onFocus={(event)=>{const key=(event.target as HTMLElement).closest("[data-timetable-slot]")?.getAttribute("data-timetable-slot");if(key)lastSlot.current=key;}} className="min-w-0 w-full space-y-3">
+    <div ref={boardRef} onKeyDown={handleBoardKeyDown} className="min-w-0 w-full space-y-3">
     <p role="status" aria-live="polite" className={announcement===windowBlocked?"text-sm text-destructive":"sr-only"}>{announcement}</p>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div role="group" aria-label="Visualização do horário" className="inline-flex gap-1 rounded-xl border border-border bg-muted/40 p-1">
@@ -813,15 +759,10 @@ export function SchedulerBoard({
           </select>
           <Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={()=>setBatchPreview({kind:"repeat",plan:repeatPlan})}>Repetir este dia ({repeatPlan.changes.length})</Button>
         </>}
-        <Button type="button" variant="outline" className="min-h-11" disabled={!canPaste} onClick={()=>void pasteFromClipboard()}>Colar do Excel</Button>
+
       </>}
     </div>}
     {boardReady&&(movingSlot?outsideForm(movingSlot.aulaId,movingSlot.key):selectedAula?outsideForm(selectedAula.id):null)}
-    {unknownPaste.length > 0 && <div data-paste-unknown role="group" aria-label="Disciplinas por identificar" className="space-y-3 rounded-xl border border-border bg-card px-5 py-4 text-sm">
-      <div className="flex items-center justify-between gap-4"><strong>Que disciplina é?</strong><Button type="button" variant="ghost" aria-label="Fechar" className="min-h-11 min-w-11 px-0 text-muted-foreground" onClick={() => setUnknownPaste([])}><X size={16} aria-hidden="true"/></Button></div>
-      {unknownPaste.map((item, index) => <label key={item.text} className="flex flex-wrap items-center gap-x-4 gap-y-1"><span className="min-w-40 break-words">{item.text}<span className="ml-2 text-muted-foreground">{item.cells.length}×</span></span>
-        <select value="" disabled={busy || assignmentOpen} onChange={(event) => resolvePaste(index, event.target.value)} className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-sm sm:max-w-xs"><option value="" disabled>Escolher</option>{estoque.map((aula) => <option key={aula.id} value={aula.id}>{aula.disciplina}</option>)}</select></label>)}
-    </div>}
     <DndContext measuring={{droppable:{strategy:MeasuringStrategy.Always}}} sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => { setActiveId(null); setDragSource(null); dragEndedAt.current = Date.now(); }}>
       <fieldset disabled={busy} aria-busy={busy} className="min-w-0 flex flex-col bg-card font-sora rounded-xl border border-border overflow-hidden">
         {dayMode ? <div className="min-w-0 space-y-3 p-2 sm:p-4">
@@ -988,7 +929,7 @@ export function SchedulerBoard({
     </div>:null}
     {change&&<div data-timetable-change className="sticky bottom-24 z-20 mx-auto flex w-fit max-w-full items-center gap-4 rounded-xl border border-border bg-card px-5 py-1.5 text-sm text-foreground shadow-md">
       <span className="min-w-0 break-words">{change.text}</span>
-      {onUndo&&!change.info&&<button type="button" disabled={!canUndo||busy||assignmentOpen} onClick={()=>{onUndo();setUnknownPaste([]);setChange(null);setLastPlaced(null);setAnnouncement("Alteração desfeita.");}} className="min-h-11 shrink-0 rounded-xl px-2 font-semibold text-klasse-green disabled:opacity-50">Desfazer</button>}
+      {onUndo&&<button type="button" disabled={!canUndo||busy||assignmentOpen} onClick={()=>{onUndo();setChange(null);setLastPlaced(null);setAnnouncement("Alteração desfeita.");}} className="min-h-11 shrink-0 rounded-xl px-2 font-semibold text-klasse-green disabled:opacity-50">Desfazer</button>}
     </div>}
     </div>
   );
