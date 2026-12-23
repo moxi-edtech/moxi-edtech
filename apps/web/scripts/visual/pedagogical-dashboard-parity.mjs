@@ -131,7 +131,7 @@ try{
     await timetableTrigger.click();
     const editor=page.getByRole("dialog");
     await editor.locator("[data-timetable-slot]").first().waitFor();
-    assert.equal(await editor.getByRole("heading").first().textContent(),"10.ª A");
+    assert.equal(await editor.getByRole("heading").first().textContent(),"10.ª A · 10.ª Classe · Ciências · Manhã","visible heading preserves class, course and shift");
     assert.equal(await editor.getByRole("button",{name:"Fechar",exact:true}).count(),1);
     assert.equal(await editor.getByRole("button",{name:"Fechar editor",exact:true}).count(),0);
     assert.equal(page.url(),classListUrl,"Turmas mantém a rota ao abrir o quadro");
