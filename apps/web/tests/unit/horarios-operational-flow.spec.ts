@@ -282,7 +282,7 @@ test("horários: keep full name and errors visible outside collapsed options",()
 test("horários: quadro compacto retains exceptional times, conflicts and accessible editing", () => {
   const board = readFileSync("src/components/escola/horarios/SchedulerBoard.tsx", "utf8");
   const editor = readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx", "utf8");
-  assert.match(board, /showTime=\{hasDifferentTimes \|\| \(horarios\[dia\] && horarios\[dia\] !== tempo\.labelDefault\)\}/);
+  assert.match(board, /showTime=\{Boolean\(horarios\[dia\]\) && horaSimples\(horarios\[dia\]\) !== commonRange\}/);
   assert.match(board, /!aula && showTime/);
   assert.match(board, /hasConflict && conflictReason\?\.length/);
   assert.match(board, /\x60Adicionar disciplina: \$\{dia\}/);

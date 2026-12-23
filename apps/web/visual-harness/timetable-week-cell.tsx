@@ -7,7 +7,8 @@ import {SchedulerBoard,type SchedulerAula} from "@/components/escola/horarios/Sc
 // Semana completa, dados sintéticos, com as mesmas acções que o editor real liga ao quadro.
 const dias=["Segunda","Terça","Quarta","Quinta","Sexta"];
 const horas=["07:30 - 08:15","08:15 - 09:00","09:15 - 10:00","10:00 - 10:45","10:45 - 11:30","11:30 - 12:15"];
-const tempos=horas.map((labelDefault,i)=>({id:`tempo-${i+1}`,labelDefault,tipo:"aula" as const}));
+const horaDiferente=new URLSearchParams(location.search).has("hora-diferente");
+const tempos=horas.map((labelDefault,i)=>({id:`tempo-${i+1}`,labelDefault,tipo:"aula" as const,...(horaDiferente&&i===0?{labelDefault:"Tempo 1",horariosPorDia:Object.fromEntries(dias.map(dia=>[dia,dia==="Quarta"?"08:00–08:45":"07:30–08:15"]))}:{})}));
 const nomes=["Língua Portuguesa","Matemática","Informática de Gestão","Contabilidade Financeira","Educação Física","Empreendedorismo"];
 const aulas:SchedulerAula[]=nomes.map((disciplina,i)=>({id:`d${i}`,cursoMatrizId:`m${i}`,disciplina,sigla:disciplina.slice(0,3).toUpperCase(),professor:i===5?"":`Docente Exemplo ${i+1}`,professorId:i===5?null:`p${i}`,cor:"",temposTotal:5,temposAlocados:0}));
 const keys=dias.flatMap(d=>tempos.map(t=>`${d}-${t.id}`));

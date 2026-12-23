@@ -15,6 +15,7 @@ on:
       - 'apps/web/scripts/visual/timetable-published-edit.mjs'
       - 'apps/web/scripts/visual/timetable-slots-edit.mjs'
       - 'apps/web/scripts/visual/timetable-week-cell.mjs'
+      - 'apps/web/scripts/visual/timetable-clean-board.mjs'
       - 'apps/web/scripts/visual/timetable-join-turmas.mjs'
       - 'apps/web/scripts/visual/timetable-join-drafts.mjs'
       - 'apps/web/scripts/visual/timetable-single-builder.mjs'
@@ -205,6 +206,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/timetable-week-cell.mjs
+      - name: Browser test for the clean timetable board
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-clean-board.mjs
       - name: Teacher occupancy — busy times and joint lesson opportunity
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
