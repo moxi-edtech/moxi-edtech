@@ -46,7 +46,7 @@ try{
   assert.deepEqual(junta[1].turmas.map(t=>t.from_slot_id),[null,"00000000-0000-4000-8000-000000000005"],"a segunda turma muda de hora");
   assert.equal(Object.keys(junta[1].revisoes).length,3,"cada turma vai com a revisão vista");
   await abrir();await cell.getByText(/Aula conjunta/).first().waitFor();
-  assert.match(await cell.innerText(),/10.ª B[\s\S]*10.ª C/);
+  await cell.getByText(/10.ª B[\s\S]*10.ª C/).first().waitFor();
   // Mudar só a sala, no mesmo painel, sem escolher mais ninguém.
   const menu=cell.getByRole("button",{name:/^Acções da aula/});
   let feitos=2;
@@ -64,8 +64,11 @@ try{
   await accao(/^Separar/);
   assert.equal((await pedidos(page,++feitos)).at(-1)[1].acao,"rascunho_separar");
   await abrir();await cell.getByText(/Aula conjunta/).first().waitFor({state:"hidden"});
+  // Rede lenta: enquanto os nomes não chegam, nada de «Nome não definido», e a pergunta espera por eles.
+  await page.evaluate(()=>sessionStorage.setItem("nomes-lentos","1"));
   await juntar();feitos=(await pedidos(page,feitos+1)).length;
   await abrir();await cell.getByText(/Aula conjunta/).first().waitFor();
+  assert.doesNotMatch(await cell.innerText(),/Nome não definido/);
   // Publicar a turma: das outras sai só a disciplina junta, e isso é dito antes.
   await editor.getByRole("button",{name:"Publicar horário",exact:true}).click();
   const aviso=page.getByRole("dialog").filter({hasText:"Publicar horário?"}).last();

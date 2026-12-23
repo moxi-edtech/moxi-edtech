@@ -37,6 +37,14 @@ import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalLesson 
 
 const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border min-h-11 px-3 py-2 text-sm font-medium disabled:opacity-50";
 
+async function readTurmaLabels(schoolId:string,yearId:string,ids:ReadonlySet<string>,signal?:AbortSignal):Promise<Record<string,string>>{
+ const response=await fetch(`/api/escolas/${encodeURIComponent(schoolId)}/horarios/overview`,{cache:"no-store",signal});
+ const body=await response.json(),labels:Record<string,string>={};
+ if(!response.ok||!body.ok||body.year?.id!==yearId||!Array.isArray(body.items))return labels;
+ for(const row of body.items)if(ids.has(row?.id))labels[row.id]=jointTurmaLabel(row);
+ return labels;
+}
+
 export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef,canAssignTeachers=false,canReplaceTeachers=false,canSyncTeacherAssignments=false,onResolveCurriculum,curriculumScope,initialOpen=false,initialRoom=null,initialRoomUpdatedAt=null,title,onBack,compact=false}:{schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>;canAssignTeachers?:boolean;canReplaceTeachers?:boolean;canSyncTeacherAssignments?:boolean;onResolveCurriculum?:(id:string)=>void;curriculumScope?:{courseId:string;classId:string};initialOpen?:boolean;initialRoom?:string|null;initialRoomUpdatedAt?:string|null;title?:string;onBack?:()=>void;compact?:boolean}){
  const [open,setOpen]=useState(initialOpen);
  const openedInitially=useRef(false);
@@ -54,20 +62,15 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(!jointPeerSignature||actorChanged)return;
    const controller=new AbortController();
    const ids=new Set([turmaId,...jointPeerSignature.split(",")]);
-   void fetch(`/api/escolas/${encodeURIComponent(schoolId)}/horarios/overview`,{cache:"no-store",signal:controller.signal})
-    .then(async response=>{
-      const body=await response.json();
-      if(!response.ok||!body.ok||body.year?.id!==yearId||!Array.isArray(body.items))return;
-      const labels:Record<string,string>={};
-      for(const row of body.items)if(ids.has(row?.id))labels[row.id]=jointTurmaLabel(row);
-      if(!controller.signal.aborted)setJointRosterLabels(labels);
-    }).catch(()=>{/* Existing verified peer labels remain usable offline. */});
+   void readTurmaLabels(schoolId,yearId,ids,controller.signal)
+    .then(labels=>{if(!controller.signal.aborted)setJointRosterLabels(labels);}).catch(()=>{/* Existing verified peer labels remain usable offline. */});
    return ()=>controller.abort();
  },[schoolId,yearId,turmaId,jointPeerSignature,actorChanged]);
  const occupancy=useTeacherOccupancy(online&&!actorChanged?snapshot?.school_id??schoolId:null,turmaId,yearId,snapshot&&snapshot.revision+":"+snapshot.subjects.map(s=>s.professor_id??"").join());
  // Nome completo da turma, com curso e turno; o nome gravado só serve se nada mais chegou.
  const occupancyNames=useMemo(()=>new Map((occupancy?.turmas??[]).map(row=>[row.id,jointTurmaLabel(row)])),[occupancy]);
- const fullTurmaName=(id:string,stored?:string|null)=>jointRosterLabels[id]??occupancyNames.get(id)??assignmentTurmaLabel(stored);
+ const knownTurmaName=(id:string)=>jointRosterLabels[id]??occupancyNames.get(id);
+ const fullTurmaName=(id:string,stored?:string|null)=>knownTurmaName(id)??(stored?assignmentTurmaLabel(stored):"outra turma");
  const [busy,setBusy]=useState(false);
  const [generating,setGenerating]=useState(false);
  const [publishing,setPublishing]=useState(false);
@@ -443,7 +446,13 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          }
        }
        const [message,...attention]=timetablePublicationImpactLines({diff,pending:pendingLines});
-       if(together)attention.push("Também sai:",...jointPublishLines(together,turmaId,id=>fullTurmaName(id)));
+       if(together){
+         // Quem confirma tem de ver que turmas saem: sem os nomes, não se pergunta.
+         const missing=together.publicar.map(row=>row.turma_id).filter(id=>id!==turmaId&&!knownTurmaName(id));
+         const names=missing.length?await readTurmaLabels(schoolId,yearId,new Set(missing)):{};
+         if(missing.some(id=>!names[id]))throw new Error("Não foi possível ler os nomes das turmas juntas. Tente publicar de novo.");
+         attention.push("Também sai:",...jointPublishLines(together,turmaId,id=>names[id]??fullTurmaName(id)));
+       }
        if(!(await confirm({title:"Publicar horário?",message,details:attention.join("\n")||undefined,confirmLabel:"Publicar horário"})))return false;
      }
      setMessage("");setFailed(false);

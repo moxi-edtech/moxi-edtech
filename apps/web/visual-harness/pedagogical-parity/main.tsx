@@ -52,6 +52,7 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
    else if(body.acao==="rascunho_separar")estado.juntas=[];else estado.publicado=true;
    guardar();return respond({ok:true,data:{turmas:[id,...estado.juntas].map(t=>({turma_id:t,revision:rev(t),official_id:estado.publicado?t:null,draft_id:estado.publicado?null:t}))}});
   }
+  if(p.endsWith("/horarios/overview")&&sessionStorage.getItem("nomes-lentos"))await new Promise(done=>setTimeout(done,1500));
   if(p.endsWith("/horarios/overview"))return respond({ok:true,year:{id:year},items:[...turmas,...cursos].map(t=>({...t,horario_status:"rascunho"})),permissions:{assign:true,replace:true,canEdit:true,canManageCurriculum:true}});
   if(p.endsWith("/horarios/quadro")&&m==="GET"){
    const turma=u.searchParams.get("turma_id")!,docente=turma===cursos[2].id?id:teacher,junta=estado.juntas.includes(turma),noutra=turma===cursos[1].id&&!junta;
