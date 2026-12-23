@@ -6,6 +6,7 @@ import type { Database } from "~types/supabase"
 import { applyKf2ListInvariants } from "@/lib/kf2"
 import { ACTIVE_MATRICULA_STATUSES } from "@/lib/matriculas/status"
 import { resolveModeloAvaliacao } from "@/lib/academico/avaliacao-utils"
+import { indexPautaGeralOffers } from "./pauta-geral-offers"
 import {
   buildLegacyDocumentTerms,
   documentGradeColumns,
@@ -57,6 +58,8 @@ async function resolveModelosPorDisciplina(args: {
   disciplinas: Array<{ id: string; nome: string }>
   turmaDisciplinaToDisciplina: Map<string, { id: string; nome: string }>
   matrizByDisciplina: Map<string, {
+    id: string
+    curso_curriculo_id: string | null
     avaliacao_mode?: string | null
     avaliacao_modelo_id?: string | null
     avaliacao_disciplina_id?: string | null
@@ -71,15 +74,19 @@ async function resolveModelosPorDisciplina(args: {
   const modelos = new Map<string, ModeloDisciplina>()
   await Promise.all(args.disciplinas.map(async (disciplina) => {
     const ofertas = ofertasPorDisciplina.get(disciplina.id) ?? []
+    const matriz = args.matrizByDisciplina.get(disciplina.id)
+    if (!matriz || ofertas.length !== 1) {
+      throw new Error(`A disciplina ${disciplina.nome} não tem uma oferta curricular inequívoca nesta turma.`)
+    }
     let resolvido: ModeloDisciplina | null = null
-    for (const turmaDisciplinaId of ofertas.length ? ofertas : [undefined]) {
+    for (const turmaDisciplinaId of ofertas) {
       const modelo = await resolveModeloAvaliacao({
         supabase: args.supabase,
         escolaId: args.escolaId,
         cursoId: args.cursoId,
         classeId: args.classeId,
         turmaDisciplinaId,
-        matriz: args.matrizByDisciplina.get(disciplina.id) ?? {},
+        matriz,
       })
       if (modelo.tipo !== "trimestral") {
         throw new Error(
@@ -434,52 +441,20 @@ async function buildPautaGeralBase({
     }
   }
 
-  const { data: turmaDisciplinas } = await supabase
+  const { data: turmaDisciplinas, error: turmaDisciplinasError } = await supabase
     .from("turma_disciplinas")
     .select(
-      "id, curso_matriz_id, curso_matriz(disciplina_id, disciplinas_catalogo(id, nome))"
+      "id, curso_matriz_id, curso_matriz(id, escola_id, curso_id, classe_id, curso_curriculo_id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, disciplinas_catalogo(id, nome))"
     )
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId)
+  if (turmaDisciplinasError) throw new Error("Não foi possível consultar as ofertas curriculares da turma.")
 
-  const { data: matrizRows } = await supabase
-    .from("curso_matriz")
-    .select("disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id")
-    .eq("escola_id", escolaId)
-    .eq("curso_id", cursoId)
-    .eq("classe_id", classeId)
-    .eq("ativo", true)
-
-  const matrizByDisciplina = new Map<string, {
-    avaliacao_mode?: string | null
-    avaliacao_modelo_id?: string | null
-    avaliacao_disciplina_id?: string | null
-  }>()
-  for (const row of (matrizRows || []) as any[]) {
-    if (row?.disciplina_id) {
-      matrizByDisciplina.set(row.disciplina_id, {
-        avaliacao_mode: row.avaliacao_mode ?? null,
-        avaliacao_modelo_id: row.avaliacao_modelo_id ?? null,
-        avaliacao_disciplina_id: row.avaliacao_disciplina_id ?? null,
-      })
-    }
-  }
-
-  const disciplinaMap = new Map<string, { id: string; nome: string }>()
-  const turmaDisciplinaToDisciplina = new Map<string, { id: string; nome: string }>()
-
-  for (const row of (turmaDisciplinas || []) as any[]) {
-    const disciplinaId = row?.curso_matriz?.disciplina_id ?? row?.curso_matriz?.disciplinas_catalogo?.id
-    const disciplinaNome =
-      row?.curso_matriz?.disciplinas_catalogo?.nome ?? "Disciplina"
-    if (!disciplinaId) continue
-    if (!disciplinaMap.has(disciplinaId)) {
-      disciplinaMap.set(disciplinaId, { id: disciplinaId, nome: disciplinaNome })
-    }
-    if (row?.id) {
-      turmaDisciplinaToDisciplina.set(row.id, { id: disciplinaId, nome: disciplinaNome })
-    }
-  }
+  // The embedded matrix is selected through the exact FK, not from a
+  // different active version of the same subject. Archived offers can
+  // retain the original model without accidentally selecting today's row.
+  const { disciplinaMap, turmaDisciplinaToDisciplina, matrizByDisciplina } =
+    indexPautaGeralOffers((turmaDisciplinas ?? []) as any[], { escolaId, cursoId, classeId })
 
   const disciplinas = Array.from(disciplinaMap.values()).sort((a, b) => a.nome.localeCompare(b.nome))
 
