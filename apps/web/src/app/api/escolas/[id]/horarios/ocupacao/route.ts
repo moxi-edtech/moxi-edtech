@@ -48,24 +48,21 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   if (!professorIds.length || !otherIds.length) return reply({ ok: true, items: [], turmas: [] });
 
   const chunks = <T,>(rows: T[], size: number) => Array.from({ length: Math.ceil(rows.length / size) }, (_, i) => rows.slice(i * size, (i + 1) * size));
-  const lessons: Array<{ slot_id: string; turma_id: string; disciplina_id: string; professor_id: string; sala_id: string | null; aula_conjunta_turma_id: string | null }> = [];
-  for (const ids of chunks(otherIds, 50)) {
-    const versions = await supabase.from("horario_versoes").select("id", { count: "exact" })
-      .eq("escola_id", escolaId).eq("status", "publicada").in("turma_id", ids).order("id").limit(1000);
-    if (versions.error || versions.count !== (versions.data ?? []).length) return incomplete();
-    const versionIds = (versions.data ?? []).map((row: { id: string }) => row.id);
-    if (!versionIds.length) continue;
-    const rows = await supabase.from("quadro_horarios").select("slot_id, turma_id, disciplina_id, professor_id, sala_id, aula_conjunta_turma_id", { count: "exact" })
-      .eq("escola_id", escolaId).in("versao_id", versionIds).in("professor_id", professorIds).order("id").limit(1000);
-    if (rows.error || rows.count !== (rows.data ?? []).length) return incomplete();
-    lessons.push(...(rows.data ?? []));
-  }
-  const slots = new Map<string, { dia_semana: number; inicio: string; fim: string }>();
-  for (const ids of chunks([...new Set(lessons.map((row) => row.slot_id))], 100)) {
-    const { data, error } = await supabase.from("horario_slots").select("id, dia_semana, inicio, fim").eq("escola_id", escolaId).in("id", ids).order("id");
-    if (error || (data ?? []).length !== ids.length) return incomplete();
-    for (const row of data ?? []) slots.set(row.id, { dia_semana: row.dia_semana, inicio: row.inicio, fim: row.fim });
-  }
+  type Lesson = { slot_id: string; turma_id: string; disciplina_id: string; professor_id: string; sala_id: string | null; aula_conjunta_turma_id: string | null };
+  type Slot = { id: string; dia_semana: number; inicio: string; fim: string };
+  const partial = (result: { error: unknown; count: number | null; data: unknown[] | null }) => Boolean(result.error) || result.count !== (result.data ?? []).length;
+  const versions = await Promise.all(chunks(otherIds, 50).map((ids) => supabase.from("horario_versoes").select("id", { count: "exact" })
+    .eq("escola_id", escolaId).eq("status", "publicada").in("turma_id", ids).order("id").limit(1000)));
+  if (versions.some(partial)) return incomplete();
+  const versionIds = versions.flatMap((result) => (result.data ?? []) as Array<{ id: string }>).map((row) => row.id);
+  const boards = await Promise.all(chunks(versionIds, 50).map((ids) => supabase.from("quadro_horarios").select("slot_id, turma_id, disciplina_id, professor_id, sala_id, aula_conjunta_turma_id", { count: "exact" })
+    .eq("escola_id", escolaId).in("versao_id", ids).in("professor_id", professorIds).order("id").limit(1000)));
+  if (boards.some(partial)) return incomplete();
+  const lessons = boards.flatMap((result) => (result.data ?? []) as Lesson[]);
+  const slotIds = [...new Set(lessons.map((row) => row.slot_id))];
+  const times = await Promise.all(chunks(slotIds, 100).map((ids) => supabase.from("horario_slots").select("id, dia_semana, inicio, fim").eq("escola_id", escolaId).in("id", ids).order("id")));
+  const slots = new Map(times.flatMap((result) => (result.data ?? []) as Slot[]).map(({ id: slotId, ...time }) => [slotId, time]));
+  if (times.some((result) => result.error) || slots.size !== slotIds.length) return incomplete();
   const involved = new Set([turmaId, ...lessons.map((row) => row.turma_id)]);
   const one = (value: unknown) => Array.isArray(value) ? value[0] ?? null : value ?? null;
   return reply({

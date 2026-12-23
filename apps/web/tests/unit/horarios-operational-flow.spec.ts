@@ -450,30 +450,16 @@ test("horários N3: linha de estado única com data só quando a leitura a traz"
   assert.equal(timetablePublicationLine({status:"sem_horario"}),"Nunca publicado · sem rascunho guardado");
 });
 
-test("horários N3: folha declara impacto, validação do servidor e impossibilidade de retirar",()=>{
-  const diff=diffTimetablePublication(
-    [{slot_id:"a",disciplina_id:"math",professor_id:"p1",sala_id:null}],
-    [{slot_id:"a",disciplina_id:"bio",professor_id:null,sala_id:null}],
-  );
-  const lines=timetablePublicationImpactLines({
-    diff,
-    subjectNames:new Map([["math","Matemática"],["bio","Biologia"]]),
-    teacherNames:new Map([["p1","Ana"]]),
-    conflicts:2,
-    pending:["Pendências da geração por resolver: 1."],
-  }).join("\n");
-  assert.match(lines,/1 tempo\(s\) alterado\(s\), 0 adicionado\(s\), 0 removido\(s\)/);
-  assert.match(lines,/Disciplinas afectadas: Matemática, Biologia\./);
-  assert.match(lines,/Professores afectados: Ana\./);
-  assert.match(lines,/Tempos sem professor: 1\./);
-  assert.match(lines,/Conflitos por resolver: 2\./);
-  assert.match(lines,/verificados pelo servidor ao publicar/);
-  assert.match(lines,/não é possível retirar o horário pela interface/);
-  const validated=timetablePublicationImpactLines({diff,serverValidated:true}).join("\n");
-  assert.match(validated,/Validação do servidor concluída sem conflitos neste momento/);
-  const unavailable=timetablePublicationImpactLines({diff:null}).join("\n");
-  assert.match(unavailable,/Não foi possível comparar com a versão publicada/);
-  assert.doesNotMatch(unavailable,/Sem diferenças/);
+test("horários N3: folha de publicar mostra só o resumo e o que exige atenção",()=>{
+  const lesson=(slot_id:string,disciplina_id:string,professor_id:string|null)=>({slot_id,disciplina_id,professor_id,sala_id:null});
+  const diff=diffTimetablePublication([lesson("a","math","p1")],[lesson("a","bio",null),lesson("b","math","p1")]);
+  assert.deepEqual(timetablePublicationImpactLines({diff}),["2 tempos · 1 alterado, 1 adicionado · 1 sem professor"]);
+  assert.deepEqual(timetablePublicationImpactLines({diff,conflicts:2,pending:["Pendências por resolver: 1"]}).slice(1),["2 conflitos por resolver","Pendências por resolver: 1"]);
+  assert.deepEqual(timetablePublicationImpactLines({diff:diffTimetablePublication(null,[lesson("a","math","p1")])}),["1 tempo · todos com professor"]);
+  const same=[lesson("a","math","p1")];
+  assert.deepEqual(timetablePublicationImpactLines({diff:diffTimetablePublication(same,same)}),["1 tempo · sem alterações · todos com professor"]);
+  // Falha de comparação nunca passa por «sem alterações».
+  assert.deepEqual(timetablePublicationImpactLines({diff:null}),["Não foi possível comparar com o horário publicado."]);
 });
 
 test("horários N3: todos os caminhos de publicar passam pela folha e prova só após servidor",()=>{
@@ -485,7 +471,7 @@ test("horários N3: todos os caminhos de publicar passam pela folha e prova só 
   for(const surface of [editor,director]){
     assert.match(surface,/timetablePublicationImpactLines\(\{diff/);
     assert.match(surface,/readTimetableVersionItems\(/);
-    assert.match(surface,/details,confirmLabel: ?"Publicar horário"|details,confirmLabel:"Publicar horário"/);
+    assert.match(surface,/message,details:attention\.join\("\\n"\)\|\|undefined,confirmLabel: ?"Publicar horário"/);
     assert.match(surface,/Ver como o professor vê/);
     assert.match(surface,/showProposals=\{false\}/);
     assert.doesNotMatch(surface,/O novo horário ficará disponível nos portais/);

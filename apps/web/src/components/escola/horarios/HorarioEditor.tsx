@@ -1177,15 +1177,13 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     }else if(!officialId){
       diff=diffTimetablePublication(null,nextLessons);
     }
-    const subjectNames=new Map<string,string>(aulas.map((aula):[string,string]=>[aula.id,aula.disciplina]));
-    const teacherNames=new Map<string,string>(aulas.filter(aula=>aula.professorId&&aula.professor&&aula.professor!=="—").map((aula):[string,string]=>[aula.professorId as string,aula.professor]));
     const pendingLines:string[]=[];
-    if(pending.length)pendingLines.push(`Pendências da geração por resolver: ${pending.length}.`);
-    if(disciplinasPendentes.length)pendingLines.push(`Disciplinas com carga por completar: ${disciplinasPendentes.map(aula=>aula.disciplina).join(", ")}.`);
-    const details=timetablePublicationImpactLines({diff,subjectNames,teacherNames,conflicts:conflitosCount,pending:pendingLines,serverValidated:validation.current?.ok===true}).join("\n");
+    if(pending.length)pendingLines.push(`Pendências por resolver: ${pending.length}`);
+    if(disciplinasPendentes.length)pendingLines.push(`Carga por completar: ${disciplinasPendentes.map(aula=>aula.disciplina).join(", ")}`);
+    const [message,...attention]=timetablePublicationImpactLines({diff,conflicts:conflitosCount,pending:pendingLines});
     confirmationLock.current=true;
     let accepted=false;
-    try{accepted=await confirm({title: "Publicar horário?",message: "O novo horário ficará disponível para professores e alunos.",details,confirmLabel: "Publicar horário"});}
+    try{accepted=await confirm({title: "Publicar horário?",message,details:attention.join("\n")||undefined,confirmLabel: "Publicar horário"});}
     finally{confirmationLock.current=false;}
     if(!accepted){if(revisionMode)persistence.retry();return;}
     const published=await submitQuadro(nextGrid,"publish");

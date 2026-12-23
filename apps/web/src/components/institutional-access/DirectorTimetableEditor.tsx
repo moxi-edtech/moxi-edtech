@@ -387,11 +387,9 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          try{diff=diffTimetablePublication(await readTimetableVersionItems({...scope,schoolId:snapshot.school_id},snapshot.official_id),items);}
          catch{diff=null;}
        }else diff=diffTimetablePublication(null,items);
-       const subjectNames=new Map<string,string>(snapshot.subjects.map((subject):[string,string]=>[subject.id,subject.nome]));
-       const teacherNames=new Map<string,string>(snapshot.subjects.filter(subject=>subject.professor_id&&subject.professor).map((subject):[string,string]=>[subject.professor_id as string,subject.professor as string]));
-       const pendingLines=pending.length?[`Pendências da geração por resolver: ${pending.length}.`]:[];
-       const details=timetablePublicationImpactLines({diff,subjectNames,teacherNames,pending:pendingLines}).join("\n");
-       if(!(await confirm({title:"Publicar horário?",message:"O novo horário ficará disponível para professores e alunos.",details,confirmLabel:"Publicar horário"})))return false;
+       const pendingLines=pending.length?[`Pendências por resolver: ${pending.length}`]:[];
+       const [message,...attention]=timetablePublicationImpactLines({diff,pending:pendingLines});
+       if(!(await confirm({title:"Publicar horário?",message,details:attention.join("\n")||undefined,confirmLabel:"Publicar horário"})))return false;
      }
      setMessage("");setFailed(false);
      const data=await saveTimetableRevision({...scope,schoolId:snapshot.school_id},snapshot.revision,items,publish?"publish":"draft",snapshot.actor_id);
