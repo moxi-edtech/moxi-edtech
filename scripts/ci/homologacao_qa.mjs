@@ -1,6 +1,7 @@
 // Authenticated QA for the two synthetic schools only. No business writes.
 import {pathToFileURL} from "node:url";
 import path from "node:path";
+import {mkdir} from "node:fs/promises";
 import {setTimeout as sleep} from "node:timers/promises";
 
 export const APP="https://klasse-app-homologacao.fornet069.workers.dev";
@@ -64,6 +65,7 @@ export function validateContext(e){
  require(e.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&e.GITHUB_REF==="refs/heads/main"
   &&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.KLASSE_CF_TARGET==="homologacao","UNAUTHORIZED_QA_CONTEXT");
  require(SHA.test(e.STAGE_HEAD??"")&&validId(e.STAGE_APP_VERSION)&&validId(e.STAGE_AUTH_VERSION),"UNVERIFIED_DEPLOYMENT_IDENTITY");
+ require(e.KLASSE_QA_JOINT_SLOT!=="true"||e.STAGE_PR==="887","JOINT_SLOT_WRONG_CANDIDATE");
  require(!e.CLOUDFLARE_API_TOKEN&&!e.STAGE_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY,"PRIVILEGED_QA_CREDENTIAL_PRESENT");
  require(e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID&&e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET,"ACCESS_SMOKE_CREDENTIALS_MISSING");
  return parseAccounts(e.KLASSE_QA_ACCOUNTS_JSON);
@@ -309,6 +311,78 @@ async function checked(results,identity,label,op){
  try{await op();logCheck(results,identity,label,true);}
  catch(e){logCheck(results,identity,label,false,e instanceof QaFailure?e.code:"BROWSER_OR_TRANSPORT_FAILURE");}
 }
+// Fixed permanent, synthetic Alfa classes from the timetable QA fixture.
+// No mutation permitted by the shared browser request guard.
+export const JOINT_SLOT_FIXTURES={origin:"4b0872d9-9823-4eb7-9ec1-65fd1e803697",linked:"1aff0640-403b-4fa2-befa-6123becde003",eligible:"de088696-60e1-4616-86d5-e5e233c07242",incompatible:"4b2e909e-a471-448c-a6b1-010af47719e3"};
+async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
+ require(school.school_id===SCHOOLS.alfa.school_id&&validId(yearId),"JOINT_SLOT_SCOPE_MISMATCH");
+ const snapshots=async()=>{
+   const keys=Object.values(JOINT_SLOT_FIXTURES);
+   const records=[];
+   for(const turma of keys){
+     const read=await get(context,`/api/escolas/${school.school_id}/horarios/quadro?`+new URLSearchParams({editor:"1",turma_id:turma,ano_letivo_id:yearId}),access);
+     statusCode(read.status,[200]);require(read.body?.ok===true&&read.body.data?.official_id&&!read.body.data?.draft_id&&read.body.data?.school_id===school.school_id,"JOINT_SLOT_FIXTURE_UNAVAILABLE");
+     records.push([turma,read.body.data.revision,read.body.data.items]);
+   }
+   return JSON.stringify(records);
+ };
+ const before=await snapshots();
+ const roster=await get(context,rosterPath(school),access);
+ statusCode(roster.status,[200]);
+ require(roster.body?.items?.some(t=>t.id===JOINT_SLOT_FIXTURES.origin),"JOINT_SLOT_ORIGIN_NOT_IN_ROSTER");
+ const step=async(code,op)=>{try{return await op();}catch(e){if(e instanceof QaFailure)throw e;throw new QaFailure(code);}};
+ const proofDir=path.join(process.env.RUNNER_TEMP,"klasse-qa-slot-proof");
+ await mkdir(proofDir,{recursive:true});
+ let writes=0;
+ const observe=req=>{if(req.method()!=="GET"&&req.method()!=="HEAD"&&req.method()!=="OPTIONS"&&new URL(req.url()).pathname.includes("/horarios/"))writes++;};
+ page.on("request",observe);
+ try{
+  await page.setViewportSize({width,height:900});
+  await step("JOINT_SLOT_OPEN_WORKSPACE",()=>positivePage(page,school,"/operacoes/horarios/quadro"));
+  // At narrow viewport the class list is an article, not a table row.
+  const row=page.locator(`[data-timetable-class="${JOINT_SLOT_FIXTURES.origin}"]:visible`);
+  await step("JOINT_SLOT_ORIGIN_NOT_VISIBLE",()=>row.waitFor({state:"visible",timeout:15000}));
+  require(await row.count()===1,"JOINT_SLOT_ORIGIN_NOT_UNIQUE");
+  const originText=await row.textContent();
+  require(/Turma S\b/.test(originText??"")&&/Econ[oó]m.*Jur[ií]dic/i.test(originText??""),"JOINT_SLOT_ORIGIN_LABEL_INCOMPLETE");
+  await step("JOINT_SLOT_EDIT_ACTION_UNAVAILABLE",()=>row.getByRole("button",{name:"Editar horário",exact:true}).click({timeout:15000}));
+  const map=page.locator("summary").filter({hasText:/Mapa de aulas conjuntas/});
+  await step("JOINT_SLOT_MAP_NOT_VISIBLE",()=>map.waitFor({timeout:20000}));
+  const mapLabel=await map.textContent();
+  require(/Turma T\b/.test(mapLabel??"")&&/Ciências Humanas/i.test(mapLabel??""),"JOINT_SLOT_MAP_LINK_LABEL_INCOMPLETE");
+  if(width===390){
+    await step("JOINT_SLOT_DAY_MODE_UNAVAILABLE",()=>page.getByRole("button",{name:"Por dia",exact:true}).click({timeout:10000}));
+    await step("JOINT_SLOT_FRIDAY_UNAVAILABLE",()=>page.getByRole("button",{name:"Sexta",exact:true}).click({timeout:10000}));
+  }else await step("JOINT_SLOT_WEEK_MODE_UNAVAILABLE",()=>page.getByRole("button",{name:"Semana",exact:true}).click({timeout:10000}));
+  const slot=page.getByRole("group",{name:/Sexta.*10:10.*10:55.*História/});
+  await step("JOINT_SLOT_TIME_NOT_VISIBLE",()=>slot.waitFor({timeout:15000}));
+  const slotKey=await slot.getAttribute("data-timetable-slot");
+  require(!!slotKey,"JOINT_SLOT_KEY_MISSING");
+  const trigger=slot.getByRole("button",{name:"Juntar com outra turma",exact:true});
+  await step("JOINT_SLOT_JOIN_ACTION_UNAVAILABLE",()=>trigger.click({timeout:10000}));
+  const panel=page.getByRole("region",{name:"Juntar com outra turma",exact:true});
+  await step("JOINT_SLOT_PANEL_NOT_VISIBLE",()=>panel.waitFor({timeout:15000}));
+  require(await panel.evaluate(el=>el.closest("[data-joint-context]")?.getAttribute("data-joint-context"))===slotKey,"JOINT_SLOT_PANEL_NOT_ATTACHED");
+  if(width===390)require(await panel.evaluate(el=>el.closest("[data-timetable-slot]")?.getAttribute("data-timetable-slot"))===slotKey,"JOINT_SLOT_MOBILE_NOT_IN_CELL");
+  const eligible=panel.getByRole("button",{name:/(?=.*Turma U\b)(?=.*Econ[oó]m.*Jur[ií]dic)/i});
+  await step("JOINT_SLOT_COMPATIBLE_PEER_NOT_VISIBLE",()=>eligible.waitFor({timeout:30000}));
+  require(await panel.getByRole("button",{name:/Turma [QT]/}).count()===0,"JOINT_SLOT_INCOMPATIBLE_VISIBLE");
+  require(await panel.getByText("Ver outras turmas",{exact:true}).count()===0,"JOINT_SLOT_GENERIC_ROSTER_VISIBLE");
+  await step("JOINT_SLOT_PEER_SELECTION_FAILED",()=>eligible.click({timeout:15000}));
+  await step("JOINT_SLOT_CONTEXT_TEXT_MISSING",()=>panel.getByText(/História · Sexta · 10:10\s*[–-]\s*10:55/).first().waitFor({timeout:15000}));
+  await panel.screenshot({path:path.join(proofDir,`${role}-${width}.png`),animations:"disabled"});
+  await panel.getByRole("button",{name:"Fechar",exact:true}).click();
+  await panel.waitFor({state:"hidden"});
+  await page.waitForFunction(key=>document.activeElement?.closest("button[data-joint-slot]")?.getAttribute("data-joint-slot")===key,slotKey,{timeout:5000});
+  require(writes===0,"JOINT_SLOT_PREVIEW_ATTEMPTED_WRITE");
+  require(await snapshots()===before,"JOINT_SLOT_PREVIEW_CHANGED_REVISION");
+ }catch(e){
+   // Capture only the synthetic school's authenticated timetable, never login or any other host.
+   const u=new URL(page.url());
+   if(u.origin===APP&&u.pathname.startsWith("/escola/")&&(u.pathname.includes(school.slug)||u.pathname.includes(school.school_id)))await page.screenshot({path:path.join(proofDir,`${role}-${width}-failed.png`),animations:"disabled"}).catch(()=>{});
+   throw e;
+ }finally{page.off("request",observe);await page.setViewportSize({width:1280,height:900});}
+}
 async function runRole(browser,results,schoolName,school,foreign,role,access,assignmentEvidence,finance){
  const identity=schoolName+"/"+role;
  const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1280,height:900},acceptDownloads:false});
@@ -338,6 +412,9 @@ async function runRole(browser,results,schoolName,school,foreign,role,access,ass
    });
    if(DIRECTORS.has(role)){
     await checked(results,identity,"own-timetable-page",()=>positivePage(page,school,"/operacoes/horarios/quadro"));
+    if(process.env.KLASSE_QA_JOINT_SLOT==="true"&&schoolName==="alfa"&&(role==="diretor"||role==="diretor_pedagogico")){
+      for(const width of [1280,390])await checked(results,identity,"joint-slot-context-"+width,()=>certifyJointSlotUx(page,context,school,yearId,role,access,width));
+    }
     await checked(results,identity,"own-class-directory",async()=>{
      require(rosterNames.length===school.class_ids.length,"OWN_CLASS_BASELINE_UNAVAILABLE");
      await positivePage(page,school,"/operacoes/turmas",rosterNames);
