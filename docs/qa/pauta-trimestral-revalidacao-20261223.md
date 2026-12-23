@@ -18,7 +18,7 @@
 4. Deploy web da revisão certificada. Não há replay histórico.
 5. Se necessário, reverter em ordem inversa, usando exclusivamente os candidatos `_revert.sql`, guardados por digest. O ensaio integral de reversão está **pendente**; não deve ser anunciado como aprovado.
 
-Contratos esperados dos corpos: revalidação `73ccad71a3e23cc4436c249026db4d8d` (concluir); avisos matrícula `165525a32de929ed86a191a4cc3117f0`; conclusão `6ab18ac1e2f55f478b141637798904a8`. Instalação apenas após aprovação explícita da versão certificada.
+Contratos esperados dos corpos: revalidação `73ccad71a3e23cc4436c249026db4d8d` (concluir); avisos matrícula `a797739e458dbe9e52794302c49659d7`; conclusão `95e6fd9ac63edf220e49554456fa0d80`. Instalação apenas após aprovação explícita da versão certificada.
 
 ## Gates ainda por concluir
 
@@ -28,3 +28,6 @@ Contratos esperados dos corpos: revalidação `73ccad71a3e23cc4436c249026db4d8d`
 - Ensaio inverso integral, sem regressão de ACL e sem alterar dados produtivos.
 
 Não promover a main antes dos gates e autorização.
+
+### Rehearsal 23/12
+O primeiro ensaio aprovado falhou fechado no guard de reversão da notificação. Medição real de `pg_proc.prosrc` na transação descartável identificou os digests acima (incluem quebras de linha da definição); corrigido exclusivamente o guard inverso. O ensaio não instalou nada em homologação.

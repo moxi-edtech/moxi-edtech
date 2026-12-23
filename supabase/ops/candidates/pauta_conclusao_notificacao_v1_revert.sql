@@ -4,7 +4,7 @@ SET LOCAL lock_timeout='2s';
 DO $pre$
 BEGIN
  IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.trg_evento_notas_lancadas_fn(public.eventos)'))
-    IS DISTINCT FROM '6ab18ac1e2f55f478b141637798904a8' THEN RAISE EXCEPTION 'PAUTA_CONCLUSION_NOTICE_REVERT_PREDECESSOR_CHANGED'; END IF;
+    IS DISTINCT FROM '95e6fd9ac63edf220e49554456fa0d80' THEN RAISE EXCEPTION 'PAUTA_CONCLUSION_NOTICE_REVERT_PREDECESSOR_CHANGED'; END IF;
 END $pre$;
 CREATE OR REPLACE FUNCTION public.trg_evento_notas_lancadas_fn(ev eventos)
  RETURNS void

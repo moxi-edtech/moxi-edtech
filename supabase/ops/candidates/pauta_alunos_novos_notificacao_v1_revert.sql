@@ -6,7 +6,7 @@ DO $pre$
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
   WHERE n.nspname='klasse_private' AND p.proname='notify_pauta_alunos_novos'
-   AND p.pronargs=0 AND md5(btrim(p.prosrc))='165525a32de929ed86a191a4cc3117f0')
+   AND p.pronargs=0 AND md5(btrim(p.prosrc))='a797739e458dbe9e52794302c49659d7')
  OR NOT EXISTS(SELECT 1 FROM pg_trigger t
   WHERE t.tgrelid='public.matriculas'::regclass AND t.tgname='trg_pauta_alunos_novos'
    AND t.tgfoid=to_regprocedure('klasse_private.notify_pauta_alunos_novos()') AND t.tgdeferrable AND t.tginitdeferred)
