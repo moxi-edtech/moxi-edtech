@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
       joint_slot_qa:
-        description: "Certificar a #887: microacções contextuais, mapa e pares sintéticos (só leitura)"
+        description: "Certificar #887 ou #896: microacções contextuais, mapa e pares sintéticos (só leitura)"
         type: boolean
         default: false
       perimeter_only:
@@ -83,7 +83,7 @@ jobs:
           JOINT_SLOT_QA: ${{ inputs.joint_slot_qa }}
         run: |
           if [[ "$LIFECYCLE_QA" == true ]]; then test "$STAGE_PR" = 789; test "$LIFECYCLE_AUTHENTICATED_QA" = true; fi
-          if [[ "$JOINT_SLOT_QA" == true ]]; then test "$STAGE_PR" = 887; test "$LIFECYCLE_AUTHENTICATED_QA" = true; fi
+          if [[ "$JOINT_SLOT_QA" == true ]]; then [[ "$STAGE_PR" == 887 || "$STAGE_PR" == 896 ]]; test "$LIFECYCLE_AUTHENTICATED_QA" = true; fi
           python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_homologacao.py'
           node --test scripts/ci/test_homologacao_qa.mjs
           python3 scripts/ci/cloudflare_homologacao.py candidate

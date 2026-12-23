@@ -65,7 +65,7 @@ export function validateContext(e){
  require(e.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&e.GITHUB_REF==="refs/heads/main"
   &&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.KLASSE_CF_TARGET==="homologacao","UNAUTHORIZED_QA_CONTEXT");
  require(SHA.test(e.STAGE_HEAD??"")&&validId(e.STAGE_APP_VERSION)&&validId(e.STAGE_AUTH_VERSION),"UNVERIFIED_DEPLOYMENT_IDENTITY");
- require(e.KLASSE_QA_JOINT_SLOT!=="true"||e.STAGE_PR==="887","JOINT_SLOT_WRONG_CANDIDATE");
+ require(e.KLASSE_QA_JOINT_SLOT!=="true"||["887","896"].includes(e.STAGE_PR),"JOINT_SLOT_WRONG_CANDIDATE");
  require(!e.CLOUDFLARE_API_TOKEN&&!e.STAGE_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY,"PRIVILEGED_QA_CREDENTIAL_PRESENT");
  require(e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID&&e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET,"ACCESS_SMOKE_CREDENTIALS_MISSING");
  return parseAccounts(e.KLASSE_QA_ACCOUNTS_JSON);
@@ -338,7 +338,8 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
  page.on("request",observe);
  try{
   await page.setViewportSize({width,height:900});
-  await step("JOINT_SLOT_OPEN_WORKSPACE",()=>positivePage(page,school,"/operacoes/horarios/quadro"));
+  const consolidated=process.env.STAGE_PR==="896";
+  await step("JOINT_SLOT_OPEN_WORKSPACE",()=>positivePage(page,school,role==="secretaria"?"/horarios/quadro":"/operacoes/horarios/quadro"));
   // At narrow viewport the class list is an article, not a table row.
   const row=page.locator(`[data-timetable-class="${JOINT_SLOT_FIXTURES.origin}"]:visible`);
   await step("JOINT_SLOT_ORIGIN_NOT_VISIBLE",()=>row.waitFor({state:"visible",timeout:15000}));
@@ -346,29 +347,35 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
   const originText=await row.textContent();
   require(/Turma S\b/.test(originText??"")&&/Econ[oó]m.*Jur[ií]dic/i.test(originText??""),"JOINT_SLOT_ORIGIN_LABEL_INCOMPLETE");
   await step("JOINT_SLOT_EDIT_ACTION_UNAVAILABLE",()=>row.getByRole("button",{name:"Editar horário",exact:true}).click({timeout:15000}));
-  const map=page.locator("summary").filter({hasText:/Mapa de aulas conjuntas/});
+  const editor=consolidated?page.getByRole("dialog"):page;
+  if(consolidated)await step("JOINT_SLOT_EDITOR_NOT_VISIBLE",()=>editor.waitFor({timeout:20000}));
+  const map=editor.locator("summary").filter({hasText:/Mapa de aulas conjuntas/});
   await step("JOINT_SLOT_MAP_NOT_VISIBLE",()=>map.waitFor({timeout:20000}));
+  await step("JOINT_SLOT_MAP_LINK_LABEL_INCOMPLETE",()=>map.filter({hasText:/Turma T\b/}).filter({hasText:/Ciências Humanas/i}).waitFor({timeout:15000}));
   const mapLabel=await map.textContent();
   require(/Turma T\b/.test(mapLabel??"")&&/Ciências Humanas/i.test(mapLabel??""),"JOINT_SLOT_MAP_LINK_LABEL_INCOMPLETE");
   if(width===390){
-    await step("JOINT_SLOT_DAY_MODE_UNAVAILABLE",()=>page.getByRole("button",{name:"Por dia",exact:true}).click({timeout:10000}));
-    await step("JOINT_SLOT_FRIDAY_UNAVAILABLE",()=>page.getByRole("button",{name:"Sexta",exact:true}).click({timeout:10000}));
-  }else await step("JOINT_SLOT_WEEK_MODE_UNAVAILABLE",()=>page.getByRole("button",{name:"Semana",exact:true}).click({timeout:10000}));
-  const slot=page.getByRole("group",{name:/Sexta.*10:10.*10:55.*História/});
+    await step("JOINT_SLOT_DAY_MODE_UNAVAILABLE",()=>editor.getByRole("button",{name:"Por dia",exact:true}).click({timeout:10000}));
+    await step("JOINT_SLOT_FRIDAY_UNAVAILABLE",()=>editor.getByRole("button",{name:"Sexta",exact:true}).click({timeout:10000}));
+  }else await step("JOINT_SLOT_WEEK_MODE_UNAVAILABLE",()=>editor.getByRole("button",{name:"Semana",exact:true}).click({timeout:10000}));
+  const slot=editor.getByRole("group",{name:/Sexta.*10:10.*10:55.*História/});
   await step("JOINT_SLOT_TIME_NOT_VISIBLE",()=>slot.waitFor({timeout:15000}));
   const slotKey=await slot.getAttribute("data-timetable-slot");
   require(!!slotKey,"JOINT_SLOT_KEY_MISSING");
-  const trigger=slot.getByRole("button",{name:"Juntar com outra turma",exact:true});
+  const menu=slot.getByRole("button",{name:/^Acções da aula/});
+  if(consolidated&&await menu.count())await step("JOINT_SLOT_MENU_UNAVAILABLE",()=>menu.click({timeout:10000}));
+  const trigger=(consolidated&&width!==390?editor:slot).getByRole("button",{name:"Juntar com outra turma",exact:true});
   await step("JOINT_SLOT_JOIN_ACTION_UNAVAILABLE",()=>trigger.click({timeout:10000}));
-  const panel=page.getByRole("region",{name:"Juntar com outra turma",exact:true});
+  const panel=editor.getByRole("region",{name:"Juntar com outra turma",exact:true});
   await step("JOINT_SLOT_PANEL_NOT_VISIBLE",()=>panel.waitFor({timeout:15000}));
   require(await panel.evaluate(el=>el.closest("[data-joint-context]")?.getAttribute("data-joint-context"))===slotKey,"JOINT_SLOT_PANEL_NOT_ATTACHED");
   if(width===390)require(await panel.evaluate(el=>el.closest("[data-timetable-slot]")?.getAttribute("data-timetable-slot"))===slotKey,"JOINT_SLOT_MOBILE_NOT_IN_CELL");
-  const eligible=panel.getByRole("button",{name:/(?=.*Turma U\b)(?=.*Econ[oó]m.*Jur[ií]dic)/i});
+  const eligible=panel.getByRole(consolidated?"checkbox":"button",{name:/(?=.*Turma U\b)(?=.*Econ[oó]m.*Jur[ií]dic)/i});
   await step("JOINT_SLOT_COMPATIBLE_PEER_NOT_VISIBLE",()=>eligible.waitFor({timeout:30000}));
-  require(await panel.getByRole("button",{name:/Turma [QT]/}).count()===0,"JOINT_SLOT_INCOMPATIBLE_VISIBLE");
+  require(await panel.getByRole(consolidated?"checkbox":"button",{name:/Turma [QT]/}).count()===0,"JOINT_SLOT_INCOMPATIBLE_VISIBLE");
   require(await panel.getByText("Ver outras turmas",{exact:true}).count()===0,"JOINT_SLOT_GENERIC_ROSTER_VISIBLE");
-  await step("JOINT_SLOT_PEER_SELECTION_FAILED",()=>eligible.click({timeout:15000}));
+  if(consolidated)require(await panel.getByText(/Turma Q\b/).count()===0,"JOINT_SLOT_BLOCKED_LABEL_VISIBLE");
+  await step("JOINT_SLOT_PEER_SELECTION_FAILED",()=>consolidated?eligible.check({timeout:15000}):eligible.click({timeout:15000}));
   await step("JOINT_SLOT_CONTEXT_TEXT_MISSING",()=>panel.getByText(/História · Sexta · 10:10\s*[–-]\s*10:55/).first().waitFor({timeout:15000}));
   await panel.screenshot({path:path.join(proofDir,`${role}-${width}.png`),animations:"disabled"});
   await panel.getByRole("button",{name:"Fechar",exact:true}).click();
@@ -410,11 +417,12 @@ async function runRole(browser,results,schoolName,school,foreign,role,access,ass
     const res=await get(context,gradePath(school),access);
     statusCode(res.status,[200]);assertGradeSummary(res.body,school);
    });
+   if(process.env.KLASSE_QA_JOINT_SLOT==="true"&&schoolName==="alfa"&&(role==="diretor"||role==="diretor_pedagogico"||(role==="secretaria"&&process.env.STAGE_PR==="896"))){
+     for(const width of [1280,390])await checked(results,identity,"joint-slot-context-"+width,()=>certifyJointSlotUx(page,context,school,yearId,role,access,width));
+   }
    if(DIRECTORS.has(role)){
     await checked(results,identity,"own-timetable-page",()=>positivePage(page,school,"/operacoes/horarios/quadro"));
-    if(process.env.KLASSE_QA_JOINT_SLOT==="true"&&schoolName==="alfa"&&(role==="diretor"||role==="diretor_pedagogico")){
-      for(const width of [1280,390])await checked(results,identity,"joint-slot-context-"+width,()=>certifyJointSlotUx(page,context,school,yearId,role,access,width));
-    }
+
     await checked(results,identity,"own-class-directory",async()=>{
      require(rosterNames.length===school.class_ids.length,"OWN_CLASS_BASELINE_UNAVAILABLE");
      await positivePage(page,school,"/operacoes/turmas",rosterNames);
