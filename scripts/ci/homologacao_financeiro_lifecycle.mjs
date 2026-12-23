@@ -2,7 +2,6 @@
 // candidate source or arbitrary targets. Business changes use canonical HTTP routes.
 import {pathToFileURL} from "node:url";
 import path from "node:path";
-import {randomUUID} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {readFile} from "node:fs/promises";
 import {setTimeout as sleep} from "node:timers/promises";
@@ -31,7 +30,7 @@ export function checkRecoveryScope(row,f){
 }
 export const marker=(run,n)=>{need(/^[0-9]+-[0-9]+$/.test(run)&&Object.hasOwn(FIXTURES,n),"RUN_ID");return "QA-FIN-"+run+"-"+n;};
 export function csvFor(tag,value,invalid=false){
- need(/^QA-FIN-[0-9]+-[0-9]+-(alfa|beta)(?:-parse|-partial|-ui-parse)?$/.test(tag)&&[25000,35000].includes(value),"UPLOAD_SCOPE");
+ need(/^QA-FIN-[0-9]+-[0-9]+-(alfa|beta)(?:-parse|-partial|-ui-parse|-receipt)?$/.test(tag)&&[25000,35000].includes(value),"UPLOAD_SCOPE");
  const amount=value===25000?"25.000,00":"35.000,00";
  return "Data;Descrição;Referência;Valor\n10/12/2026;"+tag+";"+tag+";"+amount+"\n"+(invalid?"11/12/2026;"+tag+"-invalid;invalid;abc\n":"");
 }
@@ -39,7 +38,7 @@ export function safeConfirm(f,tx,student,debt){
  need(Object.values(FIXTURES).includes(f)&&isId(tx)&&f.students.includes(student)&&isId(debt),"CONFIRM_SCOPE");
  return {transacaoId:tx,alunoId:student,mensalidadeId:debt};
 }
-const readTables=new Set(["escola_users","alunos","mensalidades","pagamentos","financeiro_transacoes_importadas","financeiro_ledger"]);
+const readTables=new Set(["escola_users","alunos","mensalidades","pagamentos","financeiro_transacoes_importadas","financeiro_ledger","documentos_emitidos","aluno_encarregados","fecho_caixa"]);
 class Reader{
  constructor(key,fixture){this.key=key;this.fixture=fixture;this.token=null;}
  async req(relative,{method="GET",body}={}){
@@ -222,12 +221,129 @@ async function scenario({browser,accounts,key,access,n,run,foreignTx=null}){
   finally{if(sec)await sec.context.close();await r.close();}
  }
 }
+
+const ISSUE="/api/financeiro/recibos/emitir",CLOSE="/api/financeiro/fecho/declarar",APPROVE="/api/financeiro/fecho/aprovar";
+export const RESIDUAL_CLOSE_DATE="2026-12-10";
+export function residualClosePayload(f){
+ need(Object.values(FIXTURES).includes(f),"CLOSE_SCOPE");
+ return {escolaId:f.school,day_key:RESIDUAL_CLOSE_DATE,declared:{cash:0,tpa:0,transfer:0,mcx:0}};
+}
+export function safeReceiptPath(doc){
+ need(isId(doc),"RECEIPT_ID");
+ return "/aluno/documentos/"+doc+"/recibo/print";
+}
+const safeFailure=e=>e instanceof Stop?e.code:e?.name==="TimeoutError"?"QA_TIMEOUT":"UNEXPECTED_FAILURE";
+async function residualReceipt({browser,accounts,key,access,n,run}){
+ const f=FIXTURES[n],s=accounts[n],student=f.students[0],tag=marker(run,n)+"-receipt",r=new Reader(key,f);
+ let sec,tx,mid,doc,failed=false;
+ const post=(session,url,data,k)=>http(session,access,url,{method:"POST",data,headers:{"Idempotency-Key":k}});
+ const trans=async()=>ok(await http(sec,access,TX),"RECEIPT_TX").transactions;
+ const payments=async()=>r.read("pagamentos","id,escola_id,aluno_id,status,valor_pago,fiscal_documento_id,evidence_url",{aluno_id:"eq."+student,evidence_url:"eq.extrato-bancario:"+tx});
+ const readDebt=async()=>one(await r.read("mensalidades","id,aluno_id,status,valor_pago_total",{id:"eq."+mid}),"RECEIPT_DEBT");
+ try{
+  await r.login(s.accounts.secretaria,"secretaria");await sleep(16000);sec=await browserLogin(browser,s,"secretaria",access);await sec.page.goto("about:blank");
+  safeContact(one(await r.read("alunos","id,escola_id,telefone,encarregado_telefone,telefone_responsavel,responsavel_contato,email,encarregado_email",{id:"eq."+student}),"RECEIPT_CONTACT"),f);
+  need((await r.read("aluno_encarregados","id",{aluno_id:"eq."+student})).length===0,"RECEIPT_GUARDIAN_CONTACT_UNKNOWN");
+  const debt=ok(await http(sec,access,"/api/financeiro/conciliacao/propinas?alunoId="+student),"RECEIPT_OPEN_DEBT").propinas;
+  need(Array.isArray(debt)&&debt.length&&isId(debt[0].id)&&debt[0].saldo===f.value,"RECEIPT_DEBT_SCOPE");mid=debt[0].id;
+  need((await r.read("documentos_emitidos","id",{mensalidade_id:"eq."+mid,tipo:"eq.recibo"})).length===0,"RECEIPT_ALREADY_EXISTS");
+  const u=ok(await http(sec,access,UP,{method:"POST",multipart:{file:{name:tag+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(tag,f.value))},banco:"BAI",conta:tag}}),"RECEIPT_IMPORT");
+  need(u.importados===1,"RECEIPT_IMPORT_COUNT");
+  tx=one((await trans()).filter(x=>x.referencia===tag&&Number(x.valor)===f.value),"RECEIPT_TX_SCOPE").id;
+  const verified=safeConfirm(f,tx,student,mid);
+  ok(await post(sec,CONF,verified,tag+"-confirm"),"RECEIPT_CONFIRM");
+  const payment=one((await payments()).filter(x=>x.status==="settled"),"RECEIPT_PAYMENT");
+  need(payment.fiscal_documento_id===null&&Number(payment.valor_pago)===f.value,"RECEIPT_PAYMENT_SCOPE");
+  const issued=ok(await post(sec,ISSUE,{mensalidadeId:mid},tag+"-issue"),"ISSUE_RECEIPT");
+  doc=issued.doc_id;need(isId(doc)&&issued.fiscal===null&&issued.print?.aluno_nome,"OPERATIONAL_RECEIPT_ONLY");
+  const row=one(await r.read("documentos_emitidos","id,aluno_id,mensalidade_id,tipo,revoked_at",{id:"eq."+doc}),"ISSUED_RECEIPT_ROW");
+  need(row.aluno_id===student&&row.mensalidade_id===mid&&row.tipo==="recibo"&&row.revoked_at===null,"RECEIPT_OWNERSHIP");
+  check(n,"individual receipt issued through real route");
+  await sleep(16000);const pupil=await browserLogin(browser,s,"aluno",access);
+  try{
+   const res=ok(await http(pupil,access,"/api/aluno/financeiro?fromAno=2026&toAno=2027&studentId="+student),"OWN_RECEIPT");
+   need(res.mensalidades?.some(x=>x.id===mid&&x.recibo_id===doc),"RECEIPT_LINK_MISSING");
+   const page=await pupil.page.goto(APP+safeReceiptPath(doc),{waitUntil:"domcontentloaded"});
+   need(page?.status()===200,"RECEIPT_PRINT_HTTP");
+   await pupil.page.getByText("Recibo de Pagamento",{exact:true}).first().waitFor({state:"visible",timeout:20000});
+   const body=await pupil.page.locator("body").innerText();
+   need(body.includes(issued.print.aluno_nome)&&body.includes(issued.print.escola_nome),"RECEIPT_PRINT_IDENTITY");
+   const file=path.join(process.env.RUNNER_TEMP,"qa-receipt-"+n+".pdf");
+   const pdf=await pupil.page.pdf({path:file,printBackground:true,format:"A4"});
+   const txt=execFileSync("pdftotext",[file,"-"],{encoding:"utf8",timeout:15000});
+   need(pdf.subarray(0,5).toString()==="%PDF-"&&txt.includes("Recibo de Pagamento")&&txt.includes(issued.print.aluno_nome),"RECEIPT_PDF_CONTENT");check(n,"student receipt linkage and printable PDF");
+  }finally{await pupil.context.close();}
+  await sleep(16000);const foreign=await browserLogin(browser,accounts[n==="alfa"?"beta":"alfa"],"aluno",access);
+  try{
+   const other=await foreign.page.goto(APP+safeReceiptPath(doc),{waitUntil:"domcontentloaded"});
+   const content=await foreign.page.locator("body").innerText();
+   need([403,404].includes(other?.status())||/Documento não encontrado|Sem permissão/.test(content),"FOREIGN_RECEIPT_NOT_DENIED");
+   need(!content.includes(issued.print.aluno_nome)&&!content.includes("Recibo de Pagamento"),"FOREIGN_RECEIPT_LEAK");
+   check(n,"other school student receipt denied");
+  }finally{await foreign.context.close();}
+ }catch(e){failed=true;console.log("NOT_PROVEN "+n+" receipt "+safeFailure(e));}
+ finally{
+  try{
+   if(sec&&tx&&mid){
+    const live=(await payments()).filter(x=>x.status==="settled");
+    need(live.length<=1,"RECEIPT_CLEANUP_NONUNIQUE");
+    if(live.length){need(live[0].fiscal_documento_id===null,"RECEIPT_UNEXPECTED_FISCAL");ok(await post(sec,reversalPath(live[0].id),{motivo:tag},tag+"-reverse"),"RECEIPT_REVERSE");}
+    const debt=await readDebt();need(debt.status==="pendente"&&Number(debt.valor_pago_total)===0,"RECEIPT_DEBT_NOT_RESTORED");
+    need((await payments()).every(x=>x.status==="voided"),"RECEIPT_CLEANUP_UNCERTAIN");
+    need(one((await trans()).filter(x=>x.id===tx),"RECEIPT_TX_AFTER").status==="pendente","RECEIPT_TX_NOT_REOPENED");
+    check(n,"receipt payment restored");
+    if(doc){
+     const documents=await r.read("documentos_emitidos","id,revoked_at",{id:"eq."+doc});
+     if(documents.length===1&&documents[0].revoked_at!==null)check(n,"receipt revoked after reversal");
+     else{failed=true;console.log("NOT_PROVEN "+n+" receipt revocation after reversal");}
+    }
+   }
+  }finally{if(sec)await sec.context.close();await r.close();}
+ }
+ return !failed;
+}
+async function residualClose({browser,accounts,key,access,n,run}){
+ const f=FIXTURES[n],s=accounts[n],tag=marker(run,n)+"-close",r=new Reader(key,f);let sec,approver,foreign;
+ const p=residualClosePayload(f),lookup=CLOSE+"?date="+RESIDUAL_CLOSE_DATE;
+ const post=(session,url,data,k)=>http(session,access,url,{method:"POST",data,headers:{"Idempotency-Key":k}});
+ try{
+  await r.login(s.accounts.secretaria,"secretaria");
+  need((await r.read("pagamentos","id",{day_key:"eq."+RESIDUAL_CLOSE_DATE})).length===0,"HISTORICAL_CLOSE_NOT_EMPTY");
+  await sleep(16000);sec=await browserLogin(browser,s,"secretaria",access);await sec.page.goto("about:blank");
+  const existing=ok(await http(sec,access,lookup),"CLOSE_LOOKUP").data;
+  need(existing===null,"HISTORICAL_CLOSE_ALREADY_EXISTS");
+  const declared=ok(await post(sec,CLOSE,p,tag+"-declare"),"CLOSE_DECLARE").data;
+  need(isId(declared.id)&&declared.escola_id===f.school&&declared.day_key===RESIDUAL_CLOSE_DATE&&declared.status==="declared"&&declared.revision===1,"CLOSE_DECLARED");
+  for(const k of ["system_cash","system_tpa","system_transfer","system_mcx","system_other","system_other_count"])need(Number(declared[k])===0,"CLOSE_WRONG_DAY");
+  check(n,"historical bank day formal close snapshot excludes later reconciliation");
+  const decision={escolaId:f.school,fecho_id:declared.id,aprovacao:"approved",justificativa:tag,meta:{expected_revision:declared.revision}};
+  denied(await post(sec,APPROVE,decision,tag+"-self"),"CLOSE_SELF");check(n,"secretary cannot approve own closure");
+  await sleep(16000);foreign=await browserLogin(browser,accounts[n==="alfa"?"beta":"alfa"],"admin_financeiro",access);await foreign.page.goto("about:blank");
+  const cross=await post(foreign,APPROVE,decision,tag+"-foreign");need([403,404,409].includes(cross.status)&&cross.body?.ok!==true,"FOREIGN_CLOSE");
+  check(n,"foreign school approval denied");
+  await foreign.context.close();foreign=null;
+  await sleep(16000);approver=await browserLogin(browser,s,"admin_financeiro",access);await approver.page.goto("about:blank");
+  const approved=ok(await post(approver,APPROVE,decision,tag+"-approve"),"CLOSE_APPROVE").data;
+  need(approved.id===declared.id&&approved.escola_id===f.school&&approved.status==="approved"&&approved.approved_by!==declared.declared_by,"CLOSE_APPROVAL_SCOPE");
+  const after=ok(await http(sec,access,lookup),"CLOSE_READBACK").data;
+  need(after.id===declared.id&&after.status==="approved"&&after.revision===declared.revision,"CLOSE_NOT_PERSISTED");
+  check(n,"independent financial approval and formal close saved");
+  return true;
+ }catch(e){console.log("NOT_PROVEN "+n+" formal close "+safeFailure(e));return false;}
+ finally{if(foreign)await foreign.context.close();if(approver)await approver.context.close();if(sec)await sec.context.close();await r.close();}
+}
+
 async function main(){
  const env=validate(process.env),access={"cf-access-client-id":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,"cf-access-client-secret":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET};
- const run=process.env.GITHUB_RUN_ID+"-"+process.env.GITHUB_RUN_ATTEMPT;marker(run,"alfa");
+ const run=process.env.GITHUB_RUN_ID+"-"+process.env.GITHUB_RUN_ATTEMPT;marker(run,"alfa");const residual=process.env.FINANCE_RESIDUAL_QA==="true";
  for(const k of ["KLASSE_QA_ACCOUNTS_JSON","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET","DEBUG","PWDEBUG"])delete process.env[k];
  const browserEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(TOKEN|SECRET|PASSWORD|CREDENTIAL|KEY)$/i.test(k)));
  const {chromium}=await import(pathToFileURL(path.join(process.env.RUNNER_TEMP,"klasse-qa/node_modules/playwright/index.mjs")).href);const browser=await chromium.launch({headless:true,env:browserEnv});
- try{const a=await scenario({browser,...env,access,n:"alfa",run});await sleep(16000);const b=await scenario({browser,...env,access,n:"beta",run,foreignTx:a.tx});console.log("NOT_PROVEN formal cash closing workflow, guardian, external SMS/receipt delivery, real bank samples; no external contact permitted.");need(a.uiProven&&b.uiProven,"BROWSER_UPLOAD_NOT_PROVEN");}finally{await browser.close();}
+ try{
+ if(residual){
+  let all=true;for(const n of ["alfa","beta"]){all=(await residualReceipt({browser,...env,access,n,run}))&&all;await sleep(16000);all=(await residualClose({browser,...env,access,n,run}))&&all;await sleep(16000);}
+  console.log("NOT_PROVEN guardian, external SMS/receipt delivery, real bank samples; no real recipient permitted.");need(all,"RESIDUAL_SCENARIOS_NOT_PROVEN");return;
+ }
+ const a=await scenario({browser,...env,access,n:"alfa",run});await sleep(16000);const b=await scenario({browser,...env,access,n:"beta",run,foreignTx:a.tx});console.log("NOT_PROVEN formal cash closing workflow, guardian, external SMS/receipt delivery, real bank samples; no external contact permitted.");need(a.uiProven&&b.uiProven,"BROWSER_UPLOAD_NOT_PROVEN");}finally{await browser.close();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error("Finance QA halted: "+(e instanceof Stop?e.code:e?.name==="TimeoutError"?"QA_TIMEOUT":"UNEXPECTED_FINANCE_QA_FAILURE"));process.exitCode=1;});

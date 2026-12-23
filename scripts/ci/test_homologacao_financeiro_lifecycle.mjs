@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint,boundedRequest,reversalPath,checkRecoveryScope} from "./homologacao_financeiro_lifecycle.mjs";
+import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint,boundedRequest,reversalPath,checkRecoveryScope,residualClosePayload,RESIDUAL_CLOSE_DATE,safeReceiptPath} from "./homologacao_financeiro_lifecycle.mjs";
 test("finance fixtures are disjoint; candidate test imports exact decimal values and date",()=>{
  const a=FIXTURES.alfa,b=FIXTURES.beta;
  assert.notEqual(a.school,b.school);assert.equal(new Set([...a.students,...b.students]).size,4);
@@ -42,4 +42,11 @@ test("canonical reversal requires payment UUID, not a debt route, and recovery i
  assert.doesNotThrow(()=>checkRecoveryScope(row,a));assert.doesNotThrow(()=>checkRecoveryScope({...row,status:"voided"},a));
  for(const change of [{id:a.students[1]},{aluno_id:a.students[1]},{escola_id:FIXTURES.beta.school},{valor_pago:25001},{fiscal_documento_id:a.students[0]},{status:"pending"},{evidence_url:"other"}])assert.throws(()=>checkRecoveryScope({...row,...change},a),/RECOVERY_SCOPE/);
  assert.throws(()=>checkRecoveryScope(row,FIXTURES.beta),/RECOVERY_SCOPE/);
+});
+
+test("residual QA closes only historical synthetic bank date and print route uses a UUID",()=>{
+ const a=FIXTURES.alfa;assert.deepEqual(residualClosePayload(a),{escolaId:a.school,day_key:"2026-12-10",declared:{cash:0,tpa:0,transfer:0,mcx:0}});
+ assert.equal(RESIDUAL_CLOSE_DATE,"2026-12-10");assert.throws(()=>residualClosePayload({...a}),/CLOSE_SCOPE/);
+ assert.equal(safeReceiptPath(a.students[0]),"/aluno/documentos/"+a.students[0]+"/recibo/print");assert.throws(()=>safeReceiptPath("../other"),/RECEIPT_ID/);
+ assert.match(csvFor(marker("123-1","alfa")+"-receipt",25000),/alfa-receipt/);
 });
