@@ -58,8 +58,8 @@ type SchedulerBoardProps = {
   renderBreak?: (slotKey:string, day:string, range:string) => React.ReactNode;
   onEditTime?: (slotKey: string) => void;
   canEditTimeAt?: (slotKey: string) => boolean;
-  /** Dar a disciplina que está na mão noutro turno ou ao sábado. */
-  elsewhere?: { open: boolean; label: string; onChange: (open: boolean) => void };
+  /** «Aula fora do horário»: outro turno, sábado ou uma hora escrita. A hora nasce ao colocar; devolve o erro, se houver. */
+  elsewhere?: { open: boolean; onChange: (open: boolean) => void; onPlaceAt: (aulaId: string, time: OutsideTime, fromKey?: string) => Promise<string | null> };
   /** O tempo já serve à disciplina, sem criar nada. Preencher usa só estes. */
   slotIsRegular?: (slotKey: string, aulaId: string) => boolean;
   renderTimeEdit?: (slotKey:string)=>React.ReactNode;
@@ -504,13 +504,13 @@ export function SchedulerBoard({
   const selectedAula = selectedAulaId ? aulaById.get(selectedAulaId) : undefined;
   const changeSubjectWindow=selectedAula ? configureSubjectWindow?.(selectedAula) : null;
   const focusedWindowAula = activeId ? aulaById.get(activeId) : selectedAula;
-  const windowTargets = useMemo(() => {
-    if (!slotAllowsAula || !focusedWindowAula) return null;
-    if (normalizarJanela(focusedWindowAula.janelaHorario)==="turno_da_turma"&&!configureSubjectWindow?.(focusedWindowAula)) return null;
-    return new Set(Object.keys(slotLookup??{}).filter(key=>canUseSlot(key,focusedWindowAula.id)));
-  },[slotAllowsAula,focusedWindowAula,slotLookup,canUseSlot,configureSubjectWindow]);
-  // Se a disciplina só cabe na secção de baixo, ou se foi pedido outro turno, mostra-a logo.
   const elsewhereOpen = Boolean(elsewhere?.open);
+  // Assinalar só ajuda quando a disciplina tem tempos próprios, não quando todos servem.
+  const windowTargets = useMemo(() => {
+    if (!slotAllowsAula || !focusedWindowAula || elsewhereOpen || normalizarJanela(focusedWindowAula.janelaHorario)==="turno_da_turma") return null;
+    return new Set(Object.keys(slotLookup??{}).filter(key=>canUseSlot(key,focusedWindowAula.id)));
+  },[slotAllowsAula,focusedWindowAula,slotLookup,canUseSlot,elsewhereOpen]);
+  // Se a disciplina só cabe na secção de baixo, ou se foi pedido outro turno, mostra-a logo.
   useEffect(() => {
     const onlyBelow = windowTargets?.size && [...windowTargets].every((key) => tempos?.find((tempo) => key.endsWith(`-${tempo.id}`))?.seccao);
     if (elsewhereOpen || selectedAulaId && onlyBelow) boardRef.current?.querySelector("[data-shift-section]")?.scrollIntoView?.({ block: "nearest" });
@@ -762,7 +762,9 @@ export function SchedulerBoard({
   });
   // «Por dia» escolhe a disciplina em cada tempo, sem nada na mão: aí vêem-se todos.
   const rowsFor = (dias: readonly string[], todos = false) => (tempos ?? []).filter((tempo) => todos && dias.some((dia) => slotLookup?.[`${dia}-${tempo.id}`]) || tempoVisivel(tempo, dias)).map((tempo, index, rows) => ({ tempo, title: tempo.seccao && rows[index - 1]?.seccao !== tempo.seccao ? tempo.seccao : null }));
-  const elsewhereButton = elsewhere && !elsewhere.open ? <Button type="button" variant="outline" className="min-h-11" disabled={busy || assignmentOpen} onClick={() => elsewhere.onChange(true)}>{elsewhere.label}</Button> : null;
+  const elsewhereButton = elsewhere && !elsewhere.open ? <Button type="button" variant="outline" className="min-h-11" disabled={busy || assignmentOpen} onClick={() => elsewhere.onChange(true)}>Aula fora do horário</Button> : null;
+  const outsideForm = (aulaId?: string, fromKey?: string) => elsewhere?.open ? <OutsideTimeForm key={activeDay} initialDay={activeDay} duration={usualDuration(tempos ?? [])} aulas={aulaId ? undefined : aulas} disabled={Boolean(busy || assignmentOpen)}
+    onPlace={(chosen, time) => elsewhere.onPlaceAt(aulaId ?? chosen, time, fromKey)}/> : null;
   const overlayItem = useMemo(() => {
     if (!activeId) return null;
     const aula = estoque.find((a) => activeId.startsWith(a.id));
@@ -814,6 +816,7 @@ export function SchedulerBoard({
         <Button type="button" variant="outline" className="min-h-11" disabled={!canPaste} onClick={()=>void pasteFromClipboard()}>Colar do Excel</Button>
       </>}
     </div>}
+    {boardReady&&(movingSlot?outsideForm(movingSlot.aulaId,movingSlot.key):selectedAula?outsideForm(selectedAula.id):null)}
     {unknownPaste.length > 0 && <div data-paste-unknown role="group" aria-label="Disciplinas por identificar" className="space-y-3 rounded-xl border border-border bg-card px-5 py-4 text-sm">
       <div className="flex items-center justify-between gap-4"><strong>Que disciplina é?</strong><Button type="button" variant="ghost" aria-label="Fechar" className="min-h-11 min-w-11 px-0 text-muted-foreground" onClick={() => setUnknownPaste([])}><X size={16} aria-hidden="true"/></Button></div>
       {unknownPaste.map((item, index) => <label key={item.text} className="flex flex-wrap items-center gap-x-4 gap-y-1"><span className="min-w-40 break-words">{item.text}<span className="ml-2 text-muted-foreground">{item.cells.length}×</span></span>
@@ -849,7 +852,7 @@ export function SchedulerBoard({
                 {aula&&lastPlaced?.slotKey===key&&lastPlaced.aulaId===aula.id&&(timetableProgress(aula).excess||lastPlaced.replaced)?<div className="mt-2 flex flex-wrap items-center gap-2">{timetableProgress(aula).excess?<p className="text-sm text-destructive">Acima da carga prevista ({timetableProgress(aula).label}).</p>:<p className="text-sm text-muted-foreground">No lugar de {lastPlaced.replaced}.</p>}{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setLastPlaced(null);setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</div>:null}
               </DayDrop></React.Fragment>;
             })}
-            {!movingSlot&&!selectedAula&&elsewhereButton}
+            {!movingSlot&&!selectedAula&&<>{elsewhereButton}{outsideForm()}</>}
           </div>}
           <details className="rounded-xl border border-border bg-card p-3"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Disciplinas e tempos programados</summary>{disciplinasLoading ? <p role="status" className="text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="text-sm text-destructive">Não foi possível carregar disciplinas.</p> : <ul className="mt-2 divide-y divide-border">{estoque.map(aula=>{const progress=timetableProgress(aula);return <li key={aula.id} className={"flex flex-wrap items-center justify-between gap-3 py-2 text-sm "+(progress.complete&&selectedAulaId!==aula.id?"opacity-60":"")}><span className="flex min-w-0 items-center gap-2 break-words"><span aria-hidden="true" className={`size-3 shrink-0 rounded-full border-2 ${aula.cor}`}/>{aula.disciplina}</span><span className="flex shrink-0 items-center gap-2"><span className="tabular-nums text-muted-foreground">{progress.label}</span><Button type="button" variant="outline" className="min-h-11" aria-pressed={selectedAulaId===aula.id} disabled={assignmentOpen} onClick={()=>toggleSelectedAula(aula)}>{selectedAulaId===aula.id?"Largar":"Colocar"}</Button></span></li>;})}</ul>}</details>
         </div> : <div className="flex min-w-0 flex-col xl:flex-row">
@@ -995,6 +998,39 @@ export function SchedulerBoard({
 
 // Acções da aula escolhida, numa só faixa por baixo da linha: a semana mostra
 // aulas, não botões repetidos em cada célula.
+export type OutsideTime = { day: number; start: string; end: string };
+const outsideDays = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+/** A duração habitual das aulas desta turma, para sugerir o fim. */
+const usualDuration = (tempos: readonly SchedulerSlot[]) => {
+  const range = tempos.filter((tempo) => !tempo.seccao).flatMap((tempo) => Object.entries(tempo.horariosPorDia ?? {}).filter(([dia]) => !tempo.intervalosPorDia?.[dia]).map(([, value]) => value))[0];
+  const [start, end] = range?.split("–") ?? [];
+  return start && end && minutesOf(end) > minutesOf(start) ? minutesOf(end) - minutesOf(start) : 45;
+};
+function OutsideTimeForm({ initialDay, duration, aulas, disabled, onPlace }: { initialDay: string; duration: number; aulas?: readonly SchedulerAula[]; disabled: boolean; onPlace: (aulaId: string, time: OutsideTime) => Promise<string | null> }) {
+  const [aulaId, setAulaId] = useState("");
+  const [day, setDay] = useState(Math.max(0, outsideDays.indexOf(initialDay)) + 1);
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const length = start && end ? minutesOf(end) - minutesOf(start) : 0;
+  const ready = !disabled && length > 0 && length <= 240 && (!aulas || aulaId);
+  const field = "mt-1 block min-h-11 w-full rounded-xl border border-border bg-card px-3 text-base text-foreground sm:text-sm focus:ring-4 focus:ring-klasse-gold/20";
+  const changeStart = (value: string) => {
+    setStart(value); setError(null);
+    const finish = value ? minutesOf(value) + duration : 0;
+    if (value && finish < 1440) setEnd(`${String(Math.floor(finish / 60)).padStart(2, "0")}:${String(finish % 60).padStart(2, "0")}`);
+  };
+  return <form data-outside-time aria-label="Aula fora do horário" className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+    onSubmit={(event) => { event.preventDefault(); if (ready) { setError(null); void onPlace(aulaId, { day, start, end }).then((problem) => { setError(problem); if (!problem) { setStart(""); setEnd(""); } }); } }}>
+    {aulas && <label className="w-full sm:w-56">Disciplina<select className={field} value={aulaId} disabled={disabled} onChange={(event) => setAulaId(event.target.value)}><option value="">Seleccione</option>{aulas.map((aula) => <option key={aula.id} value={aula.id}>{aula.disciplina}</option>)}</select></label>}
+    <label className="w-full sm:w-36">Dia<select className={field} value={day} disabled={disabled} onChange={(event) => { setDay(Number(event.target.value)); setError(null); }}>{outsideDays.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}</select></label>
+    <label className="min-w-0 flex-1 sm:flex-none">Início<input className={field} type="time" value={start} disabled={disabled} onChange={(event) => changeStart(event.target.value)}/></label>
+    <label className="min-w-0 flex-1 sm:flex-none">Fim<input className={field} type="time" value={end} disabled={disabled} onChange={(event) => { setEnd(event.target.value); setError(null); }}/></label>
+    <Button type="submit" variant="outline" className="min-h-11 w-full sm:w-auto" disabled={!ready}>Colocar</Button>
+    {(error || length > 240) && <p role="alert" className="w-full text-sm text-destructive">{error ?? "Uma aula pode ter até 4 horas."}</p>}
+  </form>;
+}
 /** Uma turma por linha, para se ler de relance. */
 const JointNames=({names,className}:{names:readonly string[];className:string})=><div data-joint-names className={"text-xs font-medium break-words "+className}><p>Aula conjunta</p><ul>{names.map((name,index)=><li key={index}>{name}</li>)}</ul></div>;
 const jointBlockedText=(names:readonly string[])=>`Aula conjunta com ${names.join(" + ")}`;

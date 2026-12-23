@@ -22,7 +22,7 @@ export function ExceptionalTimeQuickEditor(props: {
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const lock = useRef(false);
   const save = async () => {
-    if (props.disabled || lock.current || !subject || !start || end <= start) return;
+    if (props.disabled || lock.current || !subject || !peer || !start || end <= start) return;
     lock.current = true; setBusy(true); props.onBusyChange(true); setFeedback(null);
     try {
       const response = await fetch(`/api/escolas/${encodeURIComponent(props.schoolId)}/horarios/tempos-especiais`, {
@@ -44,14 +44,13 @@ export function ExceptionalTimeQuickEditor(props: {
   };
   const field = "min-h-10 w-full rounded-md border border-border bg-background px-2";
   return <details className="mb-3 rounded-lg border border-border px-3 py-2 text-sm">
-    <summary className="cursor-pointer font-medium">Adicionar tempo fora da grelha</summary>
-    <p className="mt-2 text-muted-foreground">Só aparece nas turmas que seleccionar. A grelha da escola não muda.</p>
+    <summary className="cursor-pointer font-medium">Hora partilhada com outra turma</summary>
     <fieldset disabled={props.disabled || busy} className="mt-2 grid gap-2 sm:grid-cols-3">
       <label>Disciplina<select className={field} value={subject} onChange={e => setSubject(e.target.value)}>
         <option value="">Seleccione</option>{props.subjects.map(s => <option key={s.id} value={s.id}>{s.nome}</option>)}
       </select></label>
-      <label>Partilhar também com<select className={field} value={peer} onChange={e => setPeer(e.target.value)}>
-        <option value="">Só esta turma</option>{props.peers.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
+      <label>Partilhar com<select className={field} value={peer} onChange={e => setPeer(e.target.value)}>
+        <option value="">Seleccione</option>{props.peers.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
       </select></label>
       <label>Dia<select className={field} value={day} onChange={e => setDay(Number(e.target.value))}>
         {days.map((label,i) => <option key={label} value={i+1}>{label}</option>)}
@@ -63,7 +62,7 @@ export function ExceptionalTimeQuickEditor(props: {
       <label>Fim<input className={field} type="time" value={end} onChange={e => setEnd(e.target.value)}/></label>
     </fieldset>
     <Button className="mt-3" type="button" size="sm" variant="outline"
-      disabled={props.disabled || busy || !subject || !start || end <= start} onClick={() => void save()}>
+      disabled={props.disabled || busy || !subject || !peer || !start || end <= start} onClick={() => void save()}>
       {busy ? "A criar…" : "Criar tempo"}
     </Button>
     {feedback && <p className="mt-2" role={feedback.ok ? "status" : "alert"}>{feedback.message}</p>}

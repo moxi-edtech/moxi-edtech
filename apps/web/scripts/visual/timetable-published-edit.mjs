@@ -327,10 +327,10 @@ try{
  const special=await context.newPage();
  await special.setViewportSize({width:1440,height:1000});
  await special.goto(url+"?week=1&especial=1");
- const form=special.locator("details").filter({has:special.getByText("Adicionar tempo fora da grelha",{exact:true})});
+ const form=special.locator("details").filter({has:special.getByText("Hora partilhada com outra turma",{exact:true})});
  await form.locator("summary").click();
  await form.getByRole("combobox",{name:/^Disciplina/}).selectOption("ef");
- await form.getByRole("combobox",{name:/^Partilhar também com/}).selectOption("peer-fixture");
+ await form.getByRole("combobox",{name:/^Partilhar com/}).selectOption("peer-fixture");
  await form.getByLabel("Início",{exact:true}).fill("14:30");
  await form.getByLabel("Fim",{exact:true}).fill("16:00");
  await special.getByRole("button",{name:"Criar tempo",exact:true}).click();

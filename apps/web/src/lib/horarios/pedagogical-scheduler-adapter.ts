@@ -29,7 +29,7 @@ export function pedagogicalSchedulerAdapter(slots:readonly PedagogicalSlot[],ite
    if(row&&(!current||rank(slot)<rank(current)))row.cells[day]=slot;
    else if(!row||rank(slot)===0)rest.push(slot);
  }
- const sectionOf=(slot:PedagogicalSlot)=>away(slot)?shiftLabels[slot.turno_id!]??"Outro turno":"Fora da grelha";
+ const sectionOf=(slot:PedagogicalSlot)=>away(slot)?shiftLabels[slot.turno_id!]??"Outro turno":"Fora do horário";
  const extra=[...rest,...slots.filter(s=>away(s)&&!s.is_intervalo)].sort(byTime);
  for(const section of new Set(extra.map(sectionOf))){
    const inSection=extra.filter(s=>sectionOf(s)===section);

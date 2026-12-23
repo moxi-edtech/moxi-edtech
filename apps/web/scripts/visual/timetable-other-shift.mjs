@@ -5,7 +5,7 @@ const {chromium}=await import(moduleName.startsWith("/")?pathToFileURL(moduleNam
 const base=process.env.PEDAGOGICAL_BASE_URL||"http://127.0.0.1:4178";
 const url=(extra="")=>`${base}/?module=quadro&role=academic&q=teste&joint=outro-turno&turmaId=00000000-0000-4000-8000-000000000001${extra}`;
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
-const outro=/^Outro turno ou sábado$/;
+const outro=/^Aula fora do horário$/;
 try{
  await Promise.all([1440,390].map(async width=>{
   const page=await browser.newPage({viewport:{width,height:width===390?844:1000},hasTouch:width===390});
@@ -63,6 +63,37 @@ try{
   await recusa.getByText("O quadro está a ser alterado. Tente novamente.").waitFor();
   assert.equal((await recusa.evaluate(()=>JSON.parse(sessionStorage.getItem("outro")))).items.length,1);
   await recusa.close();
+  // Por demanda: a escola nunca configurou a tarde e a hora é escrita no momento.
+  const livre=await browser.newPage({viewport:{width,height:width===390?844:1000},hasTouch:width===390});livre.setDefaultTimeout(12000);
+  await livre.goto(url("&sem-tarde=1"));await livre.locator('[data-timetable-slot="Segunda-tempo-1"]').waitFor();
+  const ef="00000000-0000-4000-8000-000000000003",form=livre.locator("[data-outside-time]");
+  const itens=()=>livre.evaluate(()=>JSON.parse(sessionStorage.getItem("outro")??"null"));
+  assert.equal(await form.count(),0);
+  if(!telemovel)await livre.locator("[data-discipline-card]",{hasText:"Educação Física"}).click();
+  await livre.getByRole("button",{name:outro}).click();await form.waitFor();
+  if(telemovel)await form.getByLabel("Disciplina").selectOption(ef);else assert.equal(await form.getByLabel("Disciplina").count(),0,"já está na mão");
+  assert.equal(await livre.locator("[data-window-target]").count(),0,"sem contornos quando todos os tempos servem");
+  const larguras=await form.locator('input[type="time"]').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().width));
+  assert.ok(larguras.every(w=>w>=(telemovel?140:100)),"a hora lê-se inteira");
+  // Em cima de uma aula da turma: diz qual e não pede nada ao servidor.
+  await form.getByLabel("Dia").selectOption("1");await form.getByLabel("Início").fill("08:15");
+  assert.equal(await form.getByLabel("Fim").inputValue(),"09:00","sugere a duração habitual");
+  await form.getByRole("button",{name:"Colocar"}).click();await form.getByText("A turma já tem Matemática às 08:00.").waitFor();
+  assert.equal((await itens())?.pedidos.length??0,0);
+  await form.getByLabel("Dia").selectOption("5");await form.getByLabel("Início").fill("15:30");await form.getByLabel("Fim").fill("20:00");
+  await form.getByText("Uma aula pode ter até 4 horas.").waitFor();assert.ok(await form.getByRole("button",{name:"Colocar"}).isDisabled());
+  await form.getByLabel("Fim").fill("17:00");
+  if(process.env.EVIDENCE_DIR){await form.scrollIntoViewIfNeeded();await livre.screenshot({path:`${process.env.EVIDENCE_DIR}/fora-do-horario-${width}.png`});}
+  await form.getByRole("button",{name:"Colocar"}).click();
+  await livre.waitForFunction(()=>JSON.parse(sessionStorage.getItem("outro")??"null")?.items.some(i=>i.slot_id.startsWith("novo-5-15:30")));
+  const criado=await itens();
+  assert.deepEqual(criado.pedidos.map(p=>[p.subjectId,p.day,p.start,p.end,p.shift]),[[ef,5,"15:30","17:00","tarde"]]);
+  assert.equal(criado.items.length,2,"a aula da manhã fica");
+  if(telemovel)await livre.getByRole("button",{name:"Sexta",exact:true}).click();
+  await livre.locator('[data-timetable-slot="Sexta-tarde-15:30-17:00"][aria-label*="Educação Física"]').waitFor();
+  await livre.getByText("2/11 tempos",{exact:true}).first().waitFor();
+  assert.ok(await livre.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"sem corte horizontal");
+  await livre.close();
   console.log(`timetable-other-shift ${width} PASS`);
  }));
 }finally{await browser.close();}
