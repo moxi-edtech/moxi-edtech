@@ -8,7 +8,16 @@ Verificado em homologação por SQL, com funções e triggers reais e os 14 perf
 
 Reabertura após estorno verificada da mesma forma: aluno errado, estorno, aluno certo, novo estorno, terceira conciliação.
 
-**Bloqueio no ecrã de conciliação (anterior a esta PR):** o botão chama `/api/financeiro/conciliacao/settle` sem o cabeçalho `Idempotency-Key`, que a rota exige, por isso recebe 400. Até ser corrigido, testar por `POST /api/financeiro/conciliacao/confirmar`.
+**Ecrã, privacidade e importação do extracto:** corrigidos em #861, #862 e #864. As migrações `…000500` e `…000600` estão aplicadas em `klasse-homologacao`, não em produção. A aplicação ainda não está publicada em homologação: só depois disso se pode testar o percurso no ecrã.
+
+Percurso a testar com login real, nas escolas Alfa e Beta:
+
+1. Secretaria importa um extracto CSV com `25.000,00` e `10/12/2026`. Confirmar valor e data na lista.
+2. Importar o mesmo ficheiro outra vez: "Sem movimentos novos."
+3. Conciliar com um aluno: propina paga e linha conciliada.
+4. Estornar o pagamento: a linha volta a pendente e pode ser conciliada com outro aluno.
+5. Professor, aluno e Director Pedagógico não abrem o extracto. O Director lê, mas não importa nem concilia.
+6. Repetir com extractos verdadeiros de BAI, BFA e BIC, sem dados pessoais.
 
 Para a QA automática (#856), criar nas duas escolas pagamentos em dinheiro para o aluno QA e para outro aluno. Pagamentos com comprovativo não servem: o `diretor` não os vê, por uma regra anterior.
 

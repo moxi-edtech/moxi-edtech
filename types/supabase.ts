@@ -8469,6 +8469,7 @@ export type Database = {
         Row: {
           aluno_match_details: Json | null
           banco: string
+          chave_movimento: string | null
           conta: string | null
           created_at: string
           data: string
@@ -8488,6 +8489,7 @@ export type Database = {
         Insert: {
           aluno_match_details?: Json | null
           banco: string
+          chave_movimento?: string | null
           conta?: string | null
           created_at?: string
           data: string
@@ -8507,6 +8509,7 @@ export type Database = {
         Update: {
           aluno_match_details?: Json | null
           banco?: string
+          chave_movimento?: string | null
           conta?: string | null
           created_at?: string
           data?: string

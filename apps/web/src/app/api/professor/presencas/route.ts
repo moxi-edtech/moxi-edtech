@@ -1,3 +1,4 @@
+import { attendanceConflictMessage } from "@/lib/professor/attendance-conflicts";
 import { reportProfessor404 } from "@/lib/server/professor-http-404";
 import { resolveProfessorAcademicContext } from "@/lib/professor/resolveProfessorAcademicContext";
 import { TeacherAssignmentReadError } from "@/lib/professor/read-teacher-assignments";
@@ -60,9 +61,9 @@ export async function GET(req: Request) {
       const period = verifiedTrimesterForDate(periods,parsed.data.day)
       const {data,error} = await supabase.rpc('upsert_frequencias_batch',{p_escola_id:context.escolaId,p_turma_id:parsed.data.turmaId,p_disciplina_id:assignment.disciplinaId,p_data:parsed.data.day,p_presencas:{mode:'snapshot',actor_id:auth.user.id,professor_id:professor.id,ano_letivo_id:context.anoLetivoId,turma_disciplina_id:assignment.turmaDisciplinaId,periodo_letivo_id:period.id}})
       if (error) {
-        const status = error.code === '42501' ? 403 : error.code === '40001' || error.code === '23514' ? 409 : error.code === '22023' || error.code === '22P02' ? 400 : 503
+        const status = error.code === '42501' ? 403 : error.code === '40001' || error.code === 'PT409' || error.code === '23514' ? 409 : error.code === '22023' || error.code === '22P02' ? 400 : 503
         if (status === 503) console.warn('[professor/presencas] snapshot unavailable', { code: error.code })
-        return NextResponse.json({ok:false,error:status===503?'Consulta de presenças indisponível.':error.message},{status,headers:{'Cache-Control':'no-store'}})
+        return NextResponse.json({ok:false,error:status===503?'Consulta de presenças indisponível.':attendanceConflictMessage(error.message)??error.message},{status,headers:{'Cache-Control':'no-store'}})
       }
       return NextResponse.json({ok:true,snapshot:data,scope:{actorId:auth.user.id,escolaId:context.escolaId,professorId:professor.id,anoLetivoId:context.anoLetivoId}},{headers:{'Cache-Control':'no-store'}})
     }
@@ -113,7 +114,7 @@ export async function POST(req: Request) {
       p_escola_id: escolaId, p_turma_id: body.turma_id, p_disciplina_id: body.disciplina_id, p_data: body.data,
       p_presencas: { mode:'receipt', mutation_id:idempotencyKey, actor_id:user.id, professor_id:body.professor_id, ano_letivo_id:body.ano_letivo_id, requested_disciplina_id:body.disciplina_id, base_version:body.base_version, presencas:body.presencas },
     })
-    if (receipt.error) return NextResponse.json({ok:false,error:receipt.error.message},{status:receipt.error.code==='40001'?409:receipt.error.code==='42501'?403:500})
+    if (receipt.error) return NextResponse.json({ok:false,error:attendanceConflictMessage(receipt.error.message)??receipt.error.message},{status:['40001','PT409'].includes(receipt.error.code??'')?409:receipt.error.code==='42501'?403:500})
     const prior = receipt.data as {ok?:boolean;replayed?:boolean;found?:boolean;inserted?:number;updated?:number} | null
     if (prior?.ok && prior.replayed && (prior.inserted ?? 0)+(prior.updated ?? 0)===body.presencas.length) return NextResponse.json({ok:true,data:prior})
     if (prior?.found !== false) return NextResponse.json({ok:false,error:'Contrato de recibos indisponível.'},{status:409})
@@ -205,8 +206,8 @@ export async function POST(req: Request) {
 
     if (error) {
       console.error('Error calling upsert_frequencias_batch RPC:', error);
-      const normalized = error.message || 'Não foi possível registar as presenças.'
-      const status = error.code === '42501' ? 403 : error.code === '40001' || error.code === '23514' ? 409 : error.code === '22023' || error.code === '22P02' ? 400 : 500
+      const normalized = attendanceConflictMessage(error.message) ?? (error.message || 'Não foi possível registar as presenças.')
+      const status = error.code === '42501' ? 403 : error.code === '40001' || error.code === 'PT409' || error.code === '23514' ? 409 : error.code === '22023' || error.code === '22P02' ? 400 : 500
       return NextResponse.json({ ok: false, error: normalized, code: error.code ?? null }, { status });
     }
     const result = data as { ok?: boolean; inserted?: number; updated?: number; replayed?: boolean } | null

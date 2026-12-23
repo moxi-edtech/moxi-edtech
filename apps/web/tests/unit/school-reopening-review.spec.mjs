@@ -43,11 +43,27 @@ test("approval surfaces share the lesson-plan pattern without compliance text",(
  assert.match(panel,/\["Professor",item\.professor_nome\],\["Turma",item\.turma_nome\],\["Disciplina",item\.disciplina_nome\]/);
  assert.match(panel,/Rejeitar/);
  assert.match(panel,/Aprovar reabertura/);
- assert.match(panel,/Duração da autorização/);
+ assert.match(panel,/ReopeningValidityPicker/);
  assert.match(panel,/Nenhum pedido neste estado\./);
  assert.match(provas,/Devolver/);
  assert.match(provas,/Publicar prova/);
  for(const source of [panel,excecoes,provas,presentation]){
   assert.doesNotMatch(source,/Âmbito da autorização|não garante por si só|Não altera nenhuma nota|não altera o calendário|Sem autoridade para editar|ainda não está activa nesta escola|só fica disponível se a atribuição|confirmação é feita pelo servidor|não representa uma pauta oficial/i);
  }
+});
+
+test("validade escolhida por quem aprova: 1h/4h/24h ou data própria até 7 dias",()=>{
+ const route=src("app/api/secretaria/notas/reabertura/route.ts");
+ const admin=src("app/api/secretaria/notas/reabertura/administrativa/route.ts");
+ const picker=src("components/layout/operacoes/ReopeningValidityPicker.tsx");
+ const lib=src("lib/academico/reopening-validity.ts");
+ assert.match(lib,/REOPENING_PRESET_HOURS = \[1, 4, 24\]/);
+ assert.match(lib,/REOPENING_MAX_DAYS = 7/);
+ assert.match(picker,/Até data\/hora/);
+ assert.match(route,/approve_reviewed_reopening_v2/);
+ assert.match(route,/resolveReopeningExpiry/);
+ assert.doesNotMatch(route,/duracao_horas\?\?24/);
+ assert.match(route,/Reabertura de notas aprovada/);
+ assert.match(admin,/diretor_pedagogico/);
+ assert.match(admin,/resolveReopeningExpiry/);
 });

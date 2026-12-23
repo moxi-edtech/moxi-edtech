@@ -4,6 +4,7 @@ import { academicDecisionQuery } from "@/lib/portal-actions/academic";
 import { failureMessage, reopeningDecisionConfirmed, reopeningDecisionImpact, reopeningDecisionMatches, reopeningStatusLabel } from "@/lib/academico/experience-presentation";
 import { useEffect, useRef, useState } from "react";
 import { Check, X, ShieldX, Eye, ChevronLeft, RefreshCw } from "lucide-react";
+import ReopeningValidityPicker, { defaultValidity, validityExpiryIso, validityPayload, type ValidityChoice } from "./ReopeningValidityPicker";
 
 type Status="PENDENTE"|"APROVADO"|"HISTORICO";
 type Decision="APROVADO"|"REJEITADO"|"EXPIRADO";
@@ -32,7 +33,7 @@ function ScopedPanel({onDecided,escolaId,userId,requestId}:Props){
  const [message,setMessage]=useState<string|null>(null);
  const [decision,setDecision]=useState<Decision|null>(null);
  const [reason,setReason]=useState("");
- const [duration,setDuration]=useState(24);
+ const [validity,setValidity]=useState<ValidityChoice>(defaultValidity);
  const [acting,setActing]=useState(false);
  const lock=useRef(false);
  const mounted=useRef(true);
@@ -70,7 +71,7 @@ function ScopedPanel({onDecided,escolaId,userId,requestId}:Props){
   try{
    const res=await fetch(endpoint+(scopeQuery?"?"+scopeQuery:""),{
     method: "PATCH",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({id:item.id,status:decided,motivo_decisao: reason.trim(),...(decided==="APROVADO"?{duracao_horas:duration,review_revision:review?.revision}:{})})
+    body:JSON.stringify({id:item.id,status:decided,motivo_decisao: reason.trim(),...(decided==="APROVADO"?{...validityPayload(validity),review_revision:review?.revision}:{})})
    });
    const payload=await res.json().catch(()=>null);
    if(!mounted.current)return;
@@ -79,7 +80,7 @@ function ScopedPanel({onDecided,escolaId,userId,requestId}:Props){
     if(res.status===409||res.ok){setDecision(null);setReview(null);setRevision(v=>v+1);}
     return;
    }
-   setMessage(reopeningDecisionConfirmed(decided,duration));
+   setMessage(reopeningDecisionConfirmed(decided,validity.mode==="preset"?validity.horas:undefined,payload.item?.expira_em??validityExpiryIso(validity)));
    setDecision(null);setReason("");setReview(null);setRevision(v=>v+1);
    window.dispatchEvent(new Event("klasse:reabertura-atualizada"));
    onDecided?.();
@@ -110,10 +111,10 @@ function ScopedPanel({onDecided,escolaId,userId,requestId}:Props){
     {item.status==="PENDENTE"&&valid&&!review.can_approve&&<p className="text-sm text-muted-foreground">Aprovação indisponível para este pedido.</p>}
     {!valid&&item.status!=="REJEITADO"&&<p className="text-sm text-muted-foreground">{item.status==="APROVADO"?"O prazo desta autorização terminou.":"O prazo deste pedido terminou sem decisão."}</p>}
     {decision?<div className="space-y-3 border-t border-border pt-3">
-     <p role="status" className="rounded-xl bg-muted p-3 text-sm">{reopeningDecisionImpact(decision,{professor:item.professor_nome,turma:item.turma_nome,disciplina:item.disciplina_nome,anoLectivo:review.ano,trimestre:item.trimestre},duration)}</p>
-     {decision==="APROVADO"&&<label className="flex items-center gap-2 text-sm">Duração da autorização<select value={duration} onChange={e=>setDuration(Number(e.target.value))} disabled={acting} className="min-h-11 rounded-xl border border-border bg-card px-3 py-2">{[1,4,12,24].map(h=><option key={h} value={h}>{h===1?"1 hora":h+" horas"}</option>)}</select></label>}
+     <p role="status" className="rounded-xl bg-muted p-3 text-sm">{reopeningDecisionImpact(decision,{professor:item.professor_nome,turma:item.turma_nome,disciplina:item.disciplina_nome,anoLectivo:review.ano,trimestre:item.trimestre},validity.mode==="preset"?validity.horas:undefined,validityExpiryIso(validity))}</p>
+     {decision==="APROVADO"&&<ReopeningValidityPicker value={validity} onChange={setValidity} disabled={acting}/>}
      <label className="block text-sm font-medium">Motivo da decisão<textarea rows={3} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} disabled={acting} className="mt-1 w-full rounded-xl border border-border bg-card p-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
-     <div className="flex flex-wrap gap-2"><button type="button" disabled={acting||reason.trim().length<5||(decision==="APROVADO"&&!review.can_approve)} onClick={()=>void decide(item)} className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{acting?"A guardar…":"Confirmar "+(decision==="APROVADO"?"aprovação":decision==="EXPIRADO"?"revogação":"rejeição")}</button><button type="button" disabled={acting} className={btn} onClick={()=>{setDecision(null);setReason("");}}>Cancelar</button></div>
+     <div className="flex flex-wrap gap-2"><button type="button" disabled={acting||reason.trim().length<5||(decision==="APROVADO"&&(!review.can_approve||(validity.mode==="ate"&&!validityExpiryIso(validity))))} onClick={()=>void decide(item)} className="min-h-11 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">{acting?"A guardar…":"Confirmar "+(decision==="APROVADO"?"aprovação":decision==="EXPIRADO"?"revogação":"rejeição")}</button><button type="button" disabled={acting} className={btn} onClick={()=>{setDecision(null);setReason("");}}>Cancelar</button></div>
     </div>:<div className="flex flex-wrap justify-end gap-2">{item.status==="PENDENTE"&&valid&&<><button type="button" className={btn} onClick={()=>setDecision("REJEITADO")}><X size={16}/>Rejeitar</button><button type="button" disabled={!review.can_approve} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50" onClick={()=>setDecision("APROVADO")}><Check size={16}/>Aprovar reabertura</button></>}{item.status==="APROVADO"&&valid&&<button type="button" className={btn} onClick={()=>setDecision("EXPIRADO")}><ShieldX size={16}/>Revogar</button>}</div>}
    </>:<>
     {!items.length?<p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">Nenhum pedido neste estado.</p>:items.map(row=><article key={row.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{row.turma_nome} · {row.disciplina_nome}</p><p className="text-xs text-muted-foreground">{row.professor_nome} · {row.trimestre}.º trimestre</p><p className="line-clamp-2 break-words text-sm">{row.motivo}</p><p className="text-xs text-muted-foreground">Pedido em {formatDate(row.created_at)} · {reopeningStatusLabel(row.status,row.expira_em)}</p></div><button type="button" className={btn} onClick={()=>open(row.id)}><Eye size={16}/>Abrir pedido</button></article>)}

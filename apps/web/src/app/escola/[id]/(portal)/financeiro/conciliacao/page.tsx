@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import Link from "next/link";
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import { resumoImportacao } from "@/lib/financeiro/resumo-importacao";
 import {
   Upload,
   FileUp,
@@ -280,7 +281,8 @@ const ConciliacaoBancaria: React.FC = () => {
         const result = await response.json();
 
         if (response.ok && result.ok) {
-          success("Extrato importado com sucesso.");
+          const { titulo, detalhe } = resumoImportacao(result);
+          rawToast({ variant: result.linhasNaoLidas?.length ? "warning" : "success", title: titulo, message: detalhe, duration: 8000 });
           setArquivos([file]);
           fetchTransactions();
         } else {
@@ -295,7 +297,7 @@ const ConciliacaoBancaria: React.FC = () => {
         setProcessingUpload(false);
       }
     },
-    [escolaId, bancoSelecionado, contaSelecionada, fetchTransactions, error, success]
+    [escolaId, bancoSelecionado, contaSelecionada, fetchTransactions, error, rawToast]
   );
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
