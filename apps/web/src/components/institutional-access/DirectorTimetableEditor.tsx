@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useRef,useState,type MutableRefObject} from "react";
+import {useEffect,useMemo,useRef,useState,type MutableRefObject} from "react";
 import {CalendarDays,RefreshCw} from "lucide-react";
 import {TimetableEditingTools,TimetableUndoRedo,TimetableCopyDialog,TimetableHistoryDialog,TimetableSummary,TimetableMoreOptions,TimetableActionBar} from "@/components/escola/horarios/TimetableEditingTools";
 import {SharedLessonPreviewPanel} from "@/components/escola/horarios/SharedLessonPreviewPanel";
@@ -62,6 +62,9 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    return ()=>controller.abort();
  },[schoolId,yearId,turmaId,jointPeerSignature,actorChanged]);
  const occupancy=useTeacherOccupancy(online&&!actorChanged?snapshot?.school_id??schoolId:null,turmaId,yearId,snapshot&&snapshot.revision+":"+snapshot.subjects.map(s=>s.professor_id??"").join());
+ // Nome completo da turma, com curso e turno; o nome gravado só serve se nada mais chegou.
+ const occupancyNames=useMemo(()=>new Map((occupancy?.turmas??[]).map(row=>[row.id,jointTurmaLabel(row)])),[occupancy]);
+ const fullTurmaName=(id:string,stored?:string|null)=>jointRosterLabels[id]??occupancyNames.get(id)??assignmentTurmaLabel(stored);
  const [busy,setBusy]=useState(false);
  const [generating,setGenerating]=useState(false);
  const [publishing,setPublishing]=useState(false);
@@ -175,10 +178,10 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    const peer=!joinedPeerId&&peers.length===1?peers[0]:undefined;
    if(peer){
      conflictSlots[key]=true;
-     conflictReasons[key]=[`Professor ocupado na turma ${assignmentTurmaLabel(peer.turma_nome)} às ${slot.inicio.slice(0,5)}`];
+     conflictReasons[key]=[`Professor ocupado na turma ${fullTurmaName(peer.turma_id,peer.turma_nome)} às ${slot.inicio.slice(0,5)}`];
    }
    const linkedIds=new Set([...peers.filter(p=>p.sala_id===lesson.sala_id&&(p.joint_with_current||p.turma_id===joinedPeerId)).map(p=>p.turma_id),...(joinedPeerId?[joinedPeerId]:[])]);
-   if(linkedIds.size)jointLinks[key]=[...linkedIds].map(id=>jointRosterLabels[id]??assignmentTurmaLabel(peers.find(p=>p.turma_id===id)?.turma_nome));
+   if(linkedIds.size)jointLinks[key]=[...linkedIds].map(id=>fullTurmaName(id,peers.find(p=>p.turma_id===id)?.turma_nome));
    if(!canEdit||!online)continue;
    sharedCellByKey.set(key,{cell:{subjectId:subject.id,subjectName:subject.nome,slotId,day:slot.dia_semana,start:slot.inicio,end:slot.fim,
      suggestedPeerIds:[...new Set(peers.filter(p=>p.turma_id!==joinedPeerId&&!p.joint_with_current).map(p=>p.turma_id))],
@@ -501,7 +504,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
 
        {timeUndo&&<button type="button" disabled={timeDisabled} className={secondary} onClick={()=>void undoInlineTime()}>Desfazer alteração de tempos</button>}
        {board&&snapshot.subjects.length>0&&<div id="pedagogical-timetable-grid" ref={sharedLessonBoard} tabIndex={-1}><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
-         jointPrimaryLabel={jointRosterLabels[turmaId]??title} jointLinks={jointLinks} jointMapDraft={dirty||!!snapshot.draft_id}
+         jointPrimaryLabel={jointRosterLabels[turmaId]??occupancyNames.get(turmaId)??title} jointLinks={jointLinks} jointMapDraft={dirty||!!snapshot.draft_id}
           jointPicker={sharedLessonCell&&sharedLessonTrigger.current?{slotKey:sharedLessonTrigger.current.key,content:<SharedLessonPreviewPanel key={yearId+":"+turmaId+":"+sharedLessonCell.slotId+":"+sharedLessonCell.mode} schoolId={snapshot.school_id??schoolId} yearId={yearId} turmaId={turmaId}
          cell={sharedLessonCell} scopedRoomCreation hasLocalChanges={dirty} onClose={closeSharedLesson}
          onLegacyUnlink={sharedLessonCell.legacyLinkVerified?unlinkVerifiedLegacyLesson:undefined} onSaved={async()=>{await load();onSaved();}}/>}:null}
