@@ -5,7 +5,7 @@ test("finance fixtures are disjoint; candidate test imports exact decimal values
  const a=FIXTURES.alfa,b=FIXTURES.beta;
  assert.notEqual(a.school,b.school);assert.equal(new Set([...a.students,...b.students]).size,4);
  const tag=marker("1234-1","alfa");assert.match(csvFor(tag,25000),/10\/12\/2026;QA-FIN-1234-1-alfa;QA-FIN-1234-1-alfa;25\.000,00/);
- assert.match(csvFor(tag+"-partial",35000,true),/;abc\n$/);
+ assert.match(csvFor(tag+"-partial",35000,true),/;abc;\n$/);
  for(const bad of ["", "other;data", "QA-FIN-1-1-production"])assert.throws(()=>csvFor(bad,25000),/UPLOAD_SCOPE/);
  assert.throws(()=>csvFor(tag,100),/UPLOAD_SCOPE/);assert.throws(()=>marker("1234-1","prod"),/RUN_ID/);
 });

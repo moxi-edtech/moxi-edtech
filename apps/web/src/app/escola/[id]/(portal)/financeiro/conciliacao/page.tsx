@@ -22,6 +22,7 @@ import {
 import { Skeleton } from "@/components/feedback/FeedbackSystem";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { useParams } from "next/navigation";
+import { ConfirmarRepetidosModal, type MovimentoEmDuvida } from "@/components/financeiro/ConfirmarRepetidosModal";
 import { ConciliarTransacaoModal } from "@/components/financeiro/ConciliarTransacaoModal";
 
 // -----------------------------
@@ -203,6 +204,8 @@ const ConciliacaoBancaria: React.FC = () => {
   const [aConciliar, setAConciliar] = useState<TransacaoBancaria | null>(null);
 
   const [aGuardar, setAGuardar] = useState<string | null>(null);
+  const [porConfirmar, setPorConfirmar] = useState<{ file: File; banco: string; conta: string; movimentos: MovimentoEmDuvida[] } | null>(null);
+
   const [processingUpload, setProcessingUpload] = useState(false);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
 
@@ -251,26 +254,16 @@ const ConciliacaoBancaria: React.FC = () => {
   }, [fetchTransactions]);
 
   // -------- Upload
-  const onDrop = useCallback(
-    async (acceptedFiles: File[]) => {
-      if (!escolaId) return;
-      if (acceptedFiles.length === 0) {
-      error("Selecione um arquivo.");
-        return;
-      }
-      if (!bancoSelecionado) {
-      error("Selecione o banco.");
-        return;
-      }
-
+  const importar = useCallback(
+    async (file: File, banco: string, conta: string, decisoes?: Record<string, boolean>) => {
       setProcessingUpload(true);
 
-      const file = acceptedFiles[0];
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("banco", bancoSelecionado);
+      formData.append("banco", banco);
       formData.append("escolaId", escolaId);
-      if (contaSelecionada) formData.append("conta", contaSelecionada);
+      if (conta) formData.append("conta", conta);
+      if (decisoes) formData.append("decisoes", JSON.stringify(decisoes));
 
       try {
         const response = await fetch("/api/financeiro/conciliacao/upload", {
@@ -283,21 +276,42 @@ const ConciliacaoBancaria: React.FC = () => {
         if (response.ok && result.ok) {
           const { titulo, detalhe } = resumoImportacao(result);
           rawToast({ variant: result.linhasNaoLidas?.length ? "warning" : "success", title: titulo, message: detalhe, duration: 8000 });
+          setPorConfirmar(null);
           setArquivos([file]);
           fetchTransactions();
+        } else if (Array.isArray(result.duvidas)) {
+          setPorConfirmar({ file, banco, conta, movimentos: result.duvidas });
         } else {
+          setPorConfirmar(null);
           error(result.error || "Erro ao importar extrato.");
           setArquivos([]);
         }
       } catch (e) {
         console.error(e);
+        setPorConfirmar(null);
         error("Erro de conexão ou servidor.");
         setArquivos([]);
       } finally {
         setProcessingUpload(false);
       }
     },
-    [escolaId, bancoSelecionado, contaSelecionada, fetchTransactions, error, rawToast]
+    [escolaId, fetchTransactions, error, rawToast]
+  );
+
+  const onDrop = useCallback(
+    async (acceptedFiles: File[]) => {
+      if (!escolaId) return;
+      if (acceptedFiles.length === 0) {
+        error("Selecione um arquivo.");
+        return;
+      }
+      if (!bancoSelecionado) {
+        error("Selecione o banco.");
+        return;
+      }
+      await importar(acceptedFiles[0], bancoSelecionado, contaSelecionada);
+    },
+    [escolaId, bancoSelecionado, contaSelecionada, importar, error]
   );
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
@@ -678,6 +692,16 @@ const ConciliacaoBancaria: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {porConfirmar ? (
+        <ConfirmarRepetidosModal
+          key={porConfirmar.movimentos.map((m) => m.chave).join()}
+          movimentos={porConfirmar.movimentos}
+          saving={processingUpload}
+          onClose={() => setPorConfirmar(null)}
+          onConfirm={(decisoes) => importar(porConfirmar.file, porConfirmar.banco, porConfirmar.conta, decisoes)}
+        />
+      ) : null}
 
       {aConciliar ? (
         <ConciliarTransacaoModal

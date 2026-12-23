@@ -9,6 +9,7 @@ export type MovimentoExtracto = {
   referencia: string;
   valor: number;
   tipo: "credito" | "debito";
+  saldo: number | null;
   original: Record<string, unknown>;
 };
 
@@ -23,6 +24,7 @@ const COLUNAS = {
   valor: ["valor", "amount", "montante", "importancia", "valor do movimento"],
   credito: ["credito", "creditos", "credit", "entradas", "valor credito"],
   debito: ["debito", "debitos", "debit", "saidas", "valor debito"],
+  saldo: ["saldo", "balance", "saldo contabilistico", "saldo apos movimento"],
 } as const;
 type Coluna = keyof typeof COLUNAS;
 
@@ -81,6 +83,21 @@ export function lerData(v: Celula): string | null {
   return t.toISOString().slice(0, 10);
 }
 
+/** Escolhe o separador pela linha dos títulos: as descrições também podem ter `;` ou `,`. */
+function separadorCsv(texto: string): string {
+  const topo = texto.split(/\r\n|\n|\r/, 60).join("\n");
+  let melhor = { FS: ";", colunas: 0 };
+  for (const FS of [";", "\t", ","]) {
+    const livro = XLSX.read(topo, { type: "string", raw: true, FS });
+    const linhas = XLSX.utils.sheet_to_json<Celula[]>(livro.Sheets[livro.SheetNames[0]], { header: 1, raw: true, defval: null });
+    for (const linha of linhas.slice(0, 40)) {
+      const colunas = Object.keys(localizarColunas(linha) ?? {}).length;
+      if (colunas > melhor.colunas) melhor = { FS, colunas };
+    }
+  }
+  return melhor.FS;
+}
+
 function lerCelulas(ficheiro: Uint8Array, extensao: string): Celula[][] {
   let livro: XLSX.WorkBook;
   if (extensao === "csv") {
@@ -90,10 +107,9 @@ function lerCelulas(ficheiro: Uint8Array, extensao: string): Celula[][] {
     } catch {
       texto = new TextDecoder("windows-1252").decode(ficheiro);
     }
-    const contar = (c: string) => texto.split(c).length;
-    const FS = texto.includes(";") ? ";" : contar("\t") > contar(",") ? "\t" : ",";
+    texto = texto.replace(/^\uFEFF/, "");
     // raw: sem isto a biblioteca lê "25.000" como 25 e troca o dia com o mês.
-    livro = XLSX.read(texto.replace(/^\uFEFF/, ""), { type: "string", raw: true, FS });
+    livro = XLSX.read(texto, { type: "string", raw: true, FS: separadorCsv(texto) });
   } else {
     livro = XLSX.read(ficheiro, { type: "array" });
   }
@@ -165,21 +181,72 @@ export function lerExtracto(ficheiro: Uint8Array, extensao: string): ExtractoLid
       referencia: String(celula(l, "referencia") ?? "").trim(),
       valor,
       tipo: valor > 0 ? "credito" : "debito",
+      saldo: lerValor(celula(l, "saldo")),
       original,
     });
   }
   return { ok: true, movimentos, linhasNaoLidas };
 }
 
-/** Identifica cada movimento entre importações; a ordem distingue movimentos iguais no mesmo dia. */
-export function chavesDosMovimentos(movimentos: MovimentoExtracto[], banco: string, conta: string): string[] {
-  const vistos = new Map<string, number>();
-  return movimentos.map((m) => {
+export type MovimentoComChave = MovimentoExtracto & { chave: string };
+
+/**
+ * Compara o extracto com as chaves já guardadas. Só o saldo igual prova que é o mesmo movimento;
+ * sem essa prova, um movimento parecido fica em `duvidas` para a escola decidir.
+ */
+export function planearImportacao(movimentos: MovimentoExtracto[], existentes: string[], banco: string, conta: string) {
+  const usadas = new Set(existentes);
+  // Por movimento: quantos já existem com cada saldo ("" quando o extracto não o trazia).
+  const guardados = new Map<string, Map<string, number>>();
+  for (const chave of existentes) {
+    const partes = chave.split(":");
+    const saldo = partes.length === 3 ? partes[1] : "";
+    const porSaldo = guardados.get(partes[0]) ?? new Map<string, number>();
+    porSaldo.set(saldo, (porSaldo.get(saldo) ?? 0) + 1);
+    guardados.set(partes[0], porSaldo);
+  }
+
+  let repetidos = 0;
+  const restantes: Array<{ m: MovimentoExtracto; base: string; prefixo: string }> = [];
+  for (const m of movimentos) {
     const base = createHash("sha256")
       .update(JSON.stringify([banco, conta, m.data, m.valor, m.referencia, m.descricao]))
       .digest("hex");
-    const n = (vistos.get(base) ?? 0) + 1;
-    vistos.set(base, n);
-    return `${base}:${n}`;
-  });
+    const saldo = m.saldo === null ? "" : String(m.saldo);
+    const porSaldo = guardados.get(base);
+    const iguais = porSaldo?.get(saldo) ?? 0;
+    if (saldo && iguais > 0) {
+      porSaldo!.set(saldo, iguais - 1);
+      repetidos++;
+    } else restantes.push({ m, base, prefixo: saldo ? `${base}:${saldo}` : base });
+  }
+
+  const porComparar = new Map([...guardados].map(([base, porSaldo]) => [base, [...porSaldo.values()].reduce((a, b) => a + b, 0)]));
+  const novos: typeof restantes = [];
+  const duvidas: typeof restantes = [];
+  for (const r of restantes) {
+    const n = porComparar.get(r.base) ?? 0;
+    if (n > 0) {
+      porComparar.set(r.base, n - 1);
+      duvidas.push(r);
+    } else novos.push(r);
+  }
+
+  const ultimo = new Map<string, number>();
+  const comChave = ({ m, prefixo }: (typeof restantes)[number]): MovimentoComChave => {
+    let n = (ultimo.get(prefixo) ?? 0) + 1;
+    while (usadas.has(`${prefixo}:${n}`)) n++;
+    ultimo.set(prefixo, n);
+    return { ...m, chave: `${prefixo}:${n}` };
+  };
+  return { novos: novos.map(comChave), duvidas: duvidas.map(comChave), repetidos };
+}
+
+/** Respostas da escola às dúvidas. Devolve null se faltar alguma ou se os dados mudaram entretanto. */
+export function aplicarDecisoes(duvidas: MovimentoComChave[], decisoes: unknown): MovimentoComChave[] | null {
+  if (duvidas.length === 0) return [];
+  if (typeof decisoes !== "object" || decisoes === null) return null;
+  const respostas = new Map(Object.entries(decisoes));
+  if (!duvidas.every((d) => typeof respostas.get(d.chave) === "boolean")) return null;
+  return duvidas.filter((d) => respostas.get(d.chave) === true);
 }
