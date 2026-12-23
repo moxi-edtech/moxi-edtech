@@ -260,7 +260,7 @@ test("horários: keep full name and errors visible outside collapsed options",()
   assert.match(editor, /DialogTitle className="whitespace-normal break-words[^"]*">\{selectedTurma \? formatHorarioTurmaNome\(selectedTurma\)/);
   assert.match(editor,/label: formatHorarioTurmaNome\(turma\)/);
   assert.match(editor,/nome:formatHorarioTurmaNome\(t\)/);
-  assert.match(workspace,/const turmaLabel = formatHorarioTurmaNome/);
+  assert.match(workspace,/const turmaLabel = jointTurmaLabel/);
   assert.doesNotMatch(editor,/turma_codigo\s*\|\|/);
   const errors=editor.indexOf("[baseError,turmaError,versionError,saveError].filter");
   const options=editor.indexOf("<TimetableMoreOptions>");
@@ -521,7 +521,7 @@ test("Director timetable has one room control at the top and no per-lesson foote
  assert.ok(editor.indexOf("<RoomQuickEditor")<editor.indexOf("<SchedulerBoard"));
  assert.match(editor,/showRoomControl=\{false\}/);
  assert.match(editor,/items\.map\(i=>\(\{\.\.\.i,sala_id:room\.id\}\)\)/);
- assert.match(workspace,/title=\{turma\.nome\} onBack=/);
+ assert.match(workspace,/title=\{jointTurmaLabel\(turma\)\} onBack=/);
 });
 
 test("aula conjunta requires explicit peer, same subject, teacher, room and exact time",()=>{
