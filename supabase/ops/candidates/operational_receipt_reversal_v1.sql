@@ -294,6 +294,8 @@ DECLARE
   v_doc record;
   v_hash_validacao text;
   v_batch_payment uuid;
+  v_scope_school uuid;
+  v_scope_student uuid;
 BEGIN
   v_user_id := auth.uid();
   IF v_user_id IS NULL THEN
@@ -341,8 +343,10 @@ BEGIN
 
   -- Ordinary monthly receipts serialize on the debt row. Batch issuance
   -- already holds the payment evidence locks; never acquire these in reverse order.
+  v_scope_school:=v_m.escola_id;
+  v_scope_student:=v_m.aluno_id;
   SELECT * INTO v_m FROM public.mensalidades WHERE id=p_mensalidade_id
-    AND escola_id=v_m.escola_id AND aluno_id=v_m.aluno_id FOR UPDATE;
+    AND escola_id=v_scope_school AND aluno_id=v_scope_student FOR UPDATE;
   IF NOT FOUND OR v_m.status IS DISTINCT FROM 'pago' THEN
     RETURN jsonb_build_object('ok',false,'erro','Mensalidade não está paga');
   END IF;
@@ -451,6 +455,8 @@ DECLARE
   v_hash_validacao text;
   v_numero_sequencial int;
   v_batch_payment uuid;
+  v_scope_school uuid;
+  v_scope_student uuid;
 BEGIN
   -- 1. Selecionar dados da mensalidade
   SELECT * INTO v_m FROM public.mensalidades WHERE id = p_mensalidade_id;
@@ -470,8 +476,10 @@ BEGIN
 
   -- Ordinary monthly receipts serialize on the debt row. Batch issuance
   -- already holds the payment evidence locks; never acquire these in reverse order.
+  v_scope_school:=v_m.escola_id;
+  v_scope_student:=v_m.aluno_id;
   SELECT * INTO v_m FROM public.mensalidades WHERE id=p_mensalidade_id
-    AND escola_id=v_m.escola_id AND aluno_id=v_m.aluno_id FOR UPDATE;
+    AND escola_id=v_scope_school AND aluno_id=v_scope_student FOR UPDATE;
   IF NOT FOUND OR v_m.status IS DISTINCT FROM 'pago' THEN
     RETURN jsonb_build_object('ok',false,'erro','Mensalidade não está paga');
   END IF;

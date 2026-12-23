@@ -30,6 +30,7 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/operational_receipt_batch_ssot_fixture.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20271204020000_operational_receipt_batch_ssot.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/operational_receipt_batch_ssot_regression.sql
           psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/operational_receipt_reversal_fixture.sql
           psql -v ON_ERROR_STOP=1 -f supabase/ops/candidates/operational_receipt_reversal_v1.sql
           psql -v ON_ERROR_STOP=1 -f supabase/ops/tests/operational_receipt_reversal_assert.sql
