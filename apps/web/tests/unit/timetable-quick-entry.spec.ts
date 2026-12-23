@@ -31,3 +31,13 @@ test("aula conjunta e janela são preservadas; nomes desconhecidos ficam agrupad
  assert.deepEqual(plan.unknown,[{text:"Quím.",keys:["Terça-1","Segunda-2"]}]);
 });
 test("células do Excel com quebra de linha e aspas",()=>assert.deepEqual(parseClipboardTable('"Mat\nAna"\t"a ""b"""\r\nx\ty\r\n'),[["Mat\nAna",'a "b"'],["x","y"]]));
+test("sem coluna de horas, a linha vazia é um tempo livre e não puxa as aulas",()=>{
+ const plan=paste("Segunda\tTerça\nMat\tMat\n\t\nFísica\tFísica");
+ assert.deepEqual(plan.grid,{"Segunda-1":"mat","Terça-1":"mat","Segunda-3":"fis","Terça-3":"fis"});
+});
+test("uma nota no fim da tabela não anula as horas",()=>{
+ const plan=paste("Hora\tSegunda\tTerça\n09:15\tMat\tMat\nObservações:\t\t");
+ assert.deepEqual(plan.grid,{"Segunda-3":"mat","Terça-3":"mat"});assert.equal(plan.outside,0);
+ const semHora=paste("Hora\tSegunda\tTerça\n09:15\tMat\tMat\n\tFísica\t");
+ assert.deepEqual(semHora.grid,plan.grid);assert.equal(semHora.outside,1,"aula sem hora é avisada, não adivinhada");
+});

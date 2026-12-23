@@ -104,16 +104,19 @@ export function planTimetablePaste(args: {
     slotRows.forEach((cells, r) => cells.forEach((key, c) => { if (key && key === anchor) { firstRow = r; firstColumn = c; } }));
   }
   body = body.filter((row) => !isBreak(row));
-  const timeColumn = body.length && body.every((row) => row.every((cell) => !cell) || startOf(row[0] ?? "")) ? 0 : -1;
+  // Uma nota de rodapé não anula as horas das outras linhas.
+  const written = body.filter((row) => row.some((cell) => cell)), timed = written.filter((row) => startOf(row[0] ?? "")).length;
+  const timeColumn = timed > 0 && !columns.has(0) && (header >= 0 || timed * 2 >= written.length) ? 0 : -1;
   if (header < 0) {
     const width = Math.max(0, ...body.map((row) => row.length));
     for (let c = timeColumn + 1; c < width; c++) columns.set(c, firstColumn + c - timeColumn - 1);
-  } else body = body.filter((row) => row.some((cell) => cell));
+  }
   const unknown = new Map<string, { text: string; keys: string[] }>();
   body.forEach((row, index) => columns.forEach((dayIndex, column) => {
     const text = row[column] ?? "", clean = normalizeEntry(text);
     if (!clean || FREE.has(clean) || BREAK.has(clean)) return;
     const time = timeColumn === 0 ? startOf(row[0] ?? "") : null;
+    if (timeColumn === 0 && !time) { plan.outside++; return; }
     // Com horas na tabela, a hora manda: nunca encaixar uma aula noutro tempo.
     const key = time ? slotRows.map((cells) => cells[dayIndex]).find((item) => item && args.startTime(item) === time) ?? null
       : slotRows[firstRow + index]?.[dayIndex] ?? null;
