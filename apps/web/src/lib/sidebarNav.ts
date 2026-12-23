@@ -136,7 +136,7 @@ export const sidebarConfig: SidebarConfig = {
       icon: "FileText",
       children: [
         { href: "/escola/[escolaId]/operacoes/documentos", label: "Emissão de Declarações" },
-        { href: "/escola/[escolaId]/operacoes/documentos-oficiais", label: "Documentos Oficiais (MED)" },
+        { href: "/escola/[escolaId]/operacoes/documentos-oficiais", label: "Pautas" },
         { href: "/escola/[escolaId]/operacoes/provas", label: "Central de provas" },
       ],
     },
@@ -248,6 +248,9 @@ export const sidebarConfig: SidebarConfig = {
     ] },
     { href: academicWorkspaceHref("[escolaId]", "anual"), label: "Virada do ano letivo", icon: "RefreshCw", section: "Académico", whenAcademicYearRollover: true },
     { href: "/escola/[escolaId]/admin/provas", label: "Central de provas", icon: "ClipboardCheck", section: "Académico" },
+    { href: "/escola/[escolaId]/admin/documentos-oficiais", label: "Documentos", icon: "FileText", section: "Académico", children: [
+      { href: "/escola/[escolaId]/admin/documentos-oficiais", label: "Pautas" },
+    ] },
     { href: "/escola/[escolaId]/admin/relatorios/mapa-aproveitamento", label: "Mapa de aproveitamento", icon: "BarChart3", section: "Gestão" },
     { href: "/escola/[escolaId]/admin/configuracoes/avaliacao", label: "Configurações pedagógicas", icon: "Settings", section: "Gestão", children: [
       { href: "/escola/[escolaId]/admin/configuracoes/avaliacao", label: configLabel("avaliacao") },
