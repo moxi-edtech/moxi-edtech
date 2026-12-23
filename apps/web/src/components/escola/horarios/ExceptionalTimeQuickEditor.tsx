@@ -10,7 +10,7 @@ export function ExceptionalTimeQuickEditor(props: {
   schoolId: string; yearId: string; turmaId: string; defaultTurn: Shift;
   subjects: readonly { id: string; nome: string }[];
   peers: readonly { id: string; nome: string }[];
-  disabled: boolean; onBusyChange: (busy: boolean) => void; onCreated: () => void;
+  disabled: boolean; onBusyChange: (busy: boolean) => void; onCreated: (item: { slot_id: string; disciplina_excepcional_id: string }) => void;
 }) {
   const [subject, setSubject] = useState("");
   const [peer, setPeer] = useState("");
@@ -34,8 +34,8 @@ export function ExceptionalTimeQuickEditor(props: {
       });
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.ok) throw new Error(data?.error ?? "Não foi possível confirmar o tempo.");
-      setFeedback({ ok: true, message: "Tempo disponível no quadro. Nenhuma aula foi publicada." });
-      props.onCreated();
+      setFeedback({ ok: true, message: "Tempo criado. Nenhuma aula foi publicada." });
+      props.onCreated({ slot_id: data.item?.slot_id, disciplina_excepcional_id: subject });
     } catch (error) {
       setFeedback({ ok: false, message: error instanceof Error ? error.message : "Não foi possível confirmar o tempo." });
     } finally {

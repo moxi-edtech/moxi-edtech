@@ -26,6 +26,7 @@ import {TeachingLoadQuickEditor} from "@/components/escola/horarios/TeachingLoad
 import {assignmentTurmaLabel} from "@/lib/professores/joint-assignment";
 import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
 import { SubjectWindowQuickEditor } from "@/components/escola/horarios/SubjectWindowQuickEditor";
+import {elsewhereSlots,planElsewhere} from "@/lib/horarios/elsewhere-slots";
 import { normalizarJanela,slotPermitidoParaDisciplina,TURNO_OPOSTO,type TurnoId } from "@/lib/horarios/janela-disciplina";
 import { StepSlots } from "@/components/escola/horarios/wizard/StepSlots";
 import {TimetablePendingActions} from "@/components/escola/horarios/TimetablePendingActions";
@@ -165,10 +166,17 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  useEffect(()=>{if(initialOpen&&!openedInitially.current){openedInitially.current=true;void load();}},[initialOpen]);
  const subjects=new Map(snapshot?.subjects.map(s=>[s.id,s])??[]);
  const unavailable=!!snapshot&&items.some(i=>!snapshot.slots.some(s=>s.id===i.slot_id)||!subjects.has(i.disciplina_id)||!!i.sala_id&&!snapshot.rooms.some(r=>r.id===i.sala_id));
- const board=snapshot?pedagogicalSchedulerAdapter([
-   ...snapshot.slots,
+ const [elsewhereOpen,setElsewhereOpen]=useState(false);
+ const [placeAfterLoad,setPlaceAfterLoad]=useState<{removed:string[];lessons:{slotId:string;subjectId:string}[]}|null>(null);
+ // Turno oposto e sábado, mesmo sem tempos preparados: só aparecem quando pedidos.
+ const freeElsewhere=snapshot?.turno_turma?elsewhereSlots(boardTimeSlots,snapshot.slots,snapshot.turno_turma):[];
+ const boardWith=(more:typeof freeElsewhere)=>snapshot?pedagogicalSchedulerAdapter([
+   ...snapshot.slots,...more,
    ...boardTimeSlots.filter(slot=>slot.is_intervalo&&slot.turno_id===snapshot.turno_turma&&!snapshot.slots.some(entry=>entry.id===slot.id)),
  ],items,snapshot.turno_turma):null;
+ // Gerar, copiar e importar usam só os tempos que já existem.
+ const realBoard=boardWith([]);
+ const board=elsewhereOpen?boardWith(freeElsewhere):realBoard;
  const firstOnlyDone=!!pendingIds&&!!snapshot?.official_id;
  const canEdit=!firstOnlyDone&&!!snapshot&&!!board&&snapshot.slots.length>0&&snapshot.subjects.length>0&&!stale&&!unavailable;
  // The installed editor supplies the selected class's home turn, not a guess
@@ -183,7 +191,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(!homeTurno||!slot.turno_id)return normalizarJanela(subject.janela_horario)==="turno_da_turma";
    return slotPermitidoParaDisciplina({turno_id:slot.turno_id,dia_semana:slot.dia_semana},homeTurno,subject.janela_horario);
  };
- const slotAllowsAula=(key:string,id:string)=>slotIsAllowed(board?.slotLookup[key]??"",id);
+ const slotIsRegular=(key:string,id:string)=>slotIsAllowed(board?.slotLookup[key]??"",id);
+ const slotAllowsAula=(key:string,id:string)=>elsewhereOpen?subjects.has(id):slotIsRegular(key,id);
  // The cell keeps the discipline and occurrence; the canonical panel verifies peers and revisions.
  const sharedCellByKey=new Map<string,{cell:Omit<SharedLessonCell,"mode"|"initialPeerId">;peerId?:string;joinedPeerId?:string;legacyLinkVerified?:boolean}>();
  const jointLinks:Record<string,string[]>={};
@@ -219,8 +228,10 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    return !!working?.aula_conjunta_turma_id&&!snapshot?.items.some(item=>item.slot_id===slotId
      &&item.disciplina_id===working.disciplina_id&&item.aula_conjunta_turma_id===working.aula_conjunta_turma_id);
  })?.[0]??null:null;
- const teacherBusy=teacherBusyMap({occupancy,turmaId,slotLookup:board?.slotLookup??{},slots:slotsById,
+ const teacherBusy=teacherBusyMap({occupancy,turmaId,slotLookup:board?.slotLookup??{},slots:new Map([...slotsById,...freeElsewhere.map(slot=>[slot.id,slot] as const)]),
    subjects:(snapshot?.subjects??[]).map(s=>({id:s.id,professorId:s.professor_id})),candidates:snapshot?.joint_candidates});
+ // Juntar pede um tempo comum às turmas; num tempo por criar só se diz onde o professor está.
+ for(const [key,bySubject] of Object.entries(teacherBusy))for(const [id,busyAt] of Object.entries(bySubject))if(busyAt.join&&!slotIsRegular(key,id))bySubject[id]={label:busyAt.label};
  const openConflicts={...conflictSlots};
  for(const [key,bySubject] of Object.entries(teacherBusy)){
    const subjectId=board?.grid[key];
@@ -367,6 +378,27 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(JSON.stringify(next)===JSON.stringify(items))return;
    setUndo(old=>[...old.slice(-49),items]);setRedo([]);setItems(next);setDirty(true);setPublishedProof(false);setPreviewProfessor(false);
  }
+ // Outro turno ou sábado: cria no servidor o tempo desta turma e disciplina e
+ // põe lá a aula. Repetir devolve o mesmo tempo, sem duplicar.
+ async function placeElsewhere(plan:ReturnType<typeof planElsewhere>){
+   if(!snapshot||!await readyForSetup())return;
+   setToolBusy(true);
+   try{
+     const lessons=[...plan.placed];
+     for(const {slotId,subjectId} of plan.created){
+       const slot=slotsById.get(slotId)??freeElsewhere.find(s=>s.id===slotId);
+       if(!slot?.turno_id)throw new Error("Este tempo já não está disponível.");
+       const response=await fetch(`/api/escolas/${encodeURIComponent(snapshot.school_id??schoolId)}/horarios/tempos-especiais`,{method:"POST",headers:{"Content-Type":"application/json"},
+         body:JSON.stringify({yearId,turmaId,subjectId,day:slot.dia_semana,start:slot.inicio.slice(0,5),end:slot.fim.slice(0,5),shift:slot.turno_id})});
+       const data=await response.json().catch(()=>null);
+       if(!response.ok||!data?.ok||typeof data.item?.slot_id!=="string")throw new Error(data?.error??"Não foi possível usar este tempo.");
+       lessons.push({slotId:data.item.slot_id,subjectId});
+     }
+     await load();
+     setPlaceAfterLoad({removed:plan.removed,lessons});
+   }catch(e){setFailed(true);setMessage(e instanceof Error?e.message:"Não foi possível usar este tempo.");}
+   finally{setToolBusy(false);}
+ }
  function undoEdit(){
    if(!persistence.ready||!canEdit||lock.current||!undo.length)return;
    setRedo(old=>[...old.slice(-49),items]);setItems(undo[undo.length-1]);setUndo(old=>old.slice(0,-1));setDirty(true);
@@ -383,15 +415,15 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  }
  // Replacement imports and copies use only the destination's own subjects and slots.
  function replaceDistribution(grid:Record<string,string|null>){
-   if(!snapshot||!board||!canEdit)return;
-   const complete=Object.fromEntries(Object.keys(board.slotLookup).map(key=>[key,grid[key]??null]));
-   if(Object.entries(complete).some(([key,subject])=>subject&&!slotAllowsAula(key,subject))){setMessage("Há uma aula fora do horário definido para a disciplina. O quadro não foi alterado.");setFailed(true);return;}
-   editItems(applyPedagogicalGrid(complete,board.slotLookup,snapshot.subjects,[],defaultRoomId));
+   if(!snapshot||!realBoard||!canEdit)return;
+   const complete=Object.fromEntries(Object.keys(realBoard.slotLookup).map(key=>[key,grid[key]??null]));
+   if(Object.entries(complete).some(([key,subject])=>subject&&!slotIsAllowed(realBoard.slotLookup[key],subject))){setMessage("Há uma aula fora do horário definido para a disciplina. O quadro não foi alterado.");setFailed(true);return;}
+   editItems(applyPedagogicalGrid(complete,realBoard.slotLookup,snapshot.subjects,[],defaultRoomId));
  }
- const importSlots=snapshot&&board?snapshot.slots.flatMap(s=>{
-   const key=Object.keys(board.slotLookup).find(key=>board.slotLookup[key]===s.id);
-   const order=key?Number(key.slice(key.lastIndexOf("-tempo-")+"-tempo-".length)):NaN;
-   return Number.isInteger(order)?[{...s,ordem:order}]:[];
+ const importSlots=snapshot&&realBoard?snapshot.slots.flatMap(s=>{
+   const key=Object.keys(realBoard.slotLookup).find(key=>realBoard.slotLookup[key]===s.id);
+   const order=key?realBoard.tempos.findIndex(tempo=>key.endsWith("-"+tempo.id))+1:0;
+   return order?[{...s,ordem:order}]:[];
  }):[];
  async function openCopy(){
    if(!canEdit||lock.current)return;
@@ -403,7 +435,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  async function copy(sourceId:string){
    if(!canEdit||!snapshot||!board||lock.current||!copyCandidates.some(t=>t.id===sourceId))return;
    lock.current=true;setBusy(true);setCopyError(null);
-   try{const grid=await copyTimetableDistribution(scope,sourceId,board.slotLookup,snapshot.subjects.map(s=>s.id));replaceDistribution(grid);setCopyOpen(false);}
+   try{const grid=await copyTimetableDistribution(scope,sourceId,realBoard!.slotLookup,snapshot.subjects.map(s=>s.id));replaceDistribution(grid);setCopyOpen(false);}
    catch(e){setCopyError(e instanceof Error?e.message:"Não foi possível copiar o horário.");}
    finally{lock.current=false;setBusy(false);}
  }
@@ -426,7 +458,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    lock.current=true;setBusy(true);setGenerating(true);
    try{
      if(items.length&&!(await confirm(regenerateConfirmation)))return;
-     const proposal=await generateTimetableDraft({schoolId,turmaId,slotLookup:board.slotLookup,subjectIds:snapshot.subjects.map(s=>s.id)});
+     const proposal=await generateTimetableDraft({schoolId,turmaId,slotLookup:realBoard!.slotLookup,subjectIds:snapshot.subjects.map(s=>s.id)});
      setFailed(false);setPending(proposal.unmet);setIssue(null);
      if(!proposal.items.length){setMessage("Não foi encontrada uma distribuição. O quadro anterior foi mantido.");return;}
      const roomIds=new Set(snapshot.rooms.map(room=>room.id));
@@ -501,6 +533,15 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    blocked:busy||stale||unavailable||quickOpen||importOpen||copyOpen||historyOpen||lock.current,
    saveDraft:()=>save(false,true)});
  const timeDisabled=busy||quickOpen||!online||!persistence.ready||stale;
+ useEffect(()=>{
+   if(!placeAfterLoad||!snapshot||busy||!persistence.ready)return;
+   setPlaceAfterLoad(null);
+   if(placeAfterLoad.lessons.some(l=>!snapshot.slots.some(s=>s.id===l.slotId)||!subjects.has(l.subjectId))){setFailed(true);setMessage("Não foi possível confirmar o novo tempo. Actualize o quadro.");return;}
+   const touched=new Set([...placeAfterLoad.removed,...placeAfterLoad.lessons.map(l=>l.slotId)]);
+   editItems([...items.filter(i=>!touched.has(i.slot_id)),...placeAfterLoad.lessons.map(l=>({slot_id:l.slotId,disciplina_id:l.subjectId,professor_id:subjects.get(l.subjectId)!.professor_id,sala_id:defaultRoomId}))]);
+ // Corre quando a leitura que se segue à criação chega.
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[placeAfterLoad,snapshot,busy,persistence.ready]);
  useEffect(()=>{
    if(!dirty||persistence.durable)return;
    const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};
@@ -577,7 +618,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    </div>}
    {compact&&!snapshot&&(title||backAction)&&<div className="flex flex-wrap items-center gap-2">{backAction}<h3 className="font-semibold">{title}</h3></div>}
    {open&&<>
-     {snapshot&&<TimetableSummary filled={items.length} total={Object.keys(board?.slotLookup??{}).length} version={timetablePublicationLine({status:snapshot.official_id?"publicado":snapshot.draft_id?"rascunho":"sem_horario",publishedAt:snapshot.versions?.find(v=>v.status==="publicada")?.publicado_em??null,hasUnpublishedChanges:dirty||!!(snapshot.official_id&&snapshot.draft_id&&timetableSource(snapshot)===snapshot.draft_id),draftSaved:!!snapshot.draft_id})} status={publishing?"A publicar…":busy?"A processar…":persistence.status} offline={!online} leading={compact&&(title||backAction)?<>{backAction}{title&&<h3 className="min-w-0 break-words text-sm font-semibold text-foreground">{title}</h3>}</>:undefined}>
+     {snapshot&&<TimetableSummary filled={items.length} total={Object.keys(realBoard?.slotLookup??{}).length} version={timetablePublicationLine({status:snapshot.official_id?"publicado":snapshot.draft_id?"rascunho":"sem_horario",publishedAt:snapshot.versions?.find(v=>v.status==="publicada")?.publicado_em??null,hasUnpublishedChanges:dirty||!!(snapshot.official_id&&snapshot.draft_id&&timetableSource(snapshot)===snapshot.draft_id),draftSaved:!!snapshot.draft_id})} status={publishing?"A publicar…":busy?"A processar…":persistence.status} offline={!online} leading={compact&&(title||backAction)?<>{backAction}{title&&<h3 className="min-w-0 break-words text-sm font-semibold text-foreground">{title}</h3>}</>:undefined}>
        {conflictCount>0&&<button type="button" className="min-h-11 text-sm font-medium text-destructive underline" onClick={()=>{const slotKey=firstTimetableConflict(openConflicts,board?.diasSemana??[]);if(slotKey)window.dispatchEvent(new CustomEvent("klasse:timetable-jump-to-conflict",{detail:{slotKey}}));}}>{conflictCount===1?"1 conflito":conflictCount+" conflitos"}</button>}
        {compact&&roomAction}
      </TimetableSummary>}
@@ -614,7 +655,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
           consultExtra={<><button type="button" disabled={busy||quickOpen} className={secondary} onClick={()=>void load(true)}><RefreshCw size={16}/>{dirty||stale?"Recuperar alterações":"Actualizar quadro"}</button>
             <button type="button" className={secondary} aria-expanded={proposalsOpen} onClick={()=>setProposalsOpen(v=>!v)}>Propostas do director de turma</button></>}/>
          {canEdit&&homeTurno&&<div className="mt-3"><ExceptionalTimeQuickEditor schoolId={snapshot.school_id??schoolId} yearId={yearId} turmaId={turmaId} defaultTurn={homeTurno} subjects={snapshot.subjects} peers={peers}
-           disabled={timeDisabled||dirty} onBusyChange={setToolBusy} onCreated={()=>void load(true)}/></div>}
+           disabled={timeDisabled||dirty} onBusyChange={setToolBusy} onCreated={async item=>{await load(true);setPlaceAfterLoad({removed:[],lessons:[{slotId:item.slot_id,subjectId:item.disciplina_excepcional_id}]});}}/></div>}
          {proposalsOpen&&<div className="mt-3"><TimetableProposals school={snapshot.school_id??schoolId} year={yearId} turma={turmaId} mode="manager" onAccepted={item=>setAcceptedProposal(item.message)}/></div>}
        </TimetableMoreOptions>
 
@@ -636,9 +677,14 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          onEditTime={timeDisabled?undefined:key=>{if(boardTimeSlots.some(slot=>slot.id===board.slotLookup[key]))setInlineTime({key,mode:"duration"});}}
          renderTimeEdit={key=>{const anchor=boardTimeSlots.find(slot=>slot.id===board.slotLookup[key]);return anchor?renderInlineTime(key,key.split("-")[0],anchor):null;}}
          renderDayStart={dayStart} onBreakDrop={dropBoardBreak}
-         onGridChange={grid=>{if(lock.current||busy||!canEdit||!persistence.ready)return;editItems(applyPedagogicalGrid(grid,board.slotLookup,snapshot.subjects,items,defaultRoomId));}}/></div>}
+         elsewhere={canEdit&&online&&(freeElsewhere.length>0||elsewhereOpen)?{open:elsewhereOpen,label:homeTurno&&freeElsewhere.some(s=>s.turno_id!==homeTurno)?freeElsewhere.some(s=>s.dia_semana===6)?"Outro turno ou sábado":"Outro turno":"Sábado",onChange:setElsewhereOpen}:undefined}
+         slotIsRegular={slotIsRegular} canEditTimeAt={key=>boardTimeSlots.some(slot=>slot.id===board.slotLookup[key])}
+         onGridChange={grid=>{if(lock.current||busy||!canEdit||!persistence.ready)return;
+           const plan=planElsewhere({before:board.grid,after:grid,slotLookup:board.slotLookup,allowed:slotIsAllowed});
+           if(plan.created.length){void placeElsewhere(plan);return;}
+           editItems(applyPedagogicalGrid(grid,board.slotLookup,snapshot.subjects,items,defaultRoomId));}}/></div>}
        {importOpen&&<ImportHorarioDialog open={importOpen} onClose={()=>setImportOpen(false)} slots={importSlots} disciplines={snapshot.subjects.map(s=>({id:s.id,disciplina:s.nome}))}
-         onApply={grid=>replaceDistribution(Object.fromEntries(Object.entries(grid).map(([key,id])=>[key.replace(/-(\d+)$/,"-tempo-$1"),id])))}/>}
+         onApply={grid=>replaceDistribution(Object.fromEntries(Object.entries(grid).map(([key,id])=>[key.replace(/-(\d+)$/,(_,order)=>"-"+(realBoard?.tempos[Number(order)-1]?.id??"")),id])))}/>}
        {copyOpen&&<TimetableCopyDialog open={copyOpen} onClose={()=>setCopyOpen(false)} candidates={copyCandidates} busy={busy} error={copyError} onApply={id=>void copy(id)}/>}
        {historyOpen&&<TimetableHistoryDialog open={historyOpen} onClose={()=>setHistoryOpen(false)} loading={busy} error={historyError} versions={history} sourceId={timetableSource(snapshot)}/>}
        <TimetableActionBar><TimetableUndoRedo busy={busy||quickOpen} canEdit={canEdit&&persistence.ready} canUndo={undo.length>0} canRedo={redo.length>0} onUndo={undoEdit} onRedo={redoEdit}/><TimetableEditorActions onGenerate={()=>void generate()} onSave={()=>void save(false)} onPublish={()=>void save(true)} busy={busy||stale||unavailable||quickOpen||!persistence.ready} generating={generating} publishing={publishing} published={publishedProof&&!!snapshot.official_id} onViewPublished={()=>setShowPublishedDetails(value=>!value)} canSave={dirty&&online} canPublish={items.length>0&&online} publishLabel={snapshot.official_id?"Republicar horário":"Publicar horário"}/></TimetableActionBar>

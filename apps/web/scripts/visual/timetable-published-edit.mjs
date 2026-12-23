@@ -193,7 +193,7 @@ try{
  await week.getByRole("button",{name:"Por dia"}).click();
  const readWeek=async()=>JSON.parse(await week.getByTestId("week-items").textContent());
  const weekday=["Segunda","Terça","Quarta","Quinta","Sexta"];
- const cellAt=(day,row)=>week.locator('[data-timetable-slot="'+day+'-tempo-'+row+'"]');
+ const cellAt=(day,row)=>week.locator('[data-timetable-slot="'+day+(row===3?"-tarde-14:00-14:45":"-tempo-"+row)+'"]');
  for(const day of weekday){
    await week.getByRole("button",{name:day,exact:true}).click();
    await cellAt(day,1).locator("select").selectOption("math");
@@ -334,12 +334,12 @@ try{
  await form.getByLabel("Início",{exact:true}).fill("14:30");
  await form.getByLabel("Fim",{exact:true}).fill("16:00");
  await special.getByRole("button",{name:"Criar tempo",exact:true}).click();
- await special.getByText("Tempo disponível no quadro. Nenhuma aula foi publicada.").waitFor();
+ await special.getByText("Tempo criado. Nenhuma aula foi publicada.").waitFor();
  assert.equal(slotCalls.length,1);
  assert.equal(writes.length,writesBeforeExceptional,"Creating a time must not publish or write the timetable");
  await special.getByRole("button",{name:"Por dia",exact:true}).click();
  await special.getByRole("button",{name:"Sexta",exact:true}).click();
- const extraCell=special.locator('[data-timetable-slot="Sexta-tempo-3"]');
+ const extraCell=special.locator('[data-timetable-slot="Sexta-tarde-14:30-16:00"]');
  await extraCell.waitFor();
  assert.match(await extraCell.getAttribute("aria-label"),/14:30.*16:00/);
  assert.equal(await extraCell.locator('option[value="math"]').count(),0,"Math may not occupy the EF time");
@@ -351,8 +351,8 @@ try{
  await special.reload();
  await special.getByRole("button",{name:"Por dia",exact:true}).click();
  await special.getByRole("button",{name:"Sexta",exact:true}).click();
- await special.waitForFunction(()=>document.querySelector('[data-timetable-slot="Sexta-tempo-3"] select')?.value==="ef");
- assert.equal(await special.locator('[data-timetable-slot="Sexta-tempo-3"] select').inputValue(),"ef");
+ await special.waitForFunction(()=>document.querySelector('[data-timetable-slot="Sexta-tarde-14:30-16:00"] select')?.value==="ef");
+ assert.equal(await special.locator('[data-timetable-slot="Sexta-tarde-14:30-16:00"] select').inputValue(),"ef");
  console.log("PASS exceptional time: exact clock, scoped discipline, explicit publish and reload");
  console.log("PASS direct time edits: inline day start, drag previews, protected official rejection");
  console.log("PASS interval move: inline position, previous-slot guard, canonical write and board readback");

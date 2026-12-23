@@ -67,8 +67,26 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
     subjects:[{id:grade,curso_matriz_id:grade,nome:"Matemática",professor_id:docente,professor:"Ana Fictícia",carga:1}],rooms:[{id:course,nome:"Sala 1"},{id:period,nome:"Auditório"},...(estado.sala===course?[]:[{id:estado.sala,nome:"Pavilhão B"}])]}});
   }
  }
+ // joint=outro-turno: turma da manhã; a escola tem tarde, mas ninguém preparou nada para a turma.
+ else if(qs.get("joint")==="outro-turno"){
+  const estado=JSON.parse(sessionStorage.getItem("outro")??"null")??{criados:[],items:[{slot_id:"m1a",disciplina_id:grade,professor_id:teacher,sala_id:course}],rev:1,pedidos:[]};
+  const guardar=()=>sessionStorage.setItem("outro",JSON.stringify(estado));
+  const horas=[["a","08:00","08:45","matinal"],["b","08:45","09:30","matinal"],["c","13:00","13:45","tarde"],["d","13:45","14:30","tarde"]];
+  const tempos=[1,2,3,4,5].flatMap(dia=>horas.map(([ordem,inicio,fim,turno_id],i)=>({id:turno_id[0]+dia+ordem,dia_semana:dia,ordem:i%2+1,inicio,fim,turno_id,is_intervalo:false})));
+  const dados=()=>({revision:String(estado.rev).padStart(32,"0"),school_id:id,actor_id:teacher,turno_turma:"matinal",official_id:null,draft_id:id,source_id:id,items:estado.items,joint_candidates:[],
+   slots:[...tempos.filter(t=>t.turno_id==="matinal"),...estado.criados],subjects:[{id:grade,curso_matriz_id:grade,nome:"Matemática",professor_id:teacher,professor:"Ana Fictícia",carga:4},{id:period,curso_matriz_id:period,nome:"Educação Física",professor_id:id,professor:"Berta Fictícia",carga:2}],rooms:[{id:course,nome:"Sala 1"}]});
+  if(p.endsWith("/horarios/slots"))return respond({ok:true,items:tempos,total:tempos.length});
+  if(p.endsWith("/horarios/tempos-especiais")){
+   const b=JSON.parse(String(init?.body));estado.pedidos.push(b);guardar();
+   if(qs.get("falha"))return respond({ok:false,error:"O quadro está a ser alterado. Tente novamente."},409);
+   const novo={id:["novo",b.day,b.start,b.subjectId].join("-"),dia_semana:b.day,inicio:b.start+":00",fim:b.end+":00",turno_id:b.shift,disciplina_excepcional_id:b.subjectId};
+   if(!estado.criados.some((c:any)=>c.id===novo.id))estado.criados.push(novo);guardar();
+   return respond({ok:true,item:{...novo,slot_id:novo.id}});
+  }
+  if(p.endsWith("/horarios/quadro")){if(m!=="GET"){estado.items=JSON.parse(String(init?.body)).items;estado.rev++;guardar();}return respond({ok:true,data:dados()});}
+ }
  // Os outros cenários são de uma escola sem a gravação em rascunho.
- else if(p.endsWith("/aulas-partilhadas")&&u.searchParams.get("acao")==="rascunho")return respond({ok:false,code:"SHARED_LESSON_UNAVAILABLE"},503);
+ if(qs.get("joint")!=="rascunho"&&p.endsWith("/aulas-partilhadas")&&u.searchParams.get("acao")==="rascunho")return respond({ok:false,code:"SHARED_LESSON_UNAVAILABLE"},503);
  if(qs.get("joint")==="varias"){
   if(m!=="GET"){varias.pedidos.push([p.split("/").pop(),JSON.parse(String(init?.body))]);sessionStorage.setItem("varias",JSON.stringify(varias));}
   const membros=()=>[id,...juntas].map(turma_id=>({turma_id,revision:"b".repeat(32),official_id:turma_id,anchor:turma_id===id,left_at:null}));
