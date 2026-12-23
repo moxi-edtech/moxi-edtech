@@ -54,6 +54,8 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $body$
  JOIN public.periodos_letivos p ON p.escola_id=s AND p.ano_letivo_id=y AND p.tipo::text='TRIMESTRE'
   AND p.offering_id IS NULL AND p.numero BETWEEN 1 AND 3
  WHERE t.escola_id=s AND t.id=ANY(classes) AND t.session_id=y AND t.ano_letivo_id=y
+ AND t.status_validacao='ativo' AND t.status_fecho='ABERTO'
+ AND NOT EXISTS(SELECT 1 FROM public.pautas_oficiais po WHERE po.escola_id=s AND po.turma_id=t.id AND po.periodo_letivo_id=p.id AND po.status='SUCCESS')
  AND (only_td IS NULL OR td.id=only_td) AND (only_period IS NULL OR p.id=only_period)
  AND (coalesce(cardinality(td.periodos_ativos),0)=0 OR p.numero=ANY(td.periodos_ativos))
  AND coalesce(td.avaliacao_modelo_snapshot->>'tipo','trimestral')='trimestral'
@@ -95,18 +97,26 @@ DECLARE
   v_new_id uuid;
   v_assigned boolean;
 BEGIN
-  IF v_uid IS NULL THEN
-    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Sessão não autenticada.';
+  IF v_uid IS NULL OR public.klasse_auth_session_live() IS NOT TRUE
+    OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id() THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Sessão ou escola não autorizada.';
   END IF;
 
   SELECT td.turma_id, td.periodos_ativos, t.nome AS turma_nome,
-         t.curso_id, t.classe_id, coalesce(t.ano_letivo_id,t.session_id) AS ano_id,
+         t.curso_id, t.classe_id, t.ano_letivo_id AS ano_id, t.ano_letivo AS ano_numero,
+         t.status_validacao, t.status_fecho,
          cm.disciplina_id, cm.avaliacao_mode, cm.avaliacao_modelo_id,
          cm.avaliacao_disciplina_id
   INTO v_ctx
   FROM public.turma_disciplinas td
   JOIN public.turmas t ON t.id = td.turma_id AND t.escola_id = p_escola_id
+    AND t.session_id=t.ano_letivo_id
+  JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=p_escola_id
+    AND y.ano=t.ano_letivo AND y.ativo AND y.arquivado_em IS NULL
   JOIN public.curso_matriz cm ON cm.id = td.curso_matriz_id AND cm.escola_id = p_escola_id
+    AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id AND cm.ativo
+  JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_escola_id
+    AND cc.ano_letivo_id=y.id AND cc.status='published'
   WHERE td.id = p_turma_disciplina_id AND td.escola_id = p_escola_id;
 
   IF NOT FOUND OR v_ctx.ano_id IS NULL THEN
@@ -134,6 +144,7 @@ BEGIN
     JOIN public.turma_disciplinas td ON td.id = p_turma_disciplina_id
       AND td.escola_id = p_escola_id AND td.turma_id = v_ctx.turma_id
     WHERE pr.profile_id = v_uid AND pr.escola_id = p_escola_id
+      AND EXISTS (SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=v_uid AND eu.papel='professor')
       AND (
         td.professor_id = pr.id
         OR EXISTS (
@@ -149,8 +160,13 @@ BEGIN
       AND eu.papel = ANY(ARRAY['secretaria','admin_secretaria','admin_secretario',
                                'admin','admin_escola','staff_admin','diretor','diretor_pedagogico'])
   ) INTO v_assigned;
-  IF NOT v_assigned THEN
+  IF NOT v_assigned OR NOT coalesce(cc_security.allowed_turma(p_escola_id,v_ctx.turma_id,v_ctx.ano_numero),false) THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Sem permissão para concluir esta pauta.';
+  END IF;
+  IF v_ctx.status_validacao IS DISTINCT FROM 'ativo' OR v_ctx.status_fecho IS DISTINCT FROM 'ABERTO'
+    OR EXISTS (SELECT 1 FROM public.pautas_oficiais po WHERE po.escola_id=p_escola_id AND po.turma_id=v_ctx.turma_id
+       AND po.periodo_letivo_id=p_periodo_letivo_id AND po.status='SUCCESS') THEN
+    RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='A pauta está encerrada ou já foi emitida oficialmente.';
   END IF;
 
   -- One transaction wins a completion. Repeated clicks cannot publish twice.
@@ -228,7 +244,7 @@ BEGIN
  IF p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000 OR p_q IS NULL OR length(p_q)>100
  OR p_state IS NULL OR p_state NOT IN ('todos','concluida','por_concluir','notas_pendentes','sem_alunos','indisponivel')
  THEN RAISE EXCEPTION 'SCHOOL_GRADE_PROGRESS_INVALID' USING ERRCODE='22023'; END IF;
- IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.concluir_pauta_trimestral(uuid,uuid,uuid)')) IS DISTINCT FROM '37bd16ffe70d2e6f244621985117685e'
+ IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.concluir_pauta_trimestral(uuid,uuid,uuid)')) IS DISTINCT FROM '73ccad71a3e23cc4436c249026db4d8d'
  THEN RAISE EXCEPTION 'SCHOOL_GRADE_PROGRESS_CONTRACT_CHANGED' USING ERRCODE='55000'; END IF;
  SELECT y.ano,p.numero INTO year_number,term
  FROM public.anos_letivos y JOIN public.periodos_letivos p ON p.ano_letivo_id=y.id AND p.escola_id=y.escola_id
@@ -539,7 +555,7 @@ DECLARE ctx record;
 BEGIN
  IF auth.uid() IS NULL OR public.klasse_auth_session_live() IS NOT TRUE OR s IS DISTINCT FROM public.current_tenant_escola_id()
  THEN RAISE EXCEPTION 'PAUTA_DENIED' USING ERRCODE='42501'; END IF;
- SELECT t.id,t.session_id,t.status_fecho,t.status_validacao INTO ctx
+ SELECT t.id,t.session_id,t.ano_letivo,t.status_fecho,t.status_validacao INTO ctx
  FROM public.turma_disciplinas td JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=s AND t.session_id=t.ano_letivo_id
  JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=s
  JOIN public.periodos_letivos p ON p.id=pid AND p.escola_id=s AND p.ano_letivo_id=t.session_id AND p.offering_id IS NULL AND p.tipo::text='TRIMESTRE'
@@ -547,7 +563,7 @@ BEGIN
  AND EXISTS(SELECT FROM public.professores pr WHERE pr.escola_id=s AND pr.profile_id=auth.uid()
   AND (pr.id=td.professor_id OR EXISTS(SELECT FROM public.turma_disciplinas_professores tp
    WHERE tp.escola_id=s AND tp.turma_id=t.id AND tp.disciplina_id=cm.disciplina_id AND tp.professor_id=pr.id)));
- IF NOT FOUND THEN RAISE EXCEPTION 'PAUTA_DENIED' USING ERRCODE='42501'; END IF;
+ IF NOT FOUND OR NOT coalesce(cc_security.allowed_turma(s,ctx.id,ctx.ano_letivo),false) THEN RAISE EXCEPTION 'PAUTA_DENIED' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT FROM public.pauta_conclusoes pc WHERE pc.escola_id=s AND pc.turma_disciplina_id=tdid AND pc.periodo_letivo_id=pid) THEN RETURN false; END IF;
  IF ctx.status_fecho IS DISTINCT FROM 'ABERTO' OR ctx.status_validacao IS DISTINCT FROM 'ativo'
  OR EXISTS(SELECT FROM public.pautas_oficiais po WHERE po.escola_id=s AND po.turma_id=ctx.id AND po.periodo_letivo_id=pid AND po.status='SUCCESS')

@@ -8,8 +8,8 @@ DO $baseline$
 DECLARE f record;
 BEGIN
  FOR f IN SELECT * FROM (VALUES
- ('public.concluir_pauta_trimestral(uuid,uuid,uuid)','37bd16ffe70d2e6f244621985117685e'),
- ('klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','5b03c18df3558483ccb71ad99a477116'),
+ ('public.concluir_pauta_trimestral(uuid,uuid,uuid)','73ccad71a3e23cc4436c249026db4d8d'),
+ ('klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','5a5d859d403fc1ed44bd0436182e8768'),
  ('public.klasse_pedagogical_document_classes_v1(uuid,uuid,integer)','2f9e7ce0cad5ceac4e07924eec76253b'),
  ('public.klasse_pedagogical_document_pending_v1(uuid,uuid,uuid,integer)','b68c637b5ddf79cf64d26d629da0d333')
  ) AS b(signature,digest) LOOP
