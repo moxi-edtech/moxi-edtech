@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
 import * as XLSX from "xlsx";
 
 type Celula = string | number | boolean | null | undefined;
 
 export type MovimentoExtracto = {
+  /** Linha no ficheiro: com o ficheiro, identifica o movimento. */
+  linha: number;
   data: string;
   descricao: string;
   referencia: string;
@@ -176,6 +177,7 @@ export function lerExtracto(ficheiro: Uint8Array, extensao: string): ExtractoLid
       if (!vazia(h) && !vazia(l[k])) original[String(h).trim().toLowerCase()] = l[k];
     });
     movimentos.push({
+      linha: i + 1,
       data,
       descricao: String(celula(l, "descricao") ?? "").trim(),
       referencia: String(celula(l, "referencia") ?? "").trim(),
@@ -186,67 +188,4 @@ export function lerExtracto(ficheiro: Uint8Array, extensao: string): ExtractoLid
     });
   }
   return { ok: true, movimentos, linhasNaoLidas };
-}
-
-export type MovimentoComChave = MovimentoExtracto & { chave: string };
-
-/**
- * Compara o extracto com as chaves já guardadas. Só o saldo igual prova que é o mesmo movimento;
- * sem essa prova, um movimento parecido fica em `duvidas` para a escola decidir.
- */
-export function planearImportacao(movimentos: MovimentoExtracto[], existentes: string[], banco: string, conta: string) {
-  const usadas = new Set(existentes);
-  // Por movimento: quantos já existem com cada saldo ("" quando o extracto não o trazia).
-  const guardados = new Map<string, Map<string, number>>();
-  for (const chave of existentes) {
-    const partes = chave.split(":");
-    const saldo = partes.length === 3 ? partes[1] : "";
-    const porSaldo = guardados.get(partes[0]) ?? new Map<string, number>();
-    porSaldo.set(saldo, (porSaldo.get(saldo) ?? 0) + 1);
-    guardados.set(partes[0], porSaldo);
-  }
-
-  let repetidos = 0;
-  const restantes: Array<{ m: MovimentoExtracto; base: string; prefixo: string }> = [];
-  for (const m of movimentos) {
-    const base = createHash("sha256")
-      .update(JSON.stringify([banco, conta, m.data, m.valor, m.referencia, m.descricao]))
-      .digest("hex");
-    const saldo = m.saldo === null ? "" : String(m.saldo);
-    const porSaldo = guardados.get(base);
-    const iguais = porSaldo?.get(saldo) ?? 0;
-    if (saldo && iguais > 0) {
-      porSaldo!.set(saldo, iguais - 1);
-      repetidos++;
-    } else restantes.push({ m, base, prefixo: saldo ? `${base}:${saldo}` : base });
-  }
-
-  const porComparar = new Map([...guardados].map(([base, porSaldo]) => [base, [...porSaldo.values()].reduce((a, b) => a + b, 0)]));
-  const novos: typeof restantes = [];
-  const duvidas: typeof restantes = [];
-  for (const r of restantes) {
-    const n = porComparar.get(r.base) ?? 0;
-    if (n > 0) {
-      porComparar.set(r.base, n - 1);
-      duvidas.push(r);
-    } else novos.push(r);
-  }
-
-  const ultimo = new Map<string, number>();
-  const comChave = ({ m, prefixo }: (typeof restantes)[number]): MovimentoComChave => {
-    let n = (ultimo.get(prefixo) ?? 0) + 1;
-    while (usadas.has(`${prefixo}:${n}`)) n++;
-    ultimo.set(prefixo, n);
-    return { ...m, chave: `${prefixo}:${n}` };
-  };
-  return { novos: novos.map(comChave), duvidas: duvidas.map(comChave), repetidos };
-}
-
-/** Respostas da escola às dúvidas. Devolve null se faltar alguma ou se os dados mudaram entretanto. */
-export function aplicarDecisoes(duvidas: MovimentoComChave[], decisoes: unknown): MovimentoComChave[] | null {
-  if (duvidas.length === 0) return [];
-  if (typeof decisoes !== "object" || decisoes === null) return null;
-  const respostas = new Map(Object.entries(decisoes));
-  if (!duvidas.every((d) => typeof respostas.get(d.chave) === "boolean")) return null;
-  return duvidas.filter((d) => respostas.get(d.chave) === true);
 }

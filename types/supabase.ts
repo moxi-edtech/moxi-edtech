@@ -8480,6 +8480,7 @@ export type Database = {
           match_confianca: number | null
           raw_data: Json | null
           referencia: string | null
+          saldo: number | null
           status: string
           tipo: string
           updated_at: string
@@ -8500,6 +8501,7 @@ export type Database = {
           match_confianca?: number | null
           raw_data?: Json | null
           referencia?: string | null
+          saldo?: number | null
           status?: string
           tipo: string
           updated_at?: string
@@ -8520,6 +8522,7 @@ export type Database = {
           match_confianca?: number | null
           raw_data?: Json | null
           referencia?: string | null
+          saldo?: number | null
           status?: string
           tipo?: string
           updated_at?: string
@@ -28120,6 +28123,16 @@ export type Database = {
         }[]
       }
       immutable_unaccent: { Args: { "": string }; Returns: string }
+      importar_extracto_bancario: {
+        Args: {
+          p_decisao?: Json
+          p_escola_id: string
+          p_ficheiro: Json
+          p_gravar?: boolean
+          p_movimentos: Json
+        }
+        Returns: Json
+      }
       importar_alunos: {
         Args: { p_ano_letivo: number; p_escola_id: string; p_import_id: string }
         Returns: Json

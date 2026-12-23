@@ -204,7 +204,7 @@ const ConciliacaoBancaria: React.FC = () => {
   const [aConciliar, setAConciliar] = useState<TransacaoBancaria | null>(null);
 
   const [aGuardar, setAGuardar] = useState<string | null>(null);
-  const [porConfirmar, setPorConfirmar] = useState<{ file: File; banco: string; conta: string; movimentos: MovimentoEmDuvida[] } | null>(null);
+  const [porConfirmar, setPorConfirmar] = useState<{ file: File; banco: string; conta: string; estado: string; movimentos: MovimentoEmDuvida[] } | null>(null);
 
   const [processingUpload, setProcessingUpload] = useState(false);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
@@ -255,7 +255,7 @@ const ConciliacaoBancaria: React.FC = () => {
 
   // -------- Upload
   const importar = useCallback(
-    async (file: File, banco: string, conta: string, decisoes?: Record<string, boolean>) => {
+    async (file: File, banco: string, conta: string, decisao?: { estado: string; novos: number[] }) => {
       setProcessingUpload(true);
 
       const formData = new FormData();
@@ -263,7 +263,7 @@ const ConciliacaoBancaria: React.FC = () => {
       formData.append("banco", banco);
       formData.append("escolaId", escolaId);
       if (conta) formData.append("conta", conta);
-      if (decisoes) formData.append("decisoes", JSON.stringify(decisoes));
+      if (decisao) formData.append("decisao", JSON.stringify(decisao));
 
       try {
         const response = await fetch("/api/financeiro/conciliacao/upload", {
@@ -280,7 +280,7 @@ const ConciliacaoBancaria: React.FC = () => {
           setArquivos([file]);
           fetchTransactions();
         } else if (Array.isArray(result.duvidas)) {
-          setPorConfirmar({ file, banco, conta, movimentos: result.duvidas });
+          setPorConfirmar({ file, banco, conta, estado: result.estado, movimentos: result.duvidas });
         } else {
           setPorConfirmar(null);
           error(result.error || "Erro ao importar extrato.");
@@ -695,11 +695,11 @@ const ConciliacaoBancaria: React.FC = () => {
 
       {porConfirmar ? (
         <ConfirmarRepetidosModal
-          key={porConfirmar.movimentos.map((m) => m.chave).join()}
+          key={porConfirmar.estado}
           movimentos={porConfirmar.movimentos}
           saving={processingUpload}
           onClose={() => setPorConfirmar(null)}
-          onConfirm={(decisoes) => importar(porConfirmar.file, porConfirmar.banco, porConfirmar.conta, decisoes)}
+          onConfirm={(novos) => importar(porConfirmar.file, porConfirmar.banco, porConfirmar.conta, { estado: porConfirmar.estado, novos })}
         />
       ) : null}
 
