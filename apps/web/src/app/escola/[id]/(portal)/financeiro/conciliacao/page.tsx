@@ -26,6 +26,7 @@ import { Skeleton } from "@/components/feedback/FeedbackSystem";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { useParams } from "next/navigation";
 import { ConfirmarRepetidosModal, type MovimentoEmDuvida } from "@/components/financeiro/ConfirmarRepetidosModal";
+import { MovimentosRepetidosModal } from "@/components/financeiro/MovimentosRepetidosModal";
 import { ConciliarTransacaoModal } from "@/components/financeiro/ConciliarTransacaoModal";
 
 // -----------------------------
@@ -236,6 +237,7 @@ const ConciliacaoBancaria: React.FC = () => {
   const [filtroStatus, setFiltroStatus] = useState<string>("pendente");
   const [aConciliar, setAConciliar] = useState<TransacaoBancaria | null>(null);
 
+  const [aVerRepetidos, setAVerRepetidos] = useState(false);
   const [porConfirmar, setPorConfirmar] = useState<{ file: File; banco: string; conta: string; estado: string; movimentos: MovimentoEmDuvida[] } | null>(null);
 
   const [processingUpload, setProcessingUpload] = useState(false);
@@ -440,6 +442,11 @@ const ConciliacaoBancaria: React.FC = () => {
         <SectionHeader
           icon={Landmark}
           title="Importar extrato bancário"
+          action={
+            <button type="button" onClick={() => setAVerRepetidos(true)} className="min-h-11 shrink-0 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted">
+              Rever repetidos
+            </button>
+          }
         />
 
         {/* Bank select */}
@@ -718,6 +725,7 @@ const ConciliacaoBancaria: React.FC = () => {
         </div>
       </section>
 
+      {aVerRepetidos ? <MovimentosRepetidosModal onClose={() => setAVerRepetidos(false)} onRecuperado={fetchTransactions} /> : null}
       {porConfirmar ? (
         <ConfirmarRepetidosModal
           key={porConfirmar.estado}

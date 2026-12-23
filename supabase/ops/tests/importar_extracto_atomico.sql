@@ -83,12 +83,29 @@ SELECT pg_temp.check(pg_temp.i('k8', jsonb_build_array(pg_temp.m(2,900), pg_temp
 DO $$ BEGIN PERFORM pg_temp.i('k9', jsonb_build_array(pg_temp.m(2,900)), jsonb_build_object('estado',(pg_temp.i('k9', jsonb_build_array(pg_temp.m(2,900))))->>'estado','novos','[77]'::jsonb)); RAISE EXCEPTION 'aceitou';
 EXCEPTION WHEN invalid_parameter_value THEN RAISE NOTICE 'ok: escolha fora das dúvidas é recusada'; END $$;
 
+-- Desfazer uma resposta dada por engano.
+SELECT chave_movimento AS chave, pg_temp.n() AS antes FROM vw_financeiro_extracto_repetidos WHERE ficheiro='k2' \gset
+SELECT pg_temp.check((SELECT data='2026-12-10' AND valor=900 AND banco='BAI' AND descricao='TRF PROPINA' FROM vw_financeiro_extracto_repetidos WHERE chave_movimento=:'chave'),'a escola vê o que marcou como repetido');
+SELECT public.recuperar_movimento_repetido(:A, :'chave')->>'id' AS rid \gset
+SELECT pg_temp.check(pg_temp.n()=:antes+1 AND (SELECT status='pendente' AND tipo='credito' AND valor=900 AND banco='BAI' FROM financeiro_transacoes_importadas WHERE id=:'rid'),'desfazer: o pagamento entra por conciliar');
+SELECT pg_temp.check(NOT EXISTS (SELECT 1 FROM vw_financeiro_extracto_repetidos WHERE chave_movimento=:'chave'),'sai da lista de repetidos');
+SELECT pg_temp.check(public.recuperar_movimento_repetido(:A, :'chave')->>'id'=:'rid' AND pg_temp.n()=:antes+1,'desfazer duas vezes não duplica');
+SELECT pg_temp.check(pg_temp.i('k2', jsonb_build_array(pg_temp.m(2,900)))='{"ok":true,"importados":0,"repetidos":1}' AND pg_temp.n()=:antes+1,'importar outra vez o ficheiro não duplica nem pergunta');
+SELECT pg_temp.check((SELECT count(*)=1 AND bool_and(actor_id=auth.uid() AND details->>'decidido_por' IS NOT NULL AND details->>'decidido_em' IS NOT NULL) FROM audit_logs WHERE action='CONCILIACAO_EXTRATO_REPETIDO_DESFEITO' AND entity_id=:'rid'),'fica registado quem desfez e quem tinha decidido');
+DO $$ BEGIN PERFORM public.recuperar_movimento_repetido('aaaaaaaa-0000-0000-0000-000000000000','x'); RAISE EXCEPTION 'aceitou'; EXCEPTION WHEN no_data_found THEN RAISE NOTICE 'ok: chave desconhecida é recusada'; END $$;
+SELECT chave_movimento AS outra FROM vw_financeiro_extracto_repetidos LIMIT 1 \gset
+
 -- Permissões.
 SELECT set_config('test.uid','aaaaaaaa-0000-0000-0000-000000000002',false);
 DO $$ BEGIN PERFORM pg_temp.i('p1', jsonb_build_array(pg_temp.m(2,1))); RAISE EXCEPTION 'aceitou'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok: director recusado'; END $$;
 SELECT set_config('test.uid','bbbbbbbb-0000-0000-0000-000000000001',false);
 DO $$ BEGIN PERFORM pg_temp.i('p1', jsonb_build_array(pg_temp.m(2,1))); RAISE EXCEPTION 'aceitou'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok: outra escola recusada'; END $$;
+SELECT pg_temp.check(NOT EXISTS (SELECT 1 FROM vw_financeiro_extracto_repetidos),'outra escola não vê os repetidos');
+SELECT set_config('test.outra',:'outra',false);
+DO $$ BEGIN PERFORM public.recuperar_movimento_repetido('aaaaaaaa-0000-0000-0000-000000000000',current_setting('test.outra')); RAISE EXCEPTION 'aceitou'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok: outra escola não desfaz'; END $$;
+DO $$ BEGIN PERFORM public.recuperar_movimento_repetido('bbbbbbbb-0000-0000-0000-000000000000',current_setting('test.outra')); RAISE EXCEPTION 'aceitou'; EXCEPTION WHEN no_data_found THEN RAISE NOTICE 'ok: nem com a sua própria escola indicada'; END $$;
 SELECT pg_temp.check(pg_temp.i('f1', jsonb_build_array(pg_temp.m(2,25000,125000)), NULL, '', 'BAI', :B)->>'importados'='1','a mesma transferência noutra escola não é comparada');
 RESET ROLE;
 SELECT pg_temp.check(NOT has_function_privilege('anon','public.importar_extracto_bancario(uuid,jsonb,jsonb,jsonb,boolean)','execute'),'anónimo sem acesso');
-SELECT pg_temp.check((SELECT count(*) FROM conciliacao_uploads)=(SELECT count(DISTINCT import_id) FROM financeiro_transacoes_importadas) AND (SELECT count(*) FROM audit_logs WHERE action='CONCILIACAO_EXTRATO_UPLOAD')=(SELECT count(*) FROM conciliacao_uploads),'um registo e uma auditoria por importação');
+SELECT pg_temp.check(NOT has_function_privilege('anon','public.recuperar_movimento_repetido(uuid,text)','execute') AND NOT has_table_privilege('anon','vw_financeiro_extracto_repetidos','select'),'anónimo não vê nem desfaz repetidos');
+SELECT pg_temp.check((SELECT count(*) FROM conciliacao_uploads)=(SELECT count(DISTINCT import_id) FROM financeiro_transacoes_importadas) AND (SELECT count(*) FROM audit_logs WHERE action IN ('CONCILIACAO_EXTRATO_UPLOAD','CONCILIACAO_EXTRATO_REPETIDO_DESFEITO'))=(SELECT count(*) FROM conciliacao_uploads),'um registo e uma auditoria por importação');
