@@ -5,7 +5,7 @@ export type PendenciaTipo = {
   avaliacao_id:   string | null
   notas_lancadas: number
   pendentes:      number
-  status:         "ok" | "pendente" | "sem_avaliacao" | "sem_alunos" | "SEM_AVALIACAO" | "NOTAS_PENDENTES" | "OK"
+  status:         "ok" | "pendente" | "sem_avaliacao" | "sem_alunos" | "SEM_AVALIACAO" | "NOTAS_PENDENTES" | "MODELO_PENDENTE" | "OK"
 }
 
 export type PendenciaItem = {

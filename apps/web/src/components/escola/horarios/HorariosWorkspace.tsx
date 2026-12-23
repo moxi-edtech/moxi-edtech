@@ -59,7 +59,7 @@ export function HorariosWorkspace({turmas, onOpen, onRefresh, onConfigure, loadi
             <td className="px-4 py-3"><Button type="button" tone={t.horario_status==="sem_horario"?"gold":"gray"} variant={t.horario_status==="sem_horario"?"default":"outline"} onClick={()=>onOpen(t.id)} className="gap-2 whitespace-nowrap">{readOnly?<CalendarClock size={16}/>:t.horario_status==="sem_horario"?<Plus size={16}/>:<Pencil size={16}/>} {readOnly?"Ver estado":t.horario_status==="sem_horario"?"Montar horário":t.horario_status==="rascunho"?"Continuar":"Editar horário"}</Button></td>
           </tr>)}
         </tbody></table></div>
-        {!visible.length && <p className="p-6 text-center text-sm text-muted-foreground">Nenhuma turma corresponde aos filtros.</p>}
+        {!visible.length && <p className="p-6 text-center text-sm text-muted-foreground">{turmas.length===0&&!pageScoped?"Não há turmas activas no ano lectivo.":"Nenhuma turma corresponde aos filtros."}</p>}
         <p className="border-t border-border px-4 py-3 text-xs text-muted-foreground">{visible.length} de {turmas.length} turmas</p>
       </div>
     </>}

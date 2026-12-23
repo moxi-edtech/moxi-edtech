@@ -1,0 +1,156 @@
+"""Actual KLASSE POST -> real local Inngest -> PDF + ZIP -> KLASSE HTTP GET.
+Uses genuine signed sessions and private Storage. No manual job status, no
+prebuilt PDF, no mock worker, no production credentials. The source/readiness
+fixture remains reduced, so this does NOT attest hosted queue provisioning.
+"""
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import subprocess
+import time
+import uuid
+import zipfile
+from urllib import error,request
+from urllib.parse import urlparse
+
+state=json.loads(subprocess.check_output(["supabase","status","-o","json"],text=True))
+base,db=state["API_URL"],state["DB_URL"]
+app=os.environ["PAUTA_QA_APP"]
+for url in (base,db,app):
+ assert urlparse(url).hostname in {"127.0.0.1","localhost","::1"}
+anon,service=state["ANON_KEY"],state["SERVICE_ROLE_KEY"]
+school="00000000-0000-4000-8000-000000000001"
+other="00000000-0000-4000-8000-000000000002"
+year="20000000-0000-4000-8000-000000000001"
+classes=["80000000-0000-4000-8000-000000000001","80000000-0000-4000-8000-000000000002"]
+outside="80000000-0000-4000-8000-000000000003"
+class NoRedirect(request.HTTPRedirectHandler):
+ def redirect_request(self,*args,**kwargs):return None
+opener=request.build_opener(NoRedirect())
+def sql(text):
+ return subprocess.check_output(["psql",db,"-XAt","-v","ON_ERROR_STOP=1","-c",text],text=True).strip()
+def call(origin,path,method="GET",body=None,headers=None):
+ req=request.Request(origin+path,data=None if body is None else json.dumps(body).encode(),method=method,
+  headers={"Content-Type":"application/json",**(headers or {})})
+ try:
+  with opener.open(req,timeout=100) as response:return response.status,response.headers,response.read()
+ except error.HTTPError as exc:return exc.code,exc.headers,exc.read()
+def json_result(result,expected):
+ status,headers,raw=result
+ assert status==expected, ("HTTP",status,"expected",expected,raw.decode(errors="replace")[:400] if "json" in headers.get("Content-Type","") else "<non-json>")
+ return json.loads(raw)
+def supa(path,body=None,token=service,key=service,method="POST"):
+ return call(base,path,method,body,{"Authorization":"Bearer "+token,"apikey":key})
+def fixture_actor(s):
+ email="pauta-ci-"+uuid.uuid4().hex+"@example.invalid"
+ password=secrets.token_urlsafe(32)+"Aa!1"
+ status,_,raw=supa("/auth/v1/admin/users",{"email":email,"password":password,"email_confirm":True,"app_metadata":{"escola_id":s}})
+ assert status in (200,201),status
+ result=json.loads(raw)
+ actor=str(uuid.UUID((result.get("user") or result)["id"]))
+ sql(f"""INSERT INTO public.profiles(user_id,role,escola_id,current_escola_id,email) VALUES('{actor}','diretor_pedagogico','{s}','{s}','{email}');
+ INSERT INTO public.escola_users(escola_id,user_id,tenant_type,papel) VALUES('{s}','{actor}','k12','diretor_pedagogico');
+ INSERT INTO klasse_presence_private.institutional_staff_rollout(school_id,enabled) VALUES('{s}',true);
+ """)
+ login=json_result(supa("/auth/v1/token?grant_type=password",{"email":email,"password":password},anon,anon),200)
+ assert login["user"]["id"]==actor and len(login["access_token"].split("."))==3
+ encoded="base64-"+base64.urlsafe_b64encode(json.dumps(login,separators=(",",":")).encode()).decode().rstrip("=")
+ cookie_key="sb-"+urlparse(base).hostname.split(".")[0]+"-auth-token"
+ chunks=[encoded[i:i+3000] for i in range(0,len(encoded),3000)]
+ cookie=cookie_key+"="+encoded if len(chunks)==1 else "; ".join(f"{cookie_key}.{i}={c}" for i,c in enumerate(chunks))
+ return actor,login["access_token"],cookie
+def request_app(path,cookie,method="GET",body=None):
+ return call(app,path,method,body,{"Cookie":cookie} if cookie else {})
+def denied(result):
+ status,_,_=result
+ assert status in (400,401,403,404,409),("unexpected denial",status)
+actor,token,cookie=fixture_actor(school)
+foreign_actor,foreign_token,foreign_cookie=fixture_actor(other)
+sql(f"""INSERT INTO cc_security.enforced_schools VALUES('{school}',true);
+ INSERT INTO public.escola_polos VALUES('a1000000-0000-4000-8000-000000000001','{school}',true),('a1000000-0000-4000-8000-000000000002','{school}',true);
+ INSERT INTO public.escola_user_polos VALUES('{school}','{actor}','a1000000-0000-4000-8000-000000000001');
+ INSERT INTO public.escola_turma_polos SELECT escola_id,id,ano_letivo,CASE WHEN id='{outside}' THEN 'a1000000-0000-4000-8000-000000000002'::uuid ELSE 'a1000000-0000-4000-8000-000000000001'::uuid END FROM public.turmas WHERE escola_id='{school}' AND session_id='{year}';
+ """)
+for bucket in ("pautas_zip","pautas_oficiais_fechadas"):
+ status,_,_=supa("/storage/v1/bucket",{"id":bucket,"name":bucket,"public":False})
+ assert 200<=status<300,("bucket setup",status)
+for attempt in range(30):
+ status,h,raw=supa("/rest/v1/rpc/klasse_pedagogical_backend_contract_v1",{"p_school":school},token,anon)
+ if status==200:break
+ time.sleep(1)
+contract=json_result((status,h,raw),200)
+assert contract["actor_id"]==actor and contract["privacy"] is True and contract["document_jobs_year"] is True
+period=sql(f"SELECT id FROM public.periodos_letivos WHERE escola_id='{school}' AND ano_letivo_id='{year}' AND numero=1")
+assert str(uuid.UUID(period))==period
+route="/api/secretaria/documentos-oficiais/lote"
+body={"escola_id":school,"ano_letivo_id":year,"tipo":"trimestral","periodo_letivo_id":period,"turma_ids":classes}
+assert sql("SELECT count(*) FROM public.pautas_lote_jobs")=="0"
+assert sql("SELECT count(*) FROM public.pautas_oficiais")=="0"
+denied(request_app(route,"","POST",body))
+denied(request_app(route,foreign_cookie,"POST",body))
+denied(request_app(route,cookie,"POST",{**body,"turma_ids":[outside]}))
+assert sql("SELECT count(*) FROM public.pautas_lote_jobs")=="0"
+print("PASS real HTTP negative cases (anonymous, another school, another polo)",flush=True)
+started=json_result(request_app(route,cookie,"POST",body),202)
+job=str(uuid.UUID(started["job_id"]))
+assert started["ok"] is True
+print("PASS real HTTP reserved and dispatched batch",flush=True)
+# The worker must claim, render, upload and commit; this script never
+# updates the state or writes an artifact. Poll only the authorized route.
+deadline=time.monotonic()+240
+while time.monotonic()<deadline:
+ page=json_result(request_app(route+"?escola_id="+school,cookie),200)
+ record=next((x for x in page["items"] if x["id"]==job),None)
+ assert record is not None
+ if record["status"] in ("SUCCESS","FAILED"):break
+ time.sleep(4)
+else:raise AssertionError("real worker did not reach a terminal state")
+assert record["status"]=="SUCCESS" and record["processed"]==2 and record["success_count"]==2 and record["failed_count"]==0,record
+assert {x["turma_id"] for x in record["itens"] if x["status"]=="SUCCESS"}==set(classes),record
+assert sql(f"SELECT count(*) FROM public.pautas_lote_itens WHERE job_id='{job}' AND worker_claim_id IS NOT NULL AND status='SUCCESS'")=="2"
+assert sql(f"SELECT count(*) FROM public.pautas_oficiais WHERE escola_id='{school}' AND periodo_letivo_id='{period}' AND status='SUCCESS'")=="2"
+print("PASS real Inngest worker claimed and committed two official PDFs",flush=True)
+download=route+"/"+job+"/download"
+status,headers,content=request_app(download,cookie)
+assert status==200 and headers.get("Content-Type","").startswith("application/zip")
+assert hashlib.sha256(content).hexdigest()==headers["X-Artifact-Checksum"]
+with zipfile.ZipFile(io.BytesIO(content)) as bundle:
+ assert bundle.testzip() is None
+ manifest=json.loads(bundle.read("manifest.json"))
+ assert manifest["job_id"]==job and manifest["escola_id"]==school
+ assert (manifest["total"],manifest["success_count"],manifest["failed_count"])==(2,2,0)
+ assert {f["turma_id"] for f in manifest["files"]}==set(classes)
+ assert len(bundle.namelist())==3
+ for f in manifest["files"]:
+  name="_".join(f["pdf_path"].split("/")[-2:])
+  pdf=bundle.read(name)
+  assert pdf.startswith(b"%PDF-") and len(pdf)>800
+  assert hashlib.sha256(pdf).hexdigest()==f["checksum_sha256"]
+  # Validate the actual rendered bytes and that each classroom's own student
+  # appears, the other student's name does not, and the technical column exists.
+  text=subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode()
+  expected="Aluno QA Alfa" if f["turma_id"]==classes[0] else "Aluno QA Beta"
+  forbidden="Aluno QA Beta" if f["turma_id"]==classes[0] else "Aluno QA Alfa"
+  flat=" ".join(text.split())
+  assert expected in flat and forbidden not in flat and "NPP" in flat,("unexpected PDF roster or component",f["turma_id"])
+  # Fisica sorts before Matematica; MAC=12, NPT=18, MT=15 for the
+  # first offer. The second has NPP=6, yielding MT=12, not 15.
+  row=next(line for line in text.splitlines() if expected in " ".join(line.split()))
+  suffix=row.split(expected if expected in row else expected.split()[-1],1)[-1]
+  marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
+  # Age/chamada may precede marks; the final seven numeric marks are
+  # two-component plus three-component offers, both with actual MT.
+  assert marks[-7:]==[12,18,15,12,6,18,12],("quarterly marks/MT incorrect",f["turma_id"],marks)
+print("PASS real KLASSE download: two class-isolated PDFs, NPP, manifest and hashes",flush=True)
+again=json_result(request_app(route,cookie,"POST",body),202)
+assert again["job_id"]==job and again["reused"] is True
+assert sql(f"SELECT count(*) FROM public.pautas_lote_jobs WHERE escola_id='{school}'")=="1"
+denied(request_app(download,foreign_cookie))
+sql(f"DELETE FROM auth.sessions WHERE user_id='{actor}'")
+denied(request_app(download,cookie))
+print("PASS idempotence, independent foreign JWT and revoked original session denied",flush=True)
+print("LIMIT: disposable reduced schema; source-version and MED-readiness fixture doubles remain; not a deployed Cloudflare/Inngest test.")

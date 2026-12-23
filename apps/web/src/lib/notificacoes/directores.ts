@@ -21,6 +21,7 @@ export type DirectorNotificacaoParams = {
   turmaNome?: string | null;
   disciplinaNome?: string | null;
   decisao?: string | null;
+  validadeAte?: string | null;
   actionUrl?: string | null;
 };
 
@@ -95,7 +96,7 @@ export function buildDirectorNotificacao(
     case "REABERTURA_DECIDIDA":
       return {
         titulo: `Reabertura de notas ${params.decisao === "APROVADO" ? "aprovada" : "decidida"}`,
-        corpo: contexto || null,
+        corpo: [contexto, params.validadeAte ? `Válido até ${params.validadeAte}.` : null].filter(Boolean).join(" · ") || null,
         prioridade: "info",
         action_label: "Ver aprovações",
         action_url: params.actionUrl ?? null,

@@ -132,6 +132,59 @@ try{
  await cell.getByRole("button",{name:"Confirmar aula conjunta"}).click();
  await cell.getByText("Professor A",{exact:true}).waitFor();
  assert.equal(jointWrites.length,2,"one explicit confirmation");
+ // An unflagged teacher can collide only when the actual publisher fills
+ // a legacy teacher. The same board must show all moves, reject a stale
+ // digest and let the user refresh without submitting any other write.
+ const recovery=await context.newPage();
+ await recovery.setViewportSize({width:1440,height:1000});
+ const requests=[];
+ const exactPlan=jointPlan.map(item=>({...item,publish_revision:"1".repeat(32)}));
+ const repair=(digest)=>({confirmation:digest,alteracoes:[
+  {turma:"11.ª C",disciplina:"Português",dia_antes:1,inicio_antes:"10:00",dia_depois:1,inicio_depois:"11:00",fim_depois:"11:45"},
+  {turma:"11.ª C",disciplina:"Matemática",dia_antes:2,inicio_antes:"10:00",dia_depois:2,inicio_depois:"11:00",fim_depois:"11:45"},
+ ]});
+ const firstRepair=repair("2".repeat(32)), updatedRepair=repair("3".repeat(32));
+ await recovery.route("**/api/escola/school-fixture/admin/setup/teacher-proposals?**",route=>route.fulfill({json:{ok:true,turmaId:"class-fixture",yearId:"year-fixture",items:[{matrixId:"offering",subject:"Empreendedorismo",candidates:[{professorId:"teacher",profileId:"teacher-user",name:"Professor A",timetableConflict:false}]}],assignedItems:[]}}));
+ await recovery.route("**/api/escolas/school-fixture/turmas/class-fixture/atribuir-professor",async route=>{
+  const body=route.request().postDataJSON();requests.push(body);
+  if(body.apenas_verificar_conflito){
+   assert.equal(body.confirmacao_ajuste_conjunto,undefined);
+   assert.equal(body.aula_conjunta,undefined);
+   return route.fulfill({status:409,json:{ok:false,code:"TIMETABLE_CONFLICT",aula_conjunta:exactPlan,ajuste_conjunto:updatedRepair}});
+  }
+  if(!body.confirmacao_ajuste_conjunto)return route.fulfill({status:409,json:{ok:false,code:"TIMETABLE_CONFLICT",aula_conjunta:exactPlan,ajuste_conjunto:firstRepair}});
+  assert.equal(body.aula_conjunta,undefined);
+  assert.equal(body.apenas_verificar_conflito,undefined);
+  assert.equal(body.proposal_year_id,undefined);
+  if(body.confirmacao_ajuste_conjunto===firstRepair.confirmation)return route.fulfill({status:409,json:{ok:false,code:"TIMETABLE_CONFLICT"}});
+  assert.equal(body.confirmacao_ajuste_conjunto,updatedRepair.confirmation);
+  return route.fulfill({json:{ok:true}});
+ });
+ await recovery.goto(url+"?joint=1");
+ await recovery.getByRole("button",{name:"Por dia"}).click();
+ const repairCell=recovery.locator('[data-timetable-slot="Segunda-tempo-1"]');
+ await repairCell.getByRole("button",{name:"Atribuir professor"}).click();
+ await repairCell.getByLabel("Professor",{exact:true}).selectOption("teacher-user");
+ assert.equal(requests.length,0,"unflagged selection must not write");
+ await repairCell.getByRole("region",{name:"Atribuição docente rápida"}).getByRole("button",{name:"Atribuir professor",exact:true}).click();
+ await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).waitFor();
+ await repairCell.getByText("2 alterações em 1 turma",{exact:true}).click();
+ await repairCell.locator("details li").filter({hasText:"Seg 10:00 → Seg 11:00–11:45"}).waitFor();
+ assert.equal(requests.length,1,"preview has no hidden confirmation");
+ await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).click();
+ await repairCell.getByRole("button",{name:"Actualizar proposta",exact:true}).waitFor();
+ assert.equal(await repairCell.getByLabel("Professor",{exact:true}).inputValue(),"teacher-user");
+ assert.equal(await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).count(),0,"stale proposal cannot be confirmed");
+ await repairCell.getByRole("button",{name:"Actualizar proposta",exact:true}).click();
+ await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).waitFor();
+ assert.equal(requests.length,3);
+ assert.equal(requests[2].apenas_verificar_conflito,true,"retry is a read-only preview");
+ assert.equal(await repairCell.getByLabel("Professor",{exact:true}).inputValue(),"teacher-user");
+ await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).click();
+ await repairCell.getByText("Professor A",{exact:true}).waitFor();
+ assert.equal(requests.length,4,"only explicit clicks can send a write request");
+ console.log("PASS coordinated repair: hidden clash, explicit preview, stale digest, read-only refresh and exact confirmation");
+ await recovery.close();
  // The same real board builds an entire teaching week without opening another page.
  weekFixture=true;officialItems=[];draftItems=null;draftId=null;revision=hash();
  const week=await context.newPage();

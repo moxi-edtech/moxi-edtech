@@ -144,6 +144,7 @@ export const resolveModeloAvaliacao = async (args: {
   turmaDisciplinaId?: string
   matriz: {
     id?: string | null
+    curso_curriculo_id?: string | null
     avaliacao_mode?: string | null
     avaliacao_modelo_id?: string | null
     avaliacao_disciplina_id?: string | null
@@ -200,15 +201,20 @@ export const resolveModeloAvaliacao = async (args: {
   }
 
   if (matriz?.avaliacao_mode === 'inherit_disciplina' && matriz?.avaliacao_disciplina_id) {
-    const { data: matrizBase } = await supabase
+    let matrizQuery = supabase
       .from('curso_matriz')
       .select('avaliacao_modelo_id')
       .eq('escola_id', escolaId)
       .eq('curso_id', cursoId)
       .eq('classe_id', classeId)
       .eq('disciplina_id', matriz.avaliacao_disciplina_id)
-      .eq('ativo', true)
-      .maybeSingle()
+    matrizQuery = matriz.curso_curriculo_id
+      ? matrizQuery.eq('curso_curriculo_id', matriz.curso_curriculo_id)
+      : matrizQuery.eq('ativo', true)
+    const { data: matrizBase, error: matrizBaseError } = await matrizQuery.maybeSingle()
+    if (matriz.curso_curriculo_id && (matrizBaseError || !matrizBase?.avaliacao_modelo_id)) {
+      throw new Error('RAA_MODEL_INHERITANCE_INVALID')
+    }
 
     if (matrizBase?.avaliacao_modelo_id) {
       const custom = await resolveModeloById(supabase, escolaId, matrizBase.avaliacao_modelo_id)

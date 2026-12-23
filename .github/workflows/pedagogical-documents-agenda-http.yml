@@ -2,8 +2,12 @@ name: Pedagogical documents and agenda — signed JWT
 on:
   pull_request:
     paths:
+      - 'apps/web/tests/qa/pauta-trimestral-lote.ts'
+      - 'apps/web/src/lib/pedagogico/pauta-pdf.ts'
       - 'supabase/ops/candidates/pedagogical_*'
       - 'supabase/ops/tests/pedagogical_*'
+      - 'supabase/ops/tests/pauta_queue_e2e*'
+      - 'supabase/ops/tests/prepare_pauta_queue_e2e.py'
       - 'supabase/ops/tests/prepare_pedagogical_http.py'
       - 'apps/web/src/lib/institutional-access/**'
       - 'apps/web/src/inngest/functions/pautas-lote.ts'
@@ -21,6 +25,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - uses: supabase/setup-cli@v1
         with:
           version: 2.99.0
@@ -32,6 +44,9 @@ jobs:
           supabase init
           sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
           supabase start
+      - name: Render real quarterly PDF and ZIP from synthetic data
+        run: |
+          pnpm exec tsx apps/web/tests/qa/pauta-trimestral-lote.ts "$RUNNER_TEMP/pedagogical-domains"
       - name: Install isolated domain fixture and exact candidates
         working-directory: ${{ runner.temp }}/pedagogical-domains
         run: python3 "$GITHUB_WORKSPACE/supabase/ops/tests/prepare_pedagogical_http.py"
@@ -43,3 +58,91 @@ jobs:
         working-directory: ${{ runner.temp }}/pedagogical-domains
         run: supabase stop --no-backup
 
+  real-pauta-queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Start isolated Supabase PG17
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pedagogical-domains"
+          cd "$RUNNER_TEMP/pedagogical-domains"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          supabase start --exclude edge-runtime
+      - name: Install exact queue contracts and synthetic rosters
+        working-directory: ${{ runner.temp }}/pedagogical-domains
+        run: |
+          python3 "$GITHUB_WORKSPACE/supabase/ops/tests/prepare_pedagogical_http.py"
+          python3 "$GITHUB_WORKSPACE/supabase/ops/tests/prepare_pauta_queue_e2e.py"
+      - name: Start local Inngest and exercise actual KLASSE HTTP endpoints
+        run: |
+          set -euo pipefail
+          command -v pdftotext || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
+          cd "$RUNNER_TEMP/pedagogical-domains"
+          python3 - <<'PY'
+          import json, os, shlex, subprocess
+          from urllib.parse import urlparse
+          state=json.loads(subprocess.check_output(["supabase","status","-o","json"],text=True))
+          assert urlparse(state["API_URL"]).hostname in {"127.0.0.1","localhost"}
+          for k in ("ANON_KEY","SERVICE_ROLE_KEY"): print("::add-mask::"+state[k])
+          env={"NEXT_PUBLIC_SUPABASE_URL":state["API_URL"],"SUPABASE_URL":state["API_URL"],"NEXT_PUBLIC_SUPABASE_ANON_KEY":state["ANON_KEY"],"SUPABASE_ANON_KEY":state["ANON_KEY"],"SUPABASE_SERVICE_ROLE_KEY":state["SERVICE_ROLE_KEY"],"KLASSE_INSTITUTIONAL_PORTAL":"true","NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF":"true","KLASSE_CURRICULAR_SELECTION_V1":"true","NEXT_TELEMETRY_DISABLED":"1","PAUTA_QA_APP":"http://localhost:3100","INNGEST_DEV":"http://127.0.0.1:8288","INNGEST_EVENT_API_BASE_URL":"http://127.0.0.1:8288","INNGEST_API_BASE_URL":"http://127.0.0.1:8288"}
+          with open(os.environ["RUNNER_TEMP"]+"/pauta-env","w") as f:
+              for k,v in env.items(): f.write("export "+k+"="+shlex.quote(v)+"\n")
+          PY
+          source "$RUNNER_TEMP/pauta-env"
+          unset INNGEST_EVENT_KEY INNGEST_SIGNING_KEY
+          cd "$GITHUB_WORKSPACE/apps/web"
+          pnpm exec next dev --hostname localhost --port 3100 >"$RUNNER_TEMP/pauta-next.log" 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; if [[ -n "${inngest_pid:-}" ]]; then kill "$inngest_pid" 2>/dev/null || true; fi; rm -f "$RUNNER_TEMP/pauta-env"' EXIT
+          for i in $(seq 1 90); do
+            if curl -fsS --max-time 8 -o /dev/null "$PAUTA_QA_APP/api/inngest"; then break; fi
+            sleep 2
+          done
+          curl -fsS --max-time 10 -o /dev/null "$PAUTA_QA_APP/api/inngest"
+          npx --yes inngest-cli@1.59.0 dev --host 127.0.0.1 --no-discovery -u "$PAUTA_QA_APP/api/inngest" >"$RUNNER_TEMP/pauta-inngest.log" 2>&1 &
+          inngest_pid=$!
+          for i in $(seq 1 45); do
+            if curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:8288; then break; fi
+            sleep 2
+          done
+          curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:8288
+          # Allow the pinned dev server to sync the real app's registered functions.
+          sleep 10
+          cd "$RUNNER_TEMP/pedagogical-domains"
+          python3 "$GITHUB_WORKSPACE/supabase/ops/tests/pauta_queue_e2e_http.py"
+      - name: Safe diagnostics of local application and executor
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import os,re,pathlib
+          for name in ("pauta-next.log","pauta-inngest.log"):
+              p=pathlib.Path(os.environ["RUNNER_TEMP"])/name
+              if not p.exists(): continue
+              print(name)
+              for line in p.read_text(errors="replace").splitlines()[-200:]:
+                  if "code:" in line and ("UNCLASSIFIED" in line or "DOCUMENT_BATCH" in line or re.search(r"code: '[A-Z0-9]{5}'",line)):
+                      print(line.strip())
+                  for pattern in (r"Module not found: Can't resolve '[^']+'",r"Error: [A-Z_]{5,100}",r"HTTP [0-9]{3}",r" (?:GET|POST|PUT) /api/[a-zA-Z0-9_./-]+ [0-9]{3}",r"\[documents-batch\] item generation failed"):
+                      match=re.search(pattern,line)
+                      if match: print(match.group(0))
+          PY
+      - name: Stop disposable services
+        if: always()
+        working-directory: ${{ runner.temp }}/pedagogical-domains
+        run: supabase stop --no-backup

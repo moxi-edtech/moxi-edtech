@@ -215,6 +215,12 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     return () => controller.abort();
   }, [escolaId, requestedAcademicYearId, downloadsOnly]);
 
+  // Pendências contam apenas o trimestre seleccionado: lacunas de
+  // trimestres futuros não bloqueiam a emissão trimestral actual.
+  const trimestreSelecionado = needsPeriod
+    ? periodos.find((periodo) => periodo.id === periodoId)?.numero ?? null
+    : null;
+
   const loadTurmas = useCallback(async () => {
     const version = ++turmasFetchVersion.current;
     if (!academicYearId || !escolaId) { setTurmas([]); setLoading(false); return; }
@@ -222,6 +228,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     setTurmasError(null);
     try {
       const params = new URLSearchParams({ ano_letivo_id: academicYearId, escola_id: escolaId });
+      if (trimestreSelecionado) params.set("trimestre", String(trimestreSelecionado));
       const res = await fetch(`/api/secretaria/documentos-oficiais/turmas?${params.toString()}`, { cache: "no-store" });
       if (res.status === 429) throw new Error("Muitos pedidos. Aguarde uns segundos.");
       if (res.status === 503) throw new Error("Servidor ocupado. A tentar novamente…");
@@ -237,7 +244,9 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     } finally {
       if (version === turmasFetchVersion.current) setLoading(false);
     }
-  }, [academicYearId, escolaId]);
+  }, [academicYearId, escolaId, trimestreSelecionado]);
+
+  useEffect(() => { setSelected(new Set()); }, [trimestreSelecionado, tipo]);
 
   const loadPeriodos = useCallback(async () => {
     const version = ++periodsFetchVersion.current;
@@ -472,6 +481,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     setPendenciasError(null);
     try {
       const query=new URLSearchParams({ano_letivo_id:academicYearId});
+      if (trimestreSelecionado) query.set("trimestre", String(trimestreSelecionado));
       const res = await fetch(`/api/secretaria/documentos-oficiais/turmas/${turma.id}/pendencias?${query}`, {
         cache: "no-store",
       });
@@ -967,11 +977,11 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                           <div>
                             <p className="text-sm font-semibold text-foreground">{pendenciaItem.disciplina_nome}</p>
                             <p className="text-xs text-muted-foreground">
-                              {pendenciaTipo.tipo} • Trimestre {pendenciaItem.trimestre ?? "—"}
+                              {pendenciaTipo.status === "MODELO_PENDENTE" ? "Modelo de avaliação por configurar" : pendenciaTipo.tipo} • Trimestre {pendenciaItem.trimestre ?? "—"}
                             </p>
                           </div>
                           <div className="flex flex-col items-end gap-2">
-                            {!academicOnly && <button
+                            {!academicOnly && pendenciaTipo.status !== "MODELO_PENDENTE" && <button
                               type="button"
                               onClick={() => {
                                 if (academicOnly || !activeTurma) return;
@@ -982,7 +992,11 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                             >
                               <NotebookPen className="h-3 w-3" /> Lançar notas
                             </button>}
-                            {pendenciaTipo.status === "SEM_AVALIACAO" ? (
+                            {pendenciaTipo.status === "MODELO_PENDENTE" ? (
+                              <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700">
+                                Configurar modelo
+                              </span>
+                            ) : pendenciaTipo.status === "SEM_AVALIACAO" ? (
                               <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700">
                                 Sem avaliação
                               </span>
