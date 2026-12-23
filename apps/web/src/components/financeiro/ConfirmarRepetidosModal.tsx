@@ -40,7 +40,7 @@ export function ConfirmarRepetidosModal({
     <ModalShell
       open
       title="Movimentos parecidos"
-      description="Já importou movimentos iguais a estes. Marque os que são novos. Os outros não voltam a aparecer."
+      description="Já importou movimentos iguais a estes. Marque os que são novos. Os outros ficam em «Rever repetidos»."
       onClose={onClose}
       closeDisabled={saving}
       surfaceClassName="sm:max-w-xl"

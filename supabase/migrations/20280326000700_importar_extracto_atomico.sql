@@ -3,9 +3,12 @@ BEGIN;
 ALTER TABLE public.financeiro_transacoes_importadas ADD COLUMN IF NOT EXISTS saldo numeric;
 
 -- Linhas que a escola já disse serem repetidas: não se perguntam outra vez.
+-- O movimento fica guardado para poder ser recuperado se a resposta foi um engano.
 CREATE TABLE public.financeiro_extracto_repetidos (
   escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
   chave_movimento text NOT NULL,
+  ficheiro jsonb NOT NULL,
+  movimento jsonb NOT NULL,
   decidido_por uuid NOT NULL DEFAULT auth.uid(),
   decidido_em timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (escola_id, chave_movimento)
@@ -27,6 +30,20 @@ USING ((SELECT public.klasse_auth_session_live())) WITH CHECK ((SELECT public.kl
 CREATE POLICY pedagogical_domain_fence ON public.financeiro_extracto_repetidos AS RESTRICTIVE TO authenticated
 USING (CASE WHEN (SELECT klasse_private.is_pedagogical_principal()) THEN NOT klasse_private.pedagogical_domain_restricted(escola_id) ELSE true END)
 WITH CHECK (CASE WHEN (SELECT klasse_private.is_pedagogical_principal()) THEN NOT klasse_private.pedagogical_domain_restricted(escola_id) ELSE true END);
+
+-- A resposta deixa de valer quando o movimento existe: não há um segundo estado para acertar.
+CREATE VIEW public.vw_financeiro_extracto_repetidos WITH (security_invoker = true) AS
+SELECT r.escola_id, r.chave_movimento, r.decidido_em,
+  r.ficheiro->>'nome' AS ficheiro, r.ficheiro->>'banco' AS banco, r.ficheiro->>'conta' AS conta,
+  (r.movimento->>'data')::date AS data, r.movimento->>'descricao' AS descricao, r.movimento->>'referencia' AS referencia,
+  (r.movimento->>'valor')::numeric AS valor, (r.movimento->>'saldo')::numeric AS saldo
+FROM public.financeiro_extracto_repetidos r
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.financeiro_transacoes_importadas t
+  WHERE t.escola_id = r.escola_id AND t.chave_movimento = r.chave_movimento
+);
+REVOKE ALL ON public.vw_financeiro_extracto_repetidos FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.vw_financeiro_extracto_repetidos TO authenticated;
 
 -- Compara e grava um extracto numa só transacção, com as permissões de quem importa (RLS).
 -- Só a mesma linha do mesmo ficheiro, no mesmo banco e conta, é repetida sem perguntar: o saldo
@@ -134,8 +151,10 @@ BEGIN
 
   v_novas := v_novas || v_confirmadas;
   IF p_gravar AND cardinality(v_linhas_duvida) > cardinality(v_confirmadas) THEN
-    INSERT INTO public.financeiro_extracto_repetidos (escola_id, chave_movimento)
-    SELECT p_escola_id, v_chave || l FROM unnest(v_linhas_duvida) l WHERE l <> ALL (v_confirmadas);
+    INSERT INTO public.financeiro_extracto_repetidos (escola_id, chave_movimento, ficheiro, movimento)
+    SELECT p_escola_id, v_chave || (x->>'linha'), p_ficheiro || jsonb_build_object('banco', v_banco), x
+    FROM jsonb_array_elements(p_movimentos) x
+    WHERE (x->>'linha')::int = ANY (v_linhas_duvida) AND (x->>'linha')::int <> ALL (v_confirmadas);
     IF cardinality(v_novas) = 0 THEN
       INSERT INTO public.audit_logs (escola_id, actor_id, action, entity, entity_id, portal, details)
       VALUES (p_escola_id, auth.uid(), 'CONCILIACAO_EXTRATO_REPETIDO', 'financeiro_extracto_repetidos', v_sha, 'financeiro',
@@ -170,5 +189,55 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.importar_extracto_bancario(uuid, jsonb, jsonb, jsonb, boolean) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.importar_extracto_bancario(uuid, jsonb, jsonb, jsonb, boolean) TO authenticated;
+
+-- Desfaz uma resposta «já existe»: o movimento entra na lista por conciliar. Repetir não duplica.
+CREATE OR REPLACE FUNCTION public.recuperar_movimento_repetido(p_escola_id uuid, p_chave text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path TO ''
+AS $function$
+DECLARE
+  r public.financeiro_extracto_repetidos;
+  v_import_id uuid := gen_random_uuid();
+  v_id uuid;
+BEGIN
+  IF auth.uid() IS NULL
+     OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()
+     OR NOT public.user_has_role_in_school(p_escola_id, ARRAY['secretaria', 'financeiro', 'secretaria_financeiro', 'admin_financeiro', 'admin', 'admin_escola', 'staff_admin'])
+  THEN
+    RAISE EXCEPTION 'AUTH: forbidden' USING ERRCODE = '42501';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('extracto-bancario:' || p_escola_id::text, 0));
+
+  SELECT * INTO r FROM public.financeiro_extracto_repetidos WHERE escola_id = p_escola_id AND chave_movimento = p_chave;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'DATA: movimento não encontrado' USING ERRCODE = 'P0002';
+  END IF;
+  SELECT id INTO v_id FROM public.financeiro_transacoes_importadas WHERE escola_id = p_escola_id AND chave_movimento = p_chave;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', true, 'id', v_id);
+  END IF;
+
+  INSERT INTO public.conciliacao_uploads (id, escola_id, file_name, file_path, file_size_kb, banco, conta, status, uploaded_by, processed_at)
+  VALUES (v_import_id, p_escola_id, r.ficheiro->>'nome', r.ficheiro->>'caminho', (r.ficheiro->>'tamanho_kb')::int,
+    r.ficheiro->>'banco', r.ficheiro->>'conta', 'parsed', auth.uid(), now());
+  INSERT INTO public.financeiro_transacoes_importadas
+    (escola_id, import_id, chave_movimento, data, descricao, referencia, valor, saldo, tipo, banco, conta, status, match_confianca, raw_data)
+  VALUES (p_escola_id, v_import_id, p_chave, (r.movimento->>'data')::date, r.movimento->>'descricao', r.movimento->>'referencia',
+    (r.movimento->>'valor')::numeric, (r.movimento->>'saldo')::numeric,
+    CASE WHEN (r.movimento->>'valor')::numeric > 0 THEN 'credito' ELSE 'debito' END,
+    r.ficheiro->>'banco', r.ficheiro->>'conta', 'pendente', 0, r.movimento->'original')
+  RETURNING id INTO v_id;
+  INSERT INTO public.audit_logs (escola_id, actor_id, action, entity, entity_id, portal, details)
+  VALUES (p_escola_id, auth.uid(), 'CONCILIACAO_EXTRATO_REPETIDO_DESFEITO', 'financeiro_transacoes_importadas', v_id::text, 'financeiro',
+    jsonb_build_object('chave', p_chave, 'filename', r.ficheiro->>'nome', 'valor', r.movimento->'valor',
+      'decidido_por', r.decidido_por, 'decidido_em', r.decidido_em));
+  RETURN jsonb_build_object('ok', true, 'id', v_id);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.recuperar_movimento_repetido(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.recuperar_movimento_repetido(uuid, text) TO authenticated;
 
 COMMIT;

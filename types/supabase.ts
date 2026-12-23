@@ -8466,9 +8466,9 @@ export type Database = {
         ]
       }
       financeiro_extracto_repetidos: {
-        Row: { chave_movimento: string; decidido_em: string; decidido_por: string; escola_id: string }
-        Insert: { chave_movimento: string; decidido_em?: string; decidido_por?: string; escola_id: string }
-        Update: { chave_movimento?: string; decidido_em?: string; decidido_por?: string; escola_id?: string }
+        Row: { chave_movimento: string; decidido_em: string; decidido_por: string; escola_id: string; ficheiro: Json; movimento: Json }
+        Insert: { chave_movimento: string; decidido_em?: string; decidido_por?: string; escola_id: string; ficheiro: Json; movimento: Json }
+        Update: { chave_movimento?: string; decidido_em?: string; decidido_por?: string; escola_id?: string; ficheiro?: Json; movimento?: Json }
         Relationships: []
       }
       financeiro_transacoes_importadas: {
@@ -22991,6 +22991,10 @@ export type Database = {
         }
         Relationships: []
       }
+      vw_financeiro_extracto_repetidos: {
+        Row: { banco: string | null; chave_movimento: string | null; conta: string | null; data: string | null; decidido_em: string | null; descricao: string | null; escola_id: string | null; ficheiro: string | null; referencia: string | null; saldo: number | null; valor: number | null }
+        Relationships: []
+      }
       vw_financeiro_kpis_geral: {
         Row: {
           escola_id: string | null
@@ -28129,6 +28133,7 @@ export type Database = {
         }[]
       }
       immutable_unaccent: { Args: { "": string }; Returns: string }
+      recuperar_movimento_repetido: { Args: { p_chave: string; p_escola_id: string }; Returns: Json }
       importar_extracto_bancario: {
         Args: {
           p_decisao?: Json
