@@ -46,6 +46,8 @@ try{
   assert.deepEqual(junta[1].turmas.map(t=>t.from_slot_id),[null,"00000000-0000-4000-8000-000000000005"],"a segunda turma muda de hora");
   assert.equal(Object.keys(junta[1].revisoes).length,3,"cada turma vai com a revisão vista");
   await abrir();await cell.getByText(/Aula conjunta/).first().waitFor();
+  // Uma aula conjunta não se move só nesta turma: o botão nem aparece.
+  assert.equal(await cell.getByRole("button",{name:"Mover aula"}).count(),0);
   // Uma turma por linha; o turno só apareceria se fosse outro.
   await cell.locator("[data-joint-names] li",{hasText:"10.ª C"}).waitFor();
   assert.deepEqual(await cell.locator("[data-joint-names] li").allInnerTexts(),["10.ª B · Ciências Humanas","10.ª C · Ciências Económicas"]);
