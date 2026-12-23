@@ -839,7 +839,7 @@ export function SchedulerBoard({
                 diasSemana={diasSemana}
                 grid={currentGrid}
                 conflictSlots={conflictSlots}
-                conflictReasons={conflictReasons} teacherBusy={teacherBusy} inHand={inHand} draggingNew={Boolean(activeId&&!dragSource&&aulaById.has(activeId))} onPlaceJoint={onPlaceJoint?placeJoint:undefined}
+                conflictReasons={conflictReasons} teacherBusy={teacherBusy} inHand={inHand} draggingNew={Boolean(activeId&&!dragSource&&aulaById.has(activeId))} draggingLesson={Boolean(dragSource&&!jointLinks?.[dragSource]?.length)} onPlaceJoint={onPlaceJoint?placeJoint:undefined}
                 jointActions={jointActions}
                 jointPicker={jointPicker} jointLinks={jointLinks}
                 jointDraftFeedbackSlot={jointDraftFeedbackSlot}
@@ -1024,7 +1024,7 @@ const GridRow = React.memo(({
   diasSemana,
   grid,
   conflictSlots,
-  conflictReasons, teacherBusy, inHand, draggingNew, onEditRowTime, timeRowOpen, onPlaceJoint,
+  conflictReasons, teacherBusy, inHand, draggingNew, draggingLesson, onEditRowTime, timeRowOpen, onPlaceJoint,
   jointActions,
   jointPicker, jointLinks,
   jointDraftFeedbackSlot,
@@ -1090,7 +1090,7 @@ const GridRow = React.memo(({
             showTime={Boolean(horarios[dia]) && horaSimples(horarios[dia]) !== commonRange}
             aulaId={grid[`${dia}-${tempo.id}`]}
             hasConflict={Boolean(conflictSlots?.[`${dia}-${tempo.id}`])}
-            conflictReason={conflictReasons?.[`${dia}-${tempo.id}`]} teacherBusy={teacherBusy?.[`${dia}-${tempo.id}`]} inHand={inHand} draggingNew={draggingNew} onPlaceJoint={onPlaceJoint}
+            conflictReason={conflictReasons?.[`${dia}-${tempo.id}`]} teacherBusy={teacherBusy?.[`${dia}-${tempo.id}`]} inHand={inHand} draggingNew={draggingNew} draggingLesson={draggingLesson} onPlaceJoint={onPlaceJoint}
             jointAction={jointActions?.[`${dia}-${tempo.id}`]}
              jointLinks={jointLinks?.[`${dia}-${tempo.id}`]} jointActive={jointPicker?.slotKey===`${dia}-${tempo.id}`}
             jointDraftFeedback={jointDraftFeedbackSlot===`${dia}-${tempo.id}`}
@@ -1134,7 +1134,7 @@ const GridCell = React.memo(({
   showTime,
   aulaId,
   hasConflict,
-  conflictReason, teacherBusy, inHand, draggingNew, onPlaceJoint,
+  conflictReason, teacherBusy, inHand, draggingNew, draggingLesson, onPlaceJoint,
   jointAction,
   jointLinks, jointActive,
   jointDraftFeedback,
@@ -1208,7 +1208,7 @@ const GridCell = React.memo(({
         busy={teacherBusy} canJoin={Boolean(onPlaceJoint && !aula)}
         onChoose={(id, move) => { if (!aula && onPlaceJoint && teacherBusy?.[id]?.join) onPlaceJoint(slotId, id); else onSelectSlot(slotId, id); onLeaveEntry(slotId, move); }}
         onLeave={(move) => onLeaveEntry(slotId, move)} onClose={() => setEditingSlot(null)}/> : aula ? null : joinHere ? <button type="button" disabled={assignmentOpen} onClick={()=>onPlaceJoint(slotId,inHand)} className="flex min-h-12 w-full flex-1 items-center justify-center rounded-xl border border-klasse-green bg-klasse-green/5 px-3 py-2 text-sm font-medium text-klasse-green">Juntar com {handBusy!.label}</button>
-        : handBusy ? <p data-teacher-busy className="flex min-h-12 flex-1 items-center justify-center px-2 text-center text-sm text-muted-foreground">Na {handBusy.label}</p> : movingSlot ? canFinishMove?.(slotId)&&<button type="button" disabled={assignmentOpen} onClick={()=>onFinishMove(slotId)} className="flex min-h-12 w-full flex-1 items-center justify-center rounded-xl border-2 border-dashed border-klasse-green px-2 py-2 text-sm font-medium text-klasse-green">Mover aqui</button> : <button type="button" disabled={assignmentOpen} onClick={()=>canPlace&&selectedAula?onPlaceAt?.(slotId):setEditingSlot(slotId)} aria-label={canPlace&&selectedAula?`Colocar ${selectedAula.disciplina}: ${dia}, ${horarioDia}`:`Adicionar disciplina: ${dia}, ${horarioDia}`} className="flex min-h-12 w-full flex-1 items-center justify-center gap-1 rounded-xl border border-dashed border-border px-2 py-2 text-sm text-muted-foreground hover:border-klasse-gold hover:text-foreground"><Plus size={14}/> {canPlace?"Colocar aqui":"Adicionar"}</button>}
+        : handBusy ? <p data-teacher-busy className="flex min-h-12 flex-1 items-center justify-center px-2 text-center text-sm text-muted-foreground">Na {handBusy.label}</p> : movingSlot ? canFinishMove?.(slotId)&&<button type="button" disabled={assignmentOpen} onClick={()=>onFinishMove(slotId)} className="flex min-h-12 w-full flex-1 items-center justify-center rounded-xl border-2 border-dashed border-klasse-green px-2 py-2 text-sm font-medium text-klasse-green">Mover aqui</button> : <button type="button" disabled={assignmentOpen} onClick={()=>canPlace&&selectedAula?onPlaceAt?.(slotId):setEditingSlot(slotId)} aria-label={canPlace&&selectedAula?`Colocar ${selectedAula.disciplina}: ${dia}, ${horarioDia}`:`Adicionar disciplina: ${dia}, ${horarioDia}`} className="flex min-h-12 w-full flex-1 items-center justify-center gap-1 rounded-xl border border-dashed border-border px-2 py-2 text-sm text-muted-foreground hover:border-klasse-gold hover:text-foreground"><Plus size={14}/> {canPlace||draggingLesson&&(!windowRestricted||windowTarget)?"Colocar aqui":"Adicionar"}</button>}
     </DroppableSlot>
   );
 });

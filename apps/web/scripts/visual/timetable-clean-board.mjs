@@ -67,8 +67,11 @@ try{
  const inicial=await grid(),origem=slot("Quinta-tempo-3");
  const caixa=await origem.boundingBox();
  await pegar(origem.locator("[aria-roledescription=draggable]"),page.locator("[data-discipline-list]"));
+ // Ao arrastar, os tempos livres dizem "Colocar aqui"; no resto, "Adicionar".
+ assert.match(await slot("Sexta-tempo-6").innerText(),/Colocar aqui/);
  await remove.waitFor();assert.deepEqual(await origem.boundingBox(),caixa);await shot("retirar");
  await largar();assert.equal((await grid())["Quinta-tempo-3"],null);assert.equal(await remove.count(),0);
  await page.locator("[data-timetable-change]").getByRole("button",{name:"Desfazer"}).click();assert.deepEqual(await grid(),inicial);
+ assert.match(await slot("Sexta-tempo-6").innerText(),/Adicionar/);
  console.log("timetable-clean-board PASS");
 }finally{await browser.close();}
