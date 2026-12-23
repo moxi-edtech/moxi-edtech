@@ -34,7 +34,7 @@ test("pedagogical context stays in shared academic modules, never other actors, 
 test("the pedagogical dashboard is no longer swallowed by a global operations redirect",()=>{
  const config=readFileSync(new URL("../../next.config.ts",import.meta.url),"utf8");
  assert.doesNotMatch(config,/source: "\/escola\/:id\/admin\/dashboard",\s*destination: "\/escola\/:id\/operacoes\/dashboard"/);
- assert.match(src("middleware.ts"),/fresh.role==="diretor_pedagogico"[\s\S]*?target.pathname=/);
+ assert.match(src("middleware.ts"),/isDirectorRole\(fresh.role\) && directorArea !== null[\s\S]*?target.pathname=/);
  assert.match(src("app/escola/[id]/(portal)/admin/relatorios/mapa-aproveitamento/page.tsx"),/escolaId=\{escolaId\}/);
 });
 

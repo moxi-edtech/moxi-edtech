@@ -77,7 +77,7 @@ test("old explicit links remain usable without a primary number toggle or login 
 test("student route and entry points retain fresh authority and refuse personal reads when unavailable",()=>{
  const route=fs.readFileSync(path.join(root,"app/escola/[id]/direccao/page.tsx"),"utf8");
  assert.ok(route.includes("readInstitutionalAuthority(db, escolaId)"));
- assert.ok(route.includes("if(exactPedagogical && !canAccessDirectorArea(authority,query.area))notFound()"));
+ assert.ok(route.includes("if(!canAccessDirectorArea(authority,query.area))notFound()"));
  assert.ok(route.includes("showStudent ? !academicSearch ?"));
  assert.ok(route.includes("<AlunosListClient"));assert.ok(route.includes("academicOnly embedded"));
  assert.ok(route.includes("Voltar aos alunos"));

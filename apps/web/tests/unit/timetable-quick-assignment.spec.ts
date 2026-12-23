@@ -90,8 +90,8 @@ test("the Pedagógico board allows first assignment on a saved draft, including 
  const editor=readFileSync(new URL("../../src/components/institutional-access/DirectorTimetableEditor.tsx",import.meta.url),"utf8");
  assert.match(editor,/if\(dirty&&!await save\(false,true\)\)return;/);
  assert.match(editor,/onPublish=\{\(\)=>void save\(true\)\}/);
- assert.match(editor,/jointActions\[key\]="Aula conjunta"/);
- assert.match(editor,/Confirmar aula conjunta/);
+ assert.match(editor,/jointActions\[key\]=\[\{label:"Juntar com outra turma",mode:"join"\}\]/);
+ assert.match(editor,/onJointAction=\{openSharedLesson\}/);
  assert.match(editor,/canReplaceProfessor=\{canReplaceHere\}/);
  });
 
@@ -135,4 +135,13 @@ test("joint working timetable keeps the exact revision for explicit publication"
  assert.ok("aula_conjunta" in result.body);
  assert.deepEqual(result.body.aula_conjunta,[item]);
  assert.equal(jointAssignmentItems([{...item,publish_revision:"invalid"}]),null);
+});
+
+test("a joint confirmation rejected after an unflagged selection can refresh the preview read-only",()=>{
+ const picker=readFileSync(new URL("../../src/components/professores/TeacherAssignmentQuickPicker.tsx",import.meta.url),"utf8");
+ assert.match(picker,/!selected\.timetableConflict&&previewRetry===0/);
+ assert.match(picker,/JSON\.stringify\(\{\.\.\.body,apenas_verificar_conflito:true\}\)/);
+ assert.match(picker,/previewError&&selected&&!row\?\.currentProfessorId/);
+ assert.match(picker,/Actualizar proposta/);
+ assert.match(picker,/Não há um ajuste automático disponível\. Volte ao quadro/);
 });
