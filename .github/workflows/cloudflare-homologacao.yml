@@ -22,6 +22,10 @@ on:
         description: "Certificar a #789: somente as três turmas sintéticas dedicadas"
         type: boolean
         default: false
+      joint_slot_qa:
+        description: "Certificar a #887: microacções contextuais, mapa e pares sintéticos (só leitura)"
+        type: boolean
+        default: false
       perimeter_only:
         description: "Só validar isolamento Access (sem atestar saúde da aplicação)"
         type: boolean
@@ -76,8 +80,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LIFECYCLE_QA: ${{ inputs.lifecycle_qa }}
           LIFECYCLE_AUTHENTICATED_QA: ${{ inputs.authenticated_qa }}
+          JOINT_SLOT_QA: ${{ inputs.joint_slot_qa }}
         run: |
           if [[ "$LIFECYCLE_QA" == true ]]; then test "$STAGE_PR" = 789; test "$LIFECYCLE_AUTHENTICATED_QA" = true; fi
+          if [[ "$JOINT_SLOT_QA" == true ]]; then test "$STAGE_PR" = 887; test "$LIFECYCLE_AUTHENTICATED_QA" = true; fi
           python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_homologacao.py'
           node --test scripts/ci/test_homologacao_qa.mjs
           python3 scripts/ci/cloudflare_homologacao.py candidate
@@ -185,11 +191,21 @@ jobs:
           STAGE_APP_VERSION: ${{ needs.deploy.outputs.app_version }}
           STAGE_AUTH_VERSION: ${{ needs.deploy.outputs.auth_version }}
           KLASSE_QA_FINANCE: ${{ inputs.financial_qa }}
+          KLASSE_QA_JOINT_SLOT: ${{ inputs.joint_slot_qa }}
+          STAGE_PR: ${{ inputs.pull_request }}
           KLASSE_QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
           KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
         run: node scripts/ci/homologacao_qa.mjs
+      - name: Upload synthetic contextual slot evidence
+        if: always() && inputs.joint_slot_qa
+        uses: actions/upload-artifact@v4
+        with:
+          name: joint-slot-authenticated-qa
+          path: ${{ runner.temp }}/klasse-qa-slot-proof/
+          if-no-files-found: warn
+          retention-days: 7
   lifecycle-qa:
     if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech' && inputs.lifecycle_qa && inputs.authenticated_qa && inputs.pull_request == '789'
     needs: [deploy, authenticated-qa]

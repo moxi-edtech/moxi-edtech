@@ -36,6 +36,9 @@ test("reject execution outside exact protected staging context or with deploymen
  STAGE_HEAD:"a".repeat(40),STAGE_APP_VERSION:id(90),STAGE_AUTH_VERSION:id(91),
  KLASSE_QA_ACCOUNTS_JSON:JSON.stringify(fixture()),KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID:"fake",KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET:"fake"};
  assert.ok(validateContext(good));
+ assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"887"}));
+ assert.throws(()=>validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"789"}),/JOINT_SLOT_WRONG_CANDIDATE/);
+ assert.throws(()=>validateContext({...good,KLASSE_QA_JOINT_SLOT:"true"}),/JOINT_SLOT_WRONG_CANDIDATE/);
  for(const modified of [{GITHUB_REF:"refs/heads/test"},{GITHUB_EVENT_NAME:"pull_request"},{KLASSE_CF_TARGET:"production"},{STAGE_APP_VERSION:"latest"},{STAGE_CF_API_TOKEN:"fake"},
   {SUPABASE_SERVICE_ROLE_KEY:"fake"},{KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET:""}])assert.throws(()=>validateContext({...good,...modified}));
 });
