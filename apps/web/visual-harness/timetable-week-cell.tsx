@@ -14,17 +14,18 @@ const keys=dias.flatMap(d=>tempos.map(t=>`${d}-${t.id}`));
 const slotLookup=Object.fromEntries(keys.map(k=>[k,`slot-${k}`]));
 const inicial=Object.fromEntries(keys.map((k,i)=>[k,k==="Sexta-tempo-6"?null:`d${(i+Math.floor(i/6))%6}`]));
 
+const vazio=new URLSearchParams(location.search).has("vazio");
 const joint=!new URLSearchParams(location.search).has("sem-conjunta");
 
 function Fixture(){
- const [history,setHistory]=useState<Record<string,string|null>[]>([inicial]);
+ const [history,setHistory]=useState<Record<string,string|null>[]>([vazio?{}:inicial]);
  const [log,setLog]=useState("");
  const grid=history[history.length-1];
  return <div className="bg-background p-4"><p hidden data-testid="grid">{JSON.stringify(grid)}</p><p hidden data-testid="log">{log}</p>
   <SchedulerBoard externalActions diasSemana={dias} tempos={tempos} aulas={aulas} slotLookup={slotLookup}
    grid={grid} onGridChange={next=>setHistory(h=>[...h,next])}
    canUndo={history.length>1} onUndo={()=>setHistory(h=>h.length>1?h.slice(0,-1):h)}
-   conflictSlots={{"Terça-tempo-2":true}} conflictReasons={{"Terça-tempo-2":["Docente ocupado na 11.ª A neste tempo"]}}
+   conflictSlots={vazio?{}:{"Terça-tempo-2":true}} conflictReasons={vazio?{}:{"Terça-tempo-2":["Docente ocupado na 11.ª A neste tempo"]}}
    jointPrimaryLabel="12.ª A" jointLinks={joint?{"Quarta-tempo-1":["12.ª B"]}:{}}
    jointActions={joint?{"Quarta-tempo-1":[{label:"Juntar com outra turma",mode:"join"},{label:"Separar",mode:"separate"}]}:{}} onJointAction={(key,mode)=>setLog(`joint:${mode}:${key}`)}
    canReplaceProfessor onRequestProfessor={(aula,key)=>setLog(`professor:${aula.id}:${key}`)}

@@ -193,12 +193,13 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    return !!working?.aula_conjunta_turma_id&&!snapshot?.items.some(item=>item.slot_id===slotId
      &&item.disciplina_id===working.disciplina_id&&item.aula_conjunta_turma_id===working.aula_conjunta_turma_id);
  })?.[0]??null:null;
- function openSharedLesson(key:string,mode:JointCellMode="join"){
+ function openSharedLesson(key:string,requested:JointCellMode="join"){
+   const mode=requested==="edit"?"separate":requested;
    if(busy||stale||quickOpen||!canEdit||!online||!persistence.ready||actorChanged)return;
    const selected=sharedCellByKey.get(key);
    if(!selected||(mode==="separate"&&!selected.joinedPeerId))return;
    sharedLessonTrigger.current={key,mode,element:document.activeElement instanceof HTMLElement?document.activeElement:null};
-   setSharedLessonCell({...selected.cell,mode,initialPeerId:mode==="separate"?selected.joinedPeerId:selected.peerId,legacyLinkVerified:mode==="separate"&&selected.legacyLinkVerified});
+   setSharedLessonCell({...selected.cell,mode,editGroup:requested==="edit",initialPeerId:mode==="separate"?selected.joinedPeerId:selected.peerId,legacyLinkVerified:mode==="separate"&&selected.legacyLinkVerified});
  }
  function unlinkVerifiedLegacyLesson(){
    const cell=sharedLessonCell;

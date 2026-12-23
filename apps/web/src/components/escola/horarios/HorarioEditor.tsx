@@ -1673,7 +1673,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       const joinMode=mode==="join"||!action.joined;
       sharedFocus.current=key;
       setSharedLessonPanel({scope:revisionReadScope,key,cell:{subjectId:subject,subjectName:aulas.find(a=>a.id===subject)?.disciplina??"Disciplina",
-        slotId:lesson.slot_id,day:slot.dia_semana,start:slot.inicio,end:slot.fim,mode:joinMode?"join":"separate",
+        slotId:lesson.slot_id,day:slot.dia_semana,start:slot.inicio,end:slot.fim,mode:joinMode?"join":"separate",editGroup:!joinMode&&mode==="edit",
         initialPeerId:joinMode?undefined:action.peer||undefined,suggestedPeerIds:!joinMode?[]:revisionSnapshot.joint_candidates?.filter(p=>p.slot_id===lesson.slot_id&&p.disciplina_id===subject&&p.professor_id===lesson.professor_id).map(p=>p.turma_id),professorId:lesson.professor_id,
         roomId:lesson.sala_id??undefined,roomName:revisionSnapshot.rooms.find(r=>r.id===lesson.sala_id)?.nome,
         legacyLinkVerified:!joinMode&&verified}});
@@ -1701,7 +1701,6 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     <h3 className="font-semibold">{aulas.find(a=>a.id===activeDraftJoint.subject)?.disciplina} · {activeDraftJoint.key.split("-")[0]}</h3>
     {draftJointUnlink?<p>Este tempo volta a ser validado como aula separada.</p>:<><p className="font-medium">Turmas compatíveis neste tempo</p><div className="grid gap-2 sm:grid-cols-2">{(draftJointOptions[activeDraftJoint.key]??[]).map(option=><Button key={option.peer} type="button" size="sm" variant={activeDraftJoint.peer===option.peer?"default":"outline"} aria-pressed={activeDraftJoint.peer===option.peer} className="h-auto min-h-11 whitespace-normal text-left" onClick={()=>setDraftJointPicker({...activeDraftJoint,peer:option.peer})}>{option.label}</Button>)}</div></>}
     <div className="flex flex-wrap gap-2"><Button type="button" disabled={!activeDraftJoint.peer} onClick={applyDraftJoint}>{draftJointUnlink?"Desvincular":"Confirmar aula conjunta"}</Button><Button type="button" variant="outline" onClick={()=>setDraftJointPicker(null)}>Fechar</Button></div>
-    <p className="text-xs text-muted-foreground">A alteração fica no rascunho; só entra em vigor ao publicar.</p>
   </section>:null;
   const unlinkVerifiedLegacy=()=>{
     const active=activeSharedLesson;

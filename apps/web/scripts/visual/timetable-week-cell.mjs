@@ -62,7 +62,9 @@ try{
  const joint="Quarta-tempo-1";
  await open(joint);
  for(const name of ["Mover aula","Trocar disciplina","Retirar"])assert.equal(await actions.getByRole("button",{name}).count(),0,name);
- await actions.getByRole("button",{name:"Editar ou separar aula conjunta"}).click();
+ await actions.getByRole("button",{name:"Editar em todas as turmas"}).click();
+ assert.equal(await page.getByTestId("log").textContent(),"joint:edit:"+joint);
+ await open(joint);await actions.getByRole("button",{name:"Separar esta turma"}).click();
  assert.equal(await page.getByTestId("log").textContent(),"joint:separate:"+joint);
  await slot(joint).focus();await page.keyboard.press("Delete");
  assert.match(await blocked.textContent(),/12\.ª B/);assert.deepEqual(await grid(),initial,"Delete");
