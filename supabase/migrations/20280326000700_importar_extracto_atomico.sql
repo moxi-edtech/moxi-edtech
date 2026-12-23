@@ -2,9 +2,35 @@ BEGIN;
 
 ALTER TABLE public.financeiro_transacoes_importadas ADD COLUMN IF NOT EXISTS saldo numeric;
 
+-- Linhas que a escola já disse serem repetidas: não se perguntam outra vez.
+CREATE TABLE public.financeiro_extracto_repetidos (
+  escola_id uuid NOT NULL REFERENCES public.escolas(id) ON DELETE CASCADE,
+  chave_movimento text NOT NULL,
+  decidido_por uuid NOT NULL DEFAULT auth.uid(),
+  decidido_em timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (escola_id, chave_movimento)
+);
+ALTER TABLE public.financeiro_extracto_repetidos ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.financeiro_extracto_repetidos FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT ON public.financeiro_extracto_repetidos TO authenticated;
+CREATE POLICY extracto_repetidos_select ON public.financeiro_extracto_repetidos FOR SELECT TO authenticated USING (
+  escola_id = (SELECT public.current_tenant_escola_id())
+  AND (SELECT public.user_has_role_in_school(public.current_tenant_escola_id(), ARRAY['secretaria', 'financeiro', 'secretaria_financeiro', 'admin_financeiro', 'admin', 'admin_escola', 'staff_admin']))
+);
+CREATE POLICY extracto_repetidos_insert ON public.financeiro_extracto_repetidos FOR INSERT TO authenticated WITH CHECK (
+  escola_id = (SELECT public.current_tenant_escola_id())
+  AND decidido_por = (SELECT auth.uid())
+  AND (SELECT public.user_has_role_in_school(public.current_tenant_escola_id(), ARRAY['secretaria', 'financeiro', 'secretaria_financeiro', 'admin_financeiro', 'admin', 'admin_escola', 'staff_admin']))
+);
+CREATE POLICY klasse_live_session_guard ON public.financeiro_extracto_repetidos AS RESTRICTIVE TO authenticated
+USING ((SELECT public.klasse_auth_session_live())) WITH CHECK ((SELECT public.klasse_auth_session_live()));
+CREATE POLICY pedagogical_domain_fence ON public.financeiro_extracto_repetidos AS RESTRICTIVE TO authenticated
+USING (CASE WHEN (SELECT klasse_private.is_pedagogical_principal()) THEN NOT klasse_private.pedagogical_domain_restricted(escola_id) ELSE true END)
+WITH CHECK (CASE WHEN (SELECT klasse_private.is_pedagogical_principal()) THEN NOT klasse_private.pedagogical_domain_restricted(escola_id) ELSE true END);
+
 -- Compara e grava um extracto numa só transacção, com as permissões de quem importa (RLS).
--- Só a mesma linha do mesmo ficheiro é repetida sem perguntar: o saldo pode voltar ao mesmo
--- valor depois de um débito. Qualquer outra semelhança é devolvida para a escola decidir.
+-- Só a mesma linha do mesmo ficheiro, no mesmo banco e conta, é repetida sem perguntar: o saldo
+-- pode voltar ao mesmo valor depois de um débito. Qualquer outra semelhança é devolvida para a escola decidir.
 CREATE OR REPLACE FUNCTION public.importar_extracto_bancario(
   p_escola_id uuid,
   p_ficheiro jsonb,
@@ -20,6 +46,7 @@ DECLARE
   v_sha text := p_ficheiro->>'sha256';
   v_banco text := btrim(p_ficheiro->>'banco');
   v_conta text := upper(regexp_replace(coalesce(p_ficheiro->>'conta', ''), '[^A-Za-z0-9]', '', 'g'));
+  v_chave text;
   v_total int;
   v_novas int[];
   v_duvidas jsonb;
@@ -41,6 +68,8 @@ BEGIN
     RAISE EXCEPTION 'DATA: extracto inválido' USING ERRCODE = '22023';
   END IF;
 
+  v_chave := concat_ws(':', v_sha, upper(v_banco), v_conta) || ':';
+
   -- Uma importação de cada vez por escola: abrange a mesma conta escrita de formas diferentes.
   IF p_gravar THEN
     PERFORM pg_advisory_xact_lock(hashtextextended('extracto-bancario:' || p_escola_id::text, 0));
@@ -55,7 +84,10 @@ BEGIN
     SELECT m.* FROM m
     WHERE NOT EXISTS (
       SELECT 1 FROM public.financeiro_transacoes_importadas t
-      WHERE t.escola_id = p_escola_id AND t.chave_movimento = v_sha || ':' || m.linha
+      WHERE t.escola_id = p_escola_id AND t.chave_movimento = v_chave || m.linha
+    ) AND NOT EXISTS (
+      SELECT 1 FROM public.financeiro_extracto_repetidos e
+      WHERE e.escola_id = p_escola_id AND e.chave_movimento = v_chave || m.linha
     )
   ), guardados AS (
     SELECT t.id, t.data, t.valor, t.saldo,
@@ -64,10 +96,10 @@ BEGIN
     FROM public.financeiro_transacoes_importadas t
     CROSS JOIN LATERAL (SELECT upper(regexp_replace(coalesce(t.conta, ''), '[^A-Za-z0-9]', '', 'g')) AS conta) c
     WHERE t.escola_id = p_escola_id
-      AND t.banco = v_banco
+      AND upper(btrim(t.banco)) = upper(v_banco)
       AND t.data BETWEEN (SELECT min(data) FROM m) AND (SELECT max(data) FROM m)
-      -- As linhas deste ficheiro já foram comparadas pela posição.
-      AND (t.chave_movimento IS NULL OR t.chave_movimento NOT LIKE v_sha || ':%')
+      -- As linhas deste ficheiro, nesta conta, já foram comparadas pela posição.
+      AND (t.chave_movimento IS NULL OR NOT starts_with(t.chave_movimento, v_chave))
       AND (v_conta = '' OR c.conta = '' OR strpos(c.conta, v_conta) > 0 OR strpos(v_conta, c.conta) > 0)
   ), grupos AS (
     SELECT data, valor, d, r, count(*) AS n, array_agg(id ORDER BY id) AS ids,
@@ -101,6 +133,16 @@ BEGIN
   END IF;
 
   v_novas := v_novas || v_confirmadas;
+  IF p_gravar AND cardinality(v_linhas_duvida) > cardinality(v_confirmadas) THEN
+    INSERT INTO public.financeiro_extracto_repetidos (escola_id, chave_movimento)
+    SELECT p_escola_id, v_chave || l FROM unnest(v_linhas_duvida) l WHERE l <> ALL (v_confirmadas);
+    IF cardinality(v_novas) = 0 THEN
+      INSERT INTO public.audit_logs (escola_id, actor_id, action, entity, entity_id, portal, details)
+      VALUES (p_escola_id, auth.uid(), 'CONCILIACAO_EXTRATO_REPETIDO', 'financeiro_extracto_repetidos', v_sha, 'financeiro',
+        jsonb_build_object('filename', p_ficheiro->>'nome', 'banco', v_banco, 'conta', p_ficheiro->>'conta', 'caminho', p_ficheiro->>'caminho',
+          'confirmados_como_repetidos', cardinality(v_linhas_duvida)));
+    END IF;
+  END IF;
   IF NOT p_gravar OR cardinality(v_novas) = 0 THEN
     RETURN jsonb_build_object('ok', true, 'importados', cardinality(v_novas), 'repetidos', v_total - cardinality(v_novas));
   END IF;
@@ -111,7 +153,7 @@ BEGIN
 
   INSERT INTO public.financeiro_transacoes_importadas
     (escola_id, import_id, chave_movimento, data, descricao, referencia, valor, saldo, tipo, banco, conta, status, match_confianca, raw_data)
-  SELECT p_escola_id, v_import_id, v_sha || ':' || x.linha, x.data, x.descricao, x.referencia, x.valor, x.saldo,
+  SELECT p_escola_id, v_import_id, v_chave || x.linha, x.data, x.descricao, x.referencia, x.valor, x.saldo,
     CASE WHEN x.valor > 0 THEN 'credito' ELSE 'debito' END, v_banco, p_ficheiro->>'conta', 'pendente', 0, x.original
   FROM jsonb_to_recordset(p_movimentos) AS x(linha int, data date, valor numeric, saldo numeric, descricao text, referencia text, original jsonb)
   WHERE x.linha = ANY (v_novas);

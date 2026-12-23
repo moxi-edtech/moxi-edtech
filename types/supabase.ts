@@ -8465,6 +8465,12 @@ export type Database = {
           },
         ]
       }
+      financeiro_extracto_repetidos: {
+        Row: { chave_movimento: string; decidido_em: string; decidido_por: string; escola_id: string }
+        Insert: { chave_movimento: string; decidido_em?: string; decidido_por?: string; escola_id: string }
+        Update: { chave_movimento?: string; decidido_em?: string; decidido_por?: string; escola_id?: string }
+        Relationships: []
+      }
       financeiro_transacoes_importadas: {
         Row: {
           aluno_match_details: Json | null
