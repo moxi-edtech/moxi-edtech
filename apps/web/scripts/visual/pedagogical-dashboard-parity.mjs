@@ -156,7 +156,7 @@ try{
     await jointTrigger.click();
     const joint=editor.getByRole("region",{name:"Juntar com outra turma"});
     await joint.getByText("Matemática · Segunda · 08:00–08:45",{exact:true}).waitFor();
-    await joint.getByText("Nenhuma turma compatível neste tempo.",{exact:true}).waitFor();
+    await joint.getByText("Publique primeiro o horário desta turma.",{exact:true}).waitFor();
     assert.equal(await joint.getByText("Ver outras turmas",{exact:true}).count(),0);
     assert.equal(await joint.getByRole("button",{name:"10.ª B · Humanas",exact:true}).count(),0,"unpublished peer is not selectable");
     assert.equal(await joint.evaluate(el=>!!el.closest("[data-joint-context]")),true,"preview is attached to the selected time");
@@ -179,11 +179,11 @@ try{
      const {trigger}=await jointButton(compatibleEditor,"Juntar com outra turma");
      await trigger.click();
      const contextual=compatibleEditor.getByRole("region",{name:"Juntar com outra turma"});
-     const eligible=contextual.getByRole("button",{name:/10.ª B · Humanas/});
+     const eligible=contextual.getByRole("checkbox",{name:/10.ª B · Humanas/});
      await eligible.waitFor();
-     assert.equal(await contextual.getByRole("button",{name:/12.ª B/}).count(),0);
+     assert.equal(await contextual.getByText(/12.ª B/).count(),0);
      assert.equal(await contextual.evaluate(el=>!!el.closest("[data-joint-context]")),true);
-     await eligible.click();
+     await eligible.check();
      await contextual.getByText("Matemática · Segunda · 08:00–08:45",{exact:true}).waitFor();
      assert.doesNotMatch(await page.locator("aside pre").textContent(),/^(?:POST|PUT|PATCH|DELETE) .*horarios/m,"candidate discovery and selection are read-only");
      await contextual.getByRole("button",{name:"Fechar",exact:true}).click();

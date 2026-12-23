@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {jointPeerRoster,jointPeerMatchesCell,readCompatibleJointPeers,jointTurmaLabel,jointBoardLinks} from "../../src/lib/horarios/shared-lesson-peers";
+import {jointPeerRoster,jointPeerMatchesCell,readJointPeers,jointTurmaLabel,jointBoardLinks} from "../../src/lib/horarios/shared-lesson-peers";
 import {buildSharedLessonPreview} from "../../src/lib/horarios/shared-lesson-preview";
 import type {TimetableEditorSnapshot} from "../../src/lib/horarios/timetable-editor-contract";
 const rows=[
@@ -12,6 +12,7 @@ const rows=[
 ];
 test("only same grade published peers, including across courses",()=>{
  assert.deepEqual(jointPeerRoster(rows,"a").map(r=>r.id),["b","e"]);
+ assert.deepEqual(jointPeerRoster(rows,"a",true).map(r=>r.id),["b","d","e"]);
  assert.deepEqual(jointPeerRoster(rows,"unknown"),[]);
 });
 test("descriptive names retain school class, course and shift",()=>{
@@ -41,7 +42,9 @@ test("discovery reads origin once and only listed peers, with no writes",async t
    calls.push(id);
    return Response.json({ok:true,data:board(id,id==="c"?"other":"t")});
  });
- assert.deepEqual(await readCompatibleJointPeers({schoolId:"school",yearId:"year",turmaId:"a"},["b","c"],"math","a1","t"),["b"]);
+ const found=await readJointPeers({schoolId:"school",yearId:"year",turmaId:"a"},["b","c"],"math","a1","t");
+ assert.deepEqual(found.ready.map(r=>[r.id,r.pairs.length]),[["b",1]]);
+ assert.deepEqual(found.blocked,[{id:"c",reason:"Professor diferente"}],"common subject is shown with what is missing");
  assert.deepEqual(calls,["a","b","c"]);
 });
 
@@ -53,7 +56,8 @@ test("linked peers are not offered for another group's rescheduling",async t=>{
    const id=new URL(String(input),"https://fixture.invalid").searchParams.get("turma_id")!;
    return Response.json({ok:true,data:id==="b"?linked:board(id)});
  });
- assert.deepEqual(await readCompatibleJointPeers({schoolId:"school",yearId:"year",turmaId:"a"},["b","c"],"math","a1","t"),["c"]);
+ const found=await readJointPeers({schoolId:"school",yearId:"year",turmaId:"a"},["b","c"],"math","a1","t");
+ assert.deepEqual(found.ready.map(r=>r.id),["c"]);assert.deepEqual(found.blocked,[{id:"b",reason:"Já noutra aula conjunta"}]);
 });
 test("extension of an existing group needs every shared occurrence, not just the clicked slot",()=>{
  const left=board("a");left.items[0].aula_conjunta_turma_id="existing";
@@ -63,4 +67,12 @@ test("extension of an existing group needs every shared occurrence, not just the
  const group=jointBoardLinks(left,"math").slots;
  const preview=buildSharedLessonPreview(scope,[{turmaId:"a",board:left},{turmaId:"b",board:right}]);
  assert.equal(jointPeerMatchesCell(preview,"math","a1","b","t",group),false);
+});
+test("a class without the subject is left out and an unpublished origin offers nothing",async t=>{
+ const other=board("b");other.subjects[0].id="bio";other.items=[];
+ let origin=board("a");
+ t.mock.method(globalThis,"fetch",async (input:Parameters<typeof fetch>[0])=>Response.json({ok:true,data:String(input).includes("turma_id=a")?origin:other}));
+ const read=()=>readJointPeers({schoolId:"school",yearId:"year",turmaId:"a"},["b"],"math","a1","t");
+ const none=await read();assert.deepEqual([none.ready,none.blocked,none.originReady],[[],[],true]);
+ origin=board("a","t",true);assert.equal((await read()).originReady,false);
 });
