@@ -69,7 +69,7 @@ async function browserLogin(browser,school,role,access){
  const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1280,height:900},acceptDownloads:true});
  try{
   await context.route("**/*",async route=>{const req=route.request();let d=requestDecision(req.url(),req.method());
-    if(allowedUpload&&role==="secretaria"&&req.method()==="POST"&&req.url()===APP+UP){const raw=req.postDataBuffer()?.toString()??"";if(raw.includes(allowedUpload.filename)&&raw.includes(allowedUpload.csv)&&raw.includes(allowedUpload.tag)){allowedUpload=null;d="access";}}
+    if(allowedUpload&&role==="secretaria"&&req.method()==="POST"&&req.url()===APP+UP){const raw=req.postDataBuffer()?.toString()??"";if(raw.includes(allowedUpload.filename)&&raw.includes(allowedUpload.csv)&&raw.includes(allowedUpload.tag)){allowedUpload=null;d="access";console.log("UI_UPLOAD_GUARD_ACCEPT");}else{console.log("UI_UPLOAD_GUARD_REJECT");}}
     return d==="deny"?route.abort("blockedbyclient"):route.continue({headers:safeHeaders(req.headers(),d,access)});});
   await context.routeWebSocket("**/*",ws=>ws.close());
   const page=await context.newPage(),r=await page.goto(AUTH+"/login?redirect="+encodeURIComponent(APP+"/redirect"),{waitUntil:"domcontentloaded",timeout:30000});
@@ -90,9 +90,15 @@ const dateToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Luanda",ye
 const cash=(session,access)=>http(session,access,"/api/secretaria/balcao/resumo-caixa").then(x=>ok(x,"CASH_TODAY"));
 const monthRow=async(session,access)=>one(ok(await http(session,access,"/api/financeiro/relatorios/fluxo-mensal?ano=2026"),"MONTH_FLOW").items.filter(x=>x.mesRef==="2026-12-01"),"DECEMBER_FLOW");
 const check=(n,c)=>console.log("PASS "+n+" "+c+" "+new Date().toISOString());
+const checkpoints=new Set(["reader-login","browser-login","fixture-contacts","open-debts","cash-baseline","month-baseline","open-conciliation","upload-heading","bank-select","account-fill","file-select-and-response","ui-upload-result","ui-upload-visible","parsed-read","duplicate","partial","match-import","foreign-confirm","concurrent-confirm","payment-read","cash-delta","pupil-login","pupil-read","reverse","reassign","monthly","report-page","report-tab","report-download","role-checks","payment-scope","cleanup"]);
+export function checkpoint(n,phase){
+ need(Object.hasOwn(FIXTURES,n)&&checkpoints.has(phase),"DIAGNOSTIC_SCOPE");
+ console.log("STEP "+n+" "+phase);
+}
+
 async function scenario({browser,accounts,key,access,n,run,foreignTx=null}){
  const f=FIXTURES[n],s=accounts[n],tag=marker(run,n),r=new Reader(key,f);
- let sec,tx=null;const restore=new Map();
+ let sec,tx=null;const restore=new Map();const step=phase=>checkpoint(n,phase);
  const debt=async student=>{const x=ok(await http(sec,access,"/api/financeiro/conciliacao/propinas?alunoId="+student),"PROPINA").propinas;need(Array.isArray(x)&&x.length>0&&isId(x[0].id)&&x[0].saldo===f.value,"OLDEST_DEBT");return x[0].id;};
  const trans=async()=>ok(await http(sec,access,TX),"TRANSACTIONS").transactions;
  const payRows=async(student,tid)=>r.read("pagamentos","id,aluno_id,escola_id,status,valor_pago,data_pagamento,day_key",{aluno_id:"eq."+student,evidence_url:"eq.extrato-bancario:"+tid});
@@ -106,48 +112,48 @@ async function scenario({browser,accounts,key,access,n,run,foreignTx=null}){
   const after=await payRows(student,tid);need(after.length===rows.length&&after.every(x=>x.status!=="settled"),"REVERSE_NOT_PERSISTED");need(await debt(student)===mid,"DEBT_NOT_RESTORED");
  };
  try{
-  await r.login(s.accounts.secretaria,"secretaria");await sleep(16000);sec=await browserLogin(browser,s,"secretaria",access);
-  for(const student of f.students)safeContact(one(await r.read("alunos","id,escola_id,telefone,encarregado_telefone,telefone_responsavel,responsavel_contato,email,encarregado_email",{id:"eq."+student}),"FIXTURE_MISSING"),f);
-  const mids=await Promise.all(f.students.map(debt));
-  const cash0=await cash(sec,access),flow0=await monthRow(sec,access);
+  step("reader-login");await r.login(s.accounts.secretaria,"secretaria");await sleep(16000);step("browser-login");sec=await browserLogin(browser,s,"secretaria",access);
+  step("fixture-contacts");for(const student of f.students)safeContact(one(await r.read("alunos","id,escola_id,telefone,encarregado_telefone,telefone_responsavel,responsavel_contato,email,encarregado_email",{id:"eq."+student}),"FIXTURE_MISSING"),f);
+  step("open-debts");const mids=await Promise.all(f.students.map(debt));
+  step("cash-baseline");const cash0=await cash(sec,access);step("month-baseline");const flow0=await monthRow(sec,access);
   // The browser can read the real page; business POSTs below are scoped, canonical requests.
-  const page=await sec.page.goto(APP+"/escola/"+s.slug+"/financeiro/conciliacao",{waitUntil:"domcontentloaded"});need(page?.status()===200,"CONCILIATION_PAGE");
-  await sec.page.getByText("Importar extrato bancário",{exact:true}).first().waitFor({state:"visible",timeout:15000});
+  step("open-conciliation");const page=await sec.page.goto(APP+"/escola/"+s.slug+"/financeiro/conciliacao",{waitUntil:"domcontentloaded"});need(page?.status()===200,"CONCILIATION_PAGE");
+  step("upload-heading");await sec.page.getByRole("heading",{name:"Importar extrato bancário",exact:true}).waitFor({state:"visible",timeout:15000});
   const upload=async(t,v,invalid=false)=>ok(await http(sec,access,UP,{method:"POST",multipart:{file:{name:t+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(t,v,invalid))},banco:"BAI",conta:t}}),"UPLOAD");
   const uiTag=tag+"-parse";
-  await sec.page.getByRole("button",{name:"BAI",exact:true}).click();await sec.page.getByPlaceholder("Número da conta").fill(uiTag);
-  sec.allowUpload(uiTag,25000);const [uiResponse]=await Promise.all([sec.page.waitForResponse(x=>x.url()===APP+UP&&x.request().method()==="POST",{timeout:45000}),sec.page.locator('input[type="file"]').setInputFiles({name:uiTag+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(uiTag,25000))})]);
-  const uploaded=ok({status:uiResponse.status(),body:await uiResponse.json()},"UPLOAD_UI");need(uploaded.importados===1&&uploaded.repetidos===0,"UPLOAD_COUNT");
-  await sec.page.getByText(uiTag,{exact:false}).first().waitFor({state:"visible",timeout:15000});
-  const parsed=one((await trans()).filter(x=>x.referencia===tag+"-parse"),"PARSED_LINE");
+  step("bank-select");await sec.page.getByRole("button",{name:"BAI",exact:true}).click({timeout:15000});step("account-fill");await sec.page.getByPlaceholder("Número da conta",{exact:true}).fill(uiTag,{timeout:15000});
+  step("file-select-and-response");sec.allowUpload(uiTag,25000);const [uiResponse]=await Promise.all([sec.page.waitForResponse(x=>x.url()===APP+UP&&x.request().method()==="POST",{timeout:45000}),sec.page.locator('input[type="file"]').setInputFiles({name:uiTag+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(uiTag,25000))})]);
+  step("ui-upload-result");const uploaded=ok({status:uiResponse.status(),body:await uiResponse.json()},"UPLOAD_UI");need(uploaded.importados===1&&uploaded.repetidos===0,"UPLOAD_COUNT");
+  step("ui-upload-visible");await sec.page.getByText(uiTag,{exact:false}).first().waitFor({state:"visible",timeout:15000});
+  step("parsed-read");const parsed=one((await trans()).filter(x=>x.referencia===tag+"-parse"),"PARSED_LINE");
   need(Number(parsed.valor)===25000&&String(parsed.data).slice(0,10)==="2026-12-10","PARSE_AMOUNT_DATE");check(n,"01 CSV 25k and date");
-  const dupe=await upload(tag+"-parse",25000);need(dupe.importados===0&&dupe.repetidos===1,"DUPLICATE_IMPORT");check(n,"02 duplicate");
-  const partial=await upload(tag+"-partial",25000,true);need(partial.importados===1&&JSON.stringify(partial.linhasNaoLidas)==="[3]","PARTIAL_LINE");check(n,"03 partial invalid row");
-  const u=await upload(tag,f.value);need(u.importados===1,"MATCH_IMPORT");tx=one((await trans()).filter(x=>x.referencia===tag),"MATCH_LINE").id;need(isId(tx),"TRANSACTION_ID");
-  if(foreignTx){const cross=await post(sec,CONF,safeConfirm(f,foreignTx,f.students[0],mids[0]));need([403,404,422].includes(cross.status)&&cross.body?.ok!==true,"FOREIGN_CONFIRM");need(!(await trans()).some(x=>x.id===foreignTx),"FOREIGN_READ");check(n,"09 foreign transaction excluded and mutation denied");}
+  step("duplicate");const dupe=await upload(tag+"-parse",25000);need(dupe.importados===0&&dupe.repetidos===1,"DUPLICATE_IMPORT");check(n,"02 duplicate");
+  step("partial");const partial=await upload(tag+"-partial",25000,true);need(partial.importados===1&&JSON.stringify(partial.linhasNaoLidas)==="[3]","PARTIAL_LINE");check(n,"03 partial invalid row");
+  step("match-import");const u=await upload(tag,f.value);need(u.importados===1,"MATCH_IMPORT");tx=one((await trans()).filter(x=>x.referencia===tag),"MATCH_LINE").id;need(isId(tx),"TRANSACTION_ID");
+  if(foreignTx){step("foreign-confirm");const cross=await post(sec,CONF,safeConfirm(f,foreignTx,f.students[0],mids[0]));need([403,404,422].includes(cross.status)&&cross.body?.ok!==true,"FOREIGN_CONFIRM");need(!(await trans()).some(x=>x.id===foreignTx),"FOREIGN_READ");check(n,"09 foreign transaction excluded and mutation denied");}
   restore.set(f.students[0],mids[0]);
   const payload=safeConfirm(f,tx,f.students[0],mids[0]);
-  const both=await Promise.all([post(sec,CONF,payload),post(sec,CONF,payload)]);
+  step("concurrent-confirm");const both=await Promise.all([post(sec,CONF,payload),post(sec,CONF,payload)]);
   need(both.filter(x=>x.status===200&&x.body?.ok===true).length===1&&both.filter(x=>[409,422].includes(x.status)&&x.body?.ok!==true).length===1,"CONCURRENT_CONFIRM");
-  const first=one((await payRows(f.students[0],tx)).filter(x=>x.status==="settled"),"PAYMENT_NOT_UNIQUE");
+  step("payment-read");const first=one((await payRows(f.students[0],tx)).filter(x=>x.status==="settled"),"PAYMENT_NOT_UNIQUE");
   const m=one(await r.read("mensalidades","id,aluno_id,status,valor_pago_total",{id:"eq."+mids[0]}),"DEBT_READ");
   need(m.status==="pago"&&Number(m.valor_pago_total)===f.value&&Number(first.valor_pago)===f.value,"PAYMENT_DEBT");
   need(one((await trans()).filter(x=>x.id===tx),"TX_READ").status==="conciliado","TX_NOT_SETTLED");check(n,"04 settled exact debt");check(n,"05 concurrent one payment");
-  need(String(first.data_pagamento).slice(0,10)==="2026-12-10"&&first.day_key===dateToday(),"PAYMENT_DAY");const cash1=await cash(sec,access);need(Number(cash1.cobrado_hoje)-Number(cash0.cobrado_hoje)===f.value&&cash1.recibos_emitidos-cash0.recibos_emitidos===1,"DAILY_CASH_DELTA");check(n,"11 canonical date and daily cash delta");
-  await sleep(16000);const pupil=await browserLogin(browser,s,"aluno",access);
-  try{const base="/api/aluno/financeiro?fromAno=2026&toAno=2027&studentId=";const own=ok(await http(pupil,access,base+f.students[0]),"STUDENT_FINANCE");need(Array.isArray(own.mensalidades)&&own.mensalidades.some(x=>x.id===mids[0]&&x.status==="pago"),"STUDENT_OWN_DEBT");denied(await http(pupil,access,base+f.students[1]),"STUDENT_OTHER");check(n,"10 student finance reader and foreign student denied");const receipt=own.mensalidades.find(x=>x.id===mids[0])?.recibo_id;console.log(isId(receipt)?"OBSERVED "+n+" issued receipt reference":"NOT_PROVEN "+n+" issued receipt reference");}finally{await pupil.context.close();}
-  await reverse(f.students[0],mids[0],tx);
+  step("cash-delta");need(String(first.data_pagamento).slice(0,10)==="2026-12-10"&&first.day_key===dateToday(),"PAYMENT_DAY");const cash1=await cash(sec,access);need(Number(cash1.cobrado_hoje)-Number(cash0.cobrado_hoje)===f.value&&cash1.recibos_emitidos-cash0.recibos_emitidos===1,"DAILY_CASH_DELTA");check(n,"11 canonical date and daily cash delta");
+  step("pupil-login");await sleep(16000);const pupil=await browserLogin(browser,s,"aluno",access);
+  try{step("pupil-read");const base="/api/aluno/financeiro?fromAno=2026&toAno=2027&studentId=";const own=ok(await http(pupil,access,base+f.students[0]),"STUDENT_FINANCE");need(Array.isArray(own.mensalidades)&&own.mensalidades.some(x=>x.id===mids[0]&&x.status==="pago"),"STUDENT_OWN_DEBT");denied(await http(pupil,access,base+f.students[1]),"STUDENT_OTHER");check(n,"10 student finance reader and foreign student denied");const receipt=own.mensalidades.find(x=>x.id===mids[0])?.recibo_id;console.log(isId(receipt)?"OBSERVED "+n+" issued receipt reference":"NOT_PROVEN "+n+" issued receipt reference");}finally{await pupil.context.close();}
+  step("reverse");await reverse(f.students[0],mids[0],tx);
   need(one((await trans()).filter(x=>x.id===tx),"TX_REOPEN").status==="pendente","TX_NOT_REOPEN");
-  restore.set(f.students[1],mids[1]);
+  step("reassign");restore.set(f.students[1],mids[1]);
   ok(await post(sec,CONF,safeConfirm(f,tx,f.students[1],mids[1])),"REASSIGN");
   const second=one((await payRows(f.students[1],tx)).filter(x=>x.status==="settled"),"REASSIGN_PAYMENT");
   need(second.id!==first.id&&(await payRows(f.students[0],tx)).some(x=>x.id===first.id&&x.status!=="settled"),"AUDIT_HISTORY");check(n,"06 reverse and reconcile other student");
-  const flow1=await monthRow(sec,access);need(flow1.entradasTotal-flow0.entradasTotal===2*f.value&&flow1.saidasTotal-flow0.saidasTotal===f.value,"MONTHLY_FLOW_DELTA");
+  step("monthly");const flow1=await monthRow(sec,access);need(flow1.entradasTotal-flow0.entradasTotal===2*f.value&&flow1.saidasTotal-flow0.saidasTotal===f.value,"MONTHLY_FLOW_DELTA");
   check(n,"12 monthly report excludes debt, exact settled/reversal delta");
-  const report=await sec.page.goto(APP+"/escola/"+s.slug+"/financeiro/relatorios/mensal-escolar",{waitUntil:"domcontentloaded"});need(report?.status()===200,"REPORT_PAGE");
-  await sec.page.getByRole("tab",{name:"Fluxo",exact:true}).click({timeout:30000});await sec.page.getByText("Estornos de pagamentos",{exact:true}).first().waitFor({state:"visible",timeout:20000});
-  for(const ext of ["PDF","Excel"]){const [download]=await Promise.all([sec.page.waitForEvent("download",{timeout:30000}),sec.page.getByRole("button",{name:"Exportar "+ext,exact:true}).click()]);const p=await download.path();need(p,"REPORT_DOWNLOAD");const buf=await readFile(p);need(buf.length>100,"REPORT_EMPTY");if(ext==="PDF"){need(buf.subarray(0,5).toString()==="%PDF-","REPORT_PDF");const txt=execFileSync("pdftotext",[p,"-"],{encoding:"utf8",timeout:15000});need(txt.includes("Fluxo mensal")&&txt.includes("Estornos"),"REPORT_PDF_CONTENT");}else{need(buf.subarray(0,2).toString()==="PK","REPORT_XLSX");const content=execFileSync("python3",["-c","import sys,zipfile,xml.etree.ElementTree as E; z=zipfile.ZipFile(sys.argv[1]); ns={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}; w=E.fromstring(z.read('xl/workbook.xml')); assert w.findall('.//x:sheet',ns)[3].get('name')=='Fluxo Mensal'; root=E.fromstring(z.read('xl/worksheets/sheet4.xml')); rows=[[''.join(c.itertext()) for c in row.findall('x:c',ns)] for row in root.findall('.//x:row',ns)]; assert rows[0][:4]==['mes_ref','saldo_anterior','entradas_total','estornos_total']; row=next(x for x in rows[1:] if x[0]=='2026-12-01'); assert float(row[2])==float(sys.argv[2]) and float(row[3])==float(sys.argv[3]); print('PASS')",p,String(flow1.entradasTotal),String(flow1.saidasTotal)],{encoding:"utf8",timeout:15000});need(content.trim()==="PASS","REPORT_XLSX_CONTENT");}check(n,"12 "+ext+" export downloaded and contains flow/estornos");}
-  for(const role of ["diretor","diretor_pedagogico","professor","aluno"]){
+  step("report-page");const report=await sec.page.goto(APP+"/escola/"+s.slug+"/financeiro/relatorios/mensal-escolar",{waitUntil:"domcontentloaded"});need(report?.status()===200,"REPORT_PAGE");
+  step("report-tab");await sec.page.getByRole("tab",{name:"Fluxo",exact:true}).click({timeout:30000});await sec.page.getByText("Estornos de pagamentos",{exact:true}).first().waitFor({state:"visible",timeout:20000});
+  step("report-download");for(const ext of ["PDF","Excel"]){const [download]=await Promise.all([sec.page.waitForEvent("download",{timeout:30000}),sec.page.getByRole("button",{name:"Exportar "+ext,exact:true}).click()]);const p=await download.path();need(p,"REPORT_DOWNLOAD");const buf=await readFile(p);need(buf.length>100,"REPORT_EMPTY");if(ext==="PDF"){need(buf.subarray(0,5).toString()==="%PDF-","REPORT_PDF");const txt=execFileSync("pdftotext",[p,"-"],{encoding:"utf8",timeout:15000});need(txt.includes("Fluxo mensal")&&txt.includes("Estornos"),"REPORT_PDF_CONTENT");}else{need(buf.subarray(0,2).toString()==="PK","REPORT_XLSX");const content=execFileSync("python3",["-c","import sys,zipfile,xml.etree.ElementTree as E; z=zipfile.ZipFile(sys.argv[1]); ns={'x':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}; w=E.fromstring(z.read('xl/workbook.xml')); assert w.findall('.//x:sheet',ns)[3].get('name')=='Fluxo Mensal'; root=E.fromstring(z.read('xl/worksheets/sheet4.xml')); rows=[[''.join(c.itertext()) for c in row.findall('x:c',ns)] for row in root.findall('.//x:row',ns)]; assert rows[0][:4]==['mes_ref','saldo_anterior','entradas_total','estornos_total']; row=next(x for x in rows[1:] if x[0]=='2026-12-01'); assert float(row[2])==float(sys.argv[2]) and float(row[3])==float(sys.argv[3]); print('PASS')",p,String(flow1.entradasTotal),String(flow1.saidasTotal)],{encoding:"utf8",timeout:15000});need(content.trim()==="PASS","REPORT_XLSX_CONTENT");}check(n,"12 "+ext+" export downloaded and contains flow/estornos");}
+  step("role-checks");for(const role of ["diretor","diretor_pedagogico","professor","aluno"]){
    await sleep(16000);const session=await browserLogin(browser,s,role,access);
    try{const view=await http(session,access,TX);
     if(role==="diretor"){need(ok(view,"DIRECTOR_READ").transactions.some(x=>x.id===tx),"DIRECTOR_NO_DATA");denied(await post(session,CONF,{}),"DIRECTOR_WRITE");denied(await http(session,access,UP,{method:"POST"}),"DIRECTOR_UPLOAD");check(n,"08 director read-only");}
@@ -155,11 +161,11 @@ async function scenario({browser,accounts,key,access,n,run,foreignTx=null}){
    }finally{await session.context.close();}
   }
   // RLS proof requires actual own and other payment records, including the reversed audit.
-  const studentReader=new Reader(key,f);
+  step("payment-scope");const studentReader=new Reader(key,f);
   try{await sleep(16000);await studentReader.login(s.accounts.aluno,"aluno");const mine=await studentReader.read("pagamentos","id,escola_id,aluno_id",{id:"in.("+[first.id,second.id].join(",")+")"});need(mine.some(x=>x.id===first.id)&&mine.every(x=>x.aluno_id===f.students[0]),"STUDENT_PAYMENT_SCOPE");check(n,"10 student payment rows only (guardian/PDF not checked)");}finally{await studentReader.close();}
   return tx;
  }finally{
-  try{if(sec&&tx)for(const [student,mid] of restore)await reverse(student,mid,tx);}
+  try{if(sec&&tx)step("cleanup");if(sec&&tx)for(const [student,mid] of restore)await reverse(student,mid,tx);}
   finally{if(sec)await sec.context.close();await r.close();}
  }
 }
@@ -171,4 +177,4 @@ async function main(){
  const {chromium}=await import(pathToFileURL(path.join(process.env.RUNNER_TEMP,"klasse-qa/node_modules/playwright/index.mjs")).href);const browser=await chromium.launch({headless:true,env:browserEnv});
  try{const a=await scenario({browser,...env,access,n:"alfa",run});await sleep(16000);await scenario({browser,...env,access,n:"beta",run,foreignTx:a});console.log("NOT_PROVEN formal cash closing workflow, guardian, external SMS/receipt delivery, real bank samples; no external contact permitted.");}finally{await browser.close();}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error("Finance QA halted: "+(e instanceof Stop?e.code:"UNEXPECTED_FINANCE_QA_FAILURE"));process.exitCode=1;});
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error("Finance QA halted: "+(e instanceof Stop?e.code:e?.name==="TimeoutError"?"QA_TIMEOUT":"UNEXPECTED_FINANCE_QA_FAILURE"));process.exitCode=1;});
