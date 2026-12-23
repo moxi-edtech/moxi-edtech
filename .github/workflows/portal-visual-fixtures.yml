@@ -14,6 +14,7 @@ on:
       - 'apps/web/scripts/visual/timetable-persistence.mjs'
       - 'apps/web/scripts/visual/timetable-published-edit.mjs'
       - 'apps/web/scripts/visual/timetable-slots-edit.mjs'
+      - 'apps/web/scripts/visual/timetable-week-cell.mjs'
       - 'apps/web/scripts/visual/timetable-window-preparation.mjs'
       - 'apps/web/src/hooks/useTimetableDraftPersistence.ts'
       - 'apps/web/src/hooks/useTimetableActorBoundary.ts'
@@ -192,6 +193,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/timetable-published-edit.mjs
+      - name: Week cell — compact actions, visible undo and joint lesson guard
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-week-cell.mjs
       - name: Slots by day — move break by drag and touch, reload and published protection
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs

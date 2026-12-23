@@ -278,7 +278,9 @@ test("horários: quadro compacto retains exceptional times, conflicts and access
   assert.match(board, /showTime=\{hasDifferentTimes \|\| \(horarios\[dia\] && horarios\[dia\] !== tempo\.labelDefault\)\}/);
   assert.match(board, /!aula && showTime/);
   assert.match(board, /hasConflict && conflictReason\?\.length/);
-  assert.match(board, /aria-label=\{\x60\$\{aula \? "Editar" : "Adicionar"\} disciplina:/);
+  assert.match(board, /\x60Adicionar disciplina: \$\{dia\}/);
+  assert.match(board, /\x60Acções da aula: \$\{aula\.disciplina\}/);
+  assert.match(board, /Trocar disciplina</);
   assert.match(board, /aria-label="Pesquisar disciplinas"/);
   assert.match(board, /visibleDisciplines\.map/);
   assert.match(editor, /Referências curriculares/);
