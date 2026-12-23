@@ -343,13 +343,27 @@ export const RECEIPT_QA_DEBTS=Object.freeze({
  beta:{prior:"15cbb20b-7474-42b9-976b-e7d1875c92c5",target:"17b9fab2-5ac8-48b8-bf2c-c31a6670e1dc"}
 });
 export const normalizeReceiptText=s=>String(s??"").normalize("NFC").replace(/\s+/g," ").trim().toLocaleLowerCase("pt");
+// Print typography uses letter spacing and wraps inside narrow cells. PDF
+// extraction may insert spaces within words or present a ligature as one glyph.
+// Keep every non-space character; match the full expected identity, not fragments.
+export const compactPdfText=s=>String(s??"").normalize("NFKC").toLocaleLowerCase("pt").replace(/[\s\u00ad\u200b\u200c\u200d\ufeff]/gu,"");
+const occurrences=(text,value)=>value?text.split(value).length-1:0;
+export function inspectReceiptPdf({bytes,text,layout,pages,student,school}){
+ const variants=[text,layout].map(compactPdfText);
+ const count=v=>Math.max(...variants.map(x=>occurrences(x,compactPdfText(v))));
+ return {signature:Buffer.from(bytes).subarray(0,5).toString("ascii")==="%PDF-",pages,
+  titleCount:count("Recibo de Pagamento"),studentCount:count(student),schoolCount:count(school),
+  secretary:count("Via da Secretaria")>=1,pupil:count("Via do Aluno/Encarregado")>=1};
+}
+export function receiptPdfComplete(p){return p.signature&&p.pages===1&&p.titleCount>=2&&p.studentCount>=2&&p.schoolCount>=2&&p.secretary&&p.pupil;}
+
 export function receiptQrPath(publicId,hash){
  need(isId(publicId)&&/^[0-9a-f]{64}$/.test(hash),"RECEIPT_QR_IDENTITY");
  return "/api/public/documentos/"+publicId+"?hash="+hash;
 }
 async function retestReceipt({browser,accounts,key,access,n,run}){
  const f=FIXTURES[n],s=accounts[n],student=f.students[0],scope=RECEIPT_QA_DEBTS[n],r=new Reader(key,f);
- const entries=[];let sec,pupil,foreign,firstDoc,firstPublic;
+ const entries=[];let sec,pupil,foreign,firstDoc,firstPublic,pdfPassed=true;
  const post=(session,url,data,k)=>http(session,access,url,{method:"POST",data,headers:{"Idempotency-Key":k}});
  const trans=async()=>ok(await http(sec,access,TX),"RETEST_TX").transactions;
  const debt=mid=>r.read("mensalidades","id,aluno_id,status,valor_previsto,valor_pago_total",{id:"eq."+mid}).then(x=>one(x,"RETEST_DEBT"));
@@ -397,7 +411,7 @@ async function retestReceipt({browser,accounts,key,access,n,run}){
    const issued=ok(await post(sec,ISSUE,{mensalidadeId:scope.target},e.tag+"-issue"),"RETEST_ISSUE");
    need(isId(issued.doc_id)&&issued.fiscal===null&&issued.print?.aluno_nome,"RETEST_OPERATIONAL_ONLY");
    const d=one((await docs()).filter(x=>x.revoked_at===null),"RETEST_ONE_ACTIVE_RECEIPT");
-   need(d.id===issued.doc_id&&d.aluno_id===student&&d.mensalidade_id===scope.target&&d.tipo==="recibo","RETEST_RECEIPT_OWNERSHIP");
+   need(d.id===issued.doc_id&&d.aluno_id===student&&d.mensalidade_id===scope.target&&d.tipo==="recibo"&&!before.some(old=>old.id===d.id||old.public_id===d.public_id),"RETEST_RECEIPT_OWNERSHIP");
    const replay=ok(await post(sec,ISSUE,{mensalidadeId:scope.target},e.tag+"-issue"),"RETEST_REPLAY");
    need(replay.doc_id===d.id&&(await docs()).filter(x=>x.revoked_at===null).length===1,"RETEST_DUPLICATE");
    need(normalizeReceiptText(issued.print.escola_nome)===normalizeReceiptText("KLASSE Homologação "+(n==="alfa"?"Alfa":"Beta")),"RETEST_SCHOOL_IDENTITY");
@@ -410,10 +424,23 @@ async function retestReceipt({browser,accounts,key,access,n,run}){
     await pupil.page.getByText("Recibo de Pagamento",{exact:true}).first().waitFor({state:"visible",timeout:20000});
     const body=normalizeReceiptText(await pupil.page.locator("body").innerText());
     need(body.includes(normalizeReceiptText(issued.print.aluno_nome))&&body.includes(normalizeReceiptText(issued.print.escola_nome)),"RETEST_PRINT_IDENTITY");
-    const file=path.join(process.env.RUNNER_TEMP,"qa-receipt-retest-"+n+".pdf"),pdf=await pupil.page.pdf({path:file,printBackground:true,format:"A4"});
-    const txt=normalizeReceiptText(execFileSync("pdftotext",[file,"-"],{encoding:"utf8",timeout:15000}));
-    need(pdf.subarray(0,5).toString()==="%PDF-"&&txt.includes("recibo de pagamento")&&txt.includes(normalizeReceiptText(issued.print.aluno_nome))&&txt.includes(normalizeReceiptText(issued.print.escola_nome)),"RETEST_PDF_CONTENT");
-    check(n,"student receipt PDF identity and QR valid");
+    // Collect independent PDF evidence without aborting the QR/reversal/repayment
+    // cases if PDF generation or extraction fails. No PDF content or hash is logged.
+    check(n,"student own printable receipt identity and QR valid");
+    try{
+     await pupil.page.emulateMedia({media:"print"});
+     await pupil.page.evaluate(()=>Promise.race([Promise.all([document.fonts?.ready,...Array.from(document.images,image=>image.decode().catch(()=>undefined))]),new Promise(resolve=>setTimeout(resolve,2000))]));
+     const file=path.join(process.env.RUNNER_TEMP,"qa-receipt-retest-"+n+".pdf");
+     await pupil.page.pdf({path:file,printBackground:true,format:"A4",preferCSSPageSize:true});
+     const bytes=await readFile(file),text=execFileSync("pdftotext",[file,"-"],{encoding:"utf8",timeout:15000}),
+       layout=execFileSync("pdftotext",["-layout",file,"-"],{encoding:"utf8",timeout:15000}),
+       info=execFileSync("pdfinfo",[file],{encoding:"utf8",timeout:15000}),pages=Number(info.match(/^Pages:\s+(\d+)/m)?.[1]??0);
+     const evidence=inspectReceiptPdf({bytes,text,layout,pages,student:issued.print.aluno_nome,school:issued.print.escola_nome});
+     console.log("PDF_EVIDENCE "+n+" "+JSON.stringify(evidence));
+     if(!receiptPdfComplete(evidence)){pdfPassed=false;console.log("NOT_PROVEN "+n+" PDF content/layout");}
+     else check(n,"two receipt copies on one A4 PDF with exact student and school");
+    }catch(e){pdfPassed=false;console.log("NOT_PROVEN "+n+" PDF "+safeFailure(e));}
+    finally{await pupil.page.emulateMedia({media:"screen"});}
     await sleep(16000);foreign=await browserLogin(browser,accounts[n==="alfa"?"beta":"alfa"],"aluno",access);
     const other=await foreign.page.goto(APP+safeReceiptPath(d.id),{waitUntil:"domcontentloaded"});
     const content=await foreign.page.locator("body").innerText();
@@ -435,7 +462,7 @@ async function retestReceipt({browser,accounts,key,access,n,run}){
    need([403,404].includes(old?.status())||/Documento não encontrado|Sem permissão/.test(oldText),"RETEST_REVOKED_PRINT_VISIBLE");
    check(n,"reversal revoked receipt, QR and print; restored original debt");
   }
-  return true;
+  return pdfPassed;
  }catch(e){console.log("NOT_PROVEN "+n+" receipt retest "+safeFailure(e));return false;}
  finally{
   // Never replay an uncertain write. Re-read each exact tagged payment and

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint,boundedRequest,reversalPath,checkRecoveryScope,residualClosePayload,RESIDUAL_CLOSE_DATE,safeReceiptPath,receiptQrPath,RECEIPT_QA_DEBTS,normalizeReceiptText,RECEIPT_CANDIDATE} from "./homologacao_financeiro_lifecycle.mjs";
+import {FIXTURES,marker,csvFor,safeConfirm,safeContact,checkpoint,boundedRequest,reversalPath,checkRecoveryScope,residualClosePayload,RESIDUAL_CLOSE_DATE,safeReceiptPath,receiptQrPath,RECEIPT_QA_DEBTS,normalizeReceiptText,compactPdfText,inspectReceiptPdf,receiptPdfComplete,RECEIPT_CANDIDATE} from "./homologacao_financeiro_lifecycle.mjs";
 test("finance fixtures are disjoint; candidate test imports exact decimal values and date",()=>{
  const a=FIXTURES.alfa,b=FIXTURES.beta;
  assert.notEqual(a.school,b.school);assert.equal(new Set([...a.students,...b.students]).size,4);
@@ -60,4 +60,12 @@ test("receipt retest is bounded to known synthetic debts and QR path",()=>{
  assert.equal(normalizeReceiptText("KLASSE HOMOLOGAÇÃO\nAlfa"),normalizeReceiptText("KLASSE Homologação Alfa"));
  assert.match(csvFor(marker("123-1","beta")+"-receipt-prior",35000),/beta-receipt-prior/);
  assert.match(csvFor(marker("123-1","alfa")+"-receipt-repay",25000),/alfa-receipt-repay/);
+});
+
+test("PDF proof handles tracked uppercase text but demands both complete identities and one page",()=>{
+ const text="VIA DA SECRETARIA\nK L A S S E  H O M O L O G A Ç Ã O  A L F A\nRECIBO DE PAGAMENTO\nAluno QA Al fa\nVIA DO ALUNO/ENCARREGADO\nKLASSE HOMOLOGAÇÃO ALFA\nRECIBO DE PAGAMENTO\nAluno QA Alfa";
+ const p=inspectReceiptPdf({bytes:new Uint8Array(Buffer.from("%PDF-test")),text,layout:"",pages:1,student:"Aluno QA Alfa",school:"KLASSE Homologação Alfa"});
+ assert.equal(p.signature,true); assert.equal(p.schoolCount,2);assert.equal(p.studentCount,2);assert.equal(receiptPdfComplete(p),true);
+ assert.equal(receiptPdfComplete({...p,pages:2}),false);assert.equal(receiptPdfComplete({...p,schoolCount:1}),false);
+ assert.equal(receiptPdfComplete({...p,pupil:false}),false);assert.notEqual(compactPdfText("Aluno QA Beta"),compactPdfText("Aluno QA Alfa"));
 });
