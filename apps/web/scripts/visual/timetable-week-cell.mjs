@@ -15,6 +15,9 @@ try{
  await slot("Segunda-tempo-1").waitFor();
  const initial=await grid();
 
+ // Uma aula conjunta ou em conflito não estica as aulas ao lado.
+ const alturas=await page.locator("[data-timetable-slot] [aria-roledescription=draggable]").evaluateAll(nodes=>[...new Set(nodes.map(node=>Math.round(node.getBoundingClientRect().height)))]);
+ assert.deepEqual(alturas,[84],"as aulas têm todas o mesmo tamanho");
  // A semana de seis tempos cabe num ecrã de 1000 px.
  const height=await page.locator("fieldset").evaluate(node=>node.getBoundingClientRect().height);
  assert.ok(height<900,`quadro semanal com ${height}px`);

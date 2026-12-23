@@ -33,6 +33,12 @@ try{
   let e=await estado();
   assert.deepEqual(e.pedidos.map(p=>[p.subjectId,p.day,p.start,p.end,p.shift]),[[math,3,"13:00","13:45","tarde"]]);
   assert.ok(e.items.some(i=>i.slot_id==="m1a"&&i.disciplina_id===math),"a aula da manhã fica");
+  if(telemovel){
+   const caixas=await cell("Quarta-tarde-13:00-13:45").locator("[data-day-actions] button").evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return{x:r.x,y:r.y,w:r.width,h:r.height};}));
+   assert.equal(caixas.length,2);const [m,j]=caixas;
+   assert.equal(m.h,j.h,"botões com a mesma altura");assert.ok(m.h>=44);
+   assert.ok(m.y===j.y?j.x-(m.x+m.w)>=8:j.y-(m.y+m.h)>=8,"botões com espaço entre si");
+  }
   // Ao sábado, com as horas da própria turma.
   await colocar("Sábado","Sábado-tempo-1",`novo-6-08:00-${math}`);
   e=await estado();assert.equal(e.pedidos.length,2);assert.equal(e.items.length,3);
