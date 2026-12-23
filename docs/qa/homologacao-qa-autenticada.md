@@ -36,6 +36,23 @@ O director exacto anteriormente recebeu 403 em páginas de turmas/horários. **N
 
 Se `joint` estiver definido, consulta o GET canónico de propostas docentes do quadro nos três perfis director; verifica turma/matriz/ano, candidato e conflito verdadeiro. Não chama writer, não confirma aula conjunta e não certifica remanejamento persistido/rollback. Testes de escrita de #840 necessitam overlay por execução com confirmação e limpeza separadas, ou ambiente descartável; não reusar a baseline permanente. Sem fixture, este cenário não consta como PASS.
 
+## Verificações financeiras (opcionais)
+
+Com `financial_qa=true`, além de `authenticated_qa=true`, a QA confirma quem lê dados financeiros. Só tem sentido com as migrações da #849, #850 e #854 aplicadas em homologação; este workflow não as aplica. Sem elas, o resultado esperado é FAIL.
+
+| Perfil | Rotas (pagamentos, saldo, resumo) | Tabelas `financeiro_ledger` e `pagamentos` pela Data API |
+|---|---|---|
+| Secretaria, director | 200 | Só a própria escola |
+| DG operacional (`admin_financeiro`) | 200 | Não verificado |
+| Director pedagógico, professor | 403 | Nenhuma linha |
+| Aluno | 403 | Só as suas linhas |
+
+Todos os perfis lidos pela Data API têm também de receber zero linhas da outra escola. Esta parte usa o login oficial do Supabase Auth com a chave pública de homologação, mantém o token só em memória e termina a sessão com `scope=local`. É a única excepção à regra de não usar tokens. Não há escritas de negócio.
+
+Uma lista vazia só conta como prova se a secretaria vir linhas do aluno QA e de outros alunos. Caso contrário, a tabela aparece como `NOT_PROVEN` e não soma ao total. Em 22/12/2026, o ledger tinha 176 linhas por escola e `pagamentos` nenhuma: falta criar pagamentos de teste pelo fluxo de balcão.
+
+Não cobre registo de pagamentos, conciliação, estornos nem fecho de caixa.
+
 Falha QA deixa o workflow vermelho, sem reverter automaticamente uma versão por defeito funcional preexistente; o rollback de saúde de infra continua no job de promoção. A entrega não fica certificada. Revisar o erro, corrigir fixture ou software e reexecutar o mesmo fluxo. CI sintético não equivale a resultado real.
 
 ## Evidência e limite

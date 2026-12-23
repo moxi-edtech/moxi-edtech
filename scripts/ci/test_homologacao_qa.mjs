@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial} from "./homologacao_qa.mjs";
+import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial} from "./homologacao_qa.mjs";
 const id=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 function fixture(){
  let n=0;
@@ -153,4 +153,51 @@ test("academic assignment modal requires exact unique published offerings, compa
   {...body,items:[{...items[0],curso_matriz_id:"invalid"}]}
  ])assert.throws(()=>assertAssignmentRead(invalid,turma,1));
  assert.throws(()=>assertAssignmentRead({ok:true,total:2,items:[items[0],items[0]]},turma,2),/ASSIGNMENT_DUPLICATE_OFFERING/);
+});
+
+const jwt=claims=>"x."+Buffer.from(JSON.stringify(claims)).toString("base64url")+".y";
+test("finance checks accept only the public stage key",()=>{
+ const ref=new URL(DB).hostname.split(".")[0],good=jwt({role:"anon",ref});
+ assert.equal(financeKey(good),good);
+ for(const bad of ["",jwt({role:"service_role",ref}),jwt({role:"anon",ref:"wjtifcpxxxotsbmvbgoq"})])assert.throws(()=>financeKey(bad),/INVALID_PUBLIC_STAGE_KEY/);
+});
+// Fake Data API. visible(role,row) stands for the installed row policy.
+async function financeRun(visible,{payments=true}={}){
+ const f=fixture(),school=f.alfa,foreign=f.beta,calls=[],results=[];
+ const row=(s,a)=>({escola_id:s.school_id,aluno_id:a});
+ const rows=[row(school,school.student_id),row(school,id(70)),row(foreign,foreign.student_id)];
+ const byEmail=Object.fromEntries(ROLES.map(r=>[school.accounts[r].email,r]));
+ const request=async(url,init={})=>{
+  calls.push([init.method??"GET",new URL(url).pathname]);
+  const u=new URL(url);assert.equal(u.origin,DB);
+  if(u.pathname==="/auth/v1/token")return {status:200,body:{access_token:byEmail[JSON.parse(init.body).email]}};
+  if(u.pathname==="/auth/v1/logout")return {status:204,body:null};
+  const role=init.headers.authorization.slice(7),only=u.searchParams.get("escola_id")?.slice(3);
+  if(u.pathname.endsWith("/pagamentos")&&!payments)return {status:200,body:[]};
+  return {status:200,body:rows.filter(r=>visible(role,r,school)&&(!only||r.escola_id===only))};
+ };
+ await certifyFinanceTables({school,foreign,key:"public",request,pause:async()=>{},
+  record:async(role,label,op)=>{try{await op();results.push([role,label,true]);}catch(e){results.push([role,label,false,e.code]);}}});
+ return {results,calls,failed:results.filter(r=>!r[2]).map(r=>r[0]+":"+r[1]+":"+r[3])};
+}
+const correct=(role,r,school)=>r.escola_id===school.school_id&&(["secretaria","diretor"].includes(role)||role==="aluno"&&r.aluno_id===school.student_id);
+test("finance row scope passes with the restricted policies and writes nothing",async()=>{
+ const {failed,calls}=await financeRun(correct);
+ assert.deepEqual(failed,[]);
+ assert.ok(calls.every(([method,path])=>method==="GET"||path.startsWith("/auth/v1/")));
+ assert.equal(calls.filter(([,path])=>path==="/auth/v1/logout").length,FINANCE_TABLE_ROLES.length);
+});
+test("finance row scope fails with the old any-member policy and with cross-school rows",async()=>{
+ const old=await financeRun((role,r,school)=>r.escola_id===school.school_id);
+ for(const role of ["professor","diretor_pedagogico"])assert.ok(old.failed.includes(role+":financeiro_ledger-row-scope:FINANCE_ROWS_EXPOSED"));
+ assert.ok(old.failed.includes("aluno:pagamentos-row-scope:FINANCE_OTHER_STUDENT_ROWS"));
+ const open=await financeRun(()=>true);
+ assert.ok(open.failed.includes("secretaria:financeiro_ledger-foreign-school-empty:FINANCE_CROSS_SCHOOL_ROWS"));
+ const hidden=await financeRun((role,r,school)=>role!=="aluno"&&correct(role,r,school));
+ assert.ok(hidden.failed.includes("aluno:financeiro_ledger-row-scope:FINANCE_ROWS_MISSING"));
+});
+test("an empty table is reported as not proven and never as a pass",async()=>{
+ const {results,failed}=await financeRun(correct,{payments:false});
+ assert.deepEqual(failed,[]);
+ assert.deepEqual(results.filter(r=>r[1].startsWith("pagamentos")).map(r=>r[1]),["pagamentos-readable"]);
 });
