@@ -27,6 +27,9 @@ on:
       - 'supabase/ops/candidates/pedagogical_shared_lesson_coordinated_registration_v1.sql'
       - 'supabase/ops/candidates/pedagogical_shared_lesson_separation_preview_v1.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_draft_v1.sql'
+      - 'supabase/ops/tests/pedagogical_shared_lesson_draft_assert.sql'
+      - 'supabase/ops/tests/pedagogical_shared_lesson_setup.sql'
       - 'supabase/ops/tests/shared_lesson_current_publisher_fixture.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_concurrent.py'
       - 'supabase/ops/candidates/pedagogical_shared_lesson_scheduler_v1.sql'
@@ -256,6 +259,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql
           # Re-run the deployed coordinated repair with the new shared group guard installed.
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          # Base das aulas conjuntas em rascunho, antes de a concorrência gravar dados.
+          PGHOST=127.0.0.1 psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE setup_resolution_shared_draft_fixture TEMPLATE setup_resolution_fixture'
           python3 supabase/ops/tests/pedagogical_shared_lesson_concurrent.py
 
       - name: Shared lesson system executor (disposable PG17, no pg_cron)
@@ -267,6 +272,19 @@ jobs:
           export PGHOST=127.0.0.1 PGDATABASE=setup_resolution_shared_scheduler_fixture
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_scheduler_v1.sql
           python3 supabase/ops/tests/pedagogical_shared_lesson_scheduler_pg17.py
+
+      - name: Joint lessons in drafts, published together (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          # Mesma ordem de produção: o agendador já está instalado.
+          export PGHOST=127.0.0.1 PGDATABASE=setup_resolution_shared_draft_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_scheduler_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_draft_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_shared_lesson_draft_assert.sql
+          # A reparação coordenada e a concorrência continuam a passar com a migração instalada.
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          python3 supabase/ops/tests/pedagogical_shared_lesson_concurrent.py
 
       - name: Own official shared lessons per student (disposable PG17)
         run: |

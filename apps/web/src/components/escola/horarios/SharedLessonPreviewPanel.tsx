@@ -36,6 +36,7 @@ type PanelProps = {
   onLegacyUnlink?: () => boolean;
   /** Direcção: uma sala nova é criada no âmbito desta turma e ano. */
   scopedRoomCreation?: boolean;
+  draftJoin?: boolean;
 };
 
 export function SharedLessonPreviewPanel(props: PanelProps) {

@@ -32,7 +32,9 @@ export async function resolveJointRoom(args: {
   return result.item.id;
 }
 
-export type JoinableTurma = { id: string; revision: string; pairs: SharedLessonJoinPair[] };
+export type JoinableTurma = { id: string; revision: string; pairs: SharedLessonJoinPair[];
+  /** Pode juntar-se antes de publicar; `fromSlotId` é o tempo que muda de hora. */
+  draft?: { fromSlotId: string | null; from?: { day: number; start: string }; needed: boolean } };
 export type JoinOutcome = { joined: string[]; failed?: { id: string; error: string }; roomError?: string };
 
 /** O escritor canónico junta uma turma de cada vez. Pára na primeira recusa e

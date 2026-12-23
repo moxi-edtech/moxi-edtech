@@ -2,6 +2,7 @@ import { buildSharedLessonJoinPairs, buildSharedLessonPreview } from "./shared-l
 import { sharedLessonCellJoinPairs } from "./shared-lesson-cell";
 import { formatHorarioTurmaNome, formatTurnoDisplay } from "../../utils/formatters";
 import type { JoinableTurma } from "./shared-lesson-join";
+import { draftPlacement, type JointDraftState } from "./shared-lesson-draft";
 import { readTimetableEditor, type TimetableEditorSnapshot } from "./timetable-editor-contract";
 
 export type JointRosterRow = {
@@ -63,24 +64,41 @@ function blockedReason(preview:Preview,subjectId:string,peerId:string):string {
  * A shared subject means the same catalogue id, whatever the course; never a
  * name match, and a failed read is never eligibility. */
 export async function readJointPeers(scope:{schoolId:string; yearId:string; turmaId:string},peerIds:readonly string[],
-  subjectId:string,slotId:string,professorId:string|undefined,signal?:AbortSignal):Promise<JointPeers> {
+  subjectId:string,slotId:string,professorId:string|undefined,signal?:AbortSignal,draft?:JointDraftState|null):Promise<JointPeers> {
   const origin=await readTimetableEditor(scope,signal);
   const linked=jointBoardLinks(origin,subjectId);
   const result:JointPeers={actorId:origin.actor_id??"",revision:origin.revision,originReady:!!origin.official_id&&!origin.draft_id,
     rooms:origin.rooms.map(({id,nome})=>({id,nome})),linked:[...linked.peers],ready:[],blocked:[]};
-  if(!result.originReady)return result;
+  // Um grupo já publicado muda pelo seu próprio escritor, com tudo publicado.
+  const drafting=!!draft&&(!result.originReady||!linked.peers.size)&&!draft.links.some(row=>row.grupo&&row.disciplina_id===subjectId);
+  if(!result.originReady&&!drafting)return result;
+  const at=origin.slots.find(slot=>slot.id===slotId);
+  if(drafting&&!result.originReady){
+    linked.slots.clear();linked.peers.clear();
+    for(const row of draft!.links)if(row.slot_id===slotId&&row.disciplina_id===subjectId)linked.peers.add(row.turma_id);
+    result.linked=[...linked.peers];
+  }
   const groupSlots=linked.slots.size?linked.slots:undefined;
   const availablePeerIds=peerIds.filter(id=>!linked.peers.has(id));
   for(let i=0;i<availablePeerIds.length;i+=3){
     if(signal?.aborted)throw new Error("Consulta cancelada.");
     const boards=await Promise.all(availablePeerIds.slice(i,i+3).map(async peerId=>({peerId,peer:await readTimetableEditor({...scope,turmaId:peerId},signal)})));
     for(const {peerId,peer} of boards){
+      const place=drafting&&at?draftPlacement(peer,subjectId,professorId,{day:at.dia_semana,start:at.inicio,end:at.fim},
+        new Set((peer.joint_candidates??[]).filter(row=>row.joint_with_current&&row.disciplina_id===subjectId).map(row=>row.slot_id))):null;
+      const draftable=place&&!("reason" in place)?place:undefined;
+      if(drafting&&!result.originReady){
+        if(draftable)result.ready.push({id:peerId,revision:peer.revision,pairs:[],draft:{...draftable,needed:true}});
+        else if(place&&"reason" in place)result.blocked.push({id:peerId,reason:place.reason});
+        continue;
+      }
       const preview=buildSharedLessonPreview({...scope,turmaIds:[scope.turmaId,peerId]},[{turmaId:scope.turmaId,board:origin},{turmaId:peerId,board:peer}]);
       const subject=preview.subjects.find(row=>row.subjectId===subjectId);
       if(!subject)continue;
       if(jointBoardLinks(peer,subjectId).peers.size)result.blocked.push({id:peerId,reason:"Já noutra aula conjunta"});
       else if(jointPeerMatchesCell(preview,subjectId,slotId,peerId,professorId,groupSlots))result.ready.push({id:peerId,revision:peer.revision,
-        pairs:sharedLessonCellJoinPairs(buildSharedLessonJoinPairs(subject.windows,subject.placements,peerId,groupSlots??new Set([slotId])),slotId,groupSlots)});
+        pairs:sharedLessonCellJoinPairs(buildSharedLessonJoinPairs(subject.windows,subject.placements,peerId,groupSlots??new Set([slotId])),slotId,groupSlots),...(draftable?{draft:{...draftable,needed:false}}:{})});
+      else if(draftable)result.ready.push({id:peerId,revision:peer.revision,pairs:[],draft:{...draftable,needed:true}});
       else result.blocked.push({id:peerId,reason:blockedReason(preview,subjectId,peerId)});
     }
   }

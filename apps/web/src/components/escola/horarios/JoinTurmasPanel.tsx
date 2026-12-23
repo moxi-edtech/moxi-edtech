@@ -2,8 +2,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { JointRoomField } from "./JointRoomField";
-import { joinTurmas, resolveJointRoom } from "@/lib/horarios/shared-lesson-join";
+import { joinTurmas, jointRoomChanged, resolveJointRoom } from "@/lib/horarios/shared-lesson-join";
 import { jointPeerRoster, jointTurmaLabel, readJointPeers, type JointPeers, type JointRosterRow } from "@/lib/horarios/shared-lesson-peers";
+import { postJointDraft, readJointDraft, type JointDraftState } from "@/lib/horarios/shared-lesson-draft";
 import type { SharedLessonCell } from "@/lib/horarios/shared-lesson-cell";
 import { sharedLessonTimeLabel } from "@/lib/horarios/shared-lesson-preview";
 
@@ -11,8 +12,10 @@ type Turma = NonNullable<Parameters<typeof jointTurmaLabel>[0]> & JointRosterRow
 
 /** Turmas do mesmo ano, de qualquer curso, que têm esta disciplina: escolher
  * uma ou mais, dizer a sala e juntar. */
-export function JoinTurmasPanel({ schoolId, yearId, turmaId, cell, hasLocalChanges, scopedRoomCreation, onClose, onSaved }: {
+export function JoinTurmasPanel({ schoolId, yearId, turmaId, cell, hasLocalChanges, scopedRoomCreation, draftJoin, onClose, onSaved }: {
   schoolId: string; yearId: string; turmaId: string; cell: SharedLessonCell; hasLocalChanges: boolean; scopedRoomCreation?: boolean;
+  /** O quadro publica as turmas ligadas em conjunto: pode juntar antes de publicar. */
+  draftJoin?: boolean;
   onClose: () => void; onSaved: () => Promise<void> | void;
 }) {
   const titleId = useId();
@@ -20,6 +23,7 @@ export function JoinTurmasPanel({ schoolId, yearId, turmaId, cell, hasLocalChang
   const writing = useRef(false);
   const [names, setNames] = useState<Map<string, string>>(new Map());
   const [peers, setPeers] = useState<JointPeers | null>(null);
+  const [draft, setDraft] = useState<JointDraftState | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -38,21 +42,39 @@ export function JoinTurmasPanel({ schoolId, yearId, turmaId, cell, hasLocalChang
       const result = await response.json();
       if (!response.ok || !result.ok || result.year?.id !== yearId || !Array.isArray(result.items)) throw new Error();
       const rows = result.items.filter((row: Turma) => typeof row?.id === "string") as Turma[];
+      // Juntar turmas já publicadas não depende desta leitura.
+      let unread = false;
+      const pending = draftJoin ? await readJointDraft({ schoolId, yearId, turmaId }, controller.signal).catch(() => { unread = true; return null; }) : null;
       const found = await readJointPeers({ schoolId, yearId, turmaId }, jointPeerRoster(rows, turmaId, true).map((row) => row.id),
-        cell.subjectId, cell.slotId, cell.professorId, controller.signal);
+        cell.subjectId, cell.slotId, cell.professorId, controller.signal, pending);
       if (controller.signal.aborted) return;
+      if (unread && !found.originReady) throw new Error();
       setNames(new Map(rows.map((row) => [row.id, jointTurmaLabel(row)])));
+      setDraft(pending);
       setPeers(found);
     })().catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [schoolId, yearId, turmaId, cell.subjectId, cell.slotId, cell.professorId, hasLocalChanges, attempt]);
+  }, [schoolId, yearId, turmaId, cell.subjectId, cell.slotId, cell.professorId, hasLocalChanges, draftJoin, attempt]);
+
+  const drafting = !!draft && peers?.originReady === false;
+  // Já juntas e ainda por publicar: a sala muda sem escolher mais ninguém.
+  const roomOnly = drafting && !!peers?.linked.length && !chosen.length && jointRoomChanged(room, cell.roomName);
 
   async function join() {
     const selected = peers?.ready.filter((peer) => chosen.includes(peer.id)) ?? [];
-    if (writing.current || hasLocalChanges || !peers || !selected.length) return;
+    if (writing.current || hasLocalChanges || !peers || (!selected.length && !roomOnly)) return;
     writing.current = true; setBusy(true); setError("");
     try {
       const roomId = await resolveJointRoom({ schoolId, rooms: peers.rooms, text: room, current: cell.roomName, scope: scopedRoomCreation ? { turmaId, yearId } : undefined });
+      if (draft && (!peers.originReady || selected.some((peer) => peer.draft?.needed))) {
+        await postJointDraft(schoolId, { acao: "rascunho_juntar", expected_school_id: schoolId, expected_actor_id: peers.actorId, ano_letivo_id: yearId,
+          turma_id: turmaId, disciplina_id: cell.subjectId, slot_id: cell.slotId, sala_id: roomId ?? cell.roomId ?? null,
+          revisoes: { ...draft.revisoes, [turmaId]: peers.revision, ...Object.fromEntries(selected.map((peer) => [peer.id, peer.revision])) },
+          turmas: selected.map((peer) => ({ turma_id: peer.id, from_slot_id: peer.draft?.fromSlotId ?? null })) });
+        await Promise.resolve(onSaved()).catch(() => undefined);
+        onClose();
+        return;
+      }
       const outcome = await joinTurmas({ schoolId, actorId: peers.actorId, yearId, subjectId: cell.subjectId, turmaId, revision: peers.revision, peers: selected, roomId });
       const problems = [
         outcome.failed ? `${outcome.joined.length ? `Já juntas: ${outcome.joined.map(nameOf).join(", ")}. ` : ""}${nameOf(outcome.failed.id)}: ${outcome.failed.error}` : "",
@@ -67,7 +89,10 @@ export function JoinTurmasPanel({ schoolId, yearId, turmaId, cell, hasLocalChang
     } finally { writing.current = false; setBusy(false); }
   }
 
-  const blockedHere = hasLocalChanges || peers?.originReady === false;
+  const blockedHere = hasLocalChanges || (peers?.originReady === false && !draft);
+  const movedFrom = (peer: JointPeers["ready"][number]) => peer.pairs.length ? peer.pairs.filter((pair) => pair.secondaryFrom)
+    .map((pair) => ({ key: pair.primarySlotId, from: pair.secondaryFrom!, day: pair.day, start: pair.start }))
+    : peer.draft?.from ? [{ key: peer.id, from: peer.draft.from, day: cell.day, start: cell.start }] : [];
   return <section aria-labelledby={titleId} aria-busy={busy} className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-5 text-sm"
     onKeyDown={(event) => { if (event.key === "Escape" && !busy) { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -88,16 +113,16 @@ export function JoinTurmasPanel({ schoolId, yearId, turmaId, cell, hasLocalChang
             <input type="checkbox" className="size-4 shrink-0 accent-klasse-green" checked={chosen.includes(peer.id)} disabled={busy}
               onChange={(event) => setChosen((list) => event.target.checked ? [...list, peer.id] : list.filter((id) => id !== peer.id))} />
             <span className="min-w-0 break-words font-medium">{nameOf(peer.id)}
-              {peer.pairs.filter((pair) => pair.secondaryFrom).map((pair) => <span key={pair.primarySlotId} className="block font-normal text-muted-foreground">
-                {sharedLessonTimeLabel(pair.secondaryFrom!.day, pair.secondaryFrom!.start)} → {sharedLessonTimeLabel(pair.day, pair.start)}</span>)}</span>
+              {movedFrom(peer).map((move) => <span key={move.key} className="block font-normal text-muted-foreground">
+                {sharedLessonTimeLabel(move.from.day, move.from.start)} → {sharedLessonTimeLabel(move.day, move.start)}</span>)}</span>
           </label>)}
         </div>}
         {peers.blocked.length > 0 && <ul data-joint-blocked-peers className="space-y-2 px-3 text-muted-foreground">
           {peers.blocked.map((peer) => <li key={peer.id} className="flex flex-wrap justify-between gap-2"><span>{nameOf(peer.id)}</span><span>{peer.reason}</span></li>)}</ul>}
-        {peers.ready.length > 0 && <>
+        {(peers.ready.length > 0 || (drafting && peers.linked.length > 0)) && <>
           <JointRoomField value={room} rooms={peers.rooms} disabled={busy} onChange={setRoom} />
-          <Button type="button" tone="gold" className="min-h-11" disabled={busy || !chosen.length} onClick={() => void join()}>
-            {busy ? "A juntar…" : chosen.length > 1 ? `Juntar ${chosen.length} turmas` : "Juntar"}</Button>
+          <Button type="button" tone="gold" className="min-h-11" disabled={busy || (!chosen.length && !roomOnly)} onClick={() => void join()}>
+            {busy ? (roomOnly ? "A guardar…" : "A juntar…") : roomOnly ? "Mudar sala" : chosen.length > 1 ? `Juntar ${chosen.length} turmas` : "Juntar"}</Button>
         </>}
       </>}
   </section>;

@@ -3,6 +3,7 @@
 import {useEffect,useMemo,useRef,useState,type MutableRefObject} from "react";
 import {CalendarDays,RefreshCw} from "lucide-react";
 import {TimetableEditingTools,TimetableUndoRedo,TimetableCopyDialog,TimetableHistoryDialog,TimetableSummary,TimetableMoreOptions,TimetableActionBar} from "@/components/escola/horarios/TimetableEditingTools";
+import {jointPublishLines,postJointDraft,readJointDraft,type JointDraftState} from "@/lib/horarios/shared-lesson-draft";
 import {SharedLessonPreviewPanel} from "@/components/escola/horarios/SharedLessonPreviewPanel";
 import {jointTurmaLabel} from "@/lib/horarios/shared-lesson-peers";
 import {teacherBusyMap} from "@/lib/horarios/teacher-occupancy";
@@ -11,7 +12,7 @@ import type {SharedLessonCell} from "@/lib/horarios/shared-lesson-cell";
 import {ImportHorarioDialog} from "@/components/escola/horarios/ImportHorarioDialog";
 import {downloadHorarioTurmaPdf} from "@/lib/horarios/downloadHorarioTurmaPdf";
 import {SchedulerBoard,TimetableEditorActions,TimetableBreakDragHandle,type SchedulerAula,type JointCellMode} from "@/components/escola/horarios/SchedulerBoard";
-import {readTimetableEditor,readTimetableVersionItems,saveTimetableRevision,TimetableEditorError,timetableSource,canAssignInPublishedTimetable,canFirstAssignWithSavedDraft,canReplaceInFirstDraft,canReplaceWithSyncedDraft,copyTimetableDistribution,readTimetableCopyCandidates,type TimetableHistoryEntry,type TimetableEditorSnapshot as Snapshot} from "@/lib/horarios/timetable-editor-contract";
+import {readTimetableEditor,readTimetableVersionItems,saveTimetableRevision,TimetableEditorError,timetableSource,canAssignInPublishedTimetable,canFirstAssignWithSavedDraft,canReplaceInFirstDraft,canReplaceWithSyncedDraft,copyTimetableDistribution,readTimetableCopyCandidates,type TimetableHistoryEntry,type TimetableRevision,type TimetableEditorSnapshot as Snapshot} from "@/lib/horarios/timetable-editor-contract";
 import {diffTimetablePublication,timetablePublicationImpactLines,timetablePublicationLine,type TimetablePublicationDiff} from "@/lib/horarios/timetable-publication-state";
 import {ProfessorTurmaHorario} from "@/components/professor/ProfessorTurmaHorario";
 import {useTimetableActorBoundary} from "@/hooks/useTimetableActorBoundary";
@@ -41,11 +42,13 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const openedInitially=useRef(false);
  const {online}=useOfflineStatus();
  const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
+ const [jointDraft,setJointDraft]=useState<JointDraftState|null>(null);
  const actorChanged=useTimetableActorBoundary(snapshot?.actor_id);
  const [items,setItems]=useState<Lesson[]>([]);
  const [jointRosterLabels,setJointRosterLabels]=useState<Record<string,string>>({});
  const jointPeerSignature=[...new Set([...items.flatMap(i=>i.aula_conjunta_turma_id?[i.aula_conjunta_turma_id]:[]),
-   ...(snapshot?.joint_candidates??[]).filter(p=>p.joint_with_current).map(p=>p.turma_id)])].sort().join(",");
+   ...(snapshot?.joint_candidates??[]).filter(p=>p.joint_with_current).map(p=>p.turma_id),
+   ...(jointDraft?.links??[]).map(p=>p.turma_id),...(jointDraft?.publicar??[]).filter(p=>p.turma_id!==turmaId).map(p=>p.turma_id)])].sort().join(",");
  useEffect(()=>{
    setJointRosterLabels({});
    if(!jointPeerSignature||actorChanged)return;
@@ -139,6 +142,8 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      // slot/room and never overwrite another curricular draft.
      const rebound=rebindConfirmedTeachers(next,data.subjects);
      changed=changed||rebound.changed;
+     // Ligações por publicar só existem com rascunho; sem elas não há mais uma leitura.
+     setJointDraft(data.draft_id?await readJointDraft({...scope,schoolId:data.school_id??schoolId}).catch(()=>null):null);
      setSnapshot(data);setBoardTimeSlots(configuredTimes);setItems(rebound.items);setUndo([]);setRedo([]);setDirty(changed);setStale(false);setIssue(null);setPending([]);
      if(preserve)setMessage("Quadro actualizado. Reveja e publique quando estiver pronto.");
    }catch(e){setStale(true);setFailed(true);setMessage(e instanceof Error?e.message:"Quadro indisponível.");}
@@ -175,12 +180,13 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(!lesson?.professor_id||!slot||!subject)continue;
    const peers=(snapshot?.joint_candidates??[]).filter(c=>c.slot_id===slotId&&c.disciplina_id===lesson.disciplina_id&&c.professor_id===lesson.professor_id);
    const joinedPeerId=lesson.aula_conjunta_turma_id??peers.find(peer=>peer.joint_with_current&&peer.sala_id===lesson.sala_id)?.turma_id;
-   const peer=!joinedPeerId&&peers.length===1?peers[0]:undefined;
+   const draftLinks=(jointDraft?.links??[]).filter(link=>link.slot_id===slotId&&link.disciplina_id===lesson.disciplina_id);
+   const peer=!joinedPeerId&&!draftLinks.length&&peers.length===1?peers[0]:undefined;
    if(peer){
      conflictSlots[key]=true;
      conflictReasons[key]=[`Professor ocupado na turma ${fullTurmaName(peer.turma_id,peer.turma_nome)} às ${slot.inicio.slice(0,5)}`];
    }
-   const linkedIds=new Set([...peers.filter(p=>p.sala_id===lesson.sala_id&&(p.joint_with_current||p.turma_id===joinedPeerId)).map(p=>p.turma_id),...(joinedPeerId?[joinedPeerId]:[])]);
+   const linkedIds=new Set([...peers.filter(p=>p.sala_id===lesson.sala_id&&(p.joint_with_current||p.turma_id===joinedPeerId)).map(p=>p.turma_id),...(joinedPeerId?[joinedPeerId]:[]),...draftLinks.map(link=>link.turma_id)]);
    if(linkedIds.size)jointLinks[key]=[...linkedIds].map(id=>fullTurmaName(id,peers.find(p=>p.turma_id===id)?.turma_nome));
    if(!canEdit||!online)continue;
    sharedCellByKey.set(key,{cell:{subjectId:subject.id,subjectName:subject.nome,slotId,day:slot.dia_semana,start:slot.inicio,end:slot.fim,
@@ -190,7 +196,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    },peerId:peer?.turma_id,joinedPeerId,
      legacyLinkVerified:!!lesson.aula_conjunta_turma_id&&peers.some(p=>p.turma_id===lesson.aula_conjunta_turma_id&&p.sala_id===lesson.sala_id)});
    jointActions[key]=[{label:"Juntar com outra turma",mode:"join"}];
-   if(joinedPeerId)jointActions[key].push({label:"Separar",mode:"separate"});
+   if(joinedPeerId||draftLinks.length)jointActions[key].push({label:"Separar",mode:"separate"});
  }
  // Canonical joint actions publish themselves. Only flag a new local legacy
  // link, never an already published link carried in an unrelated draft.
@@ -209,8 +215,41 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
    if(current&&current.disciplina_id!==subjectId)return;
    editItems([...items.filter(i=>i!==current),{slot_id:slotId,disciplina_id:subjectId,professor_id:join.professorId,sala_id:join.roomId,aula_conjunta_turma_id:join.turmaId}]);
  }
- function openSharedLesson(key:string,requested:JointCellMode="join"){
-   const mode=requested==="edit"?"separate":requested;
+ const reopenJoin=useRef<string|null>(null);
+ useEffect(()=>{
+   const key=reopenJoin.current;
+   if(!key||dirty||busy)return;
+   reopenJoin.current=null;openSharedLesson(key,"join",true);
+ },[dirty,busy]);
+ function isDraftJoint(key:string){
+   const slotId=board?.slotLookup[key],lesson=items.find(i=>i.slot_id===slotId);
+   const links=(jointDraft?.links??[]).filter(link=>link.slot_id===slotId&&link.disciplina_id===lesson?.disciplina_id);
+   return !!jointDraft&&!links.some(link=>link.grupo)&&(links.length>0||
+     !!lesson?.aula_conjunta_turma_id&&!(snapshot?.joint_candidates??[]).some(c=>c.slot_id===slotId&&c.turma_id===lesson.aula_conjunta_turma_id));
+ }
+ async function separateDraft(key:string){
+   const slotId=board?.slotLookup[key],lesson=items.find(i=>i.slot_id===slotId);
+   if(!slotId||!lesson||!snapshot?.actor_id||busy||stale||quickOpen||!canEdit||!online||!persistence.ready||actorChanged||lock.current)return;
+   if(dirty&&!await save(false,true))return;
+   lock.current=true;setBusy(true);
+   const school=snapshot.school_id??schoolId;
+   let failure="";
+   try{
+     const fresh=await readJointDraft({...scope,schoolId:school});
+     if(!fresh)throw new Error("Não foi possível separar. Tente novamente.");
+     await postJointDraft(school,{acao:"rascunho_separar",expected_school_id:school,expected_actor_id:snapshot.actor_id,ano_letivo_id:yearId,
+       turma_id:turmaId,disciplina_id:lesson.disciplina_id,slot_id:slotId,revisoes:fresh.revisoes});
+   }catch(e){failure=e instanceof Error?e.message:"Não foi possível separar.";}
+   finally{lock.current=false;setBusy(false);}
+   await load();
+   setFailed(!!failure);setMessage(failure||"Turma separada.");
+ }
+ function openSharedLesson(key:string,requested:JointCellMode="join",flushed=false){
+   const draftJoint=requested!=="join"&&isDraftJoint(key);
+   const mode=requested==="edit"?draftJoint?"join":"separate":requested;
+   if(requested==="separate"&&draftJoint){void separateDraft(key);return;}
+   // Guarda o que ainda não foi guardado, para juntar o que está no ecrã.
+   if(mode==="join"&&dirty&&!flushed&&jointDraft){void save(false,true).then(saved=>{if(saved)reopenJoin.current=key;});return;}
    if(busy||stale||quickOpen||!canEdit||!online||!persistence.ready||actorChanged)return;
    const selected=sharedCellByKey.get(key);
    if(!selected||(mode==="separate"&&!selected.joinedPeerId))return;
@@ -381,6 +420,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  async function save(publish:boolean,automatic=false):Promise<boolean>{
    if(actorChanged||lock.current||!snapshot||!snapshot.actor_id||!snapshot.school_id||!persistence.ready||!online||stale||unavailable||publish&&!items.length)return false;
    lock.current=true;setBusy(true);setPublishing(publish);
+   let base:TimetableRevision=snapshot,together:JointDraftState|null=null;
    try{
      if(publish){
        // Impact sheet from the published version read through the existing
@@ -391,11 +431,29 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          catch{diff=null;}
        }else diff=diffTimetablePublication(null,items);
        const pendingLines=pending.length?[`Pendências por resolver: ${pending.length}`]:[];
+       // Turmas juntas por publicar: sai a disciplina comum, na mesma operação.
+       if(jointDraft?.links.some(link=>!link.grupo)||items.some(i=>i.aula_conjunta_turma_id)){
+         if(dirty){
+           const saved=await saveTimetableRevision({...scope,schoolId:snapshot.school_id},snapshot.revision,items,"draft",snapshot.actor_id);
+           base=saved;setSnapshot(old=>old?{...old,...saved}:null);setItems(saved.items);setDirty(false);
+         }
+         if(base.draft_id){
+           const state=await readJointDraft({...scope,schoolId:snapshot.school_id});
+           if(state&&state.publicar.length>1)together=state;
+         }
+       }
        const [message,...attention]=timetablePublicationImpactLines({diff,pending:pendingLines});
+       if(together)attention.push("Também sai:",...jointPublishLines(together,turmaId,id=>fullTurmaName(id)));
        if(!(await confirm({title:"Publicar horário?",message,details:attention.join("\n")||undefined,confirmLabel:"Publicar horário"})))return false;
      }
      setMessage("");setFailed(false);
-     const data=await saveTimetableRevision({...scope,schoolId:snapshot.school_id},snapshot.revision,items,publish?"publish":"draft",snapshot.actor_id);
+     let data:TimetableRevision;
+     if(together){
+       await postJointDraft(snapshot.school_id,{acao:"rascunho_publicar",expected_school_id:snapshot.school_id,expected_actor_id:snapshot.actor_id,
+         ano_letivo_id:yearId,turma_id:turmaId,revisoes:Object.fromEntries(together.publicar.map(row=>[row.turma_id,row.revision]))});
+       data=await readTimetableEditor({...scope,schoolId:snapshot.school_id});
+     }else data=await saveTimetableRevision({...scope,schoolId:snapshot.school_id},base.revision,items,publish?"publish":"draft",snapshot.actor_id);
+     if(publish)setJointDraft(null);
      setSnapshot(old=>old?{...old,...data}:null);
      setItems(data.items);if(publish){setUndo([]);setRedo([]);}setDirty(false);if(!automatic){setPending([]);setIssue(null);}if(!automatic){setMessage(publish?"Horário oficial publicado.":"Rascunho guardado.");onSaved();}
      if(publish&&!automatic){
@@ -506,7 +564,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
        {board&&snapshot.subjects.length>0&&<div id="pedagogical-timetable-grid" ref={sharedLessonBoard} tabIndex={-1}><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
          jointPrimaryLabel={jointRosterLabels[turmaId]??occupancyNames.get(turmaId)??title} jointLinks={jointLinks} jointMapDraft={dirty||!!snapshot.draft_id}
           jointPicker={sharedLessonCell&&sharedLessonTrigger.current?{slotKey:sharedLessonTrigger.current.key,content:<SharedLessonPreviewPanel key={yearId+":"+turmaId+":"+sharedLessonCell.slotId+":"+sharedLessonCell.mode} schoolId={snapshot.school_id??schoolId} yearId={yearId} turmaId={turmaId}
-         cell={sharedLessonCell} scopedRoomCreation hasLocalChanges={dirty} onClose={closeSharedLesson}
+         cell={sharedLessonCell} scopedRoomCreation draftJoin hasLocalChanges={dirty} onClose={closeSharedLesson}
          onLegacyUnlink={sharedLessonCell.legacyLinkVerified?unlinkVerifiedLegacyLesson:undefined} onSaved={async()=>{await load();onSaved();}}/>}:null}
           conflictSlots={conflictSlots} conflictReasons={conflictReasons} teacherBusy={teacherBusy} onPlaceJoint={placeJointLesson} jointActions={jointActions} onJointAction={openSharedLesson} jointDraftFeedbackSlot={jointDraftFeedbackSlot} canReplaceProfessor={canReplaceHere} slotAllowsAula={slotAllowsAula} prepareSubjectTime={prepareSubjectTime} configureSubjectWindow={configureSubjectWindow}
          aulas={snapshot.subjects.map(s=>({id:s.id,cursoMatrizId:s.curso_matriz_id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null,janelaHorario:s.janela_horario}))}

@@ -35,6 +35,35 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
  trace.push({method:m,path:p});sessionStorage.setItem("qa789-legacy-requests",JSON.stringify(trace));
 }window.dispatchEvent(new Event("requests"));await new Promise(r=>setTimeout(r,30));
  const respond=(body:any,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}});
+ // joint=rascunho: 10.ª A e B nunca publicadas; C publicada, com a aula noutra hora.
+ if(qs.get("joint")==="rascunho"){
+  const estado=JSON.parse(sessionStorage.getItem("rascunho")??"null")??{juntas:[],sala:course,publicado:false,pedidos:[]};
+  const guardar=()=>sessionStorage.setItem("rascunho",JSON.stringify(estado)),rev=(t:string)=>(estado.publicado?"c":estado.juntas.length?"b":"a").repeat(31)+t.slice(-1);
+  if(m!=="GET"){estado.pedidos.push([p.split("/").pop(),JSON.parse(String(init?.body))]);guardar();}
+  if(p.endsWith("/salas")&&m==="POST")return respond({ok:true,item:{id:"00000000-0000-4000-8000-000000000012",nome:JSON.parse(String(init?.body)).nome}});
+  if(p.endsWith("/aulas-partilhadas")&&u.searchParams.get("acao")==="rascunho"){
+   const membros=[id,...estado.juntas],pendente=estado.juntas.length&&!estado.publicado;
+   return respond({ok:true,data:{links:pendente?estado.juntas.map((t:string)=>({slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:estado.sala,ancora_id:id,turma_id:t,grupo:false})):[],
+    publicar:estado.publicado?[]:membros.map(t=>({turma_id:t,revision:rev(t),completo:t===id,disciplinas:[{id:grade,nome:"Matemática"}]})),revisoes:Object.fromEntries(membros.map(t=>[t,rev(t)]))}});
+  }
+  if(p.endsWith("/aulas-partilhadas")&&m==="POST"){
+   const body=JSON.parse(String(init?.body));
+   if(body.acao==="rascunho_juntar"){estado.juntas.push(...body.turmas.map((t:any)=>t.turma_id));estado.sala=body.sala_id;}
+   else if(body.acao==="rascunho_separar")estado.juntas=[];else estado.publicado=true;
+   guardar();return respond({ok:true,data:{turmas:[id,...estado.juntas].map(t=>({turma_id:t,revision:rev(t),official_id:estado.publicado?t:null,draft_id:estado.publicado?null:t}))}});
+  }
+  if(p.endsWith("/horarios/overview"))return respond({ok:true,year:{id:year},items:[...turmas,...cursos].map(t=>({...t,horario_status:"rascunho"})),permissions:{assign:true,replace:true,canEdit:true,canManageCurriculum:true}});
+  if(p.endsWith("/horarios/quadro")&&m==="GET"){
+   const turma=u.searchParams.get("turma_id")!,docente=turma===cursos[2].id?id:teacher,junta=estado.juntas.includes(turma),noutra=turma===cursos[1].id&&!junta;
+   return respond({ok:true,data:{revision:rev(turma),school_id:id,actor_id:teacher,turno_turma:"matinal",official_id:estado.publicado||turma===cursos[1].id?turma:null,draft_id:estado.publicado||noutra?null:turma,
+    items:[{slot_id:noutra?course:period,disciplina_id:grade,professor_id:docente,sala_id:estado.juntas.length?estado.sala:course,aula_conjunta_turma_id:junta?id:null}],
+    joint_candidates:estado.publicado&&turma===id?estado.juntas.map((j:string)=>({slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:estado.sala,turma_id:j,turma_nome:cursos.find(c=>c.id===j)!.nome,joint_with_current:true})):[],
+    slots:[{id:period,dia_semana:1,inicio:"08:00",fim:"08:45",turno_id:"matinal"},{id:course,dia_semana:3,inicio:"08:00",fim:"08:45",turno_id:"matinal"}],
+    subjects:[{id:grade,curso_matriz_id:grade,nome:"Matemática",professor_id:docente,professor:"Ana Fictícia",carga:1}],rooms:[{id:course,nome:"Sala 1"},{id:period,nome:"Auditório"},...(estado.sala===course?[]:[{id:estado.sala,nome:"Pavilhão B"}])]}});
+  }
+ }
+ // Os outros cenários são de uma escola sem a gravação em rascunho.
+ else if(p.endsWith("/aulas-partilhadas")&&u.searchParams.get("acao")==="rascunho")return respond({ok:false,code:"SHARED_LESSON_UNAVAILABLE"},503);
  if(qs.get("joint")==="varias"){
   if(m!=="GET"){varias.pedidos.push([p.split("/").pop(),JSON.parse(String(init?.body))]);sessionStorage.setItem("varias",JSON.stringify(varias));}
   const membros=()=>[id,...juntas].map(turma_id=>({turma_id,revision:"b".repeat(32),official_id:turma_id,anchor:turma_id===id,left_at:null}));
