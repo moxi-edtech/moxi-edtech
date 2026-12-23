@@ -10,12 +10,9 @@ import {
   FileUp,
   Landmark,
   CheckCircle,
-  XCircle,
-  BarChart3,
   Trash2,
   Check,
   AlertTriangle,
-  Eye,
   CalendarCheck,
   Wallet,
   Filter,
@@ -167,36 +164,6 @@ function StatCard(props: {
   );
 }
 
-function SoftButton(props: {
-  icon: React.ComponentType<{ className?: string }>;
-  children: React.ReactNode;
-  onClick?: () => void;
-  disabled?: boolean;
-  variant?: "primary" | "secondary" | "ghost";
-}) {
-  const Icon = props.icon;
-  const variant = props.variant ?? "secondary";
-
-  return (
-    <button
-      onClick={props.onClick}
-      disabled={props.disabled}
-      className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition",
-        "focus:outline-none focus:ring-4 focus:ring-amber/20",
-        props.disabled && "opacity-60 cursor-not-allowed",
-        variant === "primary" && "bg-amber text-amber-950 hover:brightness-95",
-        variant === "secondary" &&
-          "border border-border bg-card text-foreground hover:bg-muted",
-        variant === "ghost" && "text-foreground hover:bg-muted"
-      )}
-    >
-      <Icon className={cx("h-4 w-4", variant !== "primary" && "text-foreground/80")} />
-      {props.children}
-    </button>
-  );
-}
-
 function SelectPill(props: {
   value: string;
   onChange: (v: string) => void;
@@ -234,6 +201,7 @@ const ConciliacaoBancaria: React.FC = () => {
   const [filtroStatus, setFiltroStatus] = useState<string>("pendente");
   const [aConciliar, setAConciliar] = useState<TransacaoBancaria | null>(null);
 
+  const [aGuardar, setAGuardar] = useState<string | null>(null);
   const [processingUpload, setProcessingUpload] = useState(false);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
 
@@ -341,9 +309,29 @@ const ConciliacaoBancaria: React.FC = () => {
   });
 
   // -------- Actions
-  const ignorarTransacao = (transacaoId: string) => {
-    setTransacoes((prev) => prev.map((t) => (t.id === transacaoId ? { ...t, status: "ignorado" } : t)));
-    rawToast({ variant: "info", title: "Transação marcada como ignorada." });
+  const alterarIgnorado = async (transacaoId: string, ignorar: boolean) => {
+    setAGuardar(transacaoId);
+    try {
+      const response = await fetch("/api/financeiro/conciliacao/ignorar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transacaoId, ignorar }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.error);
+      setTransacoes((prev) =>
+        prev.map((t) => (t.id === transacaoId ? { ...t, status: ignorar ? "ignorado" : "pendente" } : t))
+      );
+      success(
+        ignorar ? "Movimento ignorado." : "Movimento reposto.",
+        undefined,
+        ignorar ? { label: "Desfazer", onClick: () => void alterarIgnorado(transacaoId, false) } : undefined
+      );
+    } catch (e) {
+      error((e instanceof Error && e.message) || "Não foi possível guardar. Tente de novo.");
+    } finally {
+      setAGuardar(null);
+    }
   };
 
   const resumo = useMemo(() => {
@@ -382,14 +370,6 @@ const ConciliacaoBancaria: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <SoftButton
-                icon={BarChart3}
-                variant="secondary"
-                onClick={() => rawToast({ variant: "info", title: "Relatório em preparação." })}
-              >
-                Relatório
-              </SoftButton>
-
               <SelectPill
                 value={filtroStatus}
                 onChange={setFiltroStatus}
@@ -664,21 +644,16 @@ const ConciliacaoBancaria: React.FC = () => {
                               </button>
                             ) : null}
 
-                            <button
-                              onClick={() => ignorarTransacao(t.id)}
-                              className="rounded-xl p-2 text-foreground/80 hover:bg-muted focus:outline-none focus:ring-4 focus:ring-amber/20"
-                              title="Ignorar"
-                            >
-                              <XCircle className="h-5 w-5" />
-                            </button>
-
-                            <button
-                              onClick={() => rawToast({ variant: "info", title: "Detalhes em preparação." })}
-                              className="rounded-xl p-2 text-foreground/80 hover:bg-muted focus:outline-none focus:ring-4 focus:ring-amber/20"
-                              title="Detalhes"
-                            >
-                              <Eye className="h-5 w-5" />
-                            </button>
+                            {t.status !== "conciliado" ? (
+                              <button
+                                type="button"
+                                disabled={aGuardar === t.id}
+                                onClick={() => void alterarIgnorado(t.id, t.status === "pendente")}
+                                className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-foreground/80 hover:bg-muted focus:outline-none focus:ring-4 focus:ring-amber/20 disabled:opacity-50"
+                              >
+                                {t.status === "pendente" ? "Ignorar" : "Repor"}
+                              </button>
+                            ) : null}
                           </div>
                         </td>
                       </tr>
