@@ -340,9 +340,11 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
   await page.setViewportSize({width,height:900});
   await step("JOINT_SLOT_OPEN_WORKSPACE",()=>positivePage(page,school,"/operacoes/horarios/quadro"));
   // At narrow viewport the class list is an article, not a table row.
-  const row=(width===390?page.getByRole("article"):page.getByRole("row")).filter({hasText:/Turma S\b/});
+  const row=page.locator(`[data-timetable-class="${JOINT_SLOT_FIXTURES.origin}"]:visible`);
   await step("JOINT_SLOT_ORIGIN_NOT_VISIBLE",()=>row.waitFor({state:"visible",timeout:15000}));
   require(await row.count()===1,"JOINT_SLOT_ORIGIN_NOT_UNIQUE");
+  const originText=await row.textContent();
+  require(/Turma S\b/.test(originText??"")&&/Econ[oó]m.*Jur[ií]dic/i.test(originText??""),"JOINT_SLOT_ORIGIN_LABEL_INCOMPLETE");
   await step("JOINT_SLOT_EDIT_ACTION_UNAVAILABLE",()=>row.getByRole("button",{name:"Editar horário",exact:true}).click({timeout:15000}));
   const map=page.locator("summary").filter({hasText:/Mapa de aulas conjuntas/});
   await step("JOINT_SLOT_MAP_NOT_VISIBLE",()=>map.waitFor({timeout:20000}));
