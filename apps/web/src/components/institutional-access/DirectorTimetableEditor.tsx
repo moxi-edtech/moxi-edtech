@@ -5,7 +5,7 @@ import {CalendarDays,RefreshCw} from "lucide-react";
 import {TimetableEditingTools,firstTimetableConflict,TimetableUndoRedo,TimetableCopyDialog,TimetableHistoryDialog,TimetableSummary,TimetableMoreOptions,TimetableActionBar} from "@/components/escola/horarios/TimetableEditingTools";
 import {jointPublishLines,postJointDraft,readJointDraft,type JointDraftState} from "@/lib/horarios/shared-lesson-draft";
 import {SharedLessonPreviewPanel} from "@/components/escola/horarios/SharedLessonPreviewPanel";
-import {jointTurmaLabel} from "@/lib/horarios/shared-lesson-peers";
+import {jointTurmaLabel,withoutSameShift} from "@/lib/horarios/shared-lesson-peers";
 import {teacherBusyMap} from "@/lib/horarios/teacher-occupancy";
 import {useTeacherOccupancy} from "@/hooks/useTeacherOccupancy";
 import type {SharedLessonCell} from "@/lib/horarios/shared-lesson-cell";
@@ -210,7 +210,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
      conflictReasons[key]=[`Professor ocupado na turma ${fullTurmaName(peer.turma_id,peer.turma_nome)} às ${slot.inicio.slice(0,5)}`];
    }
    const linkedIds=new Set([...peers.filter(p=>p.sala_id===lesson.sala_id&&(p.joint_with_current||p.turma_id===joinedPeerId)).map(p=>p.turma_id),...(joinedPeerId?[joinedPeerId]:[]),...draftLinks.map(link=>link.turma_id)]);
-   if(linkedIds.size)jointLinks[key]=[...linkedIds].map(id=>fullTurmaName(id,peers.find(p=>p.turma_id===id)?.turma_nome));
+   if(linkedIds.size)jointLinks[key]=[...linkedIds].map(id=>withoutSameShift(fullTurmaName(id,peers.find(p=>p.turma_id===id)?.turma_nome),homeTurno));
    if(!canEdit||!online)continue;
    sharedCellByKey.set(key,{cell:{subjectId:subject.id,subjectName:subject.nome,slotId,day:slot.dia_semana,start:slot.inicio,end:slot.fim,
      suggestedPeerIds:[...new Set(peers.filter(p=>p.turma_id!==joinedPeerId&&!p.joint_with_current).map(p=>p.turma_id))],

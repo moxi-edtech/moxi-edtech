@@ -16,6 +16,6 @@ test("cada aula da semana tem um único botão de acções e mostra a turma da a
     jointLinks={{"Segunda-t1":["12.ª B"]}} canReplaceProfessor onRequestProfessor={()=>{}} onEditTime={()=>{}}
     aulas={[{id:"mat",disciplina:"Matemática",sigla:"MAT",professor:"Docente",professorId:"p",cor:"",temposTotal:1,temposAlocados:1}]}/>);
   assert.equal(markup.match(/aria-label="Acções da aula/g)?.length,1);
-  assert.match(markup,/Aula conjunta · 12\.ª B/);
+  assert.match(markup,/Aula conjunta<\/p><ul><li>12\.ª B<\/li>/);
   assert.doesNotMatch(markup,/>(Mover aula|Editar|Trocar professor)</);
 });

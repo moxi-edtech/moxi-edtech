@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {pedagogicalSchedulerAdapter} from "../../src/lib/horarios/pedagogical-scheduler-adapter";
+import {withoutSameShift} from "../../src/lib/horarios/shared-lesson-peers";
 import {elsewhereSlots,planElsewhere} from "../../src/lib/horarios/elsewhere-slots";
 const week=(turno_id:string,hours:string[][])=>[1,2,3,4,5].flatMap(dia_semana=>hours.map(([inicio,fim],i)=>({id:turno_id+dia_semana+i,dia_semana,inicio,fim,turno_id})));
 const manha=week("matinal",[["07:00","07:45"],["08:00","08:45"]]),tarde=week("tarde",[["13:00","13:45"],["14:00","14:45"]]);
@@ -34,4 +35,9 @@ test("oferece o turno oposto e o sábado, sem repetir o que a turma já tem",()=
 test("mover para um tempo por criar retira da origem e pede só esse tempo",()=>{
  assert.deepEqual(planElsewhere({before:{a:"m",b:null},after:{a:null,b:"m"},slotLookup:{a:"s1",b:"livre:x"},allowed:id=>!id.startsWith("livre:")}),
   {removed:["s1"],placed:[],created:[{slotId:"livre:x",subjectId:"m"}]});
+});
+test("o turno da outra turma só aparece quando é diferente",()=>{
+ assert.equal(withoutSameShift("10.ª B · Ciências Humanas · Manhã","matinal"),"10.ª B · Ciências Humanas");
+ assert.equal(withoutSameShift("10.ª B · Ciências Humanas · Tarde","matinal"),"10.ª B · Ciências Humanas · Tarde");
+ assert.equal(withoutSameShift("10.ª B · Ciências Humanas · Manhã",null),"10.ª B · Ciências Humanas · Manhã");
 });

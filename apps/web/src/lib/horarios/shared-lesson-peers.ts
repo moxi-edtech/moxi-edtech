@@ -18,6 +18,12 @@ export function jointTurmaLabel(row:JointLabelRow):string {
   const parts=[name,...[grade,course,shift].filter((part):part is string=>!!part&&!name.toLocaleLowerCase("pt").includes(part.toLocaleLowerCase("pt")))];
   return parts.join(" · ");
 }
+const shiftCode:Record<string,string>={matinal:"M",tarde:"T",noite:"N"};
+/** No quadro de uma turma, o turno das outras só interessa quando é diferente. */
+export function withoutSameShift(label:string,homeTurno?:string|null):string {
+  const suffix=" · "+formatTurnoDisplay(shiftCode[homeTurno??""]);
+  return suffix!==" · "&&label.endsWith(suffix)?label.slice(0,-suffix.length):label;
+}
 const gradeName = (row:JointRosterRow) => (row.classe?.nome??row.classe_nome??"")
   .normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 export function jointPeerRoster<T extends JointRosterRow>(rows:readonly T[], originId:string, includeUnpublished=false):T[] {
