@@ -142,6 +142,7 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const slotAllowsAula=(key:string,id:string)=>slotIsAllowed(board?.slotLookup[key]??"",id);
  // The cell keeps the discipline and occurrence; the canonical panel verifies peers and revisions.
  const sharedCellByKey=new Map<string,{cell:Omit<SharedLessonCell,"mode"|"initialPeerId">;peerId?:string;joinedPeerId?:string;legacyLinkVerified?:boolean}>();
+ const jointLinks:Record<string,string[]>={};
  const jointActions:Record<string,{label:string;mode:JointCellMode}[]>={},conflictReasons:Record<string,string[]>={},conflictSlots:Record<string,boolean>={};
  for(const [key,slotId] of Object.entries(board?.slotLookup??{})){
    const lesson=items.find(i=>i.slot_id===slotId),slot=slotsById.get(slotId);
@@ -464,14 +465,16 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
           }}>Gerir modelos de turno</button>}
           consultExtra={<button type="button" disabled={busy||quickOpen} className={secondary} onClick={()=>void load(true)}><RefreshCw size={16}/>{dirty||stale?"Recuperar alterações":"Actualizar quadro"}</button>}/>
        </TimetableMoreOptions>
-       {sharedLessonCell&&<SharedLessonPreviewPanel key={yearId+":"+turmaId+":"+sharedLessonCell.slotId+":"+sharedLessonCell.mode} schoolId={snapshot.school_id??schoolId} yearId={yearId} turmaId={turmaId}
-         cell={sharedLessonCell} hasLocalChanges={dirty} onClose={closeSharedLesson}
-         onLegacyUnlink={sharedLessonCell.legacyLinkVerified?unlinkVerifiedLegacyLesson:undefined} onSaved={async()=>{await load();onSaved();}}/>}
+
        {timeUndo&&<button type="button" disabled={timeDisabled} className={secondary} onClick={()=>void undoInlineTime()}>Desfazer alteração de tempos</button>}
        {board&&snapshot.subjects.length>0&&<div id="pedagogical-timetable-grid" ref={sharedLessonBoard} tabIndex={-1}><SchedulerBoard externalActions diasSemana={board.diasSemana} tempos={board.tempos} slotLookup={board.slotLookup} grid={board.grid}
-         conflictSlots={conflictSlots} conflictReasons={conflictReasons} jointActions={jointActions} onJointAction={openSharedLesson} jointDraftFeedbackSlot={jointDraftFeedbackSlot} canReplaceProfessor={canReplaceHere} slotAllowsAula={slotAllowsAula} prepareSubjectTime={prepareSubjectTime} configureSubjectWindow={configureSubjectWindow}
+         jointPrimaryLabel={title} jointLinks={jointLinks} jointMapDraft={dirty||!!snapshot.draft_id}
+          jointPicker={sharedLessonCell&&sharedLessonTrigger.current?{slotKey:sharedLessonTrigger.current.key,content:<SharedLessonPreviewPanel key={yearId+":"+turmaId+":"+sharedLessonCell.slotId+":"+sharedLessonCell.mode} schoolId={snapshot.school_id??schoolId} yearId={yearId} turmaId={turmaId}
+         cell={sharedLessonCell} hasLocalChanges={dirty} onClose={closeSharedLesson}
+         onLegacyUnlink={sharedLessonCell.legacyLinkVerified?unlinkVerifiedLegacyLesson:undefined} onSaved={async()=>{await load();onSaved();}}/>}:null}
+          conflictSlots={conflictSlots} conflictReasons={conflictReasons} jointActions={jointActions} onJointAction={openSharedLesson} jointDraftFeedbackSlot={jointDraftFeedbackSlot} canReplaceProfessor={canReplaceHere} slotAllowsAula={slotAllowsAula} prepareSubjectTime={prepareSubjectTime} configureSubjectWindow={configureSubjectWindow}
          aulas={snapshot.subjects.map(s=>({id:s.id,cursoMatrizId:s.curso_matriz_id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null,janelaHorario:s.janela_horario}))}
-         existingAssignments={items} salas={snapshot.rooms} showRoomControl={false} turmaSala={roomName} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>void requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey)||!persistence.ready}
+         existingAssignments={items} salas={snapshot.rooms} showRoomControl={false} turmaSala={roomName} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>void requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey&&!sharedLessonCell)||!persistence.ready}
          onUndo={undoEdit} onRedo={redoEdit} canUndo={undo.length>0} canRedo={redo.length>0}
          renderBreak={(key,day,range)=>{const anchor=boardTimeSlots.find(slot=>slot.id===board.breakLookup[key]);return anchor?<div>
            <div className="flex flex-wrap items-center"><TimetableBreakDragHandle slotKey={key} disabled={timeDisabled}/>

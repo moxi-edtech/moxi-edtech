@@ -9,9 +9,10 @@ import {
 import { sharedLessonCellJoinPairs, sharedLessonGroupSlots, type SharedLessonCell } from "@/lib/horarios/shared-lesson-cell";
 import { readSharedLessonSeparationPreview, type SharedLessonSeparationPlan } from "@/lib/horarios/shared-lesson-separation-preview";
 import type { SharedLessonGroup, SharedLessonAdoptionPreview } from "@/lib/horarios/shared-lesson-write";
+import { jointPeerRoster, readCompatibleJointPeers, jointTurmaLabel, type JointRosterRow } from "@/lib/horarios/shared-lesson-peers";
 import { formatHorarioTurmaNome } from "@/utils/formatters";
 
-type Turma = NonNullable<Parameters<typeof formatHorarioTurmaNome>[0]> & { id: string };
+type Turma = NonNullable<Parameters<typeof formatHorarioTurmaNome>[0]> & JointRosterRow;
 const teacherHint = {
   same: "O mesmo professor já está atribuído às duas turmas.",
   different: "As turmas têm professores diferentes nesta disciplina.",
@@ -35,10 +36,14 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
   const titleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const writing = useRef(false);
-  useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => { heading.current?.focus({preventScroll:true}); heading.current?.scrollIntoView?.({block:"nearest"}); }, []);
   const [allTurmas, setAllTurmas] = useState<Turma[] | null>(null);
-  const [peer, setPeer] = useState(cell.initialPeerId ?? "");
+  const [peer, setPeer] = useState(cell.mode === "separate" ? cell.initialPeerId ?? "" : "");
   const subjectId = cell.subjectId;
+  const [eligibleIds,setEligibleIds]=useState<string[]>([]);
+  const [checkingPeers,setCheckingPeers]=useState(cell.mode==="join"&&!hasLocalChanges);
+  const [peerError,setPeerError]=useState("");
+  const [peerRetry,setPeerRetry]=useState(0);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -63,18 +68,30 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
 
   const roster = useMemo(() => (allTurmas ?? [])
     .filter(row => row.id !== turmaId)
-    .sort((a, b) => formatHorarioTurmaNome(a).localeCompare(formatHorarioTurmaNome(b), "pt")),
+    .sort((a, b) => jointTurmaLabel(a).localeCompare(jointTurmaLabel(b), "pt")),
   [allTurmas, turmaId]);
   const candidateIds = new Set(cell.suggestedPeerIds ?? []);
-  const suggested = roster.filter(row => candidateIds.has(row.id));
-  const otherTurmas = roster.filter(row => !candidateIds.has(row.id));
+  const compatible=roster.filter(row=>eligibleIds.includes(row.id)).sort((a,b)=>Number(candidateIds.has(b.id))-Number(candidateIds.has(a.id)));
+  useEffect(()=>{
+    setEligibleIds([]);setPeerError("");
+    if(cell.mode!=="join"||hasLocalChanges){setCheckingPeers(false);return;}
+    if(!allTurmas)return;
+    const controller=new AbortController();
+    const ids=jointPeerRoster(allTurmas,turmaId).map(t=>t.id);
+    setCheckingPeers(true);
+    void readCompatibleJointPeers({schoolId,yearId,turmaId},ids,subjectId,cell.slotId,cell.professorId,controller.signal)
+      .then(ids=>{if(!controller.signal.aborted)setEligibleIds(ids);})
+      .catch(()=>{if(!controller.signal.aborted)setPeerError("Não foi possível confirmar todas as turmas compatíveis.");})
+      .finally(()=>{if(!controller.signal.aborted)setCheckingPeers(false);});
+    return ()=>controller.abort();
+  },[schoolId,yearId,turmaId,subjectId,cell.mode,cell.slotId,cell.professorId,allTurmas,hasLocalChanges,peerRetry]);
   const choosePeer = (id: string) => {
     if(peer===id)return;
     setPreview(null); setGroup(null); setPending(null); setNotice(""); setError(""); setLoading(false); setPeer(id);
   };
   const nameOf = (id: string) => {
     const row = allTurmas?.find(item => item.id === id);
-    return row ? formatHorarioTurmaNome(row) : id === turmaId ? "esta turma" : "outra turma";
+    return row ? jointTurmaLabel(row) : id === turmaId ? "esta turma" : "outra turma";
   };
 
   useEffect(() => {
@@ -218,6 +235,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
       setPending(null);
       setPreviewRevision(v => v + 1);
       setGroupRevision(v => v + 1);
+      setPeerRetry(v => v + 1);
       await onSaved();
     } catch (cause) {
       if (!confirmed && body.acao === "adopt_legacy") { setGroupRevision(v=>v+1); }
@@ -338,7 +356,7 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
   );
 
   return (
-    <section aria-labelledby={titleId} className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-3 text-sm">
+    <section aria-labelledby={titleId} onKeyDown={event=>{if(event.key==="Escape"&&!busy){event.preventDefault();event.stopPropagation();onClose();}}} className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-3 text-sm">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h3 id={titleId} ref={heading} tabIndex={-1} className="font-semibold">{cell.mode === "separate" ? "Separar aula conjunta" : "Juntar com outra turma"}</h3>
         <Button type="button" size="sm" variant="outline" className="min-h-11" disabled={busy} onClick={onClose}>Fechar</Button>
@@ -348,28 +366,24 @@ export function SharedLessonPreviewPanel({ schoolId, yearId, turmaId, cell, hasL
         {[professorName?`Professor nesta turma: ${professorName}`:null,roomName?`Sala no quadro: ${roomName}`:null].filter(Boolean).join(" · ")}
       </p>}
       {cell.mode === "join" && <>
-        {suggested.length>0&&<div className="space-y-2">
-          <p className="font-medium">Turmas com a mesma disciplina e professor neste tempo</p>
-          <div className="flex flex-wrap gap-2">{suggested.map(row=><Button key={row.id} type="button" size="sm"
-            variant={peer===row.id?"default":"outline"} aria-pressed={peer===row.id} disabled={busy} className="min-h-11"
-            onClick={()=>choosePeer(row.id)}>{formatHorarioTurmaNome(row)}</Button>)}</div>
-        </div>}
-        {otherTurmas.length>0&&<details className="space-y-2">
-          <summary className="min-h-11 cursor-pointer py-2 font-medium">Ver outras turmas</summary>
-          <label className="grid min-w-0 gap-1 font-medium">Outra turma
-            <select className={selectClass} value={candidateIds.has(peer)?"":peer} disabled={busy} onChange={event=>choosePeer(event.target.value)}>
-              <option value="">Seleccione a turma</option>
-              {otherTurmas.map(row=><option key={row.id} value={row.id}>{formatHorarioTurmaNome(row)}</option>)}
-            </select>
-          </label>
-        </details>}
+        {!hasLocalChanges&&<>
+          {checkingPeers&&<p role="status" className="text-muted-foreground">A procurar turmas compatíveis neste tempo…</p>}
+          {peerError&&<div role="alert">{peerError} <Button type="button" size="sm" variant="outline" onClick={()=>setPeerRetry(n=>n+1)}>Tentar novamente</Button></div>}
+          {!checkingPeers&&!peerError&&allTurmas&&compatible.length===0&&<p>Nenhuma turma compatível neste tempo.</p>}
+          {compatible.length>0&&<div className="space-y-2">
+            <p className="font-medium">Turmas compatíveis com {cell.subjectName}</p>
+            <div className="grid gap-2 sm:grid-cols-2">{compatible.map(row=><Button key={row.id} type="button" size="sm"
+              variant={peer===row.id?"default":"outline"} aria-pressed={peer===row.id} disabled={busy} className="min-h-11 h-auto whitespace-normal justify-start text-left"
+              onClick={()=>choosePeer(row.id)}>{jointTurmaLabel(row)}</Button>)}</div>
+          </div>}
+        </>}
       </>}
       {loading && <p role="status" className="text-muted-foreground">{peer ? "A comparar as duas turmas…" : "A carregar turmas…"}</p>}
       {error && <div className="flex flex-wrap items-center gap-2">
         <p role="alert" className="text-destructive">{error}</p>
         <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => peer ? setPreviewRevision(v => v + 1) : setRevision(v => v + 1)}>Tentar novamente</Button>
       </div>}
-      {cell.mode === "join" && !loading && allTurmas && roster.length === 0 && <p>Não há outra turma activa para comparar.</p>}
+
       {preview && !subject && <p>A outra turma não tem {cell.subjectName} no currículo publicado.</p>}
       {(hasLocalChanges || preview?.classRevisions.some(row=>row.turmaId===turmaId&&(!row.published||row.hasDraft))) && <div className="space-y-2">
         <p role="status">Publique o quadro desta turma antes de alterar a aula conjunta.</p>

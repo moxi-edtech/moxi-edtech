@@ -138,10 +138,11 @@ try{
     const jointTrigger=editor.locator("[data-timetable-slot]").first().getByRole("button",{name:"Juntar com outra turma",exact:true});
     await jointTrigger.click();
     const joint=editor.getByRole("region",{name:"Juntar com outra turma"});
-    await joint.getByText("Ver outras turmas",{exact:true}).click();
-    await joint.getByLabel("Outra turma").selectOption({label:"10.ª B · Humanas"});
     await joint.getByText("Matemática · Segunda · 08:00–08:45",{exact:true}).waitFor();
-    await joint.getByText(/Falta publicar o horário/).first().waitFor();
+    await joint.getByText("Nenhuma turma compatível neste tempo.",{exact:true}).waitFor();
+    assert.equal(await joint.getByText("Ver outras turmas",{exact:true}).count(),0);
+    assert.equal(await joint.getByRole("button",{name:"10.ª B · Humanas",exact:true}).count(),0,"unpublished peer is not selectable");
+    assert.equal(await joint.evaluate(el=>!!el.closest("[data-joint-context]")),true,"preview is attached to the selected time");
     assert.equal(await joint.getByRole("combobox",{name:"Disciplina em comum"}).count(),0);
     assert.equal(await joint.getByRole("button",{name:/Publicar|Guardar|Confirmar/}).count(),0,"preview must not present a write action");
     assert.doesNotMatch(await page.locator("aside pre").textContent(),/^(?:POST|PUT|PATCH|DELETE) .*horarios/m,"preview must not write");
@@ -155,6 +156,22 @@ try{
     await page.waitForFunction(el=>document.activeElement===el,await timetableTrigger.elementHandle(),{timeout:3000});
     row.classTimetable={opened:true,routeUnchanged:true,filterPreserved:true,focusRestored:true};
     if(width===1440){
+     await page.goto(base+"?module=turmas&role="+role+"&q=teste&joint=compatible",{waitUntil:"domcontentloaded"});
+     await page.getByRole("button",{name:"Horário de 10.ª A",exact:true}).click();
+     const compatibleEditor=page.getByRole("dialog");
+     const slot=compatibleEditor.locator("[data-timetable-slot]").first();
+     const trigger=slot.getByRole("button",{name:"Juntar com outra turma",exact:true});
+     await trigger.click();
+     const contextual=compatibleEditor.getByRole("region",{name:"Juntar com outra turma"});
+     const eligible=contextual.getByRole("button",{name:/10.ª B · Humanas/});
+     await eligible.waitFor();
+     assert.equal(await contextual.getByRole("button",{name:/12.ª B/}).count(),0);
+     assert.equal(await contextual.evaluate(el=>!!el.closest("[data-joint-context]")),true);
+     await eligible.click();
+     await contextual.getByText("Matemática · Segunda · 08:00–08:45",{exact:true}).waitFor();
+     assert.doesNotMatch(await page.locator("aside pre").textContent(),/^(?:POST|PUT|PATCH|DELETE) .*horarios/m,"candidate discovery and selection are read-only");
+     await contextual.getByRole("button",{name:"Fechar",exact:true}).click();
+     await contextual.waitFor({state:"hidden"});
      // The real save refreshes the class route; the fixture's direct request
      // trace and mock DB state survive that refresh, unlike the aside DOM.
      await page.evaluate(()=>{sessionStorage.removeItem("qa789-legacy-requests");sessionStorage.removeItem("qa789-adopted-legacy");});

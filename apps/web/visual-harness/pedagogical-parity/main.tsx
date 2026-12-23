@@ -24,6 +24,7 @@ const teachers=[{user_id:teacher,professor_id:teacher,nome:"Ana Fictícia",nome_
 const subjects=[{id:grade,curso_matriz_id:grade,disciplina:{id:grade,nome:"Matemática"},curriculo_status:"published",professor:{id:teacher,nome:"Ana Fictícia"},meta:{carga_horaria_semanal:4}}];
 const turmas=[{id:id,nome:"10.ª A",codigo:"10-A",turma_codigo:"10-A",curso_id:course,classe_id:grade,turno:"M",pendencias:0,total_alunos:25,alunos_count:25,curso_nome:"Ciências"}];
 const conjuntaPeer={id:"00000000-0000-4000-8000-000000000007",nome:"10.ª B · Humanas",curso_id:"00000000-0000-4000-8000-000000000008",classe_id:grade,turno:"M"};
+const incompatiblePeer={id:"00000000-0000-4000-8000-000000000009",nome:"12.ª B · Humanas",curso_id:conjuntaPeer.curso_id,classe_id:"another-grade",turno:"M"};
 const courseData=[{id:course,nome:"Ciências",codigo:"CIE",tipo:"geral",ativo:true}];
 window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),location.origin),p=u.pathname,m=init?.method??"GET";log.push(m+" "+p+" "+(init?.body??"")+" "+(new Headers(init?.headers).get("Idempotency-Key")??""));if(qs.get("joint")==="legacy"){
  const trace=JSON.parse(sessionStorage.getItem("qa789-legacy-requests")??"[]");
@@ -56,11 +57,11 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
  if(p.endsWith("/notas/acompanhamento")&&u.searchParams.get("aggregate")==="professores")return respond({ok:true,escolaId:id,anoLetivoId:year,periodoId:period,prazo_efectivo_em:null,periodos:[{id:period,numero:1,prazo_efectivo_em:null}],trimestre:1,ano:2026,total:1,summary:{concluida:0,por_concluir:1,notas_pendentes:0,sem_alunos:0,indisponivel:0},aggregate:"professores",professores:{terminaram:[],faltam:[{professor_id:teacher,profile_id:null,professor_nome:"Ana Fictícia",nome_divergente:false,pautas_total:1,concluidas:0,por_concluir:1,notas_pendentes:0,sem_alunos:0,indisponivel:0,missing_total:0,em_falta:[{id:grade,turma_id:id,turma_nome:"10.ª A",disciplina_id:grade,disciplina_nome:"Matemática",estado:"por_concluir",missing:0}]}],sem_pautas_accionaveis:[],sem_professor:null}});
  if(p.endsWith("/notas/acompanhamento"))return respond({ok:true,escolaId:id,anoLetivoId:year,periodoId:period,periodos:[{id:period,numero:1}],trimestre:1,ano:2026,total:1,page:Number(u.searchParams.get("page")??1),summary:{concluida:0,por_concluir:1,notas_pendentes:0,sem_alunos:0,indisponivel:0},items:[{id:grade,turma_id:id,turma_nome:"10.ª A",turno:"M",disciplina_id:grade,disciplina_nome:"Matemática",professor_nome:"Ana Fictícia",estado:"por_concluir",motivo:null,alunos:25,expected:25,missing:0,concluido_em:null,componentes:[{tipo:"MAC",total:25,registadas:25,pendentes:0}]}]});
  if(p.endsWith("/horarios/quadro")){
-  const legacy=qs.get("joint")==="legacy",own=u.searchParams.get("turma_id")!==conjuntaPeer.id;
+  const legacy=qs.get("joint")==="legacy",compatible=qs.get("joint")==="compatible",own=u.searchParams.get("turma_id")!==conjuntaPeer.id;
   return respond({ok:true,data:{revision:"a".repeat(32),school_id:id,actor_id:teacher,turno_turma:"matinal",
-   official_id:legacy?(own?id:conjuntaPeer.id):null,draft_id:null,
+   official_id:legacy||compatible?(own?id:conjuntaPeer.id):null,draft_id:null,
    items:legacy?[{slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:null,aula_conjunta_turma_id:own?conjuntaPeer.id:null}]:
-    qs.get("joint")==="1"?[{slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:course}]:[],
+    (qs.get("joint")==="1"||compatible)?[{slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:course}]:[],
    joint_candidates:legacy?[{slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:null,
     turma_id:own?conjuntaPeer.id:id,turma_nome:own?conjuntaPeer.nome:"10.ª A",joint_with_current:true}]:[],
    slots:[{id:period,dia_semana:1,inicio:"08:00",fim:"08:45",turno_id:"matinal"}],
@@ -77,7 +78,7 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
       professor_id:teacher,room_id:null,confirmation:"c".repeat(32),occurrence_count:1,members,slots}}});
  }
 
- if(p.endsWith("/horarios/overview"))return respond({ok:true,year:{id:year},items:(qs.has("joint")?[...turmas,conjuntaPeer]:turmas).map(t=>({...t,horario_status:"rascunho"})),permissions:{assign:true,replace:true,canEdit:true,canManageCurriculum:true}});
+ if(p.endsWith("/horarios/overview"))return respond({ok:true,year:{id:year},items:(qs.get("joint")==="compatible"?[...turmas,conjuntaPeer,incompatiblePeer]:qs.has("joint")?[...turmas,conjuntaPeer]:turmas).map(t=>({...t,horario_status:qs.get("joint")==="compatible"?"publicado":"rascunho"})),permissions:{assign:true,replace:true,canEdit:true,canManageCurriculum:true}});
  if(p.endsWith("/activity-feed"))return respond({ok:true,items:[],nextCursor:null});
  if(p.endsWith("/expediente"))return respond({ok:true,closed:null,cashStatus:null,pendingCount:0,rejectedCount:0,canClose:false});
  if(p.endsWith("/notas/reabertura"))return respond({ok:true,escolaId:id,userId:"fixture",items:[],total:0});

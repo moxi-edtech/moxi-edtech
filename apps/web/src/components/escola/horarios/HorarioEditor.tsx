@@ -8,6 +8,7 @@ import { SchedulerBoard, TimetableEditorActions, type SchedulerAula } from "@/co
 import { readTimetableEditor, readTimetableVersionItems, saveTimetableRevision, timetableRevisionPayload, timetableSource, canAssignInPublishedTimetable, TimetableEditorError, copyTimetableDistribution, mapCopiedDistribution, type TimetableEditorSnapshot, type TimetableRevision } from "@/lib/horarios/timetable-editor-contract";
 import { recoverTimetableEdits, projectRecoveredGrid } from "@/lib/horarios/recover-timetable-edits";
 import { SharedLessonPreviewPanel } from "@/components/escola/horarios/SharedLessonPreviewPanel";
+import { jointPeerRoster, jointTurmaLabel } from "@/lib/horarios/shared-lesson-peers";
 import type { SharedLessonCell } from "@/lib/horarios/shared-lesson-cell";
 import { TimetablePendingActions } from "@/components/escola/horarios/TimetablePendingActions";
 import {assignmentTurmaLabel} from "@/lib/professores/joint-assignment";
@@ -155,6 +156,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   const [publishedProof,setPublishedProof]=useState<{scope:string}|null>(null);
   const [showPublishedDetails,setShowPublishedDetails]=useState(false);
   const [jointDraftFeedback,setJointDraftFeedback]=useState<{scope:string;key:string;peer:string}|null>(null);
+  const [draftJointPicker,setDraftJointPicker]=useState<{scope:string;key:string;subject:string;peer:string|null}|null>(null);
   const [sharedLessonPanel,setSharedLessonPanel]=useState<{scope:string;key:string;cell:SharedLessonCell}|null>(null);
   const [previewProfessor,setPreviewProfessor]=useState(false);
   const [autoConfiguring, setAutoConfiguring] = useState(false);
@@ -1616,6 +1618,9 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
   };
 
   const activeSharedLesson=sharedLessonPanel?.scope===revisionReadScope&&!actorChanged?sharedLessonPanel:null;
+  const activeDraftJoint=draftJointPicker?.scope===revisionReadScope&&!actorChanged?draftJointPicker:null;
+  const eligibleGradeIds=new Set(jointPeerRoster(turmas.map(t=>({...t,horario_status:t.horario_status??"publicado"})),turmaId??"").map(t=>t.id));
+  const draftJointOptions:Record<string,{peer:string;label:string;room:string|null;professor:string}[]>={};
   const jointActions:Record<string,{label:string;peer:string;room:string|null;professor:string;joined?:boolean}>={};
   if(revisionMode&&revisionSnapshot?.joint_candidates&&persistence.ready&&!saving&&!publishing&&!validating&&!recovering){
     for(const [key,subject] of Object.entries(grid)){
@@ -1623,16 +1628,36 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       const lesson=buildLocalLessons({[key]:subject})[0];
       if(!lesson)continue;
       const peers=revisionSnapshot.joint_candidates.filter(p=>p.slot_id===lesson.slot_id&&p.disciplina_id===subject);
+      const draftPeers=peers.filter(p=>eligibleGradeIds.has(p.turma_id)&&(!lesson.professor_id||lesson.professor_id===p.professor_id));
+      draftJointOptions[key]=draftPeers.map(p=>({peer:p.turma_id,label:turmas.find(t=>t.id===p.turma_id)?jointTurmaLabel(turmas.find(t=>t.id===p.turma_id)!):assignmentTurmaLabel(p.turma_nome),room:p.sala_id,professor:p.professor_id}));
       const linked=peers.find(p=>p.joint_with_current&&p.professor_id===lesson.professor_id&&p.sala_id===lesson.sala_id);
       if(lesson.aula_conjunta_turma_id){
         jointActions[key]={label:"Desvincular aula conjunta",peer:lesson.aula_conjunta_turma_id,room:lesson.sala_id,professor:lesson.professor_id??"",joined:true};
       }else if(linked&&revisionSnapshot.official_id&&!revisionSnapshot.draft_id&&!autoDraftDirty){
         jointActions[key]={label:"Gerir aula conjunta",peer:linked.turma_id,room:lesson.sala_id,professor:linked.professor_id,joined:true};
-      }else if(peers.length===1&&(!lesson.professor_id||lesson.professor_id===peers[0].professor_id)){
-        const p=peers[0]; jointActions[key]={label:"Aula conjunta · "+assignmentTurmaLabel(p.turma_nome),peer:p.turma_id,room:p.sala_id,professor:p.professor_id};
+      }else if(draftPeers.length){
+        const p=draftJointOptions[key][0]; jointActions[key]={label:"Juntar com outra turma",peer:draftPeers.length===1?p.peer:"",room:p.room,professor:p.professor};
+      }else if(revisionSnapshot.official_id&&!revisionSnapshot.draft_id&&!autoDraftDirty&&lesson.professor_id){
+        jointActions[key]={label:"Juntar com outra turma",peer:"",room:lesson.sala_id,professor:lesson.professor_id};
       }
     }
   }
+  const jointLinks:Record<string,string[]>={};
+  for(const [key,subject] of Object.entries(grid)){
+    if(!subject)continue;
+    const lesson=buildLocalLessons({[key]:subject})[0];if(!lesson)continue;
+    const candidates=revisionSnapshot?.joint_candidates?.filter(p=>p.slot_id===lesson.slot_id&&p.disciplina_id===subject&&
+      p.professor_id===lesson.professor_id&&p.sala_id===lesson.sala_id&&(p.joint_with_current||p.turma_id===lesson.aula_conjunta_turma_id))??[];
+    const ids=new Set([...candidates.map(p=>p.turma_id),...(lesson.aula_conjunta_turma_id?[lesson.aula_conjunta_turma_id]:[])]);
+    const names=[...ids].map(id=>{const row=turmas.find(t=>t.id===id);return row?jointTurmaLabel(row):assignmentTurmaLabel(candidates.find(p=>p.turma_id===id)?.turma_nome);});
+    if(names.length)jointLinks[key]=names;
+  }
+  const sharedFocus=useRef<string|null>(null);
+  useEffect(()=>{
+    if(activeSharedLesson||activeDraftJoint||!sharedFocus.current)return;
+    const key=sharedFocus.current;sharedFocus.current=null;
+    document.querySelector<HTMLButtonElement>('#montador-timetable-grid button[data-joint-slot="'+CSS.escape(key)+'"]')?.focus({preventScroll:true});
+  },[activeSharedLesson,activeDraftJoint]);
   const toggleJoint=async(key:string)=>{
     const action=jointActions[key], subject=grid[key]; if(!action||!subject||writeLock.current||confirmationLock.current)return;
     const lesson=buildLocalLessons({[key]:subject})[0]; if(!lesson)return;
@@ -1645,23 +1670,38 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
       const verified=!!lesson.aula_conjunta_turma_id&&revisionSnapshot.joint_candidates?.some(p=>
         p.slot_id===lesson.slot_id&&p.disciplina_id===lesson.disciplina_id&&p.turma_id===lesson.aula_conjunta_turma_id&&
         p.professor_id===lesson.professor_id&&p.sala_id===lesson.sala_id);
+      sharedFocus.current=key;
       setSharedLessonPanel({scope:revisionReadScope,key,cell:{subjectId:subject,subjectName:aulas.find(a=>a.id===subject)?.disciplina??"Disciplina",
         slotId:lesson.slot_id,day:slot.dia_semana,start:slot.inicio,end:slot.fim,mode:action.joined?"separate":"join",
-        initialPeerId:action.peer,suggestedPeerIds:action.joined?[]:[action.peer],professorId:lesson.professor_id,
+        initialPeerId:action.peer||undefined,suggestedPeerIds:action.joined?[]:revisionSnapshot.joint_candidates?.filter(p=>p.slot_id===lesson.slot_id&&p.disciplina_id===subject&&p.professor_id===lesson.professor_id).map(p=>p.turma_id),professorId:lesson.professor_id,
         roomId:lesson.sala_id??undefined,roomName:revisionSnapshot.rooms.find(r=>r.id===lesson.sala_id)?.nome,
         legacyLinkVerified:verified}});
       return;
     }
-    const unlink=!!lesson.aula_conjunta_turma_id;
-    confirmationLock.current=true;
-    let accepted=false;
-    try{accepted=await confirm({title:unlink?"Desvincular aula conjunta?":"Confirmar aula conjunta?",message:unlink?"Este tempo volta a ser validado como aula separada.":action.label.replace("Aula conjunta · ","")+" partilha o mesmo docente, disciplina, tempo e sala.",confirmLabel:unlink?"Desvincular":"Confirmar"});}finally{confirmationLock.current=false;}
-    if(!accepted||writeLock.current)return;
-    const rows=new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]));
-    rows.set(`${lesson.slot_id}:${lesson.disciplina_id}`,{professor_id:unlink?lesson.professor_id:action.professor,sala_id:unlink?lesson.sala_id:action.room,aula_conjunta_turma_id:unlink?null:action.peer});
-    editGrid({...grid},{scope:versionScope,rows});
-    setJointDraftFeedback(unlink?null:{scope:versionScope,key,peer:action.peer});
+    if(revisionStale||actorChanged)return;
+    if(!lesson.aula_conjunta_turma_id&&!draftJointOptions[key]?.length)return;
+    sharedFocus.current=key;
+    setDraftJointPicker({scope:revisionReadScope,key,subject,peer:lesson.aula_conjunta_turma_id??(draftJointOptions[key]?.length===1?draftJointOptions[key][0].peer:null)});
   };
+  const applyDraftJoint=()=>{
+    if(!activeDraftJoint?.peer||writeLock.current||confirmationLock.current||revisionStale||actorChanged||grid[activeDraftJoint.key]!==activeDraftJoint.subject)return;
+    const lesson=buildLocalLessons({[activeDraftJoint.key]:activeDraftJoint.subject})[0];if(!lesson)return;
+    const unlink=lesson.aula_conjunta_turma_id===activeDraftJoint.peer;
+    const candidate=draftJointOptions[activeDraftJoint.key]?.find(p=>p.peer===activeDraftJoint.peer);
+    if(!unlink&&(!candidate||lesson.aula_conjunta_turma_id))return;
+    const rows=new Map(buildLocalLessons(grid).map(item=>[`${item.slot_id}:${item.disciplina_id}`,{professor_id:item.professor_id,sala_id:item.sala_id,aula_conjunta_turma_id:item.aula_conjunta_turma_id??null}]));
+    rows.set(`${lesson.slot_id}:${lesson.disciplina_id}`,{professor_id:unlink?lesson.professor_id:candidate!.professor,sala_id:unlink?lesson.sala_id:candidate!.room,aula_conjunta_turma_id:unlink?null:activeDraftJoint.peer});
+    editGrid({...grid},{scope:versionScope,rows});
+    setJointDraftFeedback(unlink?null:{scope:versionScope,key:activeDraftJoint.key,peer:activeDraftJoint.peer});
+    setDraftJointPicker(null);
+  };
+  const draftJointUnlink=!!activeDraftJoint&&jointActions[activeDraftJoint.key]?.joined;
+  const draftJointContent=activeDraftJoint?<section onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();setDraftJointPicker(null);}}} aria-label={draftJointUnlink?"Desvincular aula conjunta":"Juntar com outra turma"} className="space-y-2 rounded-xl border border-border bg-card p-3 text-sm">
+    <h3 className="font-semibold">{aulas.find(a=>a.id===activeDraftJoint.subject)?.disciplina} · {activeDraftJoint.key.split("-")[0]}</h3>
+    {draftJointUnlink?<p>Este tempo volta a ser validado como aula separada.</p>:<><p className="font-medium">Turmas compatíveis neste tempo</p><div className="grid gap-2 sm:grid-cols-2">{(draftJointOptions[activeDraftJoint.key]??[]).map(option=><Button key={option.peer} type="button" size="sm" variant={activeDraftJoint.peer===option.peer?"default":"outline"} aria-pressed={activeDraftJoint.peer===option.peer} className="h-auto min-h-11 whitespace-normal text-left" onClick={()=>setDraftJointPicker({...activeDraftJoint,peer:option.peer})}>{option.label}</Button>)}</div></>}
+    <div className="flex flex-wrap gap-2"><Button type="button" disabled={!activeDraftJoint.peer} onClick={applyDraftJoint}>{draftJointUnlink?"Desvincular":"Confirmar aula conjunta"}</Button><Button type="button" variant="outline" onClick={()=>setDraftJointPicker(null)}>Fechar</Button></div>
+    <p className="text-xs text-muted-foreground">A alteração fica no rascunho; só entra em vigor ao publicar.</p>
+  </section>:null;
   const unlinkVerifiedLegacy=()=>{
     const active=activeSharedLesson;
     if(!active?.cell.legacyLinkVerified||autoDraftDirty||revisionStale||actorChanged||writeLock.current)return false;
@@ -1672,7 +1712,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
     rows.set(`${lesson.slot_id}:${lesson.disciplina_id}`,{professor_id:lesson.professor_id,sala_id:lesson.sala_id,aula_conjunta_turma_id:null});
     editGrid({...grid},{scope:versionScope,rows});setSharedLessonPanel(null);setJointDraftFeedback(null);return true;
   };
-  const quickOpen=!!(teacherResolution||roomResolution||shiftResolution||loadResolution||eligibilityResolution||windowResolution||quickBusy||activeSharedLesson);
+  const quickOpen=!!(teacherResolution||roomResolution||shiftResolution||loadResolution||eligibilityResolution||windowResolution||quickBusy||activeSharedLesson||activeDraftJoint);
   const canOpenQuick=async()=>{if(quickOpen||writeLock.current||saving||publishing||validating||autoScheduling||recovering||!persistence.ready)return false;
     if(autoDraftDirty&&!await submitQuadro(grid,"draft",{automatic:true})){warning("Não foi possível sincronizar o rascunho","As alterações permanecem no editor. Resolva o erro de gravação antes de alterar a configuração.");return false;}
     return true;
@@ -1762,10 +1802,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
               onCreated={refreshTurmaData}
             />
           )}
-          {activeSharedLesson&&yearId&&<SharedLessonPreviewPanel key={activeSharedLesson.scope+":"+activeSharedLesson.key}
-            schoolId={revisionSnapshot?.school_id??escolaId} yearId={yearId} turmaId={turmaId}
-            cell={activeSharedLesson.cell} hasLocalChanges={autoDraftDirty} onClose={()=>setSharedLessonPanel(null)}
-            onSaved={async()=>{await recoverRevision();}} onLegacyUnlink={activeSharedLesson.cell.legacyLinkVerified?unlinkVerifiedLegacy:undefined}/>}
+
           <div id="montador-timetable-grid"><SchedulerBoard
             externalActions
             key={turmaId}
@@ -1786,7 +1823,12 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             existingAssignments={existingAssignments}
             conflictSlots={conflictSlots}
             conflictReasons={conflictReasons}
-            jointActions={Object.fromEntries(Object.entries(jointActions).map(([key,action])=>[key,action.label]))}
+            jointPrimaryLabel={selectedTurma?jointTurmaLabel(selectedTurma):undefined} jointLinks={jointLinks} jointMapDraft={autoDraftDirty||!!revisionSnapshot?.draft_id}
+             jointPicker={activeSharedLesson&&yearId?{slotKey:activeSharedLesson.key,content:<SharedLessonPreviewPanel key={activeSharedLesson.scope+":"+activeSharedLesson.key}
+            schoolId={revisionSnapshot?.school_id??escolaId} yearId={yearId} turmaId={turmaId}
+            cell={activeSharedLesson.cell} hasLocalChanges={autoDraftDirty} onClose={()=>setSharedLessonPanel(null)}
+            onSaved={async()=>{await recoverRevision();}} onLegacyUnlink={activeSharedLesson.cell.legacyLinkVerified?unlinkVerifiedLegacy:undefined}/>} : activeDraftJoint?{slotKey:activeDraftJoint.key,content:draftJointContent}:null}
+             jointActions={Object.fromEntries(Object.entries(jointActions).map(([key,action])=>[key,action.label]))}
             onJointAction={key=>void toggleJoint(key)}
             jointDraftFeedbackSlot={jointDraftFeedback?.scope===versionScope&&jointActions[jointDraftFeedback.key]?.label==="Desvincular aula conjunta"&&jointActions[jointDraftFeedback.key]?.peer===jointDraftFeedback.peer?jointDraftFeedback.key:null}
             salas={salas}
@@ -1800,7 +1842,7 @@ export function HorarioEditor({ escolaId: explicitEscolaId, initialTurmaId, onCl
             canPublicar={canPublicar}
             publishDisabledReason={filledSlots === 0 ? "Adicione pelo menos uma aula." : "Aguarde os dados ou verifique a ligação."}
             publishing={publishing}
-            busy={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versionReady || (revisionMode&&!persistence.ready) || !totalSlots || saving || publishing || validating || autoScheduling || recovering || (quickOpen&&!teacherResolution?.slotKey)}
+            busy={!selectedTurma || isLoading || !!baseError || !!turmaError || !!versionError || !versionReady || (revisionMode&&!persistence.ready) || !totalSlots || saving || publishing || validating || autoScheduling || recovering || (quickOpen&&!teacherResolution?.slotKey&&!activeSharedLesson&&!activeDraftJoint)}
           /></div>
           </>
         )}
