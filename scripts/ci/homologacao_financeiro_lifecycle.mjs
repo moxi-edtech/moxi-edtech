@@ -34,7 +34,7 @@ export const marker=(run,n)=>{need(/^[0-9]+-[0-9]+$/.test(run)&&Object.hasOwn(FI
 export function csvFor(tag,value,invalid=false){
  need(/^QA-FIN-[0-9]+-[0-9]+-(alfa|beta)(?:-parse|-partial|-ui-parse|-receipt|-receipt-prior|-receipt-repay)?$/.test(tag)&&[25000,35000].includes(value),"UPLOAD_SCOPE");
  const amount=value===25000?"25.000,00":"35.000,00";
- return "Data;Descrição;Referência;Valor;Saldo\n10/12/2026;"+tag+";"+tag+";"+amount+";"+amount+"\n"+(invalid?"11/12/2026;"+tag+"-invalid;invalid;abc;\n":"");
+ return "Data;Descrição;Referência;Valor\n10/12/2026;"+tag+";"+tag+";"+amount+"\n"+(invalid?"11/12/2026;"+tag+"-invalid;invalid;abc\n":"");
 }
 export function safeConfirm(f,tx,student,debt){
  need(Object.values(FIXTURES).includes(f)&&isId(tx)&&f.students.includes(student)&&isId(debt),"CONFIRM_SCOPE");
