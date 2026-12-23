@@ -126,6 +126,22 @@ jobs:
           sleep 10
           cd "$RUNNER_TEMP/pedagogical-domains"
           python3 "$GITHUB_WORKSPACE/supabase/ops/tests/pauta_queue_e2e_http.py"
+      - name: Safe diagnostics of local application and executor
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import os,re,pathlib
+          for name in ("pauta-next.log","pauta-inngest.log"):
+              p=pathlib.Path(os.environ["RUNNER_TEMP"])/name
+              if not p.exists(): continue
+              print(name)
+              for line in p.read_text(errors="replace").splitlines()[-200:]:
+                  if "code:" in line and ("UNCLASSIFIED" in line or "DOCUMENT_BATCH" in line or re.search(r"code: '[A-Z0-9]{5}'",line)):
+                      print(line.strip())
+                  for pattern in (r"Module not found: Can't resolve '[^']+'",r"Error: [A-Z_]{5,100}",r"HTTP [0-9]{3}",r" (?:GET|POST|PUT) /api/[a-zA-Z0-9_./-]+ [0-9]{3}",r"\[documents-batch\] item generation failed"):
+                      match=re.search(pattern,line)
+                      if match: print(match.group(0))
+          PY
       - name: Stop disposable services
         if: always()
         working-directory: ${{ runner.temp }}/pedagogical-domains

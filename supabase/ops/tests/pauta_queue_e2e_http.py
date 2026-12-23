@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import subprocess
 import time
@@ -136,6 +137,14 @@ with zipfile.ZipFile(io.BytesIO(content)) as bundle:
   forbidden="Aluno QA Beta" if f["turma_id"]==classes[0] else "Aluno QA Alfa"
   flat=" ".join(text.split())
   assert expected in flat and forbidden not in flat and "NPP" in flat,("unexpected PDF roster or component",f["turma_id"])
+  # Fisica sorts before Matematica; MAC=12, NPT=18, MT=15 for the
+  # first offer. The second has NPP=6, yielding MT=12, not 15.
+  row=next(line for line in text.splitlines() if expected in " ".join(line.split()))
+  suffix=row.split(expected if expected in row else expected.split()[-1],1)[-1]
+  marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
+  # Age/chamada may precede marks; the final seven numeric marks are
+  # two-component plus three-component offers, both with actual MT.
+  assert marks[-7:]==[12,18,15,12,6,18,12],("quarterly marks/MT incorrect",f["turma_id"],marks)
 print("PASS real KLASSE download: two class-isolated PDFs, NPP, manifest and hashes",flush=True)
 again=json_result(request_app(route,cookie,"POST",body),202)
 assert again["job_id"]==job and again["reused"] is True

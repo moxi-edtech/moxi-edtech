@@ -44,7 +44,7 @@ INSERT INTO public.avaliacoes(id,turma_disciplina_id,trimestre,tipo,ano_letivo)
  WHERE td.turma_id IN('80000000-0000-4000-8000-000000000001','80000000-0000-4000-8000-000000000002')
  AND (c.tipo<>'NPP' OR td.curso_matriz_id='70000000-0000-4000-8000-000000000002');
 INSERT INTO public.notas(id,avaliacao_id,matricula_id,valor,is_isento,escola_id)
- SELECT gen_random_uuid(),av.id,m.id,CASE av.tipo WHEN 'MAC' THEN 12 WHEN 'NPP' THEN 15 ELSE 18 END,false,m.escola_id
+ SELECT gen_random_uuid(),av.id,m.id,CASE av.tipo WHEN 'MAC' THEN 12 WHEN 'NPP' THEN 6 ELSE 18 END,false,m.escola_id
  FROM public.avaliacoes av JOIN public.turma_disciplinas td ON td.id=av.turma_disciplina_id
  JOIN public.matriculas m ON m.turma_id=td.turma_id AND m.ativo;
 -- Actual canonical eligibility helpers are loaded by the fixture setup

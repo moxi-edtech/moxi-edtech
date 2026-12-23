@@ -13,6 +13,12 @@ def read(path):return (root/path).read_text()
 def install(sql):
  subprocess.run(["psql",db,"-Xq","-v","ON_ERROR_STOP=1"],input=sql,text=True,check=True,stdout=subprocess.DEVNULL)
 install(read("supabase/ops/tests/pauta_queue_e2e_fixture.sql"))
+# The reduced RPC fixture returns only two rotation fields. The real HTTP
+# middleware requires the full shape and enforces live GoTrue sessions.
+rotation=read("supabase/migrations/20280111000000_password_rotation_authority.sql")
+install(rotation.replace("create function public.klasse_password_rotation_status()", "create or replace function public.klasse_password_rotation_status()", 1))
+session=read("supabase/migrations/20280126000300_school_staff_session_guard.sql")
+install(session[session.index("DO $patch$"):session.index("-- Compose the single existing pre-request hook")])
 # Only exact DDL/function excerpts; no historical migration replay.
 base=read("supabase/migrations/20260127020139_remote_schema.sql")
 for name in ("get_my_escola_id","has_access_to_escola_fast"):
