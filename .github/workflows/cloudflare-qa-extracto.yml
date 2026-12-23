@@ -1,0 +1,86 @@
+name: Homologação QA — extractos bancários
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cloudflare-qa-extracto.yml'
+      - 'scripts/ci/homologacao_extracto_qa.mjs'
+  workflow_dispatch:
+    inputs:
+      extract_qa:
+        description: 'Executar apenas importações sintéticas Alfa/Beta, sem pagamentos'
+        type: boolean
+        default: false
+      stage_app_version:
+        description: 'Versão app QA comprovada'
+        type: string
+        required: true
+      stage_auth_version:
+        description: 'Versão auth QA comprovada'
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'cloudflare-homologacao' || format('qa-extracto-{0}', github.ref) }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - run: |
+          node --check scripts/ci/homologacao_extracto_qa.mjs
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {cases,scope} from "./scripts/ci/homologacao_extracto_qa.mjs"; const a=cases("123-1","alfa"),b=cases("123-1","beta"); assert.notEqual(a.t,b.t); assert.notEqual(a.account,a.other); assert.match(a.first,/; PROPINA/); assert.throws(()=>cases("123-1","prod")); assert.throws(()=>scope({})); console.log("PASS fixture and trusted context guards");'
+  extract-stage:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.extract_qa
+    needs: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: cloudflare-homologacao-qa
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Verify exact successful staged candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
+          STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
+        run: |
+          set -euo pipefail
+          [[ "$STAGE_APP_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
+          [[ "$STAGE_AUTH_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
+          record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
+          test "$record" = "$(printf '51395151726\tcompleted\tsuccess')"
+          log="$(gh run view 51395151726 --repo moxi-edtech/moxi-edtech --log)"
+          [[ "$log" == *'Approved candidate verified: a0f92412d29f2f9723c08e6b3358602f31a30ff7 PR 882'* ]]
+          [[ "$log" == *"$STAGE_APP_VERSION"* && "$log" == *"$STAGE_AUTH_VERSION"* ]]
+          unset log
+      - name: Install isolated pinned browser
+        run: |
+          npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Authenticated extract HTTP regression
+        env:
+          KLASSE_CF_TARGET: homologacao
+          STAGE_PR: '882'
+          STAGE_HEAD: 'a0f92412d29f2f9723c08e6b3358602f31a30ff7'
+          STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
+          STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
+          EXTRACT_QA: ${{ inputs.extract_qa }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_extracto_qa.mjs
