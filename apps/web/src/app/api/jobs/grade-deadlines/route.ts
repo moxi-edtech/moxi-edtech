@@ -3,10 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { luandaToday } from "@/lib/api/gradeLaunchSnapshot";
 import { enqueueOutboxEvent } from "@/lib/outbox";
 import { dispatchDirectorNotificacao } from "@/lib/notificacoes/dispatchDirectorNotificacao";
-import {
-  planGradeDeadlineSchool,
-  type GradeDeadlineAction,
-} from "@/lib/notificacoes/grade-deadline-job";
+import { planGradeDeadlineSchool } from "@/lib/notificacoes/grade-deadline-job";
+import { executeAndClaimGradeDeadlineAction } from "@/lib/notificacoes/grade-deadline-action";
 
 /**
  * Job diário dos prazos de notas (marcos 7/3/1/expirado).
@@ -237,13 +235,41 @@ async function runJob(req: Request) {
       let falhas = 0;
       for (const action of allowed) {
         try {
-          await executeAction(admin, escolaId, action);
-          const { error: claimError } = await admin
-            .from("grade_deadline_dispatch_log")
-            .upsert({
-              escola_id: escolaId, idempotency_key: action.idempotencyKey, kind: action.kind,
-            }, { onConflict: "idempotency_key", ignoreDuplicates: true });
-          if (claimError) throw claimError;
+          await executeAndClaimGradeDeadlineAction(action, {
+            enqueueEmail: async (emailAction) => {
+              await enqueueOutboxEvent(admin, {
+                escolaId,
+                eventType: "grade_deadline_digest_email",
+                payload: emailAction.payload
+                  ? { ...emailAction.payload }
+                  : { to: emailAction.to, subject: emailAction.subject, text: emailAction.text },
+                idempotencyKey: emailAction.idempotencyKey,
+              });
+            },
+            dispatchDirector: (directorAction) => dispatchDirectorNotificacao({
+              supabase: admin as any,
+              escolaId,
+              key: directorAction.notificacaoKey,
+              params: {
+                trimestre: directorAction.trimestre,
+                diasParaPrazo: directorAction.diasParaPrazo,
+                pautasPendentes: directorAction.pautasPendentes,
+                professoresFaltam: directorAction.professoresFaltam,
+              },
+              agrupamentoSufixo: directorAction.agrupamentoSufixo,
+              agrupamentoTTLHoras: 24 * 30,
+            }),
+            claim: async (claimedAction) => {
+              const { error: claimError } = await admin
+                .from("grade_deadline_dispatch_log")
+                .upsert({
+                  escola_id: escolaId,
+                  idempotency_key: claimedAction.idempotencyKey,
+                  kind: claimedAction.kind,
+                }, { onConflict: "idempotency_key", ignoreDuplicates: true });
+              if (claimError) throw claimError;
+            },
+          });
           escolaAccoes += 1;
         } catch {
           falhas += 1;
@@ -262,37 +288,6 @@ async function runJob(req: Request) {
   }
 
   return NextResponse.json({ ok: true, escolas, accoes });
-}
-
-async function executeAction(
-  admin: NonNullable<ReturnType<typeof getAdminClient>>,
-  escolaId: string,
-  action: GradeDeadlineAction,
-) {
-  if (action.kind === "email") {
-    await enqueueOutboxEvent(admin, {
-      escolaId,
-      eventType: "grade_deadline_digest_email",
-      payload: action.payload
-        ? { ...action.payload }
-        : { to: action.to, subject: action.subject, text: action.text },
-      idempotencyKey: action.idempotencyKey,
-    });
-    return;
-  }
-  await dispatchDirectorNotificacao({
-    supabase: admin as any,
-    escolaId,
-    key: action.notificacaoKey,
-    params: {
-      trimestre: action.trimestre,
-      diasParaPrazo: action.diasParaPrazo,
-      pautasPendentes: action.pautasPendentes,
-      professoresFaltam: action.professoresFaltam,
-    },
-    agrupamentoSufixo: action.agrupamentoSufixo,
-    agrupamentoTTLHoras: 24 * 30,
-  });
 }
 
 export async function POST(req: Request) {

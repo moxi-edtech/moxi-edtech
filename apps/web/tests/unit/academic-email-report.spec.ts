@@ -12,6 +12,7 @@ import {
 import { renderAcademicEmail } from "../../src/lib/notificacoes/academic-email-render";
 import { planGradeDeadlineSchool } from "../../src/lib/notificacoes/grade-deadline-job";
 import { planProfessorDigest } from "../../src/lib/notificacoes/professor-digest";
+import { executeAndClaimGradeDeadlineAction } from "../../src/lib/notificacoes/grade-deadline-action";
 
 const pauta = (over: Partial<AcademicPautaRow> = {}): AcademicPautaRow => ({
   professorId: "prof1",
@@ -282,8 +283,32 @@ test("outbox: ramo académico valida; legado genérico intacto", async () => {
   assert.match(route, /buildKlasseEmailHtml\(\{title:subject\.replace/);
   const job = readFileSync(new URL(
     "../../src/app/api/jobs/grade-deadlines/route.ts", import.meta.url), "utf8");
-  // Enqueue antes do claim; gate/opt-in relidos antes de enfileirar.
-  assert.ok(job.indexOf("await executeAction(admin, escolaId, action)")
-    < job.lastIndexOf(".upsert({"));
+  // Executar antes do claim; gate/opt-in relidos antes de enfileirar.
+  assert.match(job, /executeAndClaimGradeDeadlineAction\(action/);
   assert.match(job, /gate_desligado/);
+});
+
+test("claim: falha DG/DP não reclama; sucesso e notified:0 reclamam", async () => {
+  const action = {
+    kind: "notificacao_directores" as const,
+    idempotencyKey: "k1", legacyIdempotencyKey: "legacy",
+    notificacaoKey: "NOTAS_PRAZO_PROXIMO" as const,
+    agrupamentoSufixo: "s1", trimestre: 1, diasParaPrazo: 3,
+    pautasPendentes: 2, professoresFaltam: 1,
+  };
+  for (const [result, shouldClaim] of [
+    [{ ok: false as const, reason: "insert_error" }, false],
+    [{ ok: true as const, notified: 2 }, true],
+    [{ ok: true as const, notified: 0 }, true],
+  ]) {
+    let claims = 0;
+    const run = executeAndClaimGradeDeadlineAction(action, {
+      enqueueEmail: async () => { throw new Error("não deve enfileirar"); },
+      dispatchDirector: async () => result,
+      claim: async () => { claims += 1; },
+    });
+    if (shouldClaim) await run;
+    else await assert.rejects(run, /director_dispatch_failed:insert_error/);
+    assert.equal(claims, shouldClaim ? 1 : 0);
+  }
 });
