@@ -9,8 +9,8 @@ const route = readFileSync(
   "utf8",
 );
 
-test("topic limitado só aceita grade_deadline_digest_email", () => {
-  assert.match(route, /topicParam !== "grade_deadline_digest_email"/);
+test("topic limitado só aceita grade_deadline_digest_email e saas_billing_whatsapp", () => {
+  assert.match(route, /topicParam !== "grade_deadline_digest_email" && topicParam !== "saas_billing_whatsapp"/);
   assert.match(route, /topic_not_allowed/);
 });
 
@@ -21,5 +21,5 @@ test("ramo limitado retorna antes dos outros processadores", () => {
   assert.ok(scoped > -1 && billing > scoped && whatsapp > scoped);
   const branch = route.slice(scoped, billing);
   assert.match(branch, /processTopic\("grade_deadline_digest_email"/);
-  assert.doesNotMatch(branch, /auth_provision_student|processWhatsapp|saas_billing/);
+  assert.doesNotMatch(branch, /auth_provision_student|processWhatsappNotifications|processCommunicationOutbox/);
 });
