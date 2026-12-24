@@ -567,3 +567,8 @@ test("server-rendered timetable list actions cannot lose clicks before client hy
  assert.match(workspace,/data-timetable-ready=\{interactive\?"true":"false"\}/);
  assert.equal((workspace.match(/disabled=\{!interactive\} onClick=\{\(\)=>onOpen\(t.id\)\}/g)??[]).length,2);
 });
+
+test("director editor selection is distinguishable from modal mount",()=>{
+ const host=readFileSync("src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx","utf8");
+ assert.match(host,/data-timetable-selected=\{area==="horarios"\?timetableTurmaId\?\?"":undefined\}/);
+});

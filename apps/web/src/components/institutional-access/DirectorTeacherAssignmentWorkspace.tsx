@@ -81,7 +81,7 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
  const manageCurriculum=canManageCurriculum?(item:TurmaItem)=>setCurriculumTurmaId(item.id):undefined;
  const detailActionClass="min-h-10 rounded-xl border border-border bg-card px-3 text-sm font-semibold hover:bg-muted";
  const navigate=(url:string)=>{if(!closeGuardRef.current?.())router.push(url);};
- return <section className="space-y-4 rounded-xl border border-border bg-card p-4 md:p-5">
+ return <section data-timetable-selected={area==="horarios"?timetableTurmaId??"":undefined} className="space-y-4 rounded-xl border border-border bg-card p-4 md:p-5">
   {!(area==="horarios"&&turma&&canEditTimetable)&&<header><h2 className="font-semibold text-klasse-green">{area==="frequencia"?"Frequência":area==="horarios"?(turma?turma.nome:"Horários"):area==="turmas"?"Turmas":area==="professores"?"Atribuições docentes":"Turmas e docência"}</h2>
     {!(area==="horarios"&&turma&&canEditTimetable)&&<p className="mt-1 text-sm text-muted-foreground">Ano lectivo {year}. {area==="horarios"?(canEditTimetable?"Seleccione a turma para consultar o quadro e editar o horário.":"Seleccione a turma para consultar o estado do horário."):area==="turmas"?"Consulte e organize as turmas do ano lectivo.":"Seleccione uma turma para gerir as atribuições docentes."}</p>}</header>}
   {area!=="turmas"&&area!=="horarios"&&<form action={base} method="GET" className="flex flex-wrap items-end gap-2" onSubmit={e=>{if(area==="professores"||closeGuardRef.current?.())e.preventDefault();}}>
