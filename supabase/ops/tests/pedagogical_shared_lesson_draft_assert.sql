@@ -109,6 +109,23 @@ BEGIN
    IF jsonb_array_length(leitura->'links')<>2 OR jsonb_array_length(leitura->'publicar')<>3 THEN RAISE EXCEPTION 'leitura % %',old,leitura; END IF;
  END LOOP;
 
+ -- Secretaria: aliases já autorizados pelo escritor normal também lêem e
+ -- gravam a aula conjunta, sem substituir o guarda de escola/perfil/sessão.
+ -- A prova anterior de escritas proibidas para professor mantém-se.
+ FOR o IN SELECT * FROM (VALUES('secretaria'),('admin_secretario'),('secretaria_financeiro')) v(papel) LOOP
+   PERFORM pg_temp.papel(o.papel);
+   leitura:=public.pedagogical_shared_lesson_draft_read_v1(s,y,a);
+   IF jsonb_array_length(leitura->'links')<>2 THEN RAISE EXCEPTION 'SECRETARIA_LEITURA_INCOMPLETA'; END IF;
+   r:=pg_temp.board(b);
+   PERFORM public.upsert_quadro_horarios_versao_atomic(s,b,y,r->>'revision',r->'items',false);
+   PERFORM public.pedagogical_shared_lesson_draft_v1(s,y,a,d,t0,'join',pg_temp.rev(a,b,c),'[]',room2);
+   IF jsonb_array_length(public.pedagogical_shared_lesson_draft_read_v1(s,y,b)->'links')<>2
+     OR pg_temp.board(a)->>'official_id' IS DISTINCT FROM ba->>'official_id'
+     OR pg_temp.board(c)->>'official_id' IS NOT NULL
+   THEN RAISE EXCEPTION 'SECRETARIA_ESCRITA_ALTEROU_OFICIAL'; END IF;
+ END LOOP;
+ PERFORM pg_temp.papel('admin_escola');
+
  -- O autosave de uma turma ligada continua a funcionar.
  r:=pg_temp.board(b);
  PERFORM public.upsert_quadro_horarios_versao_atomic(s,b,y,r->>'revision',r->'items',false);
