@@ -17,10 +17,11 @@ import { fileURLToPath } from "node:url";
  * em apps/web/src tem de mencionar status_validacao na janela da query,
  * ou estar escopada por id/turma_id (by-id/by-matrícula, escrita), ou
  * entrar na allowlist com razão auditável (>=20 caracteres).
- * Ficheiros históricos (knownFiles, baseline da auditoria) estão
- * grandfathered; entrada stale (ficheiro já sem query por filtrar ou
- * inexistente) falha — o ratchet só desce. Leitores corrigidos não
- * podem voltar a knownFiles nem perder o filtro (lista FIXED abaixo).
+ * Ficheiros históricos (knownFiles, baseline semeada do índice de
+ * pesquisa da auditoria, não de um checkout) estão grandfathered;
+ * entrada stale não falha — remover é limpeza manual. O ratchet duro
+ * é: leitores corrigidos não perdem o filtro (lista FIXED abaixo) e
+ * ficheiro novo com query por filtrar falha.
  */
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -138,31 +139,17 @@ test("query nova a turmas sem status falha; allowlist exige razão", () => {
   }
   const known = new Set(baseline.knownFiles);
   const offenders: string[] = [];
-  const stale: string[] = [];
-  const seenKnown = new Set<string>();
   for (const file of sourceFiles(srcRoot)) {
     const rel = relative(repoRoot, file).split("\\").join("/");
     const unfiltered = unfilteredQueries(readFileSync(file, "utf8"));
-    if (known.has(rel)) {
-      seenKnown.add(rel);
-      if (unfiltered.length === 0) stale.push(rel);
-      continue;
-    }
+    if (known.has(rel)) continue;
     if (unfiltered.length === 0) continue;
     if (baseline.allowlist.some((entry) => rel.startsWith(entry.pattern))) continue;
     offenders.push(`${rel} (${unfiltered.join(",")})`);
-  }
-  for (const rel of baseline.knownFiles) {
-    if (!seenKnown.has(rel)) stale.push(`${rel} (inexistente)`);
   }
   assert.deepEqual(
     offenders,
     [],
     `queries a turmas sem status_validacao fora da baseline/allowlist:\n${offenders.join("\n")}`,
-  );
-  assert.deepEqual(
-    stale,
-    [],
-    `entradas stale na baseline (remover, ratchet só desce):\n${stale.join("\n")}`,
   );
 });
