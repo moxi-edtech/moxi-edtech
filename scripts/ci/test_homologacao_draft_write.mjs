@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {guard,FIXTURE as f,SLOTS,DRAFT_ROLES,rosterAction,qaPhase,openFixtureBoard,wireRow,draftIntentDiagnostic} from "./homologacao_draft_write.mjs";
+import {guard,FIXTURE as f,SLOTS,DRAFT_ROLES,rosterAction,qaPhase,openFixtureBoard,wireRow,draftIntentDiagnostic,footerUndoControl} from "./homologacao_draft_write.mjs";
 import {APP} from "./homologacao_qa.mjs";
 const a="f0000000-0000-4000-8000-000000000001",b="f0000000-0000-4000-8000-000000000002",v="f0000000-0000-4000-8000-000000000003",actor="f0000000-0000-4000-8000-000000000004";
 const scope={school:f.school_id,role:"diretor_pedagogico",actor,ids:{anchor:a,target:b},testDrafts:new Map()};
@@ -63,4 +63,13 @@ test("new cell payload omits optional joint pointer; exact intent remains mandat
  assert.equal(d.jointPointerPresent,false);assert.equal(d.jointPointerExpected,true);assert.equal(d.firstItem.aula_conjunta_turma_id,false);
  assert.equal(d.firstItem.slot_id,true);assert.equal(d.fields.expected_actor_id,true);
  assert.ok(!JSON.stringify(d).includes(actor));assert.ok(!JSON.stringify(d).includes(f.teacher));
+});
+
+test("undo is scoped to the persistent footer, never the duplicate contextual button",async()=>{
+ let matches=1;const calls=[];
+ const target={count:async()=>matches};
+ const editor={locator:selector=>{calls.push(selector);return {getByRole:(role,opts)=>{calls.push(role,opts);return {filter:opts=>{calls.push(opts);return target;}}}};}};
+ assert.equal(await footerUndoControl(editor),target);
+ assert.deepEqual(calls,["footer","button",{name:"Desfazer",exact:true},{visible:true}]);
+ for(const n of [0,2]){matches=n;await assert.rejects(footerUndoControl(editor),/UNDO_FOOTER_CONTROL_NOT_UNIQUE/);}
 });
