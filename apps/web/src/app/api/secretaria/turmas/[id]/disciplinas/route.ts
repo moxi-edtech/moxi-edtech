@@ -24,16 +24,16 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   if (new URL(req.url).searchParams.get('view') !== 'atribuicoes') {
     return readDisciplinas(req, ctx, requestId)
   }
-  try {
-    return await withSupabaseReadDeadline(req.signal,
-      signal => readDisciplinas(req, ctx, requestId, signal))
-  } catch (e) {
+  // Return the guarded read directly: the catch maps only the deadline
+  // rejection and does not introduce another sequential I/O stage.
+  return withSupabaseReadDeadline(req.signal,
+    signal => readDisciplinas(req, ctx, requestId, signal)).catch(e => {
     if (!(e instanceof SupabaseReadInterrupted)) throw e
     console.warn({ event: 'academico.disciplinas_read', request_id: requestId, stage: 'assignment_read_deadline', error_code: e.code })
     return NextResponse.json({ ok: false, code: 'ASSIGNMENT_READ_FAILED',
       error: 'Não foi possível confirmar as atribuições. Actualize a turma.', requestId },
       { status: 503, headers: { 'X-Correlation-ID': requestId, 'Cache-Control': 'private, no-store' } })
-  }
+  })
 }
 
 async function readDisciplinas(req: Request, ctx: { params: Promise<{ id: string }> }, requestId: string, signal?: AbortSignal) {
