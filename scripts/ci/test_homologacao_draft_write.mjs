@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {guard,FIXTURE as f,SLOTS,rosterAction,qaPhase,openFixtureBoard} from "./homologacao_draft_write.mjs";
+import {guard,FIXTURE as f,SLOTS,DRAFT_ROLES,rosterAction,qaPhase,openFixtureBoard} from "./homologacao_draft_write.mjs";
 import {APP} from "./homologacao_qa.mjs";
 const a="f0000000-0000-4000-8000-000000000001",b="f0000000-0000-4000-8000-000000000002",v="f0000000-0000-4000-8000-000000000003",actor="f0000000-0000-4000-8000-000000000004";
 const scope={school:f.school_id,role:"diretor_pedagogico",actor,ids:{anchor:a,target:b},testDrafts:new Map()};
@@ -9,7 +9,9 @@ const body={turma_id:a,ano_letivo_id:f.year,expected_revision:"a".repeat(32),exp
 const intent=(method,url,b)=>({method,url,body:b,used:false});
 const check=(s,m,u,p,i=intent(m,u,p))=>guard(s,m,u,p,i);
 test("exact draft allowed; publication and mismatched actor or class never allowed",()=>{
- assert.equal(check(scope,"POST",board,body),true);
+ assert.deepEqual(DRAFT_ROLES,["diretor","diretor_pedagogico","admin_financeiro","secretaria"]);
+ for(const role of DRAFT_ROLES)assert.equal(check({...scope,role},"POST",board,body),true,role);
+ for(const role of ["professor","aluno","admin_escola"])assert.equal(check({...scope,role},"POST",board,body),false,role);
  for(const p of [{...body,mode:"publish"},{...body,turma_id:v},{...body,expected_actor_id:v},{...body,expected_school_id:v},{...body,expected_revision:"bad"},{...body,items:[{...body.items[0],slot_id:v}]}])assert.equal(check(scope,"POST",board,p),false);
  assert.equal(check({...scope,school:v},"POST",board,body),false);
  assert.equal(check(scope,"POST",board.replace(APP,"https://app.klasse.ao"),body),false);
@@ -18,7 +20,12 @@ test("exact draft allowed; publication and mismatched actor or class never allow
 });
 test("only two exact draft revisions and the dedicated peer may join; no publish",()=>{
  const p={acao:"rascunho_juntar",expected_school_id:f.school_id,expected_actor_id:actor,ano_letivo_id:f.year,turma_id:a,revisoes:{[a]:"a".repeat(32),[b]:"b".repeat(32)},disciplina_id:f.subject,slot_id:SLOTS.origin,sala_id:null,turmas:[{turma_id:b,from_slot_id:null}]};
- assert.equal(check(scope,"POST",joint,p),true);
+ for(const role of DRAFT_ROLES){
+  assert.equal(check({...scope,role},"POST",joint,p),true,role);
+  const {sala_id,turmas,...common}=p;
+  assert.equal(check({...scope,role},"POST",joint,{...common,acao:"rascunho_separar",turma_id:b}),true,role);
+ }
+ for(const role of ["professor","aluno","admin_escola"])assert.equal(check({...scope,role},"POST",joint,p),false,role);
  for(const x of [{...p,acao:"rascunho_publicar"},{...p,turmas:[{turma_id:v,from_slot_id:null}]},{...p,revisoes:{...p.revisoes,[v]:"c".repeat(32)}},{...p,sala_id:v}])assert.equal(check(scope,"POST",joint,x),false);
 });
 test("cleanup requires the verified test draft ID, exact tenant and admin",()=>{
