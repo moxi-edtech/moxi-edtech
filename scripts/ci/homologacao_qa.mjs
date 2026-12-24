@@ -287,6 +287,46 @@ async function login(page,school,role,account){
  ]);
  require(landingMatches(page.url(),school,role),"WRONG_ROLE_OR_SCHOOL_LANDING");
 }
+// A virtualized table mounts only its current viewport. Use the real Cartões
+// control to check the entire baseline, after confirming the default table.
+export function directoryLinkSelector(id){
+ require(validId(id),"INVALID_DIRECTORY_FIXTURE");
+ return 'a[aria-label^="Consultar "][href$="/'+id+'"]';
+}
+export function qaReadRoute(rawUrl,method){
+ let u;try{u=new URL(rawUrl);}catch{return null;}
+ if(method!=="GET"||u.origin!==APP||!u.pathname.startsWith("/api/"))return null;
+ if(/\/horarios\/quadro$/.test(u.pathname))return "editor";
+ if(/\/horarios\/overview$/.test(u.pathname))return "overview";
+ if(/\/horarios\/aulas-partilhadas$/.test(u.pathname))return "joint";
+ if(/\/turmas$/.test(u.pathname))return "directory";
+ if(/\/turmas\/financeiro$/.test(u.pathname))return "finance";
+ if(/\/turmas\/stats-pedagogicos$/.test(u.pathname))return "pedagogic";
+ return null;
+}
+function observeQaReads(page){
+ const tracked=new Map(),summary={};
+ const request=req=>{const k=qaReadRoute(req.url(),req.method());if(!k)return;const row=summary[k]??={started:0,completed:0,failed:0,httpError:0,maxDurationMs:0};row.started++;tracked.set(req,{k,t:Date.now()});};
+ const finish=async(req,failed)=>{const v=tracked.get(req);if(!v)return;tracked.delete(req);const row=summary[v.k];row.maxDurationMs=Math.max(row.maxDurationMs,Date.now()-v.t);
+ if(failed){row.failed++;return;}row.completed++;const res=await req.response().catch(()=>null);if(res&&res.status()>=400)row.httpError++;};
+ const complete=req=>void finish(req,false),failed=req=>void finish(req,true);
+ page.on("request",request);page.on("requestfinished",complete);page.on("requestfailed",failed);
+ return {report:()=>Object.fromEntries(Object.entries(summary).map(([k,v])=>[k,{...v,pending:v.started-v.completed-v.failed}])),stop:()=>{page.off("request",request);page.off("requestfinished",complete);page.off("requestfailed",failed);}};
+}
+async function certifyDirectoryUi(page,school){
+ const reads=observeQaReads(page);let stage="PAGE";
+ try{
+  await positivePage(page,school,"/operacoes/turmas");
+  stage="TABLE";await page.getByRole("table").first().waitFor({state:"visible",timeout:15000});
+  const cards=page.getByRole("button",{name:"Cartões",exact:true});stage="CARD_TOGGLE";
+  await cards.click({timeout:15000});require(await cards.getAttribute("aria-pressed")==="true","DIRECTORY_CARD_TOGGLE_NOT_APPLIED");
+  stage="BASELINE_LINKS";for(const id of school.class_ids){
+   const link=page.locator(directoryLinkSelector(id));await link.waitFor({state:"visible",timeout:15000});
+   require(await link.count()===1,"DIRECTORY_BASELINE_LINK_DUPLICATE");
+  }
+ }catch(e){console.log("DIRECTORY_UI_DIAGNOSTIC "+stage+" "+JSON.stringify(reads.report()));if(e instanceof QaFailure)throw e;throw new QaFailure("DIRECTORY_UI_"+stage);}
+ finally{reads.stop();}
+}
 async function positivePage(page,school,suffix,expectedNames=[]){
  const response=await page.goto(APP+scopedPath(school,suffix),{waitUntil:"domcontentloaded",timeout:30000});
  statusCode(response?.status()??0,[200]);
@@ -367,6 +407,7 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
    console.log("JOINT_SLOT_NON_READ "+role+" "+width+" "+phase+" "+method+" "+matched.kind+"/"+matched.route);
  };
  // Log bounded categories, never raw messages, payloads, URLs or secrets.
+ const readDiagnostics=observeQaReads(page);
  let diagnostics=0;
  const diagnose=(source,message)=>{
    if(diagnostics++<25)console.log("JOINT_SLOT_BROWSER "+role+" "+width+" "+phase+" "+source+" "+jointSlotBrowserError(message));
@@ -447,7 +488,10 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
   require(await panel.evaluate(el=>el.closest("[data-joint-context]")?.getAttribute("data-joint-context"))===slotKey,"JOINT_SLOT_PANEL_NOT_ATTACHED");
   if(width===390)require(await panel.evaluate(el=>el.closest("[data-timetable-slot]")?.getAttribute("data-timetable-slot"))===slotKey,"JOINT_SLOT_MOBILE_NOT_IN_CELL");
   const eligible=panel.getByRole(consolidated?"checkbox":"button",{name:/(?=.*Turma U\b)(?=.*Econ[oó]m.*Jur[ií]dic)/i});
-  await step("JOINT_SLOT_COMPATIBLE_PEER_NOT_VISIBLE",()=>eligible.waitFor({timeout:30000}));
+  try{await step("JOINT_SLOT_COMPATIBLE_PEER_NOT_VISIBLE",()=>eligible.waitFor({timeout:30000}));}catch(e){
+   const state={loading:await panel.getByText(/A procurar turmas com/).count(),error:await panel.getByText("Não foi possível carregar as turmas.",{exact:true}).count(),empty:await panel.getByText("Nenhuma outra turma compatível neste tempo.",{exact:true}).count(),options:await panel.getByRole(consolidated?"checkbox":"button",{name:/Turma/}).count()};
+   console.log("JOINT_SLOT_PEER_DIAGNOSTIC "+role+" "+width+" "+JSON.stringify({state,reads:readDiagnostics.report()}));throw e;
+  }
   require(await panel.getByRole(consolidated?"checkbox":"button",{name:/Turma [QT]/}).count()===0,"JOINT_SLOT_INCOMPATIBLE_VISIBLE");
   require(await panel.getByText("Ver outras turmas",{exact:true}).count()===0,"JOINT_SLOT_GENERIC_ROSTER_VISIBLE");
   if(consolidated)require(await panel.getByText(/Turma Q\b/).count()===0,"JOINT_SLOT_BLOCKED_LABEL_VISIBLE");
@@ -471,7 +515,7 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
    if(u.origin===APP&&u.pathname.startsWith("/escola/")&&(u.pathname.includes(school.slug)||u.pathname.includes(school.school_id)))await page.screenshot({path:path.join(proofDir,`${role}-${width}-failed.png`),animations:"disabled"}).catch(()=>{});
    throw e;
  }finally{
-   page.off("request",observe);page.off("pageerror",pageError);page.off("console",consoleError);page.off("requestfailed",requestFailed);page.off("response",scriptResponse);
+   readDiagnostics.stop();page.off("request",observe);page.off("pageerror",pageError);page.off("console",consoleError);page.off("requestfailed",requestFailed);page.off("response",scriptResponse);
    await page.setViewportSize({width:1280,height:900});
  }
 }
@@ -519,7 +563,7 @@ async function runRole(browser,results,schoolName,school,foreign,role,access,ass
 
     await checked(results,identity,"own-class-directory",async()=>{
      require(rosterNames.length===school.class_ids.length,"OWN_CLASS_BASELINE_UNAVAILABLE");
-     await withQaPage(context,page=>positivePage(page,school,"/operacoes/turmas",rosterNames));
+     await withQaPage(context,page=>certifyDirectoryUi(page,school));
     });
     if(role==="admin_financeiro"){
      await checked(results,identity,"own-class-directory-pagination-count-search",async()=>{
