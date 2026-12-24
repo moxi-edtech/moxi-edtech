@@ -766,7 +766,7 @@ export function SchedulerBoard({
   // Tempos de outro turno: só os que têm aula, ou os que servem ao que está na mão.
   const tempoVisivel = (tempo: SchedulerSlot, dias: readonly string[]) => !tempo.seccao || timeRow === tempo.id || dias.some((dia) => {
     const key = `${dia}-${tempo.id}`;
-    return Boolean(slotLookup?.[key] && (currentGrid[key] || inHand && canUseSlot(key, inHand) || editingSlot === key || teacherPicker?.slotKey === key || jointPicker?.slotKey === key || renderTimeEdit?.(key)));
+    return Boolean(slotLookup?.[key] && (currentGrid[key] || inHand && canUseSlot(key, inHand) || relocation?.includes(key) || editingSlot === key || teacherPicker?.slotKey === key || jointPicker?.slotKey === key || renderTimeEdit?.(key)));
   });
   // «Por dia» escolhe a disciplina em cada tempo, sem nada na mão: aí vêem-se todos.
   const rowsFor = (dias: readonly string[], todos = false) => (tempos ?? []).filter((tempo) => todos && dias.some((dia) => slotLookup?.[`${dia}-${tempo.id}`]) || tempoVisivel(tempo, dias)).map((tempo, index, rows) => ({ tempo, title: tempo.seccao && rows[index - 1]?.seccao !== tempo.seccao ? tempo.seccao : null }));

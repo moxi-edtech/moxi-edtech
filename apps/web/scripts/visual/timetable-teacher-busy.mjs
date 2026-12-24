@@ -81,6 +81,13 @@ try{
  // Sem hora comum, diz-se.
  await page.goto(url+"&choque&cheio");await slot("Terça-tempo-1").getByRole("button",{name:/^Acções da aula/}).click();
  assert.match(await page.locator("[data-lesson-hint]").textContent(),/não têm outra hora livre em comum/);assert.equal(await aqui.count(),0);
+ // Turno oposto: as horas propostas aparecem, mesmo em linhas que estavam escondidas por não terem aula.
+ await page.goto(url+"&tarde");await slot("Terça-tempo-7").waitFor();assert.equal(await slot("Terça-tempo-8").count(),0,"sem aula, a linha fica escondida");
+ await slot("Terça-tempo-7").getByRole("button",{name:/^Acções da aula/}).click();
+ await slot("Terça-tempo-8").getByRole("button",{name:/^Mover aqui/}).waitFor();assert.equal(await aqui.count(),9,"10 tempos da tarde, menos o da própria aula");await shot("turno-oposto");
+ await page.keyboard.press("Escape");assert.equal(await slot("Terça-tempo-8").count(),0,"fechar volta a esconder");
+ await slot("Terça-tempo-7").getByRole("button",{name:/^Acções da aula/}).click();await slot("Terça-tempo-8").getByRole("button",{name:/^Mover aqui/}).click();
+ agora=await grid();assert.equal(agora["Terça-tempo-8"],"d4");assert.ok(!agora["Terça-tempo-7"]);
  // Telemóvel: a mesma lista de horas, num só campo.
  await page.setViewportSize({width:390,height:844});await page.goto(url+"&choque");await page.getByRole("button",{name:"Por dia"}).click();await page.getByRole("button",{name:"Terça",exact:true}).click();
  const para=page.locator("[data-relocate]");assert.equal(await para.locator("option").count(),28);
