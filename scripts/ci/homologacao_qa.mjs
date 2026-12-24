@@ -287,11 +287,13 @@ async function login(page,school,role,account){
  ]);
  require(landingMatches(page.url(),school,role),"WRONG_ROLE_OR_SCHOOL_LANDING");
 }
-// A virtualized table mounts only its current viewport. Use the real Cartões
-// control to check the entire baseline, after confirming the default table.
-export function directoryLinkSelector(id){
+// DirectorTeacherAssignmentWorkspace starts on nonvirtualized cards and links
+// by ?turma=<id>. The Financeiro TurmasListClient starts on the virtualized
+// table and uses the ordinary /turmas/<id> details route.
+export function directoryLinkSelector(id,role="admin_financeiro"){
  require(validId(id),"INVALID_DIRECTORY_FIXTURE");
- return 'a[aria-label^="Consultar "][href$="/'+id+'"]';
+ require(["diretor","diretor_pedagogico","admin_financeiro"].includes(role),"INVALID_DIRECTORY_ROLE");
+ return role==="admin_financeiro"?'a[aria-label^="Consultar "][href$="/'+id+'"]':'a[aria-label^="Consultar "][href*="turma='+id+'"]';
 }
 export function qaReadRoute(rawUrl,method){
  let u;try{u=new URL(rawUrl);}catch{return null;}
@@ -313,18 +315,32 @@ function observeQaReads(page){
  page.on("request",request);page.on("requestfinished",complete);page.on("requestfailed",failed);
  return {report:()=>Object.fromEntries(Object.entries(summary).map(([k,v])=>[k,{...v,pending:v.started-v.completed-v.failed}])),stop:()=>{page.off("request",request);page.off("requestfinished",complete);page.off("requestfailed",failed);}};
 }
-async function certifyDirectoryUi(page,school){
+async function certifyDirectoryUi(page,school,role){
  const reads=observeQaReads(page);let stage="PAGE";
  try{
   await positivePage(page,school,"/operacoes/turmas");
-  stage="TABLE";await page.getByRole("table").first().waitFor({state:"visible",timeout:15000});
-  const cards=page.getByRole("button",{name:"Cartões",exact:true});stage="CARD_TOGGLE";
-  await cards.click({timeout:15000});require(await cards.getAttribute("aria-pressed")==="true","DIRECTORY_CARD_TOGGLE_NOT_APPLIED");
-  stage="BASELINE_LINKS";for(const id of school.class_ids){
-   const link=page.locator(directoryLinkSelector(id));await link.waitFor({state:"visible",timeout:15000});
-   require(await link.count()===1,"DIRECTORY_BASELINE_LINK_DUPLICATE");
+  const cards=page.getByRole("button",{name:"Cartões",exact:true});
+  const active=cards.and(page.locator('[aria-pressed="true"]'));
+  if(role==="admin_financeiro"){
+   stage="TABLE";await page.getByRole("table").first().waitFor({state:"visible",timeout:15000});
+   // The catalog is disabled while loading. Wait for real client readiness;
+   // only if the first read-only toggle is lost, retry once.
+   stage="CARD_TOGGLE";const catalog=page.getByLabel("Curso / Nível");
+   await catalog.and(page.locator(":enabled")).waitFor({state:"visible",timeout:15000});
+   if(!(await active.count())){
+    await cards.click({timeout:15000});
+    try{await active.waitFor({state:"visible",timeout:5000});}
+    catch{if(!(await active.count()))await cards.click({timeout:10000});}
+   }
   }
- }catch(e){console.log("DIRECTORY_UI_DIAGNOSTIC "+stage+" "+JSON.stringify(reads.report()));if(e instanceof QaFailure)throw e;throw new QaFailure("DIRECTORY_UI_"+stage);}
+  stage="CARDS_ACTIVE";await active.waitFor({state:"visible",timeout:15000});
+  stage="BASELINE_LINKS";for(const id of school.class_ids){
+   const link=page.locator(directoryLinkSelector(id,role));await link.waitFor({state:"visible",timeout:15000});
+   require(await link.count()===1,"DIRECTORY_BASELINE_LINK_DUPLICATE");
+   // Verify the parsed query identity, not a substring if academic route.
+   if(role!=="admin_financeiro")require(new URL(await link.getAttribute("href"),APP).searchParams.get("turma")===id,"DIRECTORY_BASELINE_LINK_ID");
+  }
+ }catch(e){console.log("DIRECTORY_UI_DIAGNOSTIC "+role+" "+stage+" "+JSON.stringify(reads.report()));if(e instanceof QaFailure)throw e;throw new QaFailure("DIRECTORY_UI_"+stage);}
  finally{reads.stop();}
 }
 async function positivePage(page,school,suffix,expectedNames=[]){
@@ -563,7 +579,7 @@ async function runRole(browser,results,schoolName,school,foreign,role,access,ass
 
     await checked(results,identity,"own-class-directory",async()=>{
      require(rosterNames.length===school.class_ids.length,"OWN_CLASS_BASELINE_UNAVAILABLE");
-     await withQaPage(context,page=>certifyDirectoryUi(page,school));
+     await withQaPage(context,page=>certifyDirectoryUi(page,school,role));
     });
     if(role==="admin_financeiro"){
      await checked(results,identity,"own-class-directory-pagination-count-search",async()=>{
