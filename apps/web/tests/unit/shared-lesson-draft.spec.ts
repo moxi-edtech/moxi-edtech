@@ -22,16 +22,20 @@ test("a draft peer joins where it is, moves, or gains the lesson; otherwise says
  assert.equal(draftPlacement(board(),"bio","t",at),null,"sem a disciplina não aparece");
 });
 test("unpublished boards are eligible only when the school has the draft writer",async t=>{
- t.mock.method(globalThis,"fetch",async()=>Response.json({ok:true,data:board({items:[lesson("seg")]})}));
- const scope={schoolId:"s",yearId:"y",turmaId:"a"},empty:JointDraftState={links:[],publicar:[],revisoes:{}};
- const before=await readJointPeers(scope,["b"],"mat","seg","t");
+ const a=u(1),b=u(2),c=u(3);
+ const scope={schoolId:"s",yearId:"y",turmaId:a},empty:JointDraftState={links:[],publicar:[],revisoes:{}};
+ t.mock.method(globalThis,"fetch",async(input:string)=>{
+  const p=new URL(input,"https://example.test").searchParams;
+  return Response.json({ok:true,data:p.get("acao")==="rascunho"?{...empty,revisoes:{[p.get("turma_id")!]:rev}}:board({items:[lesson("seg")]})});
+ });
+ const before=await readJointPeers(scope,[b],"mat","seg","t");
  assert.equal(before.originReady,false);assert.deepEqual(before.ready,[]);
- const after=await readJointPeers(scope,["b"],"mat","seg","t",undefined,empty);
- assert.deepEqual(after.ready.map(row=>[row.id,row.draft?.needed]),[["b",true]]);
- const joined=await readJointPeers(scope,["b","c"],"mat","seg","t",undefined,{...empty,links:[{slot_id:"seg",disciplina_id:"mat",professor_id:"t",sala_id:null,ancora_id:"a",turma_id:"b",grupo:false}]});
- assert.deepEqual([joined.linked,joined.ready.map(row=>row.id)],[["b"],["c"]]);
+ const after=await readJointPeers(scope,[b],"mat","seg","t",undefined,empty);
+ assert.deepEqual(after.ready.map(row=>[row.id,row.draft?.needed]),[[b,true]]);
+ const joined=await readJointPeers(scope,[b,c],"mat","seg","t",undefined,{...empty,links:[{slot_id:"seg",disciplina_id:"mat",professor_id:"t",sala_id:null,ancora_id:a,turma_id:b,grupo:false}]});
+ assert.deepEqual([joined.linked,joined.ready.map(row=>row.id)],[[b],[c]]);
  // Um grupo já publicado não muda por aqui.
- const group=await readJointPeers(scope,["c"],"mat","seg","t",undefined,{...empty,links:[{slot_id:"seg",disciplina_id:"mat",professor_id:"t",sala_id:null,ancora_id:"a",turma_id:"b",grupo:true}]});
+ const group=await readJointPeers(scope,[c],"mat","seg","t",undefined,{...empty,links:[{slot_id:"seg",disciplina_id:"mat",professor_id:"t",sala_id:null,ancora_id:a,turma_id:b,grupo:true}]});
  assert.deepEqual(group.ready,[]);
 });
 test("an absent writer is null; any other failure is an error, never an empty state",async t=>{
@@ -58,4 +62,32 @@ test("publishing says what leaves with the turma",()=>{
  const row=(id:string,completo:boolean,...nomes:string[])=>({turma_id:id,revision:rev,completo,disciplinas:nomes.map(nome=>({id:nome,nome}))});
  assert.deepEqual(jointPublishLines({links:[],revisoes:{},publicar:[row("a",true,"Matemática"),row("b",false,"Matemática"),row("c",true,"Matemática")]},"a",id=>"Turma "+id),
   ["Turma b: só Matemática","Turma c: horário completo"]);
+});
+
+test("a draft anchor never moves an earlier joined lesson when adding the next two slots",async t=>{
+ const a=u(102),b=u(101),subject=u(103),teacher=u(104),year=u(105),school=u(106);
+ const wed=[u(1131),u(1132),u(1133)],thu=[u(1141),u(1142),u(1143)];
+ const start=["07:30:00","08:20:00","09:10:00"],end=["08:15:00","09:05:00","09:55:00"];
+ const slots=[...[wed,thu].flatMap((ids,d)=>ids.map((id,i)=>({id,dia_semana:d+3,inicio:start[i],fim:end[i],turno_id:"matinal" as const})))];
+ const item=(slot_id:string,link:string|null=null)=>({slot_id,disciplina_id:subject,professor_id:teacher,sala_id:null,aula_conjunta_turma_id:link});
+ const link=(slot_id:string,turma_id:string)=>({slot_id,disciplina_id:subject,professor_id:teacher,sala_id:null,ancora_id:b,turma_id,grupo:false});
+ const common={slots,subjects:[{id:subject,curso_matriz_id:subject,nome:"História",professor:"P",professor_id:teacher,carga:3}],joint_candidates:[]};
+ const scope={schoolId:school,yearId:year,turmaId:a};
+ let moved=0,reads=0,stale=false;
+ const state=(peer:string):JointDraftState=>({links:wed.slice(0,moved).map(id=>link(id,peer)),publicar:[],revisoes:{[a]:rev,[b]:stale?"b".repeat(32):rev}});
+ t.mock.method(globalThis,"fetch",async(input:string)=>{
+  const p=new URL(input,"https://example.test").searchParams;
+  const id=p.get("turma_id");
+  if(p.get("acao")==="rascunho"){assert.equal(id,b);reads++;return Response.json({ok:true,data:state(a)});}
+  return Response.json({ok:true,data:id===a?board({...common,items:wed.map((id,i)=>item(id,i<moved?b:null))}):
+    board({...common,official_id:u(107),draft_id:moved?u(108):null,items:[...wed.slice(0,moved),...thu.slice(moved)].map(id=>item(id))})});
+ });
+ for(moved=0;moved<3;moved++){
+  const result=await readJointPeers(scope,[b],subject,wed[moved],teacher,undefined,state(b));
+  assert.equal(result.ready[0]?.draft?.fromSlotId,thu[moved]);
+  assert.equal(result.ready[0]?.draft?.needed,true);
+ }
+ assert.equal(reads,2,"only compatible peers with drafts need a canonical draft read");
+ moved=1;stale=true;
+ await assert.rejects(readJointPeers(scope,[b],subject,wed[1],teacher,undefined,state(b)),/O horário mudou/);
 });
