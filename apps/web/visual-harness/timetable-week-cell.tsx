@@ -27,7 +27,7 @@ const teacherBusy=ocupacao?{"Segunda-tempo-1":{d0:{label:turmaA,short:"11ª Turm
 
 function Fixture(){
  const [linked,setLinked]=useState<Record<string,string[]>>({});
- const [history,setHistory]=useState<Record<string,string|null>[]>([choque?{"Terça-tempo-1":"d0","Terça-tempo-2":"d1"}:vazio?{}:inicial]);
+ const [history,setHistory]=useState<Record<string,string|null>[]>([choque?{...(new URLSearchParams(location.search).has("cheio")?Object.fromEntries(keys.map(k=>[k,"d2"])):{}),"Terça-tempo-1":"d0","Terça-tempo-2":"d1"}:vazio?{}:inicial]);
  const [log,setLog]=useState("");
  const grid=history[history.length-1];
  return <div className="bg-background p-4"><p hidden data-testid="grid">{JSON.stringify(grid)}</p><p hidden data-testid="log">{log}</p>
