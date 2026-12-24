@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage} from "./homologacao_qa.mjs";
+import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage,directoryLinkSelector,qaReadRoute} from "./homologacao_qa.mjs";
 const id=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 function fixture(){
  let n=0;
@@ -227,4 +227,14 @@ test("each measured UI operation closes its page on success and failure, preserv
  assert.equal(await withQaPage(context,async()=>{events.push("read");return 42;},pause),42);
  await assert.rejects(withQaPage(context,async()=>{events.push("error");throw Error("test failure");},pause),/test failure/);
  assert.deepEqual(events,["new","read","close","drain","new","error","close","drain"]);
+});
+
+test("directory uses exact fixture identity; read diagnostics expose fixed endpoint categories only",()=>{
+ assert.equal(directoryLinkSelector(id(1)), 'a[aria-label^="Consultar "][href$="/'+id(1)+'"]');
+ assert.throws(()=>directoryLinkSelector('"><secret>'),/INVALID_DIRECTORY_FIXTURE/);
+ assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/horarios/quadro?secret=never","GET"),"editor");
+ assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/horarios/aulas-partilhadas","GET"),"joint");
+ assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/turmas","GET"),"directory");
+ assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/turmas","POST"),null);
+ assert.equal(qaReadRoute("https://app.klasse.ao/api/escolas/"+id(1)+"/turmas","GET"),null);
 });
