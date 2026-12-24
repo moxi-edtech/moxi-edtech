@@ -75,13 +75,36 @@ async function write(s,access,t,items,phase,mode){
 async function active(reader,t){const v=await versions(reader,t);return {official:v.filter(x=>x.status==="publicada"),draft:v.filter(x=>x.status==="draft")};}
 async function offered(reader,t){const rows=await reader.read("turma_disciplinas","id,turma_id,curso_matriz_id,professor_id",{turma_id:"eq."+t,curso_matriz_id:"eq."+E.matrix});need(rows.length===1&&rows[0].turma_id===t&&rows[0].curso_matriz_id===E.matrix,"EF_OFFER_SCOPE");return rows[0];}
 async function window(s,access,t,op){await api(s,access,"POST",windowApi,{turma_id:t,ano_letivo_id:f.year,curso_matriz_id:E.matrix,janela_horario:op==="window"?"turno_oposto":"turno_da_turma"},op,t);const v=await snap(s,access,t);need(v.subjects.some(x=>x.id===E.subject&&x.curso_matriz_id===E.matrix&&x.janela_horario===(op==="window"?"turno_oposto":"turno_da_turma")),"EF_WINDOW_READBACK");}
-async function periods(reader,s,access){
- const read=()=>reader.read("horario_slots","id,turno_id,dia_semana,ordem,inicio,fim,retired_at,is_intervalo",{turno_id:"eq.tarde",retired_at:"is.null"});
- let rows=await read();need(rows.length===0,"EF_AFTERNOON_NOT_EMPTY_BEFORE_SETUP");await api(s,access,"POST",slotApi,{append_empty_days:true,slots:weekly},"slots",E.V);rows=await read();
- need(rows.length===3&&rows.every(valid45)&&weekly.every(w=>rows.some(r=>r.turno_id===w.turno_id&&r.dia_semana===w.dia_semana&&r.ordem===w.ordem&&r.inicio===w.inicio+":00"&&r.fim===w.fim+":00")),"EF_AFTERNOON_BASELINE_DIFFERENT");
+// Recover only the three precise generated periods. A previously non-empty or
+// partial/foreign grid is never a cleanup target, even following a failed POST.
+export function exactAfternoon(rows){
+ need(Array.isArray(rows)&&rows.length===3&&new Set(rows.map(r=>r.id)).size===3&&rows.every(r=>ID.test(r.id)&&r.turno_id==="tarde"&&r.retired_at===null&&r.is_intervalo===false)&&weekly.every(w=>rows.some(r=>r.dia_semana===w.dia_semana&&r.ordem===w.ordem&&r.inicio===w.inicio+":00"&&r.fim===w.fim+":00")),"EF_AFTERNOON_BASELINE_DIFFERENT");
  const busy=rows.find(r=>r.dia_semana===2&&r.ordem===1).id,free=rows.find(r=>r.dia_semana===2&&r.ordem===2).id;
- return {busy,free,ids:rows.map(r=>r.id),previous:rows.map(({id,turno_id,dia_semana,ordem,inicio,fim,is_intervalo})=>({id,turno_id,dia_semana,ordem,inicio,fim,is_intervalo}))};
+ return {busy,free,ids:rows.map(r=>r.id).sort(),previous:rows.map(({id,turno_id,dia_semana,ordem,inicio,fim,is_intervalo})=>({id,turno_id,dia_semana,ordem,inicio,fim,is_intervalo})).sort((a,b)=>a.id.localeCompare(b.id))};
 }
+export async function provisionAfternoon(state,read,append){
+ const before=await read();need(Array.isArray(before)&&before.length===0,"EF_AFTERNOON_NOT_EMPTY_BEFORE_SETUP");
+ // Record attempted creation BEFORE calling the canonical writer: even if the
+ // response or confirmation read fails, finally must reconcile the exact grid.
+ state.attempted=true;
+ await append();
+ const p=exactAfternoon(await read());
+ state.confirmed=p;
+ return p;
+}
+export async function restoreAfternoon(state,read,retire){
+ if(!state.attempted)return "not-attempted";
+ const rows=await read();
+ need(Array.isArray(rows),"EF_AFTERNOON_READ_INVALID");
+ if(rows.length===0)return "already-empty";
+ const p=exactAfternoon(rows);
+ // Once IDs were confirmed, refuse any replacement of even one original ID.
+ if(state.confirmed)need(same(p,state.confirmed),"EF_AFTERNOON_IDENTITY_CHANGED");
+ await retire(p);
+ const after=await read();need(Array.isArray(after)&&after.length===0,"EF_AFTERNOON_STILL_ACTIVE");
+ return "retired";
+}
+const readAfternoon=reader=>reader.read("horario_slots","id,turno_id,dia_semana,ordem,inicio,fim,retired_at,is_intervalo",{turno_id:"eq.tarde",retired_at:"is.null"});
 async function deleteDraft(reader,s,access,t,p){
  const a=await active(reader,t);if(!a.draft.length)return;
  need(a.draft.length===1&&(t===E.V?[p.busy,p.free].some(z=>same(norm(a.draft[0].items),norm([row(z)]))):[hist,[...hist,row(p.busy)]].some(z=>same(norm(a.draft[0].items),norm(z)))),"EF_DRAFT_UNKNOWN_NO_DELETE");
@@ -129,7 +152,7 @@ async function main(){
  for(const k of ["DEBUG","PWDEBUG","KLASSE_QA_ACCOUNTS_JSON","QA_PUBLIC_SUPABASE_KEY","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET"])delete process.env[k];
  const {chromium}=await import(pathToFileURL(path.join(process.env.RUNNER_TEMP,"klasse-qa/node_modules/playwright/index.mjs")).href);
  const browser=await chromium.launch({headless:true,env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|KEY)$/i.test(k)))});
- const reader=new StageRead(f,env.key);let a,sec,p,base,ext,morning,prepared=false,failures=0;
+ const reader=new StageRead(f,env.key);let a,sec,p,base,ext,morning,prepared=false,failures=0;const afternoon={attempted:false,confirmed:null};
  try{
  await reader.login(school.accounts.admin_escola);await sleep(16000);
  const setup=await setupFixture(browser,reader,school,access);a=setup.admin;
@@ -140,7 +163,7 @@ async function main(){
  for(const t of [E.V,E.X]){const v=await snap(a,access,t),offer=await offered(reader,t);need(!offer.professor_id&&v.subjects.some(s=>s.id===E.subject&&s.curso_matriz_id===E.matrix&&!s.professor_id&&s.janela_horario==="turno_da_turma"),"EF_EXISTING_ASSIGNMENT_OR_WINDOW");need((await reader.read("matriculas","id",{turma_id:"eq."+t})).length===0,"EF_ENROLMENTS");}
  morning=await reader.read("horario_slots","id,turno_id,dia_semana,ordem,inicio,fim,retired_at,is_intervalo",{turno_id:"eq.matinal",retired_at:"is.null"});need(morning.length===30&&morning.every(valid45),"EF_30_MORNING_BASELINE");
  sec=await browserSession(browser,f,school,"secretaria",access);await scoped(reader,sec,access,null);
- p=await periods(reader,a,access);a.scope.periods=p;sec.scope.periods=p;
+ p=await provisionAfternoon(afternoon,()=>readAfternoon(reader),()=>api(a,access,"POST",slotApi,{append_empty_days:true,slots:weekly},"slots",E.V));a.scope.periods=p;sec.scope.periods=p;
  prepared=true;
  for(const t of [E.V,E.X]){await api(a,access,"POST",assignment(t),{curso_matriz_id:E.matrix,professor_id:E.teacher},"assign",t);need((await offered(reader,t)).professor_id===E.teacher,"EF_ASSIGNMENT_READBACK");await window(a,access,t,"window");}
  // Create the V draft BEFORE the other class is published, not by evading a UI conflict block.
@@ -149,6 +172,7 @@ async function main(){
  await write(sec,access,E.X,ref,"reference-draft","draft");await write(sec,access,E.X,ref,"reference-publish","publish");
  const reference=await active(reader,E.X);need(reference.official.length===1&&!reference.draft.length&&same(norm(reference.official[0].items),norm(ref)),"EF_REFERENCE_NOT_PUBLISHED");
  for(const role of DRAFT_ROLES){await sleep(16000);try{await roleRun(browser,reader,school,access,a,p,role,reference);}catch(e){failures++;console.log("FAIL "+role+" "+(e instanceof QA?e.code:"EF_BROWSER_OR_TRANSPORT"));const drift=await active(reader,E.V);if(drift.draft.length!==1||!same(norm(drift.draft[0].items),norm([row(p.busy)])))throw new QA("EF_UNDO_BASELINE_STOP");}}
+ }catch(e){console.log("EF primary failure: "+(e instanceof QA?e.code:"EF_BROWSER_OR_TRANSPORT"));throw e;
  }finally{
  try{if(prepared){
  await deleteDraft(reader,a,access,E.V,p);await deleteDraft(reader,a,access,E.X,p);
@@ -158,13 +182,22 @@ async function main(){
  for(const t of [E.V,E.X]){const v=await snap(a,access,t),w=v.subjects.find(s=>s.id===E.subject&&s.curso_matriz_id===E.matrix);need(w&&["turno_oposto","turno_da_turma"].includes(w.janela_horario),"EF_UNKNOWN_WINDOW");if(w.janela_horario==="turno_oposto")await window(a,access,t,"reset-window");const of=await offered(reader,t);need(!of.professor_id||of.professor_id===E.teacher,"EF_UNKNOWN_TEACHER");if(of.professor_id)await api(a,access,"DELETE",removal(t),{scope:"subject",professor_anterior_id:E.teacher},"remove",t);need(!(await offered(reader,t)).professor_id,"EF_TEACHER_NOT_RESTORED");}
  const doneX=await active(reader,E.X),doneV=await active(reader,E.V);
  need(doneX.official.length===1&&!doneX.draft.length&&same(norm(doneX.official[0].items),norm(base))&&!doneV.official.length&&!doneV.draft.length&&same(await outsideProof(reader,{anchor:E.V,target:E.X}),ext),"EF_BASELINE_NOT_RESTORED");
-  // Both live boards restored; retire exactly the three test slots using the canonical CAS.
- await api(a,access,"POST",slotApi,{slots:[],previous_slots:p.previous,replace_days:true},"retire-slots",E.V);
- const aft=await reader.read("horario_slots","id,turno_id,dia_semana,ordem,inicio,fim,retired_at,is_intervalo",{turno_id:"eq.tarde",retired_at:"is.null"});
+ }
+ // If provisioning threw before "prepared", no fixture writes have begun.
+ // Recover from the independently re-read exact three slots, without retrying
+ // the creation. After normal execution this runs only when live boards have
+ // been restored; a failed baseline restore stops before slot retirement.
+ if(afternoon.attempted){
+ const result=await restoreAfternoon(afternoon,()=>readAfternoon(reader),async recovered=>{
+  a.scope.periods=recovered;
+  await api(a,access,"POST",slotApi,{slots:[],previous_slots:recovered.previous,replace_days:true},"retire-slots",E.V);
+ });
+ const aft=await readAfternoon(reader);
  const morn=await reader.read("horario_slots","id,turno_id,dia_semana,ordem,inicio,fim,retired_at,is_intervalo",{turno_id:"eq.matinal",retired_at:"is.null"});
  need(aft.length===0&&morn.length===30&&same(morn.sort((a,b)=>a.id.localeCompare(b.id)),morning.sort((a,b)=>a.id.localeCompare(b.id))),"EF_TIMES_NOT_RESTORED");
- console.log("PASS EF fixture cleanup: 30 morning unchanged, 0 active afternoon; original published board and assignments/windows restored, archived audit retained");
- }}finally{if(sec)await closeBrowserSession(sec.context,access);if(a)await closeBrowserSession(a.context,access);await reader.close().catch(()=>{});await browser.close();}
+ console.log("PASS EF fixture cleanup: 30 morning unchanged, 0 active afternoon ("+result+"); original published board and assignments/windows restored, archived audit retained");
+ }
+ }finally{if(sec)await closeBrowserSession(sec.context,access);if(a)await closeBrowserSession(a.context,access);await reader.close().catch(()=>{});await browser.close();}
  }
  console.log("Authenticated EF afternoon: "+(DRAFT_ROLES.length-failures)+"/"+DRAFT_ROLES.length+" role checks");if(failures)process.exitCode=1;
 }
