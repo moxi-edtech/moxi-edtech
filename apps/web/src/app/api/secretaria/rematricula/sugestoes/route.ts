@@ -44,6 +44,7 @@ export async function GET(req: Request) {
       .from('turmas')
       .select('id, nome, turno, ano_letivo, classe_id')
       .eq('escola_id', escolaId)
+      .eq('status_validacao', 'ativo')
 
     turmasQuery = applyKf2ListInvariants(turmasQuery, { defaultLimit: 50 })
 

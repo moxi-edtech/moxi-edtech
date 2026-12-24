@@ -33,8 +33,11 @@ export default function TurmasPage() {
       setLoading(true)
       setError(null)
       try {
-        // ✅ Buscar da view com ocupação real
-        const { data: viewData, error: viewError } = await supabase
+        const { data: activeYear } = await supabase
+          .from("anos_letivos").select("id").eq("escola_id", escolaId).eq("ativo", true)
+          .order("data_inicio", { ascending: false }).limit(1).maybeSingle()
+        // ✅ Buscar da view com ocupação real (só turmas activas do ano activo)
+        let viewQuery = supabase
           .from("vw_turmas_para_matricula")
           .select(`
             id, 
@@ -47,6 +50,9 @@ export default function TurmasPage() {
             ocupacao_atual
           `)
           .eq("escola_id", escolaId)
+          .eq("status_validacao", "ativo")
+        if (activeYear?.id) viewQuery = viewQuery.eq("session_id", activeYear.id)
+        const { data: viewData, error: viewError } = await viewQuery
           .order("turma_nome", { ascending: true })
 
         if (!viewError && viewData) {
@@ -62,7 +68,7 @@ export default function TurmasPage() {
           })))
         } else {
           // Fallback caso a view falhe
-          const { data, error } = await supabase
+          let fallbackQuery = supabase
             .from("turmas")
             .select(`
               id, 
@@ -74,6 +80,9 @@ export default function TurmasPage() {
               session_id
             `)
             .eq("escola_id", escolaId)
+            .eq("status_validacao", "ativo")
+          if (activeYear?.id) fallbackQuery = fallbackQuery.eq("session_id", activeYear.id)
+          const { data, error } = await fallbackQuery
             .order("nome", { ascending: true })
 
           if (error) throw error

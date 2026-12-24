@@ -22,7 +22,7 @@ export async function GET(req: Request) {
   const turmaIds = Array.from(new Set((tdRows ?? []).map((row: any) => row.turma_id).filter(Boolean)));
   const matrizIds = Array.from(new Set((tdRows ?? []).map((row: any) => row.curso_matriz_id).filter(Boolean)));
   const [{ data: turmas }, { data: matrizes }] = await Promise.all([
-    turmaIds.length ? supabase.from("turmas").select("id, nome").eq("escola_id", escolaId).in("id", turmaIds) : Promise.resolve({ data: [] }),
+    turmaIds.length ? supabase.from("turmas").select("id, nome").eq("escola_id", escolaId).eq("status_validacao", "ativo").in("id", turmaIds) : Promise.resolve({ data: [] }),
     matrizIds.length ? supabase.from("curso_matriz").select("id, disciplina_id").eq("escola_id", escolaId).in("id", matrizIds) : Promise.resolve({ data: [] }),
   ]);
   const disciplinaIds = Array.from(new Set((matrizes ?? []).map((row: any) => row.disciplina_id).filter(Boolean)));
@@ -31,5 +31,6 @@ export async function GET(req: Request) {
   const turmaMap = new Map((turmas ?? []).map((row: any) => [row.id, row.nome]));
   const matrizMap = new Map((matrizes ?? []).map((row: any) => [row.id, row.disciplina_id]));
   const disciplinaMap = new Map((disciplinas ?? []).map((row: any) => [row.id, row.nome]));
-  return NextResponse.json({ ok: true, items: rows.map((row) => { const td = tdMap.get(row.turma_disciplina_id); const disciplinaId = td ? matrizMap.get(td.curso_matriz_id) : null; return { ...row, turma_id: td?.turma_id ?? null, disciplina_id: disciplinaId ?? null, turma_nome: td ? turmaMap.get(td.turma_id) ?? null : null, disciplina_nome: disciplinaId ? disciplinaMap.get(disciplinaId) ?? null : null }; }) });
+  const activeTurmaIds = new Set((turmas ?? []).map((row: any) => row.id));
+  return NextResponse.json({ ok: true, items: rows.filter((row) => { const td = tdMap.get(row.turma_disciplina_id); return td && activeTurmaIds.has(td.turma_id); }).map((row) => { const td = tdMap.get(row.turma_disciplina_id); const disciplinaId = td ? matrizMap.get(td.curso_matriz_id) : null; return { ...row, turma_id: td?.turma_id ?? null, disciplina_id: disciplinaId ?? null, turma_nome: td ? turmaMap.get(td.turma_id) ?? null : null, disciplina_nome: disciplinaId ? disciplinaMap.get(disciplinaId) ?? null : null }; }) });
 }

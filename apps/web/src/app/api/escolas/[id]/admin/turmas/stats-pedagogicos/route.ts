@@ -28,22 +28,35 @@ export async function GET(
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
 
-    // Call the new RPC for pedagogical health stats
-    const { data, error } = await (supabase as any).rpc("get_turmas_pedagogico_stats", {
-      p_escola_id: userEscolaId,
-    });
-
+    // A RPC ainda devolve todas as turmas (contrato SQL por fechar,
+    // ver docs/qa/TURMAS_ARQUIVADAS_NIVEL2_SQL.md); a superfície só
+    // expõe turmas activas do ano lectivo activo.
+    const [{ data, error }, { data: activeYear }] = await Promise.all([
+      (supabase as any).rpc("get_turmas_pedagogico_stats", { p_escola_id: userEscolaId }),
+      (supabase as any).from("anos_letivos").select("id").eq("escola_id", userEscolaId)
+        .eq("ativo", true).order("data_inicio", { ascending: false }).limit(1).maybeSingle(),
+    ]);
     if (error) {
       console.error("Error fetching pedagogical stats:", error);
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
+    const { data: activeTurmas, error: turmasError } = activeYear?.id
+      ? await (supabase as any).from("turmas").select("id")
+          .eq("escola_id", userEscolaId).eq("session_id", activeYear.id)
+          .eq("status_validacao", "ativo").limit(1000)
+      : { data: [], error: null };
+    if (turmasError) {
+      return NextResponse.json({ ok: false, error: turmasError.message }, { status: 500 });
+    }
+    const activeIds = new Set((activeTurmas ?? []).map((row: any) => row.id));
+    const items = (data || []).filter((row: any) => activeIds.has(row.turma_id));
 
     // Map the RPC results to a more convenient structure for the frontend if needed
     // The RPC already returns: turma_id, media_presenca, media_notas, alumnos_abaixo_presenca, alumnos_abaixo_notas, is_desescoberta, decomposicao_saude
     
     return NextResponse.json({ 
       ok: true, 
-      items: data || [] 
+      items 
     });
 
   } catch (e: any) {

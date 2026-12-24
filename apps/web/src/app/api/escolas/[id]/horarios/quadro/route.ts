@@ -214,7 +214,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     })
 
     const { data: turma, error: turmaError } = await supabase.from('turmas')
-      .select('turno, curso_id, classe_id, ano_letivo_id').eq('escola_id', escolaIdResolved).eq('id', parsed.data.turma_id).maybeSingle()
+      .select('turno, curso_id, classe_id, ano_letivo_id').eq('escola_id', escolaIdResolved).eq('id', parsed.data.turma_id).eq('status_validacao', 'ativo').maybeSingle()
     if (turmaError || !turma) return NextResponse.json({ ok: false, error: 'Não foi possível validar o turno da turma.' }, { status: 409 })
     const turn = String(turma.turno ?? '').toUpperCase()
     const expectedShift = turn === 'M' ? 'matinal' : turn === 'T' ? 'tarde' : turn === 'N' ? 'noite' : null
@@ -394,7 +394,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       const slotMap = new Map(temporalSlots.map((slot) => [slot.id, slot]))
       const { data: otherTurmas, count: otherCount, error: otherError } = await supabase
         .from('turmas').select('id', { count: 'exact' })
-        .eq('escola_id', escolaIdResolved).eq('ano_letivo_id', academicContext.anoLetivoId)
+        .eq('escola_id', escolaIdResolved).eq('ano_letivo_id', academicContext.anoLetivoId).eq('status_validacao', 'ativo')
         .neq('id', parsed.data.turma_id).order('id').limit(1000)
       if (otherError || otherCount !== (otherTurmas || []).length) {
         return NextResponse.json({ ok: false, error: 'Não foi possível validar todos os horários concorrentes.' }, { status: 503 })

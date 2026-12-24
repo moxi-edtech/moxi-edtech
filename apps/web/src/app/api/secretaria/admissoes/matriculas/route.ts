@@ -111,7 +111,7 @@ export async function GET(request: NextRequest) {
       if (classeIds !== null && classeIds.length === 0) return noop();
 
       let turmaQuery = supabase.from("turmas").select("id")
-        .eq("escola_id", escolaId).eq("session_id", year.anoLetivoId).limit(1000);
+        .eq("escola_id", escolaId).eq("session_id", year.anoLetivoId).eq("status_validacao", "ativo").limit(1000);
       if (filter.curso_id) turmaQuery = turmaQuery.eq("curso_id", filter.curso_id);
       if (classeIds) turmaQuery = turmaQuery.in("classe_id", classeIds);
       const { data: turmas, error: turmasError } = await turmaQuery;

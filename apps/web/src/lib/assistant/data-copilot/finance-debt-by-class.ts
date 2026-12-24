@@ -175,10 +175,14 @@ export async function answerFinanceDebtByClass(params: {
   }
 
   const supabase = await supabaseServerTyped();
-  const { data: turmas, error: turmasError } = await supabase
-    .from("turmas")
-    .select("id, nome, turma_codigo")
-    .eq("escola_id", schoolId);
+  const { data: activeYear } = await supabase
+    .from("anos_letivos").select("id").eq("escola_id", schoolId).eq("ativo", true)
+    .order("data_inicio", { ascending: false }).limit(1).maybeSingle();
+  const { data: turmas, error: turmasError } = activeYear?.id
+    ? await supabase.from("turmas").select("id, nome, turma_codigo")
+        .eq("escola_id", schoolId).eq("session_id", activeYear.id)
+        .eq("status_validacao", "ativo")
+    : { data: [], error: null };
 
   if (turmasError) {
     return createTurmaResolutionResponse({
