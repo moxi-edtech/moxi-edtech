@@ -8,6 +8,8 @@ on:
       - 'scripts/ci/homologacao_publish_write.mjs'
       - 'scripts/ci/test_homologacao_publish_write.mjs'
       - 'scripts/ci/homologacao_joint_write.mjs'
+      - 'scripts/ci/homologacao_qa.mjs'
+      - 'scripts/ci/test_homologacao_qa.mjs'
   workflow_dispatch:
     inputs:
       confirm_draft_write:
@@ -34,12 +36,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.21.0
-      - run: node --test scripts/ci/test_homologacao_draft_write.mjs scripts/ci/test_homologacao_joint_write.mjs scripts/ci/test_homologacao_publish_write.mjs
+      - run: node --test scripts/ci/test_homologacao_draft_write.mjs scripts/ci/test_homologacao_joint_write.mjs scripts/ci/test_homologacao_publish_write.mjs scripts/ci/test_homologacao_qa.mjs
   draft-stage:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && (inputs.confirm_draft_write || inputs.confirm_publish_write)
     needs: contract
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 85
     environment: cloudflare-homologacao-qa
     permissions:
       contents: read
@@ -51,14 +53,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.21.0
-      - name: Verify trusted staging deployment and QA
+      - name: Verify exact trusted staging deployment (no redeploy)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
-          test "$record" = "$(printf '51479129619\tcompleted\tsuccess')"
-          log="$(gh run view 51479129619 --repo moxi-edtech/moxi-edtech --log)"
+          record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status] | @tsv')"
+          test "$record" = "$(printf '51479129619\tcompleted')"
+          # Only deployment identity is certified here. The full read-only
+          # regression below is a hard prerequisite, never a waived failure.
+          jobs="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/runs/51479129619/jobs?filter=latest')"
+          jq -e '[.jobs[] | select(.name=="build" or .name=="deploy")] | length==2 and all(.status=="completed" and .conclusion=="success")' <<< "$jobs"
+          deploy_job="$(jq -er '.jobs[] | select(.name=="deploy") | .id' <<< "$jobs")"
+          log="$(gh run view 51479129619 --repo moxi-edtech/moxi-edtech --job "$deploy_job" --log)"
           [[ "$log" == *9ba58e3963fdda62b51dffdeae6f9be5b2df0654* ]]
           [[ "$log" == *a7626e44-1957-45ad-bad7-1af5d578e96c* ]]
           [[ "$log" == *0f231984-7365-46a3-8253-0a7647fe0fba* ]]
@@ -67,6 +74,22 @@ jobs:
         run: |
           npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
           "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Repeat full authenticated access regression before any writes
+        env:
+          KLASSE_CF_TARGET: homologacao
+          STAGE_HEAD: 9ba58e3963fdda62b51dffdeae6f9be5b2df0654
+          STAGE_APP_VERSION: a7626e44-1957-45ad-bad7-1af5d578e96c
+          STAGE_AUTH_VERSION: 0f231984-7365-46a3-8253-0a7647fe0fba
+          KLASSE_QA_FINANCE: 'false'
+          KLASSE_QA_JOINT_SLOT: 'true'
+          STAGE_PR: '896'
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/homologacao_qa.mjs | tee "$RUNNER_TEMP/qa-read-gate.log"
+          grep -Fx 'Authenticated staging QA: 126/126 checks passed; failures=0' "$RUNNER_TEMP/qa-read-gate.log"
       - name: Scoped draft browser certification
         if: inputs.confirm_draft_write
         env:
