@@ -1,0 +1,151 @@
+// WhatsApp Cloud API (Meta) — canal oficial KLASSE -> escolas, numero
+// terminado em 9106 (WABA 1447225556970135). Distinto do WAHA
+// (whatsappUtility.ts), que e escola -> encarregados com o numero da escola.
+//
+// Fail-closed: sem WHATSAPP_CLOUD_ENABLED=true + token permanente +
+// phone-number-id, nada e enviado e nenhum fetch e feito. O token nunca
+// entra em logs/erros. Templates criados na Meta em 2026-12-24 (POR);
+// boas_vindas e novidade foram forcados a Marketing pela Meta
+// (~US$0.0225/msg Angola), os restantes Utility (~US$0.004/msg).
+
+export type WhatsappCloudEnv = Record<string, string | undefined>;
+
+export type WhatsappCloudConfig = {
+  enabled: boolean;
+  token: string;
+  phoneNumberId: string;
+  apiVersion: string;
+};
+
+export function whatsappCloudConfig(env: WhatsappCloudEnv = process.env): WhatsappCloudConfig {
+  return {
+    enabled: env.WHATSAPP_CLOUD_ENABLED === "true",
+    token: (env.WHATSAPP_CLOUD_TOKEN ?? "").trim(),
+    phoneNumberId: (env.WHATSAPP_CLOUD_PHONE_NUMBER_ID ?? "").trim(),
+    apiVersion: (env.WHATSAPP_CLOUD_API_VERSION ?? "v21.0").trim() || "v21.0",
+  };
+}
+
+export function isWhatsappCloudReady(env: WhatsappCloudEnv = process.env): boolean {
+  const c = whatsappCloudConfig(env);
+  return c.enabled && c.token.length > 0 && /^\d+$/.test(c.phoneNumberId);
+}
+
+// Angola: 9 digitos comecados por 9, com ou sem indicativo 244 / 00244 / +244.
+export function normalizeAngolaWhatsappPhone(raw: string | null | undefined): string | null {
+  let digits = String(raw ?? "").replace(/\D/g, "");
+  if (digits.startsWith("00244")) digits = digits.slice(2);
+  if (digits.length === 9 && digits.startsWith("9")) digits = `244${digits}`;
+  if (!/^2449\d{8}$/.test(digits)) return null;
+  return digits;
+}
+
+export const KLASSE_WHATSAPP_TEMPLATES = {
+  boas_vindas: { name: "classe_boas_vindas", category: "marketing", params: 2 },
+  mensalidade_vencer: { name: "klasse_mensalidade_vencer", category: "utility", params: 3 },
+  mensalidade_atraso: { name: "klasse_mensalidade_atraso", category: "utility", params: 3 },
+  pagamento_confirmado: { name: "klasse_pagamento_confirmado", category: "utility", params: 2 },
+  novidade: { name: "klasse_novidade", category: "marketing", params: 2 },
+  suporte: { name: "klasse_suporte", category: "utility", params: 2 },
+} as const;
+
+export type KlasseWhatsappTemplateKey = keyof typeof KLASSE_WHATSAPP_TEMPLATES;
+
+export function buildWhatsappTemplatePayload(input: {
+  to: string;
+  template: KlasseWhatsappTemplateKey;
+  params: string[];
+}) {
+  const spec = KLASSE_WHATSAPP_TEMPLATES[input.template];
+  if (!spec) throw new Error("WHATSAPP_TEMPLATE_UNKNOWN");
+  const to = normalizeAngolaWhatsappPhone(input.to);
+  if (!to) throw new Error("WHATSAPP_PHONE_INVALID");
+  const params = input.params.map((p) => String(p ?? "").trim());
+  if (params.length !== spec.params || params.some((p) => !p || p.length > 200)) {
+    throw new Error("WHATSAPP_TEMPLATE_PARAMS_INVALID");
+  }
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to,
+    type: "template",
+    template: {
+      name: spec.name,
+      // Templates criados como Portugues (POR) no WhatsApp Manager.
+      language: { code: "pt_PT" },
+      components: [
+        {
+          type: "body",
+          parameters: params.map((text) => ({ type: "text", text })),
+        },
+      ],
+    },
+  };
+}
+
+export type WhatsappSendResult =
+  | { ok: true; skipped: "disabled" }
+  | { ok: true; skipped: null; providerMessageId: string | null };
+
+type FetchLike = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body: string }
+) => Promise<{ ok: boolean; status: number; json: () => Promise<any> }>;
+
+export async function sendKlasseWhatsappTemplate(
+  input: { to: string; template: KlasseWhatsappTemplateKey; params: string[] },
+  deps: { env?: WhatsappCloudEnv; fetchImpl?: FetchLike } = {}
+): Promise<WhatsappSendResult> {
+  const env = deps.env ?? process.env;
+  if (!isWhatsappCloudReady(env)) return { ok: true, skipped: "disabled" };
+  const config = whatsappCloudConfig(env);
+  const payload = buildWhatsappTemplatePayload(input);
+  const fetchImpl = deps.fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
+  const res = await fetchImpl(
+    `https://graph.facebook.com/${config.apiVersion}/${config.phoneNumberId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    }
+  );
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    // Codigo Meta apenas; nunca token, telefone ou corpo integral.
+    const code = data?.error?.code;
+    throw new Error(`WHATSAPP_CLOUD_SEND_FAILED:${res.status}:${typeof code === "number" ? code : "unknown"}`);
+  }
+  const providerMessageId =
+    typeof data?.messages?.[0]?.id === "string" ? data.messages[0].id : null;
+  return { ok: true, skipped: null, providerMessageId };
+}
+
+// Mapeamento dos eventos SaaS billing existentes (mesmos kinds/marcos do
+// e-mail saas_billing_email) para templates. Marcos agrupados 7/3/0 =
+// a vencer, -1/-7 = atraso; renewal/rejected sem template: nao inventar.
+export function billingWhatsappTemplate(input: {
+  kind: string;
+  milestone?: number | null;
+  recipientName: string;
+  schoolName: string;
+  dueOn?: string | null;
+}): { template: KlasseWhatsappTemplateKey; params: string[] } | null {
+  const name = String(input.recipientName ?? "").trim() || "Direcção";
+  const school = String(input.schoolName ?? "").trim();
+  if (!school) return null;
+  if (input.kind === "confirmed") {
+    return { template: "pagamento_confirmado", params: [name, school] };
+  }
+  if (input.kind === "charge") {
+    const day = String(input.dueOn ?? "").slice(8, 10).replace(/^0/, "");
+    if (!day) return null;
+    if (input.milestone !== null && input.milestone !== undefined && input.milestone < 0) {
+      return { template: "mensalidade_atraso", params: [name, school, day] };
+    }
+    return { template: "mensalidade_vencer", params: [name, school, day] };
+  }
+  return null;
+}

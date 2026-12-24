@@ -17,6 +17,7 @@ import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-scho
 import { requireFinanceChargeMessages } from "@/lib/school-profile/guards";
 import { sendMail, buildLifecycleReminderEmail, buildKlasseEmailHtml } from "@/lib/mailer";
 import { billingEmailCopy } from "@/lib/billing/subscription-email";
+import { billingWhatsappTemplate, isWhatsappCloudReady, sendKlasseWhatsappTemplate } from "@/lib/server/whatsapp-cloud";
 import { registeredPaymentEmail } from "@/lib/financeiro/manual-email";
 import { outboxErrorCode } from "@/lib/server/outbox-error";
 import { buildOutboxTransition } from "@/lib/server/outbox-transition";
@@ -831,6 +832,29 @@ async function sendSaasBillingEmail(admin: NonNullable<ReturnType<typeof getAdmi
   if(!result.ok)throw new Error("SAAS_BILLING_EMAIL_DELIVERY_FAILED");
 }
 
+async function sendSaasBillingWhatsapp(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent) {
+  // Fail-closed antes de reclamar contexto: sem token/phone-id/enabled,
+  // o evento falha de forma visivel e nada e enviado. Nunca cair para WAHA.
+  if (!isWhatsappCloudReady()) throw new Error("WHATSAPP_CLOUD_DISABLED");
+  const context = await admin.rpc("saas_billing_whatsapp_context", { p_event: event.id });
+  if (context.error) throw new Error("SAAS_BILLING_WHATSAPP_CONTEXT_FAILED");
+  if (context.data?.skip === true) return;
+  const c = context.data;
+  if (!c || c.school_id !== event.escola_id || c.idempotency_key !== event.idempotency_key || typeof c.to !== "string") {
+    throw new Error("SAAS_BILLING_WHATSAPP_CONTEXT_INVALID");
+  }
+  const mapped = billingWhatsappTemplate({
+    kind: c.kind,
+    milestone: c.data?.milestone ?? null,
+    recipientName: c.recipient_name ?? "Direcção",
+    schoolName: c.school_name,
+    dueOn: c.data?.due_on ?? null,
+  });
+  if (!mapped) return;
+  const result = await sendKlasseWhatsappTemplate({ to: c.to, template: mapped.template, params: mapped.params });
+  if (result.skipped) throw new Error("WHATSAPP_CLOUD_DISABLED");
+}
+
 async function sendGradeDeadlineDigestEmail(event: OutboxEvent) {
   const to=event.payload?.to, subject=event.payload?.subject, text=event.payload?.text;
   if(typeof to!=="string"||!to||typeof subject!=="string"||typeof text!=="string")throw new Error("GRADE_DEADLINE_DIGEST_CONTEXT_INVALID");
@@ -888,17 +912,27 @@ async function runOutboxWorker(req: Request) {
   // agendamento não disparar pendências antigas de outros fluxos.
   const topicParam = new URL(req.url).searchParams.get("topic");
   if (topicParam !== null) {
-    if (topicParam !== "grade_deadline_digest_email") {
+    // Allowlist fechada: digest de prazos e WhatsApp SaaS billing.
+    // Nenhum outro topico/fila (incl. WhatsApp antigo) e tocado aqui, e o
+    // topico WhatsApp nunca corre no run completo sem topic explicito.
+    if (topicParam !== "grade_deadline_digest_email" && topicParam !== "saas_billing_whatsapp") {
       return NextResponse.json({ ok: false, error: "topic_not_allowed" }, { status: 400 });
     }
-    const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(event));
+    if (topicParam === "saas_billing_whatsapp" && !isWhatsappCloudReady()) {
+      // Sem reclamar eventos: token/phone-id/enabled em falta nao queima
+      // tentativas nem envia nada.
+      return NextResponse.json({ ok: false, error: "whatsapp_cloud_disabled", topic: topicParam, processed: 0 }, { status: 503 });
+    }
+    const scopedResults = topicParam === "saas_billing_whatsapp"
+      ? await processTopic("saas_billing_whatsapp", event=>sendSaasBillingWhatsapp(admin,event))
+      : await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(event));
     return NextResponse.json({
       ok: true,
       topic: topicParam,
-      processed: gradeDeadlineEmailResults.length,
-      sent: gradeDeadlineEmailResults.filter((r) => r.status === "sent").length,
-      failed: gradeDeadlineEmailResults.filter((r) => r.status === "failed").length,
-      results: gradeDeadlineEmailResults,
+      processed: scopedResults.length,
+      sent: scopedResults.filter((r) => r.status === "sent").length,
+      failed: scopedResults.filter((r) => r.status === "failed").length,
+      results: scopedResults,
     });
   }
 
