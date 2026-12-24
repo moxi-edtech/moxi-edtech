@@ -59,16 +59,16 @@ jobs:
         run: |
           set -euo pipefail
           record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status] | @tsv')"
-          test "$record" = "$(printf '51479129619\tcompleted')"
+          test "$record" = "$(printf '51573547930\tcompleted')"
           # Only deployment identity is certified here. The full read-only
           # regression below is a hard prerequisite, never a waived failure.
-          jobs="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/runs/51479129619/jobs?filter=latest')"
+          jobs="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/runs/51573547930/jobs?filter=latest')"
           jq -e '[.jobs[] | select(.name=="build" or .name=="deploy")] | length==2 and all(.status=="completed" and .conclusion=="success")' <<< "$jobs"
           deploy_job="$(jq -er '.jobs[] | select(.name=="deploy") | .id' <<< "$jobs")"
-          log="$(gh run view 51479129619 --repo moxi-edtech/moxi-edtech --job "$deploy_job" --log)"
-          [[ "$log" == *9ba58e3963fdda62b51dffdeae6f9be5b2df0654* ]]
-          [[ "$log" == *a7626e44-1957-45ad-bad7-1af5d578e96c* ]]
-          [[ "$log" == *0f231984-7365-46a3-8253-0a7647fe0fba* ]]
+          log="$(gh run view 51573547930 --repo moxi-edtech/moxi-edtech --job "$deploy_job" --log)"
+          [[ "$log" == *7f21cafa2d657157fa5c8481b54b5740d50aa72b* ]]
+          [[ "$log" == *bf2b6529-8869-4e87-95b6-f2351c175c24* ]]
+          [[ "$log" == *81d0e6f0-6f12-49fb-b5e5-6ef065c965b2* ]]
           unset log
       - name: Install pinned browser without credentials
         run: |
@@ -77,12 +77,12 @@ jobs:
       - name: Repeat full authenticated access regression before any writes
         env:
           KLASSE_CF_TARGET: homologacao
-          STAGE_HEAD: 9ba58e3963fdda62b51dffdeae6f9be5b2df0654
-          STAGE_APP_VERSION: a7626e44-1957-45ad-bad7-1af5d578e96c
-          STAGE_AUTH_VERSION: 0f231984-7365-46a3-8253-0a7647fe0fba
+          STAGE_HEAD: 7f21cafa2d657157fa5c8481b54b5740d50aa72b
+          STAGE_APP_VERSION: bf2b6529-8869-4e87-95b6-f2351c175c24
+          STAGE_AUTH_VERSION: 81d0e6f0-6f12-49fb-b5e5-6ef065c965b2
           KLASSE_QA_FINANCE: 'false'
           KLASSE_QA_JOINT_SLOT: 'true'
-          STAGE_PR: '896'
+          STAGE_PR: '910'
           KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
