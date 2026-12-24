@@ -2,7 +2,7 @@ import { buildSharedLessonJoinPairs, buildSharedLessonPreview } from "./shared-l
 import { sharedLessonCellJoinPairs } from "./shared-lesson-cell";
 import { formatHorarioTurmaNome, formatTurnoDisplay } from "../../utils/formatters";
 import type { JoinableTurma } from "./shared-lesson-join";
-import { draftPlacement, type JointDraftState } from "./shared-lesson-draft";
+import { draftPlacement, readJointDraft, type JointDraftState } from "./shared-lesson-draft";
 import { readTimetableEditor, type TimetableEditorSnapshot } from "./timetable-editor-contract";
 
 export type JointRosterRow = {
@@ -88,10 +88,22 @@ export async function readJointPeers(scope:{schoolId:string; yearId:string; turm
   const availablePeerIds=peerIds.filter(id=>!linked.peers.has(id));
   for(let i=0;i<availablePeerIds.length;i+=3){
     if(signal?.aborted)throw new Error("Consulta cancelada.");
-    const boards=await Promise.all(availablePeerIds.slice(i,i+3).map(async peerId=>({peerId,peer:await readTimetableEditor({...scope,turmaId:peerId},signal)})));
-    for(const {peerId,peer} of boards){
-      const place=drafting&&at?draftPlacement(peer,subjectId,professorId,{day:at.dia_semana,start:at.inicio,end:at.fim},
-        new Set((peer.joint_candidates??[]).filter(row=>row.joint_with_current&&row.disciplina_id===subjectId).map(row=>row.slot_id))):null;
+    const boards=await Promise.all(availablePeerIds.slice(i,i+3).map(async peerId=>{
+      const peerScope={...scope,turmaId:peerId};
+      const peer=await readTimetableEditor(peerScope,signal);
+      const linkedSlots=new Set((peer.joint_candidates??[]).filter(row=>row.joint_with_current&&row.disciplina_id===subjectId).map(row=>row.slot_id));
+      // O candidato pode ser a âncora do rascunho: nesse lado a coluna da ligação
+      // é nula e joint_candidates só vê horários publicados. Não voltar a mover
+      // uma aula que já foi junta, nem confiar num rascunho de outra revisão.
+      if(drafting&&at&&peer.draft_id&&professorId&&peer.subjects.some(row=>row.id===subjectId&&row.professor_id===professorId)){
+        const peerDraft=await readJointDraft(peerScope,signal);
+        if(!peerDraft||peerDraft.revisoes[peerId]!==peer.revision)throw new Error("O horário mudou. Reabra o quadro.");
+        for(const row of peerDraft.links)if(row.disciplina_id===subjectId)linkedSlots.add(row.slot_id);
+      }
+      return {peerId,peer,linkedSlots};
+    }));
+    for(const {peerId,peer,linkedSlots} of boards){
+      const place=drafting&&at?draftPlacement(peer,subjectId,professorId,{day:at.dia_semana,start:at.inicio,end:at.fim},linkedSlots):null;
       const draftable=place&&!("reason" in place)?place:undefined;
       if(drafting&&!result.originReady){
         if(draftable)result.ready.push({id:peerId,revision:peer.revision,pairs:[],draft:{...draftable,needed:true}});
