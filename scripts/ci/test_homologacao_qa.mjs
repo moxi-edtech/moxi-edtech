@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage,directoryLinkSelector,qaReadRoute} from "./homologacao_qa.mjs";
+import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage,directoryLinkSelector,qaReadRoute,activateDirectoryCards,jointSlotEnabled} from "./homologacao_qa.mjs";
 const id=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 function fixture(){
  let n=0;
@@ -240,4 +240,20 @@ test("directory uses exact fixture identity; read diagnostics expose fixed endpo
  assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/turmas","GET"),"directory");
  assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/turmas","POST"),null);
  assert.equal(qaReadRoute("https://app.klasse.ao/api/escolas/"+id(1)+"/turmas","GET"),null);
+});
+
+test("consolidated joint slot regression includes both Director Geral memberships",()=>{
+ for(const role of ["diretor","diretor_pedagogico","admin_financeiro","secretaria"])assert.equal(jointSlotEnabled(role,"896"),true,role);
+ for(const role of ["admin_escola","professor","aluno"])assert.equal(jointSlotEnabled(role,"896"),false,role);
+ assert.equal(jointSlotEnabled("admin_financeiro","887"),false);
+});
+test("logs the second read-only card click only when really needed",async()=>{
+ for(const scenario of ["already","first","delayed","retry"]){
+  let clicks=0,checks=0;const events=[];
+  const cards={click:async()=>{clicks++;}};
+  const active={count:async()=>{checks++;return scenario==="already"||scenario==="delayed"&&checks>1?1:0;},waitFor:async()=>{if(scenario==="delayed"||scenario==="retry")throw Error("simulated delay");}};
+  await activateDirectoryCards(cards,active,event=>events.push(event));
+  assert.equal(clicks,scenario==="already"?0:scenario==="retry"?2:1);
+  assert.deepEqual(events,["DIRECTORY_CARD_TOGGLE "+({already:"already-active",first:"first-attempt-active",delayed:"first-attempt-delayed",retry:"second-attempt-needed"}[scenario])]);
+ }
 });

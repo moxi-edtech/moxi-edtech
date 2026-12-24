@@ -11,7 +11,8 @@ export const FIXTURE=f;
 export const SLOTS={origin:"08600000-0000-4000-8000-000000001121",move:"08600000-0000-4000-8000-000000001123"};
 const ID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i,REV=/^[a-f0-9]{32}$/;
 const valid=x=>typeof x==="string"&&ID.test(x);
-const roles=["diretor","diretor_pedagogico","secretaria"];
+export const DRAFT_ROLES=["diretor","diretor_pedagogico","admin_financeiro","secretaria"];
+const roles=DRAFT_ROLES;
 const canonical=x=>x===null||typeof x!=="object"?x:Array.isArray(x)?x.map(canonical):Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])]));
 const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 class Qa extends Error{constructor(code){super(code);this.code=code;}}
@@ -93,8 +94,13 @@ export async function openFixtureBoard(session,t,fixture){
  need(["V","W","X","Y"].includes(letter),"UNAPPROVED_ROSTER_SEARCH");
  const p=session.page,suffix=session.role==="secretaria"?"/horarios/quadro":"/operacoes/horarios/quadro";
  await qaPhase("ROSTER_NAVIGATION",()=>p.goto(APP+"/escola/"+fixture.school_id+suffix,{waitUntil:"domcontentloaded",timeout:30000}));
- await qaPhase("ROSTER_HYDRATION",()=>p.locator('[data-timetable-ready="true"]').waitFor({timeout:30000}));
- const row=p.locator('[data-timetable-ready="true"] [data-timetable-class="'+t+'"]:visible');
+ const workspace=p.locator('[data-timetable-ready="true"]');
+ await qaPhase("ROSTER_HYDRATION",()=>workspace.waitFor({timeout:30000}));
+ // Hydration alone does not establish the asynchronous Secretaria roster.
+ // The state filter is rendered only on the loaded, non-error roster.
+ try{await qaPhase("ROSTER_DATA_READY",()=>workspace.getByLabel("Estado do horário",{exact:true}).waitFor({state:"visible",timeout:30000}));}
+ catch(e){console.log("QA_ROSTER_STATE "+session.role+" "+JSON.stringify({loading:await workspace.getByRole("status").filter({hasText:"A carregar turmas…"}).count(),error:await workspace.getByRole("alert").count(),rows:await workspace.locator("[data-timetable-class]:visible").count(),search:await p.getByLabel("Pesquisar turma",{exact:true}).count()}));throw e;}
+ const row=workspace.locator('[data-timetable-class="'+t+'"]:visible');
  if(!(await row.count())){
   // Search the exact synthetic fixture if the paginated roster does not show it.
   const search=p.getByLabel("Pesquisar turma",{exact:true});
@@ -189,9 +195,14 @@ async function runRole(browser,reader,school,access,fixture,role){
   await identity(reader,session,access);
   let sa=await read(session,access,a),sb=await read(session,access,b);
   need(!sa.draft_id&&!sb.draft_id&&!sa.items.length&&!sb.items.length,"DIRTY_FIXTURE");
-  await mutate(session,access,"POST",board,boardBody(session,a,sa,SLOTS.origin));
-  sa=await read(session,access,a);assertAt(sa,SLOTS.origin);
+  // Exercise the actual first save from an empty class, not an HTTP seed.
   const editor=await openBoard(session,a);
+  const empty=editor.getByRole("group",{name:/Terça.*07:30.*08:15.*tempo livre/});
+  const select=empty.getByRole("combobox");
+  await qaPhase("DRAFT_FIRST_ENTRY",()=>select.locator('option[value="'+f.subject+'"]').waitFor({state:"attached",timeout:20000}));
+  await qaPhase("DRAFT_FIRST_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.origin),()=>select.selectOption({value:f.subject},{timeout:15000})));
+  sa=await read(session,access,a);assertAt(sa,SLOTS.origin);
+  console.log("PASS "+role+" initial-ui-save-reread");
   const source=editor.getByRole("group",{name:/Terça.*07:30.*08:15.*História/});
   const dest=editor.getByRole("group",{name:/Terça.*09:10.*09:55.*tempo livre/});
   await qaPhase("MOVE_SOURCE",()=>source.getByRole("button",{name:"Mover aula",exact:true}).click());

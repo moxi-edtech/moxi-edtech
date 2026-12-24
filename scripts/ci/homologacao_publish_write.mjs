@@ -107,8 +107,8 @@ async function uiWrite(s,access,relative,b,click){
  catch(e){if(rejected)throw new Qa("UI_WRITE_INTENT_MISMATCH");throw e;}
  finally{await s.context.unroute(url,handler);}
 }
-async function uiPublish(s,access,t,body,jointMode=false){
- const editor=await open(s,t);
+async function uiPublish(s,access,t,body,jointMode=false,openEditor=null){
+ const editor=openEditor??await open(s,t);
  await qaPhase("PUBLISH_OPEN_CONFIRM",()=>editor.getByRole("button",{name:/^(Publicar|Republicar) horário$/}).click());
  const modal=s.page.getByRole("dialog").filter({hasText:"Publicar horário?"}).last();
  await qaPhase("PUBLISH_CONFIRM_VISIBLE",()=>modal.waitFor({timeout:20000}));
@@ -182,10 +182,14 @@ async function jointTest(s,reader,access){
  const a=s.ids.anchor,b=s.ids.target,beforeA=await official(reader,a,normalItems("anchor")),beforeB=await official(reader,b,normalItems("target"));
  await saveDraft(s,access,a,normalItems("anchor"));
  s.scope.phase="join";
+ // One slot-driven editing session: the production panel reloads this editor
+ // after a successful join. Do not reload the entire roster between slots.
+ const editor=await open(s,a);
+ await qaPhase("JOINT_DAY_MODE",()=>editor.getByRole("button",{name:"Por dia",exact:true}).click());
+ await qaPhase("JOINT_WEDNESDAY",()=>editor.getByRole("button",{name:"Quarta",exact:true}).click());
  for(const [i,slotId] of PLAN.anchor.entries()){
   const sa=await read(s,access,a),sb=await read(s,access,b);
   const originHours=["07:30","08:20","09:10"],endHours=["08:15","09:05","09:55"];
-  const editor=await open(s,a);await qaPhase("JOINT_DAY_MODE",()=>editor.getByRole("button",{name:"Por dia",exact:true}).click());await qaPhase("JOINT_WEDNESDAY",()=>editor.getByRole("button",{name:"Quarta",exact:true}).click());
   const cell=editor.getByRole("group",{name:new RegExp("Quarta.*"+originHours[i]+".*"+endHours[i]+".*História")});
   await qaPhase("JOINT_OPEN",()=>cell.getByRole("button",{name:"Juntar com outra turma",exact:true}).click());
   const panel=editor.getByRole("region",{name:"Juntar com outra turma",exact:true});
@@ -195,6 +199,9 @@ async function jointTest(s,reader,access){
   const body={acao:"rascunho_juntar",expected_actor_id:s.scope.actor,expected_school_id:F.school_id,ano_letivo_id:F.year,turma_id:a,disciplina_id:F.subject,slot_id:slotId,sala_id:null,turmas:[{turma_id:b,from_slot_id:from}],revisoes:revisions(s,sa,sb)};
   console.log("QA_PHASE JOINT_DRAFT_SAVE_"+(i+1)+" START");
   await qaPhase("JOINT_DRAFT_SAVE",()=>uiWrite(s,access,joint,body,()=>panel.getByRole("button",{name:"Juntar",exact:true}).click()));
+  await qaPhase("JOINT_PANEL_CLOSED",()=>panel.waitFor({state:"hidden",timeout:30000}));
+  const joined=await read(s,access,a,"draft");
+  need(joined.links.length===i+1&&PLAN.anchor.slice(0,i+1).every(slot=>joined.links.some(link=>link.slot_id===slot&&link.turma_id===b)),"JOINT_TIME_NOT_PERSISTED");
   console.log("PASS joint-draft-time-"+(i+1));
  }
  const sa=await read(s,access,a),sb=await read(s,access,b);
@@ -203,7 +210,7 @@ async function jointTest(s,reader,access){
  need(draft.links.length===3&&draft.links.every(x=>x.turma_id===b&&PLAN.anchor.includes(x.slot_id))&&draft.publicar.length===2&&same(draft.revisoes,revisions(s,sa,sb)),"JOINT_PUBLICATION_SCOPE");
  s.scope.phase="joint-publish";
  console.log("QA_PHASE JOINT_PUBLISH START");
- await uiPublish(s,access,a,{acao:"rascunho_publicar",expected_actor_id:s.scope.actor,expected_school_id:F.school_id,ano_letivo_id:F.year,turma_id:a,revisoes:revisions(s,sa,sb)},true);
+ await uiPublish(s,access,a,{acao:"rascunho_publicar",expected_actor_id:s.scope.actor,expected_school_id:F.school_id,ano_letivo_id:F.year,turma_id:a,revisoes:revisions(s,sa,sb)},true,editor);
  const va=await read(s,access,a),vb=await read(s,access,b);
  need(va.official_id&&vb.official_id&&va.official_id!==beforeA&&vb.official_id!==beforeB&&!va.draft_id&&!vb.draft_id,"TWO_OFFICIALS_NOT_PERSISTED");
  const g=(await read(s,access,a,"group")).group;assertJointGroup(s,g);

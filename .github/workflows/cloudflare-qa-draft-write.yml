@@ -89,7 +89,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/ci/homologacao_qa.mjs | tee "$RUNNER_TEMP/qa-read-gate.log"
-          grep -Fx 'Authenticated staging QA: 126/126 checks passed; failures=0' "$RUNNER_TEMP/qa-read-gate.log"
+          grep -Fx 'Authenticated staging QA: 128/128 checks passed; failures=0' "$RUNNER_TEMP/qa-read-gate.log"
       - name: Scoped draft browser certification
         if: inputs.confirm_draft_write
         env:
