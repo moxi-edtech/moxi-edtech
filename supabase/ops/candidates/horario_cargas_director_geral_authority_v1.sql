@@ -71,8 +71,10 @@ BEGIN
  OR NOT has_function_privilege('authenticated',target,'EXECUTE')
  OR NOT has_function_privilege('service_role',target,'EXECUTE')
  THEN RAISE EXCEPTION 'CARGAS_CONTRACT_ACL_DRIFT'; END IF;
- IF to_regprocedure('klasse_private.institutional_membership_context(uuid,boolean,text[])') IS NULL
- THEN RAISE EXCEPTION 'CARGAS_AUTHORITY_MISSING'; END IF;
+ IF (SELECT md5(prosrc) FROM pg_proc
+     WHERE oid=to_regprocedure('klasse_private.institutional_membership_context(uuid,boolean,text[])'))
+     IS DISTINCT FROM '491971b62428546b0a8c7958005b1f07'
+ THEN RAISE EXCEPTION 'CARGAS_AUTHORITY_DRIFT'; END IF;
  IF md5(previous.prosrc)=new_hash THEN RETURN; END IF;
  IF md5(previous.prosrc)<>old_hash
  OR (length(previous.prosrc)-length(replace(previous.prosrc,old_block,'')))/length(old_block)<>1
