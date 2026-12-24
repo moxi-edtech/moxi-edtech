@@ -538,3 +538,12 @@ test("moving a break on one day does not remove a lesson in the same row on anot
  assert.equal(slotLookup["Quarta-2"],undefined);
  assert.equal(slotLookup["Terça-2"],"lesson");
 });
+
+test("director timetable roster opens the existing modal locally under the institutional permission guard",()=>{
+ const host=readFileSync("src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx","utf8");
+ assert.match(host,/const timetableTurma=\(area==="turmas"\|\|area==="horarios"\)&&canReadTimetables&&canEditTimetable/);
+ assert.match(host,/const openRosterTimetable=\(id:string\)=>\{[\s\S]*?if\(!canReadTimetables\|\|!canEditTimetable\)\{navigate\(rosterHref\(rosterPage,id\)\);return;\}[\s\S]*?setTimetableTurmaId\(id\);/);
+ assert.match(host,/<HorariosWorkspace[^\n]*onOpen=\{openRosterTimetable\}/);
+ assert.match(host,/<ModalShell open size="workspace" mobileFullscreen title=\{jointTurmaLabel\(timetableTurma\)\}/);
+ assert.match(host,/onRestoreFocus=\{\(\)=>\{const trigger=timetableTriggerRef.current/);
+});
