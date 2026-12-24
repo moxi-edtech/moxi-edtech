@@ -312,3 +312,76 @@ test("claim: falha DG/DP não reclama; sucesso e notified:0 reclamam", async () 
     assert.equal(claims, shouldClaim ? 1 : 0);
   }
 });
+
+test("renderer clientes: ghost MSO, bgcolor, CTA em célula, preheader", () => {
+  const report = buildAcademicReport(input([pauta()]));
+  const rendered = renderAcademicEmail({
+    kind: "academic_email_report", version: 1, audience: "professor",
+    to: "p@escola.ao", subject: "s", todayLuanda: "2026-12-20",
+    report: reportForProfessor(report), professor: report.professores.lista[0],
+  });
+  // Outlook Windows (Word) ignora max-width: ghost table fixa 600px.
+  assert.match(rendered.html, /<!--\[if mso\]><table role="presentation" width="600"/);
+  assert.match(rendered.html, /<!--\[if mso\]><\/td><\/tr><\/table><!\[endif\]-->/);
+  assert.match(rendered.html, /bgcolor="#ffffff"/);
+  assert.match(rendered.html, /bgcolor="#E3B23C"/);
+  assert.match(rendered.html, /mso-padding-alt:12px 24px/);
+  assert.match(rendered.html, /<title>As suas notas do 2\.º trimestre<\/title>/);
+  assert.match(rendered.html, /mso-hide:all/);
+  assert.match(rendered.html, /x-apple-disable-message-reformatting/);
+});
+
+test("renderer dark/mobile: color-scheme, media queries, métricas 2x2", () => {
+  const report = buildAcademicReport(input([pauta()]));
+  const { report: direccao } = reportForDireccao(report);
+  const rendered = renderAcademicEmail({
+    kind: "academic_email_report", version: 1, audience: "direccao",
+    to: "dg@escola.ao", subject: "s", todayLuanda: "2026-12-20", report: direccao,
+  });
+  assert.match(rendered.html, /name="color-scheme" content="light dark"/);
+  assert.match(rendered.html, /name="supported-color-schemes" content="light dark"/);
+  assert.match(rendered.html, /@media \(prefers-color-scheme:dark\)/);
+  assert.match(rendered.html, /\[data-ogsc\] \.k-text/);
+  assert.match(rendered.html, /@media only screen and \(max-width:480px\)/);
+  // 4 métricas em 2 linhas (2x2), nunca 4 em linha a transbordar.
+  const metricRows = rendered.html.match(/<tr>(?:<td class="k-metric"[^>]*>.*?<\/td>)+<\/tr>/g) ?? [];
+  assert.equal(metricRows.length, 2);
+  for (const row of metricRows) {
+    assert.equal((row.match(/class="k-metric"/g) ?? []).length, 2);
+  }
+  assert.match(rendered.html, /overflow-wrap:break-word/);
+});
+
+test("renderer clipping: 500 pendências ficam abaixo do corte do Gmail", () => {
+  const pautas = Array.from({ length: 500 }, () => pauta());
+  const report = buildAcademicReport(input(pautas));
+  const rendered = renderAcademicEmail({
+    kind: "academic_email_report", version: 1, audience: "professor",
+    to: "p@escola.ao", subject: "s", todayLuanda: "2026-12-20",
+    report: reportForProfessor(report), professor: report.professores.lista[0],
+  });
+  // Gmail corta aos ~102 KB; sem tecto seriam ~221 KB e o CTA sumia.
+  assert.ok(Buffer.byteLength(rendered.html) < 90_000,
+    `html ${Buffer.byteLength(rendered.html)} bytes`);
+  assert.equal((rendered.html.match(/<td class="k-row k-action"/g) ?? []).length, 50);
+  assert.equal((rendered.text.match(/^- /gm) ?? []).length, 50);
+  assert.match(rendered.html, /E mais 450 pautas por concluir/);
+  assert.match(rendered.text, /E mais 450 pautas por concluir/);
+  // CTA e rodapé sobrevivem (ficam depois das linhas).
+  assert.match(rendered.html, /www\.klasse\.ao/);
+});
+
+test("renderer barra: extremos 0%/100% sem célula de largura zero", () => {
+  for (const [preenchidos, cor] of [[0, "#e2e8f0"], [64, "#1F6B3B"]] as const) {
+    const report = buildAcademicReport(input([
+      pauta({ componentesPreenchidos: preenchidos, notasEmFalta: 64 - preenchidos }),
+    ]));
+    const rendered = renderAcademicEmail({
+      kind: "academic_email_report", version: 1, audience: "professor",
+      to: "p@escola.ao", subject: "s", todayLuanda: "2026-12-20",
+      report: reportForProfessor(report), professor: report.professores.lista[0],
+    });
+    assert.doesNotMatch(rendered.html, /width="0%"/);
+    assert.match(rendered.html, new RegExp(`width="100%" bgcolor="${cor}"`));
+  }
+});

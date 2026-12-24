@@ -10,10 +10,24 @@ import { formatTurmaNomeCompleto } from "./professor-digest";
 /**
  * Renderer partilhado do relatório académico (Direcção e professor).
  * HTML de e-mail: tabelas, estilos inline, 600px, sem JavaScript, sem
- * SVG, sem imagens e sem runtime de CSS — funciona com imagens
- * desligadas e em modo escuro (fundo branco explícito no cartão).
+ * SVG e sem imagens — idêntico com imagens desligadas.
+ * Clientes (auditoria 24/12, sem envio real — não homologado):
+ * - Outlook Windows (motor Word): ghost table MSO de 600px, `bgcolor`
+ *   redundante e CTA em célula de tabela (padding no <a> é ignorado).
+ * - Mobile: métricas da Direcção em 2×2 (4 colunas transbordam a
+ *   375px), padding do cartão reduzido por media query, quebra de
+ *   palavras longas. A media query é melhoria progressiva: sem ela o
+ *   layout inline continua legível.
+ * - Modo escuro: `color-scheme: light dark` + bloco
+ *   `prefers-color-scheme` e selectores Outlook.com `[data-ogsc]`.
+ *   Clientes que ignoram <style> ou invertem por conta própria
+ *   (Gmail Android) ficam com a inversão deles — contraste alto
+ *   mantém legibilidade, mas só caixa real prova o resultado.
+ * - Gmail corta HTML aos ~102 KB: o professor mostra no máximo
+ *   MAX_PENDENCIAS_RENDER linhas + restantes no portal (a validação
+ *   do payload aceita 500; sem tecto seriam ~221 KB).
  * Design System KLASSE: verde #1F6B3B, dourado #E3B23C.
- * O text/plain transporta os mesmos dados.
+ * O text/plain transporta os mesmos dados (com o mesmo tecto).
  */
 
 const VERDE = "#1F6B3B";
@@ -22,6 +36,38 @@ const TEXTO = "#020617";
 const MUTED = "#475569";
 const BORDA = "#e2e8f0";
 const FUNDO = "#f8fafc";
+
+/** Tecto de linhas do professor: ~50 × 0,5 KB ≪ corte do Gmail. */
+export const MAX_PENDENCIAS_RENDER = 50;
+
+/**
+ * Melhorias progressivas (mobile + dark). Tudo o que é essencial vai
+ * inline; clientes que removem <style> degradam para o layout claro.
+ */
+const STYLE_BLOCK = `<style>`
+  + `@media only screen and (max-width:480px){`
+  + `.k-pad{padding:20px !important;}`
+  + `.k-h1{font-size:20px !important;}`
+  + `.k-action{white-space:normal !important;}`
+  + `}`
+  + `@media (prefers-color-scheme:dark){`
+  + `.k-bg{background:#020617 !important;}`
+  + `.k-card{background:#0f172a !important;border-color:#334155 !important;}`
+  + `.k-text{color:#f1f5f9 !important;}`
+  + `.k-muted{color:#94a3b8 !important;}`
+  + `.k-verde{color:#4ade80 !important;}`
+  + `.k-metric{background:#1e293b !important;border-color:#334155 !important;}`
+  + `.k-row{border-bottom-color:#334155 !important;}`
+  + `.k-track{background:#334155 !important;}`
+  + `.k-footer{border-top-color:#334155 !important;}`
+  + `}`
+  // Outlook.com/Outlook novo em dark marcam o que inverteram.
+  + `[data-ogsc] .k-text{color:#f1f5f9 !important;}`
+  + `[data-ogsc] .k-muted{color:#94a3b8 !important;}`
+  + `[data-ogsc] .k-verde{color:#4ade80 !important;}`
+  + `[data-ogsb] .k-card{background:#0f172a !important;}`
+  + `[data-ogsb] .k-metric{background:#1e293b !important;}`
+  + `</style>`;
 
 export function escapeHtml(value: string): string {
   return value
@@ -45,31 +91,51 @@ function dataLegivel(iso: string): string {
 function progressBarHtml(percent: number | null): string {
   if (percent === null) return "";
   const filled = Math.max(0, Math.min(100, percent));
+  // Sem célula de 0%: o &nbsp; ganhava largura mínima e mostrava uma
+  // nesga da cor errada nos extremos 0%/100%.
+  const cell = (width: number, color: string, cls: string, radius: string) =>
+    `<td class="${cls}" width="${width}%" bgcolor="${color}" `
+    + `style="background:${color};height:10px;border-radius:${radius};`
+    + `font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</td>`;
+  const cells = filled === 0
+    ? cell(100, BORDA, "k-track", "5px")
+    : filled === 100
+      ? cell(100, VERDE, "", "5px")
+      : cell(filled, VERDE, "", "5px 0 0 5px")
+        + cell(100 - filled, BORDA, "k-track", "0 5px 5px 0");
   return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:8px 0 4px;"><tr>`
-    + `<td width="${filled}%" style="background:${VERDE};height:10px;border-radius:5px 0 0 5px;font-size:0;line-height:0;">&nbsp;</td>`
-    + `<td width="${100 - filled}%" style="background:${BORDA};height:10px;border-radius:0 5px 5px 0;font-size:0;line-height:0;">&nbsp;</td>`
-    + `</tr></table>`;
+    + cells + `</tr></table>`;
 }
 
 function metricCell(label: string, value: string): string {
-  return `<td align="center" style="padding:10px 6px;border:1px solid ${BORDA};border-radius:12px;background:${FUNDO};">`
-    + `<div style="font-size:20px;font-weight:bold;color:${VERDE};">${escapeHtml(value)}</div>`
-    + `<div style="font-size:12px;color:${MUTED};">${escapeHtml(label)}</div></td>`;
+  return `<td class="k-metric" align="center" bgcolor="${FUNDO}" `
+    + `style="padding:10px 6px;border:1px solid ${BORDA};border-radius:12px;background:${FUNDO};">`
+    + `<div class="k-verde" style="font-size:20px;font-weight:bold;color:${VERDE};">${escapeHtml(value)}</div>`
+    + `<div class="k-muted" style="font-size:12px;color:${MUTED};overflow-wrap:break-word;">${escapeHtml(label)}</div></td>`;
+}
+
+function metricsTable(cells: string[][]): string {
+  const rows = cells.map((row) => `<tr>${row.join("")}</tr>`).join("");
+  return `<table role="presentation" width="100%" cellspacing="6" cellpadding="0" style="border-collapse:separate;">${rows}</table>`;
 }
 
 function sectionTitle(text: string): string {
-  return `<h2 style="font-size:16px;color:${VERDE};margin:24px 0 8px;">${escapeHtml(text)}</h2>`;
+  return `<h2 class="k-verde" style="font-size:16px;color:${VERDE};margin:24px 0 8px;">${escapeHtml(text)}</h2>`;
 }
 
 function paragraph(text: string): string {
-  return `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:${TEXTO};">${escapeHtml(text)}</p>`;
+  return `<p class="k-text" style="margin:0 0 12px;font-size:14px;line-height:1.6;color:${TEXTO};overflow-wrap:break-word;">${escapeHtml(text)}</p>`;
 }
 
 function ctaHtml(label: string, url: string | null): string {
   if (!url) return "";
-  return `<p style="margin:24px 0;text-align:center;"><a href="${escapeHtml(url)}" `
-    + `style="display:inline-block;background:${DOURADO};color:${TEXTO};text-decoration:none;`
-    + `padding:12px 24px;border-radius:12px;font-weight:bold;font-size:14px;">${escapeHtml(label)}</a></p>`;
+  // Célula de tabela com bgcolor: o Outlook Word ignora padding e
+  // inline-block no <a>, mas respeita padding/fundo da célula.
+  return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px auto;"><tr>`
+    + `<td align="center" bgcolor="${DOURADO}" style="background:${DOURADO};border-radius:12px;">`
+    + `<a href="${escapeHtml(url)}" style="display:inline-block;color:${TEXTO};text-decoration:none;`
+    + `padding:12px 24px;font-weight:bold;font-size:14px;mso-padding-alt:12px 24px;">${escapeHtml(label)}</a>`
+    + `</td></tr></table>`;
 }
 
 function pautaLine(pauta: AcademicPautaRow): string {
@@ -100,22 +166,36 @@ function shell(args: {
   bodyHtml: string;
   bodyText: string[];
 }): { html: string; text: string } {
-  const html = `<!doctype html><html lang="pt"><head><meta charset="utf-8" />`
+  const html = `<!doctype html><html lang="pt" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta charset="utf-8" />`
     + `<meta name="viewport" content="width=device-width,initial-scale=1" />`
-    + `<meta name="color-scheme" content="light" /></head>`
-    + `<body style="margin:0;background:${FUNDO};color:${TEXTO};font-family:Arial,Helvetica,sans-serif;">`
-    + `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${FUNDO};"><tr>`
+    + `<meta name="color-scheme" content="light dark" />`
+    + `<meta name="supported-color-schemes" content="light dark" />`
+    + `<meta name="x-apple-disable-message-reformatting" />`
+    + `<title>${escapeHtml(args.title)}</title>`
+    + `<!--[if mso]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->`
+    + STYLE_BLOCK + `</head>`
+    + `<body class="k-bg" style="margin:0;background:${FUNDO};color:${TEXTO};font-family:Arial,Helvetica,sans-serif;">`
+    // Preheader desenhado: é o que a caixa de entrada mostra a seguir
+    // ao assunto, em vez de puxar o corpo do e-mail.
+    + `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${FUNDO};">${escapeHtml(args.subtitle)}${"&zwnj;&nbsp;".repeat(30)}</div>`
+    + `<table class="k-bg" role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="${FUNDO}" style="background:${FUNDO};"><tr>`
     + `<td align="center" style="padding:24px 12px;">`
-    + `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid ${BORDA};border-radius:12px;">`
-    + `<tr><td style="padding:28px;">`
-    + `<p style="margin:0 0 4px;"><span style="color:${VERDE};font-size:24px;font-weight:bold;letter-spacing:0.5px;">KLASSE</span></p>`
-    + `<h1 style="font-size:22px;line-height:1.3;color:${VERDE};margin:0 0 4px;">${escapeHtml(args.title)}</h1>`
-    + `<p style="margin:0 0 16px;font-size:14px;color:${MUTED};">${escapeHtml(args.subtitle)}</p>`
+    // Ghost table MSO: o Outlook Word ignora max-width e esticava o
+    // cartão para a largura do painel; os outros clientes ignoram o
+    // comentário condicional e usam a tabela fluida de 600px.
+    + `<!--[if mso]><table role="presentation" width="600" cellspacing="0" cellpadding="0"><tr><td><![endif]-->`
+    + `<table class="k-card" role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="max-width:600px;background:#ffffff;border:1px solid ${BORDA};border-radius:12px;">`
+    + `<tr><td class="k-pad" style="padding:28px;">`
+    + `<p style="margin:0 0 4px;"><span class="k-verde" style="color:${VERDE};font-size:24px;font-weight:bold;letter-spacing:0.5px;">KLASSE</span></p>`
+    + `<h1 class="k-verde k-h1" style="font-size:22px;line-height:1.3;color:${VERDE};margin:0 0 4px;overflow-wrap:break-word;">${escapeHtml(args.title)}</h1>`
+    + `<p class="k-muted" style="margin:0 0 16px;font-size:14px;color:${MUTED};overflow-wrap:break-word;">${escapeHtml(args.subtitle)}</p>`
     + args.bodyHtml
-    + `<p style="border-top:1px solid ${BORDA};padding-top:16px;margin:24px 0 0;color:${MUTED};font-size:12px;line-height:1.6;">`
-    + `KLASSE · Plataforma de Gestão Escolar · <a href="https://www.klasse.ao" style="color:${VERDE};text-decoration:none;">www.klasse.ao</a>`
+    + `<p class="k-muted k-footer" style="border-top:1px solid ${BORDA};padding-top:16px;margin:24px 0 0;color:${MUTED};font-size:12px;line-height:1.6;">`
+    + `KLASSE · Plataforma de Gestão Escolar · <a class="k-verde" href="https://www.klasse.ao" style="color:${VERDE};text-decoration:none;">www.klasse.ao</a>`
     + `<br />© 2026 Moxi Soluções. Todos os direitos reservados.</p>`
-    + `</td></tr></table></td></tr></table></body></html>`;
+    + `</td></tr></table>`
+    + `<!--[if mso]></td></tr></table><![endif]-->`
+    + `</td></tr></table></body></html>`;
   const text = [
     "KLASSE",
     args.title,
@@ -177,14 +257,18 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
     + `${report.pautas.semAlunos} sem alunos (total ${report.pautas.total}).`;
   text.push(pautasLine, "");
   html.push(sectionTitle("Pautas"));
-  html.push(
-    `<table role="presentation" width="100%" cellspacing="6" cellpadding="0" style="border-collapse:separate;"><tr>`
-    + metricCell("Concluídas", String(report.pautas.concluidas))
-    + metricCell("Preenchidas por concluir", String(report.pautas.porConcluir))
-    + metricCell("Notas pendentes", String(report.pautas.notasPendentes))
-    + metricCell("Indisponíveis", String(report.pautas.indisponivel))
-    + `</tr></table>`,
-  );
+  // 2×2 e não 4 em linha: a 375px cada célula ficava com ~52px úteis
+  // e «Indisponíveis» (~82px) transbordava. Em 2×2 cabem a 320px.
+  html.push(metricsTable([
+    [
+      metricCell("Concluídas", String(report.pautas.concluidas)),
+      metricCell("Preenchidas por concluir", String(report.pautas.porConcluir)),
+    ],
+    [
+      metricCell("Notas pendentes", String(report.pautas.notasPendentes)),
+      metricCell("Indisponíveis", String(report.pautas.indisponivel)),
+    ],
+  ]));
   html.push(paragraph(`Sem alunos: ${report.pautas.semAlunos}. Total de pautas: ${report.pautas.total}.`));
 
   if (report.componentes.emFalta !== null || report.alunosSemNotasPautas !== null) {
@@ -220,8 +304,8 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
         + (prof.alunosSemNotasPautas !== null
           ? ` · ${prof.alunosSemNotasPautas} alunos sem notas no conjunto das pautas` : "");
       text.push(`- ${nome}: ${detalhe}`);
-      return `<tr><td style="padding:8px;border-bottom:1px solid ${BORDA};font-size:14px;">${escapeHtml(nome)}</td>`
-        + `<td style="padding:8px;border-bottom:1px solid ${BORDA};font-size:14px;color:${MUTED};">${escapeHtml(detalhe)}</td></tr>`;
+      return `<tr><td class="k-text k-row" style="padding:8px;border-bottom:1px solid ${BORDA};font-size:14px;color:${TEXTO};overflow-wrap:break-word;">${escapeHtml(nome)}</td>`
+        + `<td class="k-muted k-row" style="padding:8px;border-bottom:1px solid ${BORDA};font-size:14px;color:${MUTED};overflow-wrap:break-word;">${escapeHtml(detalhe)}</td></tr>`;
     });
     html.push(sectionTitle("Quem falta (prioritários)"));
     html.push(
@@ -286,30 +370,37 @@ function renderProfessor(payload: AcademicEmailPayload): Rendered {
     + `${prof.preenchidasPorConcluir} preenchidas por concluir · `
     + `${prof.pendentes} com notas pendentes (total ${prof.pautasAccionaveis}).`;
   text.push(pautasLine, "");
-  html.push(
-    `<table role="presentation" width="100%" cellspacing="6" cellpadding="0" style="border-collapse:separate;"><tr>`
-    + metricCell("Concluídas", String(prof.concluidas))
-    + metricCell("Preenchidas por concluir", String(prof.preenchidasPorConcluir))
-    + metricCell("Notas pendentes", String(prof.pendentes))
-    + `</tr></table>`,
-  );
+  html.push(metricsTable([[
+    metricCell("Concluídas", String(prof.concluidas)),
+    metricCell("Preenchidas por concluir", String(prof.preenchidasPorConcluir)),
+    metricCell("Notas pendentes", String(prof.pendentes)),
+  ]]));
 
   if (prof.pendencias.length > 0) {
     text.push("Por concluir:");
-    const rows = prof.pendencias.map((pauta) => {
+    // Tecto anti-corte do Gmail (~102 KB): acima de 50 linhas o resto
+    // fica no portal, como a Direcção já faz com os prioritários.
+    const visiveis = prof.pendencias.slice(0, MAX_PENDENCIAS_RENDER);
+    const restantes = prof.pendencias.length - visiveis.length;
+    const rows = visiveis.map((pauta) => {
       const line = pautaLine(pauta);
       const accao = pauta.estado === "por_concluir" ? "Concluir pauta" : "Lançar notas";
       text.push(`- ${line}${pauta.lancarUrl ? `\n  ${accao}: ${pauta.lancarUrl}` : ` (${accao})`}`);
       const link = pauta.lancarUrl
-        ? `<a href="${escapeHtml(pauta.lancarUrl)}" style="color:${VERDE};font-weight:bold;text-decoration:none;">${accao}</a>`
+        ? `<a class="k-verde" href="${escapeHtml(pauta.lancarUrl)}" style="color:${VERDE};font-weight:bold;text-decoration:none;">${accao}</a>`
         : escapeHtml(accao);
-      return `<tr><td style="padding:8px;border-bottom:1px solid ${BORDA};font-size:14px;">${escapeHtml(line)}</td>`
-        + `<td align="right" style="padding:8px;border-bottom:1px solid ${BORDA};font-size:14px;white-space:nowrap;">${link}</td></tr>`;
+      return `<tr><td class="k-text k-row" style="padding:8px;border-bottom:1px solid ${BORDA};font-size:14px;color:${TEXTO};overflow-wrap:break-word;">${escapeHtml(line)}</td>`
+        + `<td class="k-row k-action" align="right" style="padding:8px;border-bottom:1px solid ${BORDA};font-size:14px;white-space:nowrap;">${link}</td></tr>`;
     });
     html.push(sectionTitle("Por concluir"));
     html.push(
       `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">${rows.join("")}</table>`,
     );
+    if (restantes > 0) {
+      const line = `E mais ${restantes} ${restantes === 1 ? "pauta" : "pautas"} por concluir — veja a lista completa no portal.`;
+      text.push(line);
+      html.push(paragraph(line));
+    }
     text.push("");
   }
 

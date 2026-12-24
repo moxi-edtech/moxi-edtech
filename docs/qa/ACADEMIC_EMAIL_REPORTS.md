@@ -115,9 +115,18 @@ criada. Concorrência: claim da outbox existente (25) e dedupe por
 
 `docs/qa/academic-email-reports/`: Direcção, professor 99%, professor
 sem notas, preenchido por concluir, escola sem pendências (HTML +
-texto). Estrutura validada localmente: tabelas/inline, 600px, sem
-imagens/JS/SVG, fundo branco explícito (modo escuro), viewport mobile.
-Gmail/Outlook/Apple reais **não** exercidos — sem envio real neste brief.
+texto; 6,6–9,7 KB). Auditoria de clientes 24/12 (estática, sem envio):
+ghost table MSO 600px + `bgcolor` + CTA em célula (Outlook Windows/
+Word ignora `max-width` e padding no `<a>`); métricas da Direcção em
+2×2 (4 em linha transbordavam a 375px) + media query ≤480px;
+`color-scheme: light dark` + `prefers-color-scheme` + `[data-ogsc]`
+para dark (Gmail Android inverte por conta própria — não controlado);
+tecto de 50 linhas no professor + «e mais N no portal» (500 pendências
+eram ~221 KB e o Gmail corta aos ~102 KB; agora pior caso ~33 KB);
+preheader, `<title>`, barra sem célula de 0%. Testes de regressão em
+`academic-email-report.spec.ts`. Gmail/Outlook/Apple reais **não**
+exercidos — sem caixas de teste autorizadas, isto é construção
+defensiva, não homologação em cliente.
 
 ## Rollout / rollback
 
