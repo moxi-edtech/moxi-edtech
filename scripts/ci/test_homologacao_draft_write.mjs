@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {guard,FIXTURE as f,SLOTS,DRAFT_ROLES,rosterAction,qaPhase,openFixtureBoard} from "./homologacao_draft_write.mjs";
+import {guard,FIXTURE as f,SLOTS,DRAFT_ROLES,rosterAction,qaPhase,openFixtureBoard,wireRow,draftIntentDiagnostic} from "./homologacao_draft_write.mjs";
 import {APP} from "./homologacao_qa.mjs";
 const a="f0000000-0000-4000-8000-000000000001",b="f0000000-0000-4000-8000-000000000002",v="f0000000-0000-4000-8000-000000000003",actor="f0000000-0000-4000-8000-000000000004";
 const scope={school:f.school_id,role:"diretor_pedagogico",actor,ids:{anchor:a,target:b},testDrafts:new Map()};
@@ -45,4 +45,22 @@ test("fixture navigation rejects unknown classes and emits only fixed diagnostic
  await assert.rejects(openFixtureBoard({ids:{anchor:a,target:b}},v,f),/ROSTER_OUTSIDE_FIXTURE/);
  await assert.rejects(qaPhase("ROSTER_ACTION",async()=>{const e=Error("arbitrary private page content");e.name="TimeoutError";throw e;}),/ROSTER_ACTION_TIMEOUT/);
  assert.equal(await qaPhase("ROSTER_ACTION",async()=>42),42);
+});
+
+test("new cell payload omits optional joint pointer; exact intent remains mandatory",()=>{
+ for(const role of DRAFT_ROLES){
+  const s={...scope,role};
+  for(const slot of Object.values(SLOTS)){
+   const fresh={...body,items:[wireRow(slot)]},persisted={...body,items:[{...wireRow(slot),aula_conjunta_turma_id:null}]};
+   assert.equal(check(s,"POST",board,fresh),true);
+   assert.equal(check(s,"POST",board,persisted),true);
+   assert.equal(check(s,"POST",board,fresh,intent("POST",board,persisted)),false);
+   for(const item of [{...wireRow(slot),aula_conjunta_turma_id:b},{...wireRow(slot),sala_id:v},{...wireRow(slot),professor_id:v},{...wireRow(slot),extra:true}])assert.equal(check(s,"POST",board,{...body,items:[item]}),false);
+  }
+ }
+ const actual={...body,items:[wireRow(SLOTS.origin)]};
+ const d=draftIntentDiagnostic(actual,body,false);
+ assert.equal(d.jointPointerPresent,false);assert.equal(d.jointPointerExpected,true);assert.equal(d.firstItem.aula_conjunta_turma_id,false);
+ assert.equal(d.firstItem.slot_id,true);assert.equal(d.fields.expected_actor_id,true);
+ assert.ok(!JSON.stringify(d).includes(actor));assert.ok(!JSON.stringify(d).includes(f.teacher));
 });
