@@ -7,6 +7,7 @@ import path from "node:path";
 import {setTimeout as sleep} from "node:timers/promises";
 import {APP,DB,SCHOOLS,parseAccounts,safeHeaders} from "./homologacao_qa.mjs";
 import {SCENARIOS,StageRead,browserSession,closeBrowserSession,createClass,versions,lookup,assertEmpty,valid45} from "./homologacao_joint_write.mjs";
+import {openFixtureBoard,qaPhase} from "./homologacao_draft_write.mjs";
 export const F={...SCENARIOS.alfa,teacher:"08310000-0000-4000-8000-000000000104",teacherProfile:"d95db246-d4d5-4452-bb68-d92d66b3d7de",anchor:{...SCENARIOS.alfa.anchor,letter:"X",code:"CEJ-11-M-X"},target:{...SCENARIOS.alfa.target,letter:"Y",code:"CCH-11-M-Y"}};
 const slot=n=>"08600000-0000-4000-8000-000000001"+n;
 export const PLAN={anchor:[slot(131),slot(132),slot(133)],target:[slot(141),slot(142),slot(143)],temporary:slot(134)};
@@ -78,13 +79,7 @@ async function api(s,access,method,relative,b){
 }
 function boardBody(s,t,snap,items,mode){return {turma_id:t,ano_letivo_id:F.year,expected_revision:snap.revision,expected_actor_id:s.scope.actor,expected_school_id:F.school_id,items,mode};}
 async function saveDraft(s,access,t,items){const before=await read(s,access,t);await api(s,access,"POST",board,boardBody(s,t,before,items,"draft"));const after=await read(s,access,t);need(after.official_id===before.official_id&&valid(after.draft_id)&&exactItems(after.items,items),"DRAFT_OR_OFFICIAL_CHANGED");return after;}
-async function open(s,t){
- const p=s.page;await p.goto(APP+"/escola/"+F.school_id+"/horarios/quadro",{waitUntil:"domcontentloaded",timeout:30000});
- const row=p.locator('[data-timetable-ready="true"] [data-timetable-class="'+t+'"]:visible');
- await row.waitFor({timeout:30000});await row.getByRole("button",{name:"Editar horário",exact:true}).click();
- const editor=p.getByRole("dialog");await editor.waitFor({timeout:20000});
- return editor;
-}
+async function open(s,t){return openFixtureBoard(s,t,F);}
 async function uiWrite(s,access,relative,b,click){
  const url=APP+relative,intent={method:"POST",url,body:b,used:false};let rejected=false;
  const handler=async route=>{const req=route.request();if(req.method()!=="POST")return route.fallback();let data;try{data=req.postDataJSON();}catch{data=null;}
@@ -93,15 +88,16 @@ async function uiWrite(s,access,relative,b,click){
  await s.context.route(url,handler);
  try{const [r]=await Promise.all([s.page.waitForResponse(r=>r.url()===url&&r.request().method()==="POST",{timeout:35000}),click()]);
  need(!rejected&&intent.used&&r.status()===200,"UI_PUBLISH_HTTP_"+r.status());const result=await r.json().catch(()=>null);need(result?.ok===true,"UI_WRITE_UNCONFIRMED");}
+ catch(e){if(rejected)throw new Qa("UI_WRITE_INTENT_MISMATCH");throw e;}
  finally{await s.context.unroute(url,handler);}
 }
 async function uiPublish(s,access,t,body,jointMode=false){
  const editor=await open(s,t);
- await editor.getByRole("button",{name:/^(Publicar|Republicar) horário$/}).click();
+ await qaPhase("PUBLISH_OPEN_CONFIRM",()=>editor.getByRole("button",{name:/^(Publicar|Republicar) horário$/}).click());
  const modal=s.page.getByRole("dialog").filter({hasText:"Publicar horário?"}).last();
- await modal.waitFor({timeout:20000});
+ await qaPhase("PUBLISH_CONFIRM_VISIBLE",()=>modal.waitFor({timeout:20000}));
  if(jointMode)need(/Também sai:[\s\S]*Turma Y/i.test(await modal.innerText()),"JOINT_PUBLICATION_WARNING_MISSING");
- await uiWrite(s,access,jointMode?joint:board,body,()=>modal.getByRole("button",{name:"Publicar horário",exact:true}).click());
+ await qaPhase(jointMode?"JOINT_PUBLISH_CONFIRM":"NORMAL_PUBLISH_CONFIRM",()=>uiWrite(s,access,jointMode?joint:board,body,()=>modal.getByRole("button",{name:"Publicar horário",exact:true}).click()));
 }
 async function official(reader,t,expected){
  const rows=await versions(reader,t);const active=rows.filter(v=>v.status==="publicada");
@@ -173,15 +169,15 @@ async function jointTest(s,reader,access){
  for(const [i,slotId] of PLAN.anchor.entries()){
   const sa=await read(s,access,a),sb=await read(s,access,b);
   const originHours=["07:30","08:20","09:10"],endHours=["08:15","09:05","09:55"];
-  const editor=await open(s,a);await editor.getByRole("button",{name:"Por dia",exact:true}).click();await editor.getByRole("button",{name:"Quarta",exact:true}).click();
+  const editor=await open(s,a);await qaPhase("JOINT_DAY_MODE",()=>editor.getByRole("button",{name:"Por dia",exact:true}).click());await qaPhase("JOINT_WEDNESDAY",()=>editor.getByRole("button",{name:"Quarta",exact:true}).click());
   const cell=editor.getByRole("group",{name:new RegExp("Quarta.*"+originHours[i]+".*"+endHours[i]+".*História")});
-  await cell.getByRole("button",{name:"Juntar com outra turma",exact:true}).click();
+  await qaPhase("JOINT_OPEN",()=>cell.getByRole("button",{name:"Juntar com outra turma",exact:true}).click());
   const panel=editor.getByRole("region",{name:"Juntar com outra turma",exact:true});
-  await panel.getByRole("checkbox",{name:/(?=.*Turma Y\b)(?=.*Ciências Humanas)/i}).check();
+  await qaPhase("JOINT_PEER_SELECT",()=>panel.getByRole("checkbox",{name:/(?=.*Turma Y\b)(?=.*Ciências Humanas)/i}).check());
   const from=sb.items.find(x=>PLAN.target.includes(x.slot_id)&&!x.aula_conjunta_turma_id)?.slot_id;
   need(from===PLAN.target[i],"UNEXPECTED_PEER_MOVE_ORDER");
   const body={acao:"rascunho_juntar",expected_actor_id:s.scope.actor,expected_school_id:F.school_id,ano_letivo_id:F.year,turma_id:a,disciplina_id:F.subject,slot_id:slotId,sala_id:null,turmas:[{turma_id:b,from_slot_id:from}],revisoes:revisions(s,sa,sb)};
-  await uiWrite(s,access,joint,body,()=>panel.getByRole("button",{name:"Juntar",exact:true}).click());
+  await qaPhase("JOINT_DRAFT_SAVE",()=>uiWrite(s,access,joint,body,()=>panel.getByRole("button",{name:"Juntar",exact:true}).click()));
  }
  const sa=await read(s,access,a),sb=await read(s,access,b);
  need(sa.official_id===beforeA&&sb.official_id===beforeB&&sa.draft_id&&sb.draft_id,"DRAFT_JOIN_CHANGED_OFFICIAL");
@@ -240,7 +236,8 @@ async function main(){
   need(!(await read(s,access,s.ids.anchor,"group")).group,"EXISTING_ACTIVE_GROUP_STOP");
   for(const [k,t] of Object.entries(s.ids)){const snap=await read(s,access,t);if(snap.official_id)await official(reader,t,normalItems(k));else need(!snap.draft_id&&!snap.items.length,"INITIAL_FIXTURE_NOT_EMPTY");}
   baselineReady=true;
-  await seedNormal(s,reader,access,"anchor");await seedNormal(s,reader,access,"target");
+  await qaPhase("SEED_ANCHOR",()=>seedNormal(s,reader,access,"anchor"));console.log("PASS anchor-normal-baseline");
+  await qaPhase("SEED_TARGET",()=>seedNormal(s,reader,access,"target"));console.log("PASS target-normal-baseline");
   await normalTest(s,reader,access);await jointTest(s,reader,access);
  }finally{
   try{
@@ -249,4 +246,4 @@ async function main(){
  }
  console.log("Publication browser QA: normal + joint + restoration PASS");
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error("Publication QA stopped: "+(e instanceof Qa?e.code:"SAFE_STOP_TRANSPORT_OR_UI"));process.exitCode=1;});
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error("Publication QA stopped: "+(typeof e?.code==="string"&&/^[A-Z0-9_]+$/.test(e.code)?e.code:"SAFE_STOP_TRANSPORT_OR_UI"));process.exitCode=1;});
