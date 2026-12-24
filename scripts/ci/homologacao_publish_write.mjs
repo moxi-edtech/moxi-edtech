@@ -46,7 +46,7 @@ export function allowed(scope,method,url,body,intent){
   if(u.pathname!==joint)return false;
   if(b.acao==="rascunho_juntar")return scope.phase==="join"&&b.turma_id===scope.ids.anchor&&b.disciplina_id===F.subject&&PLAN.anchor.includes(b.slot_id)&&b.sala_id===null&&Object.keys(b.revisoes??{}).length===2&&ids.every(t=>REV.test(b.revisoes[t]))&&b.turmas?.length===1&&b.turmas[0].turma_id===scope.ids.target&&PLAN.target.includes(b.turmas[0].from_slot_id);
   if(b.acao==="rascunho_publicar")return scope.phase==="joint-publish"&&b.turma_id===scope.ids.anchor&&Object.keys(b.revisoes??{}).length===2&&ids.every(t=>REV.test(b.revisoes[t]))&&Object.keys(b).length===6;
-  if(b.acao==="separate")return scope.phase==="restore-group"&&valid(scope.groupId)&&b.grupo_id===scope.groupId&&b.turma_origem_id===scope.ids.anchor&&b.turma_par_id===scope.ids.target&&b.disciplina_id===F.subject&&REV.test(b.revisao_origem)&&REV.test(b.revisao_par)&&b.revisoes?.[scope.ids.anchor]===b.revisao_origem&&b.revisoes?.[scope.ids.target]===b.revisao_par&&Object.keys(b.revisoes).length===2&&b.data_efectiva===undefined&&same(b.tempos,PLAN.anchor.map((s,i)=>({primary_slot_id:s,secondary_slot_id:PLAN.target[i]})));
+  if(b.acao==="separate")return scope.phase==="restore-group"&&valid(scope.groupId)&&b.grupo_id===scope.groupId&&b.turma_origem_id===scope.ids.anchor&&b.turma_par_id===scope.ids.target&&b.disciplina_id===F.subject&&REV.test(b.revisao_origem)&&REV.test(b.revisao_par)&&b.revisoes?.[scope.ids.anchor]===b.revisao_origem&&b.revisoes?.[scope.ids.target]===b.revisao_par&&Object.keys(b.revisoes).length===2&&b.data_efectiva===undefined&&Array.isArray(scope.restorePairs)&&scope.restorePairs.length>0&&scope.restorePairs.every(pair=>PLAN.anchor.includes(pair.primary_slot_id)&&pair.secondary_slot_id===PLAN.target[PLAN.anchor.indexOf(pair.primary_slot_id)])&&same(b.tempos,scope.restorePairs);
   return false;
  }catch{return false;}
 }
@@ -158,11 +158,14 @@ async function normalTest(s,reader,access){
  console.log("PASS normal-publication-baseline-restored");
 }
 function revisions(s,a,b){return {[s.ids.anchor]:a.revision,[s.ids.target]:b.revision};}
-function assertJointGroup(s,g){
+function validateGroupScope(s,g){
  const a=s.ids.anchor,b=s.ids.target;
  need(valid(g?.group_id)&&g.subject_id===F.subject&&g.professor_id===F.teacher&&g.room_id===null&&g.members?.length===2&&g.members.every(m=>[a,b].includes(m.turma_id)&&!m.left_at)&&[a,b].every(t=>g.members.some(m=>m.turma_id===t)),"GROUP_SCOPE_CHANGED");
- need(g.slots?.length===6&&[a,b].every(t=>same(g.slots.filter(z=>z.turma_id===t).map(z=>z.slot_id).sort(),PLAN.anchor.slice().sort())),"GROUP_OCCURRENCE_DRIFT");
+ const times=g.slots?.filter(z=>z.turma_id===a).map(z=>z.slot_id).sort()??[];
+ need(times.length>=1&&times.length<=3&&new Set(times).size===times.length&&times.every(t=>PLAN.anchor.includes(t))&&g.slots.length===times.length*2&&same(g.slots.filter(z=>z.turma_id===b).map(z=>z.slot_id).sort(),times),"GROUP_OCCURRENCE_DRIFT");
+ return times;
 }
+function assertJointGroup(s,g){need(same(validateGroupScope(s,g),PLAN.anchor.slice().sort()),"JOINT_THREE_TIMES_REQUIRED");}
 async function jointTest(s,reader,access){
  const a=s.ids.anchor,b=s.ids.target,beforeA=await official(reader,a,normalItems("anchor")),beforeB=await official(reader,b,normalItems("target"));
  await saveDraft(s,access,a,normalItems("anchor"));
@@ -205,10 +208,10 @@ async function restore(s,reader,access,admin){
  }
  const group=(await read(s,access,a,"group")).group;
  if(group){
-  assertJointGroup(s,group);
+  const activeTimes=validateGroupScope(s,group);
   const sa=await read(s,access,a),sb=await read(s,access,b);
-  s.scope.phase="restore-group";s.scope.groupId=group.group_id;
-  const payload={acao:"separate",grupo_id:group.group_id,expected_actor_id:s.scope.actor,expected_school_id:F.school_id,ano_letivo_id:F.year,turma_origem_id:a,turma_par_id:b,disciplina_id:F.subject,revisao_origem:sa.revision,revisao_par:sb.revision,revisoes:revisions(s,sa,sb),tempos:PLAN.anchor.map((z,i)=>({primary_slot_id:z,secondary_slot_id:PLAN.target[i]}))};
+  s.scope.phase="restore-group";s.scope.groupId=group.group_id;s.scope.restorePairs=activeTimes.map(z=>({primary_slot_id:z,secondary_slot_id:PLAN.target[PLAN.anchor.indexOf(z)]}));
+  const payload={acao:"separate",grupo_id:group.group_id,expected_actor_id:s.scope.actor,expected_school_id:F.school_id,ano_letivo_id:F.year,turma_origem_id:a,turma_par_id:b,disciplina_id:F.subject,revisao_origem:sa.revision,revisao_par:sb.revision,revisoes:revisions(s,sa,sb),tempos:s.scope.restorePairs};
   // Omit effective date: canonical writer performs immediate separation, never a scheduled future one.
   const receipt=await api(s,access,"POST",joint,payload);need(receipt.data?.separation_pending===false,"RESTORATION_NOT_IMMEDIATE");
  }
@@ -217,7 +220,7 @@ async function restore(s,reader,access,admin){
   const snap=await read(s,access,t),normal=normalItems(k);
   if(!snap.official_id){await seedNormal(s,reader,access,k);continue;}
   if(!exactItems(snap.items,normal)){
-   need(k==="anchor"&&exactItems(snap.items,movedItems),"UNKNOWN_OFFICIAL_STOP");
+   need(snap.items.length===3&&snap.items.every(i=>i.disciplina_id===F.subject&&i.professor_id===F.teacher&&i.sala_id==null&&i.aula_conjunta_turma_id==null&&allSlots.includes(i.slot_id)),"UNKNOWN_OFFICIAL_STOP");
    const draft=await saveDraft(s,access,t,normal);await uiPublish(s,access,t,boardBody(s,t,draft,draft.items,"publish"));
   }
   await official(reader,t,normal);
@@ -235,8 +238,9 @@ async function main(){
   await reader.login(school.accounts.admin_escola);await sleep(16000);fx=await fixture(browser,reader,school,access);await sleep(16000);
   s=await browserSession(browser,F,school,"secretaria",access);s.ids=fx.ids;await actor(reader,s,access);
   need(!(await read(s,access,s.ids.anchor,"group")).group,"EXISTING_ACTIVE_GROUP_STOP");
-  await seedNormal(s,reader,access,"anchor");await seedNormal(s,reader,access,"target");
+  for(const [k,t] of Object.entries(s.ids)){const snap=await read(s,access,t);if(snap.official_id)await official(reader,t,normalItems(k));else need(!snap.draft_id&&!snap.items.length,"INITIAL_FIXTURE_NOT_EMPTY");}
   baselineReady=true;
+  await seedNormal(s,reader,access,"anchor");await seedNormal(s,reader,access,"target");
   await normalTest(s,reader,access);await jointTest(s,reader,access);
  }finally{
   try{
