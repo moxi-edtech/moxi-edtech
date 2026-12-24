@@ -39,6 +39,7 @@ test("reject execution outside exact protected staging context or with deploymen
  assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"887"}));
  assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"896"}));
  assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"910"}));
+ assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"917"}));
  assert.throws(()=>validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"789"}),/JOINT_SLOT_WRONG_CANDIDATE/);
  assert.throws(()=>validateContext({...good,KLASSE_QA_JOINT_SLOT:"true"}),/JOINT_SLOT_WRONG_CANDIDATE/);
  for(const modified of [{GITHUB_REF:"refs/heads/test"},{GITHUB_EVENT_NAME:"pull_request"},{KLASSE_CF_TARGET:"production"},{STAGE_APP_VERSION:"latest"},{STAGE_CF_API_TOKEN:"fake"},
@@ -244,7 +245,7 @@ test("directory uses exact fixture identity; read diagnostics expose fixed endpo
 });
 
 test("consolidated joint slot regression includes both Director Geral memberships",()=>{
- for(const stagePr of ["896","910"]){
+ for(const stagePr of ["896","910","917"]){
   assert.equal(consolidatedJointSlotCandidate(stagePr),true);
   for(const role of ["diretor","diretor_pedagogico","admin_financeiro","secretaria"])assert.equal(jointSlotEnabled(role,stagePr),true,role);
   for(const role of ["admin_escola","professor","aluno"])assert.equal(jointSlotEnabled(role,stagePr),false,role);
