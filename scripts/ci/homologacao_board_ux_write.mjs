@@ -8,7 +8,27 @@ import {APP,safeHeaders} from "./homologacao_qa.mjs";
 import {StageRead,browserSession,closeBrowserSession,versions,assertEmpty,valid45} from "./homologacao_joint_write.mjs";
 import {FIXTURE as f,DRAFT_ROLES,openFixtureBoard,footerUndoControl,validate,setupFixture,identity,read,outsideProof} from "./homologacao_draft_write.mjs";
 
-export const F  = {subject:"f0bf6e4c-70b6-443b-a306-f080e9a57c0b",matrix:"0aea2cb7-5a06-4771-9424-8d1483aee612",teacher:f.teacher,anchor:"c70ea712-d938-4439-9b44-53ff47c4a962",target:"57e6e2a7-ef32-4d84-aee2-32be9735706b"};
+import {F as publishedFixture,PLAN as publishedPlan} from "./homologacao_publish_write.mjs";
+export const F  = {subject:"f0bf6e4c-70b6-443b-a306-f080e9a57c0b",matrix:"0aea2cb7-5a06-4771-9424-8d1483aee612",teacher:publishedFixture.teacher,anchor:"c70ea712-d938-4439-9b44-53ff47c4a962",target:"57e6e2a7-ef32-4d84-aee2-32be9735706b"};
+// X/Y publication and V/W draft QA intentionally use different teachers.
+export function exactPublishedOccupancy(official,slots){
+ return official.length===1&&official[0].items.length===slots.length&&
+  equal(official[0].items.map(i=>i.slot_id).sort(),[...slots].sort())&&
+  official[0].items.every(i=>i.professor_id===publishedFixture.teacher&&i.disciplina_id===publishedFixture.subject&&i.sala_id===null&&i.aula_conjunta_turma_id===null);
+}
+export async function occupancyAssignments(reader){
+ const rows=await reader.read("turma_disciplinas","id,turma_id,curso_matriz_id,professor_id",{professor_id:"eq."+publishedFixture.teacher});
+ need(rows.every(r=>r.professor_id===publishedFixture.teacher&&ID.test(r.id)&&ID.test(r.turma_id)&&ID.test(r.curso_matriz_id)),"QA_OCCUPANCY_ASSIGNMENT_SCOPE");
+ return rows.sort((a,b)=>a.id.localeCompare(b.id));
+}
+export async function verifyOccupancyTeacher(reader){
+ const rows=await reader.read("professores","id,profile_id,escola_id",{id:"eq."+publishedFixture.teacher});
+ need(rows.length===1&&rows[0].id===publishedFixture.teacher&&rows[0].profile_id===publishedFixture.teacherProfile&&rows[0].escola_id===f.school_id,"QA_OCCUPANCY_TEACHER_CHANGED");
+ const assigned=await occupancyAssignments(reader);
+ const x="47718d3d-70b8-4af1-be39-8fb13365dc8b",y="321e9572-8f57-4134-81a0-d363c51be596";
+ need(assigned.filter(r=>r.turma_id===x).length===1&&assigned.some(r=>r.turma_id===x&&r.curso_matriz_id===publishedFixture.anchorMatrix)&&assigned.filter(r=>r.turma_id===y).length===1&&assigned.some(r=>r.turma_id===y&&r.curso_matriz_id===publishedFixture.targetMatrix)&&!assigned.some(r=>[F.anchor,F.target].includes(r.turma_id)),"QA_OCCUPANCY_TEACHER_BASELINE_CHANGED");
+ return assigned;
+}
 const slot=n=>"08600000-0000-4000-8000-000000001"+n;
 export const TIMES={mon:slot("111"),tue:slot("121"),clash:slot("131")};
 const board="/api/escolas/"+f.school_id+"/horarios/quadro";
@@ -161,7 +181,7 @@ async function runRole(browser,reader,school,access,fixture,role){
   need(await slotCell("Quinta-tempo-1").getByRole("button",{name:/^Mover aqui/}).count()===0,"UX_RELOCATION_OFFERS_BUSY");
   await ui(s,access,snap,"relocate",()=>slotCell("Segunda-tempo-1").getByRole("button",{name:/^Mover aqui/}).click());
   await clash.getByLabel("Conflito").waitFor({state:"hidden"});
-  need(equal(await outsideProof(reader,fixture.ids),fixture.outsideDuring),"UX_OTHER_CLASS_CHANGED");
+  need(equal(await outsideProof(reader,fixture.ids),fixture.outsideDuring)&&equal((await occupancyAssignments(reader)).filter(r=>r.turma_id!==F.anchor),fixture.occupancyBefore),"UX_OTHER_CLASS_CHANGED");
   console.log("PASS "+role+" relocate-existing-conflict-other-class-unchanged");
  }finally{await closeBrowserSession(s.context,access);await cleanup(reader,fixture.admin,access);}
 }
@@ -179,16 +199,18 @@ async function main(){
   const slots=await reader.read("horario_slots","id,turno_id,dia_semana,ordem,inicio,fim,retired_at,is_intervalo",{id:"in.("+Object.values(TIMES).join(",")+")"});
   need(slots.length===3&&slots.every(valid45)&&new Set(slots.map(s=>s.turno_id)).size===1&&slots.every(s=>s.ordem===1&&s.inicio==="07:30:00"&&s.fim==="08:15:00")&&slots.some(s=>s.id===TIMES.mon&&s.dia_semana===1)&&slots.some(s=>s.id===TIMES.tue&&s.dia_semana===2)&&slots.some(s=>s.id===TIMES.clash&&s.dia_semana===3),"UX_SLOT_DRIFT");
   const officialX=(await versions(reader,"47718d3d-70b8-4af1-be39-8fb13365dc8b")).filter(v=>v.status==="publicada"),officialY=(await versions(reader,"321e9572-8f57-4134-81a0-d363c51be596")).filter(v=>v.status==="publicada");
-  need(officialX.length===1&&officialY.length===1&&officialX[0].items.length===3&&officialY[0].items.length===3&&equal(officialX[0].items.map(i=>i.slot_id).sort(),[slot("131"),slot("132"),slot("133")])&&equal(officialY[0].items.map(i=>i.slot_id).sort(),[slot("141"),slot("142"),slot("143")])&&[...officialX[0].items,...officialY[0].items].every(i=>i.professor_id===F.teacher&&i.disciplina_id===f.subject&&!i.aula_conjunta_turma_id),"UX_PUBLISHED_OCCUPANCY_DRIFT");
+   need(exactPublishedOccupancy(officialX,publishedPlan.anchor)&&exactPublishedOccupancy(officialY,publishedPlan.target),"UX_PUBLISHED_OCCUPANCY_DRIFT");
+   fixture.occupancyBefore=await verifyOccupancyTeacher(reader);
   await api(fixture.admin,access,"POST",assignment,{curso_matriz_id:F.matrix,professor_id:F.teacher},"assign");
   fixture.outsideDuring=await outsideProof(reader,fixture.ids);
+   need(equal((await occupancyAssignments(reader)).filter(r=>r.turma_id!==F.anchor),fixture.occupancyBefore),"UX_OCCUPANCY_ASSIGNMENT_CHANGED_OUTSIDE");
   need(equal(fixture.outsideDuring,fixture.outside),"UX_ASSIGN_CHANGED_OUTSIDE");
   for(const role of DRAFT_ROLES){await sleep(16000);try{await runRole(browser,reader,school,access,fixture,role);}catch(e){failures++;console.log("FAIL "+role+" "+(e instanceof QA?e.code:"UX_BROWSER_OR_TRANSPORT"));if((await Promise.all(Object.values(fixture.ids).map(t=>versions(reader,t)))).some(v=>v.length))throw new QA("UX_DIRTY_FIXTURE_STOP");}}
  }finally{
   try{if(fixture){await cleanup(reader,fixture.admin,access);
    const assigned=(await assertEmpty(reader,f,F.anchor,f.anchor)).filter(x=>x.professor_id!==null);
    if(assigned.length){need(assigned.length===1&&assigned[0].curso_matriz_id===F.matrix&&assigned[0].professor_id===F.teacher,"UX_ASSIGNMENT_DRIFT_NO_CLEANUP");await api(fixture.admin,access,"DELETE",removal,{scope:"subject",professor_anterior_id:F.teacher},"remove");}
-   need((await assertEmpty(reader,f,F.anchor,f.anchor)).every(x=>x.professor_id===null)&&(await assertEmpty(reader,f,F.target,f.target)).every(x=>x.professor_id===null)&&equal(await outsideProof(reader,fixture.ids),fixture.outside),"UX_PRESTATE_NOT_RESTORED");
+   need((await assertEmpty(reader,f,F.anchor,f.anchor)).every(x=>x.professor_id===null)&&(await assertEmpty(reader,f,F.target,f.target)).every(x=>x.professor_id===null)&&equal(await outsideProof(reader,fixture.ids),fixture.outside)&&(!fixture.occupancyBefore||equal(await occupancyAssignments(reader),fixture.occupancyBefore)),"UX_PRESTATE_NOT_RESTORED");
    await closeBrowserSession(fixture.admin.context,access);console.log("PASS UX fixture-cleanup");}}finally{await reader.close().catch(()=>{});await browser.close();}
  }
  // No-load scenario is deliberately NOT claimed: both permanent curricula
