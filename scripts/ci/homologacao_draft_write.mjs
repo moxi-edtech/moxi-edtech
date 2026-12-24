@@ -22,7 +22,9 @@ const assign=t=>"/api/escolas/"+f.school_id+"/turmas/"+t+"/atribuir-professor";
 const remove=t=>"/api/secretaria/turmas/"+t+"/disciplinas/"+f.subject+"?escola_id="+f.school_id;
 const readPath=t=>board+"?"+new URLSearchParams({editor:"1",turma_id:t,ano_letivo_id:f.year});
 const jointRead=t=>joint+"?"+new URLSearchParams({acao:"rascunho",turma_id:t,ano_letivo_id:f.year});
-const row=slot=>({slot_id:slot,disciplina_id:f.subject,professor_id:f.teacher,sala_id:null,aula_conjunta_turma_id:null});
+// Newly placed cells omit the optional joint pointer; persisted snapshots return null.
+export const wireRow=slot=>({slot_id:slot,disciplina_id:f.subject,professor_id:f.teacher,sala_id:null});
+const row=slot=>({...wireRow(slot),aula_conjunta_turma_id:null});
 const sortItems=list=>list.map(r=>({slot_id:r.slot_id,disciplina_id:r.disciplina_id,professor_id:r.professor_id??null,sala_id:r.sala_id??null,aula_conjunta_turma_id:r.aula_conjunta_turma_id??null})).sort((a,b)=>a.slot_id.localeCompare(b.slot_id));
 export function guard(scope,method,url,body,intent){
  try{
@@ -31,7 +33,7 @@ export function guard(scope,method,url,body,intent){
   const ids=[scope.ids.anchor,scope.ids.target],b=body??{};
   if(method==="POST"&&u.pathname===board&&!u.search){
    return roles.includes(scope.role)&&b.mode==="draft"&&ids.includes(b.turma_id)&&b.ano_letivo_id===f.year&&b.expected_school_id===f.school_id&&b.expected_actor_id===scope.actor&&REV.test(b.expected_revision)
-    &&Array.isArray(b.items)&&b.items.length===1&&Object.values(SLOTS).some(s=>equal(b.items,[row(s)]));
+    &&Array.isArray(b.items)&&b.items.length===1&&Object.values(SLOTS).some(s=>equal(b.items,[row(s)])||equal(b.items,[wireRow(s)]));
   }
   if(method==="POST"&&u.pathname===joint&&!u.search){
    const revs=b.revisoes??{};
@@ -79,7 +81,7 @@ async function mutate(session,access,method,relative,body){
  const r=await session.context.request.fetch(url,{method,headers:access,...(body===undefined?{}:{data:body}),maxRedirects:0,timeout:60000,failOnStatusCode:false});
  return response(r,"MUTATION");
 }
-function boardBody(s,t,snap,slot){return {turma_id:t,ano_letivo_id:f.year,expected_revision:snap.revision,expected_actor_id:s.scope.actor,expected_school_id:f.school_id,items:[row(slot)],mode:"draft"};}
+function boardBody(s,t,snap,slot,fromSnapshot=false){return {turma_id:t,ano_letivo_id:f.year,expected_revision:snap.revision,expected_actor_id:s.scope.actor,expected_school_id:f.school_id,items:[fromSnapshot?row(slot):wireRow(slot)],mode:"draft"};}
 function jointBody(s,a,b,acao){return {acao,expected_school_id:f.school_id,expected_actor_id:s.scope.actor,ano_letivo_id:f.year,turma_id:acao==="rascunho_juntar"?s.ids.anchor:s.ids.target,revisoes:{[s.ids.anchor]:a.revision,[s.ids.target]:b.revision},disciplina_id:f.subject,slot_id:SLOTS.origin,...(acao==="rascunho_juntar"?{sala_id:null,turmas:[{turma_id:s.ids.target,from_slot_id:null}]}:{})};}
 function assertAt(snap,slot){need(!!snap.draft_id&&snap.official_id===null&&equal(sortItems(snap.items),[row(slot)]),"DRAFT_NOT_PERSISTED");}
 // The board uses different action labels according to publication state.
@@ -128,13 +130,21 @@ async function openBoard(session,t){
 }
 // The normal browser interceptor remains in place. An exact route may allow one
 // precomputed mutation; no other browser writes forward, including publication.
-async function uiWrite(session,access,relative,body,click){
+export function draftIntentDiagnostic(actual,expected,used){
+ const a=actual&&typeof actual==="object"?actual:{},e=expected??{};
+ const fields=["acao","turma_id","ano_letivo_id","expected_actor_id","expected_school_id","disciplina_id","slot_id","sala_id","turmas","revisoes","mode","expected_revision","items"];
+ const itemFields=["slot_id","disciplina_id","professor_id","sala_id","aula_conjunta_turma_id"];
+ const fieldMatches=(x,y,keys)=>Object.fromEntries(keys.map(k=>[k,equal(x?.[k],y?.[k])]));
+ const ai=Array.isArray(a.items)?a.items:[],ei=Array.isArray(e.items)?e.items:[];
+ return {used,fields:fieldMatches(a,e,fields),extraFields:Object.keys(a).filter(k=>!fields.includes(k)).length,itemCount:ai.length,expectedItemCount:ei.length,firstItem:fieldMatches(ai[0],ei[0],itemFields),extraItemFields:Object.keys(ai[0]??{}).filter(k=>!itemFields.includes(k)).length,jointPointerPresent:Object.hasOwn(ai[0]??{},"aula_conjunta_turma_id"),jointPointerExpected:Object.hasOwn(ei[0]??{},"aula_conjunta_turma_id")};
+}
+async function uiWrite(session,access,relative,body,click,phase){
  const url=APP+relative,intent={method:"POST",url,body,used:false};let blocked=false;
  const handler=async route=>{
   const req=route.request();
   if(req.method()!=="POST")return route.fallback();
   let data;try{data=req.postDataJSON();}catch{data=null;}
-  if(!guard(session.scope,req.method(),req.url(),data,intent)){blocked=true;return route.abort("blockedbyclient");}
+  if(!guard(session.scope,req.method(),req.url(),data,intent)){blocked=true;console.log("QA_DRAFT_INTENT_DIFFERENCE "+session.role+" "+phase+" "+JSON.stringify(draftIntentDiagnostic(data,body,intent.used)));return route.abort("blockedbyclient");}
   intent.used=true;return route.continue({headers:safeHeaders(req.headers(),"access",access)});
  };
  await session.context.route(url,handler);
@@ -190,6 +200,13 @@ async function restoreAssignments(reader,admin,access){
   need((await assertEmpty(reader,f,t,f[k])).every(x=>x.professor_id===null),"ASSIGNMENT_CLEANUP_NOT_PROVEN");
  }
 }
+// The board also exposes a transient contextual Undo after a move. Certify the
+// persistent action-bar control, not an arbitrary first matching button.
+export async function footerUndoControl(editor){
+ const undo=editor.locator("footer").getByRole("button",{name:"Desfazer",exact:true}).filter({visible:true});
+ need(await undo.count()===1,"UNDO_FOOTER_CONTROL_NOT_UNIQUE");
+ return undo;
+}
 async function runRole(browser,reader,school,access,fixture,role){
  const session=await browserSession(browser,f,school,role,access);session.ids=fixture.ids;const a=session.ids.anchor,b=session.ids.target;
  try{
@@ -201,17 +218,17 @@ async function runRole(browser,reader,school,access,fixture,role){
   const empty=editor.getByRole("group",{name:/Terça.*07:30.*08:15.*tempo livre/});
   const select=empty.getByRole("combobox");
   await qaPhase("DRAFT_FIRST_ENTRY",()=>select.locator('option[value="'+f.subject+'"]').waitFor({state:"attached",timeout:20000}));
-  await qaPhase("DRAFT_FIRST_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.origin),()=>select.selectOption({value:f.subject},{timeout:15000})));
+  await qaPhase("DRAFT_FIRST_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.origin),()=>select.selectOption({value:f.subject},{timeout:15000}),"first-save"));
   sa=await read(session,access,a);assertAt(sa,SLOTS.origin);
   console.log("PASS "+role+" initial-ui-save-reread");
   const source=editor.getByRole("group",{name:/Terça.*07:30.*08:15.*História/});
   const dest=editor.getByRole("group",{name:/Terça.*09:10.*09:55.*tempo livre/});
   await qaPhase("MOVE_SOURCE",()=>source.getByRole("button",{name:"Mover aula",exact:true}).click());
-  await qaPhase("MOVE_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.move),()=>dest.getByRole("button",{name:"Mover aqui",exact:true}).click()));
+  await qaPhase("MOVE_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.move),()=>dest.getByRole("button",{name:"Mover aqui",exact:true}).click(),"move"));
   sa=await read(session,access,a);assertAt(sa,SLOTS.move);
-  const undo=editor.getByRole("button",{name:"Desfazer",exact:true}).filter({visible:true});
-  need(await undo.count()===1,"UNDO_CONTROL_NOT_UNIQUE");
-  await qaPhase("UNDO_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.origin),()=>undo.click()));
+  console.log("PASS "+role+" move-save-reread");
+  const undo=await footerUndoControl(editor);
+  await qaPhase("UNDO_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.origin,true),()=>undo.click(),"undo"));
   sa=await read(session,access,a);assertAt(sa,SLOTS.origin);console.log("PASS "+role+" move-save-reread-undo");
   const reopened=await openBoard(session,a);
   const cell=reopened.getByRole("group",{name:/Terça.*07:30.*08:15.*História/});
@@ -220,13 +237,13 @@ async function runRole(browser,reader,school,access,fixture,role){
   const peer=panel.getByRole("checkbox",{name:/(?=.*Turma W\b)(?=.*Ciências Humanas)/i});
   await qaPhase("DRAFT_PEER_SELECT",()=>peer.check({timeout:20000}));
   sa=await read(session,access,a);sb=await read(session,access,b);
-  await qaPhase("DRAFT_JOIN_SAVE",()=>uiWrite(session,access,joint,jointBody(session,sa,sb,"rascunho_juntar"),()=>panel.getByRole("button",{name:"Juntar",exact:true}).click()));
+  await qaPhase("DRAFT_JOIN_SAVE",()=>uiWrite(session,access,joint,jointBody(session,sa,sb,"rascunho_juntar"),()=>panel.getByRole("button",{name:"Juntar",exact:true}).click(),"join"));
   sa=await read(session,access,a);sb=await read(session,access,b);
   need(sa.draft_id&&sb.draft_id&&sa.items.length===1&&sb.items.length===1&&sa.items[0].slot_id===SLOTS.origin&&sb.items[0].slot_id===SLOTS.origin,"JOINT_DRAFT_NOT_PERSISTED");
   const ja=await read(session,access,a,"joint"),jb=await read(session,access,b,"joint");
   need(ja.links.length===1&&jb.links.length===1&&ja.links[0].turma_id===b&&jb.links[0].turma_id===a,"JOINT_LINKS_NOT_RECIPROCAL");
   const joined=await openBoard(session,b);const linked=joined.getByRole("group",{name:/Terça.*07:30.*08:15.*História/});
-  await qaPhase("DRAFT_SEPARATE_SAVE",()=>uiWrite(session,access,joint,jointBody(session,sa,sb,"rascunho_separar"),()=>linked.getByRole("button",{name:/^Separar/}).click()));
+  await qaPhase("DRAFT_SEPARATE_SAVE",()=>uiWrite(session,access,joint,jointBody(session,sa,sb,"rascunho_separar"),()=>linked.getByRole("button",{name:/^Separar/}).click(),"separate"));
   need((await read(session,access,a,"joint")).links.length===0&&(await read(session,access,b,"joint")).links.length===0,"SEPARATION_NOT_PERSISTED");
   console.log("PASS "+role+" contextual-draft-join-separate");
  }finally{await closeBrowserSession(session.context,access);await restoreDrafts(reader,fixture.admin,access);}
