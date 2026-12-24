@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial} from "./homologacao_qa.mjs";
+import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError} from "./homologacao_qa.mjs";
 const id=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 function fixture(){
  let n=0;
@@ -204,4 +204,18 @@ test("an empty table is reported as not proven and never as a pass",async()=>{
  const {results,failed}=await financeRun(correct,{payments:false});
  assert.deepEqual(failed,[]);
  assert.deepEqual(results.filter(r=>r[1].startsWith("pagamentos")).map(r=>r[1]),["pagamentos-readable"]);
+});
+
+test("joint preview distinguishes a page server action from a timetable API write without authorizing either",()=>{
+ const page=APP+"/escola/klasse-homologacao-alfa/horarios/quadro";
+ const api=APP+"/api/escolas/"+SCHOOLS.alfa.school_id+"/horarios/quadro";
+ assert.deepEqual(jointSlotRequestKind(page,"POST"),{kind:"page",route:"quadro"});
+ assert.deepEqual(jointSlotRequestKind(api,"POST"),{kind:"api",route:"quadro"});
+ assert.equal(jointSlotRequestKind(api,"GET"),null);
+ assert.equal(jointSlotRequestKind("https://elsewhere.invalid/horarios/quadro","POST"),null);
+ assert.equal(requestDecision(page,"POST"),"deny");
+ assert.equal(requestDecision(api,"POST"),"deny");
+ assert.equal(jointSlotBrowserError("Minified React error #418; private URL"),"REACT_418");
+ assert.equal(jointSlotBrowserError("Cannot read properties of undefined"),"TYPE_ERROR");
+ assert.equal(jointSlotBrowserError("arbitrary secret"),"OTHER");
 });

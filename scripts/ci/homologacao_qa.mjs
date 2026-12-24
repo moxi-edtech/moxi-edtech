@@ -314,6 +314,28 @@ async function checked(results,identity,label,op){
 // Fixed permanent, synthetic Alfa classes from the timetable QA fixture.
 // No mutation permitted by the shared browser request guard.
 export const JOINT_SLOT_FIXTURES={origin:"4b0872d9-9823-4eb7-9ec1-65fd1e803697",linked:"1aff0640-403b-4fa2-befa-6123becde003",eligible:"de088696-60e1-4616-86d5-e5e233c07242",incompatible:"4b2e909e-a471-448c-a6b1-010af47719e3"};
+// Browser server actions use POST against the page, even for a read such as
+// the Secretaria's receipt badge. We still block every such POST. Only APIs
+// count as timetable writes; unexpected page POSTs remain separate failures.
+export function jointSlotRequestKind(rawUrl,method){
+ let url;try{url=new URL(rawUrl);}catch{return null;}
+ if(url.origin!==APP||["GET","HEAD","OPTIONS"].includes(method)||!url.pathname.includes("/horarios/"))return null;
+ const match=url.pathname.match(/\/horarios\/(quadro|aulas-partilhadas|overview|slots|tempos-especiais|cargas|ocupacao|salas)(?:\/|$)/);
+ return {kind:url.pathname.startsWith("/api/")?"api":"page",route:match?.[1]??"other"};
+}
+export function jointSlotBrowserError(message){
+ const text=String(message??"");
+ const react=text.match(/Minified React error #(\d{1,4})\b/i);
+ if(react)return "REACT_"+react[1];
+ if(/hydrat|server rendered HTML/i.test(text))return "HYDRATION";
+ if(/chunk|dynamically imported module|module script/i.test(text))return "MODULE_LOAD";
+ if(/Content Security Policy|Refused to execute/i.test(text))return "CSP";
+ if(/TypeError|is not a function|Cannot read properties/i.test(text))return "TYPE_ERROR";
+ if(/ReferenceError/i.test(text))return "REFERENCE_ERROR";
+ if(/SyntaxError/i.test(text))return "SYNTAX_ERROR";
+ if(/ERR_BLOCKED_BY_CLIENT|blockedbyclient/i.test(text))return "BLOCKED_BY_CLIENT";
+ return "OTHER";
+}
 async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
  require(school.school_id===SCHOOLS.alfa.school_id&&validId(yearId),"JOINT_SLOT_SCOPE_MISMATCH");
  const snapshots=async()=>{
@@ -333,17 +355,33 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
  const step=async(code,op)=>{try{return await op();}catch(e){if(e instanceof QaFailure)throw e;throw new QaFailure(code);}};
  const proofDir=path.join(process.env.RUNNER_TEMP,"klasse-qa-slot-proof");
  await mkdir(proofDir,{recursive:true});
- let writes=0,phase="open-workspace";
+ let writes=0,pageAttempts=0,unexpectedPageAttempts=0,phase="open-workspace";
  const observe=req=>{
-   const method=req.method(),url=new URL(req.url());
-   if(["GET","HEAD","OPTIONS"].includes(method)||!url.pathname.includes("/horarios/"))return;
-   writes++;
-   // Fixed route names only; never log request bodies, query strings, or identifiers.
-   const match=url.pathname.match(/\/horarios\/(quadro|aulas-partilhadas|overview|slots|tempos-especiais|cargas|ocupacao|salas)(?:\/|$)/);
-   const kind=url.pathname.startsWith("/api/")?"api":"page";
-   console.log("JOINT_SLOT_NON_READ "+role+" "+width+" "+phase+" "+method+" "+kind+"/"+(match?.[1]??"other"));
+   const method=req.method(),matched=jointSlotRequestKind(req.url(),method);
+   if(!matched)return;
+   if(matched.kind==="api")writes++;
+   else{
+     pageAttempts++;
+     if(!(role==="secretaria"&&phase==="open-workspace"&&method==="POST"&&matched.route==="quadro"))unexpectedPageAttempts++;
+   }
+   console.log("JOINT_SLOT_NON_READ "+role+" "+width+" "+phase+" "+method+" "+matched.kind+"/"+matched.route);
+ };
+ // Log bounded categories, never raw messages, payloads, URLs or secrets.
+ let diagnostics=0;
+ const diagnose=(source,message)=>{
+   if(diagnostics++<25)console.log("JOINT_SLOT_BROWSER "+role+" "+width+" "+phase+" "+source+" "+jointSlotBrowserError(message));
+ };
+ const pageError=e=>diagnose("pageerror",e?.message);
+ const consoleError=m=>{if(m.type()==="error")diagnose("console",m.text());};
+ const requestFailed=req=>{
+   if(req.resourceType()==="script")diagnose("script-failed",req.failure()?.errorText);
+ };
+ const scriptResponse=res=>{
+   if(res.request().resourceType()==="script"&&res.status()>=400&&diagnostics++<25)
+     console.log("JOINT_SLOT_BROWSER "+role+" "+width+" "+phase+" script-response HTTP_"+res.status());
  };
  page.on("request",observe);
+ page.on("pageerror",pageError);page.on("console",consoleError);page.on("requestfailed",requestFailed);page.on("response",scriptResponse);
  try{
   await page.setViewportSize({width,height:900});
   const consolidated=process.env.STAGE_PR==="896";
@@ -354,16 +392,42 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
   require(await row.count()===1,"JOINT_SLOT_ORIGIN_NOT_UNIQUE");
   const originText=await row.textContent();
   require(/Turma S\b/.test(originText??"")&&/Econ[oó]m.*Jur[ií]dic/i.test(originText??""),"JOINT_SLOT_ORIGIN_LABEL_INCOMPLETE");
+  if(consolidated){
+    await step("JOINT_SLOT_WORKSPACE_NOT_HYDRATED",()=>page.locator('[data-timetable-ready="true"] [data-timetable-class="'+JOINT_SLOT_FIXTURES.origin+'"]:visible').waitFor({state:"visible",timeout:30000}));
+    require(await row.getByRole("button",{name:"Editar horário",exact:true}).isEnabled(),"JOINT_SLOT_EDIT_ACTION_NOT_ENABLED");
+    console.log("JOINT_SLOT_INTERACTIVE "+role+" "+width+" true");
+  }
   phase="open-editor";
   await step("JOINT_SLOT_EDIT_ACTION_UNAVAILABLE",()=>row.getByRole("button",{name:"Editar horário",exact:true}).click({timeout:15000}));
+  if(consolidated&&role!=="secretaria"){
+    phase="select-class";
+    await step("JOINT_SLOT_HOST_SELECTION_NOT_CHANGED",()=>page.locator('[data-timetable-selected="'+JOINT_SLOT_FIXTURES.origin+'"]').waitFor({state:"attached",timeout:15000}));
+    console.log("JOINT_SLOT_CLASS_SELECTED "+role+" "+width+" true");
+  }
   const editor=consolidated?page.getByRole("dialog"):page;
-  if(consolidated)await step("JOINT_SLOT_EDITOR_NOT_VISIBLE",()=>editor.waitFor({timeout:20000}));
+  if(consolidated){
+    phase="mount-dialog";
+    await step("JOINT_SLOT_EDITOR_NOT_VISIBLE",()=>editor.waitFor({timeout:20000}));
+    console.log("JOINT_SLOT_DIALOG_MOUNTED "+role+" "+width+" true");
+  }
   phase="map";
   const map=editor.locator("summary").filter({hasText:/Mapa de aulas conjuntas/});
   await step("JOINT_SLOT_MAP_NOT_VISIBLE",()=>map.waitFor({timeout:20000}));
   await step("JOINT_SLOT_MAP_LINK_LABEL_INCOMPLETE",()=>map.filter({hasText:/Turma T\b/}).filter({hasText:/Ciências Humanas/i}).waitFor({timeout:15000}));
   const mapLabel=await map.textContent();
   require(/Turma T\b/.test(mapLabel??"")&&/Ciências Humanas/i.test(mapLabel??""),"JOINT_SLOT_MAP_LINK_LABEL_INCOMPLETE");
+  if(consolidated){
+    phase="shared-time-option";
+    const tools=editor.locator("summary").filter({hasText:/^Ferramentas$/});
+    await step("JOINT_SLOT_TOOLS_NOT_VISIBLE",()=>tools.click({timeout:15000}));
+    const shared=editor.locator("summary").filter({hasText:/^Hora partilhada com outra turma$/});
+    await step("JOINT_SLOT_SHARED_TIME_NOT_VISIBLE",()=>shared.waitFor({timeout:20000}));
+    await step("JOINT_SLOT_SHARED_TIME_OPEN",()=>shared.click({timeout:10000}));
+    const peerOptions=editor.getByLabel("Partilhar com").locator("option");
+    await step("JOINT_SLOT_SHARED_TIME_PEER_NOT_VISIBLE",()=>peerOptions.filter({hasText:/Turma U\b/}).waitFor({state:"attached",timeout:10000}));
+    require(await peerOptions.filter({hasText:/Turma U\b/}).count()===1,"JOINT_SLOT_SHARED_TIME_PEER_DUPLICATE");
+    await shared.click();await tools.click();
+  }
   phase="mode";
   if(width===390){
     await step("JOINT_SLOT_DAY_MODE_UNAVAILABLE",()=>editor.getByRole("button",{name:"Por dia",exact:true}).click({timeout:10000}));
@@ -397,15 +461,19 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
   await page.waitForFunction(key=>document.activeElement?.closest("button[data-joint-slot]")?.getAttribute("data-joint-slot")===key,slotKey,{timeout:5000});
   phase="verify-revisions";
   const unchanged=await snapshots()===before;
-  console.log("JOINT_SLOT_REVISIONS "+role+" "+width+" "+(unchanged?"unchanged":"changed")+" attempts="+writes);
+  console.log("JOINT_SLOT_REVISIONS "+role+" "+width+" "+(unchanged?"unchanged":"changed")+" apiAttempts="+writes+" pageAttempts="+pageAttempts);
   require(unchanged,"JOINT_SLOT_PREVIEW_CHANGED_REVISION");
   require(writes===0,"JOINT_SLOT_PREVIEW_ATTEMPTED_WRITE");
+  require(unexpectedPageAttempts===0,"JOINT_SLOT_UNEXPECTED_PAGE_ACTION");
  }catch(e){
    // Capture only the synthetic school's authenticated timetable, never login or any other host.
    const u=new URL(page.url());
    if(u.origin===APP&&u.pathname.startsWith("/escola/")&&(u.pathname.includes(school.slug)||u.pathname.includes(school.school_id)))await page.screenshot({path:path.join(proofDir,`${role}-${width}-failed.png`),animations:"disabled"}).catch(()=>{});
    throw e;
- }finally{page.off("request",observe);await page.setViewportSize({width:1280,height:900});}
+ }finally{
+   page.off("request",observe);page.off("pageerror",pageError);page.off("console",consoleError);page.off("requestfailed",requestFailed);page.off("response",scriptResponse);
+   await page.setViewportSize({width:1280,height:900});
+ }
 }
 async function runRole(browser,results,schoolName,school,foreign,role,access,assignmentEvidence,finance){
  const identity=schoolName+"/"+role;
