@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage,directoryLinkSelector,qaReadRoute,activateDirectoryCards,jointSlotEnabled} from "./homologacao_qa.mjs";
+import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage,directoryLinkSelector,qaReadRoute,activateDirectoryCards,jointSlotEnabled,usesDirectorTimetableHost,blockedOpeningPageAction} from "./homologacao_qa.mjs";
 const id=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 function fixture(){
  let n=0;
@@ -256,4 +256,19 @@ test("logs the second read-only card click only when really needed",async()=>{
   assert.equal(clicks,scenario==="already"?0:scenario==="retry"?2:1);
   assert.deepEqual(events,["DIRECTORY_CARD_TOGGLE "+({already:"already-active",first:"first-attempt-active",delayed:"first-attempt-delayed",retry:"second-attempt-needed"}[scenario])]);
  }
+});
+
+
+test("director host marker and ordinary portal opening POST classification are role-specific",()=>{
+ for(const role of ["diretor","diretor_pedagogico"])assert.equal(usesDirectorTimetableHost(role),true);
+ for(const role of ["admin_financeiro","secretaria","admin_escola","professor"])assert.equal(usesDirectorTimetableHost(role),false);
+ const page={kind:"page",route:"quadro"},api={kind:"api",route:"quadro"};
+ for(const role of ["admin_financeiro","secretaria"]){
+  assert.equal(blockedOpeningPageAction(role,"open-workspace","POST",page),true);
+  for(const phase of ["open-editor","select-class","map","verify-revisions"])assert.equal(blockedOpeningPageAction(role,phase,"POST",page),false);
+  assert.equal(blockedOpeningPageAction(role,"open-workspace","POST",api),false);
+  assert.equal(blockedOpeningPageAction(role,"open-workspace","PATCH",page),false);
+  assert.equal(blockedOpeningPageAction(role,"open-workspace","POST",{kind:"page",route:"aulas-partilhadas"}),false);
+ }
+ for(const role of ["diretor","diretor_pedagogico","professor"])assert.equal(blockedOpeningPageAction(role,"open-workspace","POST",page),false);
 });
