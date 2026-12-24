@@ -94,8 +94,13 @@ export async function openFixtureBoard(session,t,fixture){
  need(["V","W","X","Y"].includes(letter),"UNAPPROVED_ROSTER_SEARCH");
  const p=session.page,suffix=session.role==="secretaria"?"/horarios/quadro":"/operacoes/horarios/quadro";
  await qaPhase("ROSTER_NAVIGATION",()=>p.goto(APP+"/escola/"+fixture.school_id+suffix,{waitUntil:"domcontentloaded",timeout:30000}));
- await qaPhase("ROSTER_HYDRATION",()=>p.locator('[data-timetable-ready="true"]').waitFor({timeout:30000}));
- const row=p.locator('[data-timetable-ready="true"] [data-timetable-class="'+t+'"]:visible');
+ const workspace=p.locator('[data-timetable-ready="true"]');
+ await qaPhase("ROSTER_HYDRATION",()=>workspace.waitFor({timeout:30000}));
+ // Hydration alone does not establish the asynchronous Secretaria roster.
+ // The state filter is rendered only on the loaded, non-error roster.
+ try{await qaPhase("ROSTER_DATA_READY",()=>workspace.getByLabel("Estado do horário",{exact:true}).waitFor({state:"visible",timeout:30000}));}
+ catch(e){console.log("QA_ROSTER_STATE "+session.role+" "+JSON.stringify({loading:await workspace.getByRole("status").filter({hasText:"A carregar turmas…"}).count(),error:await workspace.getByRole("alert").count(),rows:await workspace.locator("[data-timetable-class]:visible").count(),search:await p.getByLabel("Pesquisar turma",{exact:true}).count()}));throw e;}
+ const row=workspace.locator('[data-timetable-class="'+t+'"]:visible');
  if(!(await row.count())){
   // Search the exact synthetic fixture if the paginated roster does not show it.
   const search=p.getByLabel("Pesquisar turma",{exact:true});
