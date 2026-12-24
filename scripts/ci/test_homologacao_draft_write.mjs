@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {guard,FIXTURE as f,SLOTS} from "./homologacao_draft_write.mjs";
+import {guard,FIXTURE as f,SLOTS,rosterAction,qaPhase,openFixtureBoard} from "./homologacao_draft_write.mjs";
 import {APP} from "./homologacao_qa.mjs";
 const a="f0000000-0000-4000-8000-000000000001",b="f0000000-0000-4000-8000-000000000002",v="f0000000-0000-4000-8000-000000000003",actor="f0000000-0000-4000-8000-000000000004";
 const scope={school:f.school_id,role:"diretor_pedagogico",actor,ids:{anchor:a,target:b},testDrafts:new Map()};
@@ -28,4 +28,14 @@ test("cleanup requires the verified test draft ID, exact tenant and admin",()=>{
  assert.equal(check(scope,"DELETE",url,undefined),false);
  assert.equal(check({...admin,testDrafts:new Map()},"DELETE",url,undefined),false);
  assert.equal(check(admin,"DELETE",url.replace("versao_id="+v,"versao_id="+b),undefined),false);
+});
+
+test("roster matches the three real editor actions but never read-only or unrelated buttons",()=>{
+ for(const label of ["Continuar","Editar horário","Montar horário"])assert.equal(rosterAction.test(label),true);
+ for(const label of ["Ver estado","Continuar outra turma","Publicar horário"])assert.equal(rosterAction.test(label),false);
+});
+test("fixture navigation rejects unknown classes and emits only fixed diagnostic codes",async()=>{
+ await assert.rejects(openFixtureBoard({ids:{anchor:a,target:b}},v,f),/ROSTER_OUTSIDE_FIXTURE/);
+ await assert.rejects(qaPhase("ROSTER_ACTION",async()=>{const e=Error("arbitrary private page content");e.name="TimeoutError";throw e;}),/ROSTER_ACTION_TIMEOUT/);
+ assert.equal(await qaPhase("ROSTER_ACTION",async()=>42),42);
 });
