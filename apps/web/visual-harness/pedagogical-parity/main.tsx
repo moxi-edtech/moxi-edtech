@@ -77,6 +77,7 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
   const guardar=()=>sessionStorage.setItem("outro",JSON.stringify(estado));
   const horas=[["a","08:00","08:45","matinal"],["b","08:45","09:30","matinal"],["c","13:00","13:45","tarde"],["d","13:45","14:30","tarde"]].slice(0,qs.has("sem-tarde")?2:4);
   const tempos=[1,2,3,4,5].flatMap(dia=>horas.map(([ordem,inicio,fim,turno_id],i)=>({id:turno_id[0]+dia+ordem,dia_semana:dia,ordem:i%2+1,inicio,fim,turno_id,is_intervalo:false})));
+  if(qs.has("intervalo"))for(const dia of [1,2,3,4,5])tempos.push({id:"m"+dia+"i",dia_semana:dia,ordem:3,inicio:"09:30",fim:dia===5?"09:45":"09:50",turno_id:"matinal",is_intervalo:true});
   const dados=()=>({revision:String(estado.rev).padStart(32,"0"),school_id:id,actor_id:teacher,turno_turma:"matinal",official_id:null,draft_id:id,source_id:id,items:estado.items,joint_candidates:[],
    slots:[...tempos.filter(t=>t.turno_id==="matinal"),...estado.criados],subjects:[{id:grade,curso_matriz_id:grade,nome:"Matemática",professor_id:teacher,professor:"Ana Fictícia",carga:4},{id:period,curso_matriz_id:period,nome:"Educação Física",professor_id:id,professor:"Berta Fictícia",carga:2}],rooms:[{id:course,nome:"Sala 1"}]});
   if(p.endsWith("/horarios/slots"))return respond({ok:true,items:tempos,total:tempos.length});

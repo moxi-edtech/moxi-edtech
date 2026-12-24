@@ -16,17 +16,18 @@ const slotLookup=Object.fromEntries(keys.map(k=>[k,`slot-${k}`]));
 const inicial=Object.fromEntries(keys.map((k,i)=>[k,k==="Sexta-tempo-6"?null:`d${(i+Math.floor(i/6))%6}`]));
 
 const vazio=new URLSearchParams(location.search).has("vazio");
+const choque=new URLSearchParams(location.search).has("choque");
 const ocupacao=new URLSearchParams(location.search).has("ocupacao");
 const joint=!new URLSearchParams(location.search).has("sem-conjunta");
 
 // d0: outra turma, outra disciplina. d1: mesma disciplina na 11.ª B, pode ser uma só aula.
 // Nomes como a escola os vê, para o quadro ser provado com o comprimento real.
 const turmaA="Ciências Económico-Jurídicas — 11ª Classe — Turma A (Manhã)",turmaB="Ciências Humanas — 11ª Classe — Turma C (Manhã)";
-const teacherBusy=ocupacao?{"Segunda-tempo-1":{d0:{label:turmaA},d1:{label:turmaB,join:{turmaId:"b",professorId:"p1",roomId:null}}},"Terça-tempo-1":{d0:{label:turmaA}}}:undefined;
+const teacherBusy=ocupacao?{"Segunda-tempo-1":{d0:{label:turmaA,short:"11ª Turma A"},d1:{label:turmaB,join:{turmaId:"b",professorId:"p1",roomId:null}}},"Terça-tempo-1":{d0:{label:turmaA,short:"11ª Turma A"}}}:undefined;
 
 function Fixture(){
  const [linked,setLinked]=useState<Record<string,string[]>>({});
- const [history,setHistory]=useState<Record<string,string|null>[]>([vazio?{}:inicial]);
+ const [history,setHistory]=useState<Record<string,string|null>[]>([choque?{"Terça-tempo-1":"d0","Terça-tempo-2":"d1"}:vazio?{}:inicial]);
  const [log,setLog]=useState("");
  const grid=history[history.length-1];
  return <div className="bg-background p-4"><p hidden data-testid="grid">{JSON.stringify(grid)}</p><p hidden data-testid="log">{log}</p>
