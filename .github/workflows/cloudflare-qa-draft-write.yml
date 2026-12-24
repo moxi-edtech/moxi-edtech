@@ -5,11 +5,17 @@ on:
       - '.github/workflows/cloudflare-qa-draft-write.yml'
       - 'scripts/ci/homologacao_draft_write.mjs'
       - 'scripts/ci/test_homologacao_draft_write.mjs'
+      - 'scripts/ci/homologacao_publish_write.mjs'
+      - 'scripts/ci/test_homologacao_publish_write.mjs'
       - 'scripts/ci/homologacao_joint_write.mjs'
   workflow_dispatch:
     inputs:
       confirm_draft_write:
         description: 'Testar somente duas novas turmas QA vazias V/W; repor rascunhos e atribuições'
+        type: boolean
+        default: false
+      confirm_publish_write:
+        description: 'Publicar e restaurar exclusivamente os horários-padrão das turmas QA X/Y'
         type: boolean
         default: false
 permissions:
@@ -28,12 +34,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.21.0
-      - run: node --test scripts/ci/test_homologacao_draft_write.mjs scripts/ci/test_homologacao_joint_write.mjs
+      - run: node --test scripts/ci/test_homologacao_draft_write.mjs scripts/ci/test_homologacao_joint_write.mjs scripts/ci/test_homologacao_publish_write.mjs
   draft-stage:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_draft_write
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && (inputs.confirm_draft_write || inputs.confirm_publish_write)
     needs: contract
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 60
     environment: cloudflare-homologacao-qa
     permissions:
       contents: read
@@ -62,6 +68,7 @@ jobs:
           npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
           "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
       - name: Scoped draft browser certification
+        if: inputs.confirm_draft_write
         env:
           KLASSE_CF_TARGET: homologacao
           CONFIRM_DRAFT_WRITE: ${{ inputs.confirm_draft_write }}
@@ -70,3 +77,13 @@ jobs:
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
         run: node scripts/ci/homologacao_draft_write.mjs
+      - name: Secretaria normal and joint publication with baseline restoration
+        if: inputs.confirm_publish_write
+        env:
+          KLASSE_CF_TARGET: homologacao
+          CONFIRM_PUBLISH_WRITE: ${{ inputs.confirm_publish_write }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_publish_write.mjs
