@@ -231,6 +231,9 @@ test("each measured UI operation closes its page on success and failure, preserv
 
 test("directory uses exact fixture identity; read diagnostics expose fixed endpoint categories only",()=>{
  assert.equal(directoryLinkSelector(id(1)), 'a[aria-label^="Consultar "][href$="/'+id(1)+'"]');
+ assert.equal(directoryLinkSelector(id(1),"diretor"),'a[aria-label^="Consultar "][href*="turma='+id(1)+'"]');
+ assert.equal(directoryLinkSelector(id(1),"diretor_pedagogico"),directoryLinkSelector(id(1),"diretor"));
+ assert.throws(()=>directoryLinkSelector(id(1),"professor"),/INVALID_DIRECTORY_ROLE/);
  assert.throws(()=>directoryLinkSelector('"><secret>'),/INVALID_DIRECTORY_FIXTURE/);
  assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/horarios/quadro?secret=never","GET"),"editor");
  assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/horarios/aulas-partilhadas","GET"),"joint");
