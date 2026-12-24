@@ -15,7 +15,7 @@ export async function POST(req: Request) {
     return new Response("signature", { status: 432 });
   }
   if (!isWhatsappResetReady()) return new Response("disabled", { status: 503 });
-  let decrypted;
+  let decrypted: ReturnType<typeof decryptFlowRequest>;
   try { decrypted = decryptFlowRequest(JSON.parse(raw), c.flowPrivateKeyPem); }
   catch { return new Response("decrypt", { status: 421 }); }
   const { payload, aesKey, iv } = decrypted;
