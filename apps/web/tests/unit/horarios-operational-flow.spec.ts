@@ -559,3 +559,11 @@ test("all timetable editors share the tenant/year-scoped peer roster for excepti
  // No new grant: the existing caller's permission remains the only control.
  assert.match(editor,/canFillLoads=false/);
 });
+
+test("server-rendered timetable list actions cannot lose clicks before client hydration",()=>{
+ const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
+ assert.match(workspace,/const \[interactive,setInteractive\] = useState\(false\)/);
+ assert.match(workspace,/useEffect\(\(\)=>setInteractive\(true\),\[\]\)/);
+ assert.match(workspace,/data-timetable-ready=\{interactive\?"true":"false"\}/);
+ assert.equal((workspace.match(/disabled=\{!interactive\} onClick=\{\(\)=>onOpen\(t.id\)\}/g)??[]).length,2);
+});
