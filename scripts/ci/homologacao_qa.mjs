@@ -475,6 +475,14 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
    await page.setViewportSize({width:1280,height:900});
  }
 }
+// One authenticated browser context, but no background dashboard/tab requests
+// competing with independently measured API reads. Closing a page preserves
+// the context's cookies and origin storage. Keep all checks and HTTP budgets.
+export async function withQaPage(context,op,pause=()=>sleep(2000)){
+ const page=await context.newPage();
+ try{return await op(page);}
+ finally{await page.close();await pause();}
+}
 async function runRole(browser,results,schoolName,school,foreign,role,access,assignmentEvidence,finance){
  const identity=schoolName+"/"+role;
  const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1280,height:900},acceptDownloads:false});
@@ -486,9 +494,10 @@ async function runRole(browser,results,schoolName,school,foreign,role,access,ass
   });
   // Read-only QA does not need Realtime or websocket subscriptions.
   await context.routeWebSocket("**/*",ws=>ws.close());
-  const page=await context.newPage();
   let logged=false;
-  await checked(results,identity,"login",async()=>{await login(page,school,role,school.accounts[role]);logged=true;});
+  await checked(results,identity,"login",async()=>{
+   await withQaPage(context,page=>login(page,school,role,school.accounts[role]));logged=true;
+  });
   if(!logged)return;
   if(STAFF.has(role)){
    let yearId=null,rosterNames=[];
@@ -503,14 +512,14 @@ async function runRole(browser,results,schoolName,school,foreign,role,access,ass
     statusCode(res.status,[200]);assertGradeSummary(res.body,school);
    });
    if(process.env.KLASSE_QA_JOINT_SLOT==="true"&&schoolName==="alfa"&&(role==="diretor"||role==="diretor_pedagogico"||(role==="secretaria"&&process.env.STAGE_PR==="896"))){
-     for(const width of [1280,390])await checked(results,identity,"joint-slot-context-"+width,()=>certifyJointSlotUx(page,context,school,yearId,role,access,width));
+     for(const width of [1280,390])await checked(results,identity,"joint-slot-context-"+width,()=>withQaPage(context,page=>certifyJointSlotUx(page,context,school,yearId,role,access,width)));
    }
    if(DIRECTORS.has(role)){
-    await checked(results,identity,"own-timetable-page",()=>positivePage(page,school,"/operacoes/horarios/quadro"));
+    await checked(results,identity,"own-timetable-page",()=>withQaPage(context,page=>positivePage(page,school,"/operacoes/horarios/quadro")));
 
     await checked(results,identity,"own-class-directory",async()=>{
      require(rosterNames.length===school.class_ids.length,"OWN_CLASS_BASELINE_UNAVAILABLE");
-     await positivePage(page,school,"/operacoes/turmas",rosterNames);
+     await withQaPage(context,page=>positivePage(page,school,"/operacoes/turmas",rosterNames));
     });
     if(role==="admin_financeiro"){
      await checked(results,identity,"own-class-directory-pagination-count-search",async()=>{

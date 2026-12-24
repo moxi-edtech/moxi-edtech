@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError} from "./homologacao_qa.mjs";
+import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage} from "./homologacao_qa.mjs";
 const id=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 function fixture(){
  let n=0;
@@ -218,4 +218,13 @@ test("joint preview distinguishes a page server action from a timetable API writ
  assert.equal(jointSlotBrowserError("Minified React error #418; private URL"),"REACT_418");
  assert.equal(jointSlotBrowserError("Cannot read properties of undefined"),"TYPE_ERROR");
  assert.equal(jointSlotBrowserError("arbitrary secret"),"OTHER");
+});
+
+test("each measured UI operation closes its page on success and failure, preserving its browser context",async()=>{
+ const events=[];
+ const context={newPage:async()=>{events.push("new");return {close:async()=>events.push("close")};}};
+ const pause=async()=>events.push("drain");
+ assert.equal(await withQaPage(context,async()=>{events.push("read");return 42;},pause),42);
+ await assert.rejects(withQaPage(context,async()=>{events.push("error");throw Error("test failure");},pause),/test failure/);
+ assert.deepEqual(events,["new","read","close","drain","new","error","close","drain"]);
 });
