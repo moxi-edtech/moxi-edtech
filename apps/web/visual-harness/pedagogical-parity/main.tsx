@@ -49,9 +49,13 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
   if(p.endsWith("/horarios/quadro")&&m==="POST"){estado.gravado=true;guardar();return respond({ok:true,data:{revision:rev(id),official_id:null,draft_id:id,items:JSON.parse(String(init?.body)).items}});}
   if(p.endsWith("/aulas-partilhadas")&&u.searchParams.get("acao")==="rascunho"&&sessionStorage.getItem("leitura-falha"))return respond({ok:false,error:"Não foi possível consultar as turmas juntas."},500);
   if(p.endsWith("/aulas-partilhadas")&&u.searchParams.get("acao")==="rascunho"){
-   const membros=[id,...estado.juntas],pendente=estado.juntas.length&&!estado.publicado;
-   return respond({ok:true,data:{links:pendente?estado.juntas.map((t:string)=>({slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:estado.sala,ancora_id:id,turma_id:t,grupo:false})):[],
-    publicar:estado.publicado?[]:membros.map(t=>({turma_id:t,revision:rev(t),completo:t===id,disciplinas:[{id:grade,nome:"Matemática"}]})),revisoes:Object.fromEntries(membros.map(t=>[t,rev(t)]))}});
+   // O leitor real devolve sempre a revisão da turma pedida, mesmo se ainda
+   // não está junta. Nas turmas ligadas, as ligações são relativas à pedida.
+   const turma=u.searchParams.get("turma_id")!,grupo=[id,...estado.juntas] as string[];
+   const membros=grupo.includes(turma)&&!estado.publicado?grupo:[turma];
+   const pares=membros.filter(t=>t!==turma);
+   return respond({ok:true,data:{links:pares.map(t=>({slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:estado.sala,ancora_id:id,turma_id:t,grupo:false})),
+    publicar:estado.publicado?[]:membros.map(t=>({turma_id:t,revision:rev(t),completo:t===turma,disciplinas:[{id:grade,nome:"Matemática"}]})),revisoes:Object.fromEntries(membros.map(t=>[t,rev(t)]))}});
   }
   if(p.endsWith("/aulas-partilhadas")&&m==="POST"){
    const body=JSON.parse(String(init?.body));
