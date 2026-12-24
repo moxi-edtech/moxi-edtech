@@ -4,7 +4,7 @@
 import {pathToFileURL} from "node:url";
 import path from "node:path";
 import {setTimeout as sleep} from "node:timers/promises";
-import {APP,AUTH,DB,SCHOOLS,parseAccounts,safeHeaders} from "./homologacao_qa.mjs";
+import {APP,AUTH,DB,SCHOOLS,parseAccounts,safeHeaders,usesDirectorTimetableHost} from "./homologacao_qa.mjs";
 import {SCENARIOS,StageRead,browserSession,closeBrowserSession,createClass,versions,lookup,assertEmpty,valid45} from "./homologacao_joint_write.mjs";
 const f={...SCENARIOS.alfa,anchor:{...SCENARIOS.alfa.anchor,letter:"V",code:"CEJ-11-M-V"},target:{...SCENARIOS.alfa.target,letter:"W",code:"CCH-11-M-W"}};
 export const FIXTURE=f;
@@ -115,8 +115,9 @@ export async function openFixtureBoard(session,t,fixture){
  const action=row.getByRole("button",{name:rosterAction});
  need(await action.count()===1,"ROSTER_ACTION_NOT_UNIQUE");
  await qaPhase("ROSTER_ACTION",()=>action.click({timeout:15000}));
- if(session.role!=="secretaria")await qaPhase("ROSTER_SELECTION",()=>p.locator('[data-timetable-selected="'+t+'"]').waitFor({state:"attached",timeout:15000}));
+ if(usesDirectorTimetableHost(session.role))await qaPhase("ROSTER_SELECTION",()=>p.locator('[data-timetable-selected="'+t+'"]').waitFor({state:"attached",timeout:15000}));
  const editor=p.getByRole("dialog");await qaPhase("EDITOR_VISIBLE",()=>editor.waitFor({timeout:20000}));
+ if(!usesDirectorTimetableHost(session.role))await qaPhase("EDITOR_CLASS_TITLE",()=>editor.getByRole("heading",{name:new RegExp("Turma "+letter+"\\b","i")}).waitFor({state:"visible",timeout:15000}));
  return editor;
 }
 async function openBoard(session,t){
