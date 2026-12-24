@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage,directoryLinkSelector,qaReadRoute,activateDirectoryCards,jointSlotEnabled,usesDirectorTimetableHost,blockedOpeningPageAction} from "./homologacao_qa.mjs";
+import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage,directoryLinkSelector,qaReadRoute,activateDirectoryCards,jointSlotEnabled,consolidatedJointSlotCandidate,usesDirectorTimetableHost,blockedOpeningPageAction} from "./homologacao_qa.mjs";
 const id=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 function fixture(){
  let n=0;
@@ -38,6 +38,7 @@ test("reject execution outside exact protected staging context or with deploymen
  assert.ok(validateContext(good));
  assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"887"}));
  assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"896"}));
+ assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"910"}));
  assert.throws(()=>validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"789"}),/JOINT_SLOT_WRONG_CANDIDATE/);
  assert.throws(()=>validateContext({...good,KLASSE_QA_JOINT_SLOT:"true"}),/JOINT_SLOT_WRONG_CANDIDATE/);
  for(const modified of [{GITHUB_REF:"refs/heads/test"},{GITHUB_EVENT_NAME:"pull_request"},{KLASSE_CF_TARGET:"production"},{STAGE_APP_VERSION:"latest"},{STAGE_CF_API_TOKEN:"fake"},
@@ -243,8 +244,12 @@ test("directory uses exact fixture identity; read diagnostics expose fixed endpo
 });
 
 test("consolidated joint slot regression includes both Director Geral memberships",()=>{
- for(const role of ["diretor","diretor_pedagogico","admin_financeiro","secretaria"])assert.equal(jointSlotEnabled(role,"896"),true,role);
- for(const role of ["admin_escola","professor","aluno"])assert.equal(jointSlotEnabled(role,"896"),false,role);
+ for(const stagePr of ["896","910"]){
+  assert.equal(consolidatedJointSlotCandidate(stagePr),true);
+  for(const role of ["diretor","diretor_pedagogico","admin_financeiro","secretaria"])assert.equal(jointSlotEnabled(role,stagePr),true,role);
+  for(const role of ["admin_escola","professor","aluno"])assert.equal(jointSlotEnabled(role,stagePr),false,role);
+ }
+ for(const stagePr of ["887","789","999",undefined])assert.equal(consolidatedJointSlotCandidate(stagePr),false);
  assert.equal(jointSlotEnabled("admin_financeiro","887"),false);
 });
 test("logs the second read-only card click only when really needed",async()=>{
