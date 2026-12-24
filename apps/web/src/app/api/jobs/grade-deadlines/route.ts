@@ -46,6 +46,26 @@ function getAdminClient() {
 
 type SnapshotContract = {
   snapshot: Parameters<typeof planGradeDeadlineSchool>[0]["snapshot"];
+  // Contrato v4 (aditivo): escola/ano/prazo original e todas as pautas.
+  // Snapshot antigo sem estes campos continua válido (relatório resumido).
+  escola_nome?: string | null;
+  ano_letivo_id?: string | null;
+  prazo_original_em?: string | null;
+  prorrogado?: boolean;
+  prazo_oferta_especifica?: boolean;
+  data_snapshot?: string;
+  pautas?: Array<{
+    professor_id: string | null; professor_nome?: string | null;
+    turma_nome: string; turma_classe_num?: number | null;
+    turma_curso_nome?: string | null; turma_turno?: string | null;
+    turma_letra?: string | null; disciplina_nome: string;
+    estado: "concluida" | "por_concluir" | "notas_pendentes" | "sem_alunos" | "indisponivel";
+    componentes_previstos?: number | null;
+    componentes_preenchidos?: number | null;
+    notas_em_falta?: number | null;
+    alunos_sem_notas?: number | null; alunos_total?: number | null;
+    lancar_url?: string | null;
+  }> | null;
   directores: Array<{ user_id: string; email: string | null }>;
   professores: Array<{ professor_id: string; user_id: string | null; email: string | null }>;
   pendencias: Array<{
@@ -55,6 +75,9 @@ type SnapshotContract = {
     turma_letra?: string | null; disciplina_nome: string;
     alunos_sem_notas?: number | null; alunos_total?: number | null;
     notas_em_falta: number; lancar_url: string | null;
+    estado?: "por_concluir" | "notas_pendentes";
+    componentes_previstos?: number | null;
+    componentes_preenchidos?: number | null;
   }>;
 };
 
@@ -117,8 +140,31 @@ async function runJob(req: Request) {
       const snapshot = contract.snapshot;
       const actions = planGradeDeadlineSchool({
         escolaId,
+        escolaNome: contract.escola_nome ?? null,
+        anoLetivoId: contract.ano_letivo_id ?? null,
         gateEnabled: true,
         snapshot,
+        pautas: contract.pautas ? contract.pautas.map((p) => ({
+          professorId: p.professor_id,
+          professorNome: p.professor_nome ?? null,
+          turmaNome: p.turma_nome,
+          turmaClasseNum: p.turma_classe_num ?? null,
+          turmaCursoNome: p.turma_curso_nome ?? null,
+          turmaTurno: p.turma_turno ?? null,
+          turmaLetra: p.turma_letra ?? null,
+          disciplinaNome: p.disciplina_nome,
+          estado: p.estado,
+          componentesPrevistos: p.componentes_previstos ?? null,
+          componentesPreenchidos: p.componentes_preenchidos ?? null,
+          notasEmFalta: p.notas_em_falta ?? null,
+          alunosSemNotas: p.alunos_sem_notas ?? null,
+          alunosTotal: p.alunos_total ?? null,
+          lancarUrl: p.lancar_url ?? null,
+        })) : null,
+        prazoOriginalEm: contract.prazo_original_em ?? null,
+        prorrogado: contract.prorrogado === true,
+        prazoOfertaEspecifica: contract.prazo_oferta_especifica === true,
+        dataSnapshot: contract.data_snapshot,
         directores: (contract.directores ?? []).map((d) => ({
           userId: d.user_id, email: d.email,
           preference: prefByUser.get(d.user_id) ?? null,
@@ -141,6 +187,10 @@ async function runJob(req: Request) {
           alunosSemNotas: p.alunos_sem_notas ?? null,
           alunosTotal: p.alunos_total ?? null,
           notasEmFalta: p.notas_em_falta,
+          estado: p.estado,
+          componentesPrevistos: p.componentes_previstos ?? null,
+          componentesPreenchidos: p.componentes_preenchidos ?? null,
+          prorrogado: contract.prorrogado === true,
           prazoEfectivoEm: snapshot?.prazo_efectivo_em ?? null,
           lancarUrl: p.lancar_url,
         })),
@@ -149,22 +199,60 @@ async function runJob(req: Request) {
         weekdayLuanda,
       });
 
-      // Reivindicação persistida em lote: só as chaves novas executam.
-      // Custo: 1 snapshot agregado/escola/execução + 2 leituras (preferências,
-      // log) + 1 insert em lote; e-mails são 1 por pessoa/marco, nunca por
-      // nota ou pauta. Outbox processa em lote (claim 25) no worker existente.
-      const { data: claimed } = actions.length ? await admin
-        .from("grade_deadline_dispatch_log")
-        .upsert(actions.map((a) => ({
-          escola_id: escolaId, idempotency_key: a.idempotencyKey, kind: a.kind,
-        })), { onConflict: "idempotency_key", ignoreDuplicates: true })
-        .select("idempotency_key") : { data: [] };
-      const claimedKeys = new Set((claimed ?? []).map((r: any) => String(r.idempotency_key)));
+      // Gate/opt-in relidos imediatamente antes de enfileirar: quem
+      // desligou entre o snapshot e o envio não recebe.
+      const { data: gateNow } = await admin
+        .from("grade_deadline_digest_gates")
+        .select("enabled").eq("escola_id", escolaId).maybeSingle();
+      if (!gateNow?.enabled) {
+        escolas.push({ escola_id: escolaId, accoes: 0, erro: "gate_desligado" });
+        continue;
+      }
+      const { data: prefsNow } = await admin
+        .from("notificacao_email_preferencias")
+        .select("user_id, enabled").eq("escola_id", escolaId);
+      const optInNow = new Set((prefsNow ?? [])
+        .filter((p: any) => p.enabled === true).map((p: any) => String(p.user_id)));
+      const userByEmail = new Map<string, string>();
+      for (const d of contract.directores ?? []) {
+        if (d.email) userByEmail.set(d.email.trim().toLowerCase(), d.user_id);
+      }
+      for (const prof of contract.professores ?? []) {
+        if (prof.email && prof.user_id) {
+          userByEmail.set(prof.email.trim().toLowerCase(), prof.user_id);
+        }
+      }
+      const allowed = actions.filter((action) => {
+        if (action.kind !== "email") return true;
+        const userId = userByEmail.get(action.to.trim().toLowerCase());
+        return userId !== undefined && optInNow.has(userId);
+      });
+
+      // Enqueue antes do claim: se o enqueue falhar, a chave não fica
+      // reivindicada e a próxima execução tenta outra vez; se o claim
+      // falhar depois do enqueue, a repetição usa a mesma
+      // idempotency_key e a outbox deduplica. Falha numa acção não
+      // bloqueia as restantes.
       let escolaAccoes = 0;
-      for (const action of actions) {
-        if (!claimedKeys.has(action.idempotencyKey)) continue;
-        await executeAction(admin, escolaId, action);
-        escolaAccoes += 1;
+      let falhas = 0;
+      for (const action of allowed) {
+        try {
+          await executeAction(admin, escolaId, action);
+          const { error: claimError } = await admin
+            .from("grade_deadline_dispatch_log")
+            .upsert({
+              escola_id: escolaId, idempotency_key: action.idempotencyKey, kind: action.kind,
+            }, { onConflict: "idempotency_key", ignoreDuplicates: true });
+          if (claimError) throw claimError;
+          escolaAccoes += 1;
+        } catch {
+          falhas += 1;
+        }
+      }
+      if (falhas > 0) {
+        escolas.push({ escola_id: escolaId, accoes: escolaAccoes, erro: `falhas_${falhas}` });
+        accoes += escolaAccoes;
+        continue;
       }
       accoes += escolaAccoes;
       escolas.push({ escola_id: escolaId, accoes: escolaAccoes });
@@ -185,7 +273,9 @@ async function executeAction(
     await enqueueOutboxEvent(admin, {
       escolaId,
       eventType: "grade_deadline_digest_email",
-      payload: { to: action.to, subject: action.subject, text: action.text },
+      payload: action.payload
+        ? { ...action.payload }
+        : { to: action.to, subject: action.subject, text: action.text },
       idempotencyKey: action.idempotencyKey,
     });
     return;

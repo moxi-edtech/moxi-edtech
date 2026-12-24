@@ -1,6 +1,15 @@
 import { gradeLaunchDaysToDeadline } from "../assist/grade-launch";
 import type { SetupGradeLaunchSnapshot } from "../setupStateContract";
 import {
+  buildAcademicReport,
+  reportForDireccao,
+  reportForProfessor,
+  ACADEMIC_EMAIL_PAYLOAD_KIND,
+  ACADEMIC_EMAIL_PAYLOAD_VERSION,
+  type AcademicEmailPayload,
+  type AcademicPautaRow,
+} from "./academic-email-report";
+import {
   planDirectorDigest,
   type DirectorDigestPreference,
 } from "./director-digest";
@@ -13,12 +22,17 @@ import type { DirectorNotificacaoKey } from "./directores";
 /**
  * Gatilho temporal dos prazos de notas — orquestração pura.
  *
- * Consome o snapshot canónico (school_grade_progress_v1 via contrato de job,
- * ver candidato SQL) e decide acções nos marcos declarados 7/3/1/expirado:
- * notificação in-app DG/DP + digest e-mail directores + digest professores.
- * Gate por escola desligado por omissão; opt-in por utilizador; chaves de
- * idempotência estáveis filtradas contra o registo persistido (alreadySent).
- * Sem facto canónico (snapshot null/sem prazo) não há acção inventada.
+ * Consome o snapshot canónico (school_grade_progress core via contrato de
+ * job, ver candidato SQL v4) e decide acções nos marcos declarados
+ * 7/3/1/expirado: notificação in-app DG/DP + relatório e-mail Direcção +
+ * relatório professores. O relatório da escola é agregado UMA vez por
+ * execução e reutilizado por todos os destinatários — nunca recalculado
+ * por professor. Gate por escola desligado por omissão; opt-in por
+ * utilizador; sem facto canónico (snapshot null/sem prazo) não há acção.
+ *
+ * Idempotência: a chave nova inclui o periodo_id (a antiga, só com
+ * trimestre, colidia no ano seguinte). Se a chave antiga já estiver
+ * registada, a acção é suprimida — sem reenvio em massa na transição.
  */
 
 export type GradeDeadlineMarco = "7d" | "3d" | "1d" | "expirado";
@@ -35,6 +49,7 @@ export type GradeDeadlineAction =
   | {
       kind: "notificacao_directores";
       idempotencyKey: string;
+      legacyIdempotencyKey: string;
       notificacaoKey: DirectorNotificacaoKey;
       agrupamentoSufixo: string;
       trimestre: number;
@@ -45,13 +60,18 @@ export type GradeDeadlineAction =
   | {
       kind: "email";
       idempotencyKey: string;
+      legacyIdempotencyKey: string;
       to: string;
       subject: string;
       text: string;
+      /** Payload estruturado; ausente = e-mail genérico legado. */
+      payload?: AcademicEmailPayload;
     };
 
 export type GradeDeadlineSchoolInput = {
   escolaId: string;
+  escolaNome?: string | null;
+  anoLetivoId?: string | null;
   /** Gate por escola; ausência/false = nada acontece. */
   gateEnabled: boolean;
   snapshot: SetupGradeLaunchSnapshot | null;
@@ -66,6 +86,16 @@ export type GradeDeadlineSchoolInput = {
     preference: DirectorDigestPreference | null | undefined;
   }[];
   pendencias: readonly ProfessorPendencia[];
+  /**
+   * Todas as pautas do período (contrato v4); null/ausente = detalhe
+   * indisponível, relatório só com resumo (desconhecido ≠ zero).
+   */
+  pautas?: readonly AcademicPautaRow[] | null;
+  prazoOriginalEm?: string | null;
+  prorrogado?: boolean;
+  prazoOfertaEspecifica?: boolean;
+  /** Instante do snapshot; omissão = hoje Luanda. */
+  dataSnapshot?: string;
   /** Chaves já registadas no log persistido (dedupe entre execuções). */
   alreadySent: ReadonlySet<string>;
   todayLuanda: string;
@@ -86,13 +116,20 @@ export function planGradeDeadlineSchool(
 
   const actions: GradeDeadlineAction[] = [];
   const push = (action: GradeDeadlineAction) => {
-    if (!input.alreadySent.has(action.idempotencyKey)) actions.push(action);
+    if (!input.alreadySent.has(action.idempotencyKey)
+      && !input.alreadySent.has(action.legacyIdempotencyKey)) {
+      actions.push(action);
+    }
   };
 
+  const legacyNotificacaoKey =
+    `notas-directores:${input.escolaId}:${snapshot.trimestre}:${marco}`;
   push({
     kind: "notificacao_directores",
-    idempotencyKey:
-      `notas-directores:${input.escolaId}:${snapshot.trimestre}:${marco}`,
+    idempotencyKey: snapshot.periodo_id
+      ? `notas-directores:${input.escolaId}:${snapshot.periodo_id}:${marco}`
+      : legacyNotificacaoKey,
+    legacyIdempotencyKey: legacyNotificacaoKey,
     notificacaoKey: marco === "expirado" ? "NOTAS_PRAZO_EXPIRADO" : "NOTAS_PRAZO_PROXIMO",
     agrupamentoSufixo: marco,
     trimestre: snapshot.trimestre,
@@ -100,6 +137,36 @@ export function planGradeDeadlineSchool(
     pautasPendentes: pending,
     professoresFaltam: snapshot.professores_faltam,
   });
+
+  // Relatório agregado uma vez por escola/execução.
+  const report = buildAcademicReport({
+    escolaId: input.escolaId,
+    escolaNome: input.escolaNome,
+    anoLetivoId: input.anoLetivoId,
+    ano: snapshot.ano,
+    periodoId: snapshot.periodo_id,
+    trimestre: snapshot.trimestre,
+    dataSnapshot: input.dataSnapshot ?? input.todayLuanda,
+    prazoEfectivoEm: snapshot.prazo_efectivo_em,
+    prazoOriginalEm: input.prazoOriginalEm,
+    prorrogado: input.prorrogado,
+    prazoOfertaEspecifica: input.prazoOfertaEspecifica,
+    pautas: input.pautas ?? null,
+    resumo: {
+      total: snapshot.total,
+      concluidas: snapshot.concluidas,
+      porConcluir: snapshot.por_concluir,
+      notasPendentes: snapshot.notas_pendentes,
+      semAlunos: snapshot.sem_alunos,
+      indisponivel: snapshot.indisponivel,
+    },
+    dashboardUrl: input.dashboardUrl,
+  });
+  const direccaoReport = reportForDireccao(report).report;
+  const professorReportBase = reportForProfessor(report);
+  const professorById = new Map(
+    report.professores.lista.map((prof) => [prof.professorId, prof]),
+  );
 
   for (const director of input.directores) {
     if (!director.email?.trim()) continue;
@@ -118,9 +185,19 @@ export function planGradeDeadlineSchool(
       push({
         kind: "email",
         idempotencyKey: plan.idempotencyKey,
+        legacyIdempotencyKey: plan.legacyIdempotencyKey ?? plan.idempotencyKey,
         to: director.email.trim(),
         subject: plan.subject,
         text: plan.text,
+        payload: {
+          kind: ACADEMIC_EMAIL_PAYLOAD_KIND,
+          version: ACADEMIC_EMAIL_PAYLOAD_VERSION,
+          audience: "direccao",
+          to: director.email.trim(),
+          subject: plan.subject,
+          todayLuanda: input.todayLuanda,
+          report: direccaoReport,
+        },
       });
     }
   }
@@ -129,17 +206,33 @@ export function planGradeDeadlineSchool(
     gateEnabled: true,
     escolaId: input.escolaId,
     trimestre: snapshot.trimestre,
+    periodoId: snapshot.periodo_id,
     todayLuanda: input.todayLuanda,
     professores: input.professores,
     pendencias: input.pendencias,
   })) {
     if (plan.idempotencyKey && plan.to && plan.subject && plan.text) {
+      const professor = plan.professorId
+        ? professorById.get(plan.professorId) : undefined;
       push({
         kind: "email",
         idempotencyKey: plan.idempotencyKey,
+        legacyIdempotencyKey: plan.legacyIdempotencyKey ?? plan.idempotencyKey,
         to: plan.to,
         subject: plan.subject,
         text: plan.text,
+        // Sem detalhe de pautas não se inventa agregado do professor:
+        // cai para o e-mail genérico com o mesmo assunto/texto.
+        payload: professor ? {
+          kind: ACADEMIC_EMAIL_PAYLOAD_KIND,
+          version: ACADEMIC_EMAIL_PAYLOAD_VERSION,
+          audience: "professor",
+          to: plan.to,
+          subject: plan.subject,
+          todayLuanda: input.todayLuanda,
+          report: professorReportBase,
+          professor,
+        } : undefined,
       });
     }
   }

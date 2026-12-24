@@ -1,6 +1,6 @@
 import { gradeLaunchDaysToDeadline } from "../assist/grade-launch";
+import { academicSubject } from "./academic-email-report";
 import type { DirectorDigestPreference } from "./director-digest";
-import { buildProfessorNotificacao } from "./professores";
 
 /**
  * Digest por e-mail ao professor — só as SUAS pendências de notas.
@@ -41,6 +41,11 @@ export type ProfessorPendencia = {
   prazoEfectivoEm: string | null;
   /** Link directo para lançar nesta pauta, quando o chamador o conhece. */
   lancarUrl?: string | null;
+  /** Estado canónico; por_concluir = preenchida, falta concluir a pauta. */
+  estado?: "por_concluir" | "notas_pendentes";
+  componentesPrevistos?: number | null;
+  componentesPreenchidos?: number | null;
+  prorrogado?: boolean;
 };
 
 export type ProfessorDigestPlan = {
@@ -49,6 +54,9 @@ export type ProfessorDigestPlan = {
     | "gate_off" | "opt_out" | "sem_email" | "sem_pendencias"
     | "sem_prazo" | "fora_da_janela" | "enviar";
   idempotencyKey: string | null;
+  /** Chave antiga (sem período): se já registada, não reenviar. */
+  legacyIdempotencyKey: string | null;
+  professorId: string | null;
   to: string | null;
   subject: string | null;
   text: string | null;
@@ -108,12 +116,14 @@ export function planProfessorDigest(args: {
   /** E-mail da conta do professor; ausência = não enviar, nunca inventar. */
   email: string | null | undefined;
   trimestre: number;
+  /** Identidade do período para a chave nova; ausência = chave antiga. */
+  periodoId?: string | null;
   /** Pode vir misturado: filtra estritamente professor+escola+trimestre. */
   pendencias: readonly ProfessorPendencia[];
   todayLuanda: string;
 }): ProfessorDigestPlan {
   const no = (reason: ProfessorDigestPlan["reason"]): ProfessorDigestPlan =>
-    ({ send: false, reason, idempotencyKey: null, to: null, subject: null, text: null, marco: null });
+    ({ send: false, reason, idempotencyKey: null, legacyIdempotencyKey: null, professorId: null, to: null, subject: null, text: null, marco: null });
   if (!args.gateEnabled) return no("gate_off");
   if (!args.preference?.enabled) return no("opt_out");
   const email = args.email?.trim();
@@ -123,7 +133,10 @@ export function planProfessorDigest(args: {
     p.professorId === args.professorId &&
     p.escolaId === args.escolaId &&
     p.trimestre === args.trimestre &&
-    Number.isSafeInteger(p.notasEmFalta) && p.notasEmFalta > 0);
+    // Preenchida por concluir (notasEmFalta=0) também é pendência:
+    // falta o acto de concluir a pauta.
+    ((Number.isSafeInteger(p.notasEmFalta) && p.notasEmFalta > 0)
+      || p.estado === "por_concluir"));
   if (mine.length === 0) return no("sem_pendencias");
 
   // Prazo mais próximo entre as suas pautas com prazo real.
@@ -135,9 +148,8 @@ export function planProfessorDigest(args: {
   const marco = marcoForDays(days);
   if (!marco) return no("fora_da_janela");
 
-  // Reutiliza os templates PRAZO_NOTAS_* existentes (sem chamador até aqui).
-  const template = buildProfessorNotificacao(
-    marco === "expirado" ? "PRAZO_NOTAS_EXPIRADO" : "PRAZO_NOTAS_3D");
+  // Assunto deriva do prazo efectivo (antes: template fixo «em 3 dias»
+  // para os marcos 7/3/1, contradizendo o corpo).
   const prazo = days < 0
     ? `O prazo terminou há ${-days} ${-days === 1 ? "dia" : "dias"}.`
     : days === 0 ? "O prazo termina hoje."
@@ -145,9 +157,11 @@ export function planProfessorDigest(args: {
   const linhas = [...mine]
     .sort((a, b) => formatTurmaNomeCompleto(a).localeCompare(formatTurmaNomeCompleto(b))
       || a.disciplinaNome.localeCompare(b.disciplinaNome))
-    .map((p) =>
-      `- ${formatTurmaNomeCompleto(p)} — ${p.disciplinaNome}: ${formatAlunosSemNotas(p)}` +
-      (p.lancarUrl ? `\n  Lançar: ${p.lancarUrl}` : ""));
+    .map((p) => p.estado === "por_concluir"
+      ? `- ${formatTurmaNomeCompleto(p)} — ${p.disciplinaNome}: preenchida, por concluir` +
+        (p.lancarUrl ? `\n  Concluir pauta: ${p.lancarUrl}` : "")
+      : `- ${formatTurmaNomeCompleto(p)} — ${p.disciplinaNome}: ${formatAlunosSemNotas(p)}` +
+        (p.lancarUrl ? `\n  Lançar: ${p.lancarUrl}` : ""));
   const comAlunos = mine.every((p) => typeof p.alunosSemNotas === "number");
   const total = comAlunos
     ? mine.reduce((sum, p) => sum + (p.alunosSemNotas ?? 0), 0)
@@ -158,12 +172,23 @@ export function planProfessorDigest(args: {
   return {
     send: true,
     reason: "enviar",
-    idempotencyKey:
+    idempotencyKey: args.periodoId
+      ? `professor-digest:${args.escolaId}:${args.professorId}:${args.periodoId}:${marco}`
+      : `professor-digest:${args.escolaId}:${args.professorId}:${args.trimestre}:${marco}`,
+    legacyIdempotencyKey:
       `professor-digest:${args.escolaId}:${args.professorId}:${args.trimestre}:${marco}`,
+    professorId: args.professorId,
     to: email,
-    subject:
-      `KLASSE — ${template.titulo}: ${mine.length} ${mine.length === 1 ? "pauta" : "pautas"} ` +
-      `do ${args.trimestre}.º trimestre por concluir`,
+    subject: academicSubject({
+      audience: "professor",
+      trimestre: args.trimestre,
+      pautasPorConcluir: mine.length,
+      prazoEfectivoEm: mine.find((p) =>
+        gradeLaunchDaysToDeadline(p.prazoEfectivoEm, args.todayLuanda) === days)
+        ?.prazoEfectivoEm ?? null,
+      todayLuanda: args.todayLuanda,
+      prorrogado: mine.some((p) => p.prorrogado),
+    }),
     text: [
       `${prazo} Tem ${mine.length} ${mine.length === 1 ? "pauta" : "pautas"} por concluir ` +
         `(${totalLabel}):`,
@@ -184,6 +209,7 @@ export function planProfessorDigests(args: {
   gateEnabled: boolean;
   escolaId: string;
   trimestre: number;
+  periodoId?: string | null;
   todayLuanda: string;
   professores: readonly {
     professorId: string;
@@ -200,6 +226,7 @@ export function planProfessorDigests(args: {
       professorId: prof.professorId,
       email: prof.email,
       trimestre: args.trimestre,
+      periodoId: args.periodoId,
       pendencias: args.pendencias,
       todayLuanda: args.todayLuanda,
     }))

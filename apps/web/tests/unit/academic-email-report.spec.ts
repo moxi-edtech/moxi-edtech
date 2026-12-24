@@ -1,0 +1,289 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  buildAcademicReport,
+  parseAcademicEmailPayload,
+  percentOf,
+  prazoLabel,
+  reportForDireccao,
+  reportForProfessor,
+  type AcademicPautaRow,
+} from "../../src/lib/notificacoes/academic-email-report";
+import { renderAcademicEmail } from "../../src/lib/notificacoes/academic-email-render";
+import { planGradeDeadlineSchool } from "../../src/lib/notificacoes/grade-deadline-job";
+import { planProfessorDigest } from "../../src/lib/notificacoes/professor-digest";
+
+const pauta = (over: Partial<AcademicPautaRow> = {}): AcademicPautaRow => ({
+  professorId: "prof1",
+  professorNome: "Edite Máquina",
+  turmaNome: "CCH-12-M-C",
+  turmaClasseNum: 12,
+  turmaCursoNome: "Ciências Humanas",
+  turmaTurno: "M",
+  turmaLetra: "C",
+  disciplinaNome: "História",
+  estado: "notas_pendentes",
+  componentesPrevistos: 64,
+  componentesPreenchidos: 43,
+  notasEmFalta: 21,
+  alunosSemNotas: 8,
+  alunosTotal: 32,
+  lancarUrl: "https://app.klasse.ao/professor/notas",
+  ...over,
+});
+
+const input = (pautas: AcademicPautaRow[] | null) => ({
+  escolaId: "e1",
+  escolaNome: "Colégio Exemplo",
+  anoLetivoId: "ano1",
+  ano: 2026,
+  periodoId: "p1",
+  trimestre: 2,
+  dataSnapshot: "2026-12-20T06:00:00.000Z",
+  prazoEfectivoEm: "2026-12-23T23:00:00.000Z",
+  pautas,
+  resumo: {
+    total: pautas?.length ?? 3000,
+    concluidas: pautas?.filter((p) => p.estado === "concluida").length ?? 2000,
+    porConcluir: pautas?.filter((p) => p.estado === "por_concluir").length ?? 100,
+    notasPendentes: pautas?.filter((p) => p.estado === "notas_pendentes").length ?? 800,
+    semAlunos: pautas?.filter((p) => p.estado === "sem_alunos").length ?? 50,
+    indisponivel: pautas?.filter((p) => p.estado === "indisponivel").length ?? 50,
+  },
+  dashboardUrl: "https://app.klasse.ao/direccao/notas",
+});
+
+test("snapshot: componentes, estados, professores e sem responsável", () => {
+  const report = buildAcademicReport(input([
+    pauta(),
+    pauta({ estado: "por_concluir", componentesPreenchidos: 64, notasEmFalta: 0, alunosSemNotas: 0 }),
+    pauta({ professorId: "prof2", professorNome: "Completo", estado: "concluida", componentesPreenchidos: 64, notasEmFalta: null, alunosSemNotas: 0 }),
+    pauta({ professorId: "prof3", professorNome: "Sem Progresso", componentesPreenchidos: 0, notasEmFalta: 64 }),
+    pauta({ professorId: null, professorNome: null }),
+    pauta({ professorId: null, professorNome: null, estado: "indisponivel", componentesPrevistos: null, componentesPreenchidos: null, notasEmFalta: null, alunosSemNotas: null }),
+  ]));
+  assert.equal(report.componentes.previstos, 64 * 5);
+  assert.equal(report.componentes.emFalta, 21 + 0 + 64 + 21);
+  assert.equal(report.professores.completos, 1);
+  assert.equal(report.professores.parciais, 1);
+  assert.equal(report.professores.semProgresso, 1);
+  assert.equal(report.semResponsavel.pendentes, 1);
+  // Alunos sem notas é soma por pauta, declarada — não únicos.
+  assert.equal(report.alunosSemNotasPautas, 8 + 0 + 8 + 8);
+});
+
+test("desconhecido não é zero; sem denominador não há percentagem", () => {
+  assert.equal(percentOf(0, 0), null);
+  assert.equal(percentOf(5, null), null);
+  assert.equal(percentOf(null, 10), null);
+  assert.equal(percentOf(99, 100), 99);
+  const report = buildAcademicReport(input([
+    pauta({ componentesPrevistos: null, componentesPreenchidos: null, notasEmFalta: null, alunosSemNotas: null }),
+  ]));
+  assert.equal(report.componentes.previstos, null);
+  assert.equal(report.componentes.emFalta, null);
+  assert.equal(report.alunosSemNotasPautas, null);
+  // Zero válido continua zero.
+  const zero = buildAcademicReport(input([
+    pauta({ estado: "por_concluir", componentesPreenchidos: 64, notasEmFalta: 0, alunosSemNotas: 0 }),
+  ]));
+  assert.equal(zero.componentes.emFalta, 0);
+  assert.equal(zero.alunosSemNotasPautas, 0);
+});
+
+test("detalhe indisponível (>2000 sem pautas): resumo conta, resto desconhecido", () => {
+  const report = buildAcademicReport(input(null));
+  assert.equal(report.detalheDisponivel, false);
+  assert.equal(report.pautas.total, 3000);
+  assert.equal(report.componentes.previstos, null);
+  assert.equal(report.professores.completos, null);
+  assert.equal(report.semResponsavel.pautas, null);
+});
+
+test("prazo: assunto e corpo derivam do prazo efectivo, sem «3 dias» fixo", () => {
+  assert.match(prazoLabel("2026-12-27", "2026-12-20"), /faltam 7 dias/);
+  assert.match(prazoLabel("2026-12-21", "2026-12-20"), /falta 1 dia/);
+  assert.match(prazoLabel("2026-12-20", "2026-12-20"), /termina hoje/);
+  assert.match(prazoLabel("2026-12-19", "2026-12-20"), /expirado há 1 dia/);
+  assert.match(prazoLabel(null, "2026-12-20"), /sem prazo/);
+  assert.match(prazoLabel("2026-12-27", "2026-12-20", true), /prorrogado/);
+  // Meia-noite Luanda: 23:00Z = 00:00 do dia seguinte em Luanda.
+  assert.match(prazoLabel("2026-12-23T23:00:00.000Z", "2026-12-23"), /termina hoje/);
+});
+
+const profBase = {
+  gateEnabled: true,
+  preference: { enabled: true, cadence: "alerta_prazo" as const },
+  escolaId: "e1",
+  professorId: "prof1",
+  email: "prof1@escola.ao",
+  trimestre: 2,
+  periodoId: "p1",
+  todayLuanda: "2026-12-20",
+};
+const pend = (over: Record<string, unknown> = {}) => ({
+  professorId: "prof1", escolaId: "e1", trimestre: 2,
+  turmaNome: "10.ª A", disciplinaNome: "Matemática", notasEmFalta: 5,
+  prazoEfectivoEm: "2026-12-27", lancarUrl: "https://app.klasse.ao/notas",
+  ...over,
+});
+
+test("professor: marco 7d já não diz «em 3 dias»; preenchida pede Concluir pauta", () => {
+  const plan = planProfessorDigest({ ...profBase, pendencias: [pend()] as any });
+  assert.match(plan.subject ?? "", /faltam 7 dias/);
+  assert.doesNotMatch(plan.subject ?? "", /3 dias/);
+  const filled = planProfessorDigest({
+    ...profBase,
+    pendencias: [pend({ notasEmFalta: 0, estado: "por_concluir" })] as any,
+  });
+  assert.equal(filled.send, true);
+  assert.match(filled.text ?? "", /preenchida, por concluir/);
+  assert.match(filled.text ?? "", /Concluir pauta:/);
+});
+
+test("idempotência: chave nova com período, antiga suprime reenvio", () => {
+  const plan = planProfessorDigest({ ...profBase, pendencias: [pend()] as any });
+  assert.match(plan.idempotencyKey ?? "", /:p1:7d$/);
+  assert.match(plan.legacyIdempotencyKey ?? "", /:2:7d$/);
+  const snapshot = {
+    periodo_id: "p1", trimestre: 2, ano: 2026, prazo_efectivo_em: "2026-12-23",
+    total: 10, concluidas: 2, por_concluir: 1, notas_pendentes: 7,
+    sem_alunos: 0, indisponivel: 0,
+    professores_terminaram: 0, professores_faltam: 1, sem_professor: 0,
+  } as any;
+  const base = {
+    escolaId: "e1", gateEnabled: true, snapshot,
+    directores: [{ userId: "dg", email: "dg@escola.ao", preference: profBase.preference }],
+    professores: [{ professorId: "prof1", email: "p1@escola.ao", preference: profBase.preference }],
+    pendencias: [{
+      professorId: "prof1", escolaId: "e1", trimestre: 2, turmaNome: "10.ª A",
+      disciplinaNome: "Matemática", notasEmFalta: 5,
+      prazoEfectivoEm: "2026-12-23", lancarUrl: null,
+    }],
+    todayLuanda: "2026-12-20", weekdayLuanda: 0,
+  };
+  const first = planGradeDeadlineSchool({ ...base, alreadySent: new Set() } as any);
+  assert.ok(first.length >= 3);
+  // Chaves antigas registadas: nada reenvia na transição.
+  const legacy = new Set(first.map((a) => a.legacyIdempotencyKey));
+  assert.equal(planGradeDeadlineSchool({ ...base, alreadySent: legacy } as any).length, 0);
+  const current = new Set(first.map((a) => a.idempotencyKey));
+  assert.equal(planGradeDeadlineSchool({ ...base, alreadySent: current } as any).length, 0);
+});
+
+test("payload: validação runtime, isolamento e links autorizados", () => {
+  const report = buildAcademicReport(input([pauta(), pauta({ professorId: "prof2" })]));
+  const prof = report.professores.lista.find((p) => p.professorId === "prof1")!;
+  const payload = {
+    kind: "academic_email_report", version: 1, audience: "professor",
+    to: "prof1@escola.ao", subject: "KLASSE — teste", todayLuanda: "2026-12-20",
+    report: reportForProfessor(report), professor: prof,
+  };
+  assert.ok(parseAcademicEmailPayload(payload));
+  // Lista de colegas no payload do professor invalida.
+  assert.equal(parseAcademicEmailPayload({ ...payload, report }), null);
+  // Pendência de outro professor invalida.
+  assert.equal(parseAcademicEmailPayload({
+    ...payload,
+    professor: { ...prof, pendencias: [pauta({ professorId: "outro" })] },
+  }), null);
+  // Link fora das origens autorizadas invalida.
+  assert.equal(parseAcademicEmailPayload({
+    ...payload,
+    professor: { ...prof, pendencias: [pauta({ lancarUrl: "https://evil.example/x" })] },
+  }), null);
+  assert.equal(parseAcademicEmailPayload({
+    ...payload,
+    professor: { ...prof, pendencias: [pauta({ lancarUrl: "javascript:alert(1)" })] },
+  }), null);
+  // Campo de aluno não entra.
+  assert.equal(parseAcademicEmailPayload({
+    ...payload,
+    professor: { ...prof, pendencias: [{ ...pauta(), alunoNome: "X" }] },
+  }), null);
+  // Legado genérico não é payload académico.
+  assert.equal(parseAcademicEmailPayload({ to: "a@b.ao", subject: "s", text: "t" }), null);
+  // Versão desconhecida não envia.
+  assert.equal(parseAcademicEmailPayload({ ...payload, version: 2 }), null);
+});
+
+test("renderer: DS, escape, sem JS/SVG/imagens, texto equivalente", () => {
+  const report = buildAcademicReport(input([
+    pauta({ professorNome: "<script>alert(1)</script>", disciplinaNome: "História & Geografia" }),
+  ]));
+  const { report: direccao } = reportForDireccao(report);
+  const rendered = renderAcademicEmail({
+    kind: "academic_email_report", version: 1, audience: "direccao",
+    to: "dg@escola.ao", subject: "KLASSE — teste", todayLuanda: "2026-12-20",
+    report: direccao,
+  });
+  assert.match(rendered.html, /max-width:600px/);
+  assert.match(rendered.html, /#1F6B3B/);
+  assert.match(rendered.html, /#E3B23C/);
+  assert.doesNotMatch(rendered.html, /<script|<svg|<img|tailwind/i);
+  assert.doesNotMatch(rendered.html, /<script>alert/);
+  assert.match(rendered.html, /&lt;script&gt;/);
+  assert.match(rendered.text, /Pautas:/);
+  assert.match(rendered.text, /Quem falta/);
+  assert.doesNotMatch(rendered.text, /CCH-12-M-C/);
+});
+
+test("direcção: até 5 prioritários, restantes ficam no portal", () => {
+  const pautas = Array.from({ length: 8 }, (_, i) =>
+    pauta({ professorId: `prof${i}`, professorNome: `Professor ${i}`, notasEmFalta: 100 - i }));
+  const report = buildAcademicReport(input(pautas));
+  const { report: direccao, restantes } = reportForDireccao(report);
+  assert.equal(direccao.professores.lista.length, 5);
+  assert.equal(restantes, 3);
+  const rendered = renderAcademicEmail({
+    kind: "academic_email_report", version: 1, audience: "direccao",
+    to: "dg@escola.ao", subject: "s", todayLuanda: "2026-12-20", report: direccao,
+  });
+  assert.match(rendered.text, /E mais 3 professores/);
+});
+
+test("professor 99%: percentagem e barra; sem pendências não inventa", () => {
+  const report = buildAcademicReport(input([
+    pauta({ componentesPrevistos: 100, componentesPreenchidos: 99, notasEmFalta: 1, alunosSemNotas: 1 }),
+  ]));
+  const prof = report.professores.lista[0];
+  const rendered = renderAcademicEmail({
+    kind: "academic_email_report", version: 1, audience: "professor",
+    to: "p@escola.ao", subject: "s", todayLuanda: "2026-12-20",
+    report: reportForProfessor(report), professor: prof,
+  });
+  assert.match(rendered.text, /99%/);
+  assert.match(rendered.html, /width="99%"/);
+  assert.match(rendered.text, /12\.ª Classe · Ciências Humanas · Manhã · Turma C/);
+});
+
+test("candidato SQL v4: guard exacto, sem alunos, service_role, sem tecto", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync(new URL(
+    "../../../../supabase/ops/candidates/grade_deadline_academic_report_v4.sql",
+    import.meta.url), "utf8");
+  assert.match(sql, /b6cb28a8688b9498f2cc7bbd075ad527/);
+  assert.match(sql, /6e16b2cefcc84d30c1400faec3dc6c6c/);
+  assert.match(sql, /GRADE_DEADLINE_ACADEMIC_REPORT_V4_BASELINE_CHANGED/);
+  assert.match(sql, /'pautas',v_pautas/);
+  assert.match(sql, /componentes_previstos/);
+  assert.match(sql, /current_setting\('role',true\) IS DISTINCT FROM 'service_role'/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.grade_deadline_job_snapshot_v1\(uuid\) TO service_role/);
+  assert.doesNotMatch(sql, /aluno_nome|nome_aluno/);
+  assert.doesNotMatch(sql, /v_total>2000|v_total <= 2000/);
+});
+
+test("outbox: ramo académico valida; legado genérico intacto", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync(new URL(
+    "../../src/app/api/jobs/outbox/route.ts", import.meta.url), "utf8");
+  assert.match(route, /parseAcademicEmailPayload\(event\.payload\)/);
+  assert.match(route, /ACADEMIC_EMAIL_PAYLOAD_INVALID/);
+  assert.match(route, /buildKlasseEmailHtml\(\{title:subject\.replace/);
+  const job = readFileSync(new URL(
+    "../../src/app/api/jobs/grade-deadlines/route.ts", import.meta.url), "utf8");
+  // Enqueue antes do claim; gate/opt-in relidos antes de enfileirar.
+  assert.ok(job.indexOf("await executeAction(admin, escolaId, action)")
+    < job.lastIndexOf(".upsert({"));
+  assert.match(job, /gate_desligado/);
+});

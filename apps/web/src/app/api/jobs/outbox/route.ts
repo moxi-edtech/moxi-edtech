@@ -20,6 +20,11 @@ import { billingEmailCopy } from "@/lib/billing/subscription-email";
 import { registeredPaymentEmail } from "@/lib/financeiro/manual-email";
 import { outboxErrorCode } from "@/lib/server/outbox-error";
 import { buildOutboxTransition } from "@/lib/server/outbox-transition";
+import {
+  isAcademicEmailPayload,
+  parseAcademicEmailPayload,
+} from "@/lib/notificacoes/academic-email-report";
+import { renderAcademicEmail } from "@/lib/notificacoes/academic-email-render";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -832,6 +837,21 @@ async function sendSaasBillingEmail(admin: NonNullable<ReturnType<typeof getAdmi
 }
 
 async function sendGradeDeadlineDigestEmail(event: OutboxEvent) {
+  // Payload académico estruturado (versionado): valida em runtime e
+  // renderiza no renderer partilhado. Inválido = falha sem envio.
+  // Payload sem kind académico é legado genérico e segue o caminho
+  // antigo intacto — fila antiga não é reprocessada nem convertida.
+  if (isAcademicEmailPayload(event.payload)) {
+    const payload = parseAcademicEmailPayload(event.payload);
+    if (!payload) throw new Error("ACADEMIC_EMAIL_PAYLOAD_INVALID");
+    const rendered = renderAcademicEmail(payload);
+    const result = await sendMail({
+      to: payload.to, subject: rendered.subject, text: rendered.text,
+      html: rendered.html, idempotencyKey: event.idempotency_key ?? event.id,
+    });
+    if (!result.ok) throw new Error("GRADE_DEADLINE_DIGEST_EMAIL_FAILED");
+    return;
+  }
   const to=event.payload?.to, subject=event.payload?.subject, text=event.payload?.text;
   if(typeof to!=="string"||!to||typeof subject!=="string"||typeof text!=="string")throw new Error("GRADE_DEADLINE_DIGEST_CONTEXT_INVALID");
   const html=buildKlasseEmailHtml({title:subject.replace(/^KLASSE\s*[—·-]\s*/,""),text});
