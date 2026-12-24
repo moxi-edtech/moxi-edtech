@@ -376,8 +376,12 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
  const requestFailed=req=>{
    if(req.resourceType()==="script")diagnose("script-failed",req.failure()?.errorText);
  };
+ const scriptResponse=res=>{
+   if(res.request().resourceType()==="script"&&res.status()>=400&&diagnostics++<25)
+     console.log("JOINT_SLOT_BROWSER "+role+" "+width+" "+phase+" script-response HTTP_"+res.status());
+ };
  page.on("request",observe);
- page.on("pageerror",pageError);page.on("console",consoleError);page.on("requestfailed",requestFailed);
+ page.on("pageerror",pageError);page.on("console",consoleError);page.on("requestfailed",requestFailed);page.on("response",scriptResponse);
  try{
   await page.setViewportSize({width,height:900});
   const consolidated=process.env.STAGE_PR==="896";
@@ -391,11 +395,21 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
   if(consolidated){
     await step("JOINT_SLOT_WORKSPACE_NOT_HYDRATED",()=>page.locator('[data-timetable-ready="true"] [data-timetable-class="'+JOINT_SLOT_FIXTURES.origin+'"]:visible').waitFor({state:"visible",timeout:30000}));
     require(await row.getByRole("button",{name:"Editar horário",exact:true}).isEnabled(),"JOINT_SLOT_EDIT_ACTION_NOT_ENABLED");
+    console.log("JOINT_SLOT_INTERACTIVE "+role+" "+width+" true");
   }
   phase="open-editor";
   await step("JOINT_SLOT_EDIT_ACTION_UNAVAILABLE",()=>row.getByRole("button",{name:"Editar horário",exact:true}).click({timeout:15000}));
+  if(consolidated&&role!=="secretaria"){
+    phase="select-class";
+    await step("JOINT_SLOT_HOST_SELECTION_NOT_CHANGED",()=>page.locator('[data-timetable-selected="'+JOINT_SLOT_FIXTURES.origin+'"]').waitFor({state:"attached",timeout:15000}));
+    console.log("JOINT_SLOT_CLASS_SELECTED "+role+" "+width+" true");
+  }
   const editor=consolidated?page.getByRole("dialog"):page;
-  if(consolidated)await step("JOINT_SLOT_EDITOR_NOT_VISIBLE",()=>editor.waitFor({timeout:20000}));
+  if(consolidated){
+    phase="mount-dialog";
+    await step("JOINT_SLOT_EDITOR_NOT_VISIBLE",()=>editor.waitFor({timeout:20000}));
+    console.log("JOINT_SLOT_DIALOG_MOUNTED "+role+" "+width+" true");
+  }
   phase="map";
   const map=editor.locator("summary").filter({hasText:/Mapa de aulas conjuntas/});
   await step("JOINT_SLOT_MAP_NOT_VISIBLE",()=>map.waitFor({timeout:20000}));
@@ -457,7 +471,7 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
    if(u.origin===APP&&u.pathname.startsWith("/escola/")&&(u.pathname.includes(school.slug)||u.pathname.includes(school.school_id)))await page.screenshot({path:path.join(proofDir,`${role}-${width}-failed.png`),animations:"disabled"}).catch(()=>{});
    throw e;
  }finally{
-   page.off("request",observe);page.off("pageerror",pageError);page.off("console",consoleError);page.off("requestfailed",requestFailed);
+   page.off("request",observe);page.off("pageerror",pageError);page.off("console",consoleError);page.off("requestfailed",requestFailed);page.off("response",scriptResponse);
    await page.setViewportSize({width:1280,height:900});
  }
 }
