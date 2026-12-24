@@ -14,7 +14,7 @@ export function decryptFlowRequest(env: FlowEnvelope, privateKeyPem: string): { 
   const data = Buffer.from(env.encrypted_flow_data, "base64");
   const tag = data.subarray(data.length - 16);
   const ciphertext = data.subarray(0, data.length - 16);
-  const decipher = createDecipheriv(`aes-${aesKey.length * 8}-gcm`, aesKey, iv);
+  const decipher = createDecipheriv("aes-128-gcm", aesKey, iv);
   decipher.setAuthTag(tag);
   const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
   return { payload: JSON.parse(plain.toString("utf8")), aesKey, iv };
@@ -22,7 +22,7 @@ export function decryptFlowRequest(env: FlowEnvelope, privateKeyPem: string): { 
 
 export function encryptFlowResponse(response: unknown, aesKey: Buffer, iv: Buffer): string {
   const flipped = Buffer.from(iv.map((b) => b ^ 0xff));
-  const cipher = createCipheriv(`aes-${aesKey.length * 8}-gcm`, aesKey, flipped);
+  const cipher = createCipheriv("aes-128-gcm", aesKey, flipped);
   const ciphertext = Buffer.concat([cipher.update(JSON.stringify(response), "utf8"), cipher.final()]);
   return Buffer.concat([ciphertext, cipher.getAuthTag()]).toString("base64");
 }
