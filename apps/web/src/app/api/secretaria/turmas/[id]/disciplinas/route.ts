@@ -1,5 +1,6 @@
 import { hasPedagogicalCapabilities } from '@/lib/institutional-access/authority.server'
 import { NextResponse } from 'next/server'
+import { SupabaseReadInterrupted, withSupabaseReadDeadline } from '@/lib/supabase-read-deadline'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { authorizeTurmasManage, authorizeTeacherManage } from '@/lib/escola/disciplinas'
 import { authorizeBalcaoPendingAcademicWrite } from '@/lib/academico/authorize-balcao-academic-write'
@@ -17,6 +18,25 @@ export const revalidate = 0
 // Returns assigned disciplinas for a turma with professor info and simple linkage checks
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const requestId = crypto.randomUUID()
+  // Only the assignment-modal read has this observed transport failure.
+  // The request-wide deadline covers auth, tenant lookup and all later reads,
+  // without changing the latency budget of other views or any writer.
+  if (new URL(req.url).searchParams.get('view') !== 'atribuicoes') {
+    return readDisciplinas(req, ctx, requestId)
+  }
+  try {
+    return await withSupabaseReadDeadline(req.signal,
+      signal => readDisciplinas(req, ctx, requestId, signal))
+  } catch (e) {
+    if (!(e instanceof SupabaseReadInterrupted)) throw e
+    console.warn({ event: 'academico.disciplinas_read', request_id: requestId, stage: 'assignment_read_deadline', error_code: e.code })
+    return NextResponse.json({ ok: false, code: 'ASSIGNMENT_READ_FAILED',
+      error: 'Não foi possível confirmar as atribuições. Actualize a turma.', requestId },
+      { status: 503, headers: { 'X-Correlation-ID': requestId, 'Cache-Control': 'private, no-store' } })
+  }
+}
+
+async function readDisciplinas(req: Request, ctx: { params: Promise<{ id: string }> }, requestId: string, signal?: AbortSignal) {
   const headers = new Headers({ 'X-Correlation-ID': requestId, 'Cache-Control': 'private, no-store' })
   let scope: { escola_id?: string; turma_id?: string } = {}
   const readFailure = (stage: string, code?: string) => {
@@ -24,7 +44,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     return NextResponse.json({ ok: false, code: 'ASSIGNMENT_READ_FAILED', error: 'Não foi possível confirmar as atribuições. Actualize a turma.', requestId }, { status: 503, headers })
   }
   try {
-    const supabase = await supabaseServerTyped<any>()
+    const supabase = await supabaseServerTyped<any>(signal)
     const { data: userRes } = await supabase.auth.getUser()
     let user = userRes?.user
     if (!user) {
