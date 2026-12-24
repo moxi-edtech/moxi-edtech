@@ -200,6 +200,13 @@ async function restoreAssignments(reader,admin,access){
   need((await assertEmpty(reader,f,t,f[k])).every(x=>x.professor_id===null),"ASSIGNMENT_CLEANUP_NOT_PROVEN");
  }
 }
+// The board also exposes a transient contextual Undo after a move. Certify the
+// persistent action-bar control, not an arbitrary first matching button.
+export async function footerUndoControl(editor){
+ const undo=editor.locator("footer").getByRole("button",{name:"Desfazer",exact:true}).filter({visible:true});
+ need(await undo.count()===1,"UNDO_FOOTER_CONTROL_NOT_UNIQUE");
+ return undo;
+}
 async function runRole(browser,reader,school,access,fixture,role){
  const session=await browserSession(browser,f,school,role,access);session.ids=fixture.ids;const a=session.ids.anchor,b=session.ids.target;
  try{
@@ -219,8 +226,8 @@ async function runRole(browser,reader,school,access,fixture,role){
   await qaPhase("MOVE_SOURCE",()=>source.getByRole("button",{name:"Mover aula",exact:true}).click());
   await qaPhase("MOVE_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.move),()=>dest.getByRole("button",{name:"Mover aqui",exact:true}).click(),"move"));
   sa=await read(session,access,a);assertAt(sa,SLOTS.move);
-  const undo=editor.getByRole("button",{name:"Desfazer",exact:true}).filter({visible:true});
-  need(await undo.count()===1,"UNDO_CONTROL_NOT_UNIQUE");
+  console.log("PASS "+role+" move-save-reread");
+  const undo=await footerUndoControl(editor);
   await qaPhase("UNDO_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.origin,true),()=>undo.click(),"undo"));
   sa=await read(session,access,a);assertAt(sa,SLOTS.origin);console.log("PASS "+role+" move-save-reread-undo");
   const reopened=await openBoard(session,a);
