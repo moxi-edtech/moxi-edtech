@@ -18,6 +18,8 @@ export const CLASS_FIXTURES={
 export const ROLES=["diretor","diretor_pedagogico","admin_financeiro","admin_escola","secretaria","professor","aluno"];
 const DIRECTORS=new Set(["diretor","diretor_pedagogico","admin_financeiro"]);
 const STAFF=new Set([...DIRECTORS,"admin_escola","secretaria"]);
+// The Director Geral can have either diretor or admin_financeiro membership.
+export function jointSlotEnabled(role,stagePr){return role==="diretor"||role==="diretor_pedagogico"||(stagePr==="896"&&(role==="secretaria"||role==="admin_financeiro"));}
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const SHA=/^[0-9a-f]{40}$/;
 const exactKeys=(obj,mandatory,optional=[])=>obj&&typeof obj==="object"&&!Array.isArray(obj)
@@ -315,6 +317,16 @@ function observeQaReads(page){
  page.on("request",request);page.on("requestfinished",complete);page.on("requestfailed",failed);
  return {report:()=>Object.fromEntries(Object.entries(summary).map(([k,v])=>[k,{...v,pending:v.started-v.completed-v.failed}])),stop:()=>{page.off("request",request);page.off("requestfinished",complete);page.off("requestfailed",failed);}};
 }
+// Record the bounded, read-only retry separately from the eventual active state.
+export async function activateDirectoryCards(cards,active,report=console.log){
+ if(await active.count()){report("DIRECTORY_CARD_TOGGLE already-active");return;}
+ await cards.click({timeout:15000});
+ try{await active.waitFor({state:"visible",timeout:5000});report("DIRECTORY_CARD_TOGGLE first-attempt-active");}
+ catch{
+  if(!(await active.count())){report("DIRECTORY_CARD_TOGGLE second-attempt-needed");await cards.click({timeout:10000});}
+  else report("DIRECTORY_CARD_TOGGLE first-attempt-delayed");
+ }
+}
 async function certifyDirectoryUi(page,school,role){
  const reads=observeQaReads(page);let stage="PAGE";
  try{
@@ -327,11 +339,7 @@ async function certifyDirectoryUi(page,school,role){
    // only if the first read-only toggle is lost, retry once.
    stage="CARD_TOGGLE";const catalog=page.getByLabel("Curso / Nível");
    await catalog.and(page.locator(":enabled")).waitFor({state:"visible",timeout:15000});
-   if(!(await active.count())){
-    await cards.click({timeout:15000});
-    try{await active.waitFor({state:"visible",timeout:5000});}
-    catch{if(!(await active.count()))await cards.click({timeout:10000});}
-   }
+   await activateDirectoryCards(cards,active,event=>console.log(event+" "+role+" "+school.slug));
   }
   stage="CARDS_ACTIVE";await active.waitFor({state:"visible",timeout:15000});
   stage="BASELINE_LINKS";for(const id of school.class_ids){
@@ -571,7 +579,7 @@ async function runRole(browser,results,schoolName,school,foreign,role,access,ass
     const res=await get(context,gradePath(school),access);
     statusCode(res.status,[200]);assertGradeSummary(res.body,school);
    });
-   if(process.env.KLASSE_QA_JOINT_SLOT==="true"&&schoolName==="alfa"&&(role==="diretor"||role==="diretor_pedagogico"||(role==="secretaria"&&process.env.STAGE_PR==="896"))){
+   if(process.env.KLASSE_QA_JOINT_SLOT==="true"&&schoolName==="alfa"&&jointSlotEnabled(role,process.env.STAGE_PR)){
      for(const width of [1280,390])await checked(results,identity,"joint-slot-context-"+width,()=>withQaPage(context,page=>certifyJointSlotUx(page,context,school,yearId,role,access,width)));
    }
    if(DIRECTORS.has(role)){
