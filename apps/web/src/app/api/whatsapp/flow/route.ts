@@ -1,9 +1,10 @@
 import {
-  GENERIC_RESET_REPLY, buildResetLinkMessage, isWhatsappResetReady, mintResetToken,
-  resetEligible, sendWhatsappPayload, verifyFlowToken, verifyMetaSignature, whatsappResetConfig,
+  GENERIC_RESET_REPLY, NO_STORE_HEADERS, buildResetLink, buildResetLinkMessage,
+  hashOpaqueToken, isWhatsappResetReady, mintOpaqueToken, sendWhatsappPayload,
+  verifyMetaSignature, whatsappResetConfig,
 } from "@/lib/server/whatsapp-reset";
 import { decryptFlowRequest, encryptFlowResponse } from "@/lib/server/whatsapp-flow-crypto";
-import { issueResetToken, resolvePhone } from "@/lib/server/whatsapp-reset-store";
+import { issueResetToken } from "@/lib/server/whatsapp-reset-store";
 import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer";
 
 const DONE = { screen: "DONE", data: { message: GENERIC_RESET_REPLY } };
@@ -12,15 +13,17 @@ export async function POST(req: Request) {
   const raw = await req.text();
   const c = whatsappResetConfig();
   if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), c.appSecret)) {
-    return new Response("signature", { status: 432 });
+    return new Response("signature", { status: 432, headers: NO_STORE_HEADERS });
   }
-  if (!isWhatsappResetReady()) return new Response("disabled", { status: 503 });
+  if (!isWhatsappResetReady()) {
+    return new Response("disabled", { status: 503, headers: NO_STORE_HEADERS });
+  }
   let decrypted: ReturnType<typeof decryptFlowRequest>;
   try { decrypted = decryptFlowRequest(JSON.parse(raw), c.flowPrivateKeyPem); }
-  catch { return new Response("decrypt", { status: 421 }); }
+  catch { return new Response("decrypt", { status: 421, headers: NO_STORE_HEADERS }); }
   const { payload, aesKey, iv } = decrypted;
   const reply = (obj: unknown) => new Response(encryptFlowResponse(obj, aesKey, iv), {
-    status: 200, headers: { "Content-Type": "text/plain" },
+    status: 200, headers: { "Content-Type": "text/plain", ...NO_STORE_HEADERS },
   });
 
   if (payload.action === "ping") return reply({ data: { status: "active" } });
@@ -29,20 +32,17 @@ export async function POST(req: Request) {
   }
   if (payload.action !== "data_exchange") return reply(DONE);
 
-  // Confirmacao: revalidar binding + unicidade actual antes de emitir.
-  const binding = verifyFlowToken(String(payload.flow_token ?? ""), c.signingSecret);
-  if (!binding) return reply(DONE);
+  // E02/E03: flow_token opaco, uso unico na RPC; emissao revalida E01.
+  // Replay da confirmacao = sessao ja usada = DONE generico, sem 2o token.
   try {
-    const r = await resolvePhone(binding.phone);
-    const accountId = r.rate_limited ? null
-      : resetEligible({ accountIds: r.account_ids ?? [], guardianContact: !!r.guardian_contact });
-    if (!accountId || accountId !== binding.accountId) return reply(DONE);
-    const { token, tokenHash } = mintResetToken();
-    const issued = await issueResetToken(accountId, binding.phone, tokenHash);
-    if (!issued.issued) return reply(DONE);
-    const link = `${c.appOrigin}/redefinir-senha?token=${encodeURIComponent(token)}`;
+    const flowToken = String(payload.flow_token ?? "");
+    if (flowToken.length < 32) return reply(DONE);
+    const { token, tokenHash } = mintOpaqueToken();
+    const issued = await issueResetToken(hashOpaqueToken(flowToken), tokenHash);
+    if (!issued.issued || !issued.phone) return reply(DONE);
+    const link = buildResetLink(c.appOrigin, token);
     await sendWhatsappPayload({
-      messaging_product: "whatsapp", recipient_type: "individual", to: binding.phone,
+      messaging_product: "whatsapp", recipient_type: "individual", to: issued.phone,
       type: "text", text: { body: buildResetLinkMessage(link) },
     });
     if (issued.email) {

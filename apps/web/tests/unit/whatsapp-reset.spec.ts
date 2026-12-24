@@ -3,8 +3,9 @@ import { createCipheriv, generateKeyPairSync, publicEncrypt, constants, randomBy
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  GENERIC_RESET_REPLY, hashResetToken, isResetIntent, isWhatsappResetReady,
-  mintFlowToken, mintResetToken, resetEligible, verifyFlowToken, verifyMetaSignature,
+  GENERIC_RESET_REPLY, KLASSE_APP_ORIGIN, buildResetLink, hashOpaqueToken,
+  isResetIntent, isWhatsappResetReady, mintOpaqueToken, trustedClientIp,
+  verifyMetaSignature,
 } from "../../src/lib/server/whatsapp-reset";
 import { decryptFlowRequest, encryptFlowResponse } from "../../src/lib/server/whatsapp-flow-crypto";
 
@@ -13,24 +14,19 @@ const READY = {
   WHATSAPP_CLOUD_TOKEN: "t", WHATSAPP_CLOUD_PHONE_NUMBER_ID: "123",
   WHATSAPP_RESET_FLOW_ID: "456", WHATSAPP_META_APP_SECRET: "a".repeat(32),
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: "v".repeat(32),
-  WHATSAPP_RESET_SIGNING_SECRET: "s".repeat(64),
   WHATSAPP_FLOW_PRIVATE_KEY_PEM: "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----",
   NEXT_PUBLIC_APP_URL: "https://app.klasse.ao",
 };
 
-test("fail-closed sem qualquer env obrigatoria", () => {
+test("fail-closed sem qualquer env obrigatoria; origem exacta", () => {
   assert.equal(isWhatsappResetReady(READY), true);
   for (const k of Object.keys(READY)) {
     assert.equal(isWhatsappResetReady({ ...READY, [k]: "" }), false, k);
   }
-});
-
-test("telefone partilhado/ausente/encarregado recusado, unico aceite", () => {
-  assert.equal(resetEligible({ accountIds: ["a"], guardianContact: false }), "a");
-  assert.equal(resetEligible({ accountIds: ["a", "b"], guardianContact: false }), null);
-  assert.equal(resetEligible({ accountIds: [], guardianContact: false }), null);
-  assert.equal(resetEligible({ accountIds: ["a"], guardianContact: true }), null);
-  assert.equal(resetEligible({ accountIds: ["a", "a"], guardianContact: false }), "a");
+  for (const bad of ["http://app.klasse.ao", "https://app.klasse.ao.evil.com",
+                     "https://evil-app.klasse.ao", "https://app.klasse.ao/path"]) {
+    assert.equal(isWhatsappResetReady({ ...READY, NEXT_PUBLIC_APP_URL: bad }), false, bad);
+  }
 });
 
 test("resposta generica nao enumera contas", () => {
@@ -40,20 +36,22 @@ test("resposta generica nao enumera contas", () => {
   assert.equal(isResetIntent("propina"), false);
 });
 
-test("flow_token assinado expira e rejeita adulteracao", () => {
-  const secret = "s".repeat(64);
-  const tok = mintFlowToken({ phone: "244933349106", accountId: "acc", exp: Date.now() + 60000 }, secret);
-  assert.equal(verifyFlowToken(tok, secret)?.accountId, "acc");
-  assert.equal(verifyFlowToken(tok.slice(0,-2)+"xx", secret), null);
-  const old = mintFlowToken({ phone: "244933349106", accountId: "acc", exp: Date.now() - 1 }, secret);
-  assert.equal(verifyFlowToken(old, secret), null);
+test("E03 flow_token/token opacos: sem PII, hash-only, unicos", () => {
+  const a = mintOpaqueToken(), b = mintOpaqueToken();
+  assert.notEqual(a.token, b.token);
+  assert.equal(a.tokenHash, hashOpaqueToken(a.token));
+  assert.doesNotMatch(a.token, /244|933|@|professor/);
+  assert.doesNotMatch(a.tokenHash, new RegExp(a.token.slice(0, 8)));
+  const link = buildResetLink(KLASSE_APP_ORIGIN, a.token);
+  assert.equal(link, `https://app.klasse.ao/redefinir-senha#t=${a.token}`);
+  assert.doesNotMatch(link, /\?token=/);
 });
 
-test("token do link: hash-only, unico", () => {
-  const a = mintResetToken(), b = mintResetToken();
-  assert.notEqual(a.token, b.token);
-  assert.equal(a.tokenHash, hashResetToken(a.token));
-  assert.doesNotMatch(a.tokenHash, new RegExp(a.token.slice(0, 8)));
+test("E02 IP confiavel: so cf-connecting-ip, XFF ignorado", () => {
+  const h = new Headers({ "x-forwarded-for": "1.2.3.4", "cf-connecting-ip": "5.6.7.8" });
+  assert.equal(trustedClientIp(h), "5.6.7.8");
+  assert.equal(trustedClientIp(new Headers({ "x-forwarded-for": "1.2.3.4" })), "unknown");
+  assert.equal(trustedClientIp(new Headers({ "cf-connecting-ip": "lixo;drop" })), "unknown");
 });
 
 test("assinatura Meta valida e rejeita", () => {
@@ -82,20 +80,11 @@ test("envelope Flow RSA-OAEP + AES-GCM round-trip", () => {
   assert.ok(encryptFlowResponse({ data: { status: "active" } }, aesKey, iv).length > 10);
 });
 
-test("SQL candidato: uso unico, expiracao, rate limit, sem anon", () => {
-  const sql = readFileSync(new URL("../../../../supabase/ops/candidates/whatsapp_reset_flow_v1.sql", import.meta.url), "utf8");
-  assert.match(sql, /consumed_at is null and expires_at > now\(\)/);
-  assert.match(sql, /interval '10 minutes'/);
-  assert.match(sql, /v_recent > 5/);
-  assert.match(sql, /v_attempts >= 10/);
-  assert.match(sql, /guardian_contact/);
-  assert.match(sql, /delete from auth\.sessions/);
-  assert.match(sql, /revoke all on function[\s\S]*from public, anon, authenticated/);
-  assert.match(sql, /security definer set search_path = ''/);
-});
-
 test("Flow JSON nunca recolhe senha", () => {
   const flow = readFileSync(new URL("../../src/lib/whatsapp/klasse-reset-senha.flow.json", import.meta.url), "utf8");
   assert.doesNotMatch(flow, /TextInput|password/i);
   assert.match(flow, /"data_api_version":\s*"3\.0"/);
 });
+
+// NOTA E06: comportamento SQL prova-se executando as RPCs em PostgreSQL
+// (apps/web/tests/sql/whatsapp-reset-rpcs.sql), nao com regex neste ficheiro.

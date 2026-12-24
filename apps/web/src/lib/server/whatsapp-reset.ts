@@ -1,21 +1,20 @@
-// Reset de senha via WhatsApp Flow (numero KLASSE ...9106).
-//
-// Seguranca (decisao David 2026-12-24, "E seguro?"):
-// - O Flow NUNCA recolhe nem mostra senha (actual ou nova). So confirma
-//   intencao; a nova senha e definida na pagina KLASSE via link assinado
-//   de uso unico com validade de minutos. Senha nao transita pela Meta.
-// - Reset so quando o telefone esta ligado a EXACTAMENTE uma conta e nao
-//   aparece como contacto de encarregado de alunos (caso partilhado
-//   Albino/Mario/Ricardo Gaspar). Ambiguo/ausente = recusa generica,
-//   identica em todos os casos (sem enumeracao de contas).
-// - Token guardado so como hash SHA-256, uso unico atomico na RPC,
-//   rate limit por telefone/conta/IP na RPC, sessoes revogadas e aviso
-//   por e-mail apos reset, audit log sem segredos.
-// - Fail-closed: sem todas as envs, nenhum endpoint actua.
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+// Reset de senha via WhatsApp Flow (numero KLASSE ...9106). v2 E01-E06.
+// - Flow NUNCA recolhe/mostra senha; nova senha na pagina KLASSE via link
+//   com token no FRAGMENTO (#t=), uso unico, 10 min. Senha nao transita Meta.
+// - So telefone VERIFICADO (klasse_verified_phones ou auth phone confirmado),
+//   conta elegivel revalidada na emissao e no consumo, privilegiados fora,
+//   numero partilhado recusado. Recusa generica identica (sem enumeracao).
+// - flow_token OPACO (sem PII): segredo aleatorio, BD guarda so hash,
+//   uso unico atomico. Token do link idem. Nada disto em logs.
+// - Fail-closed: sem todas as envs + origem exacta, nenhum endpoint actua.
+import { createHash, randomBytes } from "node:crypto";
 import { normalizeAngolaWhatsappPhone, whatsappCloudConfig, isWhatsappCloudReady } from "./whatsapp-cloud";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 export type WhatsappResetEnv = Record<string, string | undefined>;
+
+// E03: origem HTTPS exacta. Sem wildcard, sem http, sem subdominio extra.
+export const KLASSE_APP_ORIGIN = "https://app.klasse.ao";
 
 export function whatsappResetConfig(env: WhatsappResetEnv = process.env) {
   return {
@@ -23,7 +22,6 @@ export function whatsappResetConfig(env: WhatsappResetEnv = process.env) {
     flowId: (env.WHATSAPP_RESET_FLOW_ID ?? "").trim(),
     appSecret: (env.WHATSAPP_META_APP_SECRET ?? "").trim(),
     verifyToken: (env.WHATSAPP_WEBHOOK_VERIFY_TOKEN ?? "").trim(),
-    signingSecret: (env.WHATSAPP_RESET_SIGNING_SECRET ?? "").trim(),
     flowPrivateKeyPem: (env.WHATSAPP_FLOW_PRIVATE_KEY_PEM ?? "").replace(/\\n/g, "\n").trim(),
     appOrigin: (env.NEXT_PUBLIC_APP_URL ?? env.APP_ORIGIN ?? "").trim().replace(/\/$/, ""),
   };
@@ -37,9 +35,8 @@ export function isWhatsappResetReady(env: WhatsappResetEnv = process.env): boole
     /^\d+$/.test(c.flowId) &&
     c.appSecret.length >= 16 &&
     c.verifyToken.length >= 16 &&
-    c.signingSecret.length >= 32 &&
     c.flowPrivateKeyPem.includes("PRIVATE KEY") &&
-    /^https:\/\//.test(c.appOrigin)
+    c.appOrigin === KLASSE_APP_ORIGIN
   );
 }
 
@@ -51,35 +48,12 @@ export function isResetIntent(text: string | null | undefined): boolean {
   return ["senha", "reset", "redefinir senha", "esqueci a senha", "esqueci senha", "recuperar senha"].includes(t);
 }
 
-// --- flow_token: liga Flow ao telefone+conta validados no webhook ---
-export type FlowBinding = { phone: string; accountId: string; exp: number; nonce: string };
-
-export function mintFlowToken(binding: Omit<FlowBinding, "nonce">, secret: string): string {
-  const payload: FlowBinding = { ...binding, nonce: randomBytes(12).toString("base64url") };
-  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const sig = createHmac("sha256", secret).update(body).digest("base64url");
-  return `${body}.${sig}`;
-}
-
-export function verifyFlowToken(token: string, secret: string, now = Date.now()): FlowBinding | null {
-  const [body, sig] = String(token ?? "").split(".");
-  if (!body || !sig) return null;
-  const expected = createHmac("sha256", secret).update(body).digest();
-  const got = Buffer.from(sig, "base64url");
-  if (got.length !== expected.length || !timingSafeEqual(got, expected)) return null;
-  try {
-    const p = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as FlowBinding;
-    if (!normalizeAngolaWhatsappPhone(p.phone) || !p.accountId || p.exp <= now) return null;
-    return p;
-  } catch { return null; }
-}
-
-// --- token do link: segredo so no link; BD guarda hash ---
-export function mintResetToken(): { token: string; tokenHash: string } {
+// --- segredos opacos (flow_token e token do link): BD so hash SHA-256 ---
+export function mintOpaqueToken(): { token: string; tokenHash: string } {
   const token = randomBytes(32).toString("base64url");
-  return { token, tokenHash: hashResetToken(token) };
+  return { token, tokenHash: hashOpaqueToken(token) };
 }
-export function hashResetToken(token: string): string {
+export function hashOpaqueToken(token: string): string {
   return createHash("sha256").update(String(token)).digest("hex");
 }
 
@@ -91,13 +65,18 @@ export function verifyMetaSignature(rawBody: string, header: string | null, appS
   return got.length === expected.length && timingSafeEqual(got, expected);
 }
 
-// --- decisao de elegibilidade (pura, testavel) ---
-export type PhoneResolution = { accountIds: string[]; guardianContact: boolean };
-export function resetEligible(r: PhoneResolution): string | null {
-  if (r.guardianContact) return null;
-  const unique = [...new Set(r.accountIds.filter(Boolean))];
-  return unique.length === 1 ? unique[0] : null;
+// E02: IP confiavel = cf-connecting-ip (posto pela Cloudflare, nao
+// falsificavel pelo cliente atras dela). X-Forwarded-For NUNCA: e spoofavel.
+export function trustedClientIp(headers: Headers): string {
+  const ip = (headers.get("cf-connecting-ip") ?? "").trim();
+  return /^[0-9a-fA-F:.]{3,45}$/.test(ip) ? ip : "unknown";
 }
+
+// E03: headers anti-exposicao em todas as respostas desta feature.
+export const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+} as const;
 
 // --- payloads Cloud API ---
 export function buildFlowMessagePayload(input: { to: string; flowId: string; flowToken: string }) {
@@ -115,6 +94,11 @@ export function buildFlowMessagePayload(input: { to: string; flowId: string; flo
       } },
     },
   };
+}
+
+export function buildResetLink(appOrigin: string, token: string): string {
+  // Token no fragmento: nao vai para servidor, logs nem referer.
+  return `${appOrigin}/redefinir-senha#t=${token}`;
 }
 
 export function buildResetLinkMessage(link: string): string {
