@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {allowed,F,PLAN,normalItems} from "./homologacao_publish_write.mjs";
+import {allowed,F,PLAN,normalItems,intentDiagnostic} from "./homologacao_publish_write.mjs";
 import {APP} from "./homologacao_qa.mjs";
 const a="f1000000-0000-4000-8000-000000000001",b="f1000000-0000-4000-8000-000000000002",other="f1000000-0000-4000-8000-000000000003",actor="f1000000-0000-4000-8000-000000000004";
 const ids={anchor:a,target:b},scope={school:F.school_id,role:"secretaria",actor,ids,draftIds:new Map()};
@@ -28,4 +28,10 @@ test("published rollback uses canonical immediate separation only into the origi
  assert.equal(check({...group,phase:"join"},"POST",joint,p),false);
  assert.equal(check(group,"POST",joint,{...p,data_efectiva:"2027-01-01T10:00:00Z"}),false);
  assert.equal(check(group,"POST",joint,{...p,tempos:[{...pairs[0],secondary_slot_id:PLAN.temporary}]}),false);
+});
+
+test("mismatch diagnostics name only fixed fields and safe synthetic indices",()=>{
+ const expected={acao:"rascunho_juntar",turmas:[{turma_id:b,from_slot_id:PLAN.target[0]}],revisoes:{[a]:"a".repeat(32),[b]:"b".repeat(32)}};
+ const actual={...expected,turmas:[{turma_id:b,from_slot_id:PLAN.target[1]}],revisoes:{[a]:"a".repeat(32),[b]:"c".repeat(32)},private_secret:"NEVER_PRINT"};
+ const d=intentDiagnostic(scope,actual,expected);assert.deepEqual(d.mismatched,["turmas","revisoes"]);assert.equal(d.fromIndex,1);assert.equal(d.expectedFromIndex,0);assert.equal(d.targetRevisionMatches,false);assert.equal(d.unexpectedKeyCount,1);assert.doesNotMatch(JSON.stringify(d),/NEVER_PRINT|private_secret|f1000000|cccccccc/);
 });

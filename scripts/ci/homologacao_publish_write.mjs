@@ -51,6 +51,22 @@ export function allowed(scope,method,url,body,intent){
   return false;
  }catch{return false;}
 }
+// Describe mismatched intent without exposing request values, IDs, revisions or tokens.
+export function intentDiagnostic(scope, actual, expected, used=false){
+ const a=actual&&typeof actual==="object"&&!Array.isArray(actual)?actual:{};
+ const e=expected&&typeof expected==="object"&&!Array.isArray(expected)?expected:{};
+ const fields=["acao","turma_id","ano_letivo_id","expected_actor_id","expected_school_id","disciplina_id","slot_id","sala_id","turmas","revisoes","mode","items","expected_revision"];
+ return {used, keyCount:Object.keys(a).length, expectedKeyCount:Object.keys(e).length,
+  mismatched:fields.filter(k=>!same(a[k],e[k])),
+  unexpectedKeyCount:Object.keys(a).filter(k=>!fields.includes(k)).length,
+  actualJoinType:["rascunho_juntar","rascunho_publicar","join","rascunho_separar"].includes(a.acao)?a.acao:"other",
+  fromIndex:a.turmas?.length===1?PLAN.target.indexOf(a.turmas[0]?.from_slot_id):-1,
+  fromIsNull:a.turmas?.length===1&&a.turmas[0]?.from_slot_id===null,
+  expectedFromIndex:e.turmas?.length===1?PLAN.target.indexOf(e.turmas[0]?.from_slot_id):-1,
+  revisionsCount:Object.keys(a.revisoes??{}).length,
+  anchorRevisionMatches:!!scope.ids?.anchor&&a.revisoes?.[scope.ids.anchor]===e.revisoes?.[scope.ids.anchor],
+  targetRevisionMatches:!!scope.ids?.target&&a.revisoes?.[scope.ids.target]===e.revisoes?.[scope.ids.target]};
+}
 function validate(e){
  need(e.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&e.GITHUB_REF==="refs/heads/main"&&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.KLASSE_CF_TARGET==="homologacao"&&e.CONFIRM_PUBLISH_WRITE==="true","WRONG_QA_CONTEXT");
  need(!e.CLOUDFLARE_API_TOKEN&&!e.STAGE_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY,"PRIVILEGED_CREDENTIAL");
@@ -83,7 +99,7 @@ async function open(s,t){return openFixtureBoard(s,t,F);}
 async function uiWrite(s,access,relative,b,click){
  const url=APP+relative,intent={method:"POST",url,body:b,used:false};let rejected=false;
  const handler=async route=>{const req=route.request();if(req.method()!=="POST")return route.fallback();let data;try{data=req.postDataJSON();}catch{data=null;}
- if(!allowed(s.scope,req.method(),req.url(),data,intent)){rejected=true;return route.abort("blockedbyclient");}
+ if(!allowed(s.scope,req.method(),req.url(),data,intent)){rejected=true;console.error("QA_INTENT_DIFFERENCE "+JSON.stringify(intentDiagnostic(s.scope,data,b,intent.used)));return route.abort("blockedbyclient");}
  intent.used=true;return route.continue({headers:safeHeaders(req.headers(),"access",access)});};
  await s.context.route(url,handler);
  try{const [r]=await Promise.all([s.page.waitForResponse(r=>r.url()===url&&r.request().method()==="POST",{timeout:35000}),click()]);
@@ -177,13 +193,16 @@ async function jointTest(s,reader,access){
   const from=sb.items.find(x=>PLAN.target.includes(x.slot_id)&&!x.aula_conjunta_turma_id)?.slot_id;
   need(from===PLAN.target[i],"UNEXPECTED_PEER_MOVE_ORDER");
   const body={acao:"rascunho_juntar",expected_actor_id:s.scope.actor,expected_school_id:F.school_id,ano_letivo_id:F.year,turma_id:a,disciplina_id:F.subject,slot_id:slotId,sala_id:null,turmas:[{turma_id:b,from_slot_id:from}],revisoes:revisions(s,sa,sb)};
+  console.log("QA_PHASE JOINT_DRAFT_SAVE_"+(i+1)+" START");
   await qaPhase("JOINT_DRAFT_SAVE",()=>uiWrite(s,access,joint,body,()=>panel.getByRole("button",{name:"Juntar",exact:true}).click()));
+  console.log("PASS joint-draft-time-"+(i+1));
  }
  const sa=await read(s,access,a),sb=await read(s,access,b);
  need(sa.official_id===beforeA&&sb.official_id===beforeB&&sa.draft_id&&sb.draft_id,"DRAFT_JOIN_CHANGED_OFFICIAL");
  const draft=await read(s,access,a,"draft");
  need(draft.links.length===3&&draft.links.every(x=>x.turma_id===b&&PLAN.anchor.includes(x.slot_id))&&draft.publicar.length===2&&same(draft.revisoes,revisions(s,sa,sb)),"JOINT_PUBLICATION_SCOPE");
  s.scope.phase="joint-publish";
+ console.log("QA_PHASE JOINT_PUBLISH START");
  await uiPublish(s,access,a,{acao:"rascunho_publicar",expected_actor_id:s.scope.actor,expected_school_id:F.school_id,ano_letivo_id:F.year,turma_id:a,revisoes:revisions(s,sa,sb)},true);
  const va=await read(s,access,a),vb=await read(s,access,b);
  need(va.official_id&&vb.official_id&&va.official_id!==beforeA&&vb.official_id!==beforeB&&!va.draft_id&&!vb.draft_id,"TWO_OFFICIALS_NOT_PERSISTED");
