@@ -14,6 +14,14 @@ on:
       - 'apps/web/scripts/visual/timetable-persistence.mjs'
       - 'apps/web/scripts/visual/timetable-published-edit.mjs'
       - 'apps/web/scripts/visual/timetable-slots-edit.mjs'
+      - 'apps/web/scripts/visual/timetable-week-cell.mjs'
+      - 'apps/web/scripts/visual/timetable-clean-board.mjs'
+      - 'apps/web/scripts/visual/timetable-join-turmas.mjs'
+      - 'apps/web/scripts/visual/timetable-join-drafts.mjs'
+      - 'apps/web/scripts/visual/timetable-single-builder.mjs'
+      - 'apps/web/scripts/visual/timetable-other-shift.mjs'
+      - 'apps/web/scripts/visual/timetable-teacher-busy.mjs'
+      - 'apps/web/scripts/visual/timetable-quick-entry.mjs'
       - 'apps/web/scripts/visual/timetable-window-preparation.mjs'
       - 'apps/web/src/hooks/useTimetableDraftPersistence.ts'
       - 'apps/web/src/hooks/useTimetableActorBoundary.ts'
@@ -155,6 +163,10 @@ jobs:
           done
           curl -fsS http://127.0.0.1:4178/ >/dev/null || { tail -n 80 /tmp/klasse-pedagogical-dashboard.log; exit 1; }
           curl --fail-with-body --silent --show-error http://127.0.0.1:4178/main.tsx -o /tmp/klasse-pedagogical-main-built.js
+          node apps/web/scripts/visual/timetable-join-turmas.mjs
+          node apps/web/scripts/visual/timetable-join-drafts.mjs
+          node apps/web/scripts/visual/timetable-single-builder.mjs
+          node apps/web/scripts/visual/timetable-other-shift.mjs
           node apps/web/scripts/visual/pedagogical-dashboard-parity.mjs
       - name: Test editorial dashboard scenarios
         run: node --test --import tsx apps/web/tests/unit/aluno-dashboard-editorial.spec.ts
@@ -192,6 +204,22 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
         run: node apps/web/scripts/visual/timetable-published-edit.mjs
+      - name: Week cell — compact actions, visible undo and joint lesson guard
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-week-cell.mjs
+      - name: Browser test for the clean timetable board
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-clean-board.mjs
+      - name: Teacher occupancy — busy times and joint lesson opportunity
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-teacher-busy.mjs
+      - name: Timetable quick entry — type in cells with the keyboard
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/timetable-quick-entry.mjs
       - name: Slots by day — move break by drag and touch, reload and published protection
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs

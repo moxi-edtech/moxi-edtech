@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { timetablePeersOfGrade } from "../../src/lib/horarios/timetable-roster";
 import { formatHorarioTurmaNome } from "../../src/utils/formatters";
 import { slotsOverlap, resourceConflicts, type LessonSlot } from "../../src/lib/horarios/temporal-conflicts";
 import { mapSlots } from "../../src/hooks/useHorarioData";
@@ -57,9 +58,9 @@ test("horários: interval never becomes an editable lesson slot", () => {
 });
 
 test("horários: editor and API guard the selected shift and incomplete reads", () => {
-  const page = readFileSync("src/components/escola/horarios/HorarioEditor.tsx", "utf8");
+  const page = readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx", "utf8");
   const route = readFileSync("src/app/api/escolas/[id]/horarios/quadro/route.ts", "utf8");
-  assert.match(page, /rawSlots\.filter\(\(slot\) => slot\.turno_id === turnoId\)/);
+  assert.match(page, /slot\.turno_id===snapshot\.turno_turma/);
   assert.match(route, /\.eq\('turno_id', expectedShift\)/);
   assert.match(route, /count !== \(data \|\| \[\]\)\.length/);
   assert.match(route, /resourceConflicts\(payload/);
@@ -67,10 +68,10 @@ test("horários: editor and API guard the selected shift and incomplete reads", 
 
 test("horários: published version is not a draft save target and saved version is reused", () => {
   const route = readFileSync("src/app/api/escolas/[id]/horarios/quadro/route.ts", "utf8");
-  const page = readFileSync("src/components/escola/horarios/HorarioEditor.tsx", "utf8");
+  const page = readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx", "utf8");
   const version = readFileSync("src/app/api/secretaria/turmas/[id]/horario/versao/route.ts", "utf8");
   assert.match(route, /p_versao_id: sourceStatus === 'draft' \? sourceVersionId : null/);
-  assert.match(page, /setVersion\(\{ scope: versionScope, id: persistedVersion \}\)/);
+  assert.match(page, /setSnapshot\(old=>old\?\{\.\.\.old,\.\.\.data\}:null\);/);
   assert.match(version, /savedDraft\?\.id \?\? publicada\?\.id/);
 });
 
@@ -127,7 +128,7 @@ test("horários: validação é anterior à criação da versão e nunca chama a
 
 test("horários: entrada consolidada não cria rascunhos; regeneração integral confirmada preserva o horário oficial",()=>{
   const overview=readFileSync("src/app/api/escolas/[id]/horarios/overview/route.ts","utf8");
-  const page=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+  const page=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
   const auto=readFileSync("src/app/api/escolas/[id]/horarios/auto/route.ts","utf8");
   assert.match(overview,/\.eq\("ano_letivo_id", year\.id\)/);
   assert.doesNotMatch(overview,/\.(?:insert|update|upsert|delete)\s*\(/);
@@ -141,30 +142,27 @@ test("horários: entrada consolidada não cria rascunhos; regeneração integral
   assert.match(shared,/overwrite_unlocked:false/);
   assert.match(shared,/current_items:\[\]/);
   assert.match(shared,/dry_run:true/);
-  const generate=page.slice(page.indexOf("const handleAutoCompletar ="),page.indexOf("const requestTeacherAssignment="));
+  const generate=page.slice(page.indexOf("async function generate()"),page.indexOf("async function save("));
   assert.ok(generate.indexOf("await confirm(")>=0&&generate.indexOf("await confirm(")<generate.indexOf("await generateTimetableDraft("));
-  assert.match(generate,/filledSlots > 0/);
-  assert.doesNotMatch(generate,/filledSlots >= totalSlots/);
-  assert.ok(generate.indexOf("if (!proposal.items.length)")<generate.indexOf("editGrid(proposal.grid,resources)"));
+  assert.match(generate,/items\.length&&!\(await confirm/);
+  assert.ok(generate.indexOf("if(!proposal.items.length)")<generate.indexOf("editItems(proposal.items"));
   assert.doesNotMatch(auto,/\.insert\(|\.update\(|\.delete\(/);
   assert.match(auto,/quadroRows\[i\]\.turma_id===body\.turma_id/);
   assert.match(shared,/if\(!key\|\|grid\[key\]/);
   assert.match(auto,/\.eq\("status","publicada"\)/);
-  assert.match(page,/if \(ok\) editGrid\(\{\}\)/);
+  assert.match(page,/confirmLabel:"Limpar edição"\}\)\)editItems\(\[\]\)/);
   assert.match(page,/horario\/pdf\?inline=1/);
 });
 
-test("horários: workspace remains mounted behind the editor and setup dialogs",()=>{
-  const page=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
-  const roster=page.indexOf("<HorariosWorkspace turmas=");
-  const editor=page.indexOf("<Dialog open={Boolean(turmaId)}");
-  const setup=page.indexOf("<Dialog open={showWizard}");
-  assert.ok(roster>=0&&editor>roster&&setup>editor);
-  assert.doesNotMatch(page,/if \(showWizard\) \{\s*return/);
-  assert.doesNotMatch(page,/href=\{slotsHref\}/);
-  assert.match(page,/if \(autoDraftDirty\) \{\s*warning\("Guarde o rascunho primeiro"/);
-  assert.match(page,/if \(setupBusyRef\.current\) return;/);
-  assert.match(page,/onCloseAutoFocus=\{event=>\{event\.preventDefault\(\);editorTriggerRef\.current\?\.focus\(\{preventScroll:true\}\)\}\}/);
+test("horários: a lista fica montada por trás do quadro e da configuração",()=>{
+  const host=readFileSync("src/components/institutional-access/DirectorTimetableModalWorkspace.tsx","utf8");
+  assert.ok(host.includes("{!onClose&&list}\n  {selected&&<ModalShell"));
+  assert.match(host,/<HorariosWorkspace turmas=\{roster\}/);
+  assert.match(host,/setup&&<ModalShell[^\n]*closeDisabled=\{setupBusy\}/);
+  assert.match(host,/if\(setupBusy\)return;/);
+  assert.match(host,/trigger\.current\.focus\(\{preventScroll:true\}\)/);
+  // Uma falha ao actualizar a lista não fecha o quadro aberto.
+  assert.doesNotMatch(host,/setSnapshot\(null\)/);
 });
 test("horários: resource and advanced time operations use guarded dialogs",()=>{
   const board=readFileSync("src/components/escola/horarios/SchedulerBoard.tsx","utf8");
@@ -179,20 +177,30 @@ test("horários: resource and advanced time operations use guarded dialogs",()=>
   assert.match(slots,/onBusyChange\?\.\(true\)/);
 });
 
-test("horários: workspace and secretaria share one editor and no independent writer",()=>{
-  const page=readFileSync("src/app/escola/[id]/(portal)/horarios/quadro/page.tsx","utf8");
-  const modal=readFileSync("src/components/secretaria/TurmaHorarioModal.tsx","utf8");
-  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
-  assert.match(page,/<HorarioEditor\/>/);
-  assert.match(modal,/<HorarioEditor key=\{turma.id\} escolaId=\{escolaId\} initialTurmaId=\{turma.id\}/);
-  assert.doesNotMatch(modal,/fetch\(|handleSave|handleAutoComplete/);
-  assert.match(editor,/if \(embedded && nextTurmaId === null\) \{ onClose\?\.\(\); return; \}/);
-  assert.match(editor,/onUpdated\?\.\(\)/);
+test("horários: há um só montador e todas as entradas o abrem",()=>{
+  const host=readFileSync("src/components/institutional-access/DirectorTimetableModalWorkspace.tsx","utf8");
+  const entries=["src/app/escola/[id]/(portal)/horarios/quadro/page.tsx","src/components/secretaria/TurmaHorarioModal.tsx","src/components/escola/horarios/PendingTimetableResolution.tsx","src/components/layout/escola-admin/QuickActionsSection.tsx"];
+  for(const path of entries){
+    const source=readFileSync(path,"utf8");
+    assert.match(source,/import\(?[^\n]*DirectorTimetableModalWorkspace"/,path);
+    assert.doesNotMatch(source,/<SchedulerBoard|horarios\/quadro`/,path);
+  }
+  // Quem desenha o quadro é um só ficheiro em toda a aplicação.
+  const owners=readdirSync("src",{recursive:true,encoding:"utf8"}).filter(path=>path.endsWith(".tsx")&&/<SchedulerBoard\b/.test(readFileSync("src/"+path,"utf8")));
+  assert.deepEqual(owners,["components/institutional-access/DirectorTimetableEditor.tsx"]);
+  assert.equal((host.match(/<DirectorTimetableEditor/g)??[]).length,1);
+  assert.match(host,/if\(next===null&&onClose\)\{onClose\(\);return;\}/);
+  assert.match(host,/onUpdated\?\.\(\)/);
 });
 
+test("horários: pares do tempo fora da grelha são da mesma classe, também de outros cursos",()=>{
+  const rows=[{id:"a",classe_id:"c10e",classe:{nome:"10.ª Classe"}},{id:"b",classe_id:"c10h",classe:{nome:"10.ª Classe"}},{id:"c",classe_id:"c11",classe:{nome:"11.ª Classe"}},{id:"d",classe_id:null,classe:null}];
+  assert.deepEqual(timetablePeersOfGrade(rows,"a").map(t=>t.id),["b"]);
+  assert.deepEqual(timetablePeersOfGrade(rows,"d"),[]);
+});
 
 test("horários: compact viewport uses a day editor with shared grid and persistent actions",()=>{
- const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+ const editor=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
  const board=readFileSync("src/components/escola/horarios/SchedulerBoard.tsx","utf8");
  assert.match(board,/new ResizeObserver\(measure\)/);
  assert.match(board,/node.clientWidth < 960/);
@@ -205,10 +213,9 @@ test("horários: compact viewport uses a day editor with shared grid and persist
  assert.match(board,/onChange=\{event=>handleSelectSlot\(key,event.target.value\|\|null\)\}/);
  assert.match(board,/min-h-11 w-full min-w-0/);
  assert.match(board,/\(conflictReasons\[key\] \?\? \[\]\).join/);
- assert.match(editor,/h-\[100dvh\] w-screen/);
- assert.match(editor,/<SchedulerBoard\s+externalActions/);
- assert.match(editor,/<TimetableActionBar>[\s\S]*?onSave=\{\(\)=>void handleSalvar\(grid\)\}[\s\S]*?onPublish=\{\(\)=>void handlePublicar\(grid\)\}/);
- assert.match(editor,/aria-label="Selecionar turma"/);
+ assert.match(readFileSync("src/components/institutional-access/DirectorTimetableModalWorkspace.tsx","utf8"),/size="workspace" mobileFullscreen/);
+ assert.match(editor,/<SchedulerBoard externalActions/);
+ assert.match(editor,/<TimetableActionBar>[\s\S]*?onSave=\{\(\)=>void save\(false\)\}[\s\S]*?onPublish=\{\(\)=>void save\(true\)\}/);
  const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
  assert.match(workspace,/space-y-2 p-2 md:hidden/);
  assert.match(workspace,/hidden overflow-x-auto md:block/);
@@ -255,15 +262,15 @@ test("horários: show full course, class, group and night shift instead of inter
   assert.equal(formatHorarioTurmaNome({turma_code:"CCH-11-N-F",curso:{nome:"Ciências Humanas"},classe:{nome:"11.ª Classe"}}),"Ciências Humanas — 11.ª Classe — Turma F (Noite)");
 });
 test("horários: keep full name and errors visible outside collapsed options",()=>{
-  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+  const editor=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
   const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
-  assert.match(editor, /DialogTitle className="whitespace-normal break-words[^"]*">\{selectedTurma \? formatHorarioTurmaNome\(selectedTurma\)/);
-  assert.match(editor,/label: formatHorarioTurmaNome\(turma\)/);
-  assert.match(editor,/nome:formatHorarioTurmaNome\(t\)/);
-  assert.match(workspace,/const turmaLabel = formatHorarioTurmaNome/);
-  assert.doesNotMatch(editor,/turma_codigo\s*\|\|/);
-  const errors=editor.indexOf("[baseError,turmaError,versionError,saveError].filter");
-  const options=editor.indexOf("<TimetableMoreOptions>");
+  const host=readFileSync("src/components/institutional-access/DirectorTimetableModalWorkspace.tsx","utf8");
+  assert.match(host,/const title=turma\?jointTurmaLabel\(turma\)/);
+  assert.match(host,/nome:jointTurmaLabel\(nextTurma\)/);
+  assert.match(workspace,/const turmaLabel = jointTurmaLabel/);
+  assert.doesNotMatch(host,/turma_codigo\s*\|\|/);
+  const errors=editor.indexOf('role={failed?"alert":"status"}');
+  const options=editor.indexOf("<TimetableMoreOptions");
   const end=editor.indexOf("</TimetableMoreOptions>",options);
   assert.ok(errors>=0&&errors<options&&end>options);
   const tools=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
@@ -274,14 +281,15 @@ test("horários: keep full name and errors visible outside collapsed options",()
 
 test("horários: quadro compacto retains exceptional times, conflicts and accessible editing", () => {
   const board = readFileSync("src/components/escola/horarios/SchedulerBoard.tsx", "utf8");
-  const editor = readFileSync("src/components/escola/horarios/HorarioEditor.tsx", "utf8");
-  assert.match(board, /showTime=\{hasDifferentTimes \|\| \(horarios\[dia\] && horarios\[dia\] !== tempo\.labelDefault\)\}/);
+  const editor = readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx", "utf8");
+  assert.match(board, /showTime=\{Boolean\(horarios\[dia\]\) && horaSimples\(horarios\[dia\]\) !== commonRange\}/);
   assert.match(board, /!aula && showTime/);
   assert.match(board, /hasConflict && conflictReason\?\.length/);
-  assert.match(board, /aria-label=\{\x60\$\{aula \? "Editar" : "Adicionar"\} disciplina:/);
+  assert.match(board, /\x60Adicionar disciplina: \$\{dia\}/);
+  assert.match(board, /\x60Acções da aula: \$\{aula\.disciplina\}/);
+  assert.match(board, /Trocar disciplina</);
   assert.match(board, /aria-label="Pesquisar disciplinas"/);
   assert.match(board, /visibleDisciplines\.map/);
-  assert.match(editor, /Referências curriculares/);
   assert.doesNotMatch(editor, /Opcionais para publicar/);
 });
 
@@ -299,23 +307,25 @@ test("setup preview returns before canonical write and stale plans are rejected"
   // the existing editor and never invokes the mutating prepare RPC on entry.
   assert.doesNotMatch(ui,/auto-resolve|preview:true/);
   const panel=readFileSync("src/components/escola/horarios/PendingTimetableResolution.tsx","utf8");
-  assert.match(panel,/<HorarioEditor[^>]*inlineContext/);
+  assert.match(panel,/<TimetableWorkspace/);
   assert.match(panel,/pendingIds=\{editable\}/);
   assert.match(panel,/t.status==="sem_horario"\|\|t.status==="rascunho"/);
-  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
-  assert.match(editor,/inlineContext\?\{only_unpublished:true\}/);
+  const editor=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
+  // Só primeiras publicações: um horário oficial, desta turma ou de uma turma junta, trava a escrita.
+  assert.match(editor,/const firstOnlyDone=!!pendingIds&&!!snapshot\?\.official_id;/);
+  assert.ok(editor.indexOf("if(firstOnlyDone){")<editor.indexOf("await saveTimetableRevision("));
+  assert.match(editor,/together\.publicar\.some\(row=>row\.turma_id!==turmaId&&!pendingIds\.includes\(row\.turma_id\)\)/);
   const quadro=readFileSync("src/app/api/escolas/[id]/horarios/quadro/route.ts","utf8");
   assert.match(quadro,/p_only_unpublished:true/);
 
   assert.match(ui,/Aguarda professores/);
 });
 
-test("horários: both portals reuse compact chrome without changing writer contracts",()=>{
- const dg=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+test("horários: the single editor uses compact chrome without changing writer contracts",()=>{
  const dp=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
  const chrome=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
  const pending=readFileSync("src/components/escola/horarios/TimetablePendingActions.tsx","utf8");
- for(const portal of [dg,dp]){
+ for(const portal of [dp]){
   for(const component of ["TimetableSummary","TimetableMoreOptions","TimetableActionBar","TimetablePendingActions","SchedulerBoard","TimetableEditorActions","TimetableUndoRedo"])assert.ok(portal.includes("<"+component),component);
   assert.match(portal,/saveTimetableRevision/);
   assert.match(portal,/useTimetableDraftPersistence/);
@@ -326,19 +336,17 @@ test("horários: both portals reuse compact chrome without changing writer contr
  assert.match(pending,/<details className="group"/);
  assert.ok(pending.indexOf("{issue&&<div")<pending.indexOf("<details"));
  assert.match(pending,/max-h-60.*overflow-y-auto/);
- assert.match(dg,/onRequestTurmaSala=\{inlineContext\|\|quickOpen \? undefined : \(\)=>void openQuickRoom\(\)\}/);
  assert.doesNotMatch(dp,/onRequestTurmaSala=|onAssignTurmaSala=/);
 });
 
 test("horários N1: estado e sala uma vez, conflitos com salto, ferramentas agrupadas",()=>{
-  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
+  const editor=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
   const board=readFileSync("src/components/escola/horarios/SchedulerBoard.tsx","utf8");
   const tools=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
   // 1: header carries no state/sala; summary is the single source
-  assert.doesNotMatch(editor,/timetableStateLabels\[horarioStatus\]\} · \{selectedTurma/);
-  assert.match(editor,/<TimetableSummary[^>]*version=\{publicationLine\}/);
+  assert.equal((editor.match(/<TimetableSummary /g)??[]).length,1);
+  assert.match(editor,/<TimetableSummary [^\n]*version=\{timetablePublicationLine\(/);
   // 4: turma selector in header, before the summary; undo/redo beside the action bar
-  assert.ok(editor.indexOf('aria-label="Selecionar turma"')<editor.indexOf("<TimetableSummary"));
   assert.ok(editor.indexOf("<TimetableUndoRedo")>editor.indexOf("<TimetableActionBar>"));
   assert.match(tools,/<span>Ferramentas<\/span>/);
   assert.doesNotMatch(tools,/Mais opções/);
@@ -349,22 +357,19 @@ test("horários N1: estado e sala uma vez, conflitos com salto, ferramentas agru
   assert.doesNotMatch(board,/Arraste para o quadro\./);
   assert.match(board,/data-timetable-slot/);
   assert.match(board,/klasse:timetable-jump-to-conflict/);
-  assert.match(editor,/firstTimetableConflict\(conflictSlots,diasSemana\)/);
+  assert.match(editor,/firstTimetableConflict\(openConflicts,board\?\.diasSemana\?\?\[\]\)/);
   assert.match(tools,/export function firstTimetableConflict/);
   // 5: single pending list, renamed curriculum action, no repeated allocation numbers
-  assert.match(editor,/Aplicar cargas a todas as turmas/);
+  assert.match(editor,/overwrite:false/);
   assert.doesNotMatch(editor,/Publicar Currículo/);
-  assert.doesNotMatch(editor,/disc\.temposAlocados\}\/\{disc\.temposTotal/);
-  assert.match(editor,/Sem pendências curriculares\./);
   // 6+7: proposals discreet inside Ferramentas; PDF note is contextual title only
-  assert.ok(editor.indexOf("Propostas do director de turma")>editor.indexOf("<TimetableMoreOptions>"));
+  assert.ok(editor.indexOf("Propostas do director de turma")>editor.indexOf("<TimetableMoreOptions"));
   assert.doesNotMatch(editor,/PDF da versão publicada\./);
   assert.match(tools,/title:"PDF da versão publicada"/);
 });
 
 test("horários N2: montagem por clique, teclado, conflito com acções e um só editor de tempos",()=>{
   const board=readFileSync("src/components/escola/horarios/SchedulerBoard.tsx","utf8");
-  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
   const director=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
   const stepSlots=readFileSync("src/components/escola/horarios/wizard/StepSlots.tsx","utf8");
   const slotsConfig=readFileSync("src/components/escola/horarios/SlotsConfig.tsx","utf8");
@@ -375,7 +380,7 @@ test("horários N2: montagem por clique, teclado, conflito com acções e um só
   assert.match(board,/ArrowUp: "up"/);
   assert.match(board,/event\.key === "Delete" \|\| event\.key === "Backspace"/);
   assert.match(board,/closest\("input, select, textarea/);
-  for(const consumer of [editor,director])assert.match(consumer,/onUndo=\{(?:undoGrid|undoEdit)\} onRedo=\{(?:redoGrid|redoEdit)\}/);
+  for(const consumer of [director])assert.match(consumer,/onUndo=\{(?:undoGrid|undoEdit)\} onRedo=\{(?:redoGrid|redoEdit)\}/);
   // 2: progresso com denominador só quando há carga; completa esmaece sem nova cor
   assert.match(board,/sem carga definida/);
   assert.match(board,/progress\.complete && !selected && !isDragging \? "opacity-60"/);
@@ -448,59 +453,42 @@ test("horários N3: linha de estado única com data só quando a leitura a traz"
   assert.equal(timetablePublicationLine({status:"sem_horario"}),"Nunca publicado · sem rascunho guardado");
 });
 
-test("horários N3: folha declara impacto, validação do servidor e impossibilidade de retirar",()=>{
-  const diff=diffTimetablePublication(
-    [{slot_id:"a",disciplina_id:"math",professor_id:"p1",sala_id:null}],
-    [{slot_id:"a",disciplina_id:"bio",professor_id:null,sala_id:null}],
-  );
-  const lines=timetablePublicationImpactLines({
-    diff,
-    subjectNames:new Map([["math","Matemática"],["bio","Biologia"]]),
-    teacherNames:new Map([["p1","Ana"]]),
-    conflicts:2,
-    pending:["Pendências da geração por resolver: 1."],
-  }).join("\n");
-  assert.match(lines,/1 tempo\(s\) alterado\(s\), 0 adicionado\(s\), 0 removido\(s\)/);
-  assert.match(lines,/Disciplinas afectadas: Matemática, Biologia\./);
-  assert.match(lines,/Professores afectados: Ana\./);
-  assert.match(lines,/Tempos sem professor: 1\./);
-  assert.match(lines,/Conflitos por resolver: 2\./);
-  assert.match(lines,/verificados pelo servidor ao publicar/);
-  assert.match(lines,/não é possível retirar o horário pela interface/);
-  const validated=timetablePublicationImpactLines({diff,serverValidated:true}).join("\n");
-  assert.match(validated,/Validação do servidor concluída sem conflitos neste momento/);
-  const unavailable=timetablePublicationImpactLines({diff:null}).join("\n");
-  assert.match(unavailable,/Não foi possível comparar com a versão publicada/);
-  assert.doesNotMatch(unavailable,/Sem diferenças/);
+test("horários N3: folha de publicar mostra só o resumo e o que exige atenção",()=>{
+  const lesson=(slot_id:string,disciplina_id:string,professor_id:string|null)=>({slot_id,disciplina_id,professor_id,sala_id:null});
+  const diff=diffTimetablePublication([lesson("a","math","p1")],[lesson("a","bio",null),lesson("b","math","p1")]);
+  assert.deepEqual(timetablePublicationImpactLines({diff}),["2 tempos · 1 alterado, 1 adicionado · 1 sem professor"]);
+  assert.deepEqual(timetablePublicationImpactLines({diff,conflicts:2,pending:["Pendências por resolver: 1"]}).slice(1),["2 conflitos por resolver","Pendências por resolver: 1"]);
+  assert.deepEqual(timetablePublicationImpactLines({diff:diffTimetablePublication(null,[lesson("a","math","p1")])}),["1 tempo · todos com professor"]);
+  const same=[lesson("a","math","p1")];
+  assert.deepEqual(timetablePublicationImpactLines({diff:diffTimetablePublication(same,same)}),["1 tempo · sem alterações · todos com professor"]);
+  // Falha de comparação nunca passa por «sem alterações».
+  assert.deepEqual(timetablePublicationImpactLines({diff:null}),["Não foi possível comparar com o horário publicado."]);
 });
 
 test("horários N3: todos os caminhos de publicar passam pela folha e prova só após servidor",()=>{
-  const editor=readFileSync("src/components/escola/horarios/HorarioEditor.tsx","utf8");
   const director=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
   const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
   const proposals=readFileSync("src/components/shared/TimetableProposals.tsx","utf8");
   const tools=readFileSync("src/components/escola/horarios/TimetableEditingTools.tsx","utf8");
-  for(const surface of [editor,director]){
+  for(const surface of [director]){
     assert.match(surface,/timetablePublicationImpactLines\(\{diff/);
     assert.match(surface,/readTimetableVersionItems\(/);
-    assert.match(surface,/details,confirmLabel: ?"Publicar horário"|details,confirmLabel:"Publicar horário"/);
+    assert.match(surface,/message,details:attention\.join\("\\n"\)\|\|undefined,confirmLabel: ?"Publicar horário"/);
     assert.match(surface,/Ver como o professor vê/);
     assert.match(surface,/showProposals=\{false\}/);
     assert.doesNotMatch(surface,/O novo horário ficará disponível nos portais/);
   }
-  // validação do servidor existente antes da folha; conflitos bloqueiam
-  assert.ok(editor.indexOf('submitQuadro(nextGrid,"validate"')<editor.indexOf("timetablePublicationImpactLines({diff"));
-  assert.match(editor,/validation\.current\.conflicts>0/);
-  // prova e próxima turma só depois de sucesso do servidor
-  assert.ok(editor.indexOf('const published=await submitQuadro(nextGrid,"publish")')<editor.indexOf("setPublishedProof({scope:versionScope})"));
-  assert.match(editor,/Próxima turma por publicar:/);
-  assert.match(editor,/nextTurmaToPublish=contextualTurmas\.find/);
+  // conflitos conhecidos aparecem na folha; o servidor confirma antes de publicar
+  assert.match(director,/timetablePublicationImpactLines\(\{diff,conflicts:conflictCount/);
+  assert.match(director,/Carga por completar:/);
+  assert.match(director,/setPublishedProof\(true\)/);
+  assert.match(director,/Próxima turma: \{nextTurma\.nome\}/);
   // workspace e pendências não publicam: sem segundo caminho nem lote fingido
   assert.doesNotMatch(workspace,/Publicar|onPublish|handlePublicar/);
   // proposta aceite fica visível no editor e não fecha ao publicar
   assert.match(proposals,/onAccepted\?\.\(acceptedItem\)/);
-  assert.match(editor,/Proposta aceite em tratamento:/);
-  assert.match(editor,/Publicar não fecha a proposta automaticamente/);
+  assert.match(director,/Proposta aceite:/);
+  assert.match(proposals,/publicar não fecha a proposta automaticamente/);
   // despublicar declarado honestamente no histórico partilhado
   assert.match(tools,/Não é possível retirar um horário publicado pela interface; para corrigir, publique uma nova versão/);
 });
@@ -521,7 +509,7 @@ test("Director timetable has one room control at the top and no per-lesson foote
  assert.ok(editor.indexOf("<RoomQuickEditor")<editor.indexOf("<SchedulerBoard"));
  assert.match(editor,/showRoomControl=\{false\}/);
  assert.match(editor,/items\.map\(i=>\(\{\.\.\.i,sala_id:room\.id\}\)\)/);
- assert.match(workspace,/title=\{turma\.nome\} onBack=/);
+ assert.match(workspace,/title=\{jointTurmaLabel\(turma\)\} onBack=/);
 });
 
 test("aula conjunta requires explicit peer, same subject, teacher, room and exact time",()=>{
@@ -549,4 +537,38 @@ test("moving a break on one day does not remove a lesson in the same row on anot
  assert.deepEqual(slots[0]?.intervalosPorDia,{"Quarta":true});
  assert.equal(slotLookup["Quarta-2"],undefined);
  assert.equal(slotLookup["Terça-2"],"lesson");
+});
+
+test("director timetable roster opens the existing modal locally under the institutional permission guard",()=>{
+ const host=readFileSync("src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx","utf8");
+ assert.match(host,/const timetableTurma=\(area==="turmas"\|\|area==="horarios"\)&&canReadTimetables&&canEditTimetable/);
+ assert.match(host,/const openRosterTimetable=\(id:string\)=>\{[\s\S]*?if\(!canReadTimetables\|\|!canEditTimetable\)\{navigate\(rosterHref\(rosterPage,id\)\);return;\}[\s\S]*?setTimetableTurmaId\(id\);/);
+ assert.match(host,/<HorariosWorkspace[^\n]*onOpen=\{openRosterTimetable\}/);
+ assert.match(host,/<ModalShell open size="workspace" mobileFullscreen title=\{jointTurmaLabel\(timetableTurma\)\}/);
+ assert.match(host,/onRestoreFocus=\{\(\)=>\{const trigger=timetableTriggerRef.current/);
+});
+
+test("all timetable editors share the tenant/year-scoped peer roster for exceptional times",()=>{
+ const editor=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
+ assert.match(editor,/body.year\?\.id!==yearId/);
+ assert.match(editor,/snapshot\.actor_id&&snapshot\.school_id/);
+ assert.match(editor,/JSON\.stringify\(\[snapshot\.school_id,yearId,turmaId,snapshot\.actor_id\]\)/);
+ assert.match(editor,/rosterState\?\.scope===rosterScope\?rosterState\.rows:null/);
+ assert.match(editor,/providedPeers\?\?timetablePeersOfGrade\(rosterRows\?\?\[\],turmaId\)/);
+ assert.match(editor,/ExceptionalTimeQuickEditor[^\n]*peers=\{peers\}/);
+ // No new grant: the existing caller's permission remains the only control.
+ assert.match(editor,/canFillLoads=false/);
+});
+
+test("server-rendered timetable list actions cannot lose clicks before client hydration",()=>{
+ const workspace=readFileSync("src/components/escola/horarios/HorariosWorkspace.tsx","utf8");
+ assert.match(workspace,/const \[interactive,setInteractive\] = useState\(false\)/);
+ assert.match(workspace,/useEffect\(\(\)=>setInteractive\(true\),\[\]\)/);
+ assert.match(workspace,/data-timetable-ready=\{interactive\?"true":"false"\}/);
+ assert.equal((workspace.match(/disabled=\{!interactive\} onClick=\{\(\)=>onOpen\(t.id\)\}/g)??[]).length,2);
+});
+
+test("director editor selection is distinguishable from modal mount",()=>{
+ const host=readFileSync("src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx","utf8");
+ assert.match(host,/data-timetable-selected=\{area==="horarios"\?timetableTurmaId\?\?"":undefined\}/);
 });

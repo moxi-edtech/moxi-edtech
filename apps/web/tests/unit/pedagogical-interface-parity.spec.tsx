@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import {renderToStaticMarkup} from "react-dom/server";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid} from "../../src/lib/horarios/pedagogical-scheduler-adapter";
 import {HorariosWorkspace} from "../../src/components/escola/horarios/HorariosWorkspace";
-import {SchedulerBoard,timetableSubjectColours,TimetableEditorActions,timetableProgress,placeSelectedInGrid,planRepeatDay,planFillFreeSlots,nextTimetableSlotKey} from "../../src/components/escola/horarios/SchedulerBoard";
+import {SchedulerBoard,timetableSubjectColours,TimetableEditorActions,timetableProgress,placeSelectedInGrid,planRepeatDay,planFillFreeSlots,nextTimetableSlotKey,commonTimetableRange} from "../../src/components/escola/horarios/SchedulerBoard";
 import {mapCopiedDistribution,timetableRevisionPayload,timetableSource} from "../../src/lib/horarios/timetable-editor-contract";
 import {TimetableEditingTools,TimetableUndoRedo} from "../../src/components/escola/horarios/TimetableEditingTools";
 import {generateTimetableDraft} from "../../src/lib/horarios/generate-timetable-draft";
@@ -112,9 +112,8 @@ test("shared toolbar exposes only explicitly provided actions",()=>{
  assert.match(editable,/Gerar horário/);assert.match(editable,/Guardar rascunho/);assert.match(editable,/Publicar horário/);
 });
 
-test("both roles mount the same editing tools and immutable revision transport",()=>{
- const dg=source("components/escola/horarios/HorarioEditor.tsx"),dp=source("components/institutional-access/DirectorTimetableEditor.tsx");
- for(const editor of [dg,dp]){
+test("the single editor mounts every editing tool and immutable revision transport",()=>{
+ for(const editor of [source("components/institutional-access/DirectorTimetableEditor.tsx")]){
   for(const component of ["TimetableEditingTools","TimetableCopyDialog","TimetableHistoryDialog","ImportHorarioDialog"])assert.ok(editor.includes("<"+component),component);
   assert.match(editor,/await readTimetableEditor\(/);
   assert.match(editor,/await saveTimetableRevision\(/);
@@ -169,7 +168,16 @@ test("horários N2: quadro mostra progresso e lote com prévia, sem sucesso fing
  const board=pedagogicalSchedulerAdapter(slots,lessons);
  const markup=renderToStaticMarkup(<SchedulerBoard externalActions {...board} aulas={subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3),professor:s.professor,professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga,temposAlocados:0}))} onGridChange={()=>{}} onUndo={()=>{}} onRedo={()=>{}} canUndo canRedo/>);
  assert.match(markup,/1\/2 tempos/);
- assert.match(markup,/Repetir este dia/);
- assert.match(markup,/Preencher tempos livres/);
+ assert.match(markup,/Repetir este dia \(\d+\)/);
+ // Só aparece o que serve agora: preencher precisa de uma disciplina na mão; retirar, de uma aula a ser arrastada.
+ assert.doesNotMatch(markup,/Preencher tempos livres|Largue aqui para retirar/);
  assert.match(markup,/aria-pressed="false"/);
+});
+
+test("horários: a hora comum fica na barra lateral, mesmo com dias diferentes",()=>{
+ const tempo={labelDefault:"Tempo 1",horariosPorDia:{Segunda:"07:30 - 08:15","Terça":"07:30–08:15",Quarta:"08:00–08:45"}};
+ assert.equal(commonTimetableRange(tempo,["Segunda","Terça","Quarta"]),"07:30–08:15");
+ // O intervalo de um dia não decide a hora da aula.
+ assert.equal(commonTimetableRange({...tempo,intervalosPorDia:{Segunda:true,"Terça":true}},["Segunda","Terça","Quarta"]),"08:00–08:45");
+ assert.equal(commonTimetableRange({labelDefault:"07:30 - 08:15"},["Segunda"]),"07:30–08:15");
 });

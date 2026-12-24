@@ -5,6 +5,8 @@ export type SharedLessonCell = {
   subjectId: string; subjectName: string; slotId: string;
   day: number; start: string; end: string;
   mode: "join" | "separate";
+  // Same registered group as "separate", opened to change every class at once.
+  editGroup?: boolean;
   initialPeerId?: string;
   suggestedPeerIds?: string[];
   professorId?: string;

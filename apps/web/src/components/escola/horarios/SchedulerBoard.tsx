@@ -11,8 +11,10 @@ import {
   type DragStartEvent,
   useDraggable,
   useDroppable,
-} from "@dnd-kit/core";
-import { AlertOctagon, Check, GripVertical, Save, Wand2, Trash2, Pencil, Plus } from "lucide-react"; // Adicionei Trash se precisar limpar
+  KeyboardSensor, PointerSensor, useSensor, useSensors, MeasuringStrategy } from "@dnd-kit/core";
+import type { TeacherBusy, TeacherBusyMap } from "@/lib/horarios/teacher-occupancy";
+import { SubjectEntry } from "./SubjectEntry";
+import { AlertOctagon, Check, GripVertical, Save, Wand2, Plus, ArrowLeftRight, Ellipsis, X } from "lucide-react"; // Adicionei Trash se precisar limpar
 
 // --- TYPES ---
 export type SchedulerSlot = {
@@ -21,6 +23,8 @@ export type SchedulerSlot = {
   tipo: "aula" | "intervalo";
   horariosPorDia?: Record<string, string>;
   intervalosPorDia?: Record<string, boolean>;
+  /** Tempos de outro turno ou fora da grelha: secção à parte, por baixo. */
+  seccao?: string;
 };
 
 export type SchedulerAula = {
@@ -39,7 +43,7 @@ export type SchedulerAula = {
   janelaHorario?: string | null;
 };
 
-export type JointCellMode = "join" | "separate";
+export type JointCellMode = "join" | "separate" | "edit";
 type JointCellAction = string | readonly { label: string; mode: JointCellMode }[];
 const jointCellOptions = (action: JointCellAction | undefined) =>
   typeof action === "string" ? [{ label: action, mode: undefined }] : action ?? [];
@@ -52,6 +56,11 @@ type SchedulerBoardProps = {
   onGridChange?: (grid: Record<string, string | null>) => void;
   renderBreak?: (slotKey:string, day:string, range:string) => React.ReactNode;
   onEditTime?: (slotKey: string) => void;
+  canEditTimeAt?: (slotKey: string) => boolean;
+  /** «Aula fora do horário»: outro turno, sábado ou uma hora escrita. A hora nasce ao colocar; devolve o erro, se houver. */
+  elsewhere?: { open: boolean; onChange: (open: boolean) => void; onPlaceAt: (aulaId: string, time: OutsideTime, fromKey?: string) => Promise<string | null> };
+  /** O tempo já serve à disciplina, sem criar nada. Preencher usa só estes. */
+  slotIsRegular?: (slotKey: string, aulaId: string) => boolean;
   renderTimeEdit?: (slotKey:string)=>React.ReactNode;
   renderDayStart?: (day:string)=>React.ReactNode;
   onBreakDrop?: (source:string,target:string)=>void;
@@ -69,8 +78,16 @@ type SchedulerBoardProps = {
   }>;
   conflictSlots?: Record<string, boolean>;
   conflictReasons?: Record<string, string[]>;
+  /** Onde o professor já está, por célula e disciplina. Ausência não garante que está livre. */
+  teacherBusy?: TeacherBusyMap;
+  /** Coloca (se preciso) e liga a aula à da outra turma, numa só alteração. */
+  onPlaceJoint?: (slotKey: string, aulaId: string) => void;
   jointActions?: Record<string,JointCellAction>;
   jointDraftFeedbackSlot?: string | null;
+  jointPicker?: {slotKey:string; content:React.ReactNode} | null;
+  jointLinks?: Record<string, readonly string[]>;
+  jointPrimaryLabel?: string;
+  jointMapDraft?: boolean;
   onJointAction?: (slotKey:string,mode?:JointCellMode)=>void;
   salas?: Array<{ id: string; nome: string }>;
   professores?: Array<{ id: string; nome: string }>;
@@ -198,6 +215,10 @@ export function planFillFreeSlots(args: { grid: TimetableGrid; diasSemana: reado
 }
 
 /** Navegação por setas sobre a matriz tempos × dias, saltando tempos inexistentes. */
+export function sameTimetableGrid(a: TimetableGrid, b: TimetableGrid) {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => (a[key] ?? null) === (b[key] ?? null));
+}
+
 export function nextTimetableSlotKey(rows: ReadonlyArray<ReadonlyArray<string | null>>, current: string, direction: "up" | "down" | "left" | "right"): string | null {
   let row = -1, col = -1;
   rows.forEach((cells, r) => cells.forEach((key, c) => { if (key === current) { row = r; col = c; } }));
@@ -213,6 +234,17 @@ export function nextTimetableSlotKey(rows: ReadonlyArray<ReadonlyArray<string | 
   return null;
 }
 
+// A hora vive na barra lateral: a mais comum entre os dias daquele tempo.
+// A célula só mostra a sua quando esse dia é diferente.
+const horaSimples=(range?:string)=>(range??"").replace(/\s*[-–—]\s*/,"–");
+export function commonTimetableRange(tempo:{labelDefault:string;horariosPorDia?:Record<string,string>;intervalosPorDia?:Record<string,boolean>},dias:readonly string[]) {
+  const all=dias.filter(dia=>tempo.horariosPorDia?.[dia]);
+  const aulas=all.filter(dia=>!tempo.intervalosPorDia?.[dia]);
+  const count=new Map<string,number>();
+  for(const dia of aulas.length?aulas:all){const range=horaSimples(tempo.horariosPorDia![dia]);count.set(range,(count.get(range)??0)+1);}
+  return [...count].reduce<[string,number]|null>((best,item)=>!best||item[1]>best[1]?item:best,null)?.[0]??horaSimples(tempo.labelDefault);
+}
+
 // --- COMPONENT ---
 export function SchedulerBoard({
   diasSemana = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta"],
@@ -220,7 +252,7 @@ export function SchedulerBoard({
   aulas,
   grid: controlledGrid,
   onGridChange,
-  onEditTime, renderBreak, renderTimeEdit, renderDayStart, onBreakDrop,
+  onEditTime, canEditTimeAt, elsewhere, slotIsRegular, renderBreak, renderTimeEdit, renderDayStart, onBreakDrop,
   onSalvar,
   onAutoCompletar,
   autoCompleting,
@@ -230,9 +262,11 @@ export function SchedulerBoard({
   prepareSubjectTime,
   existingAssignments = [],
   conflictSlots: externalConflictSlots,
-  conflictReasons,
+  conflictReasons: externalConflictReasons,
+  teacherBusy, onPlaceJoint,
   jointActions,
   jointDraftFeedbackSlot,
+  jointPicker, jointLinks, jointPrimaryLabel, jointMapDraft,
   onJointAction,
   salas,
   professores,
@@ -261,6 +295,8 @@ export function SchedulerBoard({
 }: SchedulerBoardProps) {
   const [grid, setGrid] = useState<Record<string, string | null>>({});
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [dragSource, setDragSource] = useState<string | null>(null);
+  const [timeRow, setTimeRow] = useState<string | null>(null);
   const [editingSlot, setEditingSlot] = useState<string | null>(null);
   const [movingSlot,setMovingSlot] = useState<{key:string;aulaId:string}|null>(null);
   const [layout, setLayout] = useState<"auto"|"day"|"week">("auto");
@@ -269,9 +305,16 @@ export function SchedulerBoard({
   const [selectedDay, setSelectedDay] = useState(diasSemana[0] ?? "Segunda");
   const [selectedAulaId, setSelectedAulaId] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const [lastPlaced, setLastPlaced] = useState<{ slotKey: string; aulaId: string } | null>(null);
+  const [lastPlaced, setLastPlaced] = useState<{ slotKey: string; aulaId: string; replaced?: string } | null>(null);
   const [batchDay, setBatchDay] = useState(diasSemana[0] ?? "Segunda");
   const [batchPreview, setBatchPreview] = useState<{ kind: "repeat" | "fill"; plan: TimetableBatchPlan } | null>(null);
+  const [actionsSlot, setActionsSlot] = useState<string | null>(null);
+  const [jointBlockedSlot, setJointBlockedSlot] = useState<string | null>(null);
+  const [change, setChange] = useState<{ text: string; grid: TimetableGrid } | null>(null);
+  const [entrySeed, setEntrySeed] = useState("");
+
+  // Sem distância mínima o arrasto começa ao premir e engole o clique que pega na disciplina.
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor));
   const dragEndedAt = React.useRef(0);
   const boardRef = React.useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -290,7 +333,7 @@ export function SchedulerBoard({
   const dayMode = layout === "day" || (layout === "auto" && compact);
   const activeDay = diasSemana.includes(selectedDay) ? selectedDay : (diasSemana[0] ?? "Segunda");
   const [assigningProfessor, setAssigningProfessor] = useState<SchedulerAula | null>(null);
-  const assignmentOpen=Boolean(teacherPicker);
+  const assignmentOpen=Boolean(teacherPicker||jointPicker);
   const requestProfessor=(aula:SchedulerAula,slotKey:string)=>{if(busy||assignmentOpen)return;setSelectedDay(slotKey.split('-')[0]);if(onRequestProfessor)onRequestProfessor(aula,slotKey);else if(onAssignProfessor)setAssigningProfessor(aula);};
   const [assigningTurmaSala, setAssigningTurmaSala] = useState(false);
   const currentGrid = controlledGrid ?? grid;
@@ -319,15 +362,29 @@ export function SchedulerBoard({
 
   // existingAssignments contains this turma's saved version, not other turmas.
   // Cross-turma conflicts are checked by the server when publishing.
-  const conflictSlots = externalConflictSlots ?? {};
+  const conflictSlots: Record<string, boolean> = { ...externalConflictSlots };
+  const conflictReasons: Record<string, string[]> = { ...externalConflictReasons };
+  // O choque aparece ao colocar, não só ao publicar.
+  for (const [key, bySubject] of Object.entries(teacherBusy ?? {})) {
+    const clash = currentGrid[key] && !jointLinks?.[key]?.length ? bySubject[currentGrid[key]!] : undefined;
+    if (!clash) continue;
+    conflictSlots[key] = true;
+    if (!conflictReasons[key]?.length) conflictReasons[key] = [`Professor na ${clash.label}`];
+  }
   const canUseSlot = useCallback((slotKey: string, aulaId: string) => !slotAllowsAula || slotAllowsAula(slotKey, aulaId), [slotAllowsAula]);
+  // Preenchimentos automáticos nunca criam um choque conhecido.
+  const canFillSlot = useCallback((slotKey: string, aulaId: string) => canUseSlot(slotKey, aulaId) && slotIsRegular?.(slotKey, aulaId) !== false && !teacherBusy?.[slotKey]?.[aulaId], [canUseSlot, slotIsRegular, teacherBusy]);
+  const timeEditable = (slotKey: string) => canEditTimeAt?.(slotKey) !== false;
+  const placeJoint = (slotKey: string, aulaId: string) => { if (busy || assignmentOpen || !onPlaceJoint) return; setSelectedDay(slotKey.split("-")[0]); setActionsSlot(null); setLastPlaced(null); onPlaceJoint(slotKey, aulaId); };
   const windowBlocked = "Esta disciplina só pode ocupar os tempos da janela configurada.";
 
   // --- DND HANDLERS (Otimizados) ---
   const handleDragStart = useCallback((event: DragStartEvent) => {
     const baseId = event.active.data.current?.baseId as string | undefined;
     setMovingSlot(null);
+    setActionsSlot(null);
     setActiveId(baseId ?? (event.active.id as string));
+    setDragSource((event.active.data.current?.sourceSlot as string | undefined) ?? null);
   }, []);
 
   const updateGrid = useCallback((nextGrid: Record<string, string | null>) => {
@@ -335,33 +392,84 @@ export function SchedulerBoard({
     onGridChange?.(nextGrid);
   }, [onGridChange]);
 
+  // Alteração com aviso visível e Desfazer. O aviso só vive enquanto o quadro
+  // mostra exactamente esta alteração: nunca oferece desfazer outra coisa.
+  const applyChange = useCallback((nextGrid: Record<string, string | null>, text: string) => {
+    updateGrid(nextGrid);
+    setJointBlockedSlot(null);
+    setChange({ text, grid: nextGrid });
+    setAnnouncement(text);
+  }, [updateGrid]);
+  useEffect(() => { if (change && !sameTimetableGrid(change.grid, currentGrid)) setChange(null); }, [change, currentGrid]);
+  useEffect(() => {
+    if (!change) return;
+    const timer = window.setTimeout(() => setChange(null), 10000);
+    return () => window.clearTimeout(timer);
+  }, [change]);
+
+  // Aula conjunta: uma única aula física de várias turmas. Este quadro só tem a
+  // parte desta turma, por isso nunca a muda sozinho: encaminha para o painel
+  // que altera todas as turmas ou separa esta. O servidor mantém a recusa final.
+  const jointBlocked = useCallback((...keys: string[]) => {
+    const key = keys.find((item) => jointLinks?.[item]?.length);
+    if (!key) return false;
+    setJointBlockedSlot(key);
+    setChange(null);
+    setMovingSlot(null);
+    setAnnouncement(jointBlockedText(jointLinks![key]));
+    return true;
+  }, [jointLinks]);
+  useEffect(() => { if (jointBlockedSlot && !jointLinks?.[jointBlockedSlot]?.length) setJointBlockedSlot(null); }, [jointBlockedSlot, jointLinks]);
+  const manageJoint = (key: string, mode: JointCellMode) => {
+    const options = jointCellOptions(jointActions?.[key]);
+    const option = mode === "join" ? options.find((item) => item.mode === "join" || (!item.mode && !jointLinks?.[key]?.length)) : options.find((item) => item.mode === "separate") ?? (mode === "separate" ? options.find((item) => !item.mode) : undefined); // sem modo: ligação ainda em rascunho
+    return option && onJointAction ? () => { setJointBlockedSlot(null); setActionsSlot(null); setSelectedDay(key.split("-")[0]); onJointAction(key, mode); } : undefined;
+  };
+
   const handleSelectSlot = useCallback((slotKey: string, disciplinaId: string | null) => {
     if (busy || assignmentOpen || !slotLookup?.[slotKey] || (disciplinaId && !aulaById.has(disciplinaId))) return;
+    if ((currentGrid[slotKey] ?? null) === disciplinaId || jointBlocked(slotKey)) return;
     if (disciplinaId && !canUseSlot(slotKey, disciplinaId)) { setAnnouncement(windowBlocked); return; }
     updateGrid({ ...currentGrid, [slotKey]: disciplinaId });
-  }, [aulaById, busy, assignmentOpen, canUseSlot, currentGrid, slotLookup, updateGrid]);
+  }, [aulaById, busy, assignmentOpen, canUseSlot, currentGrid, jointBlocked, slotLookup, updateGrid]);
 
   const moveLesson = useCallback((source:string,target:string,aulaId:string)=>{
     if(busy||assignmentOpen||source===target||!slotLookup?.[source]||!slotLookup?.[target]||currentGrid[source]!==aulaId)return false;
+    if(jointBlocked(source,target))return false;
     const displaced=currentGrid[target];
     if(!canUseSlot(target,aulaId)||displaced&&!canUseSlot(source,displaced)){setAnnouncement(windowBlocked);return false;}
-    updateGrid({...currentGrid,[source]:displaced??null,[target]:aulaId});
+    const nome=(id:string)=>aulaById.get(id)?.disciplina??"Aula";
+    applyChange({...currentGrid,[source]:displaced??null,[target]:aulaId},displaced?`${nome(aulaId)} trocada com ${nome(displaced)}.`:`${nome(aulaId)} movida para ${target.split("-")[0]}.`);
     setMovingSlot(null);setLastPlaced(null);
-    setAnnouncement(displaced?"Aulas trocadas. Pode desfazer.":"Aula movida. Pode desfazer.");
     return true;
-  },[busy,assignmentOpen,slotLookup,currentGrid,canUseSlot,updateGrid]);
+  },[busy,assignmentOpen,slotLookup,currentGrid,canUseSlot,applyChange,aulaById,jointBlocked]);
   const startMove=(key:string)=>{
     const aulaId=currentGrid[key];
-    if(busy||assignmentOpen||!aulaId)return;
-    setSelectedAulaId(null);setEditingSlot(null);setMovingSlot({key,aulaId});
+    if(busy||assignmentOpen||!aulaId||jointBlocked(key))return;
+    setSelectedAulaId(null);setEditingSlot(null);setActionsSlot(null);setMovingSlot({key,aulaId});
     setAnnouncement("Escolha o tempo de destino para mover ou trocar a aula.");
+  };
+  const canFinishMove=(key:string)=>{
+    if(!movingSlot||movingSlot.key===key||!slotLookup?.[key]||jointLinks?.[key]?.length)return false;
+    const displaced=currentGrid[key];
+    return canUseSlot(key,movingSlot.aulaId)&&(!displaced||canUseSlot(movingSlot.key,displaced));
   };
   const finishMove=(key:string)=>{if(movingSlot)moveLesson(movingSlot.key,key,movingSlot.aulaId);};
   useEffect(()=>{if(movingSlot&&currentGrid[movingSlot.key]!==movingSlot.aulaId)setMovingSlot(null);},[currentGrid,movingSlot]);
 
+  // Clicar e arrastar põem a disciplina da mesma maneira, com o mesmo aviso.
+  const putLesson = useCallback((slotKey: string, aula: SchedulerAula, nextGrid: Record<string, string | null>, previous: string | null) => {
+    updateGrid(nextGrid);
+    const replaced = previous ? aulaById.get(previous) : undefined;
+    setLastPlaced({ slotKey, aulaId: aula.id, replaced: replaced?.disciplina });
+    const progress = timetableProgress({ ...aula, temposAlocados: Object.values(nextGrid).filter((id) => id === aula.id).length });
+    setAnnouncement(`${aula.disciplina} colocada em ${slotKey.split("-")[0]}${replaced ? `, a substituir ${replaced.disciplina}` : ""}. ${progress.label}.${progress.excess ? " Pode desfazer com Ctrl+Z." : ""}`);
+  }, [aulaById, updateGrid]);
+
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     const { active, over } = event;
     setActiveId(null);
+    setDragSource(null);
     dragEndedAt.current = Date.now();
 
     const target = over?.id as string | undefined;
@@ -375,35 +483,52 @@ export function SchedulerBoard({
     // A cancelled drop must never remove an existing lesson.
     if (busy || assignmentOpen || !target || !baseId || !aulaById.has(baseId) || source === target) return;
     if (target !== "trash" && !slotLookup?.[target]) return;
+    if (jointBlocked(...[source, target].filter((key): key is string => !!key && key !== "trash"))) return;
     if (target !== "trash" && !canUseSlot(target, baseId)) { setAnnouncement(windowBlocked); return; }
     if (source && (!slotLookup?.[source]||currentGrid[source]!==baseId)) return;
     if(source&&target!=="trash"){moveLesson(source,target,baseId);return;}
-    const next = { ...currentGrid };
     if (target === "trash") {
       if (!source) return;
-      next[source] = null;
-    } else {
-      const displaced = currentGrid[target];
-      if (source && displaced && !canUseSlot(source, displaced)) { setAnnouncement(windowBlocked); return; }
-      if (source) next[source] = displaced ?? null;
-      next[target] = baseId;
+      setLastPlaced(null);
+      applyChange({ ...currentGrid, [source]: null }, `${aulaById.get(baseId)?.disciplina ?? "Aula"} retirada de ${source.split("-")[0]}.`);
+      return;
     }
-    updateGrid(next);
-  }, [onBreakDrop, aulaById, busy, assignmentOpen, canUseSlot, currentGrid, slotLookup, updateGrid,moveLesson]);
+    const previous = currentGrid[target] ?? null;
+    if (previous === baseId) return;
+    if (!previous && onPlaceJoint && teacherBusy?.[target]?.[baseId]?.join) { setLastPlaced(null); onPlaceJoint(target, baseId); return; }
+    putLesson(target, aulaById.get(baseId)!, { ...currentGrid, [target]: baseId }, previous);
+  }, [onBreakDrop, aulaById, busy, assignmentOpen, canUseSlot, currentGrid, slotLookup, putLesson, onPlaceJoint, teacherBusy, moveLesson,applyChange,jointBlocked]);
 
   const selectedAula = selectedAulaId ? aulaById.get(selectedAulaId) : undefined;
   const changeSubjectWindow=selectedAula ? configureSubjectWindow?.(selectedAula) : null;
   const focusedWindowAula = activeId ? aulaById.get(activeId) : selectedAula;
+  const elsewhereOpen = Boolean(elsewhere?.open);
+  // Assinalar só ajuda quando a disciplina tem tempos próprios, não quando todos servem.
   const windowTargets = useMemo(() => {
-    if (!slotAllowsAula || !focusedWindowAula) return null;
-    if (normalizarJanela(focusedWindowAula.janelaHorario)==="turno_da_turma"&&!configureSubjectWindow?.(focusedWindowAula)) return null;
+    if (!slotAllowsAula || !focusedWindowAula || elsewhereOpen || normalizarJanela(focusedWindowAula.janelaHorario)==="turno_da_turma") return null;
     return new Set(Object.keys(slotLookup??{}).filter(key=>canUseSlot(key,focusedWindowAula.id)));
-  },[slotAllowsAula,focusedWindowAula,slotLookup,canUseSlot,configureSubjectWindow]);
+  },[slotAllowsAula,focusedWindowAula,slotLookup,canUseSlot,elsewhereOpen]);
+  // Se a disciplina só cabe na secção de baixo, ou se foi pedido outro turno, mostra-a logo.
+  useEffect(() => {
+    const onlyBelow = windowTargets?.size && [...windowTargets].every((key) => tempos?.find((tempo) => key.endsWith(`-${tempo.id}`))?.seccao);
+    if (elsewhereOpen || selectedAulaId && onlyBelow) boardRef.current?.querySelector("[data-shift-section]")?.scrollIntoView?.({ block: "nearest" });
+  // Só ao pegar na disciplina ou ao abrir, nunca a cada aula colocada.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedAulaId, elsewhereOpen]);
+  // Gravar desactiva o quadro por instantes e o foco perde-se: volta à disciplina na mão.
+  useEffect(() => {
+    if (busy || !selectedAulaId || assignmentOpen) return;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || focused.getAttribute("role") === "dialog") boardRef.current?.querySelector<HTMLElement>('[data-discipline-card][aria-pressed="true"]')?.focus({ preventScroll: true });
+  }, [assignmentOpen, busy, elsewhereOpen, selectedAulaId]);
+  useEffect(() => { if (elsewhereOpen && !dayMode && !selectedAulaId && !movingSlot) elsewhere?.onChange(false); }, [dayMode, elsewhere, elsewhereOpen, movingSlot, selectedAulaId]);
   useEffect(() => { if (selectedAulaId && !aulaById.has(selectedAulaId)) setSelectedAulaId(null); }, [aulaById, selectedAulaId]);
 
+  const inHand = movingSlot?.aulaId ?? focusedWindowAula?.id;
   const toggleSelectedAula = useCallback((aula: SchedulerAula) => {
     if (busy || assignmentOpen || Date.now() - dragEndedAt.current < 300) return;
     setMovingSlot(null);
+    setActionsSlot(null);
     if (selectedAulaId === aula.id) { setSelectedAulaId(null); setAnnouncement(`${aula.disciplina} largada.`); }
     else { setSelectedAulaId(aula.id); setAnnouncement(`${aula.disciplina} na mão. Clique nos tempos para colocar em sequência. Esc larga.`); }
   }, [assignmentOpen, busy, selectedAulaId]);
@@ -411,47 +536,45 @@ export function SchedulerBoard({
   const placeAt = useCallback((slotKey: string) => {
     if (busy || assignmentOpen || !selectedAula || !slotLookup?.[slotKey]) return;
     if (Date.now() - dragEndedAt.current < 300) return;
+    if (jointBlocked(slotKey)) return;
     if (!canUseSlot(slotKey, selectedAula.id) && currentGrid[slotKey] !== selectedAula.id) { setAnnouncement(windowBlocked); return; }
     const result = placeSelectedInGrid(currentGrid, slotKey, selectedAula.id);
-    updateGrid(result.grid);
-    const dia = slotKey.split("-")[0];
     if (result.action === "removed") {
+      updateGrid(result.grid);
       setLastPlaced(null);
-      setAnnouncement(`${selectedAula.disciplina} retirada de ${dia}.`);
+      setAnnouncement(`${selectedAula.disciplina} retirada de ${slotKey.split("-")[0]}.`);
       return;
     }
-    setLastPlaced({ slotKey, aulaId: selectedAula.id });
-    const allocated = selectedAula.temposAlocados + 1;
-    const progress = timetableProgress({ ...selectedAula, temposAlocados: allocated });
-    const replaced = result.previous ? aulaById.get(result.previous) : undefined;
-    setAnnouncement(`${selectedAula.disciplina} colocada em ${dia}${replaced ? `, a substituir ${replaced.disciplina}` : ""}. ${progress.label}.${progress.excess ? " Pode desfazer com Ctrl+Z." : ""}`);
-  }, [assignmentOpen, aulaById, busy, canUseSlot, currentGrid, selectedAula, slotLookup, updateGrid]);
+    putLesson(slotKey, selectedAula, result.grid, result.previous);
+  }, [assignmentOpen, busy, canUseSlot, currentGrid, jointBlocked, putLesson, selectedAula, slotLookup, updateGrid]);
 
   const clearAt = useCallback((slotKey: string) => {
-    if (busy || assignmentOpen || !slotLookup?.[slotKey] || !currentGrid[slotKey]) return;
+    if (busy || assignmentOpen || !slotLookup?.[slotKey] || !currentGrid[slotKey] || jointBlocked(slotKey)) return;
     const aula = aulaById.get(currentGrid[slotKey]!);
-    updateGrid({ ...currentGrid, [slotKey]: null });
     setLastPlaced(null);
-    setAnnouncement(`${aula?.disciplina ?? "Disciplina"} retirada de ${slotKey.split("-")[0]}. Pode desfazer com Ctrl+Z.`);
-  }, [assignmentOpen, aulaById, busy, currentGrid, slotLookup, updateGrid]);
+    setActionsSlot(null);
+    applyChange({ ...currentGrid, [slotKey]: null }, `${aula?.disciplina ?? "Disciplina"} retirada de ${slotKey.split("-")[0]}.`);
+  }, [assignmentOpen, aulaById, applyChange, busy, currentGrid, jointBlocked, slotLookup]);
 
   const tempoIds = useMemo(() => (tempos ?? []).filter((tempo) => tempo.tipo !== "intervalo").map((tempo) => tempo.id), [tempos]);
-  const effectiveBatchDay = diasSemana.includes(batchDay) ? batchDay : (diasSemana[0] ?? "Segunda");
-  const repeatPlan = useMemo(() => planRepeatDay({ grid: currentGrid, diasSemana, tempoIds, sourceDay: effectiveBatchDay, slotLookup, canUseSlot }), [canUseSlot, currentGrid, diasSemana, effectiveBatchDay, slotLookup, tempoIds]);
-  const fillPlan = useMemo(() => selectedAula ? planFillFreeSlots({ grid: currentGrid, diasSemana, tempoIds, aulaId: selectedAula.id, slotLookup, canUseSlot }) : null, [canUseSlot, currentGrid, diasSemana, selectedAula, slotLookup, tempoIds]);
+  // Repetir um dia copia só o turno da turma.
+  const ownTempoIds = useMemo(() => (tempos ?? []).filter((tempo) => tempo.tipo !== "intervalo" && !tempo.seccao).map((tempo) => tempo.id), [tempos]);
+  const repeatableDays = useMemo(() => diasSemana.filter((sourceDay) => planRepeatDay({ grid: currentGrid, diasSemana, tempoIds: ownTempoIds, sourceDay, slotLookup, canUseSlot: canFillSlot }).changes.length > 0), [canFillSlot, currentGrid, diasSemana, slotLookup, ownTempoIds]);
+  const effectiveBatchDay = repeatableDays.includes(batchDay) ? batchDay : (repeatableDays[0] ?? diasSemana[0] ?? "Segunda");
+  const repeatPlan = useMemo(() => planRepeatDay({ grid: currentGrid, diasSemana, tempoIds: ownTempoIds, sourceDay: effectiveBatchDay, slotLookup, canUseSlot: canFillSlot }), [canFillSlot, currentGrid, diasSemana, effectiveBatchDay, slotLookup, ownTempoIds]);
+  const fillPlan = useMemo(() => selectedAula ? planFillFreeSlots({ grid: currentGrid, diasSemana, tempoIds, aulaId: selectedAula.id, slotLookup, canUseSlot: canFillSlot }) : null, [canFillSlot, currentGrid, diasSemana, selectedAula, slotLookup, tempoIds]);
 
   const applyBatch = useCallback(() => {
     if (!batchPreview || busy || assignmentOpen) return;
     // Recalcular sobre a grelha actual: a prévia nunca aplica um plano velho.
     const plan = batchPreview.kind === "repeat"
-      ? planRepeatDay({ grid: currentGrid, diasSemana, tempoIds, sourceDay: effectiveBatchDay, slotLookup, canUseSlot })
-      : selectedAula ? planFillFreeSlots({ grid: currentGrid, diasSemana, tempoIds, aulaId: selectedAula.id, slotLookup, canUseSlot }) : null;
+      ? planRepeatDay({ grid: currentGrid, diasSemana, tempoIds: ownTempoIds, sourceDay: effectiveBatchDay, slotLookup, canUseSlot: canFillSlot })
+      : selectedAula ? planFillFreeSlots({ grid: currentGrid, diasSemana, tempoIds, aulaId: selectedAula.id, slotLookup, canUseSlot: canFillSlot }) : null;
     setBatchPreview(null);
     if (!plan || !plan.changes.length) { setAnnouncement("Nada para preencher: os tempos livres mudaram entretanto."); return; }
-    updateGrid(plan.grid);
+    applyChange(plan.grid, `${plan.changes.length} tempo(s) preenchido(s).`);
     setLastPlaced(null);
-    setAnnouncement(`${plan.changes.length} tempo(s) preenchido(s). Pode desfazer com Ctrl+Z.`);
-  }, [assignmentOpen, batchPreview, canUseSlot, effectiveBatchDay, busy, currentGrid, diasSemana, selectedAula, slotLookup, tempoIds, updateGrid]);
+  }, [assignmentOpen, batchPreview, canFillSlot, effectiveBatchDay, busy, currentGrid, diasSemana, selectedAula, slotLookup, tempoIds, ownTempoIds, applyChange]);
 
   const focusSlot = useCallback((slotKey: string) => {
     window.setTimeout(() => {
@@ -459,7 +582,32 @@ export function SchedulerBoard({
     }, 50);
   }, []);
 
-  const slotRows = useMemo(() => (tempos ?? []).filter((tempo) => tempo.tipo !== "intervalo").map((tempo) => diasSemana.map((dia) => slotLookup?.[`${dia}-${tempo.id}`] ? `${dia}-${tempo.id}` : null)), [diasSemana, slotLookup, tempos]);
+  useEffect(() => { if (!editingSlot) setEntrySeed(""); }, [editingSlot]);
+  const slotRow = useCallback((tempo: SchedulerSlot) => diasSemana.map((dia) => slotLookup?.[`${dia}-${tempo.id}`] ? `${dia}-${tempo.id}` : null), [diasSemana, slotLookup]);
+  const slotRows = useMemo(() => (tempos ?? []).filter((tempo) => tempo.tipo !== "intervalo").map(slotRow), [slotRow, tempos]);
+  // Escrever em sequência fica dentro da mesma secção.
+  const sectionRows = useCallback((slotKey: string | null) => {
+    const section = tempos?.find((tempo) => slotKey?.endsWith(`-${tempo.id}`))?.seccao;
+    return (tempos ?? []).filter((tempo) => tempo.tipo !== "intervalo" && tempo.seccao === section).map(slotRow);
+  }, [slotRow, tempos]);
+
+  // Escrita contínua: depois de preencher, segue para o tempo seguinte (ou dia seguinte).
+  const leaveEntry = useCallback((slotKey: string, move: "down" | "right" | "stay") => {
+    let next: string | null = slotKey;
+    const slotRows = sectionRows(slotKey);
+    if (move !== "stay") {
+      next = nextTimetableSlotKey(slotRows, slotKey, move);
+      if (!next && move === "down") {
+        const column = slotRows[0]?.map((_, c) => slotRows.map((cells) => cells[c])).findIndex((cells) => cells.includes(slotKey)) ?? -1;
+        next = slotRows.map((cells) => cells[column + 1]).find(Boolean) ?? null;
+      }
+    }
+    setEditingSlot(null);
+    // Foco imediato: quem escreve depressa não pode perder a primeira letra seguinte.
+    boardRef.current?.querySelector<HTMLElement>(`[data-timetable-slot="${CSS.escape(next ?? slotKey)}"]`)?.focus();
+  }, [sectionRows]);
+
+  const boardReady = !quadroUnavailable && !quadroLoading && !disciplinasLoading && tempoIds.length > 0 && estoque.length > 0;
 
   // Teclado da grelha: só quando o foco está na própria célula.
   const handleCellKeyDown = useCallback((event: React.KeyboardEvent<HTMLElement>, slotKey: string) => {
@@ -479,25 +627,45 @@ export function SchedulerBoard({
       else { setSelectedDay(slotKey.split("-")[0]); setEditingSlot(slotKey); }
     } else if (event.key === "Delete" || event.key === "Backspace") {
       if (currentGrid[slotKey]) { event.preventDefault(); clearAt(slotKey); }
+    } else if (!dayMode && !movingSlot && !event.ctrlKey && !event.metaKey && !event.altKey && /^[\p{L}\d]$/u.test(event.key)) {
+      event.preventDefault();
+      if (jointBlocked(slotKey)) return;
+      setSelectedAulaId(null); setActionsSlot(null); setSelectedDay(slotKey.split("-")[0]);
+      setEntrySeed(event.key); setEditingSlot(slotKey);
     }
-  }, [assignmentOpen, busy, clearAt, currentGrid, dayMode, focusSlot, placeAt, selectedAula, slotRows,movingSlot,moveLesson]);
+  }, [jointBlocked, assignmentOpen, busy, clearAt, currentGrid, dayMode, focusSlot, placeAt, selectedAula, slotRows,movingSlot,moveLesson]);
 
   // Esc larga a disciplina; Ctrl+Z/Y usam o histórico do editor dono do quadro.
   // Nunca sequestrar teclas dentro de campos, selects ou diálogos.
   const handleBoardKeyDown = useCallback((event: React.KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
-    if (target.closest("input, select, textarea, [contenteditable='true'], [role='dialog']")) return;
+    // O próprio quadro pode viver num diálogo: só contam os abertos dentro dele.
+    const dialog = target.closest("[role='dialog']");
+    if (assignmentOpen || target.closest("input, select, textarea, [contenteditable='true']") || dialog && boardRef.current?.contains(dialog)) return;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLocaleLowerCase("pt") === "z") {
       if (event.shiftKey) { if (onRedo && canRedo) { event.preventDefault(); onRedo(); setAnnouncement("Alteração refeita."); } }
       else if (onUndo && canUndo) { event.preventDefault(); onUndo(); setAnnouncement("Alteração desfeita."); }
     } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLocaleLowerCase("pt") === "y") {
       if (onRedo && canRedo) { event.preventDefault(); onRedo(); setAnnouncement("Alteração refeita."); }
+    } else if (event.key === "Escape" && actionsSlot) {
+      event.preventDefault();
+      setActionsSlot(null);
+      focusSlot(actionsSlot);
     } else if(event.key==="Escape"&&movingSlot){setMovingSlot(null);setAnnouncement("Movimento cancelado.");}
     else if (event.key === "Escape" && selectedAula) {
       setSelectedAulaId(null);
       setAnnouncement(`${selectedAula.disciplina} largada.`);
     }
-  }, [canRedo, canUndo, onRedo, onUndo, selectedAula,movingSlot]);
+  }, [assignmentOpen, canRedo, canUndo, onRedo, onUndo, selectedAula,movingSlot,actionsSlot,focusSlot]);
+
+  // Dentro de um diálogo, Esc cancela primeiro o que está aberto no quadro; só depois fecha o diálogo.
+  const escapeTarget = Boolean(!assignmentOpen && (editingSlot || actionsSlot || movingSlot || selectedAulaId));
+  useEffect(() => {
+    if (!escapeTarget) return;
+    const onEscape = (event: KeyboardEvent) => { if (event.key === "Escape" && boardRef.current?.contains(event.target as Node)) event.preventDefault(); };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [escapeTarget]);
 
   const getAulaById = useCallback((id: string) => aulaById.get(id), [aulaById]);
 
@@ -533,6 +701,16 @@ export function SchedulerBoard({
   }, []);
 
   // --- RENDERING ---
+  // Tempos de outro turno: só os que têm aula, ou os que servem ao que está na mão.
+  const tempoVisivel = (tempo: SchedulerSlot, dias: readonly string[]) => !tempo.seccao || timeRow === tempo.id || dias.some((dia) => {
+    const key = `${dia}-${tempo.id}`;
+    return Boolean(slotLookup?.[key] && (currentGrid[key] || inHand && canUseSlot(key, inHand) || editingSlot === key || teacherPicker?.slotKey === key || jointPicker?.slotKey === key || renderTimeEdit?.(key)));
+  });
+  // «Por dia» escolhe a disciplina em cada tempo, sem nada na mão: aí vêem-se todos.
+  const rowsFor = (dias: readonly string[], todos = false) => (tempos ?? []).filter((tempo) => todos && dias.some((dia) => slotLookup?.[`${dia}-${tempo.id}`]) || tempoVisivel(tempo, dias)).map((tempo, index, rows) => ({ tempo, title: tempo.seccao && rows[index - 1]?.seccao !== tempo.seccao ? tempo.seccao : null }));
+  const elsewhereButton = elsewhere && !elsewhere.open ? <Button type="button" variant="outline" className="min-h-11" disabled={busy || assignmentOpen} onClick={() => elsewhere.onChange(true)}>Aula fora do horário</Button> : null;
+  const outsideForm = (aulaId?: string, fromKey?: string) => elsewhere?.open ? <OutsideTimeForm key={activeDay} initialDay={activeDay} duration={usualDuration(tempos ?? [])} aulas={aulaId ? undefined : aulas} disabled={Boolean(busy || assignmentOpen)}
+    onPlace={(chosen, time) => elsewhere.onPlaceAt(aulaId ?? chosen, time, fromKey)}/> : null;
   const overlayItem = useMemo(() => {
     if (!activeId) return null;
     const aula = estoque.find((a) => activeId.startsWith(a.id));
@@ -551,29 +729,41 @@ export function SchedulerBoard({
     <p role="status" aria-live="polite" className={announcement===windowBlocked?"text-sm text-destructive":"sr-only"}>{announcement}</p>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div role="group" aria-label="Visualização do horário" className="inline-flex gap-1 rounded-xl border border-border bg-muted/40 p-1">
-        <Button type="button" variant={dayMode?"default":"outline"} aria-pressed={dayMode} disabled={assignmentOpen} onClick={()=>{setEditingSlot(null);setLayout("day");}} className="min-h-11">Por dia</Button>
-        <Button type="button" variant={!dayMode?"default":"outline"} aria-pressed={!dayMode} disabled={assignmentOpen} onClick={()=>{setEditingSlot(null);setLayout("week");}} className="min-h-11">Semana</Button>
+        <Button type="button" variant={dayMode?"default":"outline"} aria-pressed={dayMode} disabled={assignmentOpen} onClick={()=>{setEditingSlot(null);setActionsSlot(null);setLayout("day");}} className="min-h-11">Por dia</Button>
+        <Button type="button" variant={!dayMode?"default":"outline"} aria-pressed={!dayMode} disabled={assignmentOpen} onClick={()=>{setEditingSlot(null);setActionsSlot(null);setLayout("week");}} className="min-h-11">Semana</Button>
       </div>
-      {showRoomControl&&(onAssignTurmaSala||onRequestTurmaSala?<button type="button" disabled={busy} onClick={requestTurmaSala} className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline">{effectiveTurmaSala?`Sala · ${effectiveTurmaSala} · Alterar`:"Definir sala"}</button>:effectiveTurmaSala?<p className="text-xs text-muted-foreground">{"Sala · "+effectiveTurmaSala}</p>:null)}
+      {showRoomControl&&(onAssignTurmaSala||onRequestTurmaSala?<button type="button" disabled={busy||assignmentOpen} onClick={requestTurmaSala} className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline">{effectiveTurmaSala?`Sala · ${effectiveTurmaSala} · Alterar`:"Definir sala"}</button>:effectiveTurmaSala?<p className="text-xs text-muted-foreground">{"Sala · "+effectiveTurmaSala}</p>:null)}
     </div>
-    {movingSlot&&<div className="flex flex-wrap items-center gap-2 text-sm"><span>Mover {aulaById.get(movingSlot.aulaId)?.disciplina}: escolha o destino.</span><Button type="button" variant="outline" onClick={()=>setMovingSlot(null)}>Cancelar movimento</Button></div>}
-    {selectedAula && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm">
-      <p className="min-w-0"><strong>{selectedAula.disciplina}</strong>{windowTargets ? windowTargets.size ? ": escolha um dos tempos assinalados." : ": ainda não há tempos nesta janela." : " na mão — clique nos tempos para colocar em sequência. Clique num tempo com a mesma disciplina para retirar. Esc larga."}</p>
-      {changeSubjectWindow&&<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={changeSubjectWindow}>Onde leccionar</Button>}
-      {windowTargets?.size===0&&(()=>{const setup=prepareSubjectTime?.(selectedAula,activeDay);return setup&&<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={setup.onClick}>{setup.label}</Button>;})()}
-      <Button type="button" variant="outline" className="min-h-11" disabled={busy || assignmentOpen} onClick={() => toggleSelectedAula(selectedAula)}>Largar</Button>
+    {jointLinks&&Object.keys(jointLinks).length>0&&<details className="rounded-xl border border-klasse-green/30 bg-klasse-green/5 px-3 py-2 text-sm">
+      <summary className="cursor-pointer font-medium">Mapa de aulas conjuntas{jointMapDraft?" · rascunho":""} · {Object.keys(jointLinks).length} {Object.keys(jointLinks).length===1?"tempo":"tempos"} · {[...new Set(Object.values(jointLinks).flat())].join(" · ")}</summary>
+      <ul className="mt-2 space-y-1">{Object.entries(jointLinks).map(([key,names])=><li key={key} className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
+        <span className="font-medium">{aulaById.get(currentGrid[key]??"")?.disciplina}</span>
+        <span className="text-muted-foreground">{key.split("-")[0]} · {tempos?.find(t=>key.endsWith("-"+t.id))?.horariosPorDia?.[key.split("-")[0]]??tempos?.find(t=>key.endsWith("-"+t.id))?.labelDefault}</span>
+        <span className="rounded-md bg-klasse-green/10 px-2 py-1">{[jointPrimaryLabel??"Esta turma",...names].join(" + ")}</span>
+      </li>)}</ul>
+    </details>}
+    {/* Uma só faixa: ou o que está na mão, ou os atalhos que servem agora. */}
+    {boardReady&&<div data-board-tools className="flex min-h-11 flex-wrap items-center gap-2 text-sm">
+      {movingSlot?<><span>Mover {aulaById.get(movingSlot.aulaId)?.disciplina}: escolha o destino.</span>{elsewhereButton}<Button type="button" variant="outline" className="min-h-11" onClick={()=>setMovingSlot(null)}>Cancelar movimento</Button></>
+      :selectedAula?<>
+        <p className="min-w-0"><strong>{selectedAula.disciplina}</strong>{windowTargets ? windowTargets.size ? ": escolha um dos tempos assinalados." : ": ainda não há tempos nesta janela." : " na mão — clique nos tempos para colocar em sequência."}</p>
+        {fillPlan&&fillPlan.changes.length>0&&<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={()=>setBatchPreview({kind:"fill",plan:fillPlan})}>Preencher tempos livres ({fillPlan.changes.length})</Button>}
+        {elsewhereButton}
+        {changeSubjectWindow&&<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={changeSubjectWindow}>Onde leccionar</Button>}
+        {windowTargets?.size===0&&(()=>{const setup=prepareSubjectTime?.(selectedAula,activeDay);return setup&&<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={setup.onClick}>{setup.label}</Button>;})()}
+        <Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={()=>toggleSelectedAula(selectedAula)}>Largar</Button>
+      </>:<>
+        {repeatableDays.length>0&&<>
+          <select aria-label="Dia a repetir" value={effectiveBatchDay} disabled={busy||assignmentOpen} onChange={(event)=>setBatchDay(event.target.value)} className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground focus:ring-4 focus:ring-klasse-gold/20">
+            {repeatableDays.map((dia)=><option key={dia} value={dia}>{dia}</option>)}
+          </select>
+          <Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={()=>setBatchPreview({kind:"repeat",plan:repeatPlan})}>Repetir este dia ({repeatPlan.changes.length})</Button>
+        </>}
+
+      </>}
     </div>}
-    {!quadroUnavailable && !quadroLoading && !disciplinasLoading && tempoIds.length > 0 && estoque.length > 0 && <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="font-medium text-muted-foreground">Preencher:</span>
-      <label className="inline-flex items-center gap-2"><span className="sr-only">Dia a repetir</span>
-        <select aria-label="Dia a repetir" value={effectiveBatchDay} disabled={busy || assignmentOpen} onChange={(event) => setBatchDay(event.target.value)} className="min-h-11 rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground focus:ring-4 focus:ring-klasse-gold/20">
-          {diasSemana.map((dia) => <option key={dia} value={dia}>{dia}</option>)}
-        </select>
-      </label>
-      <Button type="button" variant="outline" className="min-h-11" disabled={busy || assignmentOpen || !repeatPlan.changes.length} title={repeatPlan.changes.length ? undefined : "Sem tempos livres nos outros dias para repetir este dia"} onClick={() => setBatchPreview({ kind: "repeat", plan: repeatPlan })}>Repetir este dia{repeatPlan.changes.length ? ` (${repeatPlan.changes.length})` : ""}</Button>
-      <Button type="button" variant="outline" className="min-h-11" disabled={busy || assignmentOpen || !selectedAula || !fillPlan?.changes.length} title={!selectedAula ? "Seleccione uma disciplina para preencher os tempos livres" : !fillPlan?.changes.length ? "Não há tempos livres" : undefined} onClick={() => fillPlan && setBatchPreview({ kind: "fill", plan: fillPlan })}>{selectedAula ? `Preencher tempos livres com ${selectedAula.disciplina}${fillPlan?.changes.length ? ` (${fillPlan.changes.length})` : ""}` : "Preencher tempos livres"}</Button>
-    </div>}
-    <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => { setActiveId(null); dragEndedAt.current = Date.now(); }}>
+    {boardReady&&(movingSlot?outsideForm(movingSlot.aulaId,movingSlot.key):selectedAula?outsideForm(selectedAula.id):null)}
+    <DndContext measuring={{droppable:{strategy:MeasuringStrategy.Always}}} sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => { setActiveId(null); setDragSource(null); dragEndedAt.current = Date.now(); }}>
       <fieldset disabled={busy} aria-busy={busy} className="min-w-0 flex flex-col bg-card font-sora rounded-xl border border-border overflow-hidden">
         {dayMode ? <div className="min-w-0 space-y-3 p-2 sm:p-4">
           <div role="group" aria-label="Dia da semana" className="flex flex-wrap gap-1">
@@ -582,28 +772,33 @@ export function SchedulerBoard({
           <h3 className="font-semibold text-foreground">{activeDay}</h3>
           {!assignmentOpen&&renderDayStart?.(activeDay)}
           {quadroUnavailable ? <p role="alert" className="text-sm text-destructive">Horário indisponível.</p> : (quadroLoading || disciplinasLoading) ? <div className="space-y-2" role="status"><p className="text-sm text-muted-foreground">A carregar horário…</p>{!disciplinasLoading && estoque.length>0 && <ul className="divide-y divide-border rounded-xl border border-border">{estoque.map(aula=><li key={aula.id} className="px-3 py-2 text-sm">{aula.disciplina}</li>)}</ul>}</div> : <div className="space-y-2">
-            {tempos?.map(tempo=>{
+            {rowsFor([activeDay], true).map(({tempo,title})=>{
               const key=activeDay+"-"+tempo.id;
               const aula=currentGrid[key]?getAulaById(currentGrid[key]!):undefined;
               const range=tempo.horariosPorDia?.[activeDay]||tempo.labelDefault;
               if(tempo.intervalosPorDia ? tempo.intervalosPorDia[activeDay] : tempo.tipo==="intervalo")return <div key={tempo.id} className="rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground">{renderBreak?.(key,activeDay,range)??`${range} · Intervalo`}</div>;
-              return <DayDrop key={tempo.id} id={key} available={Boolean(slotLookup?.[key])} data-timetable-slot={key} data-window-target={windowTargets?.has(key)||undefined} tabIndex={slotLookup?.[key]?0:-1} role="group" aria-label={`${activeDay}, ${range}: ${aula?aula.disciplina:"tempo livre"}${selectedAula&&(!windowTargets||windowTargets.has(key))?`. Enter coloca ${selectedAula.disciplina}`:""}`} onKeyDown={event=>handleCellKeyDown(event,key)} onClick={event=>{if(!(event.target as HTMLElement).closest("button, select, input, textarea, a")){if(movingSlot)finishMove(key);else if(selectedAula)placeAt(key);}}} className={"min-w-0 rounded-xl border p-3 focus:ring-4 focus:ring-klasse-gold/20 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":windowTargets?.has(key)?" ring-2 ring-klasse-green":"")}>
-                <div className="flex flex-wrap items-center justify-between gap-2">{onEditTime&&slotLookup?.[key]?<button type="button" disabled={assignmentOpen} className="min-h-11 font-mono text-sm font-semibold underline" onClick={()=>onEditTime(key)} aria-label={`Editar tempo: ${activeDay}, ${range}`}>{range}</button>:<p className="font-mono text-sm font-semibold">{range}</p>}{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
+              return <React.Fragment key={tempo.id}>{title&&<h4 data-shift-section className="pt-3 text-sm font-semibold text-foreground">{title}</h4>}<DayDrop id={key} available={Boolean(slotLookup?.[key])} data-timetable-slot={key} data-window-target={windowTargets?.has(key)||undefined} tabIndex={slotLookup?.[key]?0:-1} role="group" aria-label={`${activeDay}, ${range}: ${aula?aula.disciplina:"tempo livre"}${selectedAula&&(!windowTargets||windowTargets.has(key))?`. Enter coloca ${selectedAula.disciplina}`:""}`} onKeyDown={event=>handleCellKeyDown(event,key)} onClick={event=>{if(!(event.target as HTMLElement).closest("button, select, input, textarea, a")){if(movingSlot)finishMove(key);else if(selectedAula)placeAt(key);}}} className={"min-w-0 rounded-xl border p-3 focus:ring-4 focus:ring-klasse-gold/20 "+(aula?aula.cor+" border-l-4":"bg-card border-border")+(conflictSlots[key]?" ring-2 ring-destructive border-destructive":windowTargets?.has(key)?" ring-2 ring-klasse-green":"")}>
+                <div className="flex flex-wrap items-center justify-between gap-2">{onEditTime&&slotLookup?.[key]&&timeEditable(key)?<button type="button" disabled={assignmentOpen} className="min-h-11 font-mono text-sm font-semibold underline" onClick={()=>onEditTime(key)} aria-label={`Editar tempo: ${activeDay}, ${range}`}>{range}</button>:<p className="font-mono text-sm font-semibold">{range}</p>}{conflictSlots[key]&&<span className="text-sm font-medium text-destructive">Conflito</span>}</div>
                 {renderTimeEdit?.(key)}
-                {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select disabled={assignmentOpen} value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.filter(item=>canUseSlot(key,item.id)).map(item=><option key={item.id} value={item.id}>{item.disciplina}</option>)}</select></label>
+                {slotLookup?.[key]?<><label className="mt-2 block text-sm"><span className="sr-only">{activeDay}, {range}: disciplina</span><select disabled={assignmentOpen} value={currentGrid[key]??""} onChange={event=>handleSelectSlot(key,event.target.value||null)} className="block min-h-11 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-base text-foreground focus:ring-4 focus:ring-klasse-gold/20"><option value="">Tempo livre</option>{estoque.filter(item=>canUseSlot(key,item.id)).map(item=><option key={item.id} value={item.id}>{item.disciplina}{item.id!==aula?.id&&teacherBusy?.[key]?.[item.id]?` · ${teacherBusy[key][item.id].join?"juntar com":"na"} ${teacherBusy[key][item.id].label}`:""}</option>)}</select></label>
                 {aula&&(aula.professorId||onRequestProfessor||onAssignProfessor)&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">{aula.professorId&&<span className="min-w-0 break-words">{aula.professor}</span>}{(!aula.professorId||canReplaceProfessor)&&(onRequestProfessor||onAssignProfessor)&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>requestProfessor(aula,key)} className="min-h-11">{aula.professorId?"Trocar professor":"Atribuir professor"}</Button>}</div>}</>:<p className="mt-2 text-sm text-muted-foreground">Sem tempo neste dia</p>}
-                {slotLookup?.[key]&&(movingSlot?movingSlot.key!==key&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>finishMove(key)}>{aula?"Trocar aqui":"Mover aqui"}</Button>:aula&&<Button type="button" variant="outline" disabled={assignmentOpen} onClick={()=>startMove(key)}>Mover aula</Button>)}
-                {teacherPicker?.slotKey===key&&teacherPicker.content}
-                {!conflictReasons?.[key]?.length&&onJointAction&&jointCellOptions(jointActions?.[key]).map(({label,mode})=><Button key={label} type="button" variant="outline" size="sm" disabled={busy||assignmentOpen} className="min-h-11 mt-1" data-joint-slot={key} data-joint-mode={mode??"join"} onClick={()=>onJointAction(key,mode)}>{label}</Button>)}
-                {conflictReasons?.[key]?.length?<div className="mt-2 flex flex-wrap items-center gap-2"><p className="text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p>{jointActions?.[key]&&onJointAction?jointCellOptions(jointActions[key]).map(({label,mode})=><Button key={label} type="button" variant="outline" disabled={busy||assignmentOpen} data-joint-slot={key} data-joint-mode={mode??"join"} onClick={()=>onJointAction(key,mode)}>{label}</Button>):<><Button type="button" variant="outline" className="min-h-11" disabled={assignmentOpen} onClick={event=>event.currentTarget.closest("[data-timetable-slot]")?.querySelector("select")?.focus()}>Trocar</Button>{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</>}</div>:null}
-                {aula&&lastPlaced?.slotKey===key&&timetableProgress(aula).excess?<div className="mt-2 flex flex-wrap items-center gap-2"><p className="text-sm text-destructive">Acima da carga prevista ({timetableProgress(aula).label}).</p>{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setLastPlaced(null);setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</div>:null}
-              </DayDrop>;
+                <div data-day-actions className="mt-2 flex flex-wrap gap-2 empty:hidden">
+                  {slotLookup?.[key]&&!jointLinks?.[key]?.length&&(movingSlot?movingSlot.key!==key&&<Button type="button" variant="outline" className="min-h-11" disabled={assignmentOpen} onClick={()=>finishMove(key)}>{aula?"Trocar aqui":"Mover aqui"}</Button>:aula&&<Button type="button" variant="outline" className="min-h-11" disabled={assignmentOpen} onClick={()=>startMove(key)}>Mover aula</Button>)}
+                  {!conflictReasons?.[key]?.length&&onJointAction&&jointCellOptions(jointActions?.[key]).map(({label,mode})=><Button key={label} type="button" variant="outline" disabled={busy||assignmentOpen} className="min-h-11" data-joint-slot={key} data-joint-mode={mode??"join"} onClick={()=>onJointAction(key,mode)}>{label}</Button>)}
+                </div>
+                {jointLinks?.[key]?.length?<JointNames names={jointLinks[key]} className="mt-2 rounded-lg bg-klasse-green/10 p-2 text-foreground"/>:null}
+                 {teacherPicker?.slotKey===key&&teacherPicker.content}
+                 {jointPicker?.slotKey===key&&<div data-joint-context={key} className="mt-2 border-l-2 border-klasse-green pl-2" onClick={e=>e.stopPropagation()}>{jointPicker.content}</div>}
+                {conflictReasons?.[key]?.length?<div className="mt-2 flex flex-wrap items-center gap-2"><p className="text-sm text-destructive">{(conflictReasons[key] ?? []).join(" · ")}</p>{aula&&onPlaceJoint&&!jointLinks?.[key]?.length&&teacherBusy?.[key]?.[aula.id]?.join?<Button type="button" variant="outline" className="min-h-11" disabled={busy||assignmentOpen} onClick={()=>placeJoint(key,aula.id)}>Juntar com {teacherBusy[key][aula.id].label}</Button>:jointActions?.[key]&&onJointAction?jointCellOptions(jointActions[key]).map(({label,mode})=><Button key={label} type="button" variant="outline" disabled={busy||assignmentOpen} data-joint-slot={key} data-joint-mode={mode??"join"} onClick={()=>onJointAction(key,mode)}>{label}</Button>):<><Button type="button" variant="outline" className="min-h-11" disabled={assignmentOpen} onClick={event=>event.currentTarget.closest("[data-timetable-slot]")?.querySelector("select")?.focus()}>Trocar</Button>{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</>}</div>:null}
+                {aula&&lastPlaced?.slotKey===key&&lastPlaced.aulaId===aula.id&&(timetableProgress(aula).excess||lastPlaced.replaced)?<div className="mt-2 flex flex-wrap items-center gap-2">{timetableProgress(aula).excess?<p className="text-sm text-destructive">Acima da carga prevista ({timetableProgress(aula).label}).</p>:<p className="text-sm text-muted-foreground">No lugar de {lastPlaced.replaced}.</p>}{onUndo&&<Button type="button" variant="outline" className="min-h-11" disabled={!canUndo||assignmentOpen} onClick={()=>{onUndo();setLastPlaced(null);setAnnouncement("Alteração desfeita.");}}>Desfazer</Button>}</div>:null}
+              </DayDrop></React.Fragment>;
             })}
+            {!movingSlot&&!selectedAula&&<>{elsewhereButton}{outsideForm()}</>}
           </div>}
           <details className="rounded-xl border border-border bg-card p-3"><summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">Disciplinas e tempos programados</summary>{disciplinasLoading ? <p role="status" className="text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="text-sm text-destructive">Não foi possível carregar disciplinas.</p> : <ul className="mt-2 divide-y divide-border">{estoque.map(aula=>{const progress=timetableProgress(aula);return <li key={aula.id} className={"flex flex-wrap items-center justify-between gap-3 py-2 text-sm "+(progress.complete&&selectedAulaId!==aula.id?"opacity-60":"")}><span className="flex min-w-0 items-center gap-2 break-words"><span aria-hidden="true" className={`size-3 shrink-0 rounded-full border-2 ${aula.cor}`}/>{aula.disciplina}</span><span className="flex shrink-0 items-center gap-2"><span className="tabular-nums text-muted-foreground">{progress.label}</span><Button type="button" variant="outline" className="min-h-11" aria-pressed={selectedAulaId===aula.id} disabled={assignmentOpen} onClick={()=>toggleSelectedAula(aula)}>{selectedAulaId===aula.id?"Largar":"Colocar"}</Button></span></li>;})}</ul>}</details>
         </div> : <div className="flex min-w-0 flex-col xl:flex-row">
         {/* SIDEBAR */}
-        <div className="w-full min-w-0 xl:w-56 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
+        <div className="relative w-full min-w-0 xl:w-56 xl:shrink-0 bg-card border-b xl:border-b-0 xl:border-r border-border p-3 flex flex-col z-10">
           <div className="mb-3 space-y-2">
             <h2 title="Clique numa disciplina para a colocar nos tempos, ou arraste para o quadro" className="text-sm font-semibold text-foreground">Disciplinas <span className="font-normal text-muted-foreground">({estoque.length})</span></h2>
             <input aria-label="Pesquisar disciplinas" placeholder="Pesquisar..." value={disciplineSearch} onChange={e=>setDisciplineSearch(e.target.value)} className="min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/>
@@ -616,23 +811,28 @@ export function SchedulerBoard({
             {disciplinasLoading ? <p role="status" className="col-span-full py-3 text-sm text-muted-foreground">A carregar disciplinas…</p> : disciplinasError ? <p role="alert" className="col-span-full py-3 text-sm text-destructive">Não foi possível carregar disciplinas.</p> : !visibleDisciplines.length && <p className="col-span-full py-3 text-sm text-muted-foreground">Nenhuma disciplina encontrada.</p>}
           </div>
 
-          <TrashDropzone active={Boolean(activeId)} />
-
+          {dragSource && !jointLinks?.[dragSource]?.length && <TrashDropzone />}
         </div>
 
         {/* GRID */}
         <div className="min-w-0 flex-1 overflow-x-auto bg-card">
           {quadroUnavailable ? <p role="alert" className="p-4 text-sm text-destructive">Horário indisponível.</p> : (quadroLoading || disciplinasLoading) ? <p role="status" className="p-4 text-sm text-muted-foreground">A carregar horário…</p> : <div className="bg-card overflow-hidden min-w-[700px]">
-            <GridHeader diasSemana={diasSemana} renderDayStart={assignmentOpen?undefined:renderDayStart} />
-            {tempos?.map((tempo) => (
+            <GridHeader diasSemana={diasSemana} />
+            {rowsFor(diasSemana).map(({tempo,title}) => {
+              const timeDays=onEditTime&&!assignmentOpen&&tempo.tipo!=="intervalo"?diasSemana.filter(dia=>slotLookup?.[`${dia}-${tempo.id}`]&&timeEditable(`${dia}-${tempo.id}`)&&!tempo.intervalosPorDia?.[dia]):[];
+              const starts=tempo.id===tempoIds[0]&&renderDayStart;
+              const editTime=()=>{setActionsSlot(null);setEditingSlot(null);if(timeDays.length===1&&!starts)onEditTime?.(`${timeDays[0]}-${tempo.id}`);else setTimeRow(open=>open===tempo.id?null:tempo.id);};
+              return <React.Fragment key={tempo.id}>
+              {title&&<h3 data-shift-section className="border-b border-border bg-muted/40 px-3 py-2 text-sm font-semibold text-foreground">{title}</h3>}
               <GridRow
-                key={tempo.id}
+                onEditRowTime={timeDays.length?editTime:undefined} timeRowOpen={timeRow===tempo.id}
                 tempo={tempo}
                 diasSemana={diasSemana}
                 grid={currentGrid}
                 conflictSlots={conflictSlots}
-                conflictReasons={conflictReasons}
+                conflictReasons={conflictReasons} teacherBusy={teacherBusy} inHand={inHand} draggingNew={Boolean(activeId&&!dragSource&&aulaById.has(activeId))} draggingLesson={Boolean(dragSource&&!jointLinks?.[dragSource]?.length)} onPlaceJoint={onPlaceJoint?placeJoint:undefined}
                 jointActions={jointActions}
+                jointPicker={jointPicker} jointLinks={jointLinks}
                 jointDraftFeedbackSlot={jointDraftFeedbackSlot}
                 onJointAction={busy||assignmentOpen?undefined:onJointAction}
                 getAulaById={getAulaById}
@@ -641,7 +841,7 @@ export function SchedulerBoard({
                 slotAllowsAula={slotAllowsAula}
                 windowTargets={windowTargets}
                 onSelectSlot={handleSelectSlot}
-                editingSlot={editingSlot}
+                editingSlot={editingSlot} entrySeed={entrySeed} onLeaveEntry={leaveEntry}
                 setEditingSlot={setEditingSlot}
                 onAssignProfessor={busy||assignmentOpen ? undefined : (onRequestProfessor??onAssignProfessor)} canReplaceProfessor={canReplaceProfessor}
                 teacherPicker={teacherPicker} assignmentOpen={assignmentOpen}
@@ -656,8 +856,23 @@ export function SchedulerBoard({
                 onUndo={onUndo}
                 canUndo={canUndo}
                 onUndoDone={()=>{setLastPlaced(null);setAnnouncement("Alteração desfeita.");}}
+                actionsSlot={actionsSlot} onToggleActions={(key:string)=>{setEditingSlot(null);setActionsSlot(open=>open===key?null:key);}} canFinishMove={canFinishMove}
               />
-            ))}
+              {timeRow===tempo.id&&timeDays.length>0&&<TimeRowDays days={timeDays} rangeOf={dia=>horaSimples(tempo.horariosPorDia?.[dia])||horaSimples(tempo.labelDefault)} renderStart={starts||undefined} disabled={busy}
+                onChoose={dia=>{setTimeRow(null);onEditTime?.(`${dia}-${tempo.id}`);}} onClose={()=>setTimeRow(null)}/>}
+              {(()=>{
+                const dia=diasSemana.find(item=>actionsSlot===`${item}-${tempo.id}`);
+                const aula=dia&&actionsSlot&&!assignmentOpen&&!movingSlot?aulaById.get(currentGrid[actionsSlot]??""):undefined;
+                if(!dia||!actionsSlot||!aula)return null;
+                const close=(action:()=>void)=>()=>{setActionsSlot(null);action();};
+                return <LessonActions jointWith={jointLinks?.[actionsSlot]} onEditJoint={manageJoint(actionsSlot,"edit")} onSeparateJoint={manageJoint(actionsSlot,"separate")} onJoin={manageJoint(actionsSlot,"join")} aula={aula} dia={dia} range={tempo.horariosPorDia?.[dia]||tempo.labelDefault} disabled={busy}
+                  onMove={()=>startMove(actionsSlot)} onChangeSubject={close(()=>setEditingSlot(actionsSlot))}
+                  onChangeTeacher={aula.professorId&&canReplaceProfessor&&(onRequestProfessor||onAssignProfessor)?close(()=>requestProfessor(aula,actionsSlot)):undefined}
+                  onEditTime={onEditTime&&timeEditable(actionsSlot)?close(()=>onEditTime(actionsSlot)):undefined}
+                  onRemove={()=>{clearAt(actionsSlot);focusSlot(actionsSlot);}} onClose={()=>{setActionsSlot(null);focusSlot(actionsSlot);}}/>;
+              })()}
+              </React.Fragment>;
+            })}
           </div>}
         </div>
 
@@ -706,11 +921,101 @@ export function SchedulerBoard({
         />
       )}
     </DndContext>
+    {jointBlockedSlot&&!assignmentOpen&&jointLinks?.[jointBlockedSlot]?.length?<div data-joint-blocked={jointBlockedSlot} className="sticky bottom-24 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border bg-card px-5 py-2 text-sm text-foreground shadow-md">
+      <p className="min-w-0 break-words"><strong>{aulaById.get(currentGrid[jointBlockedSlot]??"")?.disciplina}</strong> · {jointBlockedText(jointLinks[jointBlockedSlot])}</p>
+      {manageJoint(jointBlockedSlot,"edit")&&<button type="button" disabled={busy} onClick={manageJoint(jointBlockedSlot,"edit")} className="min-h-11 rounded-xl px-2 font-semibold text-klasse-green disabled:opacity-50">Editar em todas</button>}
+      {manageJoint(jointBlockedSlot,"separate")&&<button type="button" disabled={busy} onClick={manageJoint(jointBlockedSlot,"separate")} className="min-h-11 rounded-xl px-2 disabled:opacity-50">Separar esta turma</button>}
+      <button type="button" onClick={()=>setJointBlockedSlot(null)} className="min-h-11 rounded-xl px-2 text-muted-foreground">Fechar</button>
+    </div>:null}
+    {change&&<div data-timetable-change className="sticky bottom-24 z-20 mx-auto flex w-fit max-w-full items-center gap-4 rounded-xl border border-border bg-card px-5 py-1.5 text-sm text-foreground shadow-md">
+      <span className="min-w-0 break-words">{change.text}</span>
+      {onUndo&&<button type="button" disabled={!canUndo||busy||assignmentOpen} onClick={()=>{onUndo();setChange(null);setLastPlaced(null);setAnnouncement("Alteração desfeita.");}} className="min-h-11 shrink-0 rounded-xl px-2 font-semibold text-klasse-green disabled:opacity-50">Desfazer</button>}
+    </div>}
     </div>
   );
 }
 
 // --- OPTIMIZED SUB-COMPONENTS ---
+
+// Acções da aula escolhida, numa só faixa por baixo da linha: a semana mostra
+// aulas, não botões repetidos em cada célula.
+export type OutsideTime = { day: number; start: string; end: string };
+const outsideDays = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+/** A duração habitual das aulas desta turma, para sugerir o fim. */
+const usualDuration = (tempos: readonly SchedulerSlot[]) => {
+  const range = tempos.filter((tempo) => !tempo.seccao).flatMap((tempo) => Object.entries(tempo.horariosPorDia ?? {}).filter(([dia]) => !tempo.intervalosPorDia?.[dia]).map(([, value]) => value))[0];
+  const [start, end] = range?.split("–") ?? [];
+  return start && end && minutesOf(end) > minutesOf(start) ? minutesOf(end) - minutesOf(start) : 45;
+};
+function OutsideTimeForm({ initialDay, duration, aulas, disabled, onPlace }: { initialDay: string; duration: number; aulas?: readonly SchedulerAula[]; disabled: boolean; onPlace: (aulaId: string, time: OutsideTime) => Promise<string | null> }) {
+  const [aulaId, setAulaId] = useState("");
+  const [day, setDay] = useState(Math.max(0, outsideDays.indexOf(initialDay)) + 1);
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const length = start && end ? minutesOf(end) - minutesOf(start) : 0;
+  const ready = !disabled && length > 0 && length <= 240 && (!aulas || aulaId);
+  const field = "mt-1 block min-h-11 w-full rounded-xl border border-border bg-card px-3 text-base text-foreground sm:text-sm focus:ring-4 focus:ring-klasse-gold/20";
+  const changeStart = (value: string) => {
+    setStart(value); setError(null);
+    const finish = value ? minutesOf(value) + duration : 0;
+    if (value && finish < 1440) setEnd(`${String(Math.floor(finish / 60)).padStart(2, "0")}:${String(finish % 60).padStart(2, "0")}`);
+  };
+  return <form data-outside-time aria-label="Aula fora do horário" className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm"
+    onSubmit={(event) => { event.preventDefault(); if (ready) { setError(null); void onPlace(aulaId, { day, start, end }).then((problem) => { setError(problem); if (!problem) { setStart(""); setEnd(""); } }); } }}>
+    {aulas && <label className="w-full sm:w-56">Disciplina<select className={field} value={aulaId} disabled={disabled} onChange={(event) => setAulaId(event.target.value)}><option value="">Seleccione</option>{aulas.map((aula) => <option key={aula.id} value={aula.id}>{aula.disciplina}</option>)}</select></label>}
+    <label className="w-full sm:w-36">Dia<select className={field} value={day} disabled={disabled} onChange={(event) => { setDay(Number(event.target.value)); setError(null); }}>{outsideDays.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}</select></label>
+    <label className="min-w-0 flex-1 sm:flex-none">Início<input className={field} type="time" value={start} disabled={disabled} onChange={(event) => changeStart(event.target.value)}/></label>
+    <label className="min-w-0 flex-1 sm:flex-none">Fim<input className={field} type="time" value={end} disabled={disabled} onChange={(event) => { setEnd(event.target.value); setError(null); }}/></label>
+    <Button type="submit" variant="outline" className="min-h-11 w-full sm:w-auto" disabled={!ready}>Colocar</Button>
+    {(error || length > 240) && <p role="alert" className="w-full text-sm text-destructive">{error ?? "Uma aula pode ter até 4 horas."}</p>}
+  </form>;
+}
+/** Uma turma por linha, para se ler de relance. */
+const JointNames=({names,className}:{names:readonly string[];className:string})=><div data-joint-names className={"text-xs font-medium break-words "+className}><p>Aula conjunta</p><ul>{names.map((name,index)=><li key={index}>{name}</li>)}</ul></div>;
+const jointBlockedText=(names:readonly string[])=>`Aula conjunta com ${names.join(" + ")}`;
+function LessonActions({jointWith,onEditJoint,onSeparateJoint,onJoin,aula,dia,range,disabled,onMove,onChangeSubject,onChangeTeacher,onEditTime,onRemove,onClose}:{
+  jointWith?:readonly string[];onEditJoint?:()=>void;onSeparateJoint?:()=>void;onJoin?:()=>void;
+  aula:SchedulerAula;dia:string;range:string;disabled:boolean;onMove:()=>void;onChangeSubject:()=>void;
+  onChangeTeacher?:()=>void;onEditTime?:()=>void;onRemove:()=>void;onClose:()=>void;
+}){
+  const ref=React.useRef<HTMLDivElement>(null);
+  const actions=React.useRef<HTMLDivElement>(null);
+  useEffect(()=>{Array.from(actions.current?.querySelectorAll("button")??[]).find(button=>button.offsetParent)?.focus({preventScroll:true});ref.current?.scrollIntoView?.({block:"nearest"});},[aula.id,dia,range]);
+  const quiet="min-h-11 px-3";
+  return <div ref={ref} role="group" data-lesson-actions aria-label={`Acções: ${aula.disciplina}, ${dia}, ${range}`} className="border-b border-border bg-muted/30 px-5 py-4 text-sm">
+    <div className="flex items-center justify-between gap-4">
+      <p className="min-w-0 break-words"><strong>{aula.disciplina}</strong><span className="ml-3 text-muted-foreground">{dia} · {range}{jointWith?.length?` · com ${jointWith.join(" + ")}`:""}</span></p>
+      <Button type="button" variant="ghost" aria-label="Fechar acções" title="Fechar" className="min-h-11 min-w-11 px-0 text-muted-foreground" onClick={onClose}><X size={16} aria-hidden="true"/></Button>
+    </div>
+    <div ref={actions} className="-ml-3 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+      {jointWith?.length?<>
+        {onEditJoint&&<Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onEditJoint}>Editar em todas as turmas</Button>}
+        {onSeparateJoint&&<Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onSeparateJoint}>Separar esta turma</Button>}
+      </>:<>
+        {/* Com rato, arrastar já move e troca. */}
+        <Button type="button" variant="ghost" className={quiet+" [@media(hover:hover)]:hidden"} disabled={disabled} onClick={onMove}>Mover aula</Button>
+        <Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onChangeSubject}>Trocar disciplina</Button>
+      </>}
+      {onChangeTeacher&&<Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onChangeTeacher}>Trocar professor</Button>}
+      {onEditTime&&<Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onEditTime} aria-label={`Editar tempo: ${dia}, ${range}`}>Editar tempo</Button>}
+      {onJoin&&<Button type="button" variant="ghost" className={quiet} disabled={disabled} onClick={onJoin}>Juntar com outra turma</Button>}
+      {!jointWith?.length&&<Button type="button" variant="ghost" className={quiet+" text-destructive"} disabled={disabled} onClick={onRemove}>Retirar</Button>}
+    </div>
+  </div>;
+}
+
+// Alterar horas: abre da barra lateral e pergunta só o dia.
+function TimeRowDays({days,rangeOf,renderStart,disabled,onChoose,onClose}:{days:string[];rangeOf:(day:string)=>string;renderStart?:(day:string)=>React.ReactNode;disabled:boolean;onChoose:(day:string)=>void;onClose:()=>void}){
+  return <div role="group" data-time-days aria-label="Alterar horas" onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();onClose();}}} className="border-b border-border bg-muted/30 px-5 py-3 text-sm">
+    <div className="flex items-center justify-between gap-4"><strong>Alterar horas de que dia?</strong><Button type="button" variant="ghost" aria-label="Fechar horas" title="Fechar" className="min-h-11 min-w-11 px-0 text-muted-foreground" onClick={onClose}><X size={16} aria-hidden="true"/></Button></div>
+    <div className="-ml-3 flex flex-wrap items-start gap-x-4 gap-y-1">{days.map((day,index)=><div key={day} className="min-w-0">
+      <Button type="button" variant="ghost" autoFocus={index===0} className="min-h-11 px-3 tabular-nums" disabled={disabled} aria-label={`Editar tempo: ${day}, ${rangeOf(day)}`} onClick={()=>onChoose(day)}>{day}<span className="ml-2 text-muted-foreground">{rangeOf(day)}</span></Button>
+      {renderStart&&<div className="px-3">{renderStart(day)}</div>}
+    </div>)}</div>
+  </div>;
+}
 
 export function TimetableEditorActions({onGenerate,onSave,onPublish,busy=false,generating=false,publishing=false,published=false,onViewPublished,canSave=true,canPublish=false,publishLabel="Publicar horário",publishDisabledReason}:{onGenerate?:()=>void;onSave?:()=>void;onPublish?:()=>void;busy?:boolean;generating?:boolean;publishing?:boolean;published?:boolean;onViewPublished?:()=>void;canSave?:boolean;canPublish?:boolean;publishLabel?:string;publishDisabledReason?:string}) {
   return <div className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
@@ -727,7 +1032,7 @@ export function TimetableEditorActions({onGenerate,onSave,onPublish,busy=false,g
   </div>;
 }
 
-const GridHeader = React.memo(({ diasSemana,renderDayStart }: { diasSemana: string[];renderDayStart?:(day:string)=>React.ReactNode }) => (
+const GridHeader = React.memo(({ diasSemana }: { diasSemana: string[] }) => (
   <div className="grid border-b border-border bg-muted/40" style={{gridTemplateColumns:`5rem repeat(${diasSemana.length},minmax(0,1fr))`}}>
     <div className="p-3 border-r border-border text-xs font-bold text-muted-foreground uppercase tracking-widest text-center flex items-center justify-center">
       Horário
@@ -735,7 +1040,6 @@ const GridHeader = React.memo(({ diasSemana,renderDayStart }: { diasSemana: stri
     {diasSemana.map((dia) => (
       <div key={dia} className="p-2 text-sm font-semibold text-foreground text-center border-r border-border last:border-r-0">
         {dia}
-        {renderDayStart?.(dia)}
       </div>
     ))}
   </div>
@@ -747,8 +1051,9 @@ const GridRow = React.memo(({
   diasSemana,
   grid,
   conflictSlots,
-  conflictReasons,
+  conflictReasons, teacherBusy, inHand, draggingNew, draggingLesson, onEditRowTime, timeRowOpen, onPlaceJoint,
   jointActions,
+  jointPicker, jointLinks,
   jointDraftFeedbackSlot,
   onJointAction,
   getAulaById,
@@ -757,7 +1062,7 @@ const GridRow = React.memo(({
   slotAllowsAula,
   windowTargets,
   onSelectSlot,
-  editingSlot,
+  editingSlot, entrySeed, onLeaveEntry,
   setEditingSlot,
   onAssignProfessor,
   canReplaceProfessor,
@@ -773,20 +1078,18 @@ const GridRow = React.memo(({
   onUndo,
   canUndo,
   onUndoDone,
+  actionsSlot, onToggleActions, canFinishMove,
 }: any) => {
-  const defaultRange = tempo.labelDefault.split(" - ");
+  const commonRange = commonTimetableRange(tempo, diasSemana);
+  const [start, end] = commonRange.split("–");
   const horarios = tempo.horariosPorDia || {};
-  const uniqueRanges = Array.from(new Set(Object.values(horarios)));
-  const hasDifferentTimes = uniqueRanges.length > 1;
 
   return (
     <div className={"grid border-b border-border last:border-b-0 "+(tempo.tipo === "intervalo" ? "min-h-10" : "min-h-[72px]")} style={{gridTemplateColumns:`5rem repeat(${diasSemana.length},minmax(0,1fr))`}}>
       <div className="p-2 border-r border-border bg-muted/30 flex flex-col justify-center items-center text-xs">
-        <span className="font-bold text-foreground mb-1">{defaultRange[0] || "—"}</span>
-        <span className="text-muted-foreground text-xs">{defaultRange[1] || ""}</span>
-        {hasDifferentTimes && (
-          <span className="mt-1 text-xs font-semibold text-amber-600">Horário varia</span>
-        )}
+        {onEditRowTime
+          ? <button type="button" aria-expanded={Boolean(timeRowOpen)} aria-label={`Alterar horas: ${commonRange}`} title="Alterar horas" onClick={onEditRowTime} className="flex min-h-11 w-full flex-1 flex-col items-center justify-center rounded-xl tabular-nums hover:bg-muted"><span className="mb-1 font-bold text-foreground">{start || "—"}</span><span className="text-muted-foreground">{end || ""}</span></button>
+          : <><span className="mb-1 font-bold tabular-nums text-foreground">{start || "—"}</span><span className="tabular-nums text-muted-foreground">{end || ""}</span></>}
         {tempo.tipo === "intervalo" && (
           <span className="mt-2 px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full font-bold text-xs uppercase tracking-wide">
             Intervalo
@@ -811,11 +1114,12 @@ const GridRow = React.memo(({
             dia={dia}
             tempoId={tempo.id}
             horarioDia={horarios[dia] || tempo.labelDefault}
-            showTime={hasDifferentTimes || (horarios[dia] && horarios[dia] !== tempo.labelDefault)}
+            showTime={Boolean(horarios[dia]) && horaSimples(horarios[dia]) !== commonRange}
             aulaId={grid[`${dia}-${tempo.id}`]}
             hasConflict={Boolean(conflictSlots?.[`${dia}-${tempo.id}`])}
-            conflictReason={conflictReasons?.[`${dia}-${tempo.id}`]}
+            conflictReason={conflictReasons?.[`${dia}-${tempo.id}`]} teacherBusy={teacherBusy?.[`${dia}-${tempo.id}`]} inHand={inHand} draggingNew={draggingNew} draggingLesson={draggingLesson} onPlaceJoint={onPlaceJoint}
             jointAction={jointActions?.[`${dia}-${tempo.id}`]}
+             jointLinks={jointLinks?.[`${dia}-${tempo.id}`]} jointActive={jointPicker?.slotKey===`${dia}-${tempo.id}`}
             jointDraftFeedback={jointDraftFeedbackSlot===`${dia}-${tempo.id}`}
             onJointAction={onJointAction}
             getAulaById={getAulaById}
@@ -825,9 +1129,9 @@ const GridRow = React.memo(({
             windowTarget={windowTargets?.has(`${dia}-${tempo.id}`)}
             windowRestricted={Boolean(windowTargets)}
             onSelectSlot={onSelectSlot}
-            editingSlot={editingSlot}
+            editingSlot={editingSlot} entrySeed={entrySeed} onLeaveEntry={onLeaveEntry}
             setEditingSlot={setEditingSlot}
-            onAssignProfessor={onAssignProfessor} canReplaceProfessor={canReplaceProfessor}
+            onAssignProfessor={onAssignProfessor}
             setAssigningProfessor={setAssigningProfessor}
             teacherPicker={teacherPicker} assignmentOpen={assignmentOpen}
             effectiveTurmaSala={effectiveTurmaSala}
@@ -840,9 +1144,11 @@ const GridRow = React.memo(({
             onUndo={onUndo}
             canUndo={canUndo}
             onUndoDone={onUndoDone}
+            actionsOpen={actionsSlot===`${dia}-${tempo.id}`} onToggleActions={onToggleActions} canFinishMove={canFinishMove}
           />
         ))
       )}
+      {jointPicker&&diasSemana.some((dia:string)=>jointPicker.slotKey===dia+"-"+tempo.id)&&<div data-joint-context={jointPicker.slotKey} className="col-span-full border-l-4 border-klasse-green bg-card p-3" onClick={e=>e.stopPropagation()}>{jointPicker.content}</div>}
     </div>
   );
 });
@@ -855,8 +1161,9 @@ const GridCell = React.memo(({
   showTime,
   aulaId,
   hasConflict,
-  conflictReason,
+  conflictReason, teacherBusy, inHand, draggingNew, draggingLesson, onPlaceJoint,
   jointAction,
+  jointLinks, jointActive,
   jointDraftFeedback,
   onJointAction,
   getAulaById,
@@ -866,7 +1173,7 @@ const GridCell = React.memo(({
   windowTarget,
   windowRestricted,
   onSelectSlot,
-  editingSlot,
+  editingSlot, entrySeed, onLeaveEntry,
   setEditingSlot,
   onAssignProfessor,
   canReplaceProfessor,
@@ -881,51 +1188,55 @@ const GridCell = React.memo(({
   lastPlaced,
   onUndo,
   canUndo,
-  onUndoDone
+  onUndoDone,
+  actionsOpen, onToggleActions, canFinishMove
 }: any) => {
   const slotId = `${dia}-${tempoId}`;
   const aula = aulaId ? getAulaById(aulaId) : null;
-  if (!slotAvailable) return <div className="border-r border-border bg-muted/40 p-2 text-xs text-muted-foreground">Sem tempo</div>;
+  if (!slotAvailable) return <div className="border-r border-border bg-muted/40 p-2"><span className="sr-only">Sem tempo</span></div>;
 
   const progress = aula ? timetableProgress(aula) : null;
+  const canPlace = Boolean((selectedAula || draggingNew) && (!windowRestricted || windowTarget));
+  const offersPlace = canPlace || Boolean(draggingLesson && (!windowRestricted || windowTarget));
+  const handBusy: TeacherBusy | undefined = inHand && movingSlot?.key !== slotId && inHand !== aulaId ? teacherBusy?.[inHand] : undefined;
+  const joinHere = Boolean(handBusy?.join && onPlaceJoint && !aula && !movingSlot && canPlace);
+  const joinPlaced = Boolean(aulaId && hasConflict && onPlaceJoint && !jointLinks?.length && teacherBusy?.[aulaId]?.join);
+  const writing = editingSlot === slotId && !assignmentOpen;
   return (
-    <DroppableSlot id={slotId} hasConflict={hasConflict} isFilled={!!aula} windowTarget={windowTarget}
+    <DroppableSlot id={slotId} dimmed={Boolean(handBusy && !joinHere)} jointActive={jointActive} hasConflict={hasConflict} isFilled={!!aula} windowTarget={windowTarget}
       label={`${dia}, ${horarioDia}: ${aula ? aula.disciplina : "tempo livre"}${selectedAula && (!windowRestricted || windowTarget) ? `. Enter coloca ${selectedAula.disciplina}` : ""}`}
       onKeyDown={(event: React.KeyboardEvent<HTMLElement>) => onCellKeyDown?.(event, slotId)}
-      onClick={(event: React.MouseEvent<HTMLElement>) => { if (!(event.target as HTMLElement).closest("button, select, input, textarea, a")) {if(movingSlot)onFinishMove(slotId);else if(selectedAula)onPlaceAt?.(slotId);} }}>
-      {onEditTime&&<button type="button" disabled={assignmentOpen} className="min-h-11 text-xs text-muted-foreground underline" aria-label={`Editar tempo: ${dia}, ${horarioDia}`} onClick={()=>onEditTime(slotId)}>{horarioDia}</button>}
+      onClick={(event: React.MouseEvent<HTMLElement>) => { if (!(event.target as HTMLElement).closest("button, select, input, textarea, a")) {if(movingSlot)onFinishMove(slotId);else if(selectedAula)onPlaceAt?.(slotId);else if(aula&&!assignmentOpen)onToggleActions?.(slotId);} }}>
       {renderTimeEdit?.(slotId)}
-      {!onEditTime&&!aula && showTime && <p className="px-1 text-xs text-muted-foreground">{horarioDia}</p>}
-      {aula ? (
+      {!aula && showTime && <p className="px-1 text-xs text-muted-foreground">{horarioDia}</p>}
+      {aula && !writing ? (
+        <div className={"relative flex min-h-21 min-w-0 flex-none rounded-xl "+(actionsOpen||movingSlot?.key===slotId?"ring-2 ring-klasse-gold":movingSlot&&canFinishMove?.(slotId)?"ring-1 ring-klasse-green/60":movingSlot?"opacity-50":"")}>
         <DraggableGridItem slotId={slotId} aula={aula}>
           <AulaCard
             aula={aula}
             hasConflict={hasConflict}
             conflictReason={conflictReason}
-            horarioDia={!onEditTime&&showTime ? horarioDia : undefined}
-            onAssignProfessor={onAssignProfessor} canReplaceProfessor={canReplaceProfessor}
+            horarioDia={showTime ? horarioDia : undefined}
+            onAssignProfessor={onAssignProfessor}
             setAssigningProfessor={(subject:SchedulerAula)=>setAssigningProfessor(subject,slotId)}
           />
         </DraggableGridItem>
+        {movingSlot
+          ? canFinishMove?.(slotId)&&<button type="button" disabled={assignmentOpen} onClick={()=>onFinishMove(slotId)} aria-label={`Trocar aqui: ${dia}, ${horarioDia}`} title="Trocar aqui" className="absolute bottom-0 right-0 inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-klasse-green hover:bg-card/60"><ArrowLeftRight size={16} aria-hidden="true"/></button>
+          : <button type="button" disabled={assignmentOpen} aria-expanded={Boolean(actionsOpen)} data-joint-slot={jointAction?slotId:undefined} onClick={()=>onToggleActions?.(slotId)} aria-label={`Acções da aula: ${aula.disciplina}, ${dia}, ${horarioDia}`} title="Acções da aula" className="absolute bottom-0 right-0 inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-muted-foreground hover:bg-card/60 hover:text-foreground"><Ellipsis size={16} aria-hidden="true"/></button>}
+        </div>
       ) : null}
+      {aula && jointLinks?.length>0 && <JointNames names={jointLinks} className="mt-2 px-1 text-klasse-green"/>}
       {aula && jointDraftFeedback && <p role="status" className="hidden px-2 pt-1 text-xs text-muted-foreground lg:block">Aula conjunta preparada. Publique o horário.</p>}
-      {!conflictReason?.length&&onJointAction&&jointCellOptions(jointAction).map(({label,mode})=><button key={label} type="button" className="min-h-11 rounded-xl px-2 text-xs font-medium text-klasse-green break-words" data-joint-slot={slotId} data-joint-mode={mode??"join"} onClick={()=>onJointAction(slotId,mode)}>{label}</button>)}
-      {hasConflict && conflictReason?.length ? <div className="px-1"><p className="text-sm text-destructive break-words">{conflictReason.join(" · ")}</p><div className="flex flex-wrap gap-1">{jointAction&&onJointAction?jointCellOptions(jointAction).map(({label,mode})=><button key={label} type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-sm font-medium text-klasse-green" data-joint-slot={slotId} data-joint-mode={mode??"join"} onClick={()=>onJointAction(slotId,mode)}>{label}</button>):<><button type="button" disabled={assignmentOpen} onClick={() => setEditingSlot(slotId)} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">Trocar</button>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</>}</div></div> : null}
-      {aula && lastPlaced?.slotKey === slotId && progress?.excess ? <div className="px-1"><p className="text-sm text-destructive break-words">Acima da carga prevista ({progress.label}).</p>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</div> : null}
-      {movingSlot?movingSlot.key!==slotId&&<button type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-sm font-medium text-klasse-green" onClick={()=>onFinishMove(slotId)}>{aula?"Trocar aqui":"Mover aqui"}</button>:aula&&<button type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-sm text-muted-foreground" onClick={()=>onStartMove(slotId)}>Mover aula</button>}
+      {hasConflict && conflictReason?.length ? <div className="px-1"><p className="text-sm text-destructive break-words">{conflictReason.join(" · ")}</p><div className="flex flex-wrap gap-1">{joinPlaced?<button type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-left text-sm font-medium text-klasse-green" onClick={()=>onPlaceJoint(slotId,aulaId)}>Juntar com {teacherBusy[aulaId].label}</button>:jointAction&&onJointAction?jointCellOptions(jointAction).map(({label,mode})=><button key={label} type="button" disabled={assignmentOpen} className="min-h-11 rounded-xl px-2 text-sm font-medium text-klasse-green" data-joint-slot={slotId} data-joint-mode={mode??"join"} onClick={()=>onJointAction(slotId,mode)}>{label}</button>):<><button type="button" disabled={assignmentOpen} onClick={() => setEditingSlot(slotId)} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">Trocar</button>{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</>}</div></div> : null}
+      {aula && lastPlaced?.slotKey === slotId && lastPlaced.aulaId === aulaId && (progress?.excess || lastPlaced.replaced) ? <div data-placed-note className="px-1">{progress?.excess ? <p className="text-sm text-destructive break-words">Acima da carga prevista ({progress.label}).</p> : <p className="mt-1 text-xs text-muted-foreground break-words">No lugar de {lastPlaced.replaced}.</p>}{onUndo && <button type="button" disabled={!canUndo || assignmentOpen} onClick={() => { onUndo(); onUndoDone?.(); }} className="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">Desfazer</button>}</div> : null}
       {teacherPicker?.slotKey===slotId&&teacherPicker.content}
-      {editingSlot === slotId && !assignmentOpen ? <select
-        autoFocus
-        onBlur={() => setEditingSlot(null)}
-        onKeyDown={(event) => { if (event.key === "Escape") setEditingSlot(null); }}
-        aria-label={`${dia}, ${horarioDia}: disciplina`}
-        value={aulaId ?? ""}
-        onChange={(event) => { onSelectSlot(slotId, event.target.value || null); setEditingSlot(null); }}
-        className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-border bg-card p-1.5 text-sm text-foreground focus:ring-4 focus:ring-klasse-gold/20"
-      >
-        <option value="">Tempo livre</option>
-        {(aulas as SchedulerAula[]).filter((item) => !slotAllowsAula || slotAllowsAula(slotId, item.id)).map((item) => <option key={item.id} value={item.id}>{item.disciplina}</option>)}
-      </select> : <button type="button" disabled={assignmentOpen} onClick={()=>setEditingSlot(slotId)} aria-label={`${aula ? "Editar" : "Adicionar"} disciplina: ${dia}, ${horarioDia}`} className={aula ? "mt-0.5 inline-flex min-h-11 items-center justify-end gap-1 self-end rounded-xl px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground" : "flex min-h-12 w-full flex-1 items-center justify-center gap-1 rounded-xl border border-dashed border-border px-2 py-2 text-sm text-muted-foreground hover:border-klasse-gold hover:text-foreground"}>{aula?<Pencil size={14}/>:<Plus size={14}/>} {aula?"Editar":"Adicionar"}</button>}
+      {writing ? <SubjectEntry label={`${dia}, ${horarioDia}: disciplina`} seed={entrySeed ?? ""}
+        subjects={(aulas as SchedulerAula[]).filter((item) => !slotAllowsAula || slotAllowsAula(slotId, item.id))}
+        busy={teacherBusy} canJoin={Boolean(onPlaceJoint && !aula)}
+        onChoose={(id, move) => { if (!aula && onPlaceJoint && teacherBusy?.[id]?.join) onPlaceJoint(slotId, id); else onSelectSlot(slotId, id); onLeaveEntry(slotId, move); }}
+        onLeave={(move) => onLeaveEntry(slotId, move)} onClose={() => setEditingSlot(null)}/> : aula ? null : joinHere ? <button type="button" disabled={assignmentOpen} onClick={()=>onPlaceJoint(slotId,inHand)} className="flex min-h-12 w-full flex-1 items-center justify-center rounded-xl border border-klasse-green bg-klasse-green/5 px-3 py-2 text-sm font-medium text-klasse-green">Juntar com {handBusy!.label}</button>
+        : handBusy ? <p data-teacher-busy className="flex min-h-12 flex-1 items-center justify-center px-2 text-center text-sm text-muted-foreground">Na {handBusy.label}</p> : movingSlot ? canFinishMove?.(slotId)&&<button type="button" disabled={assignmentOpen} onClick={()=>onFinishMove(slotId)} className="flex min-h-12 w-full flex-1 items-center justify-center rounded-xl border-2 border-dashed border-klasse-green px-2 py-2 text-sm font-medium text-klasse-green">Mover aqui</button> : <button type="button" disabled={assignmentOpen} onClick={()=>canPlace&&selectedAula?onPlaceAt?.(slotId):setEditingSlot(slotId)} aria-label={canPlace&&selectedAula?`Colocar ${selectedAula.disciplina}: ${dia}, ${horarioDia}`:`Adicionar disciplina: ${dia}, ${horarioDia}`} className={"flex min-h-12 w-full flex-1 items-center justify-center gap-1 rounded-xl border border-dashed border-border px-2 py-2 text-sm text-muted-foreground hover:border-klasse-gold hover:text-foreground"+(offersPlace?"":" [@media(hover:hover)]:not-group-hover/slot:not-group-focus-within/slot:opacity-0")}><Plus size={14}/> {offersPlace?"Colocar aqui":"Adicionar"}</button>}
     </DroppableSlot>
   );
 });
@@ -937,12 +1248,11 @@ const AulaCard = React.memo(({
   conflictReason,
   horarioDia,
   onAssignProfessor,
-  canReplaceProfessor,
   setAssigningProfessor,
 }: any) => {
   return (
     <div className={`
-      group h-full w-full rounded-xl px-2.5 py-2 border border-l-4 text-foreground
+      group h-full w-full rounded-xl px-3 py-2.5 border border-l-4 text-foreground
       flex flex-col justify-between cursor-grab active:cursor-grabbing hover:brightness-95 transition-all
       ${aula.cor}
     `}>
@@ -952,14 +1262,14 @@ const AulaCard = React.memo(({
           <AlertOctagon className="h-4 w-4 shrink-0 text-destructive" aria-label="Conflito" />
         )}
       </div>
-      <div className="space-y-1">
+      <div className="space-y-1 pr-9">
         {horarioDia && <div className="text-xs text-muted-foreground">{horarioDia}</div>}
         {aula.professorId ? (
           <div className="text-xs font-medium opacity-80 truncate leading-tight" title={aula.professor}>
             {aula.professor}
           </div>
         ) : null}
-        {(!aula.professorId || canReplaceProfessor) && onAssignProfessor ? (
+        {!aula.professorId && onAssignProfessor ? (
           <button
             type="button"
             onPointerDown={(event) => event.stopPropagation()}
@@ -969,7 +1279,7 @@ const AulaCard = React.memo(({
             }}
             className="inline-flex min-h-11 items-center text-sm font-semibold underline text-foreground"
           >
-            {aula.professorId?"Trocar professor":"Atribuir professor"}
+            Atribuir professor
           </button>
         ) : null}
 
@@ -1041,7 +1351,7 @@ export function TimetableBreakDragHandle({slotKey,disabled}:{slotKey:string;disa
    className={`min-h-11 min-w-11 touch-none rounded-md text-sm text-muted-foreground hover:bg-muted disabled:opacity-50 ${isDragging?"opacity-50":""}`}>⠿</button>;
 }
 
-const DroppableSlot = ({ id, children, hasConflict, isFilled, windowTarget, label, onClick, onKeyDown }: any) => {
+const DroppableSlot = ({ id, children, dimmed, jointActive, hasConflict, isFilled, windowTarget, label, onClick, onKeyDown }: any) => {
   const { setNodeRef, isOver } = useDroppable({ id });
 
   return (
@@ -1055,8 +1365,10 @@ const DroppableSlot = ({ id, children, hasConflict, isFilled, windowTarget, labe
       onClick={onClick}
       onKeyDown={onKeyDown}
       className={`
-        p-1 border-r border-border transition-all h-full min-h-[72px] flex flex-col focus:ring-4 focus:ring-inset focus:ring-klasse-gold/20
+        group/slot p-2 border-r border-border transition-all h-full min-h-[72px] flex flex-col focus:ring-4 focus:ring-inset focus:ring-klasse-gold/20
+        ${dimmed ? "bg-muted" : ""}
         ${isOver && !isFilled ? "bg-amber/5 ring-2 ring-inset ring-amber/30" : ""}
+        ${jointActive ? "ring-2 ring-inset ring-klasse-green bg-klasse-green/5" : ""}
         ${hasConflict ? "bg-rose-50 ring-2 ring-inset ring-rose-200" : windowTarget ? "ring-2 ring-inset ring-klasse-green" : ""}
         ${!children && !isOver ? "hover:bg-muted" : ""}
       `}
@@ -1074,22 +1386,10 @@ const DroppableSlot = ({ id, children, hasConflict, isFilled, windowTarget, labe
   );
 };
 
-const TrashDropzone = ({ active }: { active: boolean }) => {
+// Só existe enquanto se arrasta uma aula do quadro; ocupa a coluna sem empurrar nada.
+const TrashDropzone = () => {
   const { setNodeRef, isOver } = useDroppable({ id: "trash" });
-  const highlight = isOver || active;
-
-  return (
-    <div
-      ref={setNodeRef}
-      className={`mt-4 flex min-h-11 items-center justify-center rounded-xl border px-3 py-2 text-sm font-bold uppercase tracking-wide text-center transition-all ${
-        highlight
-          ? "border-rose-400 bg-rose-50 text-rose-700"
-          : "border-border bg-card text-muted-foreground"
-      }`}
-    >
-      Arraste aqui para remover
-    </div>
-  );
+  return <div ref={setNodeRef} data-remove-zone className={`absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed px-3 text-center text-sm font-medium text-destructive ${isOver ? "border-destructive bg-rose-50" : "border-border bg-card"}`}>Largue aqui para retirar</div>;
 };
 
 type ResourceOption = {id:string;nome:string};

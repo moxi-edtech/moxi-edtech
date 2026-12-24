@@ -25,7 +25,7 @@ test("restricted shortcuts reuse modal shell and the existing CAS writer, never 
  assert.match(director,/link.area==="horarios"\|\|link.area==="provas"/);
  assert.match(ui,/<QuickActionsSection/);
  assert.match(quick,/!academicActions && <ExpedienteDashboardCard/);
- assert.match(quick,/activeAction\?\.key === "horarios" && portalBase === "operacoes" && <ScopedHorarioWorkspace/);
+ assert.match(quick,/activeAction\?\.key === "horarios" && <ScopedHorarioWorkspace/);
  assert.match(quick,/!academicActions && activeAction\?\.key === "recebimentos"/);
  assert.match(workspace,/<HorariosWorkspace/);
  assert.match(workspace,/<DirectorTimetableEditor/);
@@ -54,7 +54,7 @@ test("shared atomic timetable editor uses exact current authority for both direc
  assert.match(route,/authority.membershipRole\)/);
  assert.equal((route.match(/!await canUseAtomicTimetableEditor\(supabase,escolaIdResolved,user.id\)/g)??[]).length,2);
  const quick=src("components/layout/escola-admin/QuickActionsSection.tsx");
- assert.match(quick,/advancedHref=\{!scopedTimetable\?/);
+ assert.equal((quick.match(/<ScopedHorarioWorkspace/g)??[]).length,1);
 });
 
 test("grade HTTP path has one atomic call and no direct idempotency-table access",()=>{

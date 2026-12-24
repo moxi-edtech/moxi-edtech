@@ -51,9 +51,9 @@ test("pending actions expose only the supplied operational commands",()=>{
  const conflict=renderToStaticMarkup(<TimetablePendingActions pending={[]} issue={{code:"SCHEDULE_CONFLICT",message:"Há conflito"}} onRegenerate={()=>{}}/>);
  assert.match(conflict,/Gerar nova distribuição/);
 });
-test("both editors recover locally before replacing revision, no automatic publish",()=>{
+test("the editor recovers locally before replacing revision, no automatic publish",()=>{
  const source=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
- for(const editor of [source("components/escola/horarios/HorarioEditor.tsx"),source("components/institutional-access/DirectorTimetableEditor.tsx")]){
+ for(const editor of [source("components/institutional-access/DirectorTimetableEditor.tsx")]){
   assert.match(editor,/recoverTimetableEdits\(/);
   assert.match(editor,/recovered\.conflicts\.length&&!?\(/);
   assert.match(editor,/recovered\.removed\.length&&!?\(/);

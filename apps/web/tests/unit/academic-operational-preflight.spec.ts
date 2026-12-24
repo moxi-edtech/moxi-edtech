@@ -23,10 +23,11 @@ test("document preflight prevents stale, unavailable and pending selections with
 });
 test("timetable proposal states before/after and leaves official version untouched",()=>{
  assert.match(timetableProposalMessage(5,8,[{missing:2}],"Matemática por rever"),/5 → 8.*2 tempo.*Matemática.*oficial não é alterado/);
- const ui=read("components/escola/horarios/HorarioEditor.tsx");
- const proposal=ui.slice(ui.indexOf("const proposal=await generateTimetableDraft("));
- const confirmation=proposal.indexOf('await confirm({title:"Rever proposta de horário"');
- assert.ok(confirmation>=0&&confirmation<proposal.indexOf("editGrid(proposal.grid"));
+ const ui=read("components/institutional-access/DirectorTimetableEditor.tsx");
+ const generate=ui.slice(ui.indexOf("async function generate()"),ui.indexOf("async function save("));
+ const confirmation=generate.indexOf("await confirm(regenerateConfirmation)");
+ assert.ok(confirmation>=0&&confirmation<generate.indexOf("await generateTimetableDraft(")&&confirmation<generate.indexOf("editItems("));
+ assert.doesNotMatch(generate,/saveTimetableRevision|save\(true/);
 });
 test("curriculum preflight uses the authorized route and returns before the canonical writer",()=>{
  const route=read("app/api/escola/[id]/admin/curriculo/publish/route.ts");
@@ -39,7 +40,7 @@ test("curriculum preflight uses the authorized route and returns before the cano
  assert.match(route,/CURRICULUM_IMPACT_CONFIRM_REQUIRED/);
  assert.match(read("lib/academico/curriculum-publication-client.ts"),/expectedImpactDigest:digest/);
  assert.match(read("components/secretaria/TurmaCurriculoModal.tsx"),/confirmCurriculumImpact/);
- for(const p of ["components/escola/settings/CurriculumConfigurationWorkspace.tsx","components/escola/settings/PendingCurriculumResolution.tsx","components/escola/horarios/HorarioEditor.tsx"])assert.match(read(p),/await reviewCurriculumPublication/);
+ for(const p of ["components/escola/settings/CurriculumConfigurationWorkspace.tsx","components/escola/settings/PendingCurriculumResolution.tsx"])assert.match(read(p),/await reviewCurriculumPublication/);
 });
 
 test("bounded curriculum scope reader rejects incomplete scope; preview uses a single SQL projection",async()=>{

@@ -1,7 +1,5 @@
 "use client";
-import { Suspense } from "react";
-import { HorarioEditor } from "@/components/escola/horarios/HorarioEditor";
-import { HorarioDataProvider } from "@/components/escola/horarios/HorarioDataProvider";
+import TimetableWorkspace from "@/components/institutional-access/DirectorTimetableModalWorkspace";
 import type { TurmaItem } from "~/types/turmas";
 
 interface TurmaHorarioModalProps {
@@ -12,12 +10,8 @@ interface TurmaHorarioModalProps {
   onUpdated?: () => void;
 }
 
-// One editor for both entry points; no independent timetable writes here.
+// O mesmo montador das outras entradas; aqui não há escritas próprias.
 export default function TurmaHorarioModal({turma,escolaId,isOpen,onClose,onUpdated}:TurmaHorarioModalProps) {
   if (!isOpen) return null;
-  return <Suspense fallback={null}>
-    <HorarioDataProvider key={escolaId} escolaId={escolaId}>
-      <HorarioEditor key={turma.id} escolaId={escolaId} initialTurmaId={turma.id} onClose={onClose} onUpdated={onUpdated}/>
-    </HorarioDataProvider>
-  </Suspense>;
+  return <TimetableWorkspace key={escolaId+":"+turma.id} escolaId={escolaId} modal initialTurmaId={turma.id} onClose={onClose} onUpdated={onUpdated}/>;
 }
