@@ -20,6 +20,15 @@ const DIRECTORS=new Set(["diretor","diretor_pedagogico","admin_financeiro"]);
 const STAFF=new Set([...DIRECTORS,"admin_escola","secretaria"]);
 // The Director Geral can have either diretor or admin_financeiro membership.
 export function jointSlotEnabled(role,stagePr){return role==="diretor"||role==="diretor_pedagogico"||(stagePr==="896"&&(role==="secretaria"||role==="admin_financeiro"));}
+// Only the institutional Direcção host exposes data-timetable-selected.
+// admin_financeiro uses the ordinary workspace, like Secretaria.
+export function usesDirectorTimetableHost(role){return role==="diretor"||role==="diretor_pedagogico";}
+// AppShell in the ordinary portal can attempt receipt badge server actions
+// during opening. Guard still aborts every POST; this only classifies the
+// already-blocked page request. No API writes or post-click attempts allowed.
+export function blockedOpeningPageAction(role,phase,method,matched){
+ return (role==="secretaria"||role==="admin_financeiro")&&phase==="open-workspace"&&method==="POST"&&matched?.kind==="page"&&matched.route==="quadro";
+}
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const SHA=/^[0-9a-f]{40}$/;
 const exactKeys=(obj,mandatory,optional=[])=>obj&&typeof obj==="object"&&!Array.isArray(obj)
@@ -426,7 +435,7 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
    if(matched.kind==="api")writes++;
    else{
      pageAttempts++;
-     if(!(role==="secretaria"&&phase==="open-workspace"&&method==="POST"&&matched.route==="quadro"))unexpectedPageAttempts++;
+     if(!blockedOpeningPageAction(role,phase,method,matched))unexpectedPageAttempts++;
    }
    console.log("JOINT_SLOT_NON_READ "+role+" "+width+" "+phase+" "+method+" "+matched.kind+"/"+matched.route);
  };
@@ -451,9 +460,17 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
   await page.setViewportSize({width,height:900});
   const consolidated=process.env.STAGE_PR==="896";
   await step("JOINT_SLOT_OPEN_WORKSPACE",()=>positivePage(page,school,role==="secretaria"?"/horarios/quadro":"/operacoes/horarios/quadro"));
+  // Wait for the actual loaded roster, not only the mounted/hydrated shell.
+  // This filter is absent in the error or loading branch of HorariosWorkspace.
+  const workspace=page.locator('[data-timetable-ready="true"]');
+  if(consolidated){
+    await step("JOINT_SLOT_WORKSPACE_NOT_HYDRATED",()=>workspace.waitFor({state:"visible",timeout:30000}));
+    try{await step("JOINT_SLOT_ROSTER_NOT_READY",()=>workspace.getByLabel("Estado do horário",{exact:true}).waitFor({state:"visible",timeout:30000}));}
+    catch(e){console.log("JOINT_SLOT_ROSTER_DIAGNOSTIC "+role+" "+width+" "+JSON.stringify({loading:await workspace.getByRole("status").filter({hasText:"A carregar turmas…"}).count(),error:await workspace.getByRole("alert").count(),rows:await workspace.locator("[data-timetable-class]:visible").count(),reads:readDiagnostics.report()}));throw e;}
+  }
   // At narrow viewport the class list is an article, not a table row.
   const row=page.locator(`[data-timetable-class="${JOINT_SLOT_FIXTURES.origin}"]:visible`);
-  await step("JOINT_SLOT_ORIGIN_NOT_VISIBLE",()=>row.waitFor({state:"visible",timeout:15000}));
+  await step("JOINT_SLOT_ORIGIN_NOT_VISIBLE",()=>row.waitFor({state:"visible",timeout:30000}));
   require(await row.count()===1,"JOINT_SLOT_ORIGIN_NOT_UNIQUE");
   const originText=await row.textContent();
   require(/Turma S\b/.test(originText??"")&&/Econ[oó]m.*Jur[ií]dic/i.test(originText??""),"JOINT_SLOT_ORIGIN_LABEL_INCOMPLETE");
@@ -464,7 +481,7 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
   }
   phase="open-editor";
   await step("JOINT_SLOT_EDIT_ACTION_UNAVAILABLE",()=>row.getByRole("button",{name:"Editar horário",exact:true}).click({timeout:15000}));
-  if(consolidated&&role!=="secretaria"){
+  if(consolidated&&usesDirectorTimetableHost(role)){
     phase="select-class";
     await step("JOINT_SLOT_HOST_SELECTION_NOT_CHANGED",()=>page.locator('[data-timetable-selected="'+JOINT_SLOT_FIXTURES.origin+'"]').waitFor({state:"attached",timeout:15000}));
     console.log("JOINT_SLOT_CLASS_SELECTED "+role+" "+width+" true");
@@ -473,6 +490,11 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
   if(consolidated){
     phase="mount-dialog";
     await step("JOINT_SLOT_EDITOR_NOT_VISIBLE",()=>editor.waitFor({timeout:20000}));
+    if(!usesDirectorTimetableHost(role)){
+      // Ordinary workspace selection is proven by the full class title of
+      // the dialog, followed by the exact slot + linked peers below.
+      await step("JOINT_SLOT_DIALOG_WRONG_CLASS",()=>editor.getByRole("heading",{name:/Turma S\b.*Econ[oó]m.*Jur[ií]dic|Econ[oó]m.*Jur[ií]dic.*Turma S\b/i}).waitFor({state:"visible",timeout:15000}));
+    }
     console.log("JOINT_SLOT_DIALOG_MOUNTED "+role+" "+width+" true");
   }
   phase="map";
@@ -534,6 +556,7 @@ async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
   require(writes===0,"JOINT_SLOT_PREVIEW_ATTEMPTED_WRITE");
   require(unexpectedPageAttempts===0,"JOINT_SLOT_UNEXPECTED_PAGE_ACTION");
  }catch(e){
+   console.log("JOINT_SLOT_READ_DIAGNOSTIC "+role+" "+width+" "+phase+" "+JSON.stringify(readDiagnostics.report()));
    // Capture only the synthetic school's authenticated timetable, never login or any other host.
    const u=new URL(page.url());
    if(u.origin===APP&&u.pathname.startsWith("/escola/")&&(u.pathname.includes(school.slug)||u.pathname.includes(school.school_id)))await page.screenshot({path:path.join(proofDir,`${role}-${width}-failed.png`),animations:"disabled"}).catch(()=>{});
