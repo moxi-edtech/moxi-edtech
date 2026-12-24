@@ -28,6 +28,7 @@ on:
       - 'supabase/ops/candidates/pedagogical_shared_lesson_separation_preview_v1.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql'
       - 'supabase/ops/candidates/pedagogical_shared_lesson_draft_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_secretaria_authority_v1.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_draft_assert.sql'
       - 'supabase/ops/tests/pedagogical_shared_lesson_setup.sql'
       - 'supabase/ops/tests/shared_lesson_current_publisher_fixture.sql'
@@ -281,6 +282,7 @@ jobs:
           export PGHOST=127.0.0.1 PGDATABASE=setup_resolution_shared_draft_fixture
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_scheduler_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_draft_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_secretaria_authority_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_shared_lesson_draft_assert.sql
           # A reparação coordenada e a concorrência continuam a passar com a migração instalada.
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
