@@ -81,15 +81,42 @@ async function mutate(session,access,method,relative,body){
 function boardBody(s,t,snap,slot){return {turma_id:t,ano_letivo_id:f.year,expected_revision:snap.revision,expected_actor_id:s.scope.actor,expected_school_id:f.school_id,items:[row(slot)],mode:"draft"};}
 function jointBody(s,a,b,acao){return {acao,expected_school_id:f.school_id,expected_actor_id:s.scope.actor,ano_letivo_id:f.year,turma_id:acao==="rascunho_juntar"?s.ids.anchor:s.ids.target,revisoes:{[s.ids.anchor]:a.revision,[s.ids.target]:b.revision},disciplina_id:f.subject,slot_id:SLOTS.origin,...(acao==="rascunho_juntar"?{sala_id:null,turmas:[{turma_id:s.ids.target,from_slot_id:null}]}:{})};}
 function assertAt(snap,slot){need(!!snap.draft_id&&snap.official_id===null&&equal(sortItems(snap.items),[row(slot)]),"DRAFT_NOT_PERSISTED");}
-async function openBoard(session,t){
+// The board uses different action labels according to publication state.
+export const rosterAction=/^(Continuar|Editar horário|Montar horário)$/;
+export async function qaPhase(label,op){
+ try{return await op();}
+ catch(e){if(e?.code&&typeof e.code==="string"&&/^[A-Z0-9_]+$/.test(e.code))throw e;throw new Qa(label+"_"+(e?.name==="TimeoutError"?"TIMEOUT":"UI_OR_TRANSPORT"));}
+}
+export async function openFixtureBoard(session,t,fixture){
+ need([session.ids.anchor,session.ids.target].includes(t),"ROSTER_OUTSIDE_FIXTURE");
+ const letter=t===session.ids.anchor?fixture.anchor.letter:fixture.target.letter;
+ need(["V","W","X","Y"].includes(letter),"UNAPPROVED_ROSTER_SEARCH");
  const p=session.page,suffix=session.role==="secretaria"?"/horarios/quadro":"/operacoes/horarios/quadro";
- await p.goto(APP+"/escola/"+f.school_id+suffix,{waitUntil:"domcontentloaded",timeout:30000});
+ await qaPhase("ROSTER_NAVIGATION",()=>p.goto(APP+"/escola/"+fixture.school_id+suffix,{waitUntil:"domcontentloaded",timeout:30000}));
+ await qaPhase("ROSTER_HYDRATION",()=>p.locator('[data-timetable-ready="true"]').waitFor({timeout:30000}));
  const row=p.locator('[data-timetable-ready="true"] [data-timetable-class="'+t+'"]:visible');
- await row.waitFor({timeout:30000});await row.getByRole("button",{name:"Editar horário",exact:true}).click();
- if(session.role!=="secretaria")await p.locator('[data-timetable-selected="'+t+'"]').waitFor({state:"attached",timeout:15000});
- const editor=p.getByRole("dialog");await editor.waitFor({timeout:20000});
- await editor.getByRole("button",{name:"Por dia",exact:true}).click();
- await editor.getByRole("button",{name:"Terça",exact:true}).click();
+ if(!(await row.count())){
+  // Search the exact synthetic fixture if the paginated roster does not show it.
+  const search=p.getByLabel("Pesquisar turma",{exact:true});
+  await qaPhase("ROSTER_SEARCH",async()=>{
+   await search.fill("Turma "+letter,{timeout:10000});
+   const submit=p.getByRole("button",{name:"Pesquisar",exact:true});
+   if(await submit.count()===1&&await submit.isVisible())await submit.click({timeout:10000});
+  });
+ }
+ await qaPhase("ROSTER_FIXTURE_VISIBLE",()=>row.waitFor({timeout:30000}));
+ need(await row.count()===1,"ROSTER_FIXTURE_NOT_UNIQUE");
+ const action=row.getByRole("button",{name:rosterAction});
+ need(await action.count()===1,"ROSTER_ACTION_NOT_UNIQUE");
+ await qaPhase("ROSTER_ACTION",()=>action.click({timeout:15000}));
+ if(session.role!=="secretaria")await qaPhase("ROSTER_SELECTION",()=>p.locator('[data-timetable-selected="'+t+'"]').waitFor({state:"attached",timeout:15000}));
+ const editor=p.getByRole("dialog");await qaPhase("EDITOR_VISIBLE",()=>editor.waitFor({timeout:20000}));
+ return editor;
+}
+async function openBoard(session,t){
+ const editor=await openFixtureBoard(session,t,f);
+ await qaPhase("EDITOR_DAY_MODE",()=>editor.getByRole("button",{name:"Por dia",exact:true}).click());
+ await qaPhase("EDITOR_TUESDAY",()=>editor.getByRole("button",{name:"Terça",exact:true}).click());
  return editor;
 }
 // The normal browser interceptor remains in place. An exact route may allow one
@@ -108,7 +135,7 @@ async function uiWrite(session,access,relative,body,click){
   const [res]=await Promise.all([session.page.waitForResponse(r=>r.url()===url&&r.request().method()==="POST",{timeout:30000}),click()]);
   need(!blocked&&intent.used&&res.status()===200,"UI_WRITE_HTTP_"+res.status());
   const reply=await res.json().catch(()=>null);need(reply?.ok===true,"UI_WRITE_NOT_CONFIRMED");
- }finally{await session.context.unroute(url,handler);}
+ }catch(e){if(blocked)throw new Qa("UI_WRITE_INTENT_MISMATCH");throw e;}finally{await session.context.unroute(url,handler);}
 }
 async function setupFixture(browser,reader,school,access){
  let ids={anchor:await lookup(reader,f,f.anchor),target:await lookup(reader,f,f.target)};
@@ -167,27 +194,27 @@ async function runRole(browser,reader,school,access,fixture,role){
   const editor=await openBoard(session,a);
   const source=editor.getByRole("group",{name:/Terça.*07:30.*08:15.*História/});
   const dest=editor.getByRole("group",{name:/Terça.*09:10.*09:55.*tempo livre/});
-  await source.getByRole("button",{name:"Mover aula",exact:true}).click();
-  await uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.move),()=>dest.getByRole("button",{name:"Mover aqui",exact:true}).click());
+  await qaPhase("MOVE_SOURCE",()=>source.getByRole("button",{name:"Mover aula",exact:true}).click());
+  await qaPhase("MOVE_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.move),()=>dest.getByRole("button",{name:"Mover aqui",exact:true}).click()));
   sa=await read(session,access,a);assertAt(sa,SLOTS.move);
   const undo=editor.getByRole("button",{name:"Desfazer",exact:true}).filter({visible:true});
   need(await undo.count()===1,"UNDO_CONTROL_NOT_UNIQUE");
-  await uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.origin),()=>undo.click());
+  await qaPhase("UNDO_SAVE",()=>uiWrite(session,access,board,boardBody(session,a,sa,SLOTS.origin),()=>undo.click()));
   sa=await read(session,access,a);assertAt(sa,SLOTS.origin);console.log("PASS "+role+" move-save-reread-undo");
   const reopened=await openBoard(session,a);
   const cell=reopened.getByRole("group",{name:/Terça.*07:30.*08:15.*História/});
-  await cell.getByRole("button",{name:"Juntar com outra turma",exact:true}).click();
+  await qaPhase("DRAFT_JOIN_OPEN",()=>cell.getByRole("button",{name:"Juntar com outra turma",exact:true}).click());
   const panel=reopened.getByRole("region",{name:"Juntar com outra turma",exact:true});
   const peer=panel.getByRole("checkbox",{name:/(?=.*Turma W\b)(?=.*Ciências Humanas)/i});
-  await peer.check({timeout:20000});
+  await qaPhase("DRAFT_PEER_SELECT",()=>peer.check({timeout:20000}));
   sa=await read(session,access,a);sb=await read(session,access,b);
-  await uiWrite(session,access,joint,jointBody(session,sa,sb,"rascunho_juntar"),()=>panel.getByRole("button",{name:"Juntar",exact:true}).click());
+  await qaPhase("DRAFT_JOIN_SAVE",()=>uiWrite(session,access,joint,jointBody(session,sa,sb,"rascunho_juntar"),()=>panel.getByRole("button",{name:"Juntar",exact:true}).click()));
   sa=await read(session,access,a);sb=await read(session,access,b);
   need(sa.draft_id&&sb.draft_id&&sa.items.length===1&&sb.items.length===1&&sa.items[0].slot_id===SLOTS.origin&&sb.items[0].slot_id===SLOTS.origin,"JOINT_DRAFT_NOT_PERSISTED");
   const ja=await read(session,access,a,"joint"),jb=await read(session,access,b,"joint");
   need(ja.links.length===1&&jb.links.length===1&&ja.links[0].turma_id===b&&jb.links[0].turma_id===a,"JOINT_LINKS_NOT_RECIPROCAL");
   const joined=await openBoard(session,b);const linked=joined.getByRole("group",{name:/Terça.*07:30.*08:15.*História/});
-  await uiWrite(session,access,joint,jointBody(session,sa,sb,"rascunho_separar"),()=>linked.getByRole("button",{name:/^Separar/}).click());
+  await qaPhase("DRAFT_SEPARATE_SAVE",()=>uiWrite(session,access,joint,jointBody(session,sa,sb,"rascunho_separar"),()=>linked.getByRole("button",{name:/^Separar/}).click()));
   need((await read(session,access,a,"joint")).links.length===0&&(await read(session,access,b,"joint")).links.length===0,"SEPARATION_NOT_PERSISTED");
   console.log("PASS "+role+" contextual-draft-join-separate");
  }finally{await closeBrowserSession(session.context,access);await restoreDrafts(reader,fixture.admin,access);}
