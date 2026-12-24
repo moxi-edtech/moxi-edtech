@@ -7,9 +7,11 @@ import {setTimeout as sleep} from "node:timers/promises";
 import {APP,safeHeaders} from "./homologacao_qa.mjs";
 import {StageRead,browserSession,closeBrowserSession,versions,assertEmpty,valid45} from "./homologacao_joint_write.mjs";
 import {FIXTURE as f,DRAFT_ROLES,openFixtureBoard,footerUndoControl,validate,setupFixture,identity,read,outsideProof} from "./homologacao_draft_write.mjs";
-export const E={V:"c70ea712-d938-4439-9b44-53ff47c4a962",X:"47718d3d-70b8-4af1-be39-8fb13365dc8b",W:"57e6e2a7-ef32-4d84-aee2-32be9735706b",subject:"5c2821d0-fa0f-47fd-909a-4fe11ed6ba91",matrix:"a15e636c-9587-452f-97c5-9d3f06954cd4",teacher:f.teacher};
+import {F as publishedFixture,PLAN as publishedPlan} from "./homologacao_publish_write.mjs";
+import {occupancyAssignments,verifyOccupancyTeacher} from "./homologacao_board_ux_write.mjs";
+export const E={V:"c70ea712-d938-4439-9b44-53ff47c4a962",X:"47718d3d-70b8-4af1-be39-8fb13365dc8b",W:"57e6e2a7-ef32-4d84-aee2-32be9735706b",subject:"5c2821d0-fa0f-47fd-909a-4fe11ed6ba91",matrix:"a15e636c-9587-452f-97c5-9d3f06954cd4",teacher:publishedFixture.teacher};
 const prefix="/api/escolas/"+f.school_id,board=prefix+"/horarios/quadro",windowApi=prefix+"/horarios/janela-disciplina",slotApi=prefix+"/horarios/slots";
-const hist=["131","132","133"].map(n=>({slot_id:"08600000-0000-4000-8000-000000001"+n,disciplina_id:f.subject,professor_id:f.teacher,sala_id:null,aula_conjunta_turma_id:null}));
+export const hist=publishedPlan.anchor.map(slot_id=>({slot_id,disciplina_id:publishedFixture.subject,professor_id:publishedFixture.teacher,sala_id:null,aula_conjunta_turma_id:null}));
 const ID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i,REV=/^[a-f0-9]{32}$/;
 const canon=x=>x===null||typeof x!=="object"?x:Array.isArray(x)?x.map(canon):Object.fromEntries(Object.keys(x).sort().map(k=>[k,canon(x[k])]));
 const same=(a,b)=>JSON.stringify(canon(a))===JSON.stringify(canon(b));
@@ -152,13 +154,14 @@ async function main(){
  for(const k of ["DEBUG","PWDEBUG","KLASSE_QA_ACCOUNTS_JSON","QA_PUBLIC_SUPABASE_KEY","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET"])delete process.env[k];
  const {chromium}=await import(pathToFileURL(path.join(process.env.RUNNER_TEMP,"klasse-qa/node_modules/playwright/index.mjs")).href);
  const browser=await chromium.launch({headless:true,env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|KEY)$/i.test(k)))});
- const reader=new StageRead(f,env.key);let a,sec,p,base,ext,morning,prepared=false,failures=0;const afternoon={attempted:false,confirmed:null};
+ const reader=new StageRead(f,env.key);let a,sec,p,base,ext,occupancyBefore,morning,prepared=false,failures=0;const afternoon={attempted:false,confirmed:null};
  try{
  await reader.login(school.accounts.admin_escola);await sleep(16000);
  const setup=await setupFixture(browser,reader,school,access);a=setup.admin;
  need(setup.ids.anchor===E.V&&setup.ids.target===E.W,"EF_WRONG_PERMANENT_FIXTURE");
  await scoped(reader,a,access,null);
  const X=await active(reader,E.X);need(X.official.length===1&&X.draft.length===0&&same(norm(X.official[0].items),norm(hist)),"EF_REFERENCE_BASELINE");
+ occupancyBefore=await verifyOccupancyTeacher(reader);
  base=hist;ext=await outsideProof(reader,{anchor:E.V,target:E.X});
  for(const t of [E.V,E.X]){const v=await snap(a,access,t),offer=await offered(reader,t);need(!offer.professor_id&&v.subjects.some(s=>s.id===E.subject&&s.curso_matriz_id===E.matrix&&!s.professor_id&&s.janela_horario==="turno_da_turma"),"EF_EXISTING_ASSIGNMENT_OR_WINDOW");need((await reader.read("matriculas","id",{turma_id:"eq."+t})).length===0,"EF_ENROLMENTS");}
  morning=await reader.read("horario_slots","id,turno_id,dia_semana,ordem,inicio,fim,retired_at,is_intervalo",{turno_id:"eq.matinal",retired_at:"is.null"});need(morning.length===30&&morning.every(valid45),"EF_30_MORNING_BASELINE");
@@ -181,7 +184,7 @@ async function main(){
  if(!same(norm(X.official[0].items),norm(base))){await write(sec,access,E.X,base,"restore-draft","draft");await write(sec,access,E.X,base,"restore-publish","publish");}
  for(const t of [E.V,E.X]){const v=await snap(a,access,t),w=v.subjects.find(s=>s.id===E.subject&&s.curso_matriz_id===E.matrix);need(w&&["turno_oposto","turno_da_turma"].includes(w.janela_horario),"EF_UNKNOWN_WINDOW");if(w.janela_horario==="turno_oposto")await window(a,access,t,"reset-window");const of=await offered(reader,t);need(!of.professor_id||of.professor_id===E.teacher,"EF_UNKNOWN_TEACHER");if(of.professor_id)await api(a,access,"DELETE",removal(t),{scope:"subject",professor_anterior_id:E.teacher},"remove",t);need(!(await offered(reader,t)).professor_id,"EF_TEACHER_NOT_RESTORED");}
  const doneX=await active(reader,E.X),doneV=await active(reader,E.V);
- need(doneX.official.length===1&&!doneX.draft.length&&same(norm(doneX.official[0].items),norm(base))&&!doneV.official.length&&!doneV.draft.length&&same(await outsideProof(reader,{anchor:E.V,target:E.X}),ext),"EF_BASELINE_NOT_RESTORED");
+ need(doneX.official.length===1&&!doneX.draft.length&&same(norm(doneX.official[0].items),norm(base))&&!doneV.official.length&&!doneV.draft.length&&same(await outsideProof(reader,{anchor:E.V,target:E.X}),ext)&&same(await occupancyAssignments(reader),occupancyBefore),"EF_BASELINE_NOT_RESTORED");
  }
  // If provisioning threw before "prepared", no fixture writes have begun.
  // Recover from the independently re-read exact three slots, without retrying

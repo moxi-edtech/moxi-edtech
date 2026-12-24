@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {APP} from "./homologacao_qa.mjs";
 import {FIXTURE as f} from "./homologacao_draft_write.mjs";
-import {E,efGuard,exactAfternoon,provisionAfternoon,restoreAfternoon} from "./homologacao_board_ef_write.mjs";
+import {E,hist,efGuard,exactAfternoon,provisionAfternoon,restoreAfternoon} from "./homologacao_board_ef_write.mjs";
+import {F as publishedFixture,PLAN as publishedPlan} from "./homologacao_publish_write.mjs";
 const busy="08600000-0000-4000-8000-000000000701",free="08600000-0000-4000-8000-000000000702",actor="08600000-0000-4000-8000-000000000703",rev="a".repeat(32),endpoint=APP+"/api/escolas/"+f.school_id+"/horarios/quadro";
 const scope={school:f.school_id,actor,role:"secretaria",ids:{anchor:E.V,target:E.X},periods:{busy,free,ids:[busy,free]},draftIds:new Map()};
 const row=(slot,subject=E.subject)=>({slot_id:slot,disciplina_id:subject,professor_id:E.teacher,sala_id:null,aula_conjunta_turma_id:null});
@@ -71,4 +72,12 @@ test("retirement is not retried on refusal or if active slots remain",async()=>{
  assert.equal(calls,1);
  await assert.rejects(restoreAfternoon(state,async()=>exactRows(),async()=>{calls++}),/STILL_ACTIVE/);
  assert.equal(calls,2);
+});
+
+test("restoration preserves published X teacher, rejects the unrelated V/W teacher",()=>{
+ assert.equal(E.teacher,publishedFixture.teacher);assert.notEqual(E.teacher,f.teacher);
+ assert.deepEqual(hist,base);
+ const wrong=base.map(x=>({...x,professor_id:f.teacher}));
+ assert.equal(efGuard(scope,"POST",endpoint,b(E.X,wrong,"publish"),i("restore-publish",E.X)),false);
+ assert.equal(efGuard(scope,"POST",endpoint,b(E.V,[{...row(free),professor_id:f.teacher}]),i("move",E.V)),false);
 });
