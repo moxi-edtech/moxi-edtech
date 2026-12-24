@@ -65,7 +65,7 @@ export function SubjectEntry({ label, seed, subjects, busy, canJoin, onChoose, o
         return <li key={subject.id} id={`${listId}-${index}`} role="option" aria-selected={index === active}
           onPointerDown={(event) => event.preventDefault()} onClick={() => onChoose(subject.id, "down")}
           className={"flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-lg px-3 hover:bg-muted " + (index === active ? "bg-muted font-medium" : "")}>
-          <span className={"min-w-0 break-words " + (taken(subject.id) ? "text-muted-foreground" : "")}>{subject.disciplina}{busy?.[subject.id] && <span className={"block text-xs font-normal " + (taken(subject.id) ? "text-muted-foreground" : "text-klasse-green")}>{taken(subject.id) ? `Professor na ${busy[subject.id].label}` : `Juntar com ${busy[subject.id].label}`}</span>}</span>
+          <span className={"min-w-0 break-words " + (taken(subject.id) ? "text-muted-foreground" : "")}>{subject.disciplina}{busy?.[subject.id] && <span className={"block text-xs font-normal " + (taken(subject.id) ? "text-muted-foreground" : "text-klasse-green")}>{taken(subject.id) ? `Professor na ${busy[subject.id].short ?? busy[subject.id].label}` : `Juntar com ${busy[subject.id].label}`}</span>}</span>
           <span className="shrink-0 text-xs font-normal text-muted-foreground">{progress.expected === null ? progress.allocated : `${progress.allocated}/${progress.expected}`}</span>
         </li>;
       })}
