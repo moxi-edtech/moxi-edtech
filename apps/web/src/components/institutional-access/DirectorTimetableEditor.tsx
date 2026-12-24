@@ -6,6 +6,7 @@ import {TimetableEditingTools,firstTimetableConflict,TimetableUndoRedo,Timetable
 import {jointPublishLines,postJointDraft,readJointDraft,type JointDraftState} from "@/lib/horarios/shared-lesson-draft";
 import {SharedLessonPreviewPanel} from "@/components/escola/horarios/SharedLessonPreviewPanel";
 import {jointTurmaLabel,withoutSameShift} from "@/lib/horarios/shared-lesson-peers";
+import {timetablePeersOfGrade} from "@/lib/horarios/timetable-roster";
 import {teacherBusyMap} from "@/lib/horarios/teacher-occupancy";
 import {useTeacherOccupancy} from "@/hooks/useTeacherOccupancy";
 import type {SharedLessonCell} from "@/lib/horarios/shared-lesson-cell";
@@ -42,15 +43,20 @@ import {slotsOverlap} from "@/lib/horarios/temporal-conflicts";
 
 const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border min-h-11 px-3 py-2 text-sm font-medium disabled:opacity-50";
 
-async function readTurmaLabels(schoolId:string,yearId:string,ids:ReadonlySet<string>,signal?:AbortSignal):Promise<Record<string,string>>{
+type TimetableOverviewRow=NonNullable<Parameters<typeof jointTurmaLabel>[0]>&{id:string;classe_id?:string|null};
+async function readTimetableOverviewRoster(schoolId:string,yearId:string,signal?:AbortSignal):Promise<TimetableOverviewRow[]>{
  const response=await fetch(`/api/escolas/${encodeURIComponent(schoolId)}/horarios/overview`,{cache:"no-store",signal});
- const body=await response.json(),labels:Record<string,string>={};
- if(!response.ok||!body.ok||body.year?.id!==yearId||!Array.isArray(body.items))return labels;
- for(const row of body.items)if(ids.has(row?.id))labels[row.id]=jointTurmaLabel(row);
+ const body=await response.json();
+ if(!response.ok||!body.ok||body.year?.id!==yearId||!Array.isArray(body.items))return [];
+ return body.items.filter((row:TimetableOverviewRow)=>typeof row?.id==="string");
+}
+async function readTurmaLabels(schoolId:string,yearId:string,ids:ReadonlySet<string>,signal?:AbortSignal):Promise<Record<string,string>>{
+ const rows=await readTimetableOverviewRoster(schoolId,yearId,signal),labels:Record<string,string>={};
+ for(const row of rows)if(ids.has(row.id))labels[row.id]=jointTurmaLabel(row);
  return labels;
 }
 
-export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef,canAssignTeachers=false,canReplaceTeachers=false,canSyncTeacherAssignments=false,onResolveCurriculum,curriculumScope,initialOpen=false,initialRoom=null,initialRoomUpdatedAt=null,title,onBack,compact=false,canFillLoads=false,peers=[],nextTurma,onOpenTurma,pendingIds}:{schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>;canAssignTeachers?:boolean;canReplaceTeachers?:boolean;canSyncTeacherAssignments?:boolean;onResolveCurriculum?:(id:string)=>void;curriculumScope?:{courseId:string;classId:string};initialOpen?:boolean;initialRoom?:string|null;initialRoomUpdatedAt?:string|null;title?:string;onBack?:()=>void;compact?:boolean;
+export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved,closeGuardRef,canAssignTeachers=false,canReplaceTeachers=false,canSyncTeacherAssignments=false,onResolveCurriculum,curriculumScope,initialOpen=false,initialRoom=null,initialRoomUpdatedAt=null,title,onBack,compact=false,canFillLoads=false,peers:providedPeers,nextTurma,onOpenTurma,pendingIds}:{schoolId:string;yearId:string;turmaId:string;onSaved:()=>void;closeGuardRef?:MutableRefObject<(()=>boolean)|null>;canAssignTeachers?:boolean;canReplaceTeachers?:boolean;canSyncTeacherAssignments?:boolean;onResolveCurriculum?:(id:string)=>void;curriculumScope?:{courseId:string;classId:string};initialOpen?:boolean;initialRoom?:string|null;initialRoomUpdatedAt?:string|null;title?:string;onBack?:()=>void;compact?:boolean;
  canFillLoads?:boolean;peers?:readonly {id:string;nome:string}[];nextTurma?:{id:string;nome:string}|null;onOpenTurma?:(id:string)=>void;
  /** Resolução guiada: só primeiras publicações destas turmas. */
  pendingIds?:readonly string[]}){
@@ -62,19 +68,26 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
  const [jointUnread,setJointUnread]=useState(false);
  const actorChanged=useTimetableActorBoundary(snapshot?.actor_id);
  const [items,setItems]=useState<Lesson[]>([]);
- const [jointRosterLabels,setJointRosterLabels]=useState<Record<string,string>>({});
+ // The institutional roster is paginated; exceptional shared times need the same full,
+ // tenant-bound active-year roster as the other entry points. Reuse the label read.
+ const [rosterState,setRosterState]=useState<{scope:string;rows:TimetableOverviewRow[]}|null>(null);
  const jointPeerSignature=[...new Set([...items.flatMap(i=>i.aula_conjunta_turma_id?[i.aula_conjunta_turma_id]:[]),
    ...(snapshot?.joint_candidates??[]).filter(p=>p.joint_with_current).map(p=>p.turma_id),
    ...(jointDraft?.links??[]).map(p=>p.turma_id),...(jointDraft?.publicar??[]).filter(p=>p.turma_id!==turmaId).map(p=>p.turma_id)])].sort().join(",");
+ const rosterScope=open&&!actorChanged&&snapshot?.actor_id&&snapshot.school_id
+   ?JSON.stringify([snapshot.school_id,yearId,turmaId,snapshot.actor_id]):null;
+ const needRoster=providedPeers===undefined||!!jointPeerSignature;
  useEffect(()=>{
-   setJointRosterLabels({});
-   if(!jointPeerSignature||actorChanged)return;
+   if(!rosterScope||!needRoster||!online)return;
    const controller=new AbortController();
-   const ids=new Set([turmaId,...jointPeerSignature.split(",")]);
-   void readTurmaLabels(schoolId,yearId,ids,controller.signal)
-    .then(labels=>{if(!controller.signal.aborted)setJointRosterLabels(labels);}).catch(()=>{/* Existing verified peer labels remain usable offline. */});
+   const [scopeSchool,scopeYear]=JSON.parse(rosterScope) as string[];
+   void readTimetableOverviewRoster(scopeSchool!,scopeYear!,controller.signal)
+     .then(rows=>{if(!controller.signal.aborted)setRosterState({scope:rosterScope,rows});}).catch(()=>{/* No unverified peers. */});
    return ()=>controller.abort();
- },[schoolId,yearId,turmaId,jointPeerSignature,actorChanged]);
+ },[rosterScope,needRoster,online]);
+ const rosterRows=rosterScope&&rosterState?.scope===rosterScope?rosterState.rows:null;
+ const jointRosterLabels=useMemo(()=>Object.fromEntries((rosterRows??[]).map(row=>[row.id,jointTurmaLabel(row)])),[rosterRows]);
+ const peers=useMemo(()=>providedPeers??timetablePeersOfGrade(rosterRows??[],turmaId).map(row=>({id:row.id,nome:jointTurmaLabel(row)})),[providedPeers,rosterRows,turmaId]);
  const occupancy=useTeacherOccupancy(online&&!actorChanged?snapshot?.school_id??schoolId:null,turmaId,yearId,snapshot&&snapshot.revision+":"+snapshot.subjects.map(s=>s.professor_id??"").join());
  // Nome completo da turma, com curso e turno; o nome gravado só serve se nada mais chegou.
  const occupancyNames=useMemo(()=>new Map((occupancy?.turmas??[]).map(row=>[row.id,jointTurmaLabel(row)])),[occupancy]);

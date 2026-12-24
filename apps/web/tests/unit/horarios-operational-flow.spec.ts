@@ -547,3 +547,15 @@ test("director timetable roster opens the existing modal locally under the insti
  assert.match(host,/<ModalShell open size="workspace" mobileFullscreen title=\{jointTurmaLabel\(timetableTurma\)\}/);
  assert.match(host,/onRestoreFocus=\{\(\)=>\{const trigger=timetableTriggerRef.current/);
 });
+
+test("all timetable editors share the tenant/year-scoped peer roster for exceptional times",()=>{
+ const editor=readFileSync("src/components/institutional-access/DirectorTimetableEditor.tsx","utf8");
+ assert.match(editor,/body.year\?\.id!==yearId/);
+ assert.match(editor,/snapshot\.actor_id&&snapshot\.school_id/);
+ assert.match(editor,/JSON\.stringify\(\[snapshot\.school_id,yearId,turmaId,snapshot\.actor_id\]\)/);
+ assert.match(editor,/rosterState\?\.scope===rosterScope\?rosterState\.rows:null/);
+ assert.match(editor,/providedPeers\?\?timetablePeersOfGrade\(rosterRows\?\?\[\],turmaId\)/);
+ assert.match(editor,/ExceptionalTimeQuickEditor[^\n]*peers=\{peers\}/);
+ // No new grant: the existing caller's permission remains the only control.
+ assert.match(editor,/canFillLoads=false/);
+});
