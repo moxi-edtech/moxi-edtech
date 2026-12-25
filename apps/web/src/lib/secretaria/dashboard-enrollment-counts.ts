@@ -40,7 +40,8 @@ export async function getLiveSecretariaAcademicCounts(
       .from("turmas")
       .select("id", { count: "exact", head: true })
       .eq("escola_id", escolaId)
-      .eq("ano_letivo_id", anoLetivoId),
+      .eq("ano_letivo_id", anoLetivoId)
+      .eq("status_validacao", "ativo"),
   ]);
 
   if (total.error) throw total.error;

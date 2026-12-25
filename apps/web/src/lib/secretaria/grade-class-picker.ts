@@ -45,6 +45,7 @@ export async function listGradeTurmas(
     .select("id,nome,turno")
     .eq("escola_id", escolaId)
     .eq("session_id", anoLetivoId)
+    .eq("status_validacao", "ativo")
     .order("nome", { ascending: true })
     .order("id", { ascending: true })
     .range(offset, offset + GRADE_TURMAS_PAGE_SIZE);

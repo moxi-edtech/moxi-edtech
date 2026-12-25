@@ -101,7 +101,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
 
   const [turmas, classes, disciplines, teachers] = await Promise.all([
     loadOptions((start, end) => db.from('turmas').select('id,nome,turno,ano_letivo,session_id,classe_id')
-      .eq('escola_id', escola).order('ano_letivo', { ascending: false }).order('nome').order('id').range(start, end)),
+      .eq('escola_id', escola).eq('status_validacao', 'ativo').order('ano_letivo', { ascending: false }).order('nome').order('id').range(start, end)),
     institutionalRead ? Promise.resolve({data:[],error:null}) : loadOptions((start, end) => db.from('classes').select('id,nome,numero').eq('escola_id', escola)
       .order('numero').order('nome').order('id').range(start, end)),
     loadOptions((start, end) => db.from('disciplinas_catalogo').select('id,nome,curso_matriz!curso_matriz_disciplina_id_fkey!inner(escola_id)')
@@ -130,7 +130,7 @@ export default async function GradeOverview({ escolaParam: idParam, search, port
     loadOptions((start, end) => {
       let query = db.from('turma_disciplinas')
         .select('id,turma_id,professor_id,turmas!inner(escola_id,classe_id,ano_letivo),curso_matriz!inner(escola_id,disciplina_id)')
-        .eq('escola_id', escola).eq('turmas.escola_id', escola).eq('curso_matriz.escola_id', escola);
+        .eq('escola_id', escola).eq('turmas.escola_id', escola).eq('turmas.status_validacao', 'ativo').eq('curso_matriz.escola_id', escola);
       if (ano !== undefined) query = query.eq('turmas.ano_letivo', ano);
       if (classe) query = query.eq('turmas.classe_id', classe);
       if (turma) query = query.eq('turma_id', turma);

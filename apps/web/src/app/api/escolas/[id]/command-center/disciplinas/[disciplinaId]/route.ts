@@ -214,7 +214,7 @@ async function readExplorer(
       requestedTurmaIds.length
         ? supabase.from("turmas")
           .select("id,nome,turno,ano_letivo,ano_letivo_id,classes(id,nome),cursos(id,nome)")
-          .eq("escola_id", escolaId).in("id", requestedTurmaIds)
+          .eq("escola_id", escolaId).eq("status_validacao", "ativo").in("id", requestedTurmaIds)
         : Promise.resolve({ data: [] as TurmaRow[], error: null }),
       relevantMatrix.some((row) => row.curso_id)
         ? supabase.from("cursos").select("id,nome").eq("escola_id", escolaId)

@@ -39,7 +39,8 @@ export async function GET(request: Request) {
       .from("turmas")
       .select("id, nome")
       .eq("escola_id", escolaId)
-      .eq("session_id", anoAtivo.id);
+      .eq("session_id", anoAtivo.id)
+      .eq("status_validacao", "ativo");
 
     if (turmasError) throw turmasError;
 
