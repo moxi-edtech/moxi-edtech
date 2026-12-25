@@ -23,12 +23,12 @@ try{
  assert.equal(await busy.count(),2);assert.equal(await slot("Segunda-tempo-1").getByRole("button").count(),0,"não oferece colocar");
  assert.equal(await notice.count(),0,"sem tentativa não há aviso");
  await shot("ocupado");
- // Preencher salta os tempos ocupados.
- await page.getByRole("button",{name:/^Preencher tempos livres/}).click();
+ // Faltam 5 tempos: coloca só esses, um por dia, e salta as horas ocupadas do professor.
+ await page.getByRole("button",{name:"Colocar os 5 que faltam",exact:true}).click();
+ assert.equal(await page.getByRole("dialog").getByRole("listitem").count(),5);await shot("carga");
  await page.getByRole("button",{name:/^Aplicar/}).click();
- const filled=await grid();
- assert.ok(Object.values(filled).includes("d0"));
- assert.ok(!filled["Segunda-tempo-1"]&&!filled["Terça-tempo-1"],"preenchimento não cria choque");
+ assert.deepEqual(Object.entries(await grid()).filter(([,id])=>id==="d0").map(([key])=>key).sort(),["Quarta-tempo-1","Quinta-tempo-1","Segunda-tempo-2","Sexta-tempo-1","Terça-tempo-2"]);
+ assert.equal(await page.getByRole("button",{name:/que faltam?$|^Preencher/}).count(),0,"carga completa: nada para colocar");
 
  // Tentar por qualquer caminho avisa, não coloca, e a disciplina continua na mão.
  const said=async(day,why)=>{await notice.waitFor();assert.match(await notice.textContent(),new RegExp("já dá aula à 11ª Turma A"+day+", neste horário\\."),why);assert.equal(await notice.count(),1);};
@@ -68,6 +68,34 @@ try{
  await clash.getByRole("button",{name:/^Acções da aula/}).click();
  assert.match(await page.locator("[data-lesson-conflict]").textContent(),/já dá aula à 11ª Turma A\. Terça, neste horário\./);
  await shot("choque");
+ // Remanejar: só as horas em que a turma e o professor estão livres; um clique muda a aula.
+ const aqui=page.getByRole("button",{name:/^Mover aqui/});
+ assert.equal(await aqui.count(),27,"30 tempos, menos 2 com aula e menos 1 com o professor ocupado");
+ assert.equal(await slot("Segunda-tempo-1").getByRole("button",{name:/^Mover aqui/}).count(),0);
+ await slot("Quarta-tempo-1").getByRole("button",{name:/^Mover aqui/}).click();
+ let agora=await grid();assert.equal(agora["Quarta-tempo-1"],"d0");assert.ok(!agora["Terça-tempo-1"]);assert.equal(agora["Terça-tempo-2"],"d1");
+ assert.equal(await page.getByLabel("Conflito").count(),0);assert.equal(await aqui.count(),0);
+ // Uma aula sem choque abre sem sugestões.
+ await slot("Terça-tempo-2").getByRole("button",{name:/^Acções da aula/}).click();
+ assert.equal(await aqui.count(),0);assert.equal(await page.locator("[data-lesson-hint]").count(),0);
+ // Sem hora comum, diz-se.
+ await page.goto(url+"&choque&cheio");await slot("Terça-tempo-1").getByRole("button",{name:/^Acções da aula/}).click();
+ assert.match(await page.locator("[data-lesson-hint]").textContent(),/não têm outra hora livre em comum/);assert.equal(await aqui.count(),0);
+ // Turno oposto: as horas propostas aparecem, mesmo em linhas que estavam escondidas por não terem aula.
+ await page.goto(url+"&tarde");await slot("Terça-tempo-7").waitFor();assert.equal(await slot("Terça-tempo-8").count(),0,"sem aula, a linha fica escondida");
+ await slot("Terça-tempo-7").getByRole("button",{name:/^Acções da aula/}).click();
+ await slot("Terça-tempo-8").getByRole("button",{name:/^Mover aqui/}).waitFor();assert.equal(await aqui.count(),9,"10 tempos da tarde, menos o da própria aula");await shot("turno-oposto");
+ await page.keyboard.press("Escape");assert.equal(await slot("Terça-tempo-8").count(),0,"fechar volta a esconder");
+ await slot("Terça-tempo-7").getByRole("button",{name:/^Acções da aula/}).click();await slot("Terça-tempo-8").getByRole("button",{name:/^Mover aqui/}).click();
+ agora=await grid();assert.equal(agora["Terça-tempo-8"],"d4");assert.ok(!agora["Terça-tempo-7"]);
+ // Telemóvel: a mesma lista de horas, num só campo.
+ await page.setViewportSize({width:390,height:844});await page.goto(url+"&choque");await page.getByRole("button",{name:"Por dia"}).click();await page.getByRole("button",{name:"Terça",exact:true}).click();
+ const para=page.locator("[data-relocate]");assert.equal(await para.locator("option").count(),28);
+ assert.equal(await para.locator('option[value="Segunda-tempo-1"]').count(),0);await shot("remanejar-telemovel");
+ assert.equal(await slot("Terça-tempo-1").getByRole("button",{name:"Mover aula"}).count(),0,"um só caminho para mover");
+ await para.selectOption("Quarta-tempo-1");
+ agora=await grid();assert.equal(agora["Quarta-tempo-1"],"d0");assert.ok(!agora["Terça-tempo-1"]);await page.getByRole("heading",{name:"Quarta"}).waitFor();
+ await page.setViewportSize({width:1440,height:1000});
 
  // Mesma disciplina: juntar, num só clique.
  await page.goto(url);await card(1).click();
