@@ -4,7 +4,7 @@ import { useMemo, useState, useEffect } from "react";
 import { format, parseISO } from "date-fns";
 import { usePathname, useSearchParams } from "next/navigation";
 import { buildStudentPortalHref } from "@/lib/navigation";
-import { usePortalSWR } from "@/components/aluno/usePortalSWR";
+import { usePortalReadEpoch, usePortalSWR } from "@/components/aluno/usePortalSWR";
 import { RematriculaBanner } from "@/components/aluno/home/RematriculaBanner";
 import { motion } from "framer-motion";
 import { CircularProgressbar, buildStyles } from "react-circular-progressbar";
@@ -42,9 +42,17 @@ type AcademicEvent = { id: string; nome: string; data_inicio: string; data_fim: 
 const money = new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 });
 
 export function TabHome() {
+  const epoch = usePortalReadEpoch();
+  const searchParams = useSearchParams();
+  const studentId = searchParams?.get("aluno") ?? null;
+  if (epoch === null) return <div role="status" aria-label="A carregar início" className="h-32 animate-pulse rounded-xl border border-border bg-card" />;
+  if (epoch === 0) return <p role="status">Inicie sessão para consultar o portal.</p>;
+  return <HomeForStudent key={JSON.stringify([epoch, studentId])} studentId={studentId} />;
+}
+
+function HomeForStudent({ studentId }: { studentId: string | null }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const studentId = useMemo(() => searchParams?.get("aluno") ?? null, [searchParams]);
   const searchValue = searchParams?.toString() ?? "";
   const href = (target: string) => buildStudentPortalHref(pathname, searchValue, target);
 
@@ -56,7 +64,7 @@ export function TabHome() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const query = studentId ? `?studentId=${studentId}` : "";
+  const query = studentId ? `?studentId=${encodeURIComponent(studentId)}` : "";
 
   const statusReq = usePortalSWR({
     key: `home-status-${studentId ?? "default"}`,
@@ -90,6 +98,7 @@ export function TabHome() {
     url: `/api/aluno/home/academic-events${query}`,
     intervalMs: 120000,
     parse: (payload) => (payload as { items?: AcademicEvent[] }).items ?? [],
+    onError: () => setLoading(false),
     onData: (data) => {
         setEvents(data);
         setLoading(false);

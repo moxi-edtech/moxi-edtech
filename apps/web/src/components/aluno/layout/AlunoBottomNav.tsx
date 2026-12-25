@@ -2,7 +2,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import { PortalBottomNav, type PortalBottomNavItem } from "@/components/layout/klasse/PortalBottomNav";
-import { preloadPortalData } from "../usePortalSWR";
+import { preloadPortalData, usePortalReadEpoch } from "../usePortalSWR";
 
 type NavItem = {
   href: string;
@@ -24,6 +24,7 @@ const matchesRoute = (item: NavItem, activePath: string) =>
   (item.path ? activePath === item.path || activePath.startsWith(item.path + "/") : false);
 
 export function AlunoBottomNav({ items, activePath, withAlunoParam }: Props) {
+  usePortalReadEpoch();
   const mainItems = items.slice(0, 4);
   const drawerItems = items.slice(4);
   const active = items.filter(item => matchesRoute(item, activePath)).sort((a,b) => (b.path ?? b.href).length - (a.path ?? a.href).length)[0];
