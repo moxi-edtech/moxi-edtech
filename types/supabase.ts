@@ -27034,6 +27034,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      financeiro_caixa_dia: {
+        Args: { p_ano_letivo_id?: string | null; p_dia: string; p_escola_id: string }
+        Returns: Json
+      }
       financeiro_fecho_aprovar: {
         Args: {
           p_aprovacao: string

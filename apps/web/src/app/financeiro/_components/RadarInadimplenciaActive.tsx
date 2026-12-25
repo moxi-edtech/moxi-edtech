@@ -155,7 +155,6 @@ export default function RadarInadimplenciaActive({
   const searchParams = useSearchParams();
   const academicYearId = searchParams?.get("ano_letivo_id");
   const [resolvedYear, setResolvedYear] = useState<string | null>(null);
-  const [kpisAvailable, setKpisAvailable] = useState(false);
   const [reportAvailable, setReportAvailable] = useState(false);
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
@@ -163,19 +162,10 @@ export default function RadarInadimplenciaActive({
   const { success, error } = useToast();
   const [dados, setDados] = useState<RadarEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [resumo, setResumo] = useState<{
-    matriculados: { total: number };
-    inadimplencia: { total: number; percentual: number };
-    risco: { total: number };
-    confirmados: { total: number; valor?: number };
-    pendentes: { total: number; valor?: number };
-  }>({
-    matriculados: { total: 0 },
-    inadimplencia: { total: 0, percentual: 0 },
-    risco: { total: 0 },
-    confirmados: { total: 0 },
-    pendentes: { total: 0 },
-  });
+  // null = não foi possível ler. Nunca confundir com zero.
+  const [resumo, setResumo] = useState<{ inadimplencia: number; alunos_inadimplentes: number; alunos_em_dia: number } | null>(null);
+  const [falhou, setFalhou] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [filtroTexto, setFiltroTexto] = useState("");
@@ -202,7 +192,8 @@ export default function RadarInadimplenciaActive({
   useEffect(() => {
     setRascunhos([]);
     setResolvedYear(null);
-    setKpisAvailable(false);
+    setResumo(null);
+    setFalhou(false);
     setReportAvailable(false);
     setSelectedIds(new Set());
     const fetchDados = async () => {
@@ -214,7 +205,7 @@ export default function RadarInadimplenciaActive({
         const contextQuery = params.size ? `?${params}` : "";
         const [radarRes, dashRes, cobrancasRes] = await Promise.all([
           fetch(`/api/financeiro/radar${contextQuery}`, { cache: "no-store" }),
-          fetch(`/api/financeiro${contextQuery}`, { cache: "no-store" }),
+          fetch(`/api/financeiro/dashboard/resumo${contextQuery}`, { cache: "no-store" }),
           fetch(`/api/financeiro/cobrancas/resumo${contextQuery}`, { cache: "no-store" }),
         ]);
 
@@ -225,6 +216,7 @@ export default function RadarInadimplenciaActive({
             radarRes.statusText
           );
           setDados([]);
+          setFalhou(true);
         } else {
           const json = await radarRes.json();
           setResolvedYear(json?.context?.mode === "CURRENT" ? json.context.anoLetivoId : null);
@@ -254,17 +246,8 @@ export default function RadarInadimplenciaActive({
           setDados(mapped);
         }
 
-        if (dashRes?.ok) {
-          const r = await dashRes.json();
-          setKpisAvailable(true);
-          setResumo({
-            matriculados: r?.matriculados ?? { total: 0 },
-            inadimplencia: r?.inadimplencia ?? { total: 0, percentual: 0 },
-            risco: r?.risco ?? { total: 0 },
-            confirmados: r?.confirmados ?? { total: 0 },
-            pendentes: r?.pendentes ?? { total: 0 },
-          });
-        }
+        const dash = dashRes.ok ? await dashRes.json().catch(() => null) : null;
+        setResumo(dash?.ok ? dash.data : null);
 
         if (cobrancasRes?.ok) {
           const cobrancasJson = await cobrancasRes.json();
@@ -284,13 +267,14 @@ export default function RadarInadimplenciaActive({
       } catch (err) {
         console.error("Erro ao buscar Radar:", err);
         setDados([]);
+        setFalhou(true);
       } finally {
         setLoading(false);
       }
     };
 
     fetchDados();
-  }, [academicYearId, schoolId]);
+  }, [academicYearId, schoolId, tentativa]);
 
   useEffect(() => {
     if (!onSelectionChange) return;
@@ -405,11 +389,7 @@ export default function RadarInadimplenciaActive({
     }
   };
 
-  const totalEmRisco = dados.reduce(
-    (acc, curr) => acc + curr.valor_divida,
-    0
-  );
-  const potencialRecuperacao = Math.floor(totalEmRisco * 0.7); // 70% estimado
+  const potencialRecuperacao = resumo ? Math.floor(resumo.inadimplencia * 0.7) : null; // 70% estimado
 
   // Sem `max-w-6xl mx-auto`: este componente vive dentro de uma coluna `lg:col-span-2`
   // da página, e centrar-se a si próprio desalinhava-o da grelha.
@@ -419,27 +399,27 @@ export default function RadarInadimplenciaActive({
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-slate-900">
-            {kpisAvailable ? resumo.inadimplencia.total : "—"}
+            {resumo?.alunos_inadimplentes ?? "—"}
           </div>
-          <div className="text-sm text-muted-foreground">Alunos pendentes (escola)</div>
+          <div className="text-sm text-muted-foreground">Alunos em atraso</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-[#7A5200]">
-            {mounted ? totalEmRisco.toLocaleString("pt-AO") : "—"} Kz
+            {mounted && resumo ? `${resumo.inadimplencia.toLocaleString("pt-AO")} Kz` : "—"}
           </div>
-          <div className="text-sm text-slate-500">Total em Risco</div>
+          <div className="text-sm text-muted-foreground">Valor em atraso</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-[#1F6B3B]">
-            {mounted ? potencialRecuperacao.toLocaleString("pt-AO") : "—"} Kz
+            {mounted && potencialRecuperacao !== null ? `${potencialRecuperacao.toLocaleString("pt-AO")} Kz` : "—"}
           </div>
           <div className="text-sm text-slate-500">Potencial Recuperação</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="text-xl font-bold text-slate-900">
-            {kpisAvailable ? resumo.matriculados.total : "—"}
+            {resumo?.alunos_em_dia ?? "—"}
           </div>
-          <div className="text-sm text-muted-foreground">Matriculados (escola)</div>
+          <div className="text-sm text-muted-foreground">Alunos em dia</div>
         </div>
       </div>
 
@@ -450,7 +430,7 @@ export default function RadarInadimplenciaActive({
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
         <div>
           <p className="text-sm font-semibold text-slate-900">
-            {dados.length} alunos pendentes • {selectedIds.size} selecionados
+            {falhou ? "Lista indisponível" : resumo && resumo.alunos_inadimplentes > dados.length ? `As ${dados.length} maiores dívidas de ${resumo.alunos_inadimplentes} alunos` : `${dados.length} alunos em atraso`} • {selectedIds.size} selecionados
           </p>
         </div>
 
@@ -643,6 +623,15 @@ export default function RadarInadimplenciaActive({
                   <td colSpan={8} className="p-8 text-center text-slate-500">
                     <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />
                     Carregando devedores...
+                  </td>
+                </tr>
+              ) : falhou ? (
+                <tr>
+                  <td colSpan={8} className="p-8 text-center text-foreground">
+                    <p role="alert">Não foi possível carregar os atrasos.</p>
+                    <button type="button" onClick={() => setTentativa((n) => n + 1)} className="mt-3 min-h-11 rounded-xl border border-border px-4 text-sm font-semibold hover:bg-muted">
+                      Tentar novamente
+                    </button>
                   </td>
                 </tr>
               ) : dadosFiltrados.length === 0 ? (

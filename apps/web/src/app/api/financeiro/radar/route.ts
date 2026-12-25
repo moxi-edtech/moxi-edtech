@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { requireRoleInSchool } from "@/lib/authz";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
+import { todayLuanda } from "@/lib/secretaria/expediente";
 import {
   AcademicYearContextError,
   resolveAcademicYearContext,
 } from "@/lib/academic-year/context";
 
 export const dynamic = "force-dynamic";
+
+// Alunos por consulta, da maior dívida para a menor. Com até 11 propinas cada, cabe numa resposta.
+const MAX_ALUNOS = 80;
 
 function parseMonthRange(monthRef: string) {
   const match = monthRef.match(/^(\d{4})-(\d{2})$/);
@@ -53,6 +59,13 @@ export async function GET(req: Request) {
       operation: "READ",
     });
     const { escolaId } = context;
+    // A vista devolve zero linhas a quem não tem acesso: recusar, nunca mostrar «sem dívidas».
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: s as any,
+      escolaId,
+      roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP],
+    });
+    if (roleError) return roleError;
     const { data: academicYearRow, error: academicYearError } = await s
       .from("anos_letivos")
       .select("ano, data_inicio, data_fim")
@@ -67,6 +80,7 @@ export async function GET(req: Request) {
     // Apenas precisamos garantir que a chamada é autenticada. O período do ano
     // letivo é aplicado abaixo; não usamos uma lista gigante de IDs de mensalidade,
     // que pode ultrapassar o limite da URL do PostgREST e resultar em 400.
+    let propinasDoAno: Set<string> | null = null;
     let query = s
       .from("vw_radar_inadimplencia")
       .select(
@@ -93,20 +107,44 @@ export async function GET(req: Request) {
       query = query
         .gte("data_vencimento", monthRange.start)
         .lte("data_vencimento", monthRange.end);
+      query = applyKf2ListInvariants(query, {
+        defaultLimit: 50,
+        order: [
+          { column: "data_vencimento", ascending: false },
+          { column: "mensalidade_id", ascending: false },
+        ],
+        tieBreakerColumn: "mensalidade_id",
+      });
     } else {
+      const { data: devedores, error: devedoresError } = await (s as any)
+        .from("vw_financeiro_inadimplencia_top_ano")
+        .select("aluno_id")
+        .eq("escola_id", escolaId)
+        .eq("ano_letivo_id", context.anoLetivoId)
+        .order("valor_em_atraso", { ascending: false })
+        .order("aluno_id")
+        .limit(MAX_ALUNOS);
+      if (devedoresError) throw devedoresError;
+      const alunos = (devedores ?? []).map((row: any) => row.aluno_id as string);
+      // O ano da propina é o da matrícula, como no painel: há propinas que vencem antes de o ano começar.
+      const { data: propinas, error: propinasError } = await s
+        .from("mensalidades")
+        .select("id, data_vencimento, matriculas!inner(session_id)")
+        .eq("escola_id", escolaId)
+        .eq("matriculas.session_id", context.anoLetivoId)
+        .in("aluno_id", alunos)
+        .in("status", ["pendente", "pago_parcial"])
+        .lt("data_vencimento", todayLuanda())
+        .order("data_vencimento");
+      if (propinasError) throw propinasError;
+      propinasDoAno = new Set((propinas ?? []).map((row) => row.id));
       query = query
-        .gte("data_vencimento", academicYearRow.data_inicio)
-        .lte("data_vencimento", academicYearRow.data_fim);
+        .in("aluno_id", alunos)
+        .gte("data_vencimento", propinas?.[0]?.data_vencimento ?? academicYearRow.data_inicio)
+        .lte("data_vencimento", propinas?.[propinas.length - 1]?.data_vencimento ?? academicYearRow.data_fim)
+        .order("data_vencimento", { ascending: false })
+        .order("mensalidade_id", { ascending: false });
     }
-
-    query = applyKf2ListInvariants(query, {
-      defaultLimit: 50,
-      order: [
-        { column: "data_vencimento", ascending: false },
-        { column: "mensalidade_id", ascending: false },
-      ],
-      tieBreakerColumn: "mensalidade_id",
-    });
 
     const { data, error } = await query;
 
@@ -115,7 +153,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
 
-    const items = (data ?? []) as any[];
+    const items = ((data ?? []) as any[]).filter((row) => !propinasDoAno || propinasDoAno.has(row.mensalidade_id));
     const riscoPeso: Record<string, number> = {
       critico: 3,
       atencao: 2,
