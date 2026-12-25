@@ -1,0 +1,51 @@
+name: Director Geral load fill authority (PG17)
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/horario_cargas_director_geral_authority_v1.sql'
+      - 'supabase/ops/tests/horario_cargas_director_geral_*.sql'
+      - 'supabase/ops/candidates/institutional_membership_authority.sql'
+      - 'supabase/migrations/20261120121000_fix_horario_auto_configurar_cargas.sql'
+      - '.github/workflows/horario-cargas-director-geral-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  director-fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: cargas_director_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: cargas_director_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reproduce exact installed denial and certify the scoped candidate
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = cargas_director_fixture
+          psql -XAt -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int BETWEEN 170000 AND 179999" | grep -qx t
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horario_cargas_director_geral_fixture.sql
+          # Use the real canonical context, not a mock grant of that function.
+          python3 - <<'PY' | psql -X -v ON_ERROR_STOP=1
+          import re
+          from pathlib import Path
+          source=Path('supabase/ops/candidates/institutional_membership_authority.sql').read_text()
+          match=re.search(r'CREATE OR REPLACE FUNCTION klasse_private\.institutional_membership_context\([\s\S]*?\bAS\s+(\$\w*\$)[\s\S]*?\1\s*;',source,re.I)
+          assert match, 'missing canonical context'
+          print(match.group(0))
+          PY
+          psql -XAt -v ON_ERROR_STOP=1 -c "SELECT md5(prosrc) FROM pg_proc WHERE oid='klasse_private.institutional_membership_context(uuid,boolean,text[])'::regprocedure" | grep -qx 491971b62428546b0a8c7958005b1f07
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/horario_cargas_director_geral_assert.sql
