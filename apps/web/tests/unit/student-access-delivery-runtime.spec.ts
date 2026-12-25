@@ -29,6 +29,8 @@ test("email sends signed invitation only; provider acceptance precedes persisten
  assert.equal(mail.to,"test@example.invalid");
  assert.match(mail.idempotencyKey,/^student-access-delivery:notification-test:[a-f0-9]{24}$/);
  assert.match(mail.html,/&lt;Synthetic School&gt;/);
+ assert.match(mail.html,/max-width:560px/);
+ assert.match(mail.html,/KLASSE · Plataforma de Gestão Escolar/);
  assert.doesNotMatch(mail.text,/BI-TEST/);
  const url=new URL(mail.text.split("\n").at(-1));
  assert.equal(url.pathname,"/ativar-acesso");

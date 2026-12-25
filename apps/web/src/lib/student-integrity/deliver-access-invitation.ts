@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { buildKlasseEmailHtml } from "../email-layout";
 type Student = {
   usuario_auth_id?: string | null;
   profile_id?: string | null;
@@ -30,7 +31,6 @@ type Dependencies = {
   sendWhatsapp: (chatId:string,text:string,id:string) => Promise<string>;
   persist: (result:{providerId:string|null;sentAt:string;destination:string;payload:{delivery_contract:2;activation_version?:2;token_hash?:string}}) => Promise<void>;
 };
-const escape=(value:string)=>value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 
 /** The claimed outbox event owns delivery. Never generate or persist a password. */
 export async function deliverStudentAccessInvitation(input:Input,deps:Dependencies) {
@@ -58,7 +58,7 @@ export async function deliverStudentAccessInvitation(input:Input,deps:Dependenci
   let providerId:string|null;
   if(canal==="email"){
     const sent=await deps.sendEmail({to:destino,subject:"KLASSE · Acesso ao Portal do Aluno",text,
-      html:`<p>${escape(message).replace(/\n/g,"<br>")}</p><p><a href="${escape(link)}">Aceder ao Portal do Aluno</a></p>`,
+      html:buildKlasseEmailHtml({title:"Acesso ao Portal do Aluno",text:message,action:{label:"Aceder ao Portal do Aluno",url:link}}),
       idempotencyKey: tokenHash ? `student-access-delivery:${notificationId}:${tokenHash.slice(0,24)}` : `student-access-delivery:${notificationId}`});
     if(!sent.ok) throw new Error("STUDENT_ACCESS_EMAIL_FAILED");
     providerId=sent.id??null;

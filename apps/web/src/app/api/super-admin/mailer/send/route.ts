@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { supabaseServer } from "@/lib/supabaseServer"
-import { sendMail } from "@/lib/mailer"
+import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer"
 import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess"
 
 export async function POST(req: Request) {
@@ -31,7 +31,8 @@ export async function POST(req: Request) {
     const bcc = formData.get("bcc") as string
     const subject = formData.get("subject") as string
     const message = formData.get("message") as string
-    const isHtml = formData.get("isHtml") === "true"
+    // Sem passthrough de HTML: a mensagem é sempre texto escapado dentro
+    // do shell KLASSE, mesmo quando o formulário pede isHtml.
 
     if (!to || !subject || !message) {
       return NextResponse.json({ ok: false, error: "Campos obrigatórios ausentes (Para, Assunto, Mensagem)" }, { status: 400 })
@@ -59,7 +60,7 @@ export async function POST(req: Request) {
       cc: ccList,
       bcc: bccList,
       subject,
-      html: isHtml ? message : `<div style="white-space: pre-wrap; font-family: sans-serif;">${message}</div>`,
+      html: buildKlasseEmailHtml({ title: subject, text: message }),
       text: message,
       attachments
     })
