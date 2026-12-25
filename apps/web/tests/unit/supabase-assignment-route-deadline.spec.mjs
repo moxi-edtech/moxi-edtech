@@ -2,17 +2,18 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { registerHooks } from 'node:module'
+import { readFileSync } from 'node:fs'
+import ts from 'typescript'
 import { performance } from 'node:perf_hooks'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-// Isolate loader hooks from the repository-wide tsx test runner. The child
-// runs with native TypeScript transforms and only synthetic configuration.
+// Run the real sources in a credential-free child, with the same TypeScript
+// compiler on both the Node 20 and Node 24 CI lanes. No runtime loader hooks.
 if (process.env.KLASSE_ASSIGNMENT_DEADLINE_CHILD !== '1') {
   test('assignment GET loopback transport contract', { timeout: 35000 }, () => {
     const child = spawnSync(process.execPath, [
-      '--experimental-transform-types', '--test', fileURLToPath(import.meta.url),
+      '--test', fileURLToPath(import.meta.url),
     ], {
       env: { PATH: process.env.PATH, KLASSE_ASSIGNMENT_DEADLINE_CHILD: '1' },
       encoding: 'utf8', timeout: 32000,
@@ -58,7 +59,6 @@ test('assignment GET maps a stalled membership read to recoverable 503; fresh GE
     res.writeHead(500)
     res.end('unexpected')
   })
-  let hooks
   try {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
@@ -69,10 +69,30 @@ test('assignment GET maps a stalled membership read to recoverable 503; fresh GE
     const deadline = new URL('../../src/lib/supabase-read-deadline.ts', import.meta.url).href
     const refresh = new URL('../../../../packages/auth-middleware/src/refresh-singleflight.ts', import.meta.url).href
     const stub = (code) => 'data:text/javascript,' + encodeURIComponent(code)
+    // Compile unchanged source bodies. Only the route's static import
+    // specifiers are redirected to the explicitly enumerated boundaries.
+    const compile = (url, imports = new Map()) => {
+      const source = readFileSync(new URL(url), 'utf8')
+      const out = ts.transpileModule(source, {
+        fileName: fileURLToPath(url),
+        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+        transformers: { before: [context => file => ts.visitNode(file, function visit(node) {
+          if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+            const specifier = node.moduleSpecifier.text
+            assert.ok(imports.has(specifier), 'unmapped import: ' + specifier)
+            return context.factory.updateImportDeclaration(node, node.modifiers, node.importClause,
+              context.factory.createStringLiteral(imports.get(specifier)), node.attributes)
+          }
+          return ts.visitEachChild(node, visit, context)
+        })] },
+      })
+      return stub(out.outputText)
+    }
+    const refreshModule = compile(refresh)
     const boundaries = new Map([
       ['next/server', stub('export const NextResponse = { json: (body, init) => Response.json(body, init) }')],
-      ['@/lib/supabase-read-deadline', deadline],
-      ['@/lib/supabaseServer', stub(`import { createAuthRefreshFetch } from ${JSON.stringify(refresh)};
+      ['@/lib/supabase-read-deadline', compile(deadline)],
+      ['@/lib/supabaseServer', stub(`import { createAuthRefreshFetch } from ${JSON.stringify(refreshModule)};
         export async function supabaseServerTyped(signal) {
           const origin = ${JSON.stringify(origin)};
           const upstream = createAuthRefreshFetch(origin, fetch, signal);
@@ -100,12 +120,7 @@ test('assignment GET maps a stalled membership read to recoverable 503; fresh GE
       ['@/lib/academico/verify-canonical-periods-read', stub('export class CanonicalPeriodReadError extends Error {}')],
       ['@/lib/academico/read-verified-academic-trimesters', stub('export function readVerifiedAcademicTrimesters(){throw Error("unexpected fallback")}')],
     ])
-    hooks = registerHooks({ resolve(specifier, context, next) {
-      if (context.parentURL === route && boundaries.has(specifier))
-        return { url: boundaries.get(specifier), shortCircuit: true }
-      return next(specifier, context)
-    } })
-    const { GET } = await import(route)
+    const { GET } = await import(compile(route, boundaries))
     const params = { params: Promise.resolve({ id: 'synthetic-turma' }) }
     const request = school => new Request('http://localhost/api/secretaria/turmas/synthetic-turma/disciplinas?view=atribuicoes&escola_id=' + school)
     stalled = true
@@ -137,7 +152,6 @@ test('assignment GET maps a stalled membership read to recoverable 503; fresh GE
     ])
     console.log('assignment GET evidence: HTTP 503 at ' + elapsed + ' ms, socket closed, next 200, foreign 403')
   } finally {
-    hooks?.deregister()
     server.closeAllConnections()
     await new Promise(r => server.close(() => r()))
   }
