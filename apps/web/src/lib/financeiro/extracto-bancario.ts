@@ -1,14 +1,16 @@
-import { createHash } from "node:crypto";
 import * as XLSX from "xlsx";
 
 type Celula = string | number | boolean | null | undefined;
 
 export type MovimentoExtracto = {
+  /** Linha no ficheiro: com o ficheiro, identifica o movimento. */
+  linha: number;
   data: string;
   descricao: string;
   referencia: string;
   valor: number;
   tipo: "credito" | "debito";
+  saldo: number | null;
   original: Record<string, unknown>;
 };
 
@@ -23,6 +25,7 @@ const COLUNAS = {
   valor: ["valor", "amount", "montante", "importancia", "valor do movimento"],
   credito: ["credito", "creditos", "credit", "entradas", "valor credito"],
   debito: ["debito", "debitos", "debit", "saidas", "valor debito"],
+  saldo: ["saldo", "balance", "saldo contabilistico", "saldo apos movimento"],
 } as const;
 type Coluna = keyof typeof COLUNAS;
 
@@ -81,6 +84,21 @@ export function lerData(v: Celula): string | null {
   return t.toISOString().slice(0, 10);
 }
 
+/** Escolhe o separador pela linha dos títulos: as descrições também podem ter `;` ou `,`. */
+function separadorCsv(texto: string): string {
+  const topo = texto.split(/\r\n|\n|\r/, 60).join("\n");
+  let melhor = { FS: ";", colunas: 0 };
+  for (const FS of [";", "\t", ","]) {
+    const livro = XLSX.read(topo, { type: "string", raw: true, FS });
+    const linhas = XLSX.utils.sheet_to_json<Celula[]>(livro.Sheets[livro.SheetNames[0]], { header: 1, raw: true, defval: null });
+    for (const linha of linhas.slice(0, 40)) {
+      const colunas = Object.keys(localizarColunas(linha) ?? {}).length;
+      if (colunas > melhor.colunas) melhor = { FS, colunas };
+    }
+  }
+  return melhor.FS;
+}
+
 function lerCelulas(ficheiro: Uint8Array, extensao: string): Celula[][] {
   let livro: XLSX.WorkBook;
   if (extensao === "csv") {
@@ -90,10 +108,9 @@ function lerCelulas(ficheiro: Uint8Array, extensao: string): Celula[][] {
     } catch {
       texto = new TextDecoder("windows-1252").decode(ficheiro);
     }
-    const contar = (c: string) => texto.split(c).length;
-    const FS = texto.includes(";") ? ";" : contar("\t") > contar(",") ? "\t" : ",";
+    texto = texto.replace(/^\uFEFF/, "");
     // raw: sem isto a biblioteca lê "25.000" como 25 e troca o dia com o mês.
-    livro = XLSX.read(texto.replace(/^\uFEFF/, ""), { type: "string", raw: true, FS });
+    livro = XLSX.read(texto, { type: "string", raw: true, FS: separadorCsv(texto) });
   } else {
     livro = XLSX.read(ficheiro, { type: "array" });
   }
@@ -160,26 +177,15 @@ export function lerExtracto(ficheiro: Uint8Array, extensao: string): ExtractoLid
       if (!vazia(h) && !vazia(l[k])) original[String(h).trim().toLowerCase()] = l[k];
     });
     movimentos.push({
+      linha: i + 1,
       data,
       descricao: String(celula(l, "descricao") ?? "").trim(),
       referencia: String(celula(l, "referencia") ?? "").trim(),
       valor,
       tipo: valor > 0 ? "credito" : "debito",
+      saldo: lerValor(celula(l, "saldo")),
       original,
     });
   }
   return { ok: true, movimentos, linhasNaoLidas };
-}
-
-/** Identifica cada movimento entre importações; a ordem distingue movimentos iguais no mesmo dia. */
-export function chavesDosMovimentos(movimentos: MovimentoExtracto[], banco: string, conta: string): string[] {
-  const vistos = new Map<string, number>();
-  return movimentos.map((m) => {
-    const base = createHash("sha256")
-      .update(JSON.stringify([banco, conta, m.data, m.valor, m.referencia, m.descricao]))
-      .digest("hex");
-    const n = (vistos.get(base) ?? 0) + 1;
-    vistos.set(base, n);
-    return `${base}:${n}`;
-  });
 }
