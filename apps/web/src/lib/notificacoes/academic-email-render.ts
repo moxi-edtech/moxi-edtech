@@ -4,6 +4,7 @@ import {
   prazoLabel,
   type AcademicEmailPayload,
   type AcademicPautaRow,
+  type AcademicScopeSummary,
   type ProfessorReportRow,
 } from "./academic-email-report";
 import { formatTurmaNomeCompleto } from "./professor-digest";
@@ -225,10 +226,59 @@ function prazoLines(payload: AcademicEmailPayload): string[] {
   return lines;
 }
 
-function renderDireccao(payload: AcademicEmailPayload): Rendered {
+
+function scopeOverview(scope: AcademicScopeSummary | null | undefined, pautasConcluidas: number, pautasTotal: number, text: string[], html: string[], docente=false) {
+  const turma = scope?.turmas_resumo, alunos = scope?.alunos_resumo;
+  const ratio = (done: number | null | undefined, total: number | null | undefined) =>
+    done == null || total == null ? "Por apurar" : `${num(done)} / ${num(total)}`;
+  const metrics = [
+    ["Turmas concluídas", ratio(turma?.concluidas,turma?.total)],
+    ["Alunos com avaliação completa", ratio(alunos?.com_avaliacao_completa,alunos?.total)],
+    ["Pautas concluídas", ratio(pautasConcluidas,pautasTotal)],
+  ];
+  if(docente){const subtitle="Nas suas pautas";text.push(subtitle);html.push(sectionTitle(subtitle));}
+  else html.push(sectionTitle("O progresso em números"));
+  html.push(metricsTable(metrics.map(([label,value])=>[metricCell(label,value)])));
+  text.push(...metrics.map(([label,value])=>`${label}: ${value}`),"");
+  if (scope) {
+    const details = [
+      `Turmas indisponíveis: ${num(turma!.indisponiveis)}. Sem alunos: ${num(turma!.sem_alunos)}.`,
+      `Alunos com avaliação por completar: ${num(alunos!.afectados)}. Por apurar: ${num(alunos!.indisponiveis)}.`,
+      "Alunos distintos identificados nas pautas.",
+    ];
+    text.push(...details,""); html.push(...details.map(paragraph));
+  } else {
+    const line="Totais de turmas e alunos distintos indisponíveis neste relatório.";
+    text.push(line,""); html.push(paragraph(line));
+  }
+}
+function pendingClasses(scope: AcademicScopeSummary | null | undefined, max: number, text: string[], html: string[]) {
+  if (!scope) return;
+  const total=scope.turmas_pendentes_total ?? scope.turmas.filter(c=>c.pautas_pendentes+c.pautas_indisponiveis>0).length;
+  if (total===0) return;
+  const visible=scope.turmas.filter(c=>c.pautas_pendentes+c.pautas_indisponiveis>0).slice(0,max);
+  text.push("Turmas por concluir:"); html.push(sectionTitle("Turmas por concluir"));
+  const rows=visible.map(c=>{
+    const name=formatTurmaNomeCompleto({turmaNome:c.turma_nome,turmaClasseNum:c.turma_classe_num,turmaCursoNome:c.turma_curso_nome,turmaTurno:c.turma_turno,turmaLetra:c.turma_letra});
+    const alunos=c.alunos_afectados==null || c.alunos_total==null ? "Alunos por apurar" : `${num(c.alunos_afectados)} de ${num(c.alunos_total)} ${c.alunos_total===1?"aluno":"alunos"} com avaliação por completar`;
+    const totalPautas=c.pautas_total-c.pautas_sem_alunos;
+    const detalhe=`${num(c.pautas_pendentes)} de ${num(totalPautas)} ${totalPautas===1?"pauta":"pautas"} por concluir`
+      + (c.pautas_indisponiveis>0?` · ${num(c.pautas_indisponiveis)} ${c.pautas_indisponiveis===1?"indisponível":"indisponíveis"}`:"")
+      + ` · ${alunos}`
+      + ((c.alunos_indisponiveis??0)>0?` · ${num(c.alunos_indisponiveis)} alunos por apurar`:"");
+    text.push(`- ${name}: ${detalhe}`);
+    return `<tr><td class="k-row" style="padding:10px 0;border-bottom:1px solid ${BORDA};overflow-wrap:break-word;"><div class="k-text" style="font-size:14px;font-weight:bold;color:${TEXTO};">${escapeHtml(name)}</div><div class="k-muted" style="font-size:13px;color:${MUTED};line-height:1.5;">${escapeHtml(detalhe)}</div></td></tr>`;
+  });
+  if(rows.length) html.push(`<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">${rows.join("")}</table>`);
+  const rest=Math.max(0,total-visible.length);
+  if(rest>0){const line=`E mais ${rest} ${rest===1?"turma":"turmas"} por concluir ou indisponíveis — veja no portal.`;text.push(line); html.push(paragraph(line));}
+  text.push("");
+}
+
+function renderDireccao(payload: AcademicEmailPayload, maxClasses: number): Rendered {
   const report = payload.report;
   const pautasPorConcluir = report.pautas.porConcluir + report.pautas.notasPendentes;
-  const totalAccionaveis = report.pautas.concluidas + pautasPorConcluir;
+  const totalAccionaveis = report.pautas.concluidas + pautasPorConcluir + report.pautas.indisponivel;
   const percent = percentOf(report.pautas.concluidas, totalAccionaveis);
   const restantes = Math.max(
     0,
@@ -246,7 +296,7 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
   const html: string[] = prazoLines(payload).map(paragraph);
 
   const resumo = percent !== null
-    ? `${percent}% das pautas avaliáveis estão concluídas (${num(report.pautas.concluidas)} de ${num(totalAccionaveis)}).`
+    ? `${percent}% das pautas do período estão concluídas (${num(report.pautas.concluidas)} de ${num(totalAccionaveis)}).`
     : pautasPorConcluir === 0
       ? "Sem pautas avaliáveis por concluir."
       : `${pautasPorConcluir} ${pautasPorConcluir === 1 ? "pauta por concluir" : "pautas por concluir"}.`;
@@ -259,28 +309,13 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
     + `${report.pautas.indisponivel} indisponíveis · `
     + `${report.pautas.semAlunos} sem alunos (total ${report.pautas.total}).`;
   text.push(pautasLine, "");
-  html.push(sectionTitle("Pautas"));
-  // 2×2 e não 4 em linha: a 375px cada célula ficava com ~52px úteis
-  // e «Indisponíveis» (~82px) transbordava. Em 2×2 cabem a 320px.
-  html.push(metricsTable([
-    [
-      metricCell("Concluídas", String(report.pautas.concluidas)),
-      metricCell("Preenchidas por concluir", String(report.pautas.porConcluir)),
-    ],
-    [
-      metricCell("Notas pendentes", String(report.pautas.notasPendentes)),
-      metricCell("Indisponíveis", String(report.pautas.indisponivel)),
-    ],
-  ]));
-  html.push(paragraph(`Sem alunos: ${report.pautas.semAlunos}. Total de pautas: ${report.pautas.total}.`));
-
+  scopeOverview(report.resumoAcademico, report.pautas.concluidas, totalAccionaveis,text,html);
+  html.push(paragraph(pautasLine));
   const alunos = report.alunosUnicosSemNotas;
-  const alunosLine = alunos == null
-    ? "Alunos com notas por lançar: por apurar."
-    : `${num(alunos)} ${alunos === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"} nas pautas avaliáveis.`;
-  text.push(alunosLine, "");
-  html.push(sectionTitle("Alunos"),metricsTable([[metricCell("Com notas por lançar", num(alunos ?? null))]]));
-
+  const alunosLine = alunos == null ? "Alunos com notas por lançar: por apurar."
+    : `${num(alunos)} ${alunos===1?"aluno":"alunos"} com notas por lançar nas pautas avaliáveis.`;
+  if (!report.resumoAcademico) {text.push(alunosLine,"");html.push(paragraph(alunosLine));}
+  pendingClasses(report.resumoAcademico,maxClasses,text,html);
 
   if (report.professores.completos !== null) {
     const profLine = `Professores: ${report.professores.completos} ${report.professores.completos === 1 ? "completo" : "completos"} · `
@@ -319,7 +354,7 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
     text.push("");
   }
 
-  if (alunos != null) {
+  if (!report.resumoAcademico && alunos != null) {
     const nota = "Cada aluno é contado uma única vez na escola, mesmo que tenha notas por lançar em várias pautas. Pautas indisponíveis não entram nesta contagem.";
     text.push(nota, "");
     html.push(paragraph(nota));
@@ -341,7 +376,9 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
 function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): Rendered {
   const report = payload.report;
   const prof = payload.professor as ProfessorReportRow;
-  const percent = percentOf(prof.concluidas, prof.pautasAccionaveis);
+  const scopedPautas=prof.resumoAcademico?.pautas_resumo;
+  const totalPautas = scopedPautas ? scopedPautas.total-scopedPautas.sem_alunos : prof.pautasAccionaveis;
+  const percent = percentOf(prof.concluidas, totalPautas);
   const subtitle = [
     report.escolaNome,
     `Ano lectivo ${report.ano}/${report.ano + 1}`,
@@ -359,7 +396,7 @@ function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): 
   html.push(...prazoLines(payload).map(paragraph));
 
   const resumo = percent !== null
-    ? `Concluiu ${percent}% das suas pautas avaliáveis (${num(prof.concluidas)} de ${num(prof.pautasAccionaveis)}).`
+    ? `Concluiu ${percent}% das suas pautas (${num(prof.concluidas)} de ${num(totalPautas)}).`
     : prof.pendencias.length === 0
       ? "Sem pautas avaliáveis por concluir."
       : `Tem ${prof.pendencias.length} ${prof.pendencias.length === 1 ? "pauta por concluir" : "pautas por concluir"}.`;
@@ -374,13 +411,11 @@ function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): 
   const alunosLine = alunos == null
     ? "Alunos com notas por lançar: por apurar."
     : `${num(alunos)} ${alunos === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"} nas suas pautas avaliáveis.`;
-  text.push(alunosLine, "");
-  html.push(metricsTable([
-    [metricCell("Concluídas", String(prof.concluidas)), metricCell("Preenchidas por concluir", String(prof.preenchidasPorConcluir))],
-    [metricCell("Pautas com notas pendentes", String(prof.pendentes)), metricCell("Alunos com notas por lançar", num(alunos ?? null))],
-  ]));
+  scopeOverview(prof.resumoAcademico,prof.concluidas,totalPautas,text,html,true);
+  if (!prof.resumoAcademico) {text.push(alunosLine,"");html.push(paragraph(alunosLine));}
+  pendingClasses(prof.resumoAcademico,maxPendencias,text,html);
 
-  if (prof.pendencias.length > 0) {
+  if (!prof.resumoAcademico && prof.pendencias.length > 0) {
     text.push("Por concluir:");
     // Tecto anti-corte do Gmail (~102 KB): acima de 50 linhas o resto
     // fica no portal, como a Direcção já faz com os prioritários.
@@ -408,12 +443,13 @@ function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): 
     text.push("");
   }
 
-  if (alunos != null && prof.pendentes > 0) {
+  if (!prof.resumoAcademico && alunos != null && prof.pendentes > 0) {
     const nota = "Cada aluno é contado uma única vez no total das suas pautas avaliáveis; nas linhas por pauta pode aparecer mais de uma vez.";
     text.push(nota, "");
     html.push(paragraph(nota));
   }
-  const ctaUrl = prof.pendencias.find((p) => p.lancarUrl)?.lancarUrl
+  const ctaUrl = (prof.resumoAcademico ? report.dashboardUrl : null)
+    ?? prof.pendencias.find((p) => p.lancarUrl)?.lancarUrl
     ?? report.dashboardUrl;
   const ctaLabel = prof.pendencias.length > 0
     && prof.pendencias.every((p) => p.estado === "por_concluir")
@@ -434,26 +470,21 @@ function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): 
 }
 
 export function renderAcademicEmail(payload: AcademicEmailPayload): Rendered {
-  if (payload.audience === "direccao") {
-    const rendered = renderDireccao(payload);
-    if (htmlBytes(rendered.html) > MAX_ACADEMIC_HTML_BYTES) throw new Error("ACADEMIC_EMAIL_HTML_BUDGET_EXCEEDED");
-    return rendered;
-  }
-  let high = Math.min(MAX_PENDENCIAS_RENDER, payload.professor?.pendencias.length ?? 0);
-  let result = renderProfessor(payload, high);
-  if (htmlBytes(result.html) <= MAX_ACADEMIC_HTML_BYTES) return result;
-  let low = 0;
-  result = renderProfessor(payload, 0);
-  if (htmlBytes(result.html) > MAX_ACADEMIC_HTML_BYTES) throw new Error("ACADEMIC_EMAIL_HTML_BUDGET_EXCEEDED");
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2);
-    const candidate = renderProfessor(payload, mid);
-    if (htmlBytes(candidate.html) <= MAX_ACADEMIC_HTML_BYTES) {
-      low = mid;
-      result = candidate;
-    } else {
-      high = mid - 1;
-    }
+  const isDireccao = payload.audience === "direccao";
+  const scope = isDireccao ? payload.report.resumoAcademico : payload.professor?.resumoAcademico;
+  const size = scope ? scope.turmas.length : isDireccao ? 0 : payload.professor?.pendencias.length ?? 0;
+  const render = (limit:number) => isDireccao ? renderDireccao(payload,limit) : renderProfessor(payload,limit);
+  let high = Math.min(MAX_PENDENCIAS_RENDER,size);
+  let result=render(high);
+  if(htmlBytes(result.html)<=MAX_ACADEMIC_HTML_BYTES) return result;
+  let low=0;
+  result=render(0);
+  if(htmlBytes(result.html)>MAX_ACADEMIC_HTML_BYTES) throw new Error("ACADEMIC_EMAIL_HTML_BUDGET_EXCEEDED");
+  while(low<high){
+    const mid=Math.ceil((low+high)/2);
+    const candidate=render(mid);
+    if(htmlBytes(candidate.html)<=MAX_ACADEMIC_HTML_BYTES){low=mid; result=candidate;}
+    else high=mid-1;
   }
   return result;
 }

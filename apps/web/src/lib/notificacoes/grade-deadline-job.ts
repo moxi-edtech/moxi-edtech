@@ -94,6 +94,8 @@ export type GradeDeadlineSchoolInput = {
    * indisponível, relatório só com resumo (desconhecido ≠ zero).
    */
   pautas?: readonly AcademicPautaRow[] | null;
+  resumoAcademico?: unknown;
+  resumoAcademicoPorProfessor?: unknown;
   alunosUnicosSemNotas?: number | null;
   alunosUnicosSemNotasPorProfessor?: Readonly<Record<string, number | null>> | null;
   prazoOriginalEm?: string | null;
@@ -158,6 +160,8 @@ export function planGradeDeadlineSchool(
     prorrogado: input.prorrogado,
     prazoOfertaEspecifica: input.prazoOfertaEspecifica,
     pautas: input.pautas ?? null,
+    resumoAcademico: input.resumoAcademico,
+    resumoAcademicoPorProfessor: input.resumoAcademicoPorProfessor,
     alunosUnicosSemNotas: input.alunosUnicosSemNotas,
     alunosUnicosSemNotasPorProfessor: input.alunosUnicosSemNotasPorProfessor,
     resumo: {

@@ -53,6 +53,11 @@ type SnapshotContract = {
   prorrogado?: boolean;
   prazo_oferta_especifica?: boolean;
   data_snapshot?: string;
+  turmas_resumo?: unknown;
+  alunos_resumo?: unknown;
+  pautas_resumo?: unknown;
+  turmas?: unknown;
+  resumo_por_professor?: unknown;
   alunos_unicos_sem_notas?: number | null;
   alunos_unicos_sem_notas_por_professor?: Record<string, number | null> | null;
   pautas?: Array<{
@@ -140,6 +145,9 @@ async function runJob(req: Request) {
         dashboardUrl: `https://app.klasse.ao/escola/${encodeURIComponent(escolaId)}/direccao?area=notas`,
         professorDashboardUrl: `https://app.klasse.ao/escola/${encodeURIComponent(escolaId)}/professor/notas`,
         escolaNome: contract.escola_nome ?? null,
+        resumoAcademico: contract.turmas_resumo === undefined && contract.alunos_resumo === undefined && contract.pautas_resumo === undefined && contract.turmas === undefined
+          ? null : { turmas_resumo: contract.turmas_resumo, alunos_resumo: contract.alunos_resumo, pautas_resumo: contract.pautas_resumo, turmas: contract.turmas },
+        resumoAcademicoPorProfessor: contract.resumo_por_professor ?? null,
         alunosUnicosSemNotas: contract.alunos_unicos_sem_notas ?? null,
         alunosUnicosSemNotasPorProfessor: contract.alunos_unicos_sem_notas_por_professor ?? null,
         anoLetivoId: contract.ano_letivo_id ?? null,

@@ -338,7 +338,7 @@ test("renderer clientes: ghost MSO, bgcolor, CTA em célula, preheader", () => {
   assert.match(rendered.html, /x-apple-disable-message-reformatting/);
 });
 
-test("renderer dark/mobile: color-scheme, media queries, métricas 2x2", () => {
+test("renderer dark/mobile: color-scheme, media queries, métricas 3×1", () => {
   const report = buildAcademicReport(input([pauta()]));
   const { report: direccao } = reportForDireccao(report);
   const rendered = renderAcademicEmail({
@@ -350,13 +350,12 @@ test("renderer dark/mobile: color-scheme, media queries, métricas 2x2", () => {
   assert.match(rendered.html, /@media \(prefers-color-scheme:dark\)/);
   assert.match(rendered.html, /\[data-ogsc\] \.k-text/);
   assert.match(rendered.html, /@media only screen and \(max-width:480px\)/);
-  // 4 métricas em 2 linhas (2x2), nunca 4 em linha a transbordar.
+  // Três métricas em três linhas de largura integral (também no telemóvel).
   const metricRows = rendered.html.match(/<tr>(?:<td class="k-metric"[^>]*>.*?<\/td>)+<\/tr>/g) ?? [];
   assert.equal(metricRows.length, 3);
-  for (const row of metricRows.slice(0,2)) {
-    assert.equal((row.match(/class="k-metric"/g) ?? []).length, 2);
+  for (const row of metricRows) {
+    assert.equal((row.match(/class="k-metric"/g) ?? []).length, 1);
   }
-  assert.equal((metricRows[2].match(/class="k-metric"/g) ?? []).length,1);
   assert.match(rendered.html, /overflow-wrap:break-word/);
 });
 
@@ -557,7 +556,7 @@ test("Direcção e professor: alunos distintos e pautas, nunca componentes em fa
   const p=renderAcademicEmail({kind:"academic_email_report",version:1,audience:"professor",to:"p@escola.ao",
     subject:"teste",todayLuanda:"2026-12-20",report:reportForProfessor(report),professor:prof});
   for(const r of [d,p]){
-    assert.match(r.text,/33% das (suas )?pautas avaliáveis/);
+    assert.match(r.text,/33% das (suas )?pautas(?: do período)?/);
     assert.match(r.text,/9 alunos com notas por lançar/);
     assert.doesNotMatch(r.text,/16 alunos|43 notas|notas previstas|notas em falta/);
     assert.doesNotMatch(r.html,/16 alunos|43 notas|notas previstas|notas em falta/);

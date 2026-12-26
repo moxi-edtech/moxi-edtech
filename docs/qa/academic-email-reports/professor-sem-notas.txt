@@ -7,16 +7,21 @@ Olá, Professor Exemplo.
 Prazo: faltam 2 dias para o prazo (prazo prorrogado) (28/12/2026)
 Prazo original: 18/12/2026.
 
-Concluiu 0% das suas pautas avaliáveis (0 de 1).
+Concluiu 0% das suas pautas (0 de 1).
 
 As suas pautas: 0 concluídas · 0 preenchidas por concluir · 1 com notas pendentes (total 1).
 
-32 alunos com notas por lançar nas suas pautas avaliáveis.
+Nas suas pautas
+Turmas concluídas: 0 / 1
+Alunos com avaliação completa: 0 / 32
+Pautas concluídas: 0 / 1
 
-Por concluir:
-- 12.ª Classe · Ciências Humanas · Manhã · Turma A — História: 32 alunos com notas por lançar (de 32) (Lançar notas)
+Turmas indisponíveis: 0. Sem alunos: 0.
+Alunos com avaliação por completar: 32. Por apurar: 0.
+Alunos distintos identificados nas pautas.
 
-Cada aluno é contado uma única vez no total das suas pautas avaliáveis; nas linhas por pauta pode aparecer mais de uma vez.
+Turmas por concluir:
+- 12.ª Classe · Ciências Humanas · Manhã · Turma A: 1 de 1 pauta por concluir · 32 de 32 alunos com avaliação por completar
 
 Lançar notas: https://app.klasse.ao
 

@@ -167,6 +167,108 @@ BEGIN
   SELECT DISTINCT professor_id FROM rows
   WHERE p_limit IS NULL AND professor_id IS NOT NULL
     AND estado IN ('concluida','por_concluir','notas_pendentes')
+ ), scope_rows AS MATERIALIZED (
+  -- School scope and each assigned teacher scope share the same canonical
+  -- rows. Full mode only; the reader never asks for these aggregates.
+  SELECT ''::text AS scope_key,r.id,r.turma_id,r.turma_nome,r.turma_classe_num,r.turma_curso_nome,r.turno,r.turma_letra,r.estado FROM rows r WHERE p_limit IS NULL
+  UNION ALL
+  SELECT r.professor_id::text AS scope_key,r.id,r.turma_id,r.turma_nome,r.turma_classe_num,r.turma_curso_nome,r.turno,r.turma_letra,r.estado FROM rows r
+  WHERE p_limit IS NULL AND r.professor_id IS NOT NULL
+ ), scope_classes AS MATERIALIZED (
+  SELECT scope_key,turma_id,min(turma_nome) turma_nome,min(turma_classe_num) turma_classe_num,
+   min(turma_curso_nome) turma_curso_nome,min(turno::text) turma_turno,min(turma_letra) turma_letra,
+   count(*) pautas_total,count(*) FILTER(WHERE estado='concluida') pautas_concluidas,
+   count(*) FILTER(WHERE estado IN ('por_concluir','notas_pendentes')) pautas_pendentes,
+   count(*) FILTER(WHERE estado='indisponivel') pautas_indisponiveis,
+   count(*) FILTER(WHERE estado='sem_alunos') pautas_sem_alunos
+  FROM scope_rows GROUP BY scope_key,turma_id
+ ), scope_enrolled AS MATERIALIZED (
+  SELECT DISTINCT s.scope_key,s.turma_id,r.aluno_id
+  FROM scope_rows s JOIN roster r ON r.id=s.id
+  WHERE s.estado IN ('concluida','por_concluir','notas_pendentes') AND r.aluno_id IS NOT NULL
+ ), scope_missing AS MATERIALIZED (
+  SELECT DISTINCT s.scope_key,s.turma_id,m.aluno_id
+  FROM scope_rows s JOIN missing_student_rows m ON m.id=s.id
+  WHERE s.estado='notas_pendentes'
+ ), scope_pupil_class AS MATERIALIZED (
+  SELECT e.scope_key,e.turma_id,e.aluno_id,(m.aluno_id IS NOT NULL) affected,
+   (c.pautas_indisponiveis>0) unavailable
+  FROM scope_enrolled e JOIN scope_classes c USING(scope_key,turma_id)
+  LEFT JOIN scope_missing m USING(scope_key,turma_id,aluno_id)
+ ), school_enrollment_by_class AS MATERIALIZED (
+  -- Read active memberships once, only when there is an unavailable class.
+  -- Group before joining teacher scopes to avoid repeated class roster scans.
+  SELECT m.turma_id,array_agg(DISTINCT m.aluno_id) alunos
+  FROM public.matriculas m
+  WHERE p_limit IS NULL AND m.escola_id=p_school AND m.session_id=p_year
+   AND m.ativo IS TRUE AND m.aluno_id IS NOT NULL
+   AND EXISTS(SELECT 1 FROM scope_classes WHERE pautas_indisponiveis>0)
+  GROUP BY m.turma_id
+ ), scope_unknown_members AS (
+  -- Do not include an unevaluable pupil in known denominators. If an
+  -- identified pupil also belongs to any unavailable class in this scope,
+  -- however, block a global "complete" claim without guessing eligibility.
+  SELECT DISTINCT c.scope_key,u.aluno_id
+  FROM scope_classes c JOIN school_enrollment_by_class e USING(turma_id)
+  CROSS JOIN LATERAL unnest(e.alunos) u(aluno_id)
+  WHERE c.pautas_indisponiveis>0
+ ), scope_pupil AS MATERIALIZED (
+  SELECT p.scope_key,p.aluno_id,bool_or(p.affected) affected,
+   bool_or(p.unavailable OR u.aluno_id IS NOT NULL) unavailable
+  FROM scope_pupil_class p LEFT JOIN scope_unknown_members u USING(scope_key,aluno_id)
+  GROUP BY p.scope_key,p.aluno_id
+ ), scope_class_pupils AS (
+  SELECT scope_key,turma_id,count(*) alunos_total,
+   count(*) FILTER(WHERE NOT affected AND NOT unavailable) alunos_com_avaliacao_completa,
+   count(*) FILTER(WHERE affected) alunos_afectados,
+   count(*) FILTER(WHERE NOT affected AND unavailable) alunos_indisponiveis
+  FROM scope_pupil_class GROUP BY scope_key,turma_id
+ ), scope_pupils AS (
+  SELECT scope_key,count(*) total,
+   count(*) FILTER(WHERE NOT affected AND NOT unavailable) com_avaliacao_completa,
+   count(*) FILTER(WHERE affected) afectados,
+   count(*) FILTER(WHERE NOT affected AND unavailable) indisponiveis
+  FROM scope_pupil GROUP BY scope_key
+ ), scope_class_agg AS (
+  SELECT c.scope_key,
+   count(*) FILTER(WHERE c.pautas_sem_alunos<c.pautas_total) n,
+   count(*) FILTER(WHERE c.pautas_concluidas>0 AND c.pautas_pendentes=0 AND c.pautas_indisponiveis=0) finished,
+   count(*) FILTER(WHERE c.pautas_indisponiveis>0) unavailable,
+   count(*) FILTER(WHERE c.pautas_sem_alunos=c.pautas_total) empty,
+   sum(c.pautas_total) pautas_total,sum(c.pautas_concluidas) pautas_concluidas,
+   sum(c.pautas_pendentes) pautas_pendentes,sum(c.pautas_indisponiveis) pautas_indisponiveis,
+   sum(c.pautas_sem_alunos) pautas_sem_alunos,
+   jsonb_agg(jsonb_build_object(
+    'turma_id',c.turma_id,'turma_nome',c.turma_nome,'turma_classe_num',c.turma_classe_num,
+    'turma_curso_nome',c.turma_curso_nome,'turma_turno',c.turma_turno,'turma_letra',c.turma_letra,
+    'alunos_total',CASE WHEN c.pautas_sem_alunos=c.pautas_total THEN 0 ELSE p.alunos_total END,
+    'alunos_com_avaliacao_completa',CASE WHEN c.pautas_sem_alunos=c.pautas_total THEN 0 ELSE p.alunos_com_avaliacao_completa END,
+    'alunos_afectados',CASE WHEN c.pautas_sem_alunos=c.pautas_total THEN 0 ELSE p.alunos_afectados END,
+    'alunos_indisponiveis',CASE WHEN c.pautas_sem_alunos=c.pautas_total THEN 0 ELSE p.alunos_indisponiveis END,
+    'pautas_total',c.pautas_total,'pautas_concluidas',c.pautas_concluidas,
+    'pautas_pendentes',c.pautas_pendentes,'pautas_indisponiveis',c.pautas_indisponiveis,
+    'pautas_sem_alunos',c.pautas_sem_alunos
+   ) ORDER BY c.turma_nome NULLS LAST,c.turma_id) turmas
+  FROM scope_classes c LEFT JOIN scope_class_pupils p USING(scope_key,turma_id)
+  GROUP BY c.scope_key
+ ), scope_keys AS (
+  SELECT ''::text scope_key WHERE p_limit IS NULL
+  UNION SELECT scope_key FROM scope_classes
+ ), scope_report AS MATERIALIZED (
+  SELECT k.scope_key,jsonb_build_object(
+   'turmas_resumo',jsonb_build_object('total',coalesce(c.n,0),'concluidas',coalesce(c.finished,0),
+                                      'indisponiveis',coalesce(c.unavailable,0),'sem_alunos',coalesce(c.empty,0)),
+   'pautas_resumo',jsonb_build_object('total',coalesce(c.pautas_total,0),'concluidas',coalesce(c.pautas_concluidas,0),
+                                      'pendentes',coalesce(c.pautas_pendentes,0),'indisponiveis',coalesce(c.pautas_indisponiveis,0),
+                                      'sem_alunos',coalesce(c.pautas_sem_alunos,0)),
+   'alunos_resumo',jsonb_build_object(
+    'total',CASE WHEN coalesce(c.n,0)=0 THEN 0 ELSE p.total END,
+    'com_avaliacao_completa',CASE WHEN coalesce(c.n,0)=0 THEN 0 ELSE p.com_avaliacao_completa END,
+    'afectados',CASE WHEN coalesce(c.n,0)=0 THEN 0 ELSE p.afectados END,
+    'indisponiveis',CASE WHEN coalesce(c.n,0)=0 THEN 0 ELSE p.indisponiveis END),
+   'turmas',coalesce(c.turmas,'[]'::jsonb)) report
+  FROM scope_keys k LEFT JOIN scope_class_agg c USING(scope_key)
+  LEFT JOIN scope_pupils p USING(scope_key)
  ), filtered AS MATERIALIZED (
   SELECT * FROM rows WHERE p_state='todos' OR estado=p_state
  ), page AS (
@@ -181,7 +283,10 @@ BEGIN
    'alunos_unicos_sem_notas_por_professor',coalesce((
      SELECT jsonb_object_agg(a.professor_id::text,coalesce(m.n,0))
      FROM actionable_professors a LEFT JOIN missing_by_professor m USING (professor_id)
-   ),'{}'::jsonb))) ELSE '{}'::jsonb END
+   ),'{}'::jsonb)),
+   'class_report',coalesce((SELECT report FROM scope_report WHERE scope_key=''),'{}'::jsonb),
+   'class_report_by_professor',coalesce((SELECT jsonb_object_agg(scope_key,report) FROM scope_report WHERE scope_key<>''),'{}'::jsonb))
+ ELSE '{}'::jsonb END
  INTO result;
  RETURN result;
 END $function$
@@ -379,6 +484,11 @@ BEGIN
    'prazo_oferta_especifica',coalesce(v_prazo_oferta,false),
    'alunos_unicos_sem_notas',v_first->'student_counts'->'alunos_unicos_sem_notas',
    'alunos_unicos_sem_notas_por_professor',v_first->'student_counts'->'alunos_unicos_sem_notas_por_professor',
+   'turmas_resumo',v_first->'class_report'->'turmas_resumo',
+   'alunos_resumo',v_first->'class_report'->'alunos_resumo',
+   'pautas_resumo',v_first->'class_report'->'pautas_resumo',
+   'turmas',v_first->'class_report'->'turmas',
+   'resumo_por_professor',v_first->'class_report_by_professor',
    'pautas',v_pautas);
 END $function$;
 ;

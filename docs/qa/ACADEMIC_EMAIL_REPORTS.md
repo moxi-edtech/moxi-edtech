@@ -3,6 +3,49 @@
 Brief David 24/12/2026. Base: `main` em `01310d92`. Sem e-mails reais,
 sem SQL em produção, sem merge nesta entrega (PR draft).
 
+## Organização final — turmas, alunos e pautas (26/12)
+
+A visualização passa a ter três indicadores principais: turmas concluídas
+sobre turmas não vazias, alunos distintos com avaliação completa sobre
+alunos identificáveis no âmbito das pautas, e pautas concluídas sobre
+pautas não vazias (inclui indisponíveis no denominador; discriminadas à
+parte). O detalhe organiza as pendências pela turma original, com classe,
+curso, turno e letra. As turmas com aulas conjuntas não são fundidas no
+relatório. Cada professor vê apenas as suas ofertas, as suas próprias
+turmas e os seus alunos; não vê agregados ou turmas dos colegas.
+Pautas preenchidas mas não concluídas ainda contam como por concluir.
+
+Os totais são derivados do mesmo núcleo canónico em uma passagem.
+A classificação de aluno distingue avaliação completa, afectado e
+indisponível; uma pauta indisponível não torna um aluno concluído.
+Onde não é possível identificar o roster sem inventar factos (por exemplo,
+uma pauta histórica congelada), a contagem indisponível é explicitamente
+por apurar. Não se somam os totais de alunos por turma ou por pauta para
+produzir o total de alunos distintos na escola/professor. A escola não
+recebe identificadores ou nomes de alunos pelo contrato de relatório.
+A lista por turma está limitada a 50 entradas na mensagem e é novamente
+limitada pelo orçamento de HTML; o total de pendências omitidas é explícito.
+
+**Evidência desta versão:** testes locais 51/51, incluindo handlers reais
+com serviços sintéticos, validação de âmbito escolar/docente, contagem
+distinta, classes indisponíveis, dados desconhecidos, turma com aluno
+duplicado e truncamento HTML de 100 turmas. TypeScript estrito dos
+módulos passou. SQL isolado em homologação, sem mutação persistente:
+Alfa: 0/5 turmas não vazias, 8 vazias, 0/19 alunos com avaliação completa,
+19 afectados, 123 pautas (55 pendentes; 68 sem alunos). Estevão: 0/4
+turmas não vazias, 8 vazias, 0/4 alunos com avaliação completa, 4
+afectados, 132 pautas (1 concluída, 43 pendentes, 88 sem alunos).
+Os leitores paginados e o snapshot anterior continuam exactos após
+retirar unicamente os novos campos. Alfa: 77,156 ms/9.768 hits antes,
+89,920 ms/9.823 hits com agrupamento, zero blocos físicos ou temporários.
+A agregação sintética isolada de 2.500 pautas e 75 mil linhas de roster
+passou de 3,963 s para 0,813 s, por remoção do nested loop de 3,735
+milhões de rejeições. Temp: 678 blocos lidos/1.153 escritos (~5,3/9 MiB).
+Não é prova end-to-end à escala: permanece pendente. Não houve alteração
+dos limites de memória nem da infraestrutura. Os artefactos de e-mail
+foram regenerados com dados fictícios, não reenviados. Rollback com
+hashes exactos do PostgreSQL actualizado.
+
 ## Alteração de produto — 26/12, após os testes Gmail
 
 A pedido do David, os e-mails passam a mostrar **alunos distintos e

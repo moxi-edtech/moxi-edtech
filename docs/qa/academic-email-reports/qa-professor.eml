@@ -1,13 +1,13 @@
-From: KLASSE QA <qa@example.invalid>
-To: Teste <qa@example.invalid>
 Subject: [TESTE =?utf-8?q?FICT=C3=8DCIO_=E2=80=94_N=C3=83O_RESPONDER=5D_KLAS?=
  =?utf-8?q?SE_=E2=80=94_Notas_do_1=2E=C2=BA?= trimestre: 2 pautas por concluir
  =?utf-8?q?_?==?utf-8?q?=C2=B7?= faltam 2 dias para o prazo (prazo prorrogado)
+From: KLASSE QA <qa@example.invalid>
+To: QA <qa@example.invalid>
 MIME-Version: 1.0
 Content-Type: multipart/alternative;
- boundary="===============6829874976209307715=="
+ boundary="===============3349118364579892622=="
 
---===============6829874976209307715==
+--===============3349118364579892622==
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: quoted-printable
 
@@ -21,28 +21,30 @@ Ol=C3=A1, Professora Exemplo.
 Prazo: faltam 2 dias para o prazo (prazo prorrogado) (28/12/2026)
 Prazo original: 18/12/2026.
 
-Concluiu 0% das suas pautas avali=C3=A1veis (0 de 2).
+Concluiu 0% das suas pautas (0 de 2).
 
 As suas pautas: 0 conclu=C3=ADdas =C2=B7 1 preenchidas por concluir =C2=B7 1 =
 com notas pendentes (total 2).
 
-8 alunos com notas por lan=C3=A7ar nas suas pautas avali=C3=A1veis.
+Nas suas pautas
+Turmas conclu=C3=ADdas: 0 / 1
+Alunos com avalia=C3=A7=C3=A3o completa: 24 / 32
+Pautas conclu=C3=ADdas: 0 / 2
 
-Por concluir:
-- 12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3 =C2=B7 Turm=
-a C =E2=80=94 Hist=C3=B3ria: 8 alunos com notas por lan=C3=A7ar (de 32) (Lan=
-=C3=A7ar notas)
-- 12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3 =C2=B7 Turm=
-a C =E2=80=94 Filosofia: preenchida, por concluir (Concluir pauta)
+Turmas indispon=C3=ADveis: 0. Sem alunos: 0.
+Alunos com avalia=C3=A7=C3=A3o por completar: 8. Por apurar: 0.
+Alunos distintos identificados nas pautas.
 
-Cada aluno =C3=A9 contado uma =C3=BAnica vez no total das suas pautas avali=
-=C3=A1veis; nas linhas por pauta pode aparecer mais de uma vez.
+Turmas por concluir:
+- 12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3 =C2=B7 Turm=
+a C: 2 de 2 pautas por concluir =C2=B7 8 de 32 alunos com avalia=C3=A7=C3=A3o=
+ por completar
 
 Lan=C3=A7ar notas: https://app.klasse.ao
 
 KLASSE =C2=B7 Plataforma de Gest=C3=A3o Escolar =C2=B7 www.klasse.ao
 
---===============6829874976209307715==
+--===============3349118364579892622==
 Content-Type: text/html; charset="utf-8"
 Content-Transfer-Encoding: quoted-printable
 MIME-Version: 1.0
@@ -97,61 +99,55 @@ as para o prazo (prazo prorrogado) (28/12/2026)</p><p class=3D"k-text" style=
 =3D"margin:0 0 12px;font-size:14px;line-height:1.6;color:#020617;overflow-wra=
 p:break-word;">Prazo original: 18/12/2026.</p><p class=3D"k-text" style=3D"ma=
 rgin:0 0 12px;font-size:14px;line-height:1.6;color:#020617;overflow-wrap:brea=
-k-word;">Concluiu 0% das suas pautas avali=C3=A1veis (0 de 2).</p><table role=
-=3D"presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D=
-"border-collapse:collapse;margin:8px 0 4px;"><tr><td class=3D"k-track" width=
-=3D"100%" bgcolor=3D"#e2e8f0" style=3D"background:#e2e8f0;height:10px;border-=
-radius:5px;font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</t=
-d></tr></table><table role=3D"presentation" width=3D"100%" cellspacing=3D"6" =
-cellpadding=3D"0" style=3D"border-collapse:separate;"><tr><td class=3D"k-metr=
-ic" align=3D"center" bgcolor=3D"#f8fafc" style=3D"padding:10px 6px;border:1px=
- solid #e2e8f0;border-radius:12px;background:#f8fafc;"><div class=3D"k-verde"=
- style=3D"font-size:20px;font-weight:bold;color:#1F6B3B;">0</div><div class=
+k-word;">Concluiu 0% das suas pautas (0 de 2).</p><table role=3D"presentation=
+" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"border-collapse=
+:collapse;margin:8px 0 4px;"><tr><td class=3D"k-track" width=3D"100%" bgcolor=
+=3D"#e2e8f0" style=3D"background:#e2e8f0;height:10px;border-radius:5px;font-s=
+ize:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</td></tr></table><h=
+2 class=3D"k-verde" style=3D"font-size:16px;color:#1F6B3B;margin:24px 0 8px;"=
+>Nas suas pautas</h2><table role=3D"presentation" width=3D"100%" cellspacing=
+=3D"6" cellpadding=3D"0" style=3D"border-collapse:separate;"><tr><td class=3D=
+"k-metric" align=3D"center" bgcolor=3D"#f8fafc" style=3D"padding:10px 6px;bor=
+der:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;"><div class=3D"k=
+-verde" style=3D"font-size:20px;font-weight:bold;color:#1F6B3B;">0 / 1</div><=
+div class=3D"k-muted" style=3D"font-size:12px;color:#475569;overflow-wrap:bre=
+ak-word;">Turmas conclu=C3=ADdas</div></td></tr><tr><td class=3D"k-metric" al=
+ign=3D"center" bgcolor=3D"#f8fafc" style=3D"padding:10px 6px;border:1px solid=
+ #e2e8f0;border-radius:12px;background:#f8fafc;"><div class=3D"k-verde" style=
+=3D"font-size:20px;font-weight:bold;color:#1F6B3B;">24 / 32</div><div class=
 =3D"k-muted" style=3D"font-size:12px;color:#475569;overflow-wrap:break-word;"=
->Conclu=C3=ADdas</div></td><td class=3D"k-metric" align=3D"center" bgcolor=3D=
-"#f8fafc" style=3D"padding:10px 6px;border:1px solid #e2e8f0;border-radius:12=
-px;background:#f8fafc;"><div class=3D"k-verde" style=3D"font-size:20px;font-w=
-eight:bold;color:#1F6B3B;">1</div><div class=3D"k-muted" style=3D"font-size:1=
-2px;color:#475569;overflow-wrap:break-word;">Preenchidas por concluir</div></=
-td></tr><tr><td class=3D"k-metric" align=3D"center" bgcolor=3D"#f8fafc" style=
-=3D"padding:10px 6px;border:1px solid #e2e8f0;border-radius:12px;background:#=
-f8fafc;"><div class=3D"k-verde" style=3D"font-size:20px;font-weight:bold;colo=
-r:#1F6B3B;">1</div><div class=3D"k-muted" style=3D"font-size:12px;color:#4755=
-69;overflow-wrap:break-word;">Pautas com notas pendentes</div></td><td class=
-=3D"k-metric" align=3D"center" bgcolor=3D"#f8fafc" style=3D"padding:10px 6px;=
-border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;"><div class=
-=3D"k-verde" style=3D"font-size:20px;font-weight:bold;color:#1F6B3B;">8</div>=
-<div class=3D"k-muted" style=3D"font-size:12px;color:#475569;overflow-wrap:br=
-eak-word;">Alunos com notas por lan=C3=A7ar</div></td></tr></table><h2 class=
-=3D"k-verde" style=3D"font-size:16px;color:#1F6B3B;margin:24px 0 8px;">Por co=
-ncluir</h2><table role=3D"presentation" width=3D"100%" cellspacing=3D"0" cell=
-padding=3D"0" style=3D"border-collapse:collapse;"><tr><td class=3D"k-text k-r=
-ow" style=3D"padding:8px;border-bottom:1px solid #e2e8f0;font-size:14px;color=
-:#020617;overflow-wrap:break-word;">12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Hum=
-anas =C2=B7 Manh=C3=A3 =C2=B7 Turma C =E2=80=94 Hist=C3=B3ria: 8 alunos com n=
-otas por lan=C3=A7ar (de 32)</td><td class=3D"k-row k-action" align=3D"right"=
- style=3D"padding:8px;border-bottom:1px solid #e2e8f0;font-size:14px;white-sp=
-ace:nowrap;">Lan=C3=A7ar notas</td></tr><tr><td class=3D"k-text k-row" style=
-=3D"padding:8px;border-bottom:1px solid #e2e8f0;font-size:14px;color:#020617;=
-overflow-wrap:break-word;">12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=
-=B7 Manh=C3=A3 =C2=B7 Turma C =E2=80=94 Filosofia: preenchida, por concluir</=
-td><td class=3D"k-row k-action" align=3D"right" style=3D"padding:8px;border-b=
-ottom:1px solid #e2e8f0;font-size:14px;white-space:nowrap;">Concluir pauta</t=
-d></tr></table><p class=3D"k-text" style=3D"margin:0 0 12px;font-size:14px;li=
-ne-height:1.6;color:#020617;overflow-wrap:break-word;">Cada aluno =C3=A9 cont=
-ado uma =C3=BAnica vez no total das suas pautas avali=C3=A1veis; nas linhas p=
-or pauta pode aparecer mais de uma vez.</p><table role=3D"presentation" cells=
-pacing=3D"0" cellpadding=3D"0" style=3D"margin:24px auto;"><tr><td align=3D"c=
-enter" bgcolor=3D"#E3B23C" style=3D"background:#E3B23C;border-radius:12px;"><=
-a href=3D"https://app.klasse.ao" style=3D"display:inline-block;color:#020617;=
-text-decoration:none;padding:12px 24px;font-weight:bold;font-size:14px;mso-pa=
-dding-alt:12px 24px;">Lan=C3=A7ar notas</a></td></tr></table><p class=3D"k-mu=
-ted k-footer" style=3D"border-top:1px solid #e2e8f0;padding-top:16px;margin:2=
-4px 0 0;color:#475569;font-size:12px;line-height:1.6;">KLASSE =C2=B7 Platafor=
-ma de Gest=C3=A3o Escolar =C2=B7 <a class=3D"k-verde" href=3D"https://www.kla=
-sse.ao" style=3D"color:#1F6B3B;text-decoration:none;">www.klasse.ao</a><br />=
-=C2=A9 2026 Moxi Solu=C3=A7=C3=B5es. Todos os direitos reservados.</p></td></=
-tr></table><!--[if mso]></td></tr></table><![endif]--></td></tr></table></bod=
-y></html>
+>Alunos com avalia=C3=A7=C3=A3o completa</div></td></tr><tr><td class=3D"k-me=
+tric" align=3D"center" bgcolor=3D"#f8fafc" style=3D"padding:10px 6px;border:1=
+px solid #e2e8f0;border-radius:12px;background:#f8fafc;"><div class=3D"k-verd=
+e" style=3D"font-size:20px;font-weight:bold;color:#1F6B3B;">0 / 2</div><div c=
+lass=3D"k-muted" style=3D"font-size:12px;color:#475569;overflow-wrap:break-wo=
+rd;">Pautas conclu=C3=ADdas</div></td></tr></table><p class=3D"k-text" style=
+=3D"margin:0 0 12px;font-size:14px;line-height:1.6;color:#020617;overflow-wra=
+p:break-word;">Turmas indispon=C3=ADveis: 0. Sem alunos: 0.</p><p class=3D"k-=
+text" style=3D"margin:0 0 12px;font-size:14px;line-height:1.6;color:#020617;o=
+verflow-wrap:break-word;">Alunos com avalia=C3=A7=C3=A3o por completar: 8. Po=
+r apurar: 0.</p><p class=3D"k-text" style=3D"margin:0 0 12px;font-size:14px;l=
+ine-height:1.6;color:#020617;overflow-wrap:break-word;">Alunos distintos iden=
+tificados nas pautas.</p><h2 class=3D"k-verde" style=3D"font-size:16px;color:=
+#1F6B3B;margin:24px 0 8px;">Turmas por concluir</h2><table role=3D"presentati=
+on" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"border-collap=
+se:collapse;"><tr><td class=3D"k-row" style=3D"padding:10px 0;border-bottom:1=
+px solid #e2e8f0;overflow-wrap:break-word;"><div class=3D"k-text" style=3D"fo=
+nt-size:14px;font-weight:bold;color:#020617;">12.=C2=AA Classe =C2=B7 Ci=C3=
+=AAncias Humanas =C2=B7 Manh=C3=A3 =C2=B7 Turma C</div><div class=3D"k-muted"=
+ style=3D"font-size:13px;color:#475569;line-height:1.5;">2 de 2 pautas por co=
+ncluir =C2=B7 8 de 32 alunos com avalia=C3=A7=C3=A3o por completar</div></td>=
+</tr></table><table role=3D"presentation" cellspacing=3D"0" cellpadding=3D"0"=
+ style=3D"margin:24px auto;"><tr><td align=3D"center" bgcolor=3D"#E3B23C" sty=
+le=3D"background:#E3B23C;border-radius:12px;"><a href=3D"https://app.klasse.a=
+o" style=3D"display:inline-block;color:#020617;text-decoration:none;padding:1=
+2px 24px;font-weight:bold;font-size:14px;mso-padding-alt:12px 24px;">Lan=C3=
+=A7ar notas</a></td></tr></table><p class=3D"k-muted k-footer" style=3D"borde=
+r-top:1px solid #e2e8f0;padding-top:16px;margin:24px 0 0;color:#475569;font-s=
+ize:12px;line-height:1.6;">KLASSE =C2=B7 Plataforma de Gest=C3=A3o Escolar =
+=C2=B7 <a class=3D"k-verde" href=3D"https://www.klasse.ao" style=3D"color:#1F=
+6B3B;text-decoration:none;">www.klasse.ao</a><br />=C2=A9 2026 Moxi Solu=C3=
+=A7=C3=B5es. Todos os direitos reservados.</p></td></tr></table><!--[if mso]>=
+</td></tr></table><![endif]--></td></tr></table></body></html>
 
---===============6829874976209307715==--
+--===============3349118364579892622==--

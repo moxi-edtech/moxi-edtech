@@ -46,6 +46,34 @@ export type AcademicPautaRow = {
   lancarUrl?: string | null;
 };
 
+
+/** Canonical roster aggregates. Numbers are already deduplicated in SQL. */
+export type AcademicClassSummary = {
+  turma_id: string;
+  turma_nome: string;
+  turma_classe_num: number | null;
+  turma_curso_nome: string | null;
+  turma_turno: string | null;
+  turma_letra: string | null;
+  alunos_total: number | null;
+  alunos_com_avaliacao_completa: number | null;
+  alunos_afectados: number | null;
+  alunos_indisponiveis: number | null;
+  pautas_total: number;
+  pautas_concluidas: number;
+  pautas_pendentes: number;
+  pautas_indisponiveis: number;
+  pautas_sem_alunos: number;
+};
+export type AcademicScopeSummary = {
+  turmas_resumo: { total: number; concluidas: number; indisponiveis: number; sem_alunos: number };
+  alunos_resumo: { total: number | null; com_avaliacao_completa: number | null; afectados: number | null; indisponiveis: number | null };
+  pautas_resumo: { total: number; concluidas: number; pendentes: number; indisponiveis: number; sem_alunos: number };
+  turmas: AcademicClassSummary[];
+  /** Present only for a bounded email copy; count of all incomplete classes. */
+  turmas_pendentes_total?: number;
+};
+
 export type AcademicReportInput = {
   escolaId: string;
   escolaNome?: string | null;
@@ -71,6 +99,8 @@ export type AcademicReportInput = {
   /** Contagem DISTINCT de aluno_id no núcleo; nunca somar alunos por pauta. */
   alunosUnicosSemNotas?: number | null;
   alunosUnicosSemNotasPorProfessor?: Readonly<Record<string, number | null>> | null;
+  resumoAcademico?: unknown;
+  resumoAcademicoPorProfessor?: unknown;
   resumo: {
     total: number;
     concluidas: number;
@@ -97,6 +127,7 @@ export type ProfessorReportRow = {
   alunosSemNotasPautas: number | null;
   alunosUnicosSemNotas?: number | null;
   pendencias: AcademicPautaRow[];
+  resumoAcademico?: AcademicScopeSummary | null;
 };
 
 export type AcademicReport = {
@@ -129,6 +160,7 @@ export type AcademicReport = {
   };
   semResponsavel: { pautas: number | null; pendentes: number | null };
   dashboardUrl: string | null;
+  resumoAcademico?: AcademicScopeSummary | null;
 };
 
 const ACCIONAVEIS: readonly AcademicPautaEstado[] = [
@@ -173,6 +205,7 @@ export function buildAcademicReport(input: AcademicReportInput): AcademicReport 
     professores: { completos: null, parciais: null, semProgresso: null, indeterminados: null, lista: [] },
     semResponsavel: { pautas: null, pendentes: null },
     dashboardUrl: input.dashboardUrl ?? null,
+    resumoAcademico: scopeMatchingReport(input.resumoAcademico,input.resumo),
   };
   if (input.pautas === null) return base;
 
@@ -251,6 +284,14 @@ export function buildAcademicReport(input: AcademicReportInput): AcademicReport 
       alunosUnicosSemNotas: isCountOrNull(input.alunosUnicosSemNotasPorProfessor?.[professorId])
         ? input.alunosUnicosSemNotasPorProfessor![professorId] : null,
       pendencias,
+      resumoAcademico: isRecord(input.resumoAcademicoPorProfessor)
+        ? scopeMatchingReport(input.resumoAcademicoPorProfessor[professorId],{
+          total:pautas.length, concluidas:pautas.filter(p=>p.estado==="concluida").length,
+          porConcluir:pautas.filter(p=>p.estado==="por_concluir").length,
+          notasPendentes:pautas.filter(p=>p.estado==="notas_pendentes").length,
+          semAlunos:pautas.filter(p=>p.estado==="sem_alunos").length,
+          indisponivel:pautas.filter(p=>p.estado==="indisponivel").length,
+        }) : null,
     });
   }
   // Prioridade: alunos distintos afectados, depois pautas por concluir, nome.
@@ -370,6 +411,74 @@ const isShortString = (v: unknown, max = 300): v is string =>
 const isStringOrNull = (v: unknown, max = 300): v is string | null =>
   v === null || isShortString(v, max);
 
+
+const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+function validStudentCounts(total: unknown, complete: unknown, affected: unknown, unavailable: unknown): boolean {
+  return [total, complete, affected, unavailable].every(v => v === null)
+    || (count(total) && count(complete) && count(affected) && count(unavailable)
+      && complete + affected + unavailable === total);
+}
+function validScope(v: unknown, email = false): v is AcademicScopeSummary {
+  if (!isRecord(v) || !hasOnlyKeys(v, ["turmas_resumo","alunos_resumo","pautas_resumo","turmas","turmas_pendentes_total"])
+    || !isRecord(v.turmas_resumo) || !isRecord(v.alunos_resumo) || !isRecord(v.pautas_resumo)
+    || !Array.isArray(v.turmas) || v.turmas.length > (email ? 50 : 5000)) return false;
+  const t=v.turmas_resumo, a=v.alunos_resumo, p=v.pautas_resumo;
+  if (!hasOnlyKeys(t, ["total","concluidas","indisponiveis","sem_alunos"])
+    || !count(t.total) || !count(t.concluidas) || !count(t.indisponiveis) || !count(t.sem_alunos)
+    || t.concluidas + t.indisponiveis > t.total
+    || !hasOnlyKeys(a, ["total","com_avaliacao_completa","afectados","indisponiveis"])
+    || !validStudentCounts(a.total,a.com_avaliacao_completa,a.afectados,a.indisponiveis)
+    || !hasOnlyKeys(p, ["total","concluidas","pendentes","indisponiveis","sem_alunos"])
+    || !count(p.total) || !count(p.concluidas) || !count(p.pendentes) || !count(p.indisponiveis) || !count(p.sem_alunos)
+    || p.concluidas+p.pendentes+p.indisponiveis+p.sem_alunos !== p.total) return false;
+  const ids=new Set<string>();
+  for (const raw of v.turmas) {
+    if (!isRecord(raw) || !hasOnlyKeys(raw, ["turma_id","turma_nome","turma_classe_num","turma_curso_nome","turma_turno","turma_letra",
+      "alunos_total","alunos_com_avaliacao_completa","alunos_afectados","alunos_indisponiveis",
+      "pautas_total","pautas_concluidas","pautas_pendentes","pautas_indisponiveis","pautas_sem_alunos"])
+      || !isShortString(raw.turma_id,100) || !raw.turma_id || ids.has(raw.turma_id)
+      || !isShortString(raw.turma_nome) || !(raw.turma_classe_num === null || count(raw.turma_classe_num))
+      || !isStringOrNull(raw.turma_curso_nome) || !isStringOrNull(raw.turma_turno,30) || !isStringOrNull(raw.turma_letra,10)
+      || !validStudentCounts(raw.alunos_total,raw.alunos_com_avaliacao_completa,raw.alunos_afectados,raw.alunos_indisponiveis)
+      || !count(raw.pautas_total) || !count(raw.pautas_concluidas) || !count(raw.pautas_pendentes) || !count(raw.pautas_indisponiveis) || !count(raw.pautas_sem_alunos)
+      || raw.pautas_concluidas+raw.pautas_pendentes+raw.pautas_indisponiveis+raw.pautas_sem_alunos !== raw.pautas_total) return false;
+    if (email && raw.pautas_pendentes+raw.pautas_indisponiveis===0) return false;
+    ids.add(raw.turma_id);
+  }
+  const rows = v.turmas as AcademicClassSummary[];
+  const sum = (key: "pautas_total"|"pautas_concluidas"|"pautas_pendentes"|"pautas_indisponiveis"|"pautas_sem_alunos") =>
+    rows.reduce((acc,c)=>acc+c[key],0);
+  if (email) return count(v.turmas_pendentes_total) && v.turmas_pendentes_total===t.total-t.concluidas
+    && rows.length<=v.turmas_pendentes_total && sum("pautas_pendentes")<=p.pendentes && sum("pautas_indisponiveis")<=p.indisponiveis;
+  const nonempty = rows.filter(c=>c.pautas_total>c.pautas_sem_alunos);
+  return v.turmas_pendentes_total===undefined && nonempty.length===t.total && rows.length-nonempty.length===t.sem_alunos
+    && nonempty.filter(c=>c.pautas_pendentes+c.pautas_indisponiveis===0).length===t.concluidas
+    && nonempty.filter(c=>c.pautas_indisponiveis>0).length===t.indisponiveis
+    && sum("pautas_total")===p.total && sum("pautas_concluidas")===p.concluidas
+    && sum("pautas_pendentes")===p.pendentes && sum("pautas_indisponiveis")===p.indisponiveis
+    && sum("pautas_sem_alunos")===p.sem_alunos;
+}
+function validatedScope(v: unknown): AcademicScopeSummary | null {
+  return validScope(v) ? v : null;
+}
+function scopeMatchingReport(v: unknown, resumo: AcademicReportInput["resumo"]): AcademicScopeSummary | null {
+  const scope=validatedScope(v);
+  if (!scope) return null;
+  const p=scope.pautas_resumo;
+  return p.total===resumo.total && p.concluidas===resumo.concluidas
+    && p.pendentes===resumo.porConcluir+resumo.notasPendentes
+    && p.sem_alunos===resumo.semAlunos && p.indisponiveis===resumo.indisponivel ? scope : null;
+}
+function scopeForEmail(scope: AcademicScopeSummary | null | undefined): AcademicScopeSummary | null {
+  if (!scope) return null;
+  const pending = scope.turmas.filter(c=>c.pautas_pendentes+c.pautas_indisponiveis>0).sort((a,b)=>
+    (b.alunos_afectados??-1)-(a.alunos_afectados??-1)
+    || b.pautas_pendentes-a.pautas_pendentes
+    || b.pautas_indisponiveis-a.pautas_indisponiveis
+    || a.turma_nome.localeCompare(b.turma_nome,"pt"));
+  return { ...scope, turmas: pending.slice(0,50), turmas_pendentes_total: scope.turmas_pendentes_total ?? pending.length };
+}
+
 function validPautaRow(v: unknown): v is AcademicPautaRow {
   if (!isRecord(v)) return false;
   // Sem nomes de alunos: qualquer campo fora da allowlist invalida.
@@ -402,7 +511,7 @@ function validProfessorRow(v: unknown): v is ProfessorReportRow {
   if (!isRecord(v) || !hasOnlyKeys(v, [
     "professorId","professorNome","estado","pautasAccionaveis","concluidas",
     "preenchidasPorConcluir","pendentes","componentesPrevistos","componentesPreenchidos",
-    "notasEmFalta","alunosSemNotasPautas","alunosUnicosSemNotas","pendencias",
+    "notasEmFalta","alunosSemNotasPautas","alunosUnicosSemNotas","pendencias","resumoAcademico",
   ])) return false;
   return isShortString(v.professorId, 100) && v.professorId.length > 0
     && isStringOrNull(v.professorNome)
@@ -416,6 +525,10 @@ function validProfessorRow(v: unknown): v is ProfessorReportRow {
     && isCountOrNull(v.notasEmFalta)
     && isCountOrNull(v.alunosSemNotasPautas)
     && (v.alunosUnicosSemNotas === undefined || isCountOrNull(v.alunosUnicosSemNotas))
+    && (v.resumoAcademico == null || (validScope(v.resumoAcademico, true)
+      && v.resumoAcademico.pautas_resumo.concluidas===v.concluidas
+      && v.resumoAcademico.pautas_resumo.pendentes===Number(v.pendentes)+Number(v.preenchidasPorConcluir)
+      && v.resumoAcademico.pautas_resumo.concluidas+v.resumoAcademico.pautas_resumo.pendentes===v.pautasAccionaveis))
     && Array.isArray(v.pendencias) && v.pendencias.length <= 500
     && v.pendencias.every(validPautaRow)
     // Isolamento: pendências só do próprio professor.
@@ -427,7 +540,7 @@ function validReport(v: unknown): v is AcademicReport {
     || !isRecord(v.professores) || !isRecord(v.semResponsavel)) return false;
   if (!hasOnlyKeys(v, ["escolaId","escolaNome","anoLetivoId","ano","periodoId","trimestre","dataSnapshot",
     "prazoEfectivoEm","prazoOriginalEm","prorrogado","prazoOfertaEspecifica","detalheDisponivel","pautas",
-    "componentes","alunosSemNotasPautas","alunosUnicosSemNotas","professores","semResponsavel","dashboardUrl"])
+    "componentes","alunosSemNotasPautas","alunosUnicosSemNotas","professores","semResponsavel","dashboardUrl","resumoAcademico"])
     || !hasOnlyKeys(v.pautas, ["total","concluidas","porConcluir","notasPendentes","semAlunos","indisponivel"])
     || !hasOnlyKeys(v.componentes, ["previstos","preenchidos","emFalta"])
     || !hasOnlyKeys(v.professores, ["completos","parciais","semProgresso","indeterminados","lista"])
@@ -452,6 +565,12 @@ function validReport(v: unknown): v is AcademicReport {
     && isCountOrNull(v.componentes.emFalta)
     && isCountOrNull(v.alunosSemNotasPautas)
     && (v.alunosUnicosSemNotas === undefined || isCountOrNull(v.alunosUnicosSemNotas))
+    && (v.resumoAcademico == null || (validScope(v.resumoAcademico, true)
+      && v.resumoAcademico.pautas_resumo.total===pautas.total
+      && v.resumoAcademico.pautas_resumo.concluidas===pautas.concluidas
+      && v.resumoAcademico.pautas_resumo.pendentes===Number(pautas.porConcluir)+Number(pautas.notasPendentes)
+      && v.resumoAcademico.pautas_resumo.sem_alunos===pautas.semAlunos
+      && v.resumoAcademico.pautas_resumo.indisponiveis===pautas.indisponivel))
     && isCountOrNull(v.professores.completos)
     && isCountOrNull(v.professores.parciais)
     && isCountOrNull(v.professores.semProgresso)
@@ -482,10 +601,11 @@ export function parseAcademicEmailPayload(raw: unknown): AcademicEmailPayload | 
   if (raw.audience === "professor") {
     if (!validProfessorRow(raw.professor)) return null;
     // Professor nunca recebe a lista dos outros professores.
-    if ((raw.report as AcademicReport).professores.lista.length > 0) return null;
+    if ((raw.report as AcademicReport).professores.lista.length > 0
+      || (raw.report as AcademicReport).resumoAcademico != null) return null;
   } else if (raw.professor !== undefined
     || (raw.report as AcademicReport).professores.lista.length > 5
-    || (raw.report as AcademicReport).professores.lista.some(p => p.pendencias.length !== 0)) {
+    || (raw.report as AcademicReport).professores.lista.some(p => p.pendencias.length !== 0 || p.resumoAcademico != null)) {
     return null;
   }
   return raw as unknown as AcademicEmailPayload;
@@ -503,6 +623,7 @@ export function reportForProfessor(report: AcademicReport): AcademicReport {
     semResponsavel: { pautas: null, pendentes: null },
     alunosSemNotasPautas: null,
     alunosUnicosSemNotas: null,
+    resumoAcademico: null,
     componentes: { previstos: null, preenchidos: null, emFalta: null },
   };
 }
@@ -512,6 +633,7 @@ export function professorReportForEmail(row: ProfessorReportRow): ProfessorRepor
   return {
     ...row, componentesPrevistos: null, componentesPreenchidos: null, notasEmFalta: null,
     alunosSemNotasPautas: null,
+    resumoAcademico: scopeForEmail(row.resumoAcademico),
     pendencias: row.pendencias.map(p => ({
       ...p, componentesPrevistos: null, componentesPreenchidos: null, notasEmFalta: null,
     })),
@@ -524,15 +646,17 @@ export function reportForDireccao(report: AcademicReport): {
   restantes: number;
 } {
   const pendentes = report.professores.lista.filter((p) => p.estado !== "completo");
-  const top = pendentes.slice(0, 5).map((p) => professorReportForEmail({ ...p, pendencias: [] }));
+  const top = pendentes.slice(0, 5).map((p) => professorReportForEmail({ ...p, pendencias: [], resumoAcademico: null }));
   return {
     report: {
       ...report,
       componentes: { previstos: null, preenchidos: null, emFalta: null },
       alunosSemNotasPautas: null,
+      resumoAcademico: scopeForEmail(report.resumoAcademico),
       professores: { ...report.professores, lista: top },
     },
     restantes: Math.max(0, pendentes.length - top.length),
   };
 }
+
 

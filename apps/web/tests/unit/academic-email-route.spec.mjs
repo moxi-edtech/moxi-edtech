@@ -60,10 +60,16 @@ const pauta={
   componentes_previstos:64,componentes_preenchidos:63,notas_em_falta:1,
   alunos_sem_notas:1,alunos_total:32,lancar_url:null,
 };
+const turmaA={turma_id:"qa-turma-a",turma_nome:"Turma A",turma_classe_num:12,turma_curso_nome:"Ciências Humanas",turma_turno:"Manhã",turma_letra:"A",alunos_total:32,alunos_com_avaliacao_completa:31,alunos_afectados:1,alunos_indisponiveis:0,pautas_total:1,pautas_concluidas:0,pautas_pendentes:1,pautas_indisponiveis:0,pautas_sem_alunos:0};
+const turmaB={...turmaA,turma_id:"qa-turma-b",turma_nome:"Turma B",turma_letra:"B",alunos_total:32,alunos_com_avaliacao_completa:32,alunos_afectados:0,pautas_concluidas:1,pautas_pendentes:0};
+const resumoProfessor={turmas_resumo:{total:1,concluidas:0,indisponiveis:0,sem_alunos:0},alunos_resumo:{total:32,com_avaliacao_completa:31,afectados:1,indisponiveis:0},pautas_resumo:{total:1,concluidas:0,pendentes:1,indisponiveis:0,sem_alunos:0},turmas:[turmaA]};
 const snapshot={snapshot:{periodo_id:"qa-term",trimestre:1,ano:2026,prazo_efectivo_em:deadline,
-  total:1,concluidas:0,por_concluir:0,notas_pendentes:1,sem_alunos:0,indisponivel:0,
+  total:2,concluidas:1,por_concluir:0,notas_pendentes:1,sem_alunos:0,indisponivel:0,
   professores_terminaram:0,professores_faltam:1,sem_professor:0},
-  escola_nome:"Escola Fictícia",ano_letivo_id:"qa-year",data_snapshot:now,pautas:[pauta],pendencias:[pauta],
+  escola_nome:"Escola Fictícia",ano_letivo_id:"qa-year",data_snapshot:now,pautas:[pauta,{...pauta,professor_id:null,professor_nome:null,turma_nome:"Turma B",turma_letra:"B",estado:"concluida",componentes_preenchidos:64,notas_em_falta:0,alunos_sem_notas:0}],pendencias:[pauta],
+  turmas_resumo:{total:2,concluidas:1,indisponiveis:0,sem_alunos:0},
+  alunos_resumo:{total:64,com_avaliacao_completa:63,afectados:1,indisponiveis:0},pautas_resumo:{total:2,concluidas:1,pendentes:1,indisponiveis:0,sem_alunos:0},turmas:[turmaA,turmaB],
+  resumo_por_professor:{[p1]:resumoProfessor},
   directores:[{user_id:dg,email:"qa-director@example.invalid"}],
   professores:[{professor_id:p1,user_id:uid,email:"qa-teacher@example.invalid"}],
   prorrogado:false,alunos_unicos_sem_notas:1,alunos_unicos_sem_notas_por_professor:{[p1]:1}
@@ -134,8 +140,19 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     assert.equal(out.accoes,2); assert.equal(f.enqueued.length,1);
     assert.equal(f.enqueued[0].payload.recipientUserId,dg);
     assert.equal(f.enqueued[0].payload.report.alunosUnicosSemNotas,1);
+    assert.equal(f.enqueued[0].payload.report.resumoAcademico.turmas_resumo.total,2);
+    assert.equal(f.enqueued[0].payload.report.resumoAcademico.alunos_resumo.total,64);
     assert.match(f.enqueued[0].payload.report.dashboardUrl,/direccao\?area=notas/);
     const original=f.enqueued[0];
+    f=globalThis.__qa918=fixture();
+    await job(request("/api/jobs/grade-deadlines"));
+    const teacherEvent=f.enqueued.find(e=>e.payload.recipientUserId===uid);
+    assert.ok(teacherEvent);
+    assert.equal(teacherEvent.payload.report.resumoAcademico,null);
+    assert.equal(teacherEvent.payload.professor.resumoAcademico.turmas_resumo.total,1);
+    assert.equal(teacherEvent.payload.professor.resumoAcademico.alunos_resumo.total,32);
+    assert.equal(teacherEvent.payload.professor.resumoAcademico.turmas[0].turma_id,"qa-turma-a");
+    assert.doesNotMatch(JSON.stringify(teacherEvent.payload),/qa-turma-b/);
     const mailedEvent={id:"qa-event",escola_id:school,event_type:"grade_deadline_digest_email",idempotency_key:original.idempotencyKey,payload:original.payload,attempts:1};
     f=globalThis.__qa918=fixture({claimed:[`director-digest:${school}:${dg}:1:alerta_prazo:3d`]});
     await job(request("/api/jobs/grade-deadlines"));
@@ -153,7 +170,8 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     assert.equal(r.result.sent,1);assert.equal(r.f.emails.length,1);
     assert.equal(r.f.emails[0].to,"qa-director@example.invalid");
     assert.match(r.f.emails[0].html,/Escola Fictícia/);
-    assert.match(r.f.emails[0].text,/1 aluno com notas por lançar/);
+    assert.match(r.f.emails[0].text,/Turmas concluídas/i);
+    assert.match(r.f.emails[0].text,/Alunos com avaliação completa/i);
     assert.doesNotMatch(r.f.emails[0].text,/notas previstas|notas em falta/);
     assert.equal(r.f.recipientCalls[0].p_user_id,dg);
     r=await run({events:[mailedEvent],recipientAllowed:false});

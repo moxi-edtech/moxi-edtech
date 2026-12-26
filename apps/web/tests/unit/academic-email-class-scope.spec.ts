@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  buildAcademicReport, reportForDireccao, reportForProfessor, professorReportForEmail,
+  parseAcademicEmailPayload, type AcademicClassSummary, type AcademicScopeSummary, type AcademicPautaRow,
+} from "../../src/lib/notificacoes/academic-email-report";
+import { renderAcademicEmail } from "../../src/lib/notificacoes/academic-email-render";
+
+const classRow=(id:string, patch:Partial<AcademicClassSummary>={}):AcademicClassSummary=>({
+  turma_id:id,turma_nome:`Turma ${id}`,turma_classe_num:12,turma_curso_nome:"Ciências Humanas",turma_turno:"M",turma_letra:id,
+  alunos_total:3,alunos_com_avaliacao_completa:2,alunos_afectados:1,alunos_indisponiveis:0,
+  pautas_total:1,pautas_concluidas:0,pautas_pendentes:1,pautas_indisponiveis:0,pautas_sem_alunos:0,...patch,
+});
+const pauta=(patch:Partial<AcademicPautaRow>={}):AcademicPautaRow=>({
+  professorId:"prof-a",professorNome:"Professor Exemplo",turmaNome:"12-A",disciplinaNome:"História",estado:"notas_pendentes",
+  componentesPrevistos:6,componentesPreenchidos:4,notasEmFalta:2,alunosSemNotas:1,alunosTotal:3,lancarUrl:"https://app.klasse.ao/professor/notas",...patch,
+});
+const reportInput=(rows:AcademicPautaRow[])=>({
+  escolaId:"escola",escolaNome:"Escola Exemplo",ano:2026,periodoId:"p1",trimestre:2,dataSnapshot:"2026-12-20",prazoEfectivoEm:"2026-12-28",
+  pautas:rows,resumo:{total:rows.length,concluidas:rows.filter(p=>p.estado==="concluida").length,porConcluir:rows.filter(p=>p.estado==="por_concluir").length,
+  notasPendentes:rows.filter(p=>p.estado==="notas_pendentes").length,semAlunos:rows.filter(p=>p.estado==="sem_alunos").length,indisponivel:rows.filter(p=>p.estado==="indisponivel").length},
+  dashboardUrl:"https://app.klasse.ao/notas",
+});
+const base={kind:"academic_email_report" as const,version:1 as const,to:"x@example.invalid",subject:"TESTE",todayLuanda:"2026-12-20"};
+const one:AcademicScopeSummary={turmas_resumo:{total:1,concluidas:0,indisponiveis:0,sem_alunos:0},
+  alunos_resumo:{total:3,com_avaliacao_completa:2,afectados:1,indisponiveis:0},
+  pautas_resumo:{total:1,concluidas:0,pendentes:1,indisponiveis:0,sem_alunos:0},turmas:[classRow("A")]};
+test("turmas e alunos: direcção total distinto, docente só âmbito próprio e nunca componentes",()=>{
+  const scope:AcademicScopeSummary={turmas_resumo:{total:2,concluidas:1,indisponiveis:0,sem_alunos:0},
+    alunos_resumo:{total:5,com_avaliacao_completa:4,afectados:1,indisponiveis:0}, // 6 inscrições, mas só 5 alunos distintos
+    pautas_resumo:{total:2,concluidas:1,pendentes:1,indisponiveis:0,sem_alunos:0},turmas:[classRow("A"),classRow("B",{
+      alunos_com_avaliacao_completa:3,alunos_afectados:0,pautas_concluidas:1,pautas_pendentes:0})]};
+  const r=buildAcademicReport({...reportInput([pauta(),pauta({professorId:null,turmaNome:"12-B",estado:"concluida"})]),
+    resumoAcademico:scope,resumoAcademicoPorProfessor:{"prof-a":one}});
+  const d=reportForDireccao(r).report;
+  assert.equal(d.resumoAcademico?.turmas.length,1);
+  assert.equal(d.professores.lista[0].resumoAcademico,null);
+  const director={...base,audience:"direccao" as const,report:d};
+  const teacher={...base,audience:"professor" as const,report:reportForProfessor(r),professor:professorReportForEmail(r.professores.lista[0])};
+  const pd=parseAcademicEmailPayload(director),pt=parseAcademicEmailPayload(teacher);
+  assert.ok(pd&&pt);
+  const dh=renderAcademicEmail(pd),th=renderAcademicEmail(pt);
+  assert.match(dh.text,/Turmas concluídas: 1 \/ 2/);assert.match(dh.text,/Alunos com avaliação completa: 4 \/ 5/);assert.match(dh.text,/Pautas concluídas: 1 \/ 2/);
+  assert.match(th.text,/Turmas concluídas: 0 \/ 1/);assert.match(th.text,/Alunos com avaliação completa: 2 \/ 3/);assert.doesNotMatch(th.text,/Turma B|notas em falta/);
+  assert.doesNotMatch(dh.text,/notas em falta|Turma B/);
+  assert.equal(parseAcademicEmailPayload({...teacher,report:{...teacher.report,resumoAcademico:d.resumoAcademico}}),null);
+  assert.equal(parseAcademicEmailPayload({...director,report:{...d,resumoAcademico:{...d.resumoAcademico,turmas:[{...classRow("A"),aluno_id:"abc"}]}}}),null);
+});
+test("turmas e alunos: indisponível ou desconhecido não se torna completo nem zero",()=>{
+  const un=classRow("B",{alunos_total:null,alunos_afectados:null,alunos_com_avaliacao_completa:null,alunos_indisponiveis:null,pautas_indisponiveis:1,pautas_pendentes:0});
+  const scope:AcademicScopeSummary={turmas_resumo:{total:2,concluidas:0,indisponiveis:1,sem_alunos:0},
+    alunos_resumo:{total:3,com_avaliacao_completa:2,afectados:1,indisponiveis:0},
+    pautas_resumo:{total:2,concluidas:0,pendentes:1,indisponiveis:1,sem_alunos:0},turmas:[classRow("A"),un]};
+  const input=reportInput([pauta(),pauta({estado:"indisponivel"})]);
+  const report=buildAcademicReport({...input,resumoAcademico:scope,resumoAcademicoPorProfessor:{"prof-a":scope}});
+  const d=reportForDireccao(report).report;
+  const mail=renderAcademicEmail({...base,audience:"direccao",report:d});
+  assert.match(mail.text,/Turmas concluídas: 0 \/ 2/);assert.match(mail.text,/Turmas indisponíveis: 1/);
+  assert.match(mail.text,/Turma B: 0 de 1 pauta por concluir · 1 indisponível · Alunos por apurar/);
+  assert.match(mail.text,/Pautas concluídas: 0 \/ 2/);
+  const bad=buildAcademicReport({...input,resumoAcademico:{...scope,alunos_resumo:{...scope.alunos_resumo,com_avaliacao_completa:8}}});
+  assert.equal(bad.resumoAcademico,null);
+  const mismatch=buildAcademicReport({...input,resumoAcademico:one});
+  assert.equal(mismatch.resumoAcademico,null);
+  assert.match(renderAcademicEmail({...base,audience:"direccao",report:reportForDireccao(bad).report}).text,/Turmas concluídas: Por apurar/);
+});
+test("turmas e alunos: lista limitada e orçamento UTF-8 incluem aviso e CTA",()=>{
+  const n=100;
+  const scope:AcademicScopeSummary={turmas_resumo:{total:n,concluidas:0,indisponiveis:0,sem_alunos:0},
+    alunos_resumo:{total:3*n,com_avaliacao_completa:2*n,afectados:n,indisponiveis:0},
+    pautas_resumo:{total:n,concluidas:0,pendentes:n,indisponiveis:0,sem_alunos:0},
+    turmas:Array.from({length:n},(_,i)=>classRow(String(i),{turma_nome:"&".repeat(300),turma_curso_nome:"&".repeat(300)}))};
+  const report=buildAcademicReport({...reportInput(Array.from({length:n},()=>pauta())),resumoAcademico:scope,resumoAcademicoPorProfessor:{"prof-a":scope}});
+  const director={...base,audience:"direccao" as const,report:reportForDireccao(report).report};
+  const teacher={...base,audience:"professor" as const,report:reportForProfessor(report),professor:professorReportForEmail(report.professores.lista[0])};
+  const expected=director.report.resumoAcademico;
+  assert.equal(expected?.turmas.length,50);assert.equal(expected?.turmas_pendentes_total,n);
+  assert.equal(teacher.professor.resumoAcademico?.turmas.length,50);
+  for(const payload of [director,teacher]){
+    const parsed=parseAcademicEmailPayload(payload);assert.ok(parsed);
+    const rendered=renderAcademicEmail(parsed);assert.ok(Buffer.byteLength(rendered.html)<=80_000);
+    const visible=(rendered.text.match(/pauta por concluir · 1 de 3 alunos com avaliação por completar/g)??[]).length;
+    assert.ok(visible>0&&visible<=50);
+    assert.match(rendered.text,new RegExp(`E mais ${n-visible} turmas`));
+    assert.match(rendered.html,/www\.klasse\.ao/);
+  }
+});
+
