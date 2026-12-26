@@ -6,6 +6,8 @@ import { proofExtension } from "@/lib/financeiro/manual-proof";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
+import { requireRecurringTuition } from "@/lib/school-profile/guards";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -16,6 +18,14 @@ export async function POST(request: Request) {
   try {
     const { supabase, ctx } = await getAlunoContext();
     if (!ctx?.escolaId || !ctx.userId) return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
+
+    // Comprovativos são para mensalidades: só existem em escolas com propina recorrente.
+    const financeGuard = requireRecurringTuition(
+      await resolveSchoolOperatingProfile(supabase as any, ctx.escolaId),
+    );
+    if (!financeGuard.ok) {
+      return NextResponse.json(financeGuard, { status: 409 });
+    }
 
     const authorizedIds = ctx.alunoIds;
 

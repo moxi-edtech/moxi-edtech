@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAlunoContext } from "@/lib/alunoContext";
 import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
+import { canUseFinanceChargeMessages } from "@/lib/school-profile/finance-capabilities";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -22,6 +24,12 @@ export async function GET(request: Request) {
     const selectedId = new URL(request.url).searchParams.get("studentId");
     const alunoId = resolveSelectedStudentId({ selectedId, authorizedIds, fallbackId: ctx.alunoId });
     if (!alunoId) return NextResponse.json({ ok: true, alert: null });
+
+    // Alertas de propina só existem em escolas com propina recorrente.
+    const profile = await resolveSchoolOperatingProfile(supabase as any, ctx.escolaId);
+    if (!canUseFinanceChargeMessages(profile)) {
+      return NextResponse.json({ ok: true, alert: null });
+    }
 
     const hoje = new Date().toISOString().slice(0, 10);
     const { data } = await supabase

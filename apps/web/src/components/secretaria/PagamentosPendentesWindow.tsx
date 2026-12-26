@@ -94,7 +94,7 @@ function PagamentosPendentesScope({ escolaId,guard,initialPaymentId }: { escolaI
   useLayoutEffect(()=>{guard.current=()=>reviewLock.current||rejectionLock.current||Boolean(approvalRow)||Object.values(actioningById).some(Boolean)||Boolean(rematricula.modalOpen);return()=>{guard.current=null};},[guard,approvalRow,actioningById,rematricula.modalOpen]);
 
   useEffect(() => {
-    if (!openRematriculaAfterApproval || rematriculaAutoOpenHandled.current || !rematriculaTarget || rematricula.loading || !rematricula.service) return;
+    if (!openRematriculaAfterApproval || rematriculaAutoOpenHandled.current || !rematriculaTarget || rematricula.loading) return;
     if (["READY", "RECONFIRMATION_REQUIRED", "FINALIST_PENDING"].includes(rematricula.cardState ?? "")) {
       rematriculaAutoOpenHandled.current = true;
       rematricula.openModal();

@@ -8,6 +8,8 @@ import { resolveSelectedStudentId } from "@/lib/portalAlunoAuth";
 import type { Database, Json } from "~types/supabase";
 import { loadIssuedMonthlyReceipts } from "@/lib/financeiro/issued-monthly-receipts";
 import { extractServicosFromPagamentos, extractServicosFromPedidos } from "@/lib/financeiro/servicosPagamento";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
+import { deriveSchoolFinanceCapabilities } from "@/lib/school-profile/finance-capabilities";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -46,16 +48,26 @@ export async function GET(request: Request) {
     const alunoId = resolveSelectedStudentId({ selectedId, authorizedIds, fallbackId: ctx.alunoId });
     if (!alunoId) return NextResponse.json({ ok: true, mensalidades: [], movimentos: [] });
 
-    // 1. Buscar Mensalidades (Legado, para compatibilidade de UI e botões de pagar)
-    const { data: mensalidades, error: mensError } = await supabase
-      .from("mensalidades")
-      .select("id, ano_referencia, mes_referencia, valor_previsto, valor, valor_pago_total, data_vencimento, status, data_pagamento_efetiva, bolsa_isencao_integral")
-      .eq("aluno_id", alunoId)
-      .eq("escola_id", ctx.escolaId)
-      .gte("ano_referencia", fromAno)
-      .lte("ano_referencia", toAno)
-      .order("ano_referencia", { ascending: true })
-      .order("mes_referencia", { ascending: true }).order("id", { ascending: true });
+    // Capacidades por perfil operacional (fail closed sem perfil ativo).
+    const capabilities = deriveSchoolFinanceCapabilities(
+      await resolveSchoolOperatingProfile(supabase as any, ctx.escolaId),
+    );
+    if (!capabilities.studentFinancePortal) {
+      return NextResponse.json({ ok: true, available: false, capabilities, mensalidades: [], servicos: [], movimentos: [] });
+    }
+
+    // 1. Buscar Mensalidades (Legado) — só existem no modelo tuition.
+    const { data: mensalidades, error: mensError } = capabilities.recurringTuition
+      ? await supabase
+          .from("mensalidades")
+          .select("id, ano_referencia, mes_referencia, valor_previsto, valor, valor_pago_total, data_vencimento, status, data_pagamento_efetiva, bolsa_isencao_integral")
+          .eq("aluno_id", alunoId)
+          .eq("escola_id", ctx.escolaId)
+          .gte("ano_referencia", fromAno)
+          .lte("ano_referencia", toAno)
+          .order("ano_referencia", { ascending: true })
+          .order("mes_referencia", { ascending: true }).order("id", { ascending: true })
+      : { data: [], error: null };
 
     if (mensError) throw mensError;
 
@@ -83,11 +95,16 @@ export async function GET(request: Request) {
     });
 
     // 2. Buscar Movimentos do Ledger (SSOT)
-    const { data: movimentos, error: ledgerError } = await supabase
+    // Num modelo sem propina, débitos históricos de mensalidade não aparecem como obrigação.
+    let ledgerQuery = supabase
       .from("financeiro_ledger")
       .select("*")
       .eq("aluno_id", alunoId)
-      .eq("escola_id", ctx.escolaId)
+      .eq("escola_id", ctx.escolaId);
+    if (!capabilities.recurringTuition) {
+      ledgerQuery = ledgerQuery.neq("origem", "mensalidade");
+    }
+    const { data: movimentos, error: ledgerError } = await ledgerQuery
       .order("data_movimento", { ascending: false }).order("id", { ascending: false });
 
     if (ledgerError) throw ledgerError;
