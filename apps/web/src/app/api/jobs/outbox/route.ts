@@ -20,6 +20,11 @@ import { billingEmailCopy } from "@/lib/billing/subscription-email";
 import { registeredPaymentEmail } from "@/lib/financeiro/manual-email";
 import { outboxErrorCode } from "@/lib/server/outbox-error";
 import { buildOutboxTransition } from "@/lib/server/outbox-transition";
+import {
+  isAcademicEmailPayload,
+  parseAcademicEmailPayload,
+} from "@/lib/notificacoes/academic-email-report";
+import { renderAcademicEmail } from "@/lib/notificacoes/academic-email-render";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -831,7 +836,37 @@ async function sendSaasBillingEmail(admin: NonNullable<ReturnType<typeof getAdmi
   if(!result.ok)throw new Error("SAAS_BILLING_EMAIL_DELIVERY_FAILED");
 }
 
-async function sendGradeDeadlineDigestEmail(event: OutboxEvent) {
+async function sendGradeDeadlineDigestEmail(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent): Promise<void | "suppressed"> {
+  // Payload académico estruturado (versionado): valida em runtime e
+  // renderiza no renderer partilhado. Inválido = falha sem envio.
+  // Payload sem kind académico é legado genérico e segue o caminho
+  // antigo intacto — fila antiga não é reprocessada nem convertida.
+  if (isAcademicEmailPayload(event.payload)) {
+    const payload = parseAcademicEmailPayload(event.payload);
+    if (!payload || payload.report.escolaId !== event.escola_id || !payload.recipientUserId) {
+      throw new Error("ACADEMIC_EMAIL_PAYLOAD_INVALID");
+    }
+    // Gate, opt-in, vínculo, papel, suspensão e endereço actuais num
+    // único contrato restrito à service_role. Erro técnico não autoriza enviar.
+    const recipient = await admin.rpc("grade_deadline_email_recipient_allowed_v1", {
+      p_escola_id: event.escola_id,
+      p_user_id: payload.recipientUserId,
+      p_professor_id: payload.audience === "professor" ? payload.professor!.professorId : null,
+      p_audience: payload.audience,
+      p_email: payload.to,
+    });
+    if (recipient.error || typeof recipient.data !== "boolean") {
+      throw new Error("ACADEMIC_EMAIL_RECIPIENT_UNAVAILABLE");
+    }
+    if (!recipient.data) return "suppressed";
+    const rendered = renderAcademicEmail(payload);
+    const result = await sendMail({
+      to: payload.to, subject: rendered.subject, text: rendered.text,
+      html: rendered.html, idempotencyKey: event.idempotency_key ?? event.id,
+    });
+    if (!result.ok) throw new Error("GRADE_DEADLINE_DIGEST_EMAIL_FAILED");
+    return;
+  }
   const to=event.payload?.to, subject=event.payload?.subject, text=event.payload?.text;
   if(typeof to!=="string"||!to||typeof subject!=="string"||typeof text!=="string")throw new Error("GRADE_DEADLINE_DIGEST_CONTEXT_INVALID");
   const html=buildKlasseEmailHtml({title:subject.replace(/^KLASSE\s*[—·-]\s*/,""),text});
@@ -851,7 +886,7 @@ async function runOutboxWorker(req: Request) {
 
   const processTopic = async (
     topic: string,
-    handler: (event: OutboxEvent) => Promise<void>
+    handler: (event: OutboxEvent) => Promise<void | "suppressed">
   ) => {
     const { data: events, error } = await admin.rpc("claim_outbox_events", {
       p_topic: topic,
@@ -868,8 +903,19 @@ async function runOutboxWorker(req: Request) {
     for (const event of items) {
       let phase: "handler" | "persist" = "handler";
       try {
-        await handler(event);
+        const outcome = await handler(event);
         phase = "persist";
+        if (outcome === "suppressed") {
+          // Não classificar como entregue um e-mail que nunca saiu. O enum
+          // só dispõe de dead como terminal sem envio; não haverá replay.
+          const { error: suppressError } = await admin.from("outbox_events").update({
+            status: "dead", processed_at: null, last_error: "ACADEMIC_EMAIL_SUPPRESSED",
+            next_attempt_at: new Date().toISOString(), locked_at: null, locked_by: null,
+          }).eq("id", event.id).eq("escola_id", event.escola_id);
+          if (suppressError) throw suppressError;
+          results.push({ id: event.id, status: "suppressed" });
+          continue;
+        }
         await markEvent(admin, event, "sent");
         results.push({ id: event.id, status: "sent" });
       } catch (err: unknown) {
@@ -891,13 +937,14 @@ async function runOutboxWorker(req: Request) {
     if (topicParam !== "grade_deadline_digest_email") {
       return NextResponse.json({ ok: false, error: "topic_not_allowed" }, { status: 400 });
     }
-    const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(event));
+    const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(admin,event));
     return NextResponse.json({
       ok: true,
       topic: topicParam,
       processed: gradeDeadlineEmailResults.length,
       sent: gradeDeadlineEmailResults.filter((r) => r.status === "sent").length,
       failed: gradeDeadlineEmailResults.filter((r) => r.status === "failed").length,
+      suppressed: gradeDeadlineEmailResults.filter((r) => r.status === "suppressed").length,
       results: gradeDeadlineEmailResults,
     });
   }
@@ -919,7 +966,7 @@ async function runOutboxWorker(req: Request) {
 
   const expedienteEmailResults = await processTopic("secretaria_expediente_email", event => sendExpedienteSummary(admin,event));
   const tuitionEmailResults = await processTopic("financeiro_propina_validada_email", event=>sendManualTuitionConfirmation(admin,event));
-  const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(event));
+  const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(admin,event));
   const results = [...billingEmailResults,...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults,...gradeDeadlineEmailResults];
   return NextResponse.json({
     ok: !queuedBillingReminders.error,
@@ -938,3 +985,4 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   return runOutboxWorker(req);
 }
+

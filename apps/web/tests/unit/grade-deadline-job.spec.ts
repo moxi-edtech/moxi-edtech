@@ -129,14 +129,14 @@ test("digest professor: nome completo da turma e alunos sem notas, não código 
   } as any);
   const prof = (actions.filter((a) => a.kind === "email") as any[])
     .find((e) => e.to === "p1@escola.ao");
-  assert.match(prof.text, /12\.ª Classe · Ciências Humanas · Manhã · Turma C — História: 8 alunos sem notas \(de 32\)/);
+  assert.match(prof.text, /12\.ª Classe · Ciências Humanas · Manhã · Turma C — História: 8 alunos com notas por lançar \(de 32\)/);
   assert.doesNotMatch(prof.text, /CCH-12-M-C/);
   assert.doesNotMatch(prof.text, /21 notas em falta/);
-  assert.match(prof.text, /pelo menos um componente obrigatório/);
+  assert.match(prof.text, /pelo menos uma nota obrigatória/);
   // Director nomeia quem falta, turmas legíveis e alunos sem notas.
   const dg = (actions.filter((a) => a.kind === "email") as any[])
     .find((e) => e.to === "dg@escola.ao");
-  assert.match(dg.text, /Edite Máquina: 1 pauta por concluir, 8 alunos sem notas/);
+  assert.match(dg.text, /Edite Máquina: 1 pauta por concluir/);
   assert.match(dg.text, /Turmas: 12\.ª Classe · Ciências Humanas · Manhã · Turma C/);
   assert.doesNotMatch(dg.text, /CCH-12-M-C/);
 });
@@ -145,8 +145,8 @@ test("snapshot antigo sem alunos_sem_notas: fallback honesto, sem inventar aluno
   const actions = planGradeDeadlineSchool(base as any);
   const prof = (actions.filter((a) => a.kind === "email") as any[])
     .find((e) => e.to === "p1@escola.ao");
-  assert.match(prof.text, /12 notas em falta/);
-  assert.doesNotMatch(prof.text, /alunos sem notas/);
+  assert.match(prof.text, /alunos com notas por lançar: por apurar/);
+  assert.doesNotMatch(prof.text, /12 notas em falta/);
 });
 
 test("candidato SQL v2: alunos distintos e partes da turma, predecessor guardado", async () => {
@@ -163,3 +163,4 @@ test("candidato SQL v2: alunos distintos e partes da turma, predecessor guardado
   assert.match(sql, /def1d321777fbb6354f65dd89c0931fb/);
   assert.doesNotMatch(sql, /aluno_nome|nome_aluno/);
 });
+
