@@ -91,9 +91,8 @@ export function OnboardingLeadSection({ scheduleUrl }: OnboardingLeadSectionProp
     <section className="onboarding-lead z section-accent" id="onboarding">
       <div className="container">
         <FadeIn className="onboarding-lead__compact">
-          <div className="sec-eyebrow">Onboarding público</div>
           <h2 className="sec-title">Ativamos a sua escola em poucos passos</h2>
-          <p className="sec-sub">Fale com a equipa KLASSE e começe com apoio guiado.</p>
+          <p className="sec-sub">A equipa KLASSE configura consigo, forma a equipa e acompanha a operação nos primeiros meses.</p>
           <div className="onboarding-lead__actions">
             <a className="btn-p" href={whatsappLink} target="_blank" rel="noopener noreferrer">
               Pedir demo
@@ -105,10 +104,10 @@ export function OnboardingLeadSection({ scheduleUrl }: OnboardingLeadSectionProp
         </FadeIn>
 
         <FadeIn className="onboarding-lead__header">
-          <div className="sec-eyebrow">Onboarding público</div>
-          <h2 className="sec-title">Comece o onboarding da sua escola</h2>
+          <h2 className="sec-title">Comece com a sua escola</h2>
           <p className="sec-sub">
-            Deixe os dados base da escola e a nossa equipa entra em contacto para ativar o sistema.
+            Deixe os dados base da escola e a nossa equipa entra em contacto. Configura consigo, forma a equipa e
+            acompanha a operação nos primeiros meses.
           </p>
         </FadeIn>
 

@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 
-import { footerLinks, hero, navLinks, pricingNote, pricingIntro } from '../../data/landing'
+import { footerLinks, hero, navLinks, pricingNote, pricingIntro, schools } from '../../data/landing'
 
 import { AudienceSection } from './sections/AudienceSection'
 import { FooterSection } from './sections/FooterSection'
@@ -10,10 +10,10 @@ import { HeroSection } from './sections/HeroSection'
 import { MobileMenu } from './sections/MobileMenu'
 import { Navbar } from './sections/Navbar'
 import { OnboardingLeadSection } from './sections/OnboardingLeadSection'
-import { PilotSection } from './sections/PilotSection'
 import { PortalsSection } from './sections/PortalsSection'
 import { ProductSection } from './sections/ProductSection'
 import { PricingSection } from './sections/PricingSection'
+import { SchoolsSection } from './sections/SchoolsSection'
 import { WaveDivider } from './sections/WaveDivider'
 
 export function LandingPage() {
@@ -24,7 +24,6 @@ export function LandingPage() {
     process.env.NEXT_PUBLIC_SCHEDULE_URL ?? 'https://wa.me/244933349106?text=Quero%20saber%20mais%20sobre%20o%20KLASSE'
 
   const heroPrimaryCta = { label: hero.primaryCta, href: scheduleUrl }
-  const diagnosticCta = { label: hero.diagnosticCta, href: '/diagnostico' }
   const navPrimaryCta = { label: 'Começar', href: '#onboarding' }
   const mobilePrimaryCta = { label: 'Começar agora', href: '#onboarding' }
 
@@ -62,11 +61,13 @@ export function LandingPage() {
         <div className="panel">
           <PortalsSection />
         </div>
+        {schools.length > 0 && (
+          <div className="panel">
+            <SchoolsSection schools={schools} />
+          </div>
+        )}
         <div className="panel panel--pricing-interactive">
           <PricingSection intro={pricingIntro} note={pricingNote} appUrl={appUrl} />
-        </div>
-        <div className="panel panel--pilot">
-          <PilotSection diagnosticCta={diagnosticCta} />
         </div>
         <div className="panel panel--onboarding">
           <OnboardingLeadSection scheduleUrl={scheduleUrl} />

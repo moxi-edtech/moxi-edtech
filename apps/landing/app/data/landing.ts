@@ -14,7 +14,6 @@ export const hero = {
   subtitle:
     'Uma plataforma de gestão escolar, financeira e fiscal para escolas em Angola. Direcção, secretaria, financeiro, professores e famílias ligados pela mesma informação.',
   primaryCta: 'Falar no WhatsApp',
-  diagnosticCta: 'Agendar diagnóstico',
   secondaryCta: 'Fale connosco',
   note: 'Implementação acompanhada pela nossa equipa.',
 }
@@ -174,12 +173,17 @@ export const portalHighlights = {
   },
 }
 
-export const pilot = {
-  badge: 'Lançamento em Angola',
-  title: 'As primeiras escolas têm acompanhamento direto',
-  description:
-    'Não é só software. A equipa KLASSE configura consigo, forma a equipa e acompanha a operação nos primeiros meses.',
+export interface School {
+  name: string
+  logo: string
+  width: number
+  height: number
 }
+
+/** Só escolas que usam o KLASSE e autorizaram o uso do nome e do logo. Sem escolas, a faixa não aparece. */
+export const schools: School[] = [
+  { name: 'Colégio Zinga', logo: '/assets/escolas/zinga.png', width: 222, height: 207 },
+]
 
 export interface PricingPlan {
   name: string
