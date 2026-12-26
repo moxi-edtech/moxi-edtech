@@ -1,0 +1,8 @@
+.section { padding: clamp(40px, 5vw, 64px) 0; background: var(--s1); color: var(--t1); }
+.layout { display: flex; flex-wrap: wrap; align-items: center; gap: 28px clamp(40px, 7vw, 104px); }
+.layout h2 { flex: 0 1 auto; max-width: 13ch; margin: 0; font-family: var(--font-sora), sans-serif; font-size: clamp(22px, 2.2vw, 28px); font-weight: 800; line-height: 1.15; letter-spacing: -.015em; }
+.list { display: flex; flex: 1 1 280px; flex-wrap: wrap; gap: 24px clamp(32px, 4vw, 56px); margin: 0; padding: 0; list-style: none; }
+.list li { display: flex; align-items: center; gap: 16px; }
+/* O fundo branco dos logos desaparece sobre a cor da secção. */
+.list img { width: auto; max-width: 128px; height: 76px; object-fit: contain; mix-blend-mode: multiply; }
+.list span { font-size: 18px; font-weight: 700; line-height: 1.25; }
