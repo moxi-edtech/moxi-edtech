@@ -66,6 +66,16 @@ não enviar aos professores e não publicar via main durante a validação.
   45 aprovados, 0 falhas); TypeScript strict dos módulos puros, com tipos
   exportados de notificações, aprovado. CI da revisão anterior 8/8.
   Nova versão precisa CI próprio; não confundir com QA do serviço real.
+  Adicionalmente, o teste `academic-email-route.spec.mjs` executou os
+  handlers reais POST do job e worker com SDK/mail synthetic, sem
+  credenciais: 401 por token incorrecto; erro de leitura das chaves
+  bloqueia todas as acções; opt-out revogado bloqueia docente; chave
+  antiga suprime; enqueue sem ID não reclama; envio sintético válido;
+  revogação termina suppressed/dead sem delivery; erro RPC e escola
+  estrangeira falham fechados; payload legado preservado. 1/1 percurso,
+  45+1 testes. Nenhuma chamada de rede a Supabase ou Resend neste teste.
+  A referência a prazo específico por oferta é rotulada como prazo geral
+  da escola; não se afirma um prazo individual não fornecido pelo núcleo.
 - Clientes reais ainda não certificados. Geração MIME com dois e-mails
   fictícios (direcção/professor) para abrir nativamente, sem envio. Mac
   estava offline. Gmail visual exige caixa de testes autorizada. O HTML
