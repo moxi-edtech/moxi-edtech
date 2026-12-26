@@ -89,20 +89,49 @@ test('commercial SEO pages use working onboarding target and app URL', () => {
 
 test('actual pricing cards render the fiscal quote and only a contact CTA when selected', () => {
   const plan = pricingPlans[0]
-  const base = renderToStaticMarkup(createElement(PricingPlanCard, { plan, appUrl: 'https://app.klasse.ao', billing: 'monthly', includeFiscal: false }))
-  const withFiscal = renderToStaticMarkup(createElement(PricingPlanCard, { plan, appUrl: 'https://app.klasse.ao', billing: 'monthly', includeFiscal: true }))
-  const annual = renderToStaticMarkup(createElement(PricingPlanCard, { plan, appUrl: 'https://app.klasse.ao', billing: 'annual', includeFiscal: true }))
+  const base = renderToStaticMarkup(createElement(PricingPlanCard, { plan, appUrl: 'https://app.klasse.ao', billing: 'monthly', includeFiscal: false, onToggleFiscal: () => {} }))
+  const withFiscal = renderToStaticMarkup(createElement(PricingPlanCard, { plan, appUrl: 'https://app.klasse.ao', billing: 'monthly', includeFiscal: true, onToggleFiscal: () => {} }))
+  const annual = renderToStaticMarkup(createElement(PricingPlanCard, { plan, appUrl: 'https://app.klasse.ao', billing: 'annual', includeFiscal: true, onToggleFiscal: () => {} }))
   assert.match(base, /80\.000<\/span>/)
   assert.match(base, /app\.klasse\.ao\/onboarding\?plano=essencial/)
   assert.match(withFiscal, /90\.000<\/span>/)
-  assert.match(withFiscal, /Facturação electrónica incluída na proposta/)
+  assert.match(withFiscal, /Facturação electrónica<\/span><strong>✓ Incluída<\/strong>/)
+  assert.match(withFiscal, /aria-pressed="true"/)
+  assert.match(base, /aria-pressed="false"/)
   assert.match(withFiscal, /wa\.me\/244933349106/)
   assert.doesNotMatch(withFiscal, /app\.klasse\.ao\/onboarding/)
   assert.match(annual, /920\.000 Kz facturados por ano/)
   assert.match(annual, /Poupe 160\.000 Kz\/ano/)
   const section = renderToStaticMarkup(createElement(PricingSection, { intro: 'Planos', note: 'Nota', appUrl: 'https://app.klasse.ao' }))
-  assert.match(section, /Incluir facturação electrónica/)
+  assert.equal((section.match(/Incluir facturação electrónica/g) || []).length, 3)
+  assert.equal((section.match(/aria-pressed="false"/g) || []).length, 3)
+  for (const name of ['Essencial', 'Profissional', 'Premium']) {
+    assert.ok(section.includes('aria-label="Facturação electrónica no plano ' + name + '"'))
+  }
   assert.match(section, /10\.000 Kz/)
   assert.equal((section.match(/<article /g) || []).length, 3)
-  assert.doesNotMatch(section, /Módulo complementar/)
+  assert.doesNotMatch(section, /Módulo complementar|sob consulta/)
+})
+
+
+test('fiscal selection changes only the selected card, not the other plans', () => {
+  const selected = pricingPlans.map(plan => renderToStaticMarkup(createElement(PricingPlanCard, {
+    plan, appUrl: 'https://app.klasse.ao', billing: 'monthly',
+    includeFiscal: plan.slug === 'pro', onToggleFiscal: () => {},
+  })))
+  assert.match(selected[0], /80\.000<\/span>/)
+  assert.match(selected[0], /app\.klasse\.ao\/onboarding\?plano=essencial/)
+  assert.match(selected[1], /150\.000<\/span>/)
+  assert.match(selected[1], /wa\.me\/244933349106/)
+  assert.match(selected[2], /140\.000<\/span>/)
+  assert.match(selected[2], /app\.klasse\.ao\/onboarding\?plano=premium/)
+  assert.equal(selected.filter(card => card.includes('aria-pressed="true"')).length, 1)
+})
+
+
+test('hero removes the eyebrow without losing the product positioning', () => {
+  const hero = readFileSync(new URL('../app/components/landing/sections/HeroSection.tsx', import.meta.url), 'utf8')
+  const data = readFileSync(new URL('../app/data/landing.ts', import.meta.url), 'utf8')
+  assert.ok(!hero.includes('hero-eyebrow'))
+  assert.match(data, /Uma plataforma de gestão escolar, financeira e fiscal para escolas em Angola/)
 })

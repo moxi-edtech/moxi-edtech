@@ -176,13 +176,10 @@
 }
 
 
-/* Optional fiscal selection belongs to the pricing controls, not a separate product card. */
-.fiscalOption { width: fit-content; max-width: 100%; margin: 20px auto 0; color: var(--pricing-ink); }
-.fiscalToggle { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 12px 16px; border: 1px solid rgba(255,255,255,.42); border-radius: 12px; background: rgba(2,6,23,.18); cursor: pointer; font-size: 14px; font-weight: 700; text-align: left; min-height: 48px; }
-.fiscalToggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--pricing-gold); flex: 0 0 auto; cursor: pointer; }
-.fiscalToggle strong { white-space: nowrap; font-size: 13px; color: #f5d88c; }
-.fiscalToggle input:focus-visible { outline: 3px solid white; outline-offset: 4px; }
-.fiscalNote { font-size: 12px; color: #e0f0e5; margin: 8px 0 0; line-height: 1.4; }
-.fiscalNote a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.fiscalIncluded { font-size: 12px; line-height: 1.4; color: #e0f0e5; margin: 0; }
-@media (max-width: 480px) { .fiscalToggle { justify-content: flex-start; padding: 12px; } .fiscalToggle strong { margin-left: 32px; } }
+/* Fiscal selection is independent for each plan. */
+.fiscalCardButton { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 46px; width: 100%; padding: 10px 12px; border: 1px solid rgba(255,255,255,.42); border-radius: 12px; background: rgba(2,6,23,.13); color: var(--pricing-ink); font: inherit; font-size: 12px; line-height: 1.35; text-align: left; font-weight: 700; cursor: pointer; }
+.fiscalCardButton span { flex: 1 1 120px; }
+.fiscalCardButton strong { flex: 0 0 auto; white-space: nowrap; font-size: 12px; color: #f5d88c; }
+.fiscalCardButton[aria-pressed="true"] { border-color: var(--pricing-gold); background: rgba(227,178,60,.12); }
+.fiscalCardButton:hover { border-color: var(--pricing-gold); }
+.fiscalCardButton:focus-visible { outline: 3px solid white; outline-offset: 3px; }

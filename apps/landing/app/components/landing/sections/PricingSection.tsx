@@ -50,11 +50,12 @@ function RollingPrice({ value }: { value: number }) {
   )
 }
 
-export function PricingPlanCard({ plan, appUrl, billing, includeFiscal }: {
+export function PricingPlanCard({ plan, appUrl, billing, includeFiscal, onToggleFiscal }: {
   plan: PricingPlan
   appUrl: string
   billing: Billing
   includeFiscal: boolean
+  onToggleFiscal: () => void
 }) {
   const [studentInput, setStudentInput] = useState(String(PREMIUM_INCLUDED_STUDENTS))
   const premium = plan.slug === 'enterprise'
@@ -88,7 +89,6 @@ export function PricingPlanCard({ plan, appUrl, billing, includeFiscal }: {
         <div className={styles.saving}>
           {annual ? 'Poupe ' + format(annualSavings) + ' Kz/ano' : (12 - plan.annualPaidMonths) + ' meses grátis no plano anual'}
         </div>
-        {includeFiscal && <p className={styles.fiscalIncluded}>Inclui facturação electrónica no valor apresentado</p>}
       </div>
       {premium && (
         <div className={styles.premiumCalculator}>
@@ -103,6 +103,16 @@ export function PricingPlanCard({ plan, appUrl, billing, includeFiscal }: {
           {students === null && <p role="alert">Introduza um número inteiro entre 1 e {format(MAX_QUOTE_STUDENTS)}.</p>}
         </div>
       )}
+      <button
+        type="button"
+        className={styles.fiscalCardButton}
+        aria-label={`Facturação electrónica no plano ${plan.name}`}
+        aria-pressed={includeFiscal}
+        onClick={onToggleFiscal}
+      >
+        <span>{includeFiscal ? 'Facturação electrónica' : 'Incluir facturação electrónica'}</span>
+        <strong>{includeFiscal ? '✓ Incluída' : '+' + FISCAL_PRICE_LABEL + '/mês'}</strong>
+      </button>
       {premium && students === null ? <button type="button" disabled className={styles.cta}>{ctaLabel}</button> : (
         <a href={planHref} className={styles.cta}>{ctaLabel}</a>
       )}
@@ -111,7 +121,6 @@ export function PricingPlanCard({ plan, appUrl, billing, includeFiscal }: {
         <li>{plan.capacity.utilizadores === 'Ilimitado' ? 'Utilizadores ilimitados' : plan.capacity.utilizadores + ' utilizadores'}</li>
         <li>{plan.capacity.storage} de armazenamento</li>
         {plan.features.map(feature => <li key={feature}>{feature}</li>)}
-        <li>{includeFiscal ? 'Facturação electrónica incluída na proposta' : 'Facturação electrónica disponível sob consulta'}</li>
       </ul>
     </article>
   )
@@ -119,7 +128,7 @@ export function PricingPlanCard({ plan, appUrl, billing, includeFiscal }: {
 
 export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
   const [billing, setBilling] = useState<Billing>('monthly')
-  const [includeFiscal, setIncludeFiscal] = useState(false)
+  const [fiscalSelections, setFiscalSelections] = useState<Record<PricingPlan['slug'], boolean>>({ basic: false, pro: false, enterprise: false })
   const [active, setActive] = useState(1)
   const activeRef = useRef(1)
   const railRef = useRef<HTMLDivElement>(null)
@@ -177,17 +186,13 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
               <label><input type="radio" name="pricing-billing" checked={billing === 'annual'} onChange={() => setBilling('annual')} /><span>Anual</span></label>
             </div>
           </fieldset>
-          <div className={styles.fiscalOption}>
-            <label className={styles.fiscalToggle}>
-              <input type="checkbox" checked={includeFiscal} onChange={e => setIncludeFiscal(e.currentTarget.checked)} aria-describedby="fiscal-option-note" />
-              <span>Incluir facturação electrónica</span>
-              <strong>+{FISCAL_PRICE_LABEL}/mês</strong>
-            </label>
-            <p id="fiscal-option-note" className={styles.fiscalNote}>Disponibilidade sob consulta. <a href="/facturacao-electronica-escolas">Saber mais</a></p>
-          </div>
         </header>
         <div className={styles.plans} ref={railRef} onScroll={syncActive} aria-label="Planos disponíveis">
-          {pricingPlans.map(plan => <PricingPlanCard key={plan.slug} plan={plan} appUrl={appUrl} billing={billing} includeFiscal={includeFiscal} />)}
+          {pricingPlans.map(plan => (
+            <PricingPlanCard key={plan.slug} plan={plan} appUrl={appUrl} billing={billing}
+              includeFiscal={fiscalSelections[plan.slug]}
+              onToggleFiscal={() => setFiscalSelections(current => ({ ...current, [plan.slug]: !current[plan.slug] }))} />
+          ))}
         </div>
         <div className={styles.mobileNav}>
           <input type="range" min={0} max={pricingPlans.length - 1} step={1}

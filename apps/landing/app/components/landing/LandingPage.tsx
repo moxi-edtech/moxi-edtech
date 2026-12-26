@@ -48,7 +48,6 @@ export function LandingPage() {
         <div className="panel panel--hero">
           <HeroSection
             titleLines={hero.titleLines}
-            eyebrow={hero.eyebrow}
             subtitle={hero.subtitle}
             primaryCta={heroPrimaryCta}
             note={hero.note}
