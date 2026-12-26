@@ -45,11 +45,11 @@ test("turmas e alunos: direcção total distinto, docente só âmbito próprio e
   assert.doesNotMatch(dh.html,/<td class="k-metric"/);
   assert.match(dh.text,/Turma A: 67% · 2 \/ 3 alunos com avaliação completa · Por concluir/);
   assert.match(dh.text,/Turma B: 100% · 3 \/ 3 alunos com avaliação completa · Concluída/);
-  assert.equal((dh.html.match(/margin:8px 0 4px/g)??[]).length,2);
+  assert.equal((dh.html.match(/class="k-class-progress"/g)??[]).length,2);
   assert.doesNotMatch(th.text,/Nas suas turmas e disciplinas/);assert.match(th.text,/Turma A: 67% · 2 \/ 3 alunos com avaliação completa/);assert.doesNotMatch(th.text,/Turmas concluídas:|Alunos com avaliação completa:|Turma B|notas em falta/);
   assert.doesNotMatch(th.html,/<td class="k-metric"/);
   assert.doesNotMatch(dh.text,/notas em falta/);
-  assert.equal((th.html.match(/margin:8px 0 4px/g)??[]).length,1);
+  assert.equal((th.html.match(/class="k-class-progress"/g)??[]).length,1);
   assert.equal(parseAcademicEmailPayload({...teacher,report:{...teacher.report,resumoAcademico:d.resumoAcademico}}),null);
   assert.equal(parseAcademicEmailPayload({...director,report:{...d,resumoAcademico:{...d.resumoAcademico,turmas:[{...classRow("A"),aluno_id:"abc"}]}}}),null);
 });
@@ -65,7 +65,7 @@ test("turmas e alunos: indisponível ou desconhecido não se torna completo nem 
   assert.match(mail.text,/2 de 3 alunos com avaliação completa\./);assert.match(mail.text,/Turmas indisponíveis: 1/);assert.doesNotMatch(mail.text,/Turmas concluídas:|Turmas sem alunos: 0/);
   assert.match(mail.text,/Turma B: Progresso por apurar · Alunos por apurar · Indisponível/);
   assert.doesNotMatch(mail.text,/Pautas concluídas|% das pautas/);
-  assert.equal((mail.html.match(/margin:8px 0 4px/g)??[]).length,1);
+  assert.equal((mail.html.match(/class="k-class-progress"/g)??[]).length,1);
   const bad=buildAcademicReport({...input,resumoAcademico:{...scope,alunos_resumo:{...scope.alunos_resumo,com_avaliacao_completa:8}}});
   assert.equal(bad.resumoAcademico,null);
   const mismatch=buildAcademicReport({...input,resumoAcademico:one});
@@ -135,7 +135,7 @@ test("barras por turma: categorias 0, 1–49, 50–89, 90–100 e modo escuro",(
   const r=renderAcademicEmail(parsed);
   const tones=[["zero","#475569",0],["low","#DC2626",1],["low","#DC2626",49],["mid","#422006",50],["mid","#422006",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
   for(const [tone,color,pct] of tones){
-    assert.ok(r.html.includes(`class="k-pct-${tone}" style="font-size:18px;font-weight:bold;color:${color};margin:7px 0 0;">${pct}%</div>`));
+    assert.ok(r.html.includes(`class="k-pct-${tone}" width="52" align="right" valign="middle" style="width:52px;vertical-align:middle;text-align:right;white-space:nowrap;font-size:14px;line-height:1.2;font-weight:bold;color:${color};">${pct}%</td>`));
   }
   const fills=[["low","#DC2626",1],["low","#DC2626",49],["mid","#E3B23C",50],["mid","#E3B23C",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
   for(const [tone,color,pct] of fills) assert.ok(r.html.includes(`class="k-fill-${tone}" width="${pct}%" bgcolor="${color}" style="background:${color};background-color:${color};`));
@@ -156,7 +156,13 @@ test("barras por turma: categorias 0, 1–49, 50–89, 90–100 e modo escuro",(
   assert.match(r.html,/\.k-cta-text\{color:#422006 !important;\}/);
   assert.match(r.html,/\.k-cta-bg\{background:#E3B23C !important;background-color:#E3B23C !important;\}/);
   assert.match(r.text,/90% · 90 \/ 100 alunos com avaliação completa/);
-  assert.equal((r.html.match(/margin:8px 0 4px/g)??[]).length,values.length);
+  assert.equal((r.html.match(/class="k-class-progress"/g)??[]).length,values.length);
+  assert.match(r.html,/class="k-class-progress" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border-collapse:collapse;margin:7px 0 4px;"><tr><td valign="middle" style="vertical-align:middle;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:0;">/);
+  assert.match(r.html,/<\/td><\/tr><\/table><\/td><td class="k-pct-low" width="52" align="right" valign="middle"/);
+  assert.doesNotMatch(r.html,/<div class="k-pct-(?:low|mid|high)"/);
+  assert.match(r.html,/<div class="k-pct-zero" style="font-size:13px;font-weight:bold;color:#475569;margin:7px 0 4px;">Por apurar<\/div>/);
+  assert.doesNotMatch(r.html,/width="0%"/);
+  assert.doesNotMatch(r.html,/display:\s*(?:inline-)?flex/);
   assert.match(r.text,/Turma X: Progresso por apurar · Alunos por apurar · Indisponível/);
   assert.match(r.text,/Turmas indisponíveis: 1/);
   assert.doesNotMatch(r.text,/Turmas concluídas:|Alunos com avaliação completa:/);
@@ -222,4 +228,5 @@ test("nome curto por turma: identidade cedo, curso e turno legíveis numa linha 
     assert.match(r.html,/&lt;script&gt;/);
   }
 });
+
 

@@ -125,7 +125,7 @@ function classProgressTone(percent: number | null): ProgressTone {
   if (percent<90) return {text:CASTANHO,fill:DOURADO,textClass:"k-pct-mid",fillClass:"k-fill-mid"};
   return {text:VERDE,fill:VERDE,textClass:"k-pct-high",fillClass:"k-fill-high"};
 }
-function progressBarHtml(percent: number | null, tone?: ProgressTone): string {
+function progressBarHtml(percent: number | null, tone?: ProgressTone, compact = false): string {
   if (percent === null) return "";
   const filled = Math.max(0, Math.min(100, percent));
   // Sem célula de 0%: o &nbsp; ganhava largura mínima e mostrava uma
@@ -140,8 +140,20 @@ function progressBarHtml(percent: number | null, tone?: ProgressTone): string {
       ? cell(100, tone?.fill ?? VERDE, tone?.fillClass ?? "", "5px")
       : cell(filled, tone?.fill ?? VERDE, tone?.fillClass ?? "", "5px 0 0 5px")
         + cell(100 - filled, BORDA, "k-track", "0 5px 5px 0");
-  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:8px 0 4px;"><tr>`
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:${compact?"0":"8px 0 4px"};"><tr>`
     + cells + `</tr></table>`;
+}
+
+
+/** Classe: barra fluida e percentagem na mesma linha (Outlook: tabela, não flex). */
+function classProgressBarHtml(percent:number|null,tone:ProgressTone):string {
+  if(percent===null){
+    return `<div class="${tone.textClass}" style="font-size:13px;font-weight:bold;color:${tone.text};margin:7px 0 4px;">Por apurar</div>`;
+  }
+  return `<table class="k-class-progress" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border-collapse:collapse;margin:7px 0 4px;"><tr>`
+    + `<td valign="middle" style="vertical-align:middle;">${progressBarHtml(percent,tone,true)}</td>`
+    + `<td class="${tone.textClass}" width="52" align="right" valign="middle" style="width:52px;vertical-align:middle;text-align:right;white-space:nowrap;font-size:14px;line-height:1.2;font-weight:bold;color:${tone.text};">${percent}%</td>`
+    + `</tr></table>`;
 }
 
 function metricCell(label: string, value: string): string {
@@ -348,8 +360,7 @@ function classProgress(scope: AcademicScopeSummary | null | undefined, max: numb
     const tone=classProgressTone(percent);
     return `<tr><td class="k-row" style="padding:14px 0;border-bottom:1px solid ${BORDA};overflow-wrap:break-word;">`
       + `<div class="k-text k-class-name" title="${escapeHtml(name.full)}" style="display:block;width:100%;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;line-height:1.25;font-weight:bold;color:${TEXTO};">${escapeHtml(name.short)}</div>`
-      + `<div class="${tone.textClass}" style="font-size:18px;font-weight:bold;color:${tone.text};margin:7px 0 0;">${percent==null?"Por apurar":percent+"%"}</div>`
-      + progressBarHtml(percent,tone)
+      + classProgressBarHtml(percent,tone)
       + `<div class="k-muted" style="font-size:13px;color:${MUTED};line-height:1.5;">${escapeHtml(alunos)} · <span class="${status==="Concluída"?"k-verde":"k-muted"}" style="color:${color};font-weight:bold;">${status}</span></div></td></tr>`;
   });
   if(rows.length) html.push(`<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border-collapse:collapse;">${rows.join("")}</table>`);
@@ -580,6 +591,7 @@ export function renderAcademicEmail(payload: AcademicEmailPayload): Rendered {
   }
   return result;
 }
+
 
 
 

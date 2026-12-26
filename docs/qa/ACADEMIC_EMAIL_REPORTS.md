@@ -35,7 +35,9 @@ que 0% aparece cinzento, 38% vermelho, 75% dourado e 94% verde;
 as barras, percentagens e contagens são legíveis no modo claro. A
 identificação longa da turma quebrava a letra na linha seguinte.
 O rótulo no e-mail passa a ser compacto, por exemplo «11.ª A · Ciências
-Humanas · Manhã», sem alterar a identidade da turma no contrato. Nos cursos longos são usadas abreviações reconhecíveis e a identificação completa permanece no título HTML e no texto MIME. Em fonte equivalente a Arial bold a 13px, quatro exemplos medem 195–214px; o HTML também aplica nowrap/ellipsis e 12px para ecrãs pequenos quando o cliente respeita a media query. A
+Humanas · Manhã», sem alterar a identidade da turma no contrato. Nos cursos longos são usadas abreviações reconhecíveis e a identificação completa permanece no título HTML e no texto MIME. Em fonte equivalente a Arial bold a 13px, quatro exemplos medem 195–214px; o HTML também aplica nowrap/ellipsis e 12px para ecrãs pequenos quando o cliente respeita a media query. A percentagem ocupa uma célula fixa de 52px à direita da barra fluida,
+na mesma linha, utilizando uma tabela de apresentação compatível com
+e-mail sem flex/grid; os casos 0%, 100% e desconhecido foram testados. A
 correspondência exacta pixel a pixel e o modo escuro forçado continuam
 por certificar, assim como Outlook e Apple Mail.
 

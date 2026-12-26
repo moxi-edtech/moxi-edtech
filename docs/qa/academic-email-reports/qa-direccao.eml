@@ -5,9 +5,9 @@ From: KLASSE QA <qa@example.invalid>
 To: QA <qa@example.invalid>
 MIME-Version: 1.0
 Content-Type: multipart/alternative;
- boundary="===============1218817709199737554=="
+ boundary="===============8808520184888047254=="
 
---===============1218817709199737554==
+--===============8808520184888047254==
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: quoted-printable
 
@@ -50,7 +50,7 @@ Ver quem falta: https://app.klasse.ao
 
 KLASSE =C2=B7 Plataforma de Gest=C3=A3o Escolar =C2=B7 www.klasse.ao
 
---===============1218817709199737554==
+--===============8808520184888047254==
 Content-Type: text/html; charset="utf-8"
 Content-Transfer-Encoding: quoted-printable
 MIME-Version: 1.0
@@ -129,124 +129,153 @@ ass=3D"k-text k-class-name" title=3D"11.=C2=AA Classe =C2=B7 Ci=C3=AAncias Hu=
 manas =C2=B7 Manh=C3=A3 =C2=B7 Turma A" style=3D"display:block;width:100%;max=
 -width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-si=
 ze:13px;line-height:1.25;font-weight:bold;color:#020617;">11.=C2=AA A =C2=B7 =
-Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3</div><div class=3D"k-pct-zero" style=
-=3D"font-size:18px;font-weight:bold;color:#475569;margin:7px 0 0;">0%</div><t=
-able role=3D"presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0"=
- style=3D"border-collapse:collapse;margin:8px 0 4px;"><tr><td class=3D"k-trac=
-k" width=3D"100%" bgcolor=3D"#e2e8f0" style=3D"background:#e2e8f0;background-=
-color:#e2e8f0;height:10px;border-radius:5px;font-size:0;line-height:0;mso-lin=
-e-height-rule:exactly;">&nbsp;</td></tr></table><div class=3D"k-muted" style=
-=3D"font-size:13px;color:#475569;line-height:1.5;">0 / 32 alunos com avalia=
-=C3=A7=C3=A3o completa =C2=B7 <span class=3D"k-muted" style=3D"color:#475569;=
-font-weight:bold;">Por concluir</span></div></td></tr><tr><td class=3D"k-row"=
- style=3D"padding:14px 0;border-bottom:1px solid #e2e8f0;overflow-wrap:break-=
-word;"><div class=3D"k-text k-class-name" title=3D"11.=C2=AA Classe =C2=B7 Ci=
-=C3=AAncias Humanas =C2=B7 Manh=C3=A3 =C2=B7 Turma B" style=3D"display:block;=
-width:100%;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:el=
-lipsis;font-size:13px;line-height:1.25;font-weight:bold;color:#020617;">11.=
-=C2=AA B =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3</div><div class=3D"k-=
-pct-low" style=3D"font-size:18px;font-weight:bold;color:#DC2626;margin:7px 0 =
-0;">38%</div><table role=3D"presentation" width=3D"100%" cellspacing=3D"0" ce=
-llpadding=3D"0" style=3D"border-collapse:collapse;margin:8px 0 4px;"><tr><td =
-class=3D"k-fill-low" width=3D"38%" bgcolor=3D"#DC2626" style=3D"background:#D=
-C2626;background-color:#DC2626;height:10px;border-radius:5px 0 0 5px;font-siz=
-e:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</td><td class=3D"k-tr=
-ack" width=3D"62%" bgcolor=3D"#e2e8f0" style=3D"background:#e2e8f0;background=
--color:#e2e8f0;height:10px;border-radius:0 5px 5px 0;font-size:0;line-height:=
-0;mso-line-height-rule:exactly;">&nbsp;</td></tr></table><div class=3D"k-mute=
-d" style=3D"font-size:13px;color:#475569;line-height:1.5;">12 / 32 alunos com=
- avalia=C3=A7=C3=A3o completa =C2=B7 <span class=3D"k-muted" style=3D"color:#=
-475569;font-weight:bold;">Por concluir</span></div></td></tr><tr><td class=3D=
-"k-row" style=3D"padding:14px 0;border-bottom:1px solid #e2e8f0;overflow-wrap=
-:break-word;"><div class=3D"k-text k-class-name" title=3D"12.=C2=AA Classe =
-=C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3 =C2=B7 Turma C" style=3D"displ=
-ay:block;width:100%;max-width:100%;white-space:nowrap;overflow:hidden;text-ov=
-erflow:ellipsis;font-size:13px;line-height:1.25;font-weight:bold;color:#02061=
-7;">12.=C2=AA C =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3</div><div clas=
-s=3D"k-pct-mid" style=3D"font-size:18px;font-weight:bold;color:#422006;margin=
-:7px 0 0;">75%</div><table role=3D"presentation" width=3D"100%" cellspacing=
-=3D"0" cellpadding=3D"0" style=3D"border-collapse:collapse;margin:8px 0 4px;"=
-><tr><td class=3D"k-fill-mid" width=3D"75%" bgcolor=3D"#E3B23C" style=3D"back=
-ground:#E3B23C;background-color:#E3B23C;height:10px;border-radius:5px 0 0 5px=
-;font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</td><td clas=
-s=3D"k-track" width=3D"25%" bgcolor=3D"#e2e8f0" style=3D"background:#e2e8f0;b=
-ackground-color:#e2e8f0;height:10px;border-radius:0 5px 5px 0;font-size:0;lin=
-e-height:0;mso-line-height-rule:exactly;">&nbsp;</td></tr></table><div class=
-=3D"k-muted" style=3D"font-size:13px;color:#475569;line-height:1.5;">24 / 32 =
-alunos com avalia=C3=A7=C3=A3o completa =C2=B7 <span class=3D"k-muted" style=
-=3D"color:#475569;font-weight:bold;">Por concluir</span></div></td></tr><tr><=
-td class=3D"k-row" style=3D"padding:14px 0;border-bottom:1px solid #e2e8f0;ov=
-erflow-wrap:break-word;"><div class=3D"k-text k-class-name" title=3D"12.=C2=
-=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3 =C2=B7 Turma D" sty=
-le=3D"display:block;width:100%;max-width:100%;white-space:nowrap;overflow:hid=
-den;text-overflow:ellipsis;font-size:13px;line-height:1.25;font-weight:bold;c=
-olor:#020617;">12.=C2=AA D =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3</di=
-v><div class=3D"k-pct-high" style=3D"font-size:18px;font-weight:bold;color:#1=
-F6B3B;margin:7px 0 0;">94%</div><table role=3D"presentation" width=3D"100%" c=
-ellspacing=3D"0" cellpadding=3D"0" style=3D"border-collapse:collapse;margin:8=
-px 0 4px;"><tr><td class=3D"k-fill-high" width=3D"94%" bgcolor=3D"#1F6B3B" st=
-yle=3D"background:#1F6B3B;background-color:#1F6B3B;height:10px;border-radius:=
-5px 0 0 5px;font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</=
-td><td class=3D"k-track" width=3D"6%" bgcolor=3D"#e2e8f0" style=3D"background=
-:#e2e8f0;background-color:#e2e8f0;height:10px;border-radius:0 5px 5px 0;font-=
-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</td></tr></table><=
-div class=3D"k-muted" style=3D"font-size:13px;color:#475569;line-height:1.5;"=
->30 / 32 alunos com avalia=C3=A7=C3=A3o completa =C2=B7 <span class=3D"k-mute=
-d" style=3D"color:#475569;font-weight:bold;">Por concluir</span></div></td></=
-tr><tr><td class=3D"k-row" style=3D"padding:14px 0;border-bottom:1px solid #e=
-2e8f0;overflow-wrap:break-word;"><div class=3D"k-text k-class-name" title=3D"=
-12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3 =C2=B7 Turma =
-E" style=3D"display:block;width:100%;max-width:100%;white-space:nowrap;overfl=
-ow:hidden;text-overflow:ellipsis;font-size:13px;line-height:1.25;font-weight:=
-bold;color:#020617;">12.=C2=AA E =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=
-=A3</div><div class=3D"k-pct-high" style=3D"font-size:18px;font-weight:bold;c=
-olor:#1F6B3B;margin:7px 0 0;">100%</div><table role=3D"presentation" width=3D=
-"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"border-collapse:collapse;=
-margin:8px 0 4px;"><tr><td class=3D"k-fill-high" width=3D"100%" bgcolor=3D"#1=
-F6B3B" style=3D"background:#1F6B3B;background-color:#1F6B3B;height:10px;borde=
-r-radius:5px;font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;<=
-/td></tr></table><div class=3D"k-muted" style=3D"font-size:13px;color:#475569=
-;line-height:1.5;">32 / 32 alunos com avalia=C3=A7=C3=A3o completa =C2=B7 <sp=
-an class=3D"k-muted" style=3D"color:#475569;font-weight:bold;">Por concluir</=
-span></div></td></tr><tr><td class=3D"k-row" style=3D"padding:14px 0;border-b=
-ottom:1px solid #e2e8f0;overflow-wrap:break-word;"><div class=3D"k-text k-cla=
-ss-name" title=3D"12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=
-=C3=A3 =C2=B7 Turma A" style=3D"display:block;width:100%;max-width:100%;white=
--space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;line-heig=
-ht:1.25;font-weight:bold;color:#020617;">12.=C2=AA A =C2=B7 Ci=C3=AAncias Hum=
-anas =C2=B7 Manh=C3=A3</div><div class=3D"k-pct-high" style=3D"font-size:18px=
-;font-weight:bold;color:#1F6B3B;margin:7px 0 0;">100%</div><table role=3D"pre=
-sentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"border=
--collapse:collapse;margin:8px 0 4px;"><tr><td class=3D"k-fill-high" width=3D"=
-100%" bgcolor=3D"#1F6B3B" style=3D"background:#1F6B3B;background-color:#1F6B3=
-B;height:10px;border-radius:5px;font-size:0;line-height:0;mso-line-height-rul=
-e:exactly;">&nbsp;</td></tr></table><div class=3D"k-muted" style=3D"font-size=
-:13px;color:#475569;line-height:1.5;">32 / 32 alunos com avalia=C3=A7=C3=A3o =
-completa =C2=B7 <span class=3D"k-verde" style=3D"color:#1F6B3B;font-weight:bo=
-ld;">Conclu=C3=ADda</span></div></td></tr></table><h2 class=3D"k-verde" style=
-=3D"font-size:16px;color:#1F6B3B;margin:24px 0 8px;">Professores</h2><p class=
-=3D"k-text" style=3D"margin:0 0 12px;font-size:14px;line-height:1.6;color:#02=
-0617;overflow-wrap:break-word;">Professores: 1 completo =C2=B7 1 parcial =C2=
-=B7 0 sem progresso.</p><h2 class=3D"k-verde" style=3D"font-size:16px;color:#=
-1F6B3B;margin:24px 0 8px;">Quem falta (priorit=C3=A1rios)</h2><table role=3D"=
-presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"bor=
-der-collapse:collapse;"><tr><td class=3D"k-text k-row" style=3D"padding:8px;b=
-order-bottom:1px solid #e2e8f0;font-size:14px;color:#020617;overflow-wrap:bre=
-ak-word;">Professora Exemplo</td><td class=3D"k-muted k-row" style=3D"padding=
-:8px;border-bottom:1px solid #e2e8f0;font-size:14px;color:#475569;overflow-wr=
-ap:break-word;">Por concluir =C2=B7 62 alunos com notas por lan=C3=A7ar</td><=
-/tr></table><table role=3D"presentation" cellspacing=3D"0" cellpadding=3D"0" =
-style=3D"margin:24px auto;"><tr><td align=3D"center" bgcolor=3D"#E3B23C" clas=
-s=3D"k-cta-bg" style=3D"background:#E3B23C;background-color:#E3B23C;border-ra=
-dius:12px;"><a href=3D"https://app.klasse.ao" class=3D"k-cta-text" style=3D"d=
-isplay:inline-block;color:#422006;text-decoration:none;padding:12px 24px;font=
--weight:bold;font-size:14px;mso-padding-alt:12px 24px;">Ver quem falta</a></t=
-d></tr></table><p class=3D"k-muted k-footer" style=3D"border-top:1px solid #e=
-2e8f0;padding-top:16px;margin:24px 0 0;color:#475569;font-size:12px;line-heig=
-ht:1.6;">KLASSE =C2=B7 Plataforma de Gest=C3=A3o Escolar =C2=B7 <a class=3D"k=
--verde" href=3D"https://www.klasse.ao" style=3D"color:#1F6B3B;text-decoration=
-:none;">www.klasse.ao</a><br />=C2=A9 2026 Moxi Solu=C3=A7=C3=B5es. Todos os =
-direitos reservados.</p></td></tr></table><!--[if mso]></td></tr></table><![e=
-ndif]--></td></tr></table></body></html>
+Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3</div><table class=3D"k-class-progress=
+" role=3D"presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" st=
+yle=3D"width:100%;table-layout:fixed;border-collapse:collapse;margin:7px 0 4p=
+x;"><tr><td valign=3D"middle" style=3D"vertical-align:middle;"><table role=3D=
+"presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"bo=
+rder-collapse:collapse;margin:0;"><tr><td class=3D"k-track" width=3D"100%" bg=
+color=3D"#e2e8f0" style=3D"background:#e2e8f0;background-color:#e2e8f0;height=
+:10px;border-radius:5px;font-size:0;line-height:0;mso-line-height-rule:exactl=
+y;">&nbsp;</td></tr></table></td><td class=3D"k-pct-zero" width=3D"52" align=
+=3D"right" valign=3D"middle" style=3D"width:52px;vertical-align:middle;text-a=
+lign:right;white-space:nowrap;font-size:14px;line-height:1.2;font-weight:bold=
+;color:#475569;">0%</td></tr></table><div class=3D"k-muted" style=3D"font-siz=
+e:13px;color:#475569;line-height:1.5;">0 / 32 alunos com avalia=C3=A7=C3=A3o =
+completa =C2=B7 <span class=3D"k-muted" style=3D"color:#475569;font-weight:bo=
+ld;">Por concluir</span></div></td></tr><tr><td class=3D"k-row" style=3D"padd=
+ing:14px 0;border-bottom:1px solid #e2e8f0;overflow-wrap:break-word;"><div cl=
+ass=3D"k-text k-class-name" title=3D"11.=C2=AA Classe =C2=B7 Ci=C3=AAncias Hu=
+manas =C2=B7 Manh=C3=A3 =C2=B7 Turma B" style=3D"display:block;width:100%;max=
+-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-si=
+ze:13px;line-height:1.25;font-weight:bold;color:#020617;">11.=C2=AA B =C2=B7 =
+Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3</div><table class=3D"k-class-progress=
+" role=3D"presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" st=
+yle=3D"width:100%;table-layout:fixed;border-collapse:collapse;margin:7px 0 4p=
+x;"><tr><td valign=3D"middle" style=3D"vertical-align:middle;"><table role=3D=
+"presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"bo=
+rder-collapse:collapse;margin:0;"><tr><td class=3D"k-fill-low" width=3D"38%" =
+bgcolor=3D"#DC2626" style=3D"background:#DC2626;background-color:#DC2626;heig=
+ht:10px;border-radius:5px 0 0 5px;font-size:0;line-height:0;mso-line-height-r=
+ule:exactly;">&nbsp;</td><td class=3D"k-track" width=3D"62%" bgcolor=3D"#e2e8=
+f0" style=3D"background:#e2e8f0;background-color:#e2e8f0;height:10px;border-r=
+adius:0 5px 5px 0;font-size:0;line-height:0;mso-line-height-rule:exactly;">&n=
+bsp;</td></tr></table></td><td class=3D"k-pct-low" width=3D"52" align=3D"righ=
+t" valign=3D"middle" style=3D"width:52px;vertical-align:middle;text-align:rig=
+ht;white-space:nowrap;font-size:14px;line-height:1.2;font-weight:bold;color:#=
+DC2626;">38%</td></tr></table><div class=3D"k-muted" style=3D"font-size:13px;=
+color:#475569;line-height:1.5;">12 / 32 alunos com avalia=C3=A7=C3=A3o comple=
+ta =C2=B7 <span class=3D"k-muted" style=3D"color:#475569;font-weight:bold;">P=
+or concluir</span></div></td></tr><tr><td class=3D"k-row" style=3D"padding:14=
+px 0;border-bottom:1px solid #e2e8f0;overflow-wrap:break-word;"><div class=3D=
+"k-text k-class-name" title=3D"12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =
+=C2=B7 Manh=C3=A3 =C2=B7 Turma C" style=3D"display:block;width:100%;max-width=
+:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13p=
+x;line-height:1.25;font-weight:bold;color:#020617;">12.=C2=AA C =C2=B7 Ci=C3=
+=AAncias Humanas =C2=B7 Manh=C3=A3</div><table class=3D"k-class-progress" rol=
+e=3D"presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=
+=3D"width:100%;table-layout:fixed;border-collapse:collapse;margin:7px 0 4px;"=
+><tr><td valign=3D"middle" style=3D"vertical-align:middle;"><table role=3D"pr=
+esentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"borde=
+r-collapse:collapse;margin:0;"><tr><td class=3D"k-fill-mid" width=3D"75%" bgc=
+olor=3D"#E3B23C" style=3D"background:#E3B23C;background-color:#E3B23C;height:=
+10px;border-radius:5px 0 0 5px;font-size:0;line-height:0;mso-line-height-rule=
+:exactly;">&nbsp;</td><td class=3D"k-track" width=3D"25%" bgcolor=3D"#e2e8f0"=
+ style=3D"background:#e2e8f0;background-color:#e2e8f0;height:10px;border-radi=
+us:0 5px 5px 0;font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp=
+;</td></tr></table></td><td class=3D"k-pct-mid" width=3D"52" align=3D"right" =
+valign=3D"middle" style=3D"width:52px;vertical-align:middle;text-align:right;=
+white-space:nowrap;font-size:14px;line-height:1.2;font-weight:bold;color:#422=
+006;">75%</td></tr></table><div class=3D"k-muted" style=3D"font-size:13px;col=
+or:#475569;line-height:1.5;">24 / 32 alunos com avalia=C3=A7=C3=A3o completa =
+=C2=B7 <span class=3D"k-muted" style=3D"color:#475569;font-weight:bold;">Por =
+concluir</span></div></td></tr><tr><td class=3D"k-row" style=3D"padding:14px =
+0;border-bottom:1px solid #e2e8f0;overflow-wrap:break-word;"><div class=3D"k-=
+text k-class-name" title=3D"12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=
+=B7 Manh=C3=A3 =C2=B7 Turma D" style=3D"display:block;width:100%;max-width:10=
+0%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;l=
+ine-height:1.25;font-weight:bold;color:#020617;">12.=C2=AA D =C2=B7 Ci=C3=AAn=
+cias Humanas =C2=B7 Manh=C3=A3</div><table class=3D"k-class-progress" role=3D=
+"presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"wi=
+dth:100%;table-layout:fixed;border-collapse:collapse;margin:7px 0 4px;"><tr><=
+td valign=3D"middle" style=3D"vertical-align:middle;"><table role=3D"presenta=
+tion" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"border-coll=
+apse:collapse;margin:0;"><tr><td class=3D"k-fill-high" width=3D"94%" bgcolor=
+=3D"#1F6B3B" style=3D"background:#1F6B3B;background-color:#1F6B3B;height:10px=
+;border-radius:5px 0 0 5px;font-size:0;line-height:0;mso-line-height-rule:exa=
+ctly;">&nbsp;</td><td class=3D"k-track" width=3D"6%" bgcolor=3D"#e2e8f0" styl=
+e=3D"background:#e2e8f0;background-color:#e2e8f0;height:10px;border-radius:0 =
+5px 5px 0;font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</td=
+></tr></table></td><td class=3D"k-pct-high" width=3D"52" align=3D"right" vali=
+gn=3D"middle" style=3D"width:52px;vertical-align:middle;text-align:right;whit=
+e-space:nowrap;font-size:14px;line-height:1.2;font-weight:bold;color:#1F6B3B;=
+">94%</td></tr></table><div class=3D"k-muted" style=3D"font-size:13px;color:#=
+475569;line-height:1.5;">30 / 32 alunos com avalia=C3=A7=C3=A3o completa =C2=
+=B7 <span class=3D"k-muted" style=3D"color:#475569;font-weight:bold;">Por con=
+cluir</span></div></td></tr><tr><td class=3D"k-row" style=3D"padding:14px 0;b=
+order-bottom:1px solid #e2e8f0;overflow-wrap:break-word;"><div class=3D"k-tex=
+t k-class-name" title=3D"12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=B7=
+ Manh=C3=A3 =C2=B7 Turma E" style=3D"display:block;width:100%;max-width:100%;=
+white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;line=
+-height:1.25;font-weight:bold;color:#020617;">12.=C2=AA E =C2=B7 Ci=C3=AAncia=
+s Humanas =C2=B7 Manh=C3=A3</div><table class=3D"k-class-progress" role=3D"pr=
+esentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"width=
+:100%;table-layout:fixed;border-collapse:collapse;margin:7px 0 4px;"><tr><td =
+valign=3D"middle" style=3D"vertical-align:middle;"><table role=3D"presentatio=
+n" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"border-collaps=
+e:collapse;margin:0;"><tr><td class=3D"k-fill-high" width=3D"100%" bgcolor=3D=
+"#1F6B3B" style=3D"background:#1F6B3B;background-color:#1F6B3B;height:10px;bo=
+rder-radius:5px;font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbs=
+p;</td></tr></table></td><td class=3D"k-pct-high" width=3D"52" align=3D"right=
+" valign=3D"middle" style=3D"width:52px;vertical-align:middle;text-align:righ=
+t;white-space:nowrap;font-size:14px;line-height:1.2;font-weight:bold;color:#1=
+F6B3B;">100%</td></tr></table><div class=3D"k-muted" style=3D"font-size:13px;=
+color:#475569;line-height:1.5;">32 / 32 alunos com avalia=C3=A7=C3=A3o comple=
+ta =C2=B7 <span class=3D"k-muted" style=3D"color:#475569;font-weight:bold;">P=
+or concluir</span></div></td></tr><tr><td class=3D"k-row" style=3D"padding:14=
+px 0;border-bottom:1px solid #e2e8f0;overflow-wrap:break-word;"><div class=3D=
+"k-text k-class-name" title=3D"12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =
+=C2=B7 Manh=C3=A3 =C2=B7 Turma A" style=3D"display:block;width:100%;max-width=
+:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13p=
+x;line-height:1.25;font-weight:bold;color:#020617;">12.=C2=AA A =C2=B7 Ci=C3=
+=AAncias Humanas =C2=B7 Manh=C3=A3</div><table class=3D"k-class-progress" rol=
+e=3D"presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=
+=3D"width:100%;table-layout:fixed;border-collapse:collapse;margin:7px 0 4px;"=
+><tr><td valign=3D"middle" style=3D"vertical-align:middle;"><table role=3D"pr=
+esentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"borde=
+r-collapse:collapse;margin:0;"><tr><td class=3D"k-fill-high" width=3D"100%" b=
+gcolor=3D"#1F6B3B" style=3D"background:#1F6B3B;background-color:#1F6B3B;heigh=
+t:10px;border-radius:5px;font-size:0;line-height:0;mso-line-height-rule:exact=
+ly;">&nbsp;</td></tr></table></td><td class=3D"k-pct-high" width=3D"52" align=
+=3D"right" valign=3D"middle" style=3D"width:52px;vertical-align:middle;text-a=
+lign:right;white-space:nowrap;font-size:14px;line-height:1.2;font-weight:bold=
+;color:#1F6B3B;">100%</td></tr></table><div class=3D"k-muted" style=3D"font-s=
+ize:13px;color:#475569;line-height:1.5;">32 / 32 alunos com avalia=C3=A7=C3=
+=A3o completa =C2=B7 <span class=3D"k-verde" style=3D"color:#1F6B3B;font-weig=
+ht:bold;">Conclu=C3=ADda</span></div></td></tr></table><h2 class=3D"k-verde" =
+style=3D"font-size:16px;color:#1F6B3B;margin:24px 0 8px;">Professores</h2><p =
+class=3D"k-text" style=3D"margin:0 0 12px;font-size:14px;line-height:1.6;colo=
+r:#020617;overflow-wrap:break-word;">Professores: 1 completo =C2=B7 1 parcial=
+ =C2=B7 0 sem progresso.</p><h2 class=3D"k-verde" style=3D"font-size:16px;col=
+or:#1F6B3B;margin:24px 0 8px;">Quem falta (priorit=C3=A1rios)</h2><table role=
+=3D"presentation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D=
+"border-collapse:collapse;"><tr><td class=3D"k-text k-row" style=3D"padding:8=
+px;border-bottom:1px solid #e2e8f0;font-size:14px;color:#020617;overflow-wrap=
+:break-word;">Professora Exemplo</td><td class=3D"k-muted k-row" style=3D"pad=
+ding:8px;border-bottom:1px solid #e2e8f0;font-size:14px;color:#475569;overflo=
+w-wrap:break-word;">Por concluir =C2=B7 62 alunos com notas por lan=C3=A7ar</=
+td></tr></table><table role=3D"presentation" cellspacing=3D"0" cellpadding=3D=
+"0" style=3D"margin:24px auto;"><tr><td align=3D"center" bgcolor=3D"#E3B23C" =
+class=3D"k-cta-bg" style=3D"background:#E3B23C;background-color:#E3B23C;borde=
+r-radius:12px;"><a href=3D"https://app.klasse.ao" class=3D"k-cta-text" style=
+=3D"display:inline-block;color:#422006;text-decoration:none;padding:12px 24px=
+;font-weight:bold;font-size:14px;mso-padding-alt:12px 24px;">Ver quem falta</=
+a></td></tr></table><p class=3D"k-muted k-footer" style=3D"border-top:1px sol=
+id #e2e8f0;padding-top:16px;margin:24px 0 0;color:#475569;font-size:12px;line=
+-height:1.6;">KLASSE =C2=B7 Plataforma de Gest=C3=A3o Escolar =C2=B7 <a class=
+=3D"k-verde" href=3D"https://www.klasse.ao" style=3D"color:#1F6B3B;text-decor=
+ation:none;">www.klasse.ao</a><br />=C2=A9 2026 Moxi Solu=C3=A7=C3=B5es. Todo=
+s os direitos reservados.</p></td></tr></table><!--[if mso]></td></tr></table=
+><![endif]--></td></tr></table></body></html>
 
---===============1218817709199737554==--
+--===============8808520184888047254==--
