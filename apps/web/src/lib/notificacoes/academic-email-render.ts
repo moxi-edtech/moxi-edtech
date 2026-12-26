@@ -5,6 +5,7 @@ import {
   type AcademicEmailPayload,
   type AcademicPautaRow,
   type AcademicScopeSummary,
+  type AcademicClassSummary,
   type ProfessorReportRow,
 } from "./academic-email-report";
 import { formatTurmaNomeCompleto } from "./professor-digest";
@@ -57,6 +58,7 @@ const STYLE_BLOCK = `<style>`
   + `.k-pad{padding:20px !important;}`
   + `.k-h1{font-size:20px !important;}`
   + `.k-action{white-space:normal !important;}`
+  + `.k-class-name{font-size:12px !important;}`
   + `}`
   + `@media (prefers-color-scheme:dark){`
   + `.k-bg{background:#020617 !important;}`
@@ -287,6 +289,45 @@ function scopeOverview(scope: AcademicScopeSummary | null | undefined, pautasCon
   const line="Totais de turmas e alunos distintos indisponíveis neste relatório.";
   text.push(line,"");html.push(paragraph(line));
 }
+
+const compactCourse: Record<string,string> = {
+  "ciencias economicas e juridicas":"Econ. e Jurídicas",
+  "ciencias fisicas e biologicas":"Físicas/Biológicas",
+  "ciencias humanas":"Ciências Humanas",
+  "tecnico de comunicacao social":"Téc. Com. Social",
+  "curso tecnico de comunicacao social":"Téc. Com. Social",
+  "tecnico profissional de comunicacao social":"Téc. Com. Social",
+  "curso tecnico profissional de comunicacao social":"Téc. Com. Social",
+  "comunicacao social":"Comunicação Social",
+};
+const turnNames:Record<string,string>={M:"Manhã",MANHA:"Manhã",MATUTINO:"Manhã",T:"Tarde",TARDE:"Tarde",VESPERTINO:"Tarde",N:"Noite",NOITE:"Noite",NOTURNO:"Noite",NOCTURNO:"Noite"};
+function fold(value:string):string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().replace(/\s+/g," ").toLowerCase();
+}
+function emailClassLabel(c: AcademicClassSummary):{short:string;full:string} {
+  const letter=c.turma_letra?.trim() || "";
+  const course=c.turma_curso_nome?.trim() || "";
+  const rawTurn=c.turma_turno?.trim() || "";
+  const turnKey=fold(rawTurn).toUpperCase();
+  const turn=Object.prototype.hasOwnProperty.call(turnNames,turnKey) ? turnNames[turnKey] : rawTurn;
+  // Apenas atributos explícitos e aliases conhecidos; não adivinhar uma classe/letra.
+  const identity=c.turma_classe_num && letter ? `${c.turma_classe_num}.ª ${letter}` : c.turma_nome.trim();
+  const full=c.turma_classe_num && letter
+    ? [`${c.turma_classe_num}.ª Classe`,course,turn,`Turma ${letter}`].filter(Boolean).join(" · ")
+    : [...new Set([identity,course,turn].filter(Boolean))].join(" · ");
+  const courseKey=fold(course);
+  const known=Object.prototype.hasOwnProperty.call(compactCourse,courseKey);
+  const shortened=known ? compactCourse[courseKey] : course;
+  const typical=[...new Set([identity,shortened,turn].filter(Boolean))].join(" · ");
+  // Se o nome for invulgarmente longo, o turno precede o curso; o título
+  // HTML e a versão texto mantêm a designação oficial completa.
+  const long=(course.length>20 && !known) || typical.length>38;
+  const short=long && turn
+    ? [...new Set((identity.length>25 ? [turn,identity,shortened] : [identity,turn,shortened]).filter(Boolean))].join(" · ")
+    : typical;
+  return {short,full};
+}
+
 function classProgress(scope: AcademicScopeSummary | null | undefined, max: number, text: string[], html: string[]) {
   if (!scope) return;
   // Mapas anteriores só transportavam pendentes; não inventar linhas concluídas.
@@ -296,22 +337,22 @@ function classProgress(scope: AcademicScopeSummary | null | undefined, max: numb
   const title=scope.turmas_mapa_total===undefined ? "Turmas por concluir" : "Progresso por turma";
   text.push(title+":"); html.push(sectionTitle(title));
   const rows=visible.map(c=>{
-    const name=formatTurmaNomeCompleto({turmaNome:c.turma_nome,turmaClasseNum:c.turma_classe_num,turmaCursoNome:c.turma_curso_nome,turmaTurno:c.turma_turno,turmaLetra:c.turma_letra});
+    const name=emailClassLabel(c);
     const status=c.pautas_indisponiveis>0 ? "Indisponível" : c.pautas_pendentes>0 ? "Por concluir" : "Concluída";
     const computed=percentOf(c.alunos_com_avaliacao_completa,c.alunos_total);
     // Não anunciar 100% por arredondamento se falta um aluno.
     const percent=computed===100 && c.alunos_com_avaliacao_completa!==c.alunos_total ? 99 : computed;
     const alunos=percent==null ? "Alunos por apurar" : `${num(c.alunos_com_avaliacao_completa)} / ${num(c.alunos_total)} alunos com avaliação completa`;
-    text.push(`- ${name}: ${percent==null?"Progresso por apurar":percent+"%"} · ${alunos} · ${status}`);
+    text.push(`- ${name.full}: ${percent==null?"Progresso por apurar":percent+"%"} · ${alunos} · ${status}`);
     const color=status==="Concluída"?VERDE:MUTED;
     const tone=classProgressTone(percent);
     return `<tr><td class="k-row" style="padding:14px 0;border-bottom:1px solid ${BORDA};overflow-wrap:break-word;">`
-      + `<div class="k-text" style="font-size:14px;font-weight:bold;color:${TEXTO};">${escapeHtml(name)}</div>`
+      + `<div class="k-text k-class-name" title="${escapeHtml(name.full)}" style="display:block;width:100%;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;line-height:1.25;font-weight:bold;color:${TEXTO};">${escapeHtml(name.short)}</div>`
       + `<div class="${tone.textClass}" style="font-size:18px;font-weight:bold;color:${tone.text};margin:7px 0 0;">${percent==null?"Por apurar":percent+"%"}</div>`
       + progressBarHtml(percent,tone)
       + `<div class="k-muted" style="font-size:13px;color:${MUTED};line-height:1.5;">${escapeHtml(alunos)} · <span class="${status==="Concluída"?"k-verde":"k-muted"}" style="color:${color};font-weight:bold;">${status}</span></div></td></tr>`;
   });
-  if(rows.length) html.push(`<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">${rows.join("")}</table>`);
+  if(rows.length) html.push(`<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border-collapse:collapse;">${rows.join("")}</table>`);
   const rest=Math.max(0,total-visible.length);
   if(rest>0){const line=`E mais ${rest} ${rest===1?"turma":"turmas"} — veja no portal.`;text.push(line); html.push(paragraph(line));}
   text.push("");
@@ -539,6 +580,7 @@ export function renderAcademicEmail(payload: AcademicEmailPayload): Rendered {
   }
   return result;
 }
+
 
 
 

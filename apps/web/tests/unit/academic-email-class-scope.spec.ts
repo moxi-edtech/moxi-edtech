@@ -180,3 +180,46 @@ test("direcção: resumo distinto desconhecido é uma única linha por apurar, s
 
 
 
+
+test("nome curto por turma: identidade cedo, curso e turno legíveis numa linha mobile",()=>{
+  const rows=[
+    classRow("A",{turma_classe_num:11,turma_curso_nome:"Ciências Humanas",turma_turno:"M"}),
+    classRow("B",{turma_classe_num:11,turma_curso_nome:"Ciências Económicas e Jurídicas",turma_turno:"MATUTINO"}),
+    classRow("D",{turma_classe_num:11,turma_curso_nome:"Ciências Físicas e Biológicas",turma_turno:"VESPERTINO"}),
+    classRow("C",{turma_classe_num:12,turma_curso_nome:"Técnico de Comunicação Social",turma_turno:"N"}),
+    classRow("E",{turma_classe_num:12,turma_curso_nome:"Curso muito comprido que não pertence ao catálogo <script>",turma_turno:"T"}),
+    classRow("X",{turma_classe_num:null,turma_letra:null,turma_nome:"Turma experimental com nome longo <script>",turma_curso_nome:"",turma_turno:"M"}),
+  ];
+  const n=rows.length;
+  const scope:AcademicScopeSummary={turmas_resumo:{total:n,concluidas:0,indisponiveis:0,sem_alunos:0},
+    alunos_resumo:{total:3*n,com_avaliacao_completa:2*n,afectados:n,indisponiveis:0},
+    pautas_resumo:{total:n,concluidas:0,pendentes:n,indisponiveis:0,sem_alunos:0},turmas:rows};
+  const report=buildAcademicReport({...reportInput(rows.map(()=>pauta())),resumoAcademico:scope,resumoAcademicoPorProfessor:{"prof-a":scope}});
+  for(const payload of [{...base,audience:"direccao" as const,report:reportForDireccao(report).report},
+    {...base,audience:"professor" as const,report:reportForProfessor(report),professor:professorReportForEmail(report.professores.lista[0])}]){
+    const parsed=parseAcademicEmailPayload(payload);assert.ok(parsed);
+    const r=renderAcademicEmail(parsed);
+    const names=[...r.html.matchAll(/class="k-text k-class-name" title="([^"]*)" style="([^"]*)">([^<]*)<\/div>/g)];
+    assert.equal(names.length,n);
+    for(const [, , style] of names){
+      assert.match(style,/white-space:nowrap/);assert.match(style,/overflow:hidden/);assert.match(style,/text-overflow:ellipsis/);
+      assert.match(style,/font-size:13px/);assert.match(style,/width:100%;max-width:100%/);
+    }
+    assert.match(r.html,/width:100%;table-layout:fixed;border-collapse:collapse/);
+    assert.match(r.html,/\.k-class-name\{font-size:12px !important;\}/);
+    const shortNames=names.map(n=>n[3]);
+    assert.ok(shortNames.includes("11.ª A · Ciências Humanas · Manhã"));
+    assert.ok(shortNames.includes("11.ª B · Econ. e Jurídicas · Manhã"));
+    assert.ok(shortNames.includes("11.ª D · Físicas/Biológicas · Tarde"));
+    assert.ok(shortNames.some(s=>s.startsWith("12.ª C · ") && s.includes("Téc. Com. Social") && s.includes("Noite")));
+    assert.ok(shortNames.some(s=>s.startsWith("12.ª E · Tarde · Curso muito comprido")));
+    assert.ok(shortNames.some(s=>s.startsWith("Manhã · Turma experimental") && !s.includes("ª")));
+    assert.ok(names.some(n=>n[1].includes("Ciências Económicas e Jurídicas")));
+    assert.match(r.text,/Ciências Económicas e Jurídicas/);
+    assert.match(r.text,/Técnico de Comunicação Social/);
+    assert.match(r.text,/Turma experimental com nome longo <script>/);
+    assert.doesNotMatch(r.html,/<script>/i);
+    assert.match(r.html,/&lt;script&gt;/);
+  }
+});
+

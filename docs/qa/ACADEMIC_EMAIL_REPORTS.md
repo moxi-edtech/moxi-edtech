@@ -30,7 +30,16 @@ Nas barras, 0% fica cinzento; 1–49% vermelho, 50–89% dourado e 90–100% ver
 
 O mapa de turmas não vazias está limitado a 50 entradas na mensagem (pendentes primeiro) e é novamente limitado pelo orçamento de HTML; o total de turmas omitidas é explícito. O total de turmas sem alunos é indicado em separado.
 
-**Evidência desta versão:** testes locais 54/54, incluindo handlers reais
+Em 26/12, a captura recebida do Gmail no iPhone do David demonstrou
+que 0% aparece cinzento, 38% vermelho, 75% dourado e 94% verde;
+as barras, percentagens e contagens são legíveis no modo claro. A
+identificação longa da turma quebrava a letra na linha seguinte.
+O rótulo no e-mail passa a ser compacto, por exemplo «11.ª A · Ciências
+Humanas · Manhã», sem alterar a identidade da turma no contrato. Nos cursos longos são usadas abreviações reconhecíveis e a identificação completa permanece no título HTML e no texto MIME. Em fonte equivalente a Arial bold a 13px, quatro exemplos medem 195–214px; o HTML também aplica nowrap/ellipsis e 12px para ecrãs pequenos quando o cliente respeita a media query. A
+correspondência exacta pixel a pixel e o modo escuro forçado continuam
+por certificar, assim como Outlook e Apple Mail.
+
+**Evidência desta versão:** testes locais 55/55, incluindo handlers reais
 com serviços sintéticos, validação de âmbito escolar/docente, contagem
 distinta, classes indisponíveis, dados desconhecidos, turma com aluno
 duplicado e truncamento HTML de 100 turmas. Validado 100% de alunos avaliados com o fecho ainda pendente, sem barras quando denominador é desconhecido, isolamento do assunto por turma e ausência de barra geral de pautas. TypeScript estrito dos
@@ -48,8 +57,10 @@ milhões de rejeições. Temp: 678 blocos lidos/1.153 escritos (~5,3/9 MiB).
 Não é prova end-to-end à escala: permanece pendente. Não houve alteração
 dos limites de memória nem da infraestrutura. Os artefactos de e-mail foram regenerados com dados fictícios. Os dois
 testes pessoais autorizados da versão imediatamente anterior (verde exacto,
-vermelho e dourado atenuados) chegaram ao Gmail. Esta revisão da paleta
-com os cinco códigos exactos não foi reenviada. Rollback com
+vermelho e dourado atenuados) chegaram ao Gmail. A revisão da paleta com os cinco códigos exactos foi posteriormente
+enviada apenas a uma caixa pessoal de teste autorizada; ambas as mensagens
+chegaram e a Direcção/Professor tiveram os códigos exactos no HTML. A nova
+revisão do nome da turma ainda não foi reenviada. Rollback com
 hashes exactos do PostgreSQL actualizado.
 
 ## Primeira iteração de produto — 26/12, após os testes Gmail (histórico)
