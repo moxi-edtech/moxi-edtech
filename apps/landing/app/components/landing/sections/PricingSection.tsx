@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { PricingPlan } from '../../../data/landing'
 import { pricingPlans } from '../../../data/landing'
+import { FISCAL_PRICE_LABEL, fiscalPlanContact, planQuote } from '../../../data/fiscal-offer'
 import { PREMIUM_INCLUDED_STUDENTS, PREMIUM_EXTRA_STUDENT_KZ, MAX_QUOTE_STUDENTS, parseQuoteStudents, premiumMonthlyQuote } from '../../../../../../packages/commercial-pricing'
 import styles from './PricingSection.module.css'
 
@@ -49,10 +50,11 @@ function RollingPrice({ value }: { value: number }) {
   )
 }
 
-function PricingPlanCard({ plan, appUrl, billing }: {
+export function PricingPlanCard({ plan, appUrl, billing, includeFiscal }: {
   plan: PricingPlan
   appUrl: string
   billing: Billing
+  includeFiscal: boolean
 }) {
   const [studentInput, setStudentInput] = useState(String(PREMIUM_INCLUDED_STUDENTS))
   const premium = plan.slug === 'enterprise'
@@ -60,14 +62,17 @@ function PricingPlanCard({ plan, appUrl, billing }: {
   const quoteStudents = students ?? PREMIUM_INCLUDED_STUDENTS
   const monthlyPrice = premium ? premiumMonthlyQuote(quoteStudents) : plan.price
   const annual = billing === 'annual'
-  const annualTotal = monthlyPrice * plan.annualPaidMonths
-  const monthlyEquivalent = annual ? Math.round(annualTotal / 12) : monthlyPrice
-  const planHref = resolveHref(appUrl, plan, premium ? students ?? undefined : undefined)
+  const quote = planQuote(monthlyPrice, plan.annualPaidMonths, annual, includeFiscal)
+  const { annualTotal, displayedMonthly: monthlyEquivalent, annualSavings } = quote
+  const planHref = includeFiscal
+    ? fiscalPlanContact(plan.name, annual, annualTotal, quote.monthlyTotal, premium ? students ?? undefined : undefined)
+    : resolveHref(appUrl, plan, premium ? students ?? undefined : undefined)
+  const ctaLabel = includeFiscal ? 'Falar com a equipa' : plan.cta
 
   return (
     <article className={styles.plan + (plan.featured ? ' ' + styles.featured : '')}>
       {plan.featured && annual && plan.annualPaidMonths !== null && (
-        <span className={styles.offerBadge}>{12 - plan.annualPaidMonths} meses grátis</span>
+        <span className={styles.offerBadge}>{12 - plan.annualPaidMonths} meses grátis no plano</span>
       )}
       <h3>{plan.name}</h3>
       <p className={styles.description}>{plan.description}</p>
@@ -81,8 +86,9 @@ function PricingPlanCard({ plan, appUrl, billing }: {
           {annual ? format(annualTotal) + ' Kz facturados por ano' : plan.priceNote}
         </div>
         <div className={styles.saving}>
-          {annual ? 'Poupe ' + format(monthlyPrice * 12 - annualTotal) + ' Kz/ano' : (12 - plan.annualPaidMonths) + ' meses grátis no anual'}
+          {annual ? 'Poupe ' + format(annualSavings) + ' Kz/ano' : (12 - plan.annualPaidMonths) + ' meses grátis no plano anual'}
         </div>
+        {includeFiscal && <p className={styles.fiscalIncluded}>Inclui facturação electrónica no valor apresentado</p>}
       </div>
       {premium && (
         <div className={styles.premiumCalculator}>
@@ -97,14 +103,15 @@ function PricingPlanCard({ plan, appUrl, billing }: {
           {students === null && <p role="alert">Introduza um número inteiro entre 1 e {format(MAX_QUOTE_STUDENTS)}.</p>}
         </div>
       )}
-      {premium && students === null ? <button type="button" disabled className={styles.cta}>{plan.cta}</button> : (
-        <a href={planHref} className={styles.cta}>{plan.cta}</a>
+      {premium && students === null ? <button type="button" disabled className={styles.cta}>{ctaLabel}</button> : (
+        <a href={planHref} className={styles.cta}>{ctaLabel}</a>
       )}
       <ul className={styles.features}>
         <li>{plan.capacity.alunos === null ? 'Escala acima de ' + format(PREMIUM_INCLUDED_STUDENTS) + ' alunos' : 'Até ' + format(plan.capacity.alunos) + ' alunos'}</li>
         <li>{plan.capacity.utilizadores === 'Ilimitado' ? 'Utilizadores ilimitados' : plan.capacity.utilizadores + ' utilizadores'}</li>
         <li>{plan.capacity.storage} de armazenamento</li>
         {plan.features.map(feature => <li key={feature}>{feature}</li>)}
+        <li>{includeFiscal ? 'Facturação electrónica incluída na proposta' : 'Facturação electrónica disponível sob consulta'}</li>
       </ul>
     </article>
   )
@@ -112,6 +119,7 @@ function PricingPlanCard({ plan, appUrl, billing }: {
 
 export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
   const [billing, setBilling] = useState<Billing>('monthly')
+  const [includeFiscal, setIncludeFiscal] = useState(false)
   const [active, setActive] = useState(1)
   const activeRef = useRef(1)
   const railRef = useRef<HTMLDivElement>(null)
@@ -169,9 +177,17 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
               <label><input type="radio" name="pricing-billing" checked={billing === 'annual'} onChange={() => setBilling('annual')} /><span>Anual</span></label>
             </div>
           </fieldset>
+          <div className={styles.fiscalOption}>
+            <label className={styles.fiscalToggle}>
+              <input type="checkbox" checked={includeFiscal} onChange={e => setIncludeFiscal(e.currentTarget.checked)} aria-describedby="fiscal-option-note" />
+              <span>Incluir facturação electrónica</span>
+              <strong>+{FISCAL_PRICE_LABEL}/mês</strong>
+            </label>
+            <p id="fiscal-option-note" className={styles.fiscalNote}>Disponibilidade sob consulta. <a href="/facturacao-electronica-escolas">Saber mais</a></p>
+          </div>
         </header>
         <div className={styles.plans} ref={railRef} onScroll={syncActive} aria-label="Planos disponíveis">
-          {pricingPlans.map(plan => <PricingPlanCard key={plan.slug} plan={plan} appUrl={appUrl} billing={billing} />)}
+          {pricingPlans.map(plan => <PricingPlanCard key={plan.slug} plan={plan} appUrl={appUrl} billing={billing} includeFiscal={includeFiscal} />)}
         </div>
         <div className={styles.mobileNav}>
           <input type="range" min={0} max={pricingPlans.length - 1} step={1}
@@ -182,17 +198,6 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
               onClick={() => selectPlan(index, true)}>{plan.name}</button>)}
           </div>
         </div>
-        <aside className={styles.fiscalAddon} aria-labelledby="fiscal-addon-title">
-          <div className={styles.fiscalAddonCopy}>
-            <span className={styles.fiscalAddonEyebrow}>Módulo complementar · Qualquer plano</span>
-            <h3 id="fiscal-addon-title">Facturação Electrónica</h3>
-            <p>Centralize a gestão financeira e fiscal da sua escola num único lugar, com menos trabalho administrativo. Disponibilidade mediante confirmação da nossa equipa.</p>
-          </div>
-          <div className={styles.fiscalAddonAction}>
-            <div className={styles.fiscalAddonPrice}><strong>+10.000 Kz</strong><span>/mês</span></div>
-            <a className={styles.fiscalAddonCta} href="https://wa.me/244933349106?text=Ol%C3%A1%2C%20quero%20saber%20mais%20sobre%20a%20Factura%C3%A7%C3%A3o%20Electr%C3%B3nica%20do%20KLASSE.">Saber mais</a>
-          </div>
-        </aside>
         <p className={styles.note}>{note}</p>
       </div>
     </section>

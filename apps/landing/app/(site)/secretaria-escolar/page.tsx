@@ -1,13 +1,6 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
 
-export const metadata: Metadata = {
-  title: 'Secretaria Escolar com Fluxo Disciplinado',
-  description:
-    'Secretaria escolar com matrículas, documentos e histórico centralizados para reduzir duplicação manual.',
-  alternates: {
-    canonical: 'https://klasse.ao/secretaria-escolar',
-  },
-}
+export const metadata = pageMetadata('/secretaria-escolar')
 
 export default function SecretariaEscolarPage() {
   return (
@@ -20,10 +13,10 @@ export default function SecretariaEscolarPage() {
             Matrículas, documentos e histórico organizados para reduzir improviso e acelerar o fluxo diário.
           </p>
           <div className="seo-actions">
-            <a className="btn-p" href="/#contacto">
+            <a className="btn-p" href="/#onboarding">
               Pedir demo
             </a>
-            <a className="btn-s" href="/login">
+            <a className="btn-s" href="https://app.klasse.ao/login">
               Aceder ao sistema
             </a>
           </div>

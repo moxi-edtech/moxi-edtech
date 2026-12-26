@@ -175,35 +175,14 @@
   .priceRow[data-long="true"] { font-size: clamp(20px,5.5vw,31px); }
 }
 
-/* Add-on is presented separately from the three school subscription plans. */
-.fiscalAddon {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 24px;
-  margin-top: 30px;
-  padding: clamp(20px, 3vw, 32px);
-  border: 1px solid rgba(255,255,255,.32);
-  border-radius: 16px;
-  background: rgba(2,6,23,.22);
-}
-.fiscalAddonCopy { flex: 1 1 300px; min-width: 0; }
-.fiscalAddonEyebrow { display: block; margin-bottom: 8px; color: #def3e4; font-size: 12px; font-weight: 700; }
-.fiscalAddonCopy h3 { font-family: var(--font-sora), sans-serif; font-size: clamp(22px, 2.4vw, 30px); line-height: 1.2; margin: 0 0 8px; }
-.fiscalAddonCopy p { color: #e0f0e5; font-size: 14px; line-height: 1.6; margin: 0; max-width: 55ch; }
-.fiscalAddonAction { display: flex; flex: 0 1 auto; align-items: center; gap: 22px; flex-wrap: wrap; }
-.fiscalAddonPrice { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
-.fiscalAddonPrice strong { font-family: var(--font-sora), sans-serif; font-size: clamp(22px, 2.5vw, 30px); font-weight: 800; }
-.fiscalAddonPrice span { color: #e0f0e5; font-size: 13px; }
-.fiscalAddonCta { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; border-radius: 12px; background: var(--pricing-gold); padding: 12px 20px; color: var(--pricing-dark); font-size: 14px; font-weight: 800; text-align: center; text-decoration: none; }
-.fiscalAddonCta:hover { background: #efc66a; }
-.fiscalAddonCta:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
-@media (max-width: 900px) {
-  .fiscalAddon { margin: 28px 0 0; }
-  .fiscalAddonAction { width: 100%; justify-content: space-between; }
-}
-@media (max-width: 480px) {
-  .fiscalAddonAction { align-items: stretch; flex-direction: column; gap: 14px; }
-  .fiscalAddonCta { width: 100%; }
-}
+
+/* Optional fiscal selection belongs to the pricing controls, not a separate product card. */
+.fiscalOption { width: fit-content; max-width: 100%; margin: 20px auto 0; color: var(--pricing-ink); }
+.fiscalToggle { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 12px 16px; border: 1px solid rgba(255,255,255,.42); border-radius: 12px; background: rgba(2,6,23,.18); cursor: pointer; font-size: 14px; font-weight: 700; text-align: left; min-height: 48px; }
+.fiscalToggle input { width: 20px; height: 20px; margin: 0; accent-color: var(--pricing-gold); flex: 0 0 auto; cursor: pointer; }
+.fiscalToggle strong { white-space: nowrap; font-size: 13px; color: #f5d88c; }
+.fiscalToggle input:focus-visible { outline: 3px solid white; outline-offset: 4px; }
+.fiscalNote { font-size: 12px; color: #e0f0e5; margin: 8px 0 0; line-height: 1.4; }
+.fiscalNote a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.fiscalIncluded { font-size: 12px; line-height: 1.4; color: #e0f0e5; margin: 0; }
+@media (max-width: 480px) { .fiscalToggle { justify-content: flex-start; padding: 12px; } .fiscalToggle strong { margin-left: 32px; } }

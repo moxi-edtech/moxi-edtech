@@ -40,7 +40,7 @@ export function FooterSection({ links }: FooterSectionProps) {
         <div className="footer-inner">
             <div className="footer-logo">
               KLASSE<span>.</span>
-              <span className="footer-logo-sub">Gestão Escolar</span>
+              <span className="footer-logo-sub">Gestão Escolar, Financeira e Fiscal</span>
             </div>
           <div className="footer-links">
             {links.map((link) => (

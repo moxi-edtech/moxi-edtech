@@ -1,13 +1,6 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
 
-export const metadata: Metadata = {
-  title: 'Matrículas Escolares com Fluxo Controlado',
-  description:
-    'Matrículas com confirmação documental, vagas e rematrículas num fluxo previsível para secretarias escolares.',
-  alternates: {
-    canonical: 'https://klasse.ao/matriculas-escolares',
-  },
-}
+export const metadata = pageMetadata('/matriculas-escolares')
 
 export default function MatriculasEscolaresPage() {
   return (
@@ -20,10 +13,10 @@ export default function MatriculasEscolaresPage() {
             Admissões, vagas e rematrículas num fluxo disciplinado para secretarias que precisam de previsibilidade.
           </p>
           <div className="seo-actions">
-            <a className="btn-p" href="/#contacto">
+            <a className="btn-p" href="/#onboarding">
               Pedir demo
             </a>
-            <a className="btn-s" href="/login">
+            <a className="btn-s" href="https://app.klasse.ao/login">
               Aceder ao sistema
             </a>
           </div>

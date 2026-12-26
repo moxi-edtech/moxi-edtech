@@ -1,13 +1,6 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
 
-export const metadata: Metadata = {
-  title: 'Escola Moderna com Portal do Aluno e Matrícula Online',
-  description:
-    'Uma página pública para pais, alunos e diretores conhecerem matrícula online, portal do aluno e diagnóstico de gestão escolar.',
-  alternates: {
-    canonical: 'https://klasse.ao/escola-moderna',
-  },
-}
+export const metadata = pageMetadata('/escola-moderna')
 
 type EscolaModernaPageProps = {
   searchParams?: Promise<{
