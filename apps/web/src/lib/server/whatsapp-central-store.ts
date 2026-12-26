@@ -23,6 +23,9 @@ export const issueCentralSession = (phone: string, tokenHash: string) =>
 
 export type CentralSession = {
   phone: string; account_id: string | null; escola_id: string | null;
+  // Central e cobranca partilham Data API 4.0: o despacho no endpoint
+  // unico e pelo kind da sessao, nunca so pela versao do payload.
+  kind?: string;
 } | null;
 // Touch atomico: valida expiracao, conta exchanges (anti-loop) e devolve o
 // telefone ligado no servidor. O cliente nunca fornece telefone/conta.

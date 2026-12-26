@@ -8,11 +8,14 @@ import { issueResetToken } from "@/lib/server/whatsapp-reset-store";
 import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer";
 import { CENTRAL_DATA_API_VERSION, whatsappCentralConfig } from "@/lib/server/whatsapp-central";
 import { handleCentralFlow } from "@/lib/server/whatsapp-central-flow";
+import { touchCentralSession } from "@/lib/server/whatsapp-central-store";
+import { handleCobrancaFlow } from "@/lib/server/whatsapp-cobranca-flow";
 
 const DONE = { screen: "DONE", data: { message: GENERIC_RESET_REPLY } };
 
-// Endpoint data-exchange unico: reset (Data API 3.0, #923) e Central
-// (Data API 4.0) em simultaneo, despacho pela versao do payload.
+// Endpoint data-exchange unico: reset (Data API 3.0, #923), Central e
+// cobranca (ambas Data API 4.0). Entre Central e cobranca o despacho e
+// pelo kind da sessao opaca (touch unico), nunca so pela versao.
 // Ping responde saudavel mesmo com os gates desligados (segredos/RSA
 // configurados): gate fechado recusa accoes, nunca a saude do endpoint,
 // senao a Meta degrada/bloqueia Flows ja publicados.
@@ -36,7 +39,17 @@ export async function POST(req: Request) {
   if (payload.action === "ping") return reply({ data: { status: "active" } });
 
   if (payload.version === CENTRAL_DATA_API_VERSION) {
-    return reply(await handleCentralFlow(payload));
+    if (payload.action === "ping") return reply({ data: { status: "active" } });
+    const flowToken = String(payload.flow_token ?? "");
+    let session = null;
+    if (flowToken.length >= 32) {
+      try { session = await touchCentralSession(hashOpaqueToken(flowToken)); }
+      catch { session = null; }
+    }
+    if (session?.kind === "cobranca") {
+      return reply(await handleCobrancaFlow(payload, session));
+    }
+    return reply(await handleCentralFlow(payload, session));
   }
 
   // --- reset (#923), comportamento inalterado ---
