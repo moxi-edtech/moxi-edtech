@@ -5,7 +5,6 @@ import { useState } from 'react'
 import { footerLinks, hero, navLinks, pricingNote, pricingIntro } from '../../data/landing'
 
 import { AudienceSection } from './sections/AudienceSection'
-import { DashboardSection } from './sections/DashboardSection'
 import { FooterSection } from './sections/FooterSection'
 import { HeroSection } from './sections/HeroSection'
 import { MobileMenu } from './sections/MobileMenu'
@@ -57,13 +56,10 @@ export function LandingPage() {
           <WaveDivider />
           <ProductSection />
         </div>
-        <div className="panel panel--audience">
+        <div className="panel">
           <AudienceSection />
         </div>
-        <div className="panel panel--dashboard">
-          <DashboardSection />
-        </div>
-        <div className="panel panel--portals">
+        <div className="panel">
           <PortalsSection />
         </div>
         <div className="panel panel--pricing-interactive">

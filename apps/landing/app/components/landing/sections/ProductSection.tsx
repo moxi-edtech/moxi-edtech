@@ -4,33 +4,6 @@ import { FadeIn } from '../FadeIn'
 
 import { ProductScenes } from './ProductScenes'
 
-const moreFeatures = [
-  {
-    title: 'Matrículas sem retrabalho',
-    description: 'Matrículas e rematrículas organizadas por turma, com os dados certos desde o primeiro registo.',
-  },
-  {
-    title: 'Atrasos que aparecem cedo',
-    description: 'Veja quem está em dívida, organize as prioridades e aja antes que o problema cresça.',
-  },
-  {
-    title: 'O professor trabalha onde está',
-    description: 'Notas e presenças lançadas no telemóvel, no ritmo da aula e sem depender da secretaria.',
-  },
-  {
-    title: 'Famílias com informação clara',
-    description: 'Notas, presenças e situação financeira no mesmo portal, sem mensagens espalhadas.',
-  },
-  {
-    title: 'Conciliação bancária assistida',
-    description: 'Importação e correspondência automática para fechar o ciclo financeiro com menos erros manuais.',
-  },
-  {
-    title: 'Relatórios para a direcção',
-    description: 'Visão diária do académico e financeiro para decisões rápidas.',
-  },
-]
-
 export function ProductSection() {
   return (
     <section className="features z section-bg section-bg-product section-accent" id="produto">
@@ -66,15 +39,6 @@ export function ProductSection() {
         </FadeIn>
 
         <ProductScenes />
-
-        <ul className="product-more">
-          {moreFeatures.map((feature) => (
-            <li key={feature.title}>
-              <h3>{feature.title}</h3>
-              <p>{feature.description}</p>
-            </li>
-          ))}
-        </ul>
       </div>
     </section>
   )
