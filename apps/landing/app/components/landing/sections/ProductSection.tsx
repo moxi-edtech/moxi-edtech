@@ -30,7 +30,7 @@ export function ProductSection() {
     {
       title: 'Facturação Electrónica',
       description:
-        'Módulo complementar para centralizar a gestão fiscal da sua escola. Disponibilidade sob consulta.',
+        'Organize a gestão fiscal da sua escola junto das propinas e dos pagamentos. Disponibilidade sob consulta.',
       icon: ReceiptText,
     },
     {
@@ -77,8 +77,8 @@ export function ProductSection() {
     <section className="features z section-bg section-bg-product section-accent" id="produto">
       <div className="container">
         <FadeIn className="product-intro product-intro--slide">
-          <h2 className="sec-title product-title-main">Gestão académica e financeira</h2>
-          <p className="sec-sub">Organize matrículas, documentos escolares, avaliações e propinas no mesmo sistema.</p>
+          <h2 className="sec-title product-title-main">Gestão escolar, financeira e fiscal</h2>
+          <p className="sec-sub">Matrículas, avaliações, documentos escolares, propinas e facturação electrónica: uma visão integrada para a sua escola.</p>
         </FadeIn>
 
         <FadeIn className="product-film" direction="up">

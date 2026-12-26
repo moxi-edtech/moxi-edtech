@@ -1,16 +1,9 @@
-import type { Metadata } from 'next'
-
 import { LandingPage } from '../components/landing/LandingPage'
+import { SoftwareApplicationSchema } from '../components/landing/SchemaMarkup'
+import { pageMetadata } from '../data/seo'
 
-export const metadata: Metadata = {
-  title: 'KLASSE — Sistema de Gestão Escolar em Angola',
-  description:
-    'Sistema de gestão escolar para Angola com propinas, matrículas, notas, presenças e documentos num único fluxo operacional.',
-  alternates: {
-    canonical: 'https://klasse.ao/',
-  },
-}
+export const metadata = pageMetadata('/')
 
 export default function Page() {
-  return <LandingPage />
+  return <><SoftwareApplicationSchema /><LandingPage /></>
 }

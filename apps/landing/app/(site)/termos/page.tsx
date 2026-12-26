@@ -1,10 +1,6 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
 
-export const metadata: Metadata = {
-  title: 'Termos de Serviço — KLASSE',
-  description: 'Termos de Serviço da plataforma KLASSE.',
-  alternates: { canonical: 'https://klasse.ao/termos' },
-}
+export const metadata = pageMetadata('/termos')
 
 export default function Page() {
   return (

@@ -1,13 +1,6 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
 
-export const metadata: Metadata = {
-  title: 'Presenças Escolares com Leitura Rápida',
-  description:
-    'Presenças escolares com visibilidade rápida para secretaria e direção, garantindo disciplina pedagógica.',
-  alternates: {
-    canonical: 'https://klasse.ao/presencas-escolares',
-  },
-}
+export const metadata = pageMetadata('/presencas-escolares')
 
 export default function PresencasEscolaresPage() {
   return (
@@ -20,10 +13,10 @@ export default function PresencasEscolaresPage() {
             Frequência organizada para professores, secretaria e direção, sem relatórios manuais dispersos.
           </p>
           <div className="seo-actions">
-            <a className="btn-p" href="/#contacto">
+            <a className="btn-p" href="/#onboarding">
               Pedir demo
             </a>
-            <a className="btn-s" href="/login">
+            <a className="btn-s" href="https://app.klasse.ao/login">
               Aceder ao sistema
             </a>
           </div>

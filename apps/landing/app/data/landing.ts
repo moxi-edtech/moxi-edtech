@@ -10,10 +10,10 @@ export const navLinks = [
 ]
 
 export const hero = {
-  eyebrow: 'A escola inteira, numa única visão.',
+  eyebrow: 'Sistema de gestão escolar, financeira e fiscal.',
   titleLines: ['Assuma o controlo total', 'da sua escola hoje.'],
   subtitle:
-    'Direção, secretaria, professores, alunos e famílias ligados pela mesma informação. Menos retrabalho. Mais controlo para decidir.',
+    'Uma plataforma de gestão completa para escolas em Angola. Direcção, secretaria, financeiro, professores e famílias ligados pela mesma informação.',
   primaryCta: 'Falar no WhatsApp',
   diagnosticCta: 'Agendar diagnóstico',
   secondaryCta: 'Fale connosco',
@@ -275,6 +275,8 @@ export const pricingPlans: PricingPlan[] = [
 export const footerLinks = [
   { href: '/diagnostico', label: 'Diagnóstico de Gestão' },
   { href: '/sistema-de-gestao-escolar', label: 'Sistema de Gestão Escolar' },
+  { href: '/financeiro-escolar', label: 'Gestão Financeira' },
+  { href: '/facturacao-electronica-escolas', label: 'Facturação Electrónica' },
   { href: '/termos', label: 'Termos de Serviço' },
   { href: '/privacidade', label: 'Política de Privacidade' },
   { href: '/exclusao-de-dados', label: 'Política de Exclusão de Dados' },

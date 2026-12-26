@@ -1,10 +1,6 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
 
-export const metadata: Metadata = {
-  title: 'Política de Exclusão de Dados — KLASSE',
-  description: 'Política de Exclusão de Dados da plataforma KLASSE.',
-  alternates: { canonical: 'https://klasse.ao/exclusao-de-dados' },
-}
+export const metadata = pageMetadata('/exclusao-de-dados')
 
 export default function Page() {
   return (
