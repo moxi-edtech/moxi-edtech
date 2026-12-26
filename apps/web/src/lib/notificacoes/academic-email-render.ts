@@ -64,12 +64,12 @@ const STYLE_BLOCK = `<style>`
   + `.k-metric{background:#1e293b !important;border-color:#334155 !important;}`
   + `.k-row{border-bottom-color:#334155 !important;}`
   + `.k-track{background:#334155 !important;}`
-  + `.k-pct-low{color:#FCA5A5 !important;}`
-  + `.k-fill-low{background:#F87171 !important;}`
-  + `.k-pct-mid{color:#FDE68A !important;}`
-  + `.k-fill-mid{background:#E3B23C !important;}`
-  + `.k-pct-high{color:#86EFAC !important;}`
-  + `.k-fill-high{background:#4ADE80 !important;}`
+  + `.k-pct-low{color:#F0AAA4 !important;}`
+  + `.k-fill-low{background:#CF8B84 !important;}`
+  + `.k-pct-mid{color:#DEC085 !important;}`
+  + `.k-fill-mid{background:#D3B16E !important;}`
+  + `.k-pct-high{color:#92C6A3 !important;}`
+  + `.k-fill-high{background:#82B696 !important;}`
   + `.k-pct-zero{color:#94A3B8 !important;}`
   + `.k-footer{border-top-color:#334155 !important;}`
   + `}`
@@ -79,12 +79,12 @@ const STYLE_BLOCK = `<style>`
   + `[data-ogsc] .k-verde{color:#4ade80 !important;}`
   + `[data-ogsb] .k-card{background:#0f172a !important;}`
   + `[data-ogsb] .k-metric{background:#1e293b !important;}`
-  + `[data-ogsc] .k-pct-low{color:#FCA5A5 !important;}`
-  + `[data-ogsb] .k-fill-low{background:#F87171 !important;}`
-  + `[data-ogsc] .k-pct-mid{color:#FDE68A !important;}`
-  + `[data-ogsb] .k-fill-mid{background:#E3B23C !important;}`
-  + `[data-ogsc] .k-pct-high{color:#86EFAC !important;}`
-  + `[data-ogsb] .k-fill-high{background:#4ADE80 !important;}`
+  + `[data-ogsc] .k-pct-low{color:#F0AAA4 !important;}`
+  + `[data-ogsb] .k-fill-low{background:#CF8B84 !important;}`
+  + `[data-ogsc] .k-pct-mid{color:#DEC085 !important;}`
+  + `[data-ogsb] .k-fill-mid{background:#D3B16E !important;}`
+  + `[data-ogsc] .k-pct-high{color:#92C6A3 !important;}`
+  + `[data-ogsb] .k-fill-high{background:#82B696 !important;}`
   + `[data-ogsc] .k-pct-zero{color:#94A3B8 !important;}`
   + `[data-ogsb] .k-track{background:#334155 !important;}`
   + `</style>`;
@@ -112,9 +112,9 @@ type ProgressTone={ text: string; fill: string; textClass: string; fillClass: st
 /** Category uses displayed percentage; text colors are contrast-safe on white. */
 function classProgressTone(percent: number | null): ProgressTone {
   if (percent===null || percent===0) return {text:MUTED,fill:BORDA,textClass:"k-pct-zero",fillClass:"k-track"};
-  if (percent<50) return {text:"#B91C1C",fill:"#DC2626",textClass:"k-pct-low",fillClass:"k-fill-low"};
-  if (percent<90) return {text:"#92400E",fill:DOURADO,textClass:"k-pct-mid",fillClass:"k-fill-mid"};
-  return {text:VERDE,fill:VERDE,textClass:"k-pct-high",fillClass:"k-fill-high"};
+  if (percent<50) return {text:"#9F2F2A",fill:"#B84C47",textClass:"k-pct-low",fillClass:"k-fill-low"};
+  if (percent<90) return {text:"#805719",fill:"#B18B39",textClass:"k-pct-mid",fillClass:"k-fill-mid"};
+  return {text:VERDE,fill:"#35734C",textClass:"k-pct-high",fillClass:"k-fill-high"};
 }
 function progressBarHtml(percent: number | null, tone?: ProgressTone): string {
   if (percent === null) return "";
@@ -251,29 +251,34 @@ function prazoLines(payload: AcademicEmailPayload): string[] {
 
 
 function scopeOverview(scope: AcademicScopeSummary | null | undefined, pautasConcluidas: number, pautasTotal: number, text: string[], html: string[], docente=false) {
-  const turma = scope?.turmas_resumo, alunos = scope?.alunos_resumo;
-  const ratio = (done: number | null | undefined, total: number | null | undefined) =>
-    done == null || total == null ? "Por apurar" : `${num(done)} / ${num(total)}`;
-  const metrics = [
-    ["Turmas concluídas", ratio(turma?.concluidas,turma?.total)],
-    ["Alunos com avaliação completa", ratio(alunos?.com_avaliacao_completa,alunos?.total)],
-    ...(!scope ? [["Pautas concluídas", ratio(pautasConcluidas,pautasTotal)]] : []),
+  if(scope){
+    // A Direcção só precisa do número distinto da escola; as barras já
+    // mostram o estado de cada turma, sem cartões ou totais duplicados.
+    const turma=scope.turmas_resumo, alunos=scope.alunos_resumo;
+    const line=alunos.total==null || alunos.com_avaliacao_completa==null
+      ? "Total de alunos por apurar."
+      : `${num(alunos.com_avaliacao_completa)} de ${num(alunos.total)} ${alunos.total===1?"aluno":"alunos"} com avaliação completa.`;
+    const exceptions=[
+      ...(turma.indisponiveis>0?[`Turmas indisponíveis: ${num(turma.indisponiveis)}.`]:[]),
+      ...(turma.sem_alunos>0?[`Turmas sem alunos: ${num(turma.sem_alunos)}.`]:[]),
+      ...((alunos.indisponiveis??0)>0?[`Alunos por apurar: ${num(alunos.indisponiveis)}.`]:[]),
+    ];
+    text.push(line,...exceptions,"");
+    html.push(paragraph(line),...exceptions.map(paragraph));
+    return;
+  }
+  // O formato legado não tem contagens distintas: explicitamente por apurar.
+  const metrics=[
+    ["Turmas concluídas","Por apurar"],
+    ["Alunos com avaliação completa","Por apurar"],
+    ["Pautas concluídas",`${num(pautasConcluidas)} / ${num(pautasTotal)}`],
   ];
   if(docente){const subtitle="Nas suas turmas e disciplinas";text.push(subtitle);html.push(sectionTitle(subtitle));}
   else html.push(sectionTitle("O progresso em números"));
   html.push(metricsTable(metrics.map(([label,value])=>[metricCell(label,value)])));
   text.push(...metrics.map(([label,value])=>`${label}: ${value}`),"");
-  if (scope) {
-    const details = [
-      `Turmas indisponíveis: ${num(turma!.indisponiveis)}. Sem alunos: ${num(turma!.sem_alunos)}.`,
-      ...((alunos!.indisponiveis??0)>0 ? [`Alunos por apurar: ${num(alunos!.indisponiveis)}.`] : []),
-      "Alunos distintos identificados nas avaliações.",
-    ];
-    text.push(...details,""); html.push(...details.map(paragraph));
-  } else {
-    const line="Totais de turmas e alunos distintos indisponíveis neste relatório.";
-    text.push(line,""); html.push(paragraph(line));
-  }
+  const line="Totais de turmas e alunos distintos indisponíveis neste relatório.";
+  text.push(line,"");html.push(paragraph(line));
 }
 function classProgress(scope: AcademicScopeSummary | null | undefined, max: number, text: string[], html: string[]) {
   if (!scope) return;
@@ -527,6 +532,7 @@ export function renderAcademicEmail(payload: AcademicEmailPayload): Rendered {
   }
   return result;
 }
+
 
 
 

@@ -41,7 +41,8 @@ test("turmas e alunos: direcção total distinto, docente só âmbito próprio e
   const pd=parseAcademicEmailPayload(director),pt=parseAcademicEmailPayload(teacher);
   assert.ok(pd&&pt);
   const dh=renderAcademicEmail(pd),th=renderAcademicEmail(pt);
-  assert.match(dh.text,/Turmas concluídas: 1 \/ 2/);assert.match(dh.text,/Alunos com avaliação completa: 4 \/ 5/);assert.doesNotMatch(dh.text,/Pautas concluídas|% das pautas/);
+  assert.match(dh.text,/4 de 5 alunos com avaliação completa\./);assert.doesNotMatch(dh.text,/O progresso em números|Turmas concluídas:|Alunos com avaliação completa:|Pautas concluídas|% das pautas|Turmas indisponíveis: 0|Turmas sem alunos: 0/);
+  assert.doesNotMatch(dh.html,/<td class="k-metric"/);
   assert.match(dh.text,/Turma A: 67% · 2 \/ 3 alunos com avaliação completa · Por concluir/);
   assert.match(dh.text,/Turma B: 100% · 3 \/ 3 alunos com avaliação completa · Concluída/);
   assert.equal((dh.html.match(/margin:8px 0 4px/g)??[]).length,2);
@@ -61,7 +62,7 @@ test("turmas e alunos: indisponível ou desconhecido não se torna completo nem 
   const report=buildAcademicReport({...input,resumoAcademico:scope,resumoAcademicoPorProfessor:{"prof-a":scope}});
   const d=reportForDireccao(report).report;
   const mail=renderAcademicEmail({...base,audience:"direccao",report:d});
-  assert.match(mail.text,/Turmas concluídas: 0 \/ 2/);assert.match(mail.text,/Turmas indisponíveis: 1/);
+  assert.match(mail.text,/2 de 3 alunos com avaliação completa\./);assert.match(mail.text,/Turmas indisponíveis: 1/);assert.doesNotMatch(mail.text,/Turmas concluídas:|Turmas sem alunos: 0/);
   assert.match(mail.text,/Turma B: Progresso por apurar · Alunos por apurar · Indisponível/);
   assert.doesNotMatch(mail.text,/Pautas concluídas|% das pautas/);
   assert.equal((mail.html.match(/margin:8px 0 4px/g)??[]).length,1);
@@ -107,8 +108,8 @@ test("100% dos alunos não implica fecho oficial; turma vazia não recebe barra"
   const parsed=parseAcademicEmailPayload({...base,audience:"direccao",report:d});assert.ok(parsed);
   const mail=renderAcademicEmail(parsed);
   assert.match(mail.text,/Turma A: 100% · 3 \/ 3 alunos com avaliação completa · Por concluir/);
-  assert.match(mail.text,/Turmas concluídas: 0 \/ 1/);
-  assert.match(mail.text,/Sem alunos: 1/);
+  assert.match(mail.text,/3 de 3 alunos com avaliação completa\./);assert.doesNotMatch(mail.text,/Turmas concluídas:/);
+  assert.match(mail.text,/Turmas sem alunos: 1/);
   assert.doesNotMatch(mail.text,/Turma E|Pautas concluídas/);
   const teacher = renderAcademicEmail({...base,audience:"professor",report:reportForProfessor(r),professor:professorReportForEmail(r.professores.lista[0])});
   assert.match(teacher.text,/Turmas sem alunos: 1/);
@@ -132,21 +133,36 @@ test("barras por turma: categorias 0, 1–49, 50–89, 90–100 e modo escuro",(
   const teacher={...base,audience:"professor" as const,report:reportForProfessor(report),professor:professorReportForEmail(report.professores.lista[0])};
   const parsed=parseAcademicEmailPayload(teacher);assert.ok(parsed);
   const r=renderAcademicEmail(parsed);
-  const tones=[["zero","#475569",0],["low","#B91C1C",1],["low","#B91C1C",49],["mid","#92400E",50],["mid","#92400E",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
+  const tones=[["zero","#475569",0],["low","#9F2F2A",1],["low","#9F2F2A",49],["mid","#805719",50],["mid","#805719",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
   for(const [tone,color,pct] of tones){
     assert.ok(r.html.includes(`class="k-pct-${tone}" style="font-size:18px;font-weight:bold;color:${color};margin:7px 0 0;">${pct}%</div>`));
   }
-  const fills=[["low","#DC2626",1],["low","#DC2626",49],["mid","#E3B23C",50],["mid","#E3B23C",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
+  const fills=[["low","#B84C47",1],["low","#B84C47",49],["mid","#B18B39",50],["mid","#B18B39",89],["high","#35734C",90],["high","#35734C",100]] as const;
   for(const [tone,color,pct] of fills) assert.ok(r.html.includes(`class="k-fill-${tone}" width="${pct}%" bgcolor="${color}"`));
   assert.match(r.html,/class="k-track" width="100%" bgcolor="#e2e8f0"/);
-  assert.match(r.html,/\.k-pct-low\{color:#FCA5A5 !important;\}/);
-  assert.match(r.html,/\.k-pct-mid\{color:#FDE68A !important;\}/);
-  assert.match(r.html,/\.k-pct-high\{color:#86EFAC !important;\}/);
-  assert.match(r.html,/\[data-ogsb\] \.k-fill-high\{background:#4ADE80 !important;\}/);
+  assert.match(r.html,/\.k-pct-low\{color:#F0AAA4 !important;\}/);
+  assert.match(r.html,/\.k-pct-mid\{color:#DEC085 !important;\}/);
+  assert.match(r.html,/\.k-pct-high\{color:#92C6A3 !important;\}/);
+  assert.match(r.html,/\[data-ogsb\] \.k-fill-high\{background:#82B696 !important;\}/);
   assert.equal((r.html.match(/margin:8px 0 4px/g)??[]).length,values.length);
   assert.match(r.text,/Turma X: Progresso por apurar · Alunos por apurar · Indisponível/);
   assert.match(r.text,/Turmas indisponíveis: 1/);
   assert.doesNotMatch(r.text,/Turmas concluídas:|Alunos com avaliação completa:/);
   assert.doesNotMatch(r.html,/<td class="k-metric"/);
+});
+
+
+test("direcção: resumo distinto desconhecido é uma única linha por apurar, sem cartões",()=>{
+  const un=classRow("B",{alunos_total:null,alunos_afectados:null,alunos_com_avaliacao_completa:null,alunos_indisponiveis:null,pautas_indisponiveis:1,pautas_pendentes:0});
+  const scope:AcademicScopeSummary={turmas_resumo:{total:1,concluidas:0,indisponiveis:1,sem_alunos:0},
+    alunos_resumo:{total:null,com_avaliacao_completa:null,afectados:null,indisponiveis:null},
+    pautas_resumo:{total:1,concluidas:0,pendentes:0,indisponiveis:1,sem_alunos:0},turmas:[un]};
+  const r=buildAcademicReport({...reportInput([pauta({estado:"indisponivel"})]),resumoAcademico:scope});
+  const parsed=parseAcademicEmailPayload({...base,audience:"direccao",report:reportForDireccao(r).report});assert.ok(parsed);
+  const mail=renderAcademicEmail(parsed);
+  assert.match(mail.text,/Total de alunos por apurar\./);
+  assert.match(mail.text,/Turmas indisponíveis: 1/);
+  assert.doesNotMatch(mail.text,/0 de 0|Turmas concluídas:|Turmas sem alunos: 0|O progresso em números/);
+  assert.doesNotMatch(mail.html,/<td class="k-metric"/);
 });
 

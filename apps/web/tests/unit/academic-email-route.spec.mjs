@@ -172,8 +172,8 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     assert.equal(r.result.sent,1);assert.equal(r.f.emails.length,1);
     assert.equal(r.f.emails[0].to,"qa-director@example.invalid");
     assert.match(r.f.emails[0].html,/Escola Fictícia/);
-    assert.match(r.f.emails[0].text,/Turmas concluídas/i);
-    assert.match(r.f.emails[0].text,/Alunos com avaliação completa/i);
+    assert.match(r.f.emails[0].text,/63 de 64 alunos com avaliação completa/i);
+    assert.doesNotMatch(r.f.emails[0].text,/Turmas concluídas:|O progresso em números/);
     assert.doesNotMatch(r.f.emails[0].text,/notas previstas|notas em falta/);
     assert.equal(r.f.recipientCalls[0].p_user_id,dg);
     r=await run({events:[mailedEvent],recipientAllowed:false});

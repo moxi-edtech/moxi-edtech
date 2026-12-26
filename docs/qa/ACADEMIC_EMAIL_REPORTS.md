@@ -5,11 +5,11 @@ sem SQL em produção, sem merge nesta entrega (PR draft).
 
 ## Organização final — progresso por turma e alunos (26/12)
 
-A pedido do David, a visualização passa a ter dois indicadores principais:
-turmas concluídas sobre turmas não vazias e alunos distintos com avaliação
-completa sobre alunos identificáveis no âmbito das pautas. Uma barra
-individual por turma mostra alunos com avaliação completa / alunos
-identificáveis. O fecho oficial é um estado secundário: 100% das avaliações
+A pedido do David, a visualização tem uma linha simples na Direcção com
+alunos distintos com avaliação completa / alunos identificáveis no âmbito
+das pautas, sem título ou cartões globais. Para professores, não se duplica
+o resumo: apenas as barras por turma. Cada barra individual representa
+alunos com avaliação completa / alunos identificáveis. O fecho oficial é um estado secundário: 100% das avaliações
 registadas não significa pauta fechada. O assunto conta turmas por concluir
 quando há âmbito validado; sem esse âmbito, utiliza o contrato legado
 honestamente. O mapa organiza as turmas originais por classe, curso, turno
@@ -26,11 +26,11 @@ uma pauta histórica congelada), a contagem indisponível é explicitamente
 por apurar. Não se somam os totais de alunos por turma ou por pauta para
 produzir o total de alunos distintos na escola/professor. A escola não
 recebe identificadores ou nomes de alunos pelo contrato de relatório.
-Nas barras, 0% fica cinzento; 1–49% vermelho, 50–89% dourado e 90–100% verde, com texto de contraste adequado e modo escuro. O professor não vê cartões globais redundantes: vê directamente as turmas e os avisos não nulos; a Direcção mantém o resumo da escola. Os testes cobrem os limites 0/1/49/50/89/90/100 e desconhecido.
+Nas barras, 0% fica cinzento; 1–49% vermelho, 50–89% dourado e 90–100% verde, com tons mais sóbrios, texto de contraste adequado e modo escuro. Não se mostram cartões globais redundantes. A Direcção tem uma única linha com o total de alunos distintos da escola; os professores vêem directamente as suas turmas. Avisos de dados não disponíveis ou ausência de alunos aparecem quando relevantes. Os testes cobrem os limites 0/1/49/50/89/90/100 e desconhecido.
 
 O mapa de turmas não vazias está limitado a 50 entradas na mensagem (pendentes primeiro) e é novamente limitado pelo orçamento de HTML; o total de turmas omitidas é explícito. O total de turmas sem alunos é indicado em separado.
 
-**Evidência desta versão:** testes locais 53/53, incluindo handlers reais
+**Evidência desta versão:** testes locais 54/54, incluindo handlers reais
 com serviços sintéticos, validação de âmbito escolar/docente, contagem
 distinta, classes indisponíveis, dados desconhecidos, turma com aluno
 duplicado e truncamento HTML de 100 turmas. Validado 100% de alunos avaliados com o fecho ainda pendente, sem barras quando denominador é desconhecido, isolamento do assunto por turma e ausência de barra geral de pautas. TypeScript estrito dos

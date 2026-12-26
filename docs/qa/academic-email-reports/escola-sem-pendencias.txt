@@ -5,11 +5,7 @@ Escola Fictícia Alfa — TESTE · Ano lectivo 2026/2027 · 1.º trimestre · 26
 Prazo: faltam 2 dias para o prazo (prazo prorrogado) (28/12/2026)
 Prazo original: 18/12/2026.
 
-Turmas concluídas: 1 / 1
-Alunos com avaliação completa: 32 / 32
-
-Turmas indisponíveis: 0. Sem alunos: 0.
-Alunos distintos identificados nas avaliações.
+32 de 32 alunos com avaliação completa.
 
 Progresso por turma:
 - 12.ª Classe · Ciências Humanas · Manhã · Turma A: 100% · 32 / 32 alunos com avaliação completa · Concluída

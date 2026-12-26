@@ -5,9 +5,9 @@ From: KLASSE QA <qa@example.invalid>
 To: QA <qa@example.invalid>
 MIME-Version: 1.0
 Content-Type: multipart/alternative;
- boundary="===============3911310403901063658=="
+ boundary="===============6660367080274451899=="
 
---===============3911310403901063658==
+--===============6660367080274451899==
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: quoted-printable
 
@@ -42,7 +42,7 @@ Lan=C3=A7ar notas: https://app.klasse.ao
 
 KLASSE =C2=B7 Plataforma de Gest=C3=A3o Escolar =C2=B7 www.klasse.ao
 
---===============3911310403901063658==
+--===============6660367080274451899==
 Content-Type: text/html; charset="utf-8"
 Content-Transfer-Encoding: quoted-printable
 MIME-Version: 1.0
@@ -62,18 +62,18 @@ k){.k-bg{background:#020617 !important;}.k-card{background:#0f172a !important=
 color:#94a3b8 !important;}.k-verde{color:#4ade80 !important;}.k-metric{backgr=
 ound:#1e293b !important;border-color:#334155 !important;}.k-row{border-bottom=
 -color:#334155 !important;}.k-track{background:#334155 !important;}.k-pct-low=
-{color:#FCA5A5 !important;}.k-fill-low{background:#F87171 !important;}.k-pct-=
-mid{color:#FDE68A !important;}.k-fill-mid{background:#E3B23C !important;}.k-p=
-ct-high{color:#86EFAC !important;}.k-fill-high{background:#4ADE80 !important;=
+{color:#F0AAA4 !important;}.k-fill-low{background:#CF8B84 !important;}.k-pct-=
+mid{color:#DEC085 !important;}.k-fill-mid{background:#D3B16E !important;}.k-p=
+ct-high{color:#92C6A3 !important;}.k-fill-high{background:#82B696 !important;=
 }.k-pct-zero{color:#94A3B8 !important;}.k-footer{border-top-color:#334155 !im=
 portant;}}[data-ogsc] .k-text{color:#f1f5f9 !important;}[data-ogsc] .k-muted{=
 color:#94a3b8 !important;}[data-ogsc] .k-verde{color:#4ade80 !important;}[dat=
 a-ogsb] .k-card{background:#0f172a !important;}[data-ogsb] .k-metric{backgrou=
-nd:#1e293b !important;}[data-ogsc] .k-pct-low{color:#FCA5A5 !important;}[data=
--ogsb] .k-fill-low{background:#F87171 !important;}[data-ogsc] .k-pct-mid{colo=
-r:#FDE68A !important;}[data-ogsb] .k-fill-mid{background:#E3B23C !important;}=
-[data-ogsc] .k-pct-high{color:#86EFAC !important;}[data-ogsb] .k-fill-high{ba=
-ckground:#4ADE80 !important;}[data-ogsc] .k-pct-zero{color:#94A3B8 !important=
+nd:#1e293b !important;}[data-ogsc] .k-pct-low{color:#F0AAA4 !important;}[data=
+-ogsb] .k-fill-low{background:#CF8B84 !important;}[data-ogsc] .k-pct-mid{colo=
+r:#DEC085 !important;}[data-ogsb] .k-fill-mid{background:#D3B16E !important;}=
+[data-ogsc] .k-pct-high{color:#92C6A3 !important;}[data-ogsb] .k-fill-high{ba=
+ckground:#82B696 !important;}[data-ogsc] .k-pct-zero{color:#94A3B8 !important=
 ;}[data-ogsb] .k-track{background:#334155 !important;}</style></head><body cl=
 ass=3D"k-bg" style=3D"margin:0;background:#f8fafc;color:#020617;font-family:A=
 rial,Helvetica,sans-serif;"><div style=3D"display:none;max-height:0;overflow:=
@@ -124,10 +124,10 @@ m avalia=C3=A7=C3=A3o completa =C2=B7 <span class=3D"k-muted" style=3D"color:=
 rap:break-word;"><div class=3D"k-text" style=3D"font-size:14px;font-weight:bo=
 ld;color:#020617;">11.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=
 =C3=A3 =C2=B7 Turma B</div><div class=3D"k-pct-low" style=3D"font-size:18px;f=
-ont-weight:bold;color:#B91C1C;margin:7px 0 0;">38%</div><table role=3D"presen=
+ont-weight:bold;color:#9F2F2A;margin:7px 0 0;">38%</div><table role=3D"presen=
 tation" width=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"border-co=
 llapse:collapse;margin:8px 0 4px;"><tr><td class=3D"k-fill-low" width=3D"38%"=
- bgcolor=3D"#DC2626" style=3D"background:#DC2626;height:10px;border-radius:5p=
+ bgcolor=3D"#B84C47" style=3D"background:#B84C47;height:10px;border-radius:5p=
 x 0 0 5px;font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</td=
 ><td class=3D"k-track" width=3D"62%" bgcolor=3D"#e2e8f0" style=3D"background:=
 #e2e8f0;height:10px;border-radius:0 5px 5px 0;font-size:0;line-height:0;mso-l=
@@ -139,10 +139,10 @@ font-weight:bold;">Por concluir</span></div></td></tr><tr><td class=3D"k-row"=
 word;"><div class=3D"k-text" style=3D"font-size:14px;font-weight:bold;color:#=
 020617;">12.=C2=AA Classe =C2=B7 Ci=C3=AAncias Humanas =C2=B7 Manh=C3=A3 =C2=
 =B7 Turma C</div><div class=3D"k-pct-mid" style=3D"font-size:18px;font-weight=
-:bold;color:#92400E;margin:7px 0 0;">75%</div><table role=3D"presentation" wi=
+:bold;color:#805719;margin:7px 0 0;">75%</div><table role=3D"presentation" wi=
 dth=3D"100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"border-collapse:col=
 lapse;margin:8px 0 4px;"><tr><td class=3D"k-fill-mid" width=3D"75%" bgcolor=
-=3D"#E3B23C" style=3D"background:#E3B23C;height:10px;border-radius:5px 0 0 5p=
+=3D"#B18B39" style=3D"background:#B18B39;height:10px;border-radius:5px 0 0 5p=
 x;font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</td><td cla=
 ss=3D"k-track" width=3D"25%" bgcolor=3D"#e2e8f0" style=3D"background:#e2e8f0;=
 height:10px;border-radius:0 5px 5px 0;font-size:0;line-height:0;mso-line-heig=
@@ -156,8 +156,8 @@ eight:bold;">Por concluir</span></div></td></tr><tr><td class=3D"k-row" style=
 ma D</div><div class=3D"k-pct-high" style=3D"font-size:18px;font-weight:bold;=
 color:#1F6B3B;margin:7px 0 0;">94%</div><table role=3D"presentation" width=3D=
 "100%" cellspacing=3D"0" cellpadding=3D"0" style=3D"border-collapse:collapse;=
-margin:8px 0 4px;"><tr><td class=3D"k-fill-high" width=3D"94%" bgcolor=3D"#1F=
-6B3B" style=3D"background:#1F6B3B;height:10px;border-radius:5px 0 0 5px;font-=
+margin:8px 0 4px;"><tr><td class=3D"k-fill-high" width=3D"94%" bgcolor=3D"#35=
+734C" style=3D"background:#35734C;height:10px;border-radius:5px 0 0 5px;font-=
 size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</td><td class=3D"k=
 -track" width=3D"6%" bgcolor=3D"#e2e8f0" style=3D"background:#e2e8f0;height:1=
 0px;border-radius:0 5px 5px 0;font-size:0;line-height:0;mso-line-height-rule:=
@@ -171,8 +171,8 @@ s=3D"k-text" style=3D"font-size:14px;font-weight:bold;color:#020617;">12.=C2=
 ><div class=3D"k-pct-high" style=3D"font-size:18px;font-weight:bold;color:#1F=
 6B3B;margin:7px 0 0;">100%</div><table role=3D"presentation" width=3D"100%" c=
 ellspacing=3D"0" cellpadding=3D"0" style=3D"border-collapse:collapse;margin:8=
-px 0 4px;"><tr><td class=3D"k-fill-high" width=3D"100%" bgcolor=3D"#1F6B3B" s=
-tyle=3D"background:#1F6B3B;height:10px;border-radius:5px;font-size:0;line-hei=
+px 0 4px;"><tr><td class=3D"k-fill-high" width=3D"100%" bgcolor=3D"#35734C" s=
+tyle=3D"background:#35734C;height:10px;border-radius:5px;font-size:0;line-hei=
 ght:0;mso-line-height-rule:exactly;">&nbsp;</td></tr></table><div class=3D"k-=
 muted" style=3D"font-size:13px;color:#475569;line-height:1.5;">32 / 32 alunos=
  com avalia=C3=A7=C3=A3o completa =C2=B7 <span class=3D"k-muted" style=3D"col=
@@ -190,4 +190,4 @@ none;">www.klasse.ao</a><br />=C2=A9 2026 Moxi Solu=C3=A7=C3=B5es. Todos os d=
 ireitos reservados.</p></td></tr></table><!--[if mso]></td></tr></table><![en=
 dif]--></td></tr></table></body></html>
 
---===============3911310403901063658==--
+--===============6660367080274451899==--
