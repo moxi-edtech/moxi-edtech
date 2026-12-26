@@ -41,7 +41,7 @@ e-mail sem flex/grid; os casos 0%, 100% e desconhecido foram testados. A
 correspondência exacta pixel a pixel e o modo escuro forçado continuam
 por certificar, assim como Outlook e Apple Mail.
 
-**Evidência desta versão:** testes locais 55/55, incluindo handlers reais
+**Evidência desta versão:** testes locais 56/56, incluindo handlers reais
 com serviços sintéticos, validação de âmbito escolar/docente, contagem
 distinta, classes indisponíveis, dados desconhecidos, turma com aluno
 duplicado e truncamento HTML de 100 turmas. Validado 100% de alunos avaliados com o fecho ainda pendente, sem barras quando denominador é desconhecido, isolamento do assunto por turma e ausência de barra geral de pautas. TypeScript estrito dos
@@ -61,8 +61,10 @@ dos limites de memória nem da infraestrutura. Os artefactos de e-mail foram reg
 testes pessoais autorizados da versão imediatamente anterior (verde exacto,
 vermelho e dourado atenuados) chegaram ao Gmail. A revisão da paleta com os cinco códigos exactos foi posteriormente
 enviada apenas a uma caixa pessoal de teste autorizada; ambas as mensagens
-chegaram e a Direcção/Professor tiveram os códigos exactos no HTML. A nova
-revisão do nome da turma ainda não foi reenviada. Rollback com
+chegaram e a Direcção/Professor tiveram os códigos exactos no HTML. A revisão do nome da turma, percentagem ao lado da barra e remoção
+do prazo original da apresentação ainda não foi reenviada. O prazo
+efectivo e a indicação de prorrogação mantêm-se visíveis; o prazo original
+permanece no contrato interno. Rollback com
 hashes exactos do PostgreSQL actualizado.
 
 ## Primeira iteração de produto — 26/12, após os testes Gmail (histórico)

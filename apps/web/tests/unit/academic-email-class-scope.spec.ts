@@ -230,3 +230,20 @@ test("nome curto por turma: identidade cedo, curso e turno legíveis numa linha 
 });
 
 
+
+test("prazo prorrogado: só mostrar prazo efectivo, preservar qualificação por oferta",()=>{
+  const r=buildAcademicReport({...reportInput([pauta()]),prazoOriginalEm:"2026-12-21",prazoEfectivoEm:"2026-12-28",prorrogado:true,prazoOfertaEspecifica:true,
+    resumoAcademico:one,resumoAcademicoPorProfessor:{"prof-a":one}});
+  for(const payload of [{...base,audience:"direccao" as const,report:reportForDireccao(r).report},
+    {...base,audience:"professor" as const,report:reportForProfessor(r),professor:professorReportForEmail(r.professores.lista[0])}]){
+    const parsed=parseAcademicEmailPayload(payload);assert.ok(parsed);
+    assert.equal(parsed.report.prazoOriginalEm,"2026-12-21");
+    const mail=renderAcademicEmail(parsed);
+    for(const output of [mail.html,mail.text]){
+      assert.match(output,/Prazo geral da escola: faltam 8 dias para o prazo \(prazo prorrogado\) \(28\/12\/2026\)/);
+      assert.match(output,/Há prazos específicos por oferta/);
+      assert.doesNotMatch(output,/Prazo original|21\/12\/2026/);
+    }
+  }
+});
+

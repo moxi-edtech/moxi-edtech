@@ -261,9 +261,6 @@ function prazoLines(payload: AcademicEmailPayload): string[] {
     `${report.prazoOfertaEspecifica ? "Prazo geral da escola" : "Prazo"}: ${prazoLabel(report.prazoEfectivoEm, payload.todayLuanda, report.prorrogado)}`
       + (report.prazoEfectivoEm ? ` (${dataLegivel(report.prazoEfectivoEm, true)})` : ""),
   ];
-  if (report.prorrogado && report.prazoOriginalEm) {
-    lines.push(`Prazo original: ${dataLegivel(report.prazoOriginalEm, true)}.`);
-  }
   if (report.prazoOfertaEspecifica) {
     lines.push("Há prazos específicos por oferta; vale o prazo de cada pauta no portal.");
   }
@@ -591,6 +588,7 @@ export function renderAcademicEmail(payload: AcademicEmailPayload): Rendered {
   }
   return result;
 }
+
 
 
 
