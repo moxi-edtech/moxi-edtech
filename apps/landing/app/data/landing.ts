@@ -10,10 +10,9 @@ export const navLinks = [
 ]
 
 export const hero = {
-  eyebrow: 'Sistema de gestão escolar, financeira e fiscal.',
   titleLines: ['Assuma o controlo total', 'da sua escola hoje.'],
   subtitle:
-    'Uma plataforma de gestão completa para escolas em Angola. Direcção, secretaria, financeiro, professores e famílias ligados pela mesma informação.',
+    'Uma plataforma de gestão escolar, financeira e fiscal para escolas em Angola. Direcção, secretaria, financeiro, professores e famílias ligados pela mesma informação.',
   primaryCta: 'Falar no WhatsApp',
   diagnosticCta: 'Agendar diagnóstico',
   secondaryCta: 'Fale connosco',

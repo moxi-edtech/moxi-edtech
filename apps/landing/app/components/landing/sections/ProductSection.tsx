@@ -30,7 +30,7 @@ export function ProductSection() {
     {
       title: 'Facturação Electrónica',
       description:
-        'Organize a gestão fiscal da sua escola junto das propinas e dos pagamentos. Disponibilidade sob consulta.',
+        'Organize a gestão fiscal da sua escola junto das propinas e dos pagamentos. Adesão acompanhada pela equipa KLASSE.',
       icon: ReceiptText,
     },
     {
