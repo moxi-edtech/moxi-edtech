@@ -64,6 +64,13 @@ const STYLE_BLOCK = `<style>`
   + `.k-metric{background:#1e293b !important;border-color:#334155 !important;}`
   + `.k-row{border-bottom-color:#334155 !important;}`
   + `.k-track{background:#334155 !important;}`
+  + `.k-pct-low{color:#FCA5A5 !important;}`
+  + `.k-fill-low{background:#F87171 !important;}`
+  + `.k-pct-mid{color:#FDE68A !important;}`
+  + `.k-fill-mid{background:#E3B23C !important;}`
+  + `.k-pct-high{color:#86EFAC !important;}`
+  + `.k-fill-high{background:#4ADE80 !important;}`
+  + `.k-pct-zero{color:#94A3B8 !important;}`
   + `.k-footer{border-top-color:#334155 !important;}`
   + `}`
   // Outlook.com/Outlook novo em dark marcam o que inverteram.
@@ -72,6 +79,14 @@ const STYLE_BLOCK = `<style>`
   + `[data-ogsc] .k-verde{color:#4ade80 !important;}`
   + `[data-ogsb] .k-card{background:#0f172a !important;}`
   + `[data-ogsb] .k-metric{background:#1e293b !important;}`
+  + `[data-ogsc] .k-pct-low{color:#FCA5A5 !important;}`
+  + `[data-ogsb] .k-fill-low{background:#F87171 !important;}`
+  + `[data-ogsc] .k-pct-mid{color:#FDE68A !important;}`
+  + `[data-ogsb] .k-fill-mid{background:#E3B23C !important;}`
+  + `[data-ogsc] .k-pct-high{color:#86EFAC !important;}`
+  + `[data-ogsb] .k-fill-high{background:#4ADE80 !important;}`
+  + `[data-ogsc] .k-pct-zero{color:#94A3B8 !important;}`
+  + `[data-ogsb] .k-track{background:#334155 !important;}`
   + `</style>`;
 
 export function escapeHtml(value: string): string {
@@ -93,7 +108,15 @@ function dataLegivel(iso: string, exclusiveCutoff = false): string {
   return `${dia}/${mes}/${ano}`;
 }
 
-function progressBarHtml(percent: number | null): string {
+type ProgressTone={ text: string; fill: string; textClass: string; fillClass: string };
+/** Category uses displayed percentage; text colors are contrast-safe on white. */
+function classProgressTone(percent: number | null): ProgressTone {
+  if (percent===null || percent===0) return {text:MUTED,fill:BORDA,textClass:"k-pct-zero",fillClass:"k-track"};
+  if (percent<50) return {text:"#B91C1C",fill:"#DC2626",textClass:"k-pct-low",fillClass:"k-fill-low"};
+  if (percent<90) return {text:"#92400E",fill:DOURADO,textClass:"k-pct-mid",fillClass:"k-fill-mid"};
+  return {text:VERDE,fill:VERDE,textClass:"k-pct-high",fillClass:"k-fill-high"};
+}
+function progressBarHtml(percent: number | null, tone?: ProgressTone): string {
   if (percent === null) return "";
   const filled = Math.max(0, Math.min(100, percent));
   // Sem célula de 0%: o &nbsp; ganhava largura mínima e mostrava uma
@@ -105,8 +128,8 @@ function progressBarHtml(percent: number | null): string {
   const cells = filled === 0
     ? cell(100, BORDA, "k-track", "5px")
     : filled === 100
-      ? cell(100, VERDE, "", "5px")
-      : cell(filled, VERDE, "", "5px 0 0 5px")
+      ? cell(100, tone?.fill ?? VERDE, tone?.fillClass ?? "", "5px")
+      : cell(filled, tone?.fill ?? VERDE, tone?.fillClass ?? "", "5px 0 0 5px")
         + cell(100 - filled, BORDA, "k-track", "0 5px 5px 0");
   return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:8px 0 4px;"><tr>`
     + cells + `</tr></table>`;
@@ -269,10 +292,11 @@ function classProgress(scope: AcademicScopeSummary | null | undefined, max: numb
     const alunos=percent==null ? "Alunos por apurar" : `${num(c.alunos_com_avaliacao_completa)} / ${num(c.alunos_total)} alunos com avaliação completa`;
     text.push(`- ${name}: ${percent==null?"Progresso por apurar":percent+"%"} · ${alunos} · ${status}`);
     const color=status==="Concluída"?VERDE:MUTED;
+    const tone=classProgressTone(percent);
     return `<tr><td class="k-row" style="padding:14px 0;border-bottom:1px solid ${BORDA};overflow-wrap:break-word;">`
       + `<div class="k-text" style="font-size:14px;font-weight:bold;color:${TEXTO};">${escapeHtml(name)}</div>`
-      + `<div class="k-verde" style="font-size:18px;font-weight:bold;color:${VERDE};margin:7px 0 0;">${percent==null?"Por apurar":percent+"%"}</div>`
-      + progressBarHtml(percent)
+      + `<div class="${tone.textClass}" style="font-size:18px;font-weight:bold;color:${tone.text};margin:7px 0 0;">${percent==null?"Por apurar":percent+"%"}</div>`
+      + progressBarHtml(percent,tone)
       + `<div class="k-muted" style="font-size:13px;color:${MUTED};line-height:1.5;">${escapeHtml(alunos)} · <span class="${status==="Concluída"?"k-verde":"k-muted"}" style="color:${color};font-weight:bold;">${status}</span></div></td></tr>`;
   });
   if(rows.length) html.push(`<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">${rows.join("")}</table>`);
@@ -415,8 +439,19 @@ function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): 
   const alunosLine = alunos == null
     ? "Alunos com notas por lançar: por apurar."
     : `${num(alunos)} ${alunos === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"} nas suas pautas avaliáveis.`;
-  scopeOverview(prof.resumoAcademico,prof.concluidas,totalPautas,text,html,true);
-  if (!prof.resumoAcademico) {text.push(alunosLine,"");html.push(paragraph(alunosLine));}
+  if (!prof.resumoAcademico) {
+    scopeOverview(null,prof.concluidas,totalPautas,text,html,true);
+    text.push(alunosLine,"");html.push(paragraph(alunosLine));
+  } else {
+    // A turma já mostra o seu progresso: não repetir cartões globais do docente.
+    const turma=prof.resumoAcademico.turmas_resumo, estudantes=prof.resumoAcademico.alunos_resumo;
+    const exceptions=[
+      ...(turma.indisponiveis>0?[`Turmas indisponíveis: ${num(turma.indisponiveis)}.`]:[]),
+      ...(turma.sem_alunos>0?[`Turmas sem alunos: ${num(turma.sem_alunos)}.`]:[]),
+      ...((estudantes.indisponiveis??0)>0?[`Alunos por apurar: ${num(estudantes.indisponiveis)}.`]:[]),
+    ];
+    if(exceptions.length){text.push(...exceptions,"");html.push(...exceptions.map(paragraph));}
+  }
   classProgress(prof.resumoAcademico,maxPendencias,text,html);
 
   if (!prof.resumoAcademico && prof.pendencias.length > 0) {
@@ -492,5 +527,6 @@ export function renderAcademicEmail(payload: AcademicEmailPayload): Rendered {
   }
   return result;
 }
+
 
 

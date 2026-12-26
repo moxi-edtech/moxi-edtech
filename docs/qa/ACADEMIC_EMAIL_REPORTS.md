@@ -26,9 +26,11 @@ uma pauta histórica congelada), a contagem indisponível é explicitamente
 por apurar. Não se somam os totais de alunos por turma ou por pauta para
 produzir o total de alunos distintos na escola/professor. A escola não
 recebe identificadores ou nomes de alunos pelo contrato de relatório.
+Nas barras, 0% fica cinzento; 1–49% vermelho, 50–89% dourado e 90–100% verde, com texto de contraste adequado e modo escuro. O professor não vê cartões globais redundantes: vê directamente as turmas e os avisos não nulos; a Direcção mantém o resumo da escola. Os testes cobrem os limites 0/1/49/50/89/90/100 e desconhecido.
+
 O mapa de turmas não vazias está limitado a 50 entradas na mensagem (pendentes primeiro) e é novamente limitado pelo orçamento de HTML; o total de turmas omitidas é explícito. O total de turmas sem alunos é indicado em separado.
 
-**Evidência desta versão:** testes locais 52/52, incluindo handlers reais
+**Evidência desta versão:** testes locais 53/53, incluindo handlers reais
 com serviços sintéticos, validação de âmbito escolar/docente, contagem
 distinta, classes indisponíveis, dados desconhecidos, turma com aluno
 duplicado e truncamento HTML de 100 turmas. Validado 100% de alunos avaliados com o fecho ainda pendente, sem barras quando denominador é desconhecido, isolamento do assunto por turma e ausência de barra geral de pautas. TypeScript estrito dos

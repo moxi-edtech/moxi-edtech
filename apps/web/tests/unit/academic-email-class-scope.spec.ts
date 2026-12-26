@@ -45,7 +45,8 @@ test("turmas e alunos: direcção total distinto, docente só âmbito próprio e
   assert.match(dh.text,/Turma A: 67% · 2 \/ 3 alunos com avaliação completa · Por concluir/);
   assert.match(dh.text,/Turma B: 100% · 3 \/ 3 alunos com avaliação completa · Concluída/);
   assert.equal((dh.html.match(/margin:8px 0 4px/g)??[]).length,2);
-  assert.match(th.text,/Turmas concluídas: 0 \/ 1/);assert.match(th.text,/Alunos com avaliação completa: 2 \/ 3/);assert.doesNotMatch(th.text,/Turma B|notas em falta/);
+  assert.doesNotMatch(th.text,/Nas suas turmas e disciplinas/);assert.match(th.text,/Turma A: 67% · 2 \/ 3 alunos com avaliação completa/);assert.doesNotMatch(th.text,/Turmas concluídas:|Alunos com avaliação completa:|Turma B|notas em falta/);
+  assert.doesNotMatch(th.html,/<td class="k-metric"/);
   assert.doesNotMatch(dh.text,/notas em falta/);
   assert.equal((th.html.match(/margin:8px 0 4px/g)??[]).length,1);
   assert.equal(parseAcademicEmailPayload({...teacher,report:{...teacher.report,resumoAcademico:d.resumoAcademico}}),null);
@@ -109,9 +110,43 @@ test("100% dos alunos não implica fecho oficial; turma vazia não recebe barra"
   assert.match(mail.text,/Turmas concluídas: 0 \/ 1/);
   assert.match(mail.text,/Sem alunos: 1/);
   assert.doesNotMatch(mail.text,/Turma E|Pautas concluídas/);
+  const teacher = renderAcademicEmail({...base,audience:"professor",report:reportForProfessor(r),professor:professorReportForEmail(r.professores.lista[0])});
+  assert.match(teacher.text,/Turmas sem alunos: 1/);
+  assert.doesNotMatch(teacher.text,/Turmas concluídas:|Alunos com avaliação completa:|Turma E/);
   const old= {...d.resumoAcademico!,turmas_mapa_total:undefined};
   assert.ok(parseAcademicEmailPayload({...base,audience:"direccao",report:{...d,resumoAcademico:old}}));
   const invalid={...d.resumoAcademico!,turmas_mapa_total:2};
   assert.equal(parseAcademicEmailPayload({...base,audience:"direccao",report:{...d,resumoAcademico:invalid}}),null);
+});
+
+
+test("barras por turma: categorias 0, 1–49, 50–89, 90–100 e modo escuro",()=>{
+  const values=[0,1,49,50,89,90,100];
+  const rows=values.map(p=>classRow(String(p),{alunos_total:100,alunos_com_avaliacao_completa:p,alunos_afectados:100-p}));
+  rows.push(classRow("X",{alunos_total:null,alunos_com_avaliacao_completa:null,alunos_afectados:null,alunos_indisponiveis:null,pautas_pendentes:0,pautas_indisponiveis:1}));
+  const count=values.reduce((a,b)=>a+b,0),total=values.length*100;
+  const scope:AcademicScopeSummary={turmas_resumo:{total:rows.length,concluidas:0,indisponiveis:1,sem_alunos:0},
+    alunos_resumo:{total,com_avaliacao_completa:count,afectados:total-count,indisponiveis:0},
+    pautas_resumo:{total:rows.length,concluidas:0,pendentes:values.length,indisponiveis:1,sem_alunos:0},turmas:rows};
+  const report=buildAcademicReport({...reportInput([...values.map(p=>pauta({estado:p===100?"por_concluir":"notas_pendentes"})),pauta({estado:"indisponivel"})]),resumoAcademico:scope,resumoAcademicoPorProfessor:{"prof-a":scope}});
+  const teacher={...base,audience:"professor" as const,report:reportForProfessor(report),professor:professorReportForEmail(report.professores.lista[0])};
+  const parsed=parseAcademicEmailPayload(teacher);assert.ok(parsed);
+  const r=renderAcademicEmail(parsed);
+  const tones=[["zero","#475569",0],["low","#B91C1C",1],["low","#B91C1C",49],["mid","#92400E",50],["mid","#92400E",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
+  for(const [tone,color,pct] of tones){
+    assert.ok(r.html.includes(`class="k-pct-${tone}" style="font-size:18px;font-weight:bold;color:${color};margin:7px 0 0;">${pct}%</div>`));
+  }
+  const fills=[["low","#DC2626",1],["low","#DC2626",49],["mid","#E3B23C",50],["mid","#E3B23C",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
+  for(const [tone,color,pct] of fills) assert.ok(r.html.includes(`class="k-fill-${tone}" width="${pct}%" bgcolor="${color}"`));
+  assert.match(r.html,/class="k-track" width="100%" bgcolor="#e2e8f0"/);
+  assert.match(r.html,/\.k-pct-low\{color:#FCA5A5 !important;\}/);
+  assert.match(r.html,/\.k-pct-mid\{color:#FDE68A !important;\}/);
+  assert.match(r.html,/\.k-pct-high\{color:#86EFAC !important;\}/);
+  assert.match(r.html,/\[data-ogsb\] \.k-fill-high\{background:#4ADE80 !important;\}/);
+  assert.equal((r.html.match(/margin:8px 0 4px/g)??[]).length,values.length);
+  assert.match(r.text,/Turma X: Progresso por apurar · Alunos por apurar · Indisponível/);
+  assert.match(r.text,/Turmas indisponíveis: 1/);
+  assert.doesNotMatch(r.text,/Turmas concluídas:|Alunos com avaliação completa:/);
+  assert.doesNotMatch(r.html,/<td class="k-metric"/);
 });
 

@@ -7,15 +7,12 @@ Olá, Professora Exemplo.
 Prazo: faltam 2 dias para o prazo (prazo prorrogado) (28/12/2026)
 Prazo original: 18/12/2026.
 
-Nas suas turmas e disciplinas
-Turmas concluídas: 0 / 1
-Alunos com avaliação completa: 24 / 32
-
-Turmas indisponíveis: 0. Sem alunos: 0.
-Alunos distintos identificados nas avaliações.
-
 Progresso por turma:
+- 11.ª Classe · Ciências Humanas · Manhã · Turma A: 0% · 0 / 32 alunos com avaliação completa · Por concluir
+- 11.ª Classe · Ciências Humanas · Manhã · Turma B: 38% · 12 / 32 alunos com avaliação completa · Por concluir
 - 12.ª Classe · Ciências Humanas · Manhã · Turma C: 75% · 24 / 32 alunos com avaliação completa · Por concluir
+- 12.ª Classe · Ciências Humanas · Manhã · Turma D: 94% · 30 / 32 alunos com avaliação completa · Por concluir
+- 12.ª Classe · Ciências Humanas · Manhã · Turma E: 100% · 32 / 32 alunos com avaliação completa · Por concluir
 
 Lançar notas: https://app.klasse.ao
 
