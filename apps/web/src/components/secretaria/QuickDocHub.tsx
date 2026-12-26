@@ -135,10 +135,10 @@ const DOCS: Array<{
   },
   {
     key: "mini",
-    label: "Mini-Pautas",
-    hint: "Versão reduzida para circulação interna.",
+    label: "Modelos de mini-pautas (Excel)",
+    hint: "Grelhas em branco por disciplina. A mini-pauta preenchida baixa-se em Lançar notas, na turma e disciplina seleccionadas.",
     icon: <BookOpen size={14} />,
-    formats: ["pdf_individual"],
+    formats: ["excel"],
   },
   {
     key: "schedule",
@@ -498,7 +498,7 @@ export default function QuickDocHub({
     const hasActiveJobs = jobs.some((job) => job.status === "PROCESSING");
     if (!hasActiveJobs) return;
     const timer = window.setInterval(() => {
-      void loadJobs();
+      if (!document.hidden) void loadJobs();
     }, 15000);
     return () => window.clearInterval(timer);
   }, [jobs, loadJobs]);

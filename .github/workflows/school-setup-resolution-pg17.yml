@@ -22,9 +22,32 @@ on:
       - 'supabase/ops/candidates/pedagogical_timetable_joint_lesson_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_first_assignment_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_working_version_p0.sql'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_write_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_adopt_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_coordinated_registration_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_separation_preview_v1.sql'
+      - 'supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_draft_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_secretaria_authority_v1.sql'
+      - 'supabase/ops/tests/pedagogical_shared_lesson_draft_assert.sql'
+      - 'supabase/ops/tests/pedagogical_shared_lesson_setup.sql'
+      - 'supabase/ops/tests/shared_lesson_current_publisher_fixture.sql'
+      - 'supabase/ops/tests/pedagogical_shared_lesson_concurrent.py'
+      - 'supabase/ops/candidates/pedagogical_shared_lesson_scheduler_v1.sql'
+      - 'supabase/ops/tests/pedagogical_shared_lesson_scheduler_pg17.py'
+      - 'supabase/ops/candidates/student_shared_lesson_slots_v1.sql'
+      - 'supabase/ops/tests/student_shared_lesson_slots_v1.sql'
+      - 'supabase/ops/candidates/shared_attendance_*_v1.sql'
+      - 'supabase/ops/tests/shared_attendance_*_pg17.sql'
+      - 'supabase/ops/tests/shared_attendance_group_concurrent.py'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_apply_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_plan_v1.sql'
       - 'supabase/ops/candidates/pedagogical_joint_coordinated_active_slots_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_joint_coordinated_self_service_v1.sql'
+      - 'supabase/ops/tests/pedagogical_joint_coordinated_self_service_assert.sql'
+      - 'supabase/ops/candidates/director_class_timetable_authority_parity_v1.sql'
+      - 'supabase/ops/tests/director_class_timetable_authority_parity_assert.sql'
+      - 'supabase/ops/candidates/joint_assignment_director_authority_v1.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_active_slots_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql'
       - 'supabase/ops/tests/pedagogical_joint_coordinated_apply_assert.sql'
@@ -44,6 +67,8 @@ on:
       - 'supabase/ops/tests/teacher_assignment_autonomy_*.sql'
       - 'supabase/ops/candidates/horario_temporal_revision_*_v1.sql'
       - 'supabase/ops/tests/*horario_temporal_revision*'
+      - 'supabase/ops/candidates/teacher_timetable_sync_active_slots_v1.sql'
+      - 'supabase/ops/tests/teacher_timetable_sync_active_slots_assert.sql'
       - '.github/workflows/school-setup-resolution-pg17.yml'
   workflow_dispatch:
   workflow_call: {}
@@ -174,6 +199,109 @@ jobs:
         run: |
           set -euo pipefail
           test "$PGDATABASE" = setup_resolution_fixture
+          # #785 writes a teacher link using the same synthetic key that #779
+          # needs empty. Run #785 in a clone and keep the original fixture clean.
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE setup_resolution_fixture RENAME TO setup_resolution_shared_seed'
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE setup_resolution_fixture TEMPLATE setup_resolution_shared_seed'
           ORLANDO_LEGACY=1 python3 supabase/ops/tests/pedagogical_assignment_contention.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_manual_assignment_contention_v1.sql
           python3 supabase/ops/tests/pedagogical_assignment_contention.py
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'DROP DATABASE setup_resolution_fixture'
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE setup_resolution_shared_seed RENAME TO setup_resolution_fixture'
+          # Use the same restricted ACL and installed candidate in the #779 checks.
+          psql -X -v ON_ERROR_STOP=1 -c 'REVOKE EXECUTE ON FUNCTION public.assign_professor_turma_disciplina_atomic(uuid,uuid,uuid,uuid,jsonb,jsonb) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.assign_professor_turma_disciplina_atomic(uuid,uuid,uuid,uuid,jsonb,jsonb) TO authenticated,service_role'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_manual_assignment_contention_v1.sql
+
+      - name: Joint assignment with institutional director and pedagogical roles (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/joint_assignment_director_authority_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+
+      - name: Rebind retired slots during teacher sync, fail closed without a compatible successor
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -v slot_case=legacy -f supabase/ops/tests/teacher_timetable_sync_active_slots_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/teacher_timetable_sync_active_slots_v1.sql
+          for scenario in compatible missing changed-clock; do
+            psql -X -v ON_ERROR_STOP=1 -v slot_case="$scenario" -f supabase/ops/tests/teacher_timetable_sync_active_slots_assert.sql
+          done
+
+      - name: Generate a bounded self-service timetable repair (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_joint_coordinated_self_service_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_self_service_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+
+      - name: Exact directors share gated classes and timetable authority (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/director_class_timetable_authority_parity_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/director_class_timetable_authority_parity_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -v joint_actor_role=diretor -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+
+      - name: Shared lesson join and separation (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/shared_lesson_current_publisher_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_write_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_adopt_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_coordinated_registration_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_separation_preview_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_shared_lesson_write_assert.sql
+          # Re-run the deployed coordinated repair with the new shared group guard installed.
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          # Base das aulas conjuntas em rascunho, antes de a concorrência gravar dados.
+          PGHOST=127.0.0.1 psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE setup_resolution_shared_draft_fixture TEMPLATE setup_resolution_fixture'
+          python3 supabase/ops/tests/pedagogical_shared_lesson_concurrent.py
+
+      - name: Shared lesson system executor (disposable PG17, no pg_cron)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          # Work in a clone of the two-member shared lesson seeded by the concurrency fixture.
+          PGHOST=127.0.0.1 psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE setup_resolution_shared_scheduler_fixture TEMPLATE setup_resolution_fixture'
+          export PGHOST=127.0.0.1 PGDATABASE=setup_resolution_shared_scheduler_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_scheduler_v1.sql
+          python3 supabase/ops/tests/pedagogical_shared_lesson_scheduler_pg17.py
+
+      - name: Joint lessons in drafts, published together (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          # Mesma ordem de produção: o agendador já está instalado.
+          export PGHOST=127.0.0.1 PGDATABASE=setup_resolution_shared_draft_fixture
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_scheduler_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_draft_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_shared_lesson_secretaria_authority_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_shared_lesson_draft_assert.sql
+          # A reparação coordenada e a concorrência continuam a passar com a migração instalada.
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_joint_coordinated_plan_assert.sql
+          python3 supabase/ops/tests/pedagogical_shared_lesson_concurrent.py
+
+      - name: Own official shared lessons per student (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE setup_resolution_student_shared_fixture'
+          psql -X -v ON_ERROR_STOP=1 -d setup_resolution_student_shared_fixture -f supabase/ops/tests/student_shared_lesson_slots_v1.sql
+
+      - name: Shared attendance capture and atomic write (disposable PG17)
+        run: |
+          set -euo pipefail
+          test "$PGDATABASE" = setup_resolution_fixture
+          for test in capture group_write; do
+            fixture="setup_resolution_attendance_${test}_fixture"
+            psql -X -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE $fixture"
+            psql -X -v ON_ERROR_STOP=1 -d "$fixture" -f "supabase/ops/tests/shared_attendance_${test}_pg17.sql"
+          done
+          PGDATABASE=setup_resolution_attendance_group_write_fixture python3 supabase/ops/tests/shared_attendance_group_concurrent.py

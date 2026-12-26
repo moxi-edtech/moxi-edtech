@@ -4,6 +4,7 @@ import { schoolContactsSchema } from "@/lib/crm/school-contacts";
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../../packages/commercial-pricing";
+import { validarTerritorioEscola } from "@/lib/documentos/escolaTerritorio";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,8 @@ type PublicOnboardingPayload = {
   escola_morada?: string;
   escola_municipio?: string;
   escola_provincia?: string;
+  escola_provincia_codigo?: string;
+  escola_municipio_codigo?: string;
   escola_tel?: string;
   escola_email?: string;
   director_nome?: string;
@@ -173,7 +176,16 @@ export async function POST(request: Request) {
         item.nome = name;
       }
     }
-    const { error } = await supabase.from("onboarding_requests").insert({
+    // Território canónico Lei 8/25: códigos validados, nomes derivados
+    // do catálogo — nunca "Luanda" por omissão nem texto livre.
+    const territorio = validarTerritorioEscola({
+      provinciaCodigo: body.escola_provincia_codigo,
+      municipioCodigo: body.escola_municipio_codigo,
+    });
+    if (!territorio.ok || !territorio.territorio.provinciaCodigo || !territorio.territorio.municipioCodigo) {
+      return NextResponse.json({ ok: false, error: "Seleccione a província e o município da escola." }, { status: 400 });
+    }
+    const insertOnboarding = (comCodigos: boolean) => supabase.from("onboarding_requests").insert({
       tracking_token: trackingToken,
       ...(course.data ? { curso_personalizado: course.data } : {}),
       ...(courses.data.length ? { cursos_curriculares: courses.data } : {}),
@@ -182,8 +194,12 @@ export async function POST(request: Request) {
       escola_abrev: text(body.escola_abrev, 32),
       escola_codigo: text(body.escola_codigo, 64),
       escola_morada: text(body.escola_morada, 320),
-      escola_municipio: text(body.escola_municipio, 120),
-      escola_provincia: text(body.escola_provincia, 120) || "Luanda",
+      escola_municipio: territorio.territorio.municipio,
+      escola_provincia: territorio.territorio.provincia,
+      ...(comCodigos ? {
+        escola_provincia_codigo: territorio.territorio.provinciaCodigo,
+        escola_municipio_codigo: territorio.territorio.municipioCodigo,
+      } : {}),
       escola_tel: text(body.escola_tel, 64),
       escola_email: text(body.escola_email, 160),
       director_nome: text(body.director_nome, 160),
@@ -210,6 +226,12 @@ export async function POST(request: Request) {
       contacto_financeiro: null,
       contacto_pedagogico: null,
     } as any);
+    // Pré-SQL as colunas de código ainda não existem: regista nomes
+    // canónicos validados e os códigos entram com o candidato aplicado.
+    let { error } = await insertOnboarding(true);
+    if (error && /escola_(provincia|municipio)_codigo/.test(error.message ?? "")) {
+      ({ error } = await insertOnboarding(false));
+    }
 
     if (error) {
       console.error("public onboarding submit failed", error);

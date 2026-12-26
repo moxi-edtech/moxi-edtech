@@ -4,7 +4,6 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
 import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
 import { readPedagogicalDocumentPages, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
 import { applyKf2ListInvariants } from "@/lib/kf2"
-import { ACTIVE_MATRICULA_STATUSES } from "@/lib/matriculas/status"
 import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context"
 import { loadHistoricalRosterCounts } from "@/lib/documentos/historicalRosterCount"
 
@@ -37,8 +36,13 @@ export async function GET(req: Request) {
       operation: "READ",
     })
 
+    const trimestreParam = new URL(req.url).searchParams.get("trimestre")
+    const trimestre = trimestreParam === null ? null : Number(trimestreParam)
+    if (trimestre !== null && ![1,2,3].includes(trimestre)) {
+      return NextResponse.json({ ok: false, error: "Trimestre inválido." }, { status: 400 })
+    }
     if(operation.pedagogical){
-      const items=await readPedagogicalDocumentPages(supabase,"klasse_pedagogical_document_classes_v1",{p_school:escolaId,p_year:year.id})
+      const items=await readPedagogicalDocumentPages(supabase,"klasse_pedagogical_document_classes_v2",{p_school:escolaId,p_year:year.id,p_term:trimestre})
       return NextResponse.json({ok:true,items,context:{anoLetivoId:year.id,mode:year.status}},{headers:{"Cache-Control":"private, no-store"}})
     }
     let turmasQuery = supabase
@@ -69,53 +73,16 @@ export async function GET(req: Request) {
         })
         for (const [turmaId, count] of counts) alunosMap.set(turmaId, count)
       } else {
-      const pendenciasQuery = applyKf2ListInvariants(
-        supabase
-          .from("vw_professor_pendencias")
-          .select("turma_id, total_alunos, pendentes, avaliacao_id")
-          .eq("escola_id", escolaId)
-          .in("turma_id", turmaIds),
-        {
-          defaultLimit: 500,
-          maxLimit: 500,
-          order: [{ column: 'turma_id', ascending: true }],
-          tieBreakerColumn: 'turma_id',
+        const { data: counts, error } = await supabase.rpc("document_gaps_v2", {
+          s: escolaId, y: year.id, classes: turmaIds, detail: false, term: trimestre,
+        })
+        if (error || !Array.isArray(counts) || counts.length !== turmaIds.length) {
+          return NextResponse.json({ ok: false, error: "Não foi possível verificar as pendências das turmas." }, { status: 503 })
         }
-      )
-      const alunosQuery = applyKf2ListInvariants(
-        supabase
-          .from("matriculas")
-          .select("turma_id")
-          .eq("escola_id", escolaId)
-          .in("turma_id", turmaIds)
-          .in("status", ACTIVE_MATRICULA_STATUSES),
-        {
-          defaultLimit: 500,
-          maxLimit: 500,
-          order: [{ column: 'turma_id', ascending: true }],
+        for (const row of counts) {
+          pendenciasMap.set(row.turma_id, row.pendentes)
+          alunosMap.set(row.turma_id, row.alunos)
         }
-      )
-
-      const [pendenciasRes, alunosRes] = await Promise.all([pendenciasQuery, alunosQuery])
-
-      if (pendenciasRes.error) {
-        return NextResponse.json({ ok: false, error: pendenciasRes.error.message }, { status: 500 })
-      }
-      if (alunosRes.error) {
-        return NextResponse.json({ ok: false, error: alunosRes.error.message }, { status: 500 })
-      }
-
-      for (const row of pendenciasRes.data || []) {
-        const total = row.total_alunos ?? 0
-        const pendente = row.pendentes ?? 0
-        const hasPending = total > 0 && (!row.avaliacao_id || pendente > 0)
-        if (!hasPending) continue
-        pendenciasMap.set(row.turma_id, (pendenciasMap.get(row.turma_id) ?? 0) + 1)
-      }
-
-      for (const row of (alunosRes.data || []) as Array<{ turma_id: string }>) {
-        alunosMap.set(row.turma_id, (alunosMap.get(row.turma_id) ?? 0) + 1)
-      }
       }
     }
 

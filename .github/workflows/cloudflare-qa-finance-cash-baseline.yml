@@ -1,0 +1,72 @@
+name: Homologação QA — baseline de pagamentos numerários
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cloudflare-qa-finance-cash-baseline.yml'
+      - 'scripts/ci/homologacao_financeiro_cash_baseline.mjs'
+      - 'scripts/ci/test_homologacao_financeiro_cash_baseline.mjs'
+  workflow_dispatch:
+    inputs:
+      cash_baseline_qa:
+        description: 'Criar e estornar quatro pagamentos em numerário só nos alunos sintéticos Alfa/Beta'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'cloudflare-homologacao' || format('qa-finance-cash-{0}', github.ref) }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - run: node --test scripts/ci/test_homologacao_financeiro_cash_baseline.mjs
+  cash-stage:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.cash_baseline_qa
+    needs: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: cloudflare-homologacao-qa
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Verify exact stage and two known cash-baseline reader failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
+          test "$record" = "$(printf '51347046492\tcompleted\tfailure')"
+          jobs="$(gh run view 51347046492 --repo moxi-edtech/moxi-edtech --json jobs)"
+          jq -e '[.jobs[]|select(.name=="build" or .name=="deploy")|.conclusion] == ["success","success"]' <<< "$jobs" >/dev/null
+          log="$(gh run view 51347046492 --repo moxi-edtech/moxi-edtech --log)"
+          [[ "$log" == *'Approved candidate verified: 5de09814a8ae25e28864a2be3bd212b213438c8a PR 876'* ]]
+          [[ "$log" == *'10d84cf4-fe40-40c5-b060-4ea2be5d5c62'* && "$log" == *'93a9065e-5c72-40f7-b311-40d221e95677'* ]]
+          [[ "$log" == *'FAIL alfa/diretor pagamentos-row-scope FINANCE_ROWS_MISSING'* && "$log" == *'FAIL beta/diretor pagamentos-row-scope FINANCE_ROWS_MISSING'* && "$log" == *'218/220 checks passed; failures=2'* ]]
+          unset log jobs
+      - name: Canonical synthetic cash baseline and scoped reversal
+        env:
+          KLASSE_CF_TARGET: homologacao
+          CASH_BASELINE_QA: ${{ inputs.cash_baseline_qa }}
+          STAGE_HEAD: '5de09814a8ae25e28864a2be3bd212b213438c8a'
+          STAGE_APP_VERSION: '10d84cf4-fe40-40c5-b060-4ea2be5d5c62'
+          STAGE_AUTH_VERSION: '93a9065e-5c72-40f7-b311-40d221e95677'
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_financeiro_cash_baseline.mjs

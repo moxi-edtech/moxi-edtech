@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
-import { authorizeTurmasManage } from '@/lib/escola/disciplinas'
+import { authorizePedagogicalOperation, authorizeTurmasManage } from '@/lib/escola/disciplinas'
 import { authorizeBalcaoAcademicWrite, authorizeBalcaoPendingAcademicWrite } from '@/lib/academico/authorize-balcao-academic-write'
 import { readK12SchoolAuthority } from '@/lib/auth/k12-school-authority'
 import { applyKf2ListInvariants } from '@/lib/kf2'
@@ -13,15 +13,24 @@ import {
   buildPesoPorTipo,
   resolveModeloAvaliacao,
   resolvePeriodComponents,
-  calculatePeriodComponentPreview,
 } from '@/lib/academico/avaliacao-utils'
+import {
+  aggregatePautaComponentes,
+  buildPautaComponentes,
+  calcularMtPorTrimestre,
+  calcularPautaMt,
+} from '@/lib/academico/pauta-componentes'
 import { ACTIVE_MATRICULA_STATUSES } from '@/lib/matriculas/status'
-import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '@/lib/academic-year/context'
+import { AcademicYearContextError, resolveAcademicYearContext } from '@/lib/academic-year/context'
 import { resolveRegimeAcademico } from '@/lib/academico/regime-academico'
+import { lerDocumentoMiniPauta } from '@/lib/academico/mini-pauta-documento.server'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 export const fetchCache = 'force-no-store'
+
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+const unavailable = () => NextResponse.json({ ok: false, error: 'Não foi possível consultar a pauta. Tente novamente.' }, { status: 503, headers: NO_STORE })
 
 const Query = z.object({
   disciplinaId: z.string().uuid(),
@@ -29,6 +38,10 @@ const Query = z.object({
   alunoId: z.string().uuid().optional(),
   anoLetivoId: z.string().uuid().optional(),
   turmaDisciplinaId: z.string().uuid().optional(),
+  // Consulta no lugar não usa metadados do documento; quem baixa a
+  // mini-pauta continua a recebê-los por omissão.
+  documento: z.enum(['0', '1']).optional(),
+  consulta: z.enum(['1']).optional(),
 })
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -36,7 +49,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const supabase = await supabaseServerTyped<any>()
     const { data: userRes } = await supabase.auth.getUser()
     const user = userRes?.user
-    if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
+    if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401, headers: NO_STORE })
 
     const { id: turmaId } = await ctx.params
     const { searchParams } = new URL(req.url)
@@ -45,119 +58,148 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const alunoId = searchParams.get('alunoId') ?? searchParams.get('aluno_id') ?? undefined
     const anoLetivoId = searchParams.get('anoLetivoId') ?? searchParams.get('ano_letivo_id') ?? undefined
     const turmaDisciplinaId = searchParams.get('turmaDisciplinaId') ?? searchParams.get('turma_disciplina_id') ?? undefined
-    const parsed = Query.safeParse({ disciplinaId, trimestre, alunoId, anoLetivoId, turmaDisciplinaId })
+    const parsed = Query.safeParse({ disciplinaId, trimestre, alunoId, anoLetivoId, turmaDisciplinaId, documento: searchParams.get('documento') ?? undefined, consulta: searchParams.get('consulta') ?? undefined })
     if (!parsed.success) {
-      return NextResponse.json({ ok: false, error: 'Parâmetros inválidos' }, { status: 400 })
+      return NextResponse.json({ ok: false, error: 'Parâmetros inválidos' }, { status: 400, headers: NO_STORE })
     }
 
     const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
-    if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
+    if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403, headers: NO_STORE })
 
     // Academic staff may read the selected student's pauta without the
     // unrelated permission to manage the school's classes.
-    const membership = await readK12SchoolAuthority(supabase as any, user.id, escolaId)
-    const [canWriteAcademic, canWritePending, authz] = await Promise.all([
-      authorizeBalcaoAcademicWrite(supabase as any, escolaId, user.id),
-      authorizeBalcaoPendingAcademicWrite(supabase as any, escolaId, user.id),
-      authorizeTurmasManage(supabase as any, escolaId, user.id),
-    ])
-    const canReadAcademic = Boolean(membership && !membership.globalActor && membership.papel && canWriteAcademic)
-    const canPreviewPending = Boolean(parsed.data.alunoId && parsed.data.anoLetivoId) && canReadAcademic && canWritePending
-    if (!authz.allowed && !canPreviewPending && !canReadAcademic) {
-      return NextResponse.json({ ok: false, error: 'Sem acesso à pauta deste aluno.' }, { status: 403 })
-    }
-
-    // The class owns its academic session, including direct navigation without
-    // an explicit year in the URL. Never infer the current school's year.
-    const { data: turma, error: turmaError } = await supabase
+    // Turma lê em paralelo com a autorização (cliente do utilizador, RLS);
+    // o resultado só é usado depois da decisão de acesso, como antes.
+    const turmaPromise = Promise.resolve(supabase
       .from('turmas')
       .select('id, curso_id, classe_id, ano_letivo, session_id')
       .eq('id', turmaId)
       .eq('escola_id', escolaId)
-      .maybeSingle()
-    if (turmaError) return NextResponse.json({ ok: false, error: turmaError.message }, { status: 400 })
-    if (!turma) return NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404 })
-    if (!turma.session_id) return NextResponse.json({ ok: false, error: 'Ano lectivo da turma indisponível.' }, { status: 409 })
+      .maybeSingle())
+    void turmaPromise.catch(() => undefined)
+    const [membership, canWriteAcademic, canWritePending, authz, gradesRead] = await Promise.all([
+      readK12SchoolAuthority(supabase as any, user.id, escolaId),
+      authorizeBalcaoAcademicWrite(supabase as any, escolaId, user.id),
+      authorizeBalcaoPendingAcademicWrite(supabase as any, escolaId, user.id),
+      authorizeTurmasManage(supabase as any, escolaId, user.id),
+      // Director Geral/Pedagógico consultam a pauta no lugar (acompanhamento
+      // do lançamento) com a mesma autorização de leitura desse painel.
+      authorizePedagogicalOperation(supabase as any, escolaId, user.id, 'grades.read', ["admin_financeiro","admin","admin_escola","diretor","secretaria","admin_secretaria","admin_secretario","staff_admin"]),
+    ])
+    const canReadAcademic = Boolean(membership && !membership.globalActor && membership.papel && canWriteAcademic)
+    const canPreviewPending = Boolean(parsed.data.alunoId && parsed.data.anoLetivoId) && canReadAcademic && canWritePending
+    if (!authz.allowed && !canPreviewPending && !canReadAcademic && !gradesRead.allowed) {
+      return NextResponse.json({ ok: false, error: 'Sem acesso à pauta deste aluno.' }, { status: 403, headers: NO_STORE })
+    }
 
-    const academicContext = await resolveAcademicYearContext(supabase as any, {
+    // The class owns its academic session, including direct navigation without
+    // an explicit year in the URL. Never infer the current school's year.
+    const { data: turma, error: turmaError } = await turmaPromise
+    if (turmaError) return unavailable()
+    if (!turma) return NextResponse.json({ ok: false, error: 'Turma não encontrada' }, { status: 404, headers: NO_STORE })
+    if (!turma.session_id) return NextResponse.json({ ok: false, error: 'Ano lectivo da turma indisponível.' }, { status: 409, headers: NO_STORE })
+
+    const academicContextPromise = resolveAcademicYearContext(supabase as any, {
       userId: user.id,
       requestedAcademicYearId: parsed.data.anoLetivoId ?? turma.session_id,
       operation: 'READ',
     })
-    await assertAcademicYearEntity(supabase as any, {
-      table: 'turmas',
-      entityId: turmaId,
-      escolaId,
-      anoLetivoId: academicContext.anoLetivoId,
-    })
+    void academicContextPromise.catch(() => undefined)
 
-    let matriz: {
-      id: string
-      avaliacao_mode: string | null
-      avaliacao_modelo_id: string | null
-      avaliacao_disciplina_id: string | null
-    } | null = null
-    let turmaDisciplina: { id: string; curso_matriz_id?: string | null } | null = null
+    const assignmentPromise = (async (): Promise<
+      | { matriz: { id: string; avaliacao_mode: string | null; avaliacao_modelo_id: string | null; avaliacao_disciplina_id: string | null }; turmaDisciplina: { id: string; curso_matriz_id?: string | null } }
+      | { response: NextResponse }
+    > => {
+      let matriz: {
+        id: string
+        avaliacao_mode: string | null
+        avaliacao_modelo_id: string | null
+        avaliacao_disciplina_id: string | null
+      } | null = null
+      let turmaDisciplina: { id: string; curso_matriz_id?: string | null } | null = null
 
-    if (parsed.data.turmaDisciplinaId) {
-      const { data: assignment } = await supabase
-        .from('turma_disciplinas')
-        .select('id, curso_matriz_id')
-        .eq('id', parsed.data.turmaDisciplinaId)
-        .eq('escola_id', escolaId)
-        .eq('turma_id', turmaId)
-        .maybeSingle()
+      if (parsed.data.turmaDisciplinaId) {
+        const { data: assignment, error: assignmentError } = await supabase
+          .from('turma_disciplinas')
+          .select('id, curso_matriz_id')
+          .eq('id', parsed.data.turmaDisciplinaId)
+          .eq('escola_id', escolaId)
+          .eq('turma_id', turmaId)
+          .maybeSingle()
 
-      if (!assignment?.curso_matriz_id) {
-        return NextResponse.json({ ok: false, error: 'Disciplina não atribuída à turma' }, { status: 404 })
+        if (assignmentError) return { response: unavailable() }
+        if (!assignment?.curso_matriz_id) {
+          return { response: NextResponse.json({ ok: false, error: 'Disciplina não atribuída à turma' }, { status: 404, headers: NO_STORE }) }
+        }
+
+        const { data: exactMatriz, error: exactMatrizError } = await supabase
+          .from('curso_matriz')
+          .select('id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
+          .eq('id', assignment.curso_matriz_id)
+          .eq('escola_id', escolaId)
+          .eq('disciplina_id', parsed.data.disciplinaId)
+          .maybeSingle()
+
+        if (exactMatrizError) return { response: unavailable() }
+        if (!exactMatriz) {
+          return { response: NextResponse.json({ ok: false, error: 'A disciplina selecionada não corresponde à matriz da turma.' }, { status: 409, headers: NO_STORE }) }
+        }
+
+        turmaDisciplina = assignment
+        matriz = exactMatriz
+      } else {
+        const { data: fallbackMatriz, error: fallbackMatrizError } = await supabase
+          .from('curso_matriz')
+          .select('id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
+          .eq('escola_id', escolaId)
+          .eq('curso_id', turma.curso_id)
+          .eq('classe_id', turma.classe_id)
+          .eq('disciplina_id', parsed.data.disciplinaId)
+          .eq('ativo', true)
+          .maybeSingle()
+
+        if (fallbackMatrizError) return { response: unavailable() }
+        if (!fallbackMatriz) {
+          return { response: NextResponse.json({ ok: false, error: 'Disciplina não vinculada à turma' }, { status: 400, headers: NO_STORE }) }
+        }
+
+        const { data: fallbackAssignment, error: fallbackAssignmentError } = await supabase
+          .from('turma_disciplinas')
+          .select('id, curso_matriz_id')
+          .eq('escola_id', escolaId)
+          .eq('turma_id', turmaId)
+          .eq('curso_matriz_id', fallbackMatriz.id)
+          .maybeSingle()
+
+        if (fallbackAssignmentError) return { response: unavailable() }
+        if (!fallbackAssignment) {
+          return { response: NextResponse.json({ ok: false, error: 'Disciplina não atribuída à turma' }, { status: 404, headers: NO_STORE }) }
+        }
+
+        turmaDisciplina = fallbackAssignment
+        matriz = fallbackMatriz
       }
-
-      const { data: exactMatriz } = await supabase
-        .from('curso_matriz')
-        .select('id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
-        .eq('id', assignment.curso_matriz_id)
-        .eq('escola_id', escolaId)
-        .eq('disciplina_id', parsed.data.disciplinaId)
-        .maybeSingle()
-
-      if (!exactMatriz) {
-        return NextResponse.json({ ok: false, error: 'A disciplina selecionada não corresponde à matriz da turma.' }, { status: 409 })
-      }
-
-      turmaDisciplina = assignment
-      matriz = exactMatriz
-    } else {
-      const { data: fallbackMatriz } = await supabase
-        .from('curso_matriz')
-        .select('id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
-        .eq('escola_id', escolaId)
-        .eq('curso_id', turma.curso_id)
-        .eq('classe_id', turma.classe_id)
-        .eq('disciplina_id', parsed.data.disciplinaId)
-        .eq('ativo', true)
-        .maybeSingle()
-
-      if (!fallbackMatriz) {
-        return NextResponse.json({ ok: false, error: 'Disciplina não vinculada à turma' }, { status: 400 })
-      }
-
-      const { data: fallbackAssignment } = await supabase
-        .from('turma_disciplinas')
-        .select('id, curso_matriz_id')
-        .eq('escola_id', escolaId)
-        .eq('turma_id', turmaId)
-        .eq('curso_matriz_id', fallbackMatriz.id)
-        .maybeSingle()
-
-      if (!fallbackAssignment) {
-        return NextResponse.json({ ok: false, error: 'Disciplina não atribuída à turma' }, { status: 404 })
-      }
-
-      turmaDisciplina = fallbackAssignment
-      matriz = fallbackMatriz
+      return { matriz: matriz!, turmaDisciplina: turmaDisciplina! }
+    })()
+    void assignmentPromise.catch(() => undefined)
+    const academicContext = await academicContextPromise
+    // A turma já foi lida com escola_id e session_id: reler para o assert
+    // era um fetch redundante. Mesmo erro quando o ano não corresponde.
+    if (String(turma.session_id) !== academicContext.anoLetivoId) {
+      throw new AcademicYearContextError('CROSS_YEAR_ENTITY_MISMATCH', 409, 'A entidade não pertence ao ano letivo selecionado.')
     }
+    const assignment = await assignmentPromise
+    if ('response' in assignment) return assignment.response
+    const { matriz, turmaDisciplina } = assignment
 
-    const modelo = await resolveModeloAvaliacao({
+    const documentoPromise = parsed.data.documento === '0'
+      ? Promise.resolve(null)
+      : lerDocumentoMiniPauta(supabase as any, escolaId, {
+          turmaDisciplinaId: turmaDisciplina.id,
+          anoLectivo: academicContext?.anoLetivoLabel ?? null,
+        })
+    void documentoPromise.catch(() => undefined)
+    const modeloPromise = resolveModeloAvaliacao({
       supabase,
       escolaId,
       cursoId: turma.curso_id,
@@ -165,25 +207,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       matriz,
       turmaDisciplinaId: turmaDisciplina.id,
     })
-
-    const periodContract = modelo.formula.raa_106_26_periods !== undefined
-    const periodComponents = periodContract ? resolvePeriodComponents(modelo, parsed.data.trimestre) : modelo.componentes
-    const averageMode = resolveGradeAverageMode(periodContract, modelo.regras.raa_profile, parsed.data.trimestre)
-    const componentesAtivos = buildComponentesAtivos(periodComponents)
-    const pesoPorTipo = buildPesoPorTipo(periodComponents)
-    const regime = await resolveRegimeAcademico(supabase as any, turmaId)
-    const notaMaxima =
-      regime.escala === 'quantitativa_primario'
-        ? 10
-        : regime.escala === 'quantitativa_secundario'
-          ? 20
-          : null
-    const notaCorte =
-      regime.escala === 'quantitativa_primario'
-        ? 5
-        : regime.escala === 'quantitativa_secundario'
-          ? 10
-          : null
+    void modeloPromise.catch(() => undefined)
+    const regimePromise = resolveRegimeAcademico(supabase as any, turmaId)
+    void regimePromise.catch(() => undefined)
 
     let matriculasQuery = supabase
       .from('matriculas')
@@ -237,13 +263,54 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       order: [{ column: 'id', ascending: true }],
     })
 
-    const { data: matriculas, error: matriculasError } = await matriculasQuery
-    if (matriculasError) {
-      return NextResponse.json({ ok: false, error: matriculasError.message }, { status: 400 })
+    // Institutional progress uses the same scoped grades.read authority as
+    // its summary. Raw matrícula/aluno RLS deliberately fences DP privacy.
+    // No fallback from a failed scoped read to a misleading empty raw list.
+    const scopedConsulta = parsed.data.consulta === '1'
+    if (scopedConsulta && (!gradesRead.allowed || !parsed.data.turmaDisciplinaId || parsed.data.alunoId || academicContext.mode !== 'CURRENT')) {
+      return NextResponse.json({ ok: false, error: 'Sem acesso a esta consulta de pauta.' }, { status: 403, headers: NO_STORE })
+    }
+    const scopedPromise = scopedConsulta
+      ? supabase.rpc('school_grade_pauta_read_v1', {
+          p_school: escolaId, p_year: academicContext.anoLetivoId, p_turma: turmaId,
+          p_subject: parsed.data.disciplinaId, p_offering: turmaDisciplina.id,
+          p_term: parsed.data.trimestre, p_all_terms: parsed.data.documento !== '0',
+        }).then(({data,error}: any) => {
+          if(error || data?.ok !== true || data.turma_disciplina_id !== turmaDisciplina.id ||
+            data.ano_letivo_id !== academicContext.anoLetivoId || data.trimestre !== parsed.data.trimestre ||
+            !Array.isArray(data.matriculas) || !Array.isArray(data.notas) ||
+            data.roster_state !== (data.matriculas.length ? 'ready' : 'sem_alunos')) {
+            return { data: null, error: error ?? new Error('SCHOOL_GRADE_PAUTA_CONTRACT_INVALID'), notas: [], rosterState: null }
+          }
+          return { data: data.matriculas, error: null, notas: data.notas, rosterState: data.roster_state }
+        })
+      : Promise.resolve(matriculasQuery).then(result => ({...result, notas: null, rosterState: null}))
+    const [modelo, regime, matriculasResult] = await Promise.all([modeloPromise, regimePromise, scopedPromise])
+    const { data: matriculas, error: matriculasError } = matriculasResult
+    const periodContract = modelo.formula.raa_106_26_periods !== undefined
+    const periodComponents = periodContract ? resolvePeriodComponents(modelo, parsed.data.trimestre) : modelo.componentes
+    const averageMode = resolveGradeAverageMode(periodContract, modelo.regras.raa_profile, parsed.data.trimestre)
+    const componentesAtivos = buildComponentesAtivos(periodComponents)
+    const pesoPorTipo = buildPesoPorTipo(periodComponents)
+    const notaMaxima =
+      regime.escala === 'quantitativa_primario'
+        ? 10
+        : regime.escala === 'quantitativa_secundario'
+          ? 20
+          : null
+    const notaCorte =
+      regime.escala === 'quantitativa_primario'
+        ? 5
+        : regime.escala === 'quantitativa_secundario'
+          ? 10
+          : null
+
+    if (matriculasError || (scopedConsulta && componentesAtivos.length === 0)) {
+      return unavailable()
     }
 
     if ((matriculas?.length ?? 0) > MAX_CLASS_GRADE_ROSTER) {
-      return NextResponse.json({ ok: false, error: 'Esta pauta excede o tamanho de turma suportado. Nenhuma lista parcial foi apresentada.' }, { status: 413 })
+      return NextResponse.json({ ok: false, error: 'Esta pauta excede o tamanho de turma suportado. Nenhuma lista parcial foi apresentada.' }, { status: 413, headers: NO_STORE })
     }
     const matriculaRows = orderRosterByStudentName(
       (matriculas || []).filter((row: any) => row?.alunos),
@@ -252,144 +319,87 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     )
     const matriculaIds = matriculaRows.map((row: any) => row.id)
 
-    const notasPorMatricula = new Map<
-      string,
-      {
-        tipoSum?: Record<string, number>
-        tipoCount?: Record<string, number>
-        isIsento?: boolean
-      }
-    >()
-
-    if (matriculaIds.length > 0) {
+    let notasRows: any[] = matriculasResult.notas ?? []
+    if (!scopedConsulta && matriculaIds.length > 0) {
       let notasQuery = supabase
         .from('notas')
-        .select('valor, is_isento, matricula_id, avaliacoes!inner ( trimestre, turma_disciplina_id, tipo, nome, peso, ano_letivo )')
+        .select('id, valor, is_isento, matricula_id, avaliacoes!inner ( trimestre, turma_disciplina_id, tipo, nome, peso, ano_letivo )')
         .eq('escola_id', escolaId)
         .eq('avaliacoes.turma_disciplina_id', turmaDisciplina.id)
         .eq('avaliacoes.ano_letivo', turma.ano_letivo)
         .in('matricula_id', matriculaIds)
 
-      if (modelo.tipo === 'trimestral') {
-        notasQuery = notasQuery.eq('avaliacoes.trimestre', parsed.data.trimestre)
-      }
+      // Sem filtro de trimestre: a mini-pauta precisa do MT dos três
+      // trimestres para a MFD. A agregação do trimestre seleccionado
+      // filtra abaixo; autorização e âmbito são os mesmos.
 
-      const notasRows: any[] = []
       const pageSize = 500
       const orderedNotasQuery = notasQuery.order('id', { ascending: true })
       for (let offset = 0; ; offset += pageSize) {
         const { data: rows, error: notasError } = await orderedNotasQuery.range(offset, offset + pageSize - 1)
         if (notasError || !rows || (offset >= 10000 && rows.length > 0)) {
-          return NextResponse.json({ ok: false, error: 'Não foi possível consultar todas as notas desta pauta.' }, { status: 503 })
+          return NextResponse.json({ ok: false, error: 'Não foi possível consultar todas as notas desta pauta.' }, { status: 503, headers: NO_STORE })
         }
         notasRows.push(...rows)
         if (rows.length < pageSize) break
       }
-
-      for (const row of notasRows as Array<{
-        valor: number | null
-        is_isento?: boolean | null
-        matricula_id: string
-        avaliacoes:
-          | { tipo?: string | null; nome?: string | null; peso?: number | null }
-          | Array<{ tipo?: string | null; nome?: string | null; peso?: number | null }>
-          | null
-      }>) {
-        const avaliacao = Array.isArray(row.avaliacoes) ? row.avaliacoes[0] : row.avaliacoes
-        if (!notasPorMatricula.has(row.matricula_id)) {
-          notasPorMatricula.set(row.matricula_id, { tipoSum: {}, tipoCount: {} })
-        }
-        const stats = notasPorMatricula.get(row.matricula_id)!
-        if (row.is_isento === true) stats.isIsento = true
-        if (typeof row.valor === 'number') {
-          const tipoRaw = avaliacao?.tipo ?? avaliacao?.nome
-          const tipo = tipoRaw ? tipoRaw.toString().trim().toUpperCase() : 'OUTRO'
-          stats.tipoSum![tipo] = (stats.tipoSum![tipo] ?? 0) + row.valor
-          stats.tipoCount![tipo] = (stats.tipoCount![tipo] ?? 0) + 1
-        }
-      }
     }
 
-    const pickTipo = (
-      stats: { tipoSum?: Record<string, number>; tipoCount?: Record<string, number> } | undefined,
-      tipo: string
-    ) => {
-      if (!stats?.tipoSum || !stats?.tipoCount) return null
-      const sum = stats.tipoSum[tipo] ?? 0
-      const count = stats.tipoCount[tipo] ?? 0
-      if (count === 0) return null
-      return Number((sum / count).toFixed(2))
-    }
-
-    const resolveValor = (
-      stats: { tipoSum?: Record<string, number>; tipoCount?: Record<string, number> } | undefined,
-      tipo: string
-    ) => {
-      const raw = pickTipo(stats, tipo)
-      if (raw !== null) return raw
-      if (tipo === 'NPT') return pickTipo(stats, 'PT')
-      return null
-    }
-
-    const calcularMt = (values: Array<{ tipo: string; valor: number | null }>) => {
-        if (periodContract) {
-          // T3 in exam class is a raw MAC component, not the final MT3.
-          if (averageMode === 'deferred') return null
-          return calculatePeriodComponentPreview(periodComponents, Object.fromEntries(values.map(v => [v.tipo, v.valor])))
-        }
-      const valid = values.filter((entry) => typeof entry.valor === 'number') as Array<{
-        tipo: string
-        valor: number
-      }>
-      if (valid.length === 0) return null
-      let weightedSum = 0
-      let weightSum = 0
-      for (const entry of valid) {
-        const peso = pesoPorTipo.get(entry.tipo) ?? 1
-        weightedSum += entry.valor * Number(peso)
-        weightSum += Number(peso)
-      }
-      if (weightSum > 0) {
-        return Number((weightedSum / weightSum).toFixed(2))
-      }
-      const avg = valid.reduce((acc, cur) => acc + cur.valor, 0) / valid.length
-      return Number(avg.toFixed(2))
-    }
-
+    // Mesma agregação do leitor docente (pauta-get): componentes, alias
+    // NPT/PT, isenção e MT diferida numa só regra.
+    const notasSeleccionadas = modelo.tipo === 'trimestral'
+      ? notasRows.filter((row: any) => {
+          const avaliacao = Array.isArray(row.avaliacoes) ? row.avaliacoes[0] : row.avaliacoes
+          return avaliacao?.trimestre === parsed.data.trimestre
+        })
+      : notasRows
+    const componentesPorMatricula = aggregatePautaComponentes(notasSeleccionadas)
+    const mtPorTrimestre = modelo.tipo === 'trimestral'
+      ? calcularMtPorTrimestre(notasRows, (trimestre) => {
+          const componentes = periodContract ? resolvePeriodComponents(modelo, trimestre) : modelo.componentes
+          return {
+            componentesAtivos: buildComponentesAtivos(componentes),
+            periodContract,
+            averageMode: resolveGradeAverageMode(periodContract, modelo.regras.raa_profile, trimestre),
+            periodComponents: componentes,
+            pesoPorTipo: buildPesoPorTipo(componentes),
+          }
+        })
+      : new Map<string, [number | null, number | null, number | null]>()
     const payload = matriculaRows.map((row: any) => {
-      const stats = notasPorMatricula.get(row.id)
-      const mac = resolveValor(stats, 'MAC')
-      const npp = resolveValor(stats, 'NPP')
-      const npt = resolveValor(stats, 'NPT')
-      const componentes = componentesAtivos.reduce<Record<string, number | null>>((acc, tipo) => {
-        acc[tipo] = resolveValor(stats, tipo)
-        return acc
-      }, {})
-      const mt = calcularMt(
-        componentesAtivos.map((tipo) => ({
-          tipo,
-          valor: componentes[tipo] ?? null,
-        }))
-      )
+      const built = buildPautaComponentes(componentesPorMatricula.get(row.id), componentesAtivos)
+      const mt = calcularPautaMt({
+        values: componentesAtivos.map((tipo) => ({ tipo, valor: built.componentes[tipo] ?? null })),
+        periodContract,
+        averageMode,
+        periodComponents,
+        pesoPorTipo,
+      })
       return {
         matricula_id: row.id,
         aluno_id: row.aluno_id,
         nome: row.alunos?.nome ?? 'Sem nome',
         foto: row.alunos?.profiles?.avatar_url ?? null,
         numero_chamada: row.numero_chamada ?? null,
-        mac,
-        npp,
-        npt,
+        mac: built.mac,
+        npp: built.npp,
+        npt: built.npt,
         mt,
-        componentes,
-        is_isento: Boolean(stats?.isIsento),
+        mt_trimestres: mtPorTrimestre.get(row.id) ?? [null, null, null],
+        componentes: built.componentes,
+        is_isento: built.is_isento,
       }
     })
 
+    // Metadados do documento para «Baixar mini-pauta» no ecrã onde o
+    // utilizador já está; a autorização acima é a do leitor.
+    const documento = await documentoPromise
     return NextResponse.json({
       ok: true,
       items: payload,
       meta: {
+        documento,
+        roster_state: matriculasResult.rosterState,
         componentes_ativos: componentesAtivos,
         media_modo: averageMode,
         turma_disciplina_id: turmaDisciplina.id,
@@ -401,12 +411,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         nota_corte: notaCorte,
         entrada_numerica_permitida: notaMaxima !== null,
       },
-    })
+    }, { headers: NO_STORE })
   } catch (e) {
     if (e instanceof AcademicYearContextError) {
-      return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status })
+      return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status, headers: NO_STORE })
     }
-    const message = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ ok: false, error: message }, { status: 500 })
+    return unavailable()
   }
 }

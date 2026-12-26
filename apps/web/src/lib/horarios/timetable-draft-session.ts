@@ -1,3 +1,4 @@
+import {createUuid} from "../browser-compat";
 import type {PedagogicalLesson} from "./pedagogical-scheduler-adapter";
 import type {TimetableEditorSnapshot} from "./timetable-editor-contract";
 import {checkpointFingerprint,lessonsFingerprint,makeDraftCheckpoint,listTimetableCheckpoints,readTimetableCheckpoint,writeTimetableCheckpoint,type DraftCheckpoint,type ScopedCheckpoint} from "./timetable-draft-journal";
@@ -15,7 +16,7 @@ export class TimetableDraftSession{
  private requested:string|null=null;
  private tail:Promise<void>=Promise.resolve();
  constructor(private readonly prefix:string,private readonly notify:(view:DraftSessionView)=>void){
-  this.key=prefix+":"+crypto.randomUUID();
+  this.key=prefix+":"+createUuid();
  }
  private emit(){
   this.notify({prefix:this.prefix,loaded:this.loaded,record:this.record,recovery:this.adopted||this.record?null:this.pending[0]?.record??null,error:this.error});

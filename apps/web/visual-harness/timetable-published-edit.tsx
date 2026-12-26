@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {createRoot} from "react-dom/client";
 import {SchedulerBoard,TimetableBreakDragHandle} from "@/components/escola/horarios/SchedulerBoard";
+import {ExceptionalTimeQuickEditor} from "@/components/escola/horarios/ExceptionalTimeQuickEditor";
 import {TeacherAssignmentQuickPicker} from "@/components/professores/TeacherAssignmentQuickPicker";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid,type PedagogicalLesson} from "@/lib/horarios/pedagogical-scheduler-adapter";
 import {BoardBreakControl,readBoardTimeSlots,saveBoardBreak} from "@/components/escola/horarios/BoardBreakControl";
@@ -62,7 +63,7 @@ function JointInCell(){
  return <SchedulerBoard {...board} aulas={[{id:"entrepreneurship",cursoMatrizId:"offering",disciplina:"Empreendedorismo",sigla:"EMP",professor:assigned?"Professor A":"Docente por atribuir",professorId:assigned?"teacher":null,cor:"",temposTotal:1,temposAlocados:0}]}
  onRequestProfessor={(_aula,key)=>setPicker(key)} teacherPicker={picker?{slotKey:picker,content:<TeacherAssignmentQuickPicker schoolId={scope.schoolId} yearId={scope.yearId} turmaId={scope.turmaId} matrixId="offering" canAssign={!assigned} canReplace={false} onClose={()=>setPicker(null)} onSaved={()=>{setAssigned(true);setPicker(null);}}/>}:null}/>;
 }
-function WeekInBoard(){
+function WeekInBoard({exceptional=false}:{exceptional?:boolean}){
  const [snapshot,setSnapshot]=useState<TimetableEditorSnapshot|null>(null);
  const [items,setItems]=useState<PedagogicalLesson[]>([]);
  const [previous,setPrevious]=useState<PedagogicalLesson[][]>([]);
@@ -72,8 +73,10 @@ function WeekInBoard(){
  if(!snapshot)return <p>Loading</p>;
  const board=pedagogicalSchedulerAdapter(snapshot.slots,items,"matinal");
  return <section>
+ {exceptional&&<ExceptionalTimeQuickEditor {...scope} defaultTurn="tarde" subjects={snapshot.subjects} peers={[{id:"peer-fixture",nome:"Turma A da 12.ª"}]}
+  disabled={busy} onBusyChange={setBusy} onCreated={()=>{void readTimetableEditor(scope).then(setSnapshot);}}/>}
  <SchedulerBoard {...board} externalActions busy={busy} aulas={snapshot.subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3),professor:s.professor??"",professorId:s.professor_id,cor:"",temposTotal:s.carga??0,temposAlocados:0,janelaHorario:s.janela_horario}))}
- slotAllowsAula={(key,id)=>{const slot=snapshot.slots.find(s=>s.id===board.slotLookup[key]);return !!slot&&slotPermitidoParaDisciplina({...slot,turno_id:slot.turno_id??"matinal"},"matinal",snapshot.subjects.find(s=>s.id===id)?.janela_horario);}}
+ slotAllowsAula={(key,id)=>{const slot=snapshot.slots.find(s=>s.id===board.slotLookup[key]);return !!slot&&(slot.disciplina_excepcional_id?slot.disciplina_excepcional_id===id:slotPermitidoParaDisciplina({...slot,turno_id:slot.turno_id??"matinal"},"matinal",snapshot.subjects.find(s=>s.id===id)?.janela_horario));}}
  onGridChange={grid=>{setPrevious(old=>[...old,items]);setItems(applyPedagogicalGrid(grid,board.slotLookup,snapshot.subjects,items));}}
  canUndo={previous.length>0} onUndo={()=>{if(previous.length){setItems(previous.at(-1)!);setPrevious(old=>old.slice(0,-1));}}}/>
  <button disabled={busy||!items.length} onClick={async()=>{setBusy(true);try{const data=await saveTimetableRevision(scope,snapshot.revision,items,"publish",snapshot.actor_id);setSnapshot({...snapshot,...data});setItems(data.items);setNotice("Semana publicada");}catch(e){setNotice(String(e));}finally{setBusy(false);}}}>Publicar semana</button>
@@ -115,5 +118,5 @@ function DirectTimesInBoard(){
      <button type="button" onClick={()=>setTarget({key,mode:"break"})}>{range} · Intervalo</button>{render(key,day,board.breakLookup[key])}</div>}/>;
 }
 const args=new URLSearchParams(window.location.search);
-createRoot(document.getElementById("root")!).render(args.has("direct")?<DirectTimesInBoard/>:args.has("break")?<BreakInBoard/>:args.has("week")?<WeekInBoard/>:args.has("joint")?<JointInCell/>:args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);
+createRoot(document.getElementById("root")!).render(args.has("direct")?<DirectTimesInBoard/>:args.has("break")?<BreakInBoard/>:args.has("week")?<WeekInBoard exceptional={args.has("especial")}/>:args.has("joint")?<JointInCell/>:args.has("janela")?<JanelaEmQuadro hasOpposite={args.get("janela")!=="sem-tempos"}/>:<Fixture/>);
 

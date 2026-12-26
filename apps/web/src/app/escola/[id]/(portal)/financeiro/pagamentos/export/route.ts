@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseServer } from '@/lib/supabaseServer'
+import { requireRoleInSchool } from '@/lib/authz'
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import type { Database } from '~types/supabase'
 
@@ -18,6 +20,13 @@ export async function GET(req: Request) {
     if (!escolaId) {
       return NextResponse.json([])
     }
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: s as any,
+      escolaId,
+      roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP, 'admin_secretaria', 'diretor'],
+    })
+    if (roleError) return roleError
 
     const since = (() => {
       const d = parseInt(days || '30', 10)

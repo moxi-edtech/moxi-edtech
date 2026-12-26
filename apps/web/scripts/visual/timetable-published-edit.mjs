@@ -14,8 +14,9 @@ const hash=()=>String(seq++).padStart(32,"0");
 let revision=hash();
 const active=()=>draftItems??officialItems;
 let weekFixture=false;
+let exceptionalFixture=null;
 const weekSlots=Array.from({length:5},(_,i)=>[{id:"w"+(i+1)+"a",dia_semana:i+1,inicio:"08:00",fim:"08:45",turno_id:"matinal"},{id:"w"+(i+1)+"b",dia_semana:i+1,inicio:"08:45",fim:"09:30",turno_id:"matinal"},...(i<2?[{id:"ef"+(i+1),dia_semana:i+1,inicio:"14:00",fim:"14:45",turno_id:"tarde"}]:[])]).flat();
-const snapshot=()=>({actor_id:"actor-a",school_id:"school-fixture",revision,official_id:officialId,draft_id:draftId,source_id:draftId??officialId,items:active(),slots:weekFixture?weekSlots:[{id:"a",dia_semana:1,inicio:"08:00",fim:"08:45"},{id:"b",dia_semana:2,inicio:"08:00",fim:"08:45"}],subjects:weekFixture?[{id:"math",nome:"Matemática",professor_id:"teacher-m",professor:"Professor M",carga:5},{id:"bio",nome:"Biologia",professor_id:"teacher-b",professor:"Professor B",carga:5},{id:"ef",nome:"Educação Física",professor_id:"teacher-ef",professor:"Professor EF",carga:1,janela_horario:"turno_oposto"}]:[{id:"math",nome:"Matemática",professor_id:null,professor:null,carga:2},{id:"bio",nome:"Biologia",professor_id:null,professor:null,carga:2}],rooms:[],versions:[{id:officialId,status:"publicada",publicado_em:"2026-12-17T08:00:00Z"}]});
+const snapshot=()=>({actor_id:"actor-a",school_id:"school-fixture",revision,official_id:officialId,draft_id:draftId,source_id:draftId??officialId,items:active(),slots:weekFixture?[...weekSlots,...(exceptionalFixture?[exceptionalFixture]:[])]:[{id:"a",dia_semana:1,inicio:"08:00",fim:"08:45"},{id:"b",dia_semana:2,inicio:"08:00",fim:"08:45"}],subjects:weekFixture?[{id:"math",nome:"Matemática",professor_id:"teacher-m",professor:"Professor M",carga:5},{id:"bio",nome:"Biologia",professor_id:"teacher-b",professor:"Professor B",carga:5},{id:"ef",nome:"Educação Física",professor_id:"teacher-ef",professor:"Professor EF",carga:1,janela_horario:"turno_oposto"}]:[{id:"math",nome:"Matemática",professor_id:null,professor:null,carga:2},{id:"bio",nome:"Biologia",professor_id:null,professor:null,carga:2}],rooms:[],versions:[{id:officialId,status:"publicada",publicado_em:"2026-12-17T08:00:00Z"}]});
 async function launch(){
  context=await chromium.launchPersistentContext(dir,{headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
  await context.route("**/api/escolas/school-fixture/horarios/quadro**",async route=>{
@@ -131,6 +132,59 @@ try{
  await cell.getByRole("button",{name:"Confirmar aula conjunta"}).click();
  await cell.getByText("Professor A",{exact:true}).waitFor();
  assert.equal(jointWrites.length,2,"one explicit confirmation");
+ // An unflagged teacher can collide only when the actual publisher fills
+ // a legacy teacher. The same board must show all moves, reject a stale
+ // digest and let the user refresh without submitting any other write.
+ const recovery=await context.newPage();
+ await recovery.setViewportSize({width:1440,height:1000});
+ const requests=[];
+ const exactPlan=jointPlan.map(item=>({...item,publish_revision:"1".repeat(32)}));
+ const repair=(digest)=>({confirmation:digest,alteracoes:[
+  {turma:"11.ª C",disciplina:"Português",dia_antes:1,inicio_antes:"10:00",dia_depois:1,inicio_depois:"11:00",fim_depois:"11:45"},
+  {turma:"11.ª C",disciplina:"Matemática",dia_antes:2,inicio_antes:"10:00",dia_depois:2,inicio_depois:"11:00",fim_depois:"11:45"},
+ ]});
+ const firstRepair=repair("2".repeat(32)), updatedRepair=repair("3".repeat(32));
+ await recovery.route("**/api/escola/school-fixture/admin/setup/teacher-proposals?**",route=>route.fulfill({json:{ok:true,turmaId:"class-fixture",yearId:"year-fixture",items:[{matrixId:"offering",subject:"Empreendedorismo",candidates:[{professorId:"teacher",profileId:"teacher-user",name:"Professor A",timetableConflict:false}]}],assignedItems:[]}}));
+ await recovery.route("**/api/escolas/school-fixture/turmas/class-fixture/atribuir-professor",async route=>{
+  const body=route.request().postDataJSON();requests.push(body);
+  if(body.apenas_verificar_conflito){
+   assert.equal(body.confirmacao_ajuste_conjunto,undefined);
+   assert.equal(body.aula_conjunta,undefined);
+   return route.fulfill({status:409,json:{ok:false,code:"TIMETABLE_CONFLICT",aula_conjunta:exactPlan,ajuste_conjunto:updatedRepair}});
+  }
+  if(!body.confirmacao_ajuste_conjunto)return route.fulfill({status:409,json:{ok:false,code:"TIMETABLE_CONFLICT",aula_conjunta:exactPlan,ajuste_conjunto:firstRepair}});
+  assert.equal(body.aula_conjunta,undefined);
+  assert.equal(body.apenas_verificar_conflito,undefined);
+  assert.equal(body.proposal_year_id,undefined);
+  if(body.confirmacao_ajuste_conjunto===firstRepair.confirmation)return route.fulfill({status:409,json:{ok:false,code:"TIMETABLE_CONFLICT"}});
+  assert.equal(body.confirmacao_ajuste_conjunto,updatedRepair.confirmation);
+  return route.fulfill({json:{ok:true}});
+ });
+ await recovery.goto(url+"?joint=1");
+ await recovery.getByRole("button",{name:"Por dia"}).click();
+ const repairCell=recovery.locator('[data-timetable-slot="Segunda-tempo-1"]');
+ await repairCell.getByRole("button",{name:"Atribuir professor"}).click();
+ await repairCell.getByLabel("Professor",{exact:true}).selectOption("teacher-user");
+ assert.equal(requests.length,0,"unflagged selection must not write");
+ await repairCell.getByRole("region",{name:"Atribuição docente rápida"}).getByRole("button",{name:"Atribuir professor",exact:true}).click();
+ await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).waitFor();
+ await repairCell.getByText("2 alterações em 1 turma",{exact:true}).click();
+ await repairCell.locator("details li").filter({hasText:"Seg 10:00 → Seg 11:00–11:45"}).waitFor();
+ assert.equal(requests.length,1,"preview has no hidden confirmation");
+ await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).click();
+ await repairCell.getByRole("button",{name:"Actualizar proposta",exact:true}).waitFor();
+ assert.equal(await repairCell.getByLabel("Professor",{exact:true}).inputValue(),"teacher-user");
+ assert.equal(await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).count(),0,"stale proposal cannot be confirmed");
+ await repairCell.getByRole("button",{name:"Actualizar proposta",exact:true}).click();
+ await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).waitFor();
+ assert.equal(requests.length,3);
+ assert.equal(requests[2].apenas_verificar_conflito,true,"retry is a read-only preview");
+ assert.equal(await repairCell.getByLabel("Professor",{exact:true}).inputValue(),"teacher-user");
+ await repairCell.getByRole("button",{name:"Juntar e ajustar",exact:true}).click();
+ await repairCell.getByText("Professor A",{exact:true}).waitFor();
+ assert.equal(requests.length,4,"only explicit clicks can send a write request");
+ console.log("PASS coordinated repair: hidden clash, explicit preview, stale digest, read-only refresh and exact confirmation");
+ await recovery.close();
  // The same real board builds an entire teaching week without opening another page.
  weekFixture=true;officialItems=[];draftItems=null;draftId=null;revision=hash();
  const week=await context.newPage();
@@ -139,7 +193,7 @@ try{
  await week.getByRole("button",{name:"Por dia"}).click();
  const readWeek=async()=>JSON.parse(await week.getByTestId("week-items").textContent());
  const weekday=["Segunda","Terça","Quarta","Quinta","Sexta"];
- const cellAt=(day,row)=>week.locator('[data-timetable-slot="'+day+'-tempo-'+row+'"]');
+ const cellAt=(day,row)=>week.locator('[data-timetable-slot="'+day+(row===3?"-tarde-14:00-14:45":"-tempo-"+row)+'"]');
  for(const day of weekday){
    await week.getByRole("button",{name:day,exact:true}).click();
    await cellAt(day,1).locator("select").selectOption("math");
@@ -259,6 +313,47 @@ try{
  await direct.getByRole("alert").filter({hasText:protectedTimes}).waitFor();
  assert.equal(directWrites.length,2);
  await direct.getByText("08:55–09:10 · Intervalo").waitFor();
+ // Use the real exceptional-time form and scheduler; only the HTTP endpoints
+ // are substituted by a synthetic fixture. Confirm and recover the exact clock.
+ const writesBeforeExceptional=writes.length;
+ const slotCalls=[];
+ officialItems=[];draftItems=null;draftId=null;revision=hash();
+ await context.route("**/api/escolas/school-fixture/horarios/tempos-especiais",async route=>{
+   const body=route.request().postDataJSON();slotCalls.push(body);
+   assert.deepEqual(body,{yearId:"year-fixture",turmaId:"class-fixture",peerId:"peer-fixture",subjectId:"ef",day:5,start:"14:30",end:"16:00",shift:"tarde"});
+   exceptionalFixture={id:"exact-ef",dia_semana:5,inicio:"14:30:00",fim:"16:00:00",turno_id:"tarde",disciplina_excepcional_id:"ef"};
+   return route.fulfill({json:{ok:true,item:exceptionalFixture}});
+ });
+ const special=await context.newPage();
+ await special.setViewportSize({width:1440,height:1000});
+ await special.goto(url+"?week=1&especial=1");
+ const form=special.locator("details").filter({has:special.getByText("Hora partilhada com outra turma",{exact:true})});
+ await form.locator("summary").click();
+ await form.getByRole("combobox",{name:/^Disciplina/}).selectOption("ef");
+ await form.getByRole("combobox",{name:/^Partilhar com/}).selectOption("peer-fixture");
+ await form.getByLabel("Início",{exact:true}).fill("14:30");
+ await form.getByLabel("Fim",{exact:true}).fill("16:00");
+ await special.getByRole("button",{name:"Criar tempo",exact:true}).click();
+ await special.getByText("Tempo criado. Nenhuma aula foi publicada.").waitFor();
+ assert.equal(slotCalls.length,1);
+ assert.equal(writes.length,writesBeforeExceptional,"Creating a time must not publish or write the timetable");
+ await special.getByRole("button",{name:"Por dia",exact:true}).click();
+ await special.getByRole("button",{name:"Sexta",exact:true}).click();
+ const extraCell=special.locator('[data-timetable-slot="Sexta-tarde-14:30-16:00"]');
+ await extraCell.waitFor();
+ assert.match(await extraCell.getAttribute("aria-label"),/14:30.*16:00/);
+ assert.equal(await extraCell.locator('option[value="math"]').count(),0,"Math may not occupy the EF time");
+ await extraCell.locator("select").selectOption("ef");
+ await special.getByRole("button",{name:"Publicar semana",exact:true}).click();
+ await special.getByText("Semana publicada",{exact:true}).waitFor();
+ assert.equal(writes.at(-1).mode,"publish");
+ assert.deepEqual(writes.at(-1).items.map(x=>[x.slot_id,x.disciplina_id]),[["exact-ef","ef"]]);
+ await special.reload();
+ await special.getByRole("button",{name:"Por dia",exact:true}).click();
+ await special.getByRole("button",{name:"Sexta",exact:true}).click();
+ await special.waitForFunction(()=>document.querySelector('[data-timetable-slot="Sexta-tarde-14:30-16:00"] select')?.value==="ef");
+ assert.equal(await special.locator('[data-timetable-slot="Sexta-tarde-14:30-16:00"] select').inputValue(),"ef");
+ console.log("PASS exceptional time: exact clock, scoped discipline, explicit publish and reload");
  console.log("PASS direct time edits: inline day start, drag previews, protected official rejection");
  console.log("PASS interval move: inline position, previous-slot guard, canonical write and board readback");
  console.log("PASS week board: 11 lessons, click swap across days, undo, opposite-turn click/drag move, rejected illegal swap, direct publication");

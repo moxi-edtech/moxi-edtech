@@ -7,14 +7,15 @@ import {
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
-  Search, X, UsersRound, CalendarCheck, Eye, Pencil, Plus,
-  AlertTriangle, CheckCircle2, GraduationCap, UserCheck, UserX,
-  BookOpen, BookX, ChevronDown, LayoutGrid, List, MapPin,
-  Printer, Lock, ArrowUpDown, Calendar, Clock, Copy, Filter
+  Search, X, UsersRound, CalendarCheck, Plus,
+  AlertTriangle, CheckCircle2, UserCheck,
+  MapPin,
+  Printer, Lock, ArrowUpDown, Clock, Copy
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { recordAuditClient } from "@/lib/auditClient";
-import SecretaryCardView,{computeHealth,HealthBadge,type HealthSignal,type FinanceiroTurmaStat,type PedagogicoTurmaStat} from "./TurmaDirectoryCards";
+import SecretaryCardView,{type FinanceiroTurmaStat,type PedagogicoTurmaStat} from "./TurmaDirectoryCards";
+import FilterBar, { DEFAULT_FILTERS, type ActiveFilters, type FilterCatalogItem } from "./TurmaDirectoryFilters";
 import TurmaForm from "./TurmaForm";
 import TurmaAtribuirProfessoresModal from "./TurmaAtribuirProfessoresModal";
 import TurmaCurriculoModal from "./TurmaCurriculoModal";
@@ -26,9 +27,8 @@ import { buildEscolaUrl } from "@/lib/escola/url";
 import { formatTurmaNomeHumano } from "@/utils/formatters";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
-import ClassListIdentity from "@/components/ui/ClassListIdentity";
+import { TurmaDirectoryTableHead, TurmaRow } from "./TurmaDirectoryTable";
 import { OperationalTableErrorState } from "@/components/ui/OperationalTableStates";
-import { ImprimirListaTurmaButton } from "@/components/secretaria/ImprimirListaTurmaButton";
 import { MAX_TURMAS_POR_LOTE } from "@/lib/documentos/rosterBatchPolicy";
 import type { NominalNameOrder } from "@/lib/documentos/nominalExportOptions";
 import type { TurmaItem } from "~/types/turmas";
@@ -45,463 +45,6 @@ interface TurmasResponse {
   };
   next_cursor?: string | null;
 }
-
-type ActiveFilters = {
-  turno:      string;
-  status:     string;
-  curso:      string;
-  classe:     string;
-  professor:  "todos" | "com" | "sem";
-  vagas:      "todos" | "com" | "sem";
-  curriculo:  "todos" | "ok" | "pendente";
-  financeiro: "todos" | "inadimplentes";
-  espera:     "todos" | "com";
-};
-
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-const TURNO_LABELS: Record<string, string> = {
-  manha: "Manhã", tarde: "Tarde", noite: "Noite",
-  integral: "Integral", sem_turno: "N/D",
-};
-
-const DEFAULT_FILTERS: ActiveFilters = {
-  turno:      "todos",
-  status:     "todos",
-  curso:      "todos",
-  classe:     "todos",
-  professor:  "todos",
-  vagas:      "todos",
-  curriculo:  "todos",
-  financeiro: "todos",
-  espera:     "todos",
-};
-
-// ─── Health signal logic ──────────────────────────────────────────────────────
-// Central place that decides how "healthy" a turma is.
-// Rules: any critical condition → critical; any warning → warning; else → ok.
-
-// ─── Lightweight helpers ──────────────────────────────────────────────────────
-
-// ─── Filter bar ───────────────────────────────────────────────────────────────
-// All operationally useful filters in one bar. Admin sees all; secretary sees subset.
-
-type FilterCatalogItem = { id: string; nome: string; curso_id?: string | null };
-
-function FilterBar({
-  filters, onChange, adminMode, cursos, classes, catalogLoading, catalogError, onRetryCatalog, search, onSearch, viewMode, onViewModeChange,
-}: {
-  filters: ActiveFilters;
-  onChange: (next: Partial<ActiveFilters>) => void;
-  adminMode: boolean;
-  cursos: FilterCatalogItem[];
-  classes: FilterCatalogItem[];
-  catalogLoading: boolean;
-  catalogError: boolean;
-  onRetryCatalog: () => void;
-  search: string;
-  onSearch: (value: string) => void;
-  viewMode: "table" | "cards";
-  onViewModeChange: (mode: "table" | "cards") => void;
-}) {
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const advancedKeys = ["vagas", "professor", "espera", ...(adminMode ? ["curriculo", "financeiro", "status"] : [])] as (keyof ActiveFilters)[];
-  const advancedCount = advancedKeys.filter(key => filters[key] !== "todos").length;
-  const activeCount = Object.values(filters).filter(value => value !== "todos").length + Number(Boolean(search.trim()));
-  const select = (key: keyof ActiveFilters) => (e: React.ChangeEvent<HTMLSelectElement>) =>
-    onChange(key === "curso" ? { curso: e.target.value, classe: "todos" } : { [key]: e.target.value });
-  const fieldClass = "min-h-10 w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
-  const classOptions = classes.filter(classe => filters.curso === "todos" || classe.curso_id === filters.curso);
-  const courseNames = new Map(cursos.map(curso => [curso.id, curso.nome]));
-  const advancedFields: { key: keyof ActiveFilters; label: string; options: [string, string][] }[] = [
-    { key: "vagas", label: "Vagas", options: [["todos", "Todas"], ["com", "Com vagas"], ["sem", "Sem vagas"]] },
-    { key: "professor", label: "Professor", options: [["todos", "Todos"], ["com", "Com professor"], ["sem", "Sem professor"]] },
-    { key: "espera", label: "Lista de espera", options: [["todos", "Todas"], ["com", "Com candidatos"]] },
-    ...(adminMode ? [
-      { key: "curriculo", label: "Currículo", options: [["todos", "Todos"], ["ok", "Completo"], ["pendente", "Pendente"]] },
-      { key: "financeiro", label: "Pagamentos", options: [["todos", "Todos"], ["inadimplentes", "Com atrasos"]] },
-      { key: "status", label: "Estado da turma", options: [["todos", "Todos"], ["rascunho", "Pendentes"], ["ativos", "Activas"]] },
-    ] as { key: keyof ActiveFilters; label: string; options: [string, string][] }[] : []),
-  ];
-
-  return (
-    <div className="space-y-3 border-b border-border bg-card p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[180px] flex-1">
-          <Search aria-hidden="true" className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input type="search" aria-label="Pesquisar turma" placeholder="Pesquisar turma..." value={search}
-            onChange={e => onSearch(e.target.value)} maxLength={80} className={fieldClass + " pl-9"} />
-        </div>
-        <button type="button" aria-expanded={advancedOpen} aria-controls={advancedOpen ? "turmas-filtros-avancados" : undefined}
-          onClick={() => setAdvancedOpen(value => !value)}
-          className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 text-sm font-medium ${advancedCount ? "border-klasse-gold/50 text-foreground" : "border-border text-muted-foreground"}`}>
-          <Filter size={16} aria-hidden="true" /> Mais filtros {advancedCount > 0 && <span className="rounded-full bg-muted px-1.5 text-xs">{advancedCount}</span>}
-          <ChevronDown size={14} aria-hidden="true" className={advancedOpen ? "rotate-180" : ""} />
-        </button>
-        <div className="flex items-center gap-1 rounded-xl border border-border p-1" aria-label="Visualização">
-          {(["cards", "table"] as const).map(mode => {
-            const Icon = mode === "cards" ? LayoutGrid : List;
-            return <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => onViewModeChange(mode)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-medium ${viewMode === mode ? "bg-klasse-gold/15 text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
-              <Icon size={16} aria-hidden="true" />{mode === "cards" ? "Cartões" : "Tabela"}
-            </button>;
-          })}
-        </div>
-      </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <label className="min-w-0 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Curso / Nível</span>
-          <select aria-label="Curso / Nível" value={filters.curso} onChange={select("curso")} className={fieldClass} disabled={catalogLoading || catalogError}>
-            <option value="todos">Todos os cursos</option>
-            {cursos.map(curso => <option key={curso.id} value={curso.id}>{curso.nome}</option>)}
-          </select>
-        </label>
-        <label className="min-w-0 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Classe</span>
-          <select aria-label="Classe" value={filters.classe} onChange={select("classe")} className={fieldClass} disabled={catalogLoading || catalogError}>
-            <option value="todos">Todas as classes</option>
-            {classOptions.map(classe => <option key={classe.id} value={classe.id}>{classe.nome}{filters.curso === "todos" && classe.curso_id && courseNames.has(classe.curso_id) ? ` — ${courseNames.get(classe.curso_id)}` : ""}</option>)}
-          </select>
-        </label>
-        <label className="min-w-0 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Turno</span>
-          <select aria-label="Turno" value={filters.turno} onChange={select("turno")} className={fieldClass}>
-            <option value="todos">Todos os turnos</option>
-            {Object.entries(TURNO_LABELS).filter(([key]) => ["manha", "tarde", "noite"].includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </label>
-      </div>
-      {catalogError && <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
-        Não foi possível carregar cursos e classes.
-        <button type="button" className="font-semibold text-klasse-green dark:text-klasse-green-300" onClick={onRetryCatalog}>Tentar novamente</button>
-      </div>}
-      {advancedOpen && (
-        <div id="turmas-filtros-avancados" className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/30 p-3 sm:grid-cols-3">
-          {advancedFields.map(field => <label key={field.key} className="min-w-0 space-y-1">
-            <span className="text-xs font-medium text-muted-foreground">{field.label}</span>
-            <select value={filters[field.key]} onChange={select(field.key)} className={fieldClass}>
-              {field.options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>)}
-        </div>
-      )}
-      {activeCount > 0 && <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">{activeCount} {activeCount === 1 ? "filtro activo" : "filtros activos"}</span>
-        <button type="button" onClick={() => { onChange(DEFAULT_FILTERS); onSearch(""); }}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground">
-          <X size={14} aria-hidden="true" /> Limpar filtros
-        </button>
-      </div>}
-    </div>
-  );
-}
-
-// ─── Health badge (replaces scattered color logic) ────────────────────────────
-
-// ─── Health detail breakdown (shown in health column) ────────────────────────
-
-function HealthDetail({ 
-  turma, financeiro, pedagogico, onAssignProfessors, canManagePedagogy
-}: { 
-  turma: TurmaItem; 
-  financeiro?: FinanceiroTurmaStat | null;
-  pedagogico?: PedagogicoTurmaStat | null;
-  secretariaBase?: string;
-  onAssignProfessors?: (t: TurmaItem) => void;
-  canManagePedagogy: boolean;
-}) {
-  const inadimplencia = Number(financeiro?.inadimplenciaPct ?? 0);
-  const temProfessor  = Boolean(turma.professor_nome);
-  const curriculoOk   = turma.status_curriculo !== "pendente";
-  const signal        = computeHealth(turma, financeiro, pedagogico);
-
-  return (
-    <div className="flex items-center gap-2">
-      {canManagePedagogy ? (
-        <button
-          type="button"
-          onClick={() => onAssignProfessors?.(turma)}
-          className="cursor-pointer hover:opacity-80 transition-opacity text-left group/badge"
-          title="Clique para gerenciar professores e disciplinas da turma"
-        >
-          <HealthBadge signal={signal} />
-        </button>
-      ) : (
-        <HealthBadge signal={signal} />
-      )}
-      <div className="flex items-center gap-1.5">
-        {!temProfessor && canManagePedagogy && (
-          <button
-            type="button"
-            onClick={() => onAssignProfessors?.(turma)}
-            title="Sem professor atribuído — Clique para atribuir no modal"
-            className="cursor-pointer hover:scale-110 transition-transform p-0.5"
-          >
-            <UserX size={13} className="text-klasse-gold-700 dark:text-klasse-gold-300" />
-          </button>
-        )}
-        {!curriculoOk && (
-          <span title="Currículo pendente">
-            <BookX size={12} className="text-klasse-gold-700 dark:text-klasse-gold-300" />
-          </span>
-        )}
-        {inadimplencia >= 20 && (
-          <span title={`Inadimplência alta: ${inadimplencia.toFixed(0)}%`}>
-            <AlertTriangle size={12} className="text-rose-500" />
-          </span>
-        )}
-        {pedagogico?.is_desescoberta && (
-          <span title="Turma desescoberta">
-            <AlertTriangle size={12} className="text-rose-500 animate-pulse" />
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ─── Secretary card view ──────────────────────────────────────────────────────
-// Cards grouped by turno — less dense, more scannable for secretaries.
-
-// ─── Admin table row ──────────────────────────────────────────────────────────
-
-function TurmaRow({
-  turma, isExpanded, onToggleExpand, onEdit, onAssignProfessors, onManageCurriculum, onOpenHorario, canManagePedagogy, style,
-  detailHrefBase, secretariaBase, financeiro, pedagogico,
-  editingCell, onStartEdit, onCancelEdit, onSaveEdit, loadingCell,
-  isSelected, onToggleSelect, canPrint, nominalOrder, rowIndex, measureRow,
-}: {
-  turma:          TurmaItem;
-  isExpanded:     boolean;
-  onToggleExpand: () => void;
-  onEdit:         (t: TurmaItem) => void;
-  onAssignProfessors?: (t: TurmaItem) => void;
-  onManageCurriculum?: (t: TurmaItem) => void;
-  onOpenHorario?:  (t: TurmaItem) => void;
-  canManagePedagogy: boolean;
-  canPrint: boolean;
-  nominalOrder: NominalNameOrder;
-  style?:         CSSProperties;
-  rowIndex: number;
-  measureRow: (node: HTMLTableRowElement | null) => void;
-  detailHrefBase: string;
-  secretariaBase: string;
-  financeiro?:    FinanceiroTurmaStat | null;
-  pedagogico?:    PedagogicoTurmaStat | null;
-  editingCell:    { id: string; field: "sala" | "capacidade_maxima" } | null;
-  onStartEdit:    (id: string, field: "sala" | "capacidade_maxima") => void;
-  onCancelEdit:   () => void;
-  onSaveEdit:     (id: string, field: "sala" | "capacidade_maxima", value: any) => void;
-  loadingCell:    string | null;
-  isSelected:     boolean;
-  onToggleSelect: (id: string) => void;
-}) {
-  const safeNome  = formatTurmaNomeHumano({ ...turma, compact: Boolean(turma.curso_nome && turma.turno && turma.turno !== "sem_turno") });
-  const isDraft   = turma.status_validacao === "rascunho";
-  const signal    = computeHealth(turma, financeiro, pedagogico);
-
-  const isEditingSala = editingCell?.id === turma.id && editingCell?.field === "sala";
-  const isEditingCap  = editingCell?.id === turma.id && editingCell?.field === "capacidade_maxima";
-  const isLoadingSala = loadingCell === `${turma.id}-sala`;
-  const isLoadingCap  = loadingCell === `${turma.id}-capacidade_maxima`;
-
-  return (
-    <tr
-      ref={measureRow}
-      data-index={rowIndex}
-      className={`border-b border-border transition-colors group ${
-        isSelected ? "bg-amber-50/50" : isDraft ? "bg-amber-50/30" : isExpanded ? "bg-muted" : "hover:bg-muted"
-      }`}
-      style={style}
-    >
-      {/* Checkbox */}
-      <td className="px-5 py-4 w-[40px]">
-        <input
-          type="checkbox"
-          checked={isSelected}
-          onChange={() => onToggleSelect(turma.id)}
-          className="w-4 h-4 rounded border-border text-amber-500 focus:ring-amber-500 cursor-pointer"
-        />
-      </td>
-
-      {/* Nome */}
-      <td className="w-[30%] max-w-[320px] px-6 py-4.5">
-        <ClassListIdentity name={safeNome} year={turma.ano_letivo} draft={isDraft} href={isDraft?undefined:`${detailHrefBase}/${turma.id}`}/>
-      </td>
-
-      {/* Curso + Turno */}
-      <td className="px-5 py-4">
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-foreground whitespace-normal [overflow-wrap:anywhere]">{turma.curso_nome || "Ensino Geral"}</p>
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">{turma.classe_nome || "—"}</span>
-            <span className="text-muted-foreground">·</span>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-muted text-muted-foreground border border-border">
-              {TURNO_LABELS[turma.turno || ""] || turma.turno || "—"}
-            </span>
-          </div>
-        </div>
-      </td>
-
-      {/* Sala */}
-      <td className="px-5 py-4">
-        {isEditingSala ? (
-          <input
-            autoFocus
-            className="w-full px-2 py-1 text-sm border border-klasse-gold rounded-lg outline-none focus:ring-2 focus:ring-klasse-gold/20"
-            defaultValue={turma.sala || ""}
-            onBlur={(e) => onSaveEdit(turma.id, "sala", e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") onSaveEdit(turma.id, "sala", e.currentTarget.value);
-              if (e.key === "Escape") onCancelEdit();
-            }}
-          />
-        ) : (
-          <div
-            className={`flex items-center gap-2 cursor-pointer group/cell ${isLoadingSala ? "opacity-50" : ""}`}
-            onClick={() => onStartEdit(turma.id, "sala")}
-          >
-            <span className="text-sm text-muted-foreground truncate max-w-[80px]">
-              {isLoadingSala ? "..." : turma.sala || "—"}
-            </span>
-            <Pencil size={10} className="text-muted-foreground opacity-0 group-hover/cell:opacity-100 transition-opacity" />
-          </div>
-        )}
-      </td>
-
-      {/* Ocupação (progress bar) */}
-      <td className="px-5 py-4">
-        {(() => {
-          const max   = turma.capacidade_maxima || 30;
-          const atual = turma.ocupacao_atual    || 0;
-          const livre = Math.max(max - atual, 0);
-          const pct   = Math.min(Math.round((atual / max) * 100), 100);
-          const barColor = pct >= 95 ? "bg-rose-500" : pct >= 75 ? "bg-amber-400" : "bg-klasse-green";
-          const pctColor = pct >= 95 ? "text-rose-600" : pct >= 75 ? "text-amber-600" : "text-klasse-green dark:text-klasse-green-300";
-          return (
-            <div className="space-y-1.5 min-w-[120px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-foreground">
-                  {atual}<span className="text-muted-foreground font-normal">/{max}</span>
-                </span>
-                <span className={`text-[10px] font-bold ${pctColor}`}>
-                  {pct}%
-                </span>
-              </div>
-              <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${barColor}`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="text-muted-foreground">
-                  {livre > 0 ? (
-                    <>{livre} vaga{livre !== 1 ? "s" : ""} livre{livre !== 1 ? "s" : ""}</>
-                  ) : (
-                    <span className="text-rose-500 font-semibold">Lotada</span>
-                  )}
-                </span>
-                {isEditingCap ? (
-                  <input
-                    autoFocus
-                    type="number"
-                    className="w-12 px-1 py-0.5 text-[10px] border border-klasse-gold rounded outline-none focus:ring-1 focus:ring-klasse-gold/20"
-                    defaultValue={max}
-                    onBlur={(e) => onSaveEdit(turma.id, "capacidade_maxima", Number(e.target.value))}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") onSaveEdit(turma.id, "capacidade_maxima", Number(e.currentTarget.value));
-                      if (e.key === "Escape") onCancelEdit();
-                    }}
-                  />
-                ) : (
-                  <button
-                    className={`flex items-center gap-0.5 text-muted-foreground hover:text-klasse-gold-700 dark:hover:text-klasse-gold-300 transition-colors ${isLoadingCap ? "opacity-50" : ""}`}
-                    onClick={() => onStartEdit(turma.id, "capacidade_maxima")}
-                    title="Editar capacidade"
-                  >
-                    <Pencil size={9} />
-                    <span className="opacity-0 group-hover:opacity-100 transition-opacity">editar</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })()}
-      </td>
-
-      {/* Health (consolidated) */}
-      <td className="px-5 py-4">
-        <HealthDetail 
-          turma={turma} 
-          financeiro={financeiro} 
-          pedagogico={pedagogico} 
-          secretariaBase={secretariaBase} 
-          onAssignProfessors={onAssignProfessors}
-          canManagePedagogy={canManagePedagogy}
-        />
-      </td>
-
-      {/* Ações */}
-      <td className="px-5 py-4 text-right">
-        <div className="flex flex-wrap items-center justify-end gap-1">
-          {canPrint && !isDraft && <ImprimirListaTurmaButton turmaId={turma.id} order={nominalOrder} />}
-          {isDraft ? (
-            <button onClick={() => onEdit(turma)}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-klasse-gold text-klasse-gold-900 hover:brightness-95 rounded-xl text-xs font-bold shadow-sm transition-all">
-              <CheckCircle2 size={13} /> Ativar
-            </button>
-          ) : (
-            <>
-              {canManagePedagogy && <>
-              <button
-                onClick={() => onOpenHorario?.(turma)}
-                className="p-2 text-muted-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:bg-muted rounded-lg transition-colors"
-                title="Montar/Ver Grade de Horários"
-              >
-                <Calendar size={15} />
-              </button>
-              <button 
-                onClick={() => onAssignProfessors?.(turma)}
-                className="p-2 text-muted-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:bg-muted rounded-lg transition-colors"
-                title="Atribuir Professores às Disciplinas"
-              >
-                <GraduationCap size={15} />
-              </button>
-              <button
-                onClick={() => onManageCurriculum?.(turma)}
-                className="p-2 text-muted-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:bg-muted rounded-lg transition-colors"
-                title="Gerir currículo da turma"
-              >
-                <BookOpen size={15} />
-              </button>
-              </>}
-              <Link href={`${detailHrefBase}/${turma.id}`}
-                className="p-2 text-muted-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:bg-green-50 rounded-lg transition-colors"
-                title="Ver detalhes da turma"
-              >
-                <Eye size={15} />
-              </Link>
-              <button onClick={() => onEdit(turma)}
-                className="p-2 text-muted-foreground hover:text-klasse-gold-700 dark:hover:text-klasse-gold-300 hover:bg-amber-50 rounded-lg transition-colors"
-                title="Editar turma"
-              >
-                <Pencil size={15} />
-              </button>
-              <button onClick={onToggleExpand}
-                className={`p-2 rounded-lg transition-colors ${isExpanded ? "text-foreground bg-muted" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}
-                title="Expandir visão rápida"
-              >
-                <UsersRound size={15} />
-              </button>
-            </>
-          )}
-        </div>
-      </td>
-    </tr>
-  );
-}
-
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
@@ -1130,6 +673,8 @@ export default function TurmasListClient({
   return (
     <div className={`${PORTAL_PAGE_INSET} space-y-6 pb-24`}>
 
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold text-foreground">Turmas</h1>
       {canManagePedagogy && (
         <div className="flex justify-end">
           <button type="button" onClick={()=>{setEditingTurma(null);setShowForm(true);}}
@@ -1138,6 +683,7 @@ export default function TurmasListClient({
           </button>
         </div>
       )}
+      </div>
 
       {!roleLoading && !canManagePedagogy && (userRole === "secretaria" || userRole === "financeiro") && (
         <div className="flex items-start gap-3 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
@@ -1226,25 +772,10 @@ export default function TurmasListClient({
           <div className="overflow-x-auto">
             <div ref={scrollParentRef} className="max-h-[600px] overflow-y-auto">
               <table className="min-w-[1020px] table-fixed divide-y divide-border">
-                <thead className="bg-muted sticky top-0 z-10"
-                  style={{ display: "table", width: "100%", tableLayout: "fixed" }}>
-                  <tr>
-                    <th className="px-5 py-3 text-left w-[40px]">
-                      <input
-                        type="checkbox"
-                        checked={filteredIds.length > 0 && filteredIds.every((id) => selectedIds.has(id))}
-                        onChange={() => toggleAll(filteredIds)}
-                        className="w-4 h-4 rounded border-border text-amber-500 focus:ring-amber-500 cursor-pointer"
-                      />
-                    </th>
-                    <th className="px-6 py-3 text-left text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-[30%]">Turma</th>
-                    <th className="px-5 py-3 text-left text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-[18%]">Curso / Nível</th>
-                    <th className="px-5 py-3 text-left text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-[8%]">Sala</th>
-                    <th className="px-5 py-3 text-left text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-[20%]">Ocupação</th>
-                    <th className="px-5 py-3 text-left text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-[14%]">Saúde</th>
-                    <th className="px-5 py-3 text-right text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-[10%]">Ações</th>
-                  </tr>
-                </thead>
+                <TurmaDirectoryTableHead virtual selection={{
+                  checked: filteredIds.length > 0 && filteredIds.every(id => selectedIds.has(id)),
+                  toggle: () => toggleAll(filteredIds),
+                }} />
                 <tbody
                   className="divide-y divide-border bg-card"
                   style={hasRows ? { position: "relative", display: "block", height: rowVirtualizer.getTotalSize() } : undefined}

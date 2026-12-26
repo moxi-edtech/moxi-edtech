@@ -1,26 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-const hook = readFileSync(new URL("../../src/hooks/useHorarioData.ts", import.meta.url), "utf8");
-const editor = readFileSync(new URL("../../src/components/escola/horarios/HorarioEditor.tsx", import.meta.url), "utf8");
-test("curriculum is readable for a class without slots or timetable version", () => {
-  assert.match(hook, /const canLoadTurmaData = Boolean\(escolaId && turmaId\);/);
-  const subjectRead = hook.slice(hook.indexOf("const subjectRequest"), hook.indexOf("const currentSubjects"));
-  assert.match(subjectRead, /if \(revisionMode \|\| !escolaId \|\| !turmaId\) return;/);
-  assert.match(subjectRead, /if \(revisionMode \|\| !escolaId \|\| !turmaId \|\| !versaoId\) return;/);
-  assert.match(subjectRead, /&view=horarios/);
-  assert.match(subjectRead, /\[escolaId, turmaId, subjectKey, revisionMode\]/);
-  assert.doesNotMatch(subjectRead, /Promise\.all/);
-  assert.match(hook,/revisionMode\?canonicalSubjects/);
-  assert.match(hook,/revisionMode\?canonicalQuadro/);
-  assert.match(editor,/versionReady=revisionMode\?!!revisionSnapshot&&!revisionStale/);
+import { pedagogicalSchedulerAdapter } from "../../src/lib/horarios/pedagogical-scheduler-adapter";
+const editor = readFileSync(new URL("../../src/components/institutional-access/DirectorTimetableEditor.tsx", import.meta.url), "utf8");
+test("a class without slots is readable and offers its times in place", () => {
+  assert.match(editor, /!snapshot\.slots\.length&&[^\n]*Este turno ainda não tem tempos\.[^\n]*setupTimes\(\)[^\n]*Definir tempos/);
+  assert.match(editor, /shiftOpen&&homeTurno&&<ShiftSlotsQuickEditor/);
 });
 test("no synthetic timetable slots or edits before configuration", () => {
-  assert.match(editor, /const horariosDisponiveis = slots;/);
-  assert.match(editor, /busy=\{[^\n]+!versionReady \|\| \(revisionMode&&!persistence.ready\) \|\| !totalSlots/);
-  assert.match(hook, /mapped\.unmapped \|\| missingDiscipline/);
+  const board = pedagogicalSchedulerAdapter([], []);
+  assert.deepEqual([board.tempos, board.slotLookup, board.grid], [[], {}, {}]);
+  assert.match(editor, /const canEdit=[^\n]*snapshot\.slots\.length>0&&snapshot\.subjects\.length>0&&!stale&&!unavailable/);
 });
-test("invalid discipline or grid responses are errors, not empty success", () => {
-  assert.match(hook, /!disciplinasRes\.json\?\.ok \|\| !Array\.isArray/);
-  assert.match(hook, /!quadroRes\.json\?\.ok \|\| !Array\.isArray/);
+test("an invalid editor response is an error, not an empty success", () => {
+  const contract = readFileSync(new URL("../../src/lib/horarios/timetable-editor-contract.ts", import.meta.url), "utf8");
+  assert.match(contract, /!Array\.isArray\([^)]*slots\)/);
+  assert.match(editor, /catch\(e\)\{setStale\(true\);setFailed\(true\)/);
 });

@@ -78,6 +78,13 @@ test("todos os consumidores operacionais delegam ao resolvedor canónico", () =>
   const reader = readFileSync(resolve(process.cwd(), "src/lib/professor/read-teacher-assignments.ts"), "utf8");
   const context = readFileSync(resolve(process.cwd(), "src/lib/professor/resolveProfessorAcademicContext.ts"), "utf8");
   assert.doesNotMatch(reader, /turma_disciplinas_professores/);
-  assert.match(context, /readTeacherAssignments/);
-  assert.match(context, /turma\.session_id !== turma\.ano_letivo_id/);
+  assert.match(context, /resolveProfessorAcademicContext/);
+  assert.match(context, /from "\.\/read-teacher-assignments"/);
+  assert.match(reader, /turma\.session_id !== turma\.ano_letivo_id/);
+});
+
+test("turmas arquivadas não entram no portal do professor (filtro backend)", () => {
+  const reader = readFileSync(resolve(process.cwd(), "src/lib/professor/read-teacher-assignments.ts"), "utf8");
+  assert.match(reader, /\.eq\('status_validacao', 'ativo'\)/);
+  assert.match(reader, /turma\.status_validacao !== 'ativo'/);
 });

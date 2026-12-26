@@ -1,11 +1,8 @@
 import { assertLegacyDocumentContract } from "@/lib/pedagogico/raa-document-contract"
 import { Readable } from "node:stream"
-import { renderNativePauta, useNativeProcessor } from "../runtime/native-processor-client"
 import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
-import { renderToBuffer, renderToStream, type DocumentProps } from "@react-pdf/renderer"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "~types/supabase"
-import { createElement, type ReactElement } from "react"
 import { applyKf2ListInvariants } from "@/lib/kf2"
 import { resolveModeloAvaliacao } from "@/lib/academico/avaliacao-utils"
 import { calculateMfdTransicao } from "@/lib/academico/raa-formulas"
@@ -17,7 +14,7 @@ import type {
   PautaAnualDisciplinaNotas,
   PautaAnualAlunoRow,
 } from "@/lib/pedagogico/pauta-anual-types"
-import { PautaAnualV1 } from "@/templates/pdf/ministerio/PautaAnualV1"
+import { renderPautaAnualPdf } from "@/lib/pedagogico/pauta-pdf"
 
 type Client = SupabaseClient<Database>
 
@@ -232,15 +229,13 @@ export async function buildPautaAnualPayload({
 }
 
 export async function renderPautaAnualStream(payload: PautaAnualPayload) {
-  if (useNativeProcessor()) return Readable.from([await renderNativePauta("pauta-anual", payload)])
-  const element = createElement(PautaAnualV1, payload) as unknown as ReactElement<DocumentProps>
-  return renderToStream(element)
+  return Readable.from([await renderPautaAnualBuffer(payload)])
 }
 
+// Geração no servidor com pdf-lib (pauta-pdf): o React-PDF falha no
+// Worker em produção e o processador nativo está desactivado.
 export async function renderPautaAnualBuffer(payload: PautaAnualPayload) {
-  if (useNativeProcessor()) return renderNativePauta("pauta-anual", payload)
-  const element = createElement(PautaAnualV1, payload) as unknown as ReactElement<DocumentProps>
-  return renderToBuffer(element)
+  return Buffer.from(await renderPautaAnualPdf(payload))
 }
 
 export async function buildPautaAnualModeloPayload({

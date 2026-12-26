@@ -40,12 +40,12 @@ test("Secretaria and document builders reuse protected selection",()=>{
  assert.match(read("app/api/secretaria/alunos/[id]/curriculo/route.ts"),/\.eq\("aluno_id",id\)/);
  assert.match(read("components/aluno/DossierSeccoes.tsx"),/canEditCurricular/);
  assert.match(read("lib/pedagogico/pauta-anual.ts"),/loadDocumentCurricularSelections\(supabase, escolaId, matriculaIds, true\)/);
- assert.match(read("lib/pedagogico/pauta-geral.ts"),/mac:"NF"/);
+ assert.match(read("lib/pedagogico/pauta-geral.ts"),/mac:\s*"NF"/);
  assert.match(read("lib/pedagogico/pauta-anual.ts"),/mfd:"NF"/);
 });
 
 test("professor grade sheet applies the same offering filter before loading grades",()=>{
- const route=readFileSync("src/app/api/professor/pauta/route.ts","utf8");
+ const route=readFileSync("src/lib/professor/pauta-get.ts","utf8");
  assert.match(route,/filterCurricularRoster\(supabase, escolaId, turmaDisciplina\.id, candidates\.map\(row => row\.id\)\)/);
  assert.match(route,/const matriculaRows = candidates\.filter\(row => eligible\.has\(row\.id\)\)/);
  assert.ok(route.indexOf("const eligible = await filterCurricularRoster") < route.indexOf("const matriculaIds = matriculaRows.map"));

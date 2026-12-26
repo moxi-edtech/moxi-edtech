@@ -39,6 +39,7 @@ test('sustained contention stays bounded; ineligible pathways never retry', asyn
 test('never replays stale state, permissions, network errors or a disconnected request', async () => {
   const errors = [
     { code: 'PT409', message: 'TEACHER_PROPOSAL_CHANGED' },
+    { code: 'PT409', message: 'HORARIO_SYNC_SLOT_UNRESOLVED' },
     { code: '40001', message: 'HORARIO_RETRY: recarregue' },
     { code: '42501', message: 'PEDAGOGICAL_ASSIGNMENT_ONLY' },
     { code: '504', message: 'upstream timeout' },
@@ -64,7 +65,7 @@ test('never replays stale state, permissions, network errors or a disconnected r
 test('canonical POST sends exactly one notification after contended success and none after a stale result', async () => {
   const source = readFileSync(new URL('../../src/lib/professores/atribuir-professor.server.ts', import.meta.url), 'utf8')
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  const init = runInThisContext('(function(require, exports) {' + compiled + '})')
+  const init = runInThisContext('(function(require, exports, process) {' + compiled + '})')
   const actor = 'a7000000-0000-4000-8000-000000000020'
   const teacher = 'a7000000-0000-4000-8000-000000000024'
   const school = 'a7000000-0000-4000-8000-000000000001'
@@ -74,7 +75,9 @@ test('canonical POST sends exactly one notification after contended success and 
     profiles: { role: 'diretor_pedagogico' }, professores: { id: teacher },
     turmas: { id: turma, nome: 'Turma de ensaio' }, curso_matriz: { disciplina_id: matrix },
   }
-  for (const scenario of ['transient', 'sustained', 'stale', 'joint-confirmation'] as const) {
+  for (const scenario of ['transient', 'sustained', 'stale', 'unresolved-slot', 'joint-pedagogical', 'joint-director', 'joint-denied'] as const) {
+    const joint = scenario.startsWith('joint-')
+    const role = scenario === 'joint-director' ? 'diretor' : 'diretor_pedagogico'
     const sent: unknown[] = []
     const invocations: { name: string; args: unknown }[] = []
     const permissions: string[] = []
@@ -82,8 +85,15 @@ test('canonical POST sends exactly one notification after contended success and 
     const dependencies: Record<string, unknown> = {
       'next/server': { NextResponse: { json: Response.json.bind(Response) } },
       zod: { z },
-      '@/lib/institutional-access/authority.server': { hasPedagogicalCapability: async () => { permissions.push('academic'); return true } },
-      '@/lib/escola/disciplinas': { authorizeTeacherManage: async () => { permissions.push('teacher'); return { allowed: false } } },
+      '@/lib/institutional-access/authority.server': {
+        hasPedagogicalCapability: async () => { permissions.push('academic'); return true },
+        readInstitutionalAuthority: async (_client: unknown, schoolId: string, actorId: string) => {
+          assert.equal(schoolId, school)
+          assert.equal(actorId, actor)
+          return { membershipRole: role, capabilities: scenario === 'joint-denied' ? ['teachers.assign'] : ['teachers.assign', 'schedules.sync_assignments'] }
+        },
+      },
+      '@/lib/escola/disciplinas': { authorizeTeacherManage: async () => { permissions.push('teacher'); return { allowed: scenario === 'joint-director' } } },
       '@/lib/tenant/resolveEscolaIdForUser': { resolveEscolaIdForUser: async () => school },
       '@/utils/formatters': { formatTurmaNomeHumano: () => '' },
       '@/lib/professores/joint-assignment': { jointRepairPlan: () => null },
@@ -103,6 +113,7 @@ test('canonical POST sends exactly one notification after contended success and 
           },
           rpc: async (name: string, args: unknown) => {
             invocations.push({ name, args })
+            if (scenario === 'unresolved-slot') return { data: null, error: { code: 'PT409', message: 'HORARIO_SYNC_SLOT_UNRESOLVED' } }
             if (scenario === 'stale') return { data: null, error: { code: 'PT409', message: 'TEACHER_PROPOSAL_CHANGED' } }
             if (scenario === 'transient' && invocations.length === 2) return { data: [{ mode: 'created', professor_profile_id: teacher }], error: null }
             return busy
@@ -110,17 +121,18 @@ test('canonical POST sends exactly one notification after contended success and 
         }),
       },
     }
-    init((key: string) => { assert.ok(key in dependencies, key); return dependencies[key] }, exports)
+    init((key: string) => { assert.ok(key in dependencies, key); return dependencies[key] }, exports, { env: { ...process.env, KLASSE_INSTITUTIONAL_PORTAL: scenario === 'joint-director' ? 'false' : 'true' } })
     assert.ok(exports.handleAtribuirProfessor)
     const request = new Request('https://app.example.test/api/atribuicao', {
       method: 'POST',
       body: JSON.stringify({ curso_matriz_id: matrix, professor_id: teacher,
-        ...(scenario === 'joint-confirmation' ? { confirmacao_ajuste_conjunto: 'a'.repeat(32) } : {}) }),
+        ...(joint ? { confirmacao_ajuste_conjunto: 'a'.repeat(32) } : {}) }),
     })
     const response = await exports.handleAtribuirProfessor(request, { escolaId: school, params: Promise.resolve({ id: turma }) })
     const body = await response.json()
-    assert.deepEqual(permissions.slice(0, 3), ['authenticated', 'teacher', 'academic'])
-    assert.equal(invocations.length, scenario === 'transient' ? 2 : scenario === 'sustained' ? 3 : 1)
+    assert.deepEqual(permissions, scenario === 'joint-director'
+      ? ['authenticated', 'teacher'] : ['authenticated', 'teacher', 'academic'])
+    assert.equal(invocations.length, scenario === 'transient' ? 2 : scenario === 'sustained' ? 3 : scenario === 'joint-denied' ? 0 : 1)
     assert.equal(sent.length, scenario === 'transient' ? 1 : 0)
     if (scenario === 'transient') {
       assert.equal(response.status, 200)
@@ -130,12 +142,16 @@ test('canonical POST sends exactly one notification after contended success and 
       assert.equal(response.status, 409)
       assert.equal(body.code, 'TEACHER_ASSIGNMENT_BUSY')
       assert.doesNotMatch(body.error, /proposta mudou/i)
+    } else if (scenario === 'unresolved-slot') {
+      assert.equal(response.status, 409)
+      assert.equal(body.code, 'HORARIO_SYNC_SLOT_UNRESOLVED')
+      assert.match(body.error, /reveja o quadro/i)
     } else if (scenario === 'stale') {
       assert.equal(response.status, 409)
       assert.match(body.error, /proposta mudou/i)
     } else {
       assert.equal(response.status, 409)
-      assert.equal(invocations[0].name, 'pedagogical_joint_coordinated_v1')
+      if (scenario !== 'joint-denied') assert.equal(invocations[0].name, 'pedagogical_joint_coordinated_v1')
     }
   }
 })

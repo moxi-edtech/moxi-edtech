@@ -1,0 +1,402 @@
+import { degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { createInstitutionalPdf } from "../pdf/documentTemplate";
+import { CABECALHO_GEOMETRIA } from "../pdf/cabecalhoDocumento";
+import type { PautaGeralPayload } from "./pauta-geral-types";
+import type { PautaAnualPayload } from "./pauta-anual-types";
+
+/**
+ * Pauta geral e pauta anual geradas no servidor com pdf-lib.
+ *
+ * O React-PDF (`renderToBuffer`/`renderToStream`) falha no runtime
+ * Cloudflare Worker em produção (mesma causa do horário, #796), por
+ * isso o servidor já não o usa nestes documentos. O desenho segue os
+ * templates ministeriais (PautaGeralV1/PautaAnualV1): A3 paisagem,
+ * cabeçalho institucional centrado com tutela do Ministério e
+ * província/município dos códigos canónicos, contexto académico,
+ * 18 alunos por página, assinaturas e «Local e Data» em cada página
+ * e rodapé oficial com a emissão. Dados e fórmulas vêm do payload —
+ * aqui só se desenha.
+ */
+
+export const PAUTA_ROWS_PER_PAGE = 18;
+
+const BORDA = rgb(0.122, 0.161, 0.216); // #1f2937 dos templates
+const FUNDO_CABECALHO = rgb(0.973, 0.98, 0.988); // #f8fafc
+const TEXTO = rgb(0.067, 0.094, 0.153); // #111827
+
+/**
+ * Helvetica (WinAnsi) não codifica tudo o que pode vir num nome;
+ * caracteres fora do conjunto são removidos em vez de fazer a
+ * geração falhar com um nome invulgar.
+ */
+const WIN_ANSI_EXTRA = new Set(["€", "‚", "ƒ", "„", "…", "†", "‡", "ˆ", "‰", "Š", "‹", "Œ", "Ž", "‘", "’", "“", "”", "•", "–", "—", "˜", "™", "š", "›", "œ", "ž", "Ÿ"]);
+function textoSeguro(valor: string): string {
+  return [...valor]
+    .filter((c) => {
+      const codigo = c.codePointAt(0) ?? 0;
+      return (codigo >= 0x20 && codigo <= 0x7e) || (codigo >= 0xa0 && codigo <= 0xff) || WIN_ANSI_EXTRA.has(c);
+    })
+    .join("");
+}
+
+function truncar(texto: string, font: PDFFont, size: number, maxWidth: number): string {
+  const limpo = textoSeguro(texto);
+  if (font.widthOfTextAtSize(limpo, size) <= maxWidth) return limpo;
+  let corte = limpo;
+  while (corte.length > 1 && font.widthOfTextAtSize(`${corte}…`, size) > maxWidth) {
+    corte = corte.slice(0, -1).trimEnd();
+  }
+  return `${corte}…`;
+}
+
+/** Parte em até `maxLinhas` linhas; o resto é truncado com reticências. */
+function quebrar(texto: string, font: PDFFont, size: number, maxWidth: number, maxLinhas: number): string[] {
+  const palavras = textoSeguro(texto).split(/\s+/).filter(Boolean);
+  const linhas: string[] = [];
+  let atual = "";
+  for (const palavra of palavras) {
+    const candidata = atual ? `${atual} ${palavra}` : palavra;
+    if (font.widthOfTextAtSize(candidata, size) <= maxWidth) {
+      atual = candidata;
+    } else if (linhas.length < maxLinhas - 1) {
+      if (atual) linhas.push(atual);
+      atual = palavra;
+    } else {
+      atual = truncar(`${atual} ${palavra}`, font, size, maxWidth);
+      break;
+    }
+  }
+  if (atual) linhas.push(truncar(atual, font, size, maxWidth));
+  return linhas.slice(0, maxLinhas);
+}
+
+type CelulaNota = { texto: string; negrito?: boolean };
+
+type PautaDesenho<Aluno> = {
+  titulo: string;
+  escola: string;
+  provincia?: string | null;
+  municipio?: string | null;
+  provinciaCodigo?: string | null;
+  municipioCodigo?: string | null;
+  emissao?: string | null;
+  local: string;
+  contexto: Array<{ rotulo: string; valor: string }>;
+  disciplinas: Array<{ id: string; nome: string; subRotulos?: string[] }>;
+  alunos: Aluno[];
+  /** Rótulos das subcolunas de cada disciplina (MAC/NPT/MT, MT1…MFD). */
+  subRotulos: string[];
+  notas: (aluno: Aluno, disciplinaId: string) => CelulaNota[];
+  numero: (aluno: Aluno) => number;
+  nome: (aluno: Aluno) => string;
+  idade: (aluno: Aluno) => string;
+  sexo: (aluno: Aluno) => string;
+  ultimaColuna: { rotulo: string; largura: number; valor: (aluno: Aluno) => string };
+  larguraNome: number;
+  alturaLinha: number;
+  /** Anual: nomes das disciplinas rodados, como no template. */
+  disciplinasRodadas: boolean;
+  temNF: boolean;
+};
+
+async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Array> {
+  const paginas: Aluno[][] = [];
+  for (let i = 0; i < cfg.alunos.length; i += PAUTA_ROWS_PER_PAGE) {
+    paginas.push(cfg.alunos.slice(i, i + PAUTA_ROWS_PER_PAGE));
+  }
+  if (paginas.length === 0) paginas.push([]);
+
+  return createInstitutionalPdf({
+    title: textoSeguro(cfg.titulo),
+    orientation: "landscape",
+    pageSize: "A3",
+    school: { name: textoSeguro(cfg.escola) },
+    cabecalho: {
+      tutela: "ministerio",
+      provincia: cfg.provincia ?? null,
+      municipio: cfg.municipio ?? null,
+      provinciaCodigo: cfg.provinciaCodigo ?? null,
+      municipioCodigo: cfg.municipioCodigo ?? null,
+      natureza: "oficial",
+      contexto: cfg.contexto.map((item) => ({ rotulo: item.rotulo, valor: textoSeguro(item.valor) })),
+    },
+    rodape: { natureza: "oficial", emissao: cfg.emissao ? textoSeguro(cfg.emissao) : null },
+    content: async ({ page, pdfDoc, width, height, contentStartY, font, boldFont }) => {
+      const lateral = CABECALHO_GEOMETRIA.lateral;
+      const larguraTabela = width - 2 * lateral;
+      const colNum = 28;
+      const colIdade = 36;
+      const colSexo = 32;
+      const colUltima = cfg.ultimaColuna.largura;
+      const areaDisciplinas =
+        larguraTabela - colNum - cfg.larguraNome - colIdade - colSexo - colUltima;
+      // Cada disciplina desenha os componentes do seu modelo efectivo
+      // (geral MAC/NPT/MT, técnico MAC/NPP/NPT/MT): a largura é
+      // proporcional ao número de subcolunas, nunca fixa por pauta.
+      const subRotulosDe = (disciplina: { subRotulos?: string[] }) =>
+        disciplina.subRotulos?.length ? disciplina.subRotulos : cfg.subRotulos;
+      const totalSubColunas = cfg.disciplinas.reduce(
+        (total, disciplina) => total + subRotulosDe(disciplina).length, 0,
+      );
+      const colNota = totalSubColunas ? areaDisciplinas / totalSubColunas : 0;
+      const colDisciplinaDe = (disciplina: { subRotulos?: string[] }) =>
+        colNota * subRotulosDe(disciplina).length;
+      const alturaCabecalho = cfg.disciplinasRodadas ? 106 : 48;
+      const alturaSubRotulos = 16;
+
+      const centrado = (p: PDFPage, texto: string, x: number, largura: number, y: number, size: number, fonte: PDFFont) => {
+        // Células estreitas (MT1/MFD com 14 disciplinas) encolhem a
+        // fonte antes de truncar: o rótulo nunca vira «M…».
+        let tamanho = size;
+        const limpo = textoSeguro(texto);
+        while (tamanho > 4 && fonte.widthOfTextAtSize(limpo, tamanho) > largura - 2) tamanho -= 0.5;
+        const t = truncar(limpo, fonte, tamanho, largura - 2);
+        p.drawText(t, { x: x + (largura - fonte.widthOfTextAtSize(t, tamanho)) / 2, y, size: tamanho, font: fonte, color: TEXTO });
+      };
+      const caixa = (p: PDFPage, x: number, yTopo: number, largura: number, altura: number, fundo = false) => {
+        p.drawRectangle({
+          x, y: yTopo - altura, width: largura, height: altura,
+          borderColor: BORDA, borderWidth: 0.7,
+          ...(fundo ? { color: FUNDO_CABECALHO } : {}),
+        });
+      };
+      const rotuloFixo = (p: PDFPage, texto: string, x: number, largura: number, yTopo: number) => {
+        const linhas = quebrar(texto, boldFont, 7, largura - 6, 2);
+        const yBase = yTopo - alturaCabecalho / 2 + ((linhas.length - 1) * 9) / 2 - 2.5;
+        linhas.forEach((linha, i) => centrado(p, linha, x, largura, yBase - i * 9, 7, boldFont));
+      };
+
+      const desenharPagina = (p: PDFPage, alunosPagina: Aluno[], yTopo: number) => {
+        let x = lateral;
+        // Cabeçalho da tabela
+        const fixas: Array<[string, number]> = [
+          ["Nº", colNum],
+          ["Nome Completo do Aluno", cfg.larguraNome],
+          ["Idade", colIdade],
+          ["Sexo", colSexo],
+        ];
+        for (const [rotulo, largura] of fixas) {
+          caixa(p, x, yTopo, largura, alturaCabecalho, true);
+          rotuloFixo(p, rotulo, x, largura, yTopo);
+          x += largura;
+        }
+        for (const disciplina of cfg.disciplinas) {
+          const colDisciplina = colDisciplinaDe(disciplina);
+          caixa(p, x, yTopo, colDisciplina, alturaCabecalho, true);
+          const alturaNome = alturaCabecalho - alturaSubRotulos;
+          if (cfg.disciplinasRodadas) {
+            const nome = truncar(disciplina.nome.toUpperCase(), font, 7, alturaNome - 8);
+            p.drawText(nome, {
+              x: x + colDisciplina / 2 + 2.5,
+              y: yTopo - alturaCabecalho + alturaSubRotulos + 4,
+              size: 7, font, color: TEXTO, rotate: degrees(90),
+            });
+          } else {
+            const linhas = quebrar(disciplina.nome, boldFont, 7, colDisciplina - 6, 2);
+            const yBase = yTopo - alturaNome / 2 + ((linhas.length - 1) * 9) / 2 - 2.5;
+            linhas.forEach((linha, i) => centrado(p, linha, x, colDisciplina, yBase - i * 9, 7, boldFont));
+          }
+          p.drawLine({
+            start: { x, y: yTopo - alturaNome }, end: { x: x + colDisciplina, y: yTopo - alturaNome },
+            thickness: 0.7, color: BORDA,
+          });
+          subRotulosDe(disciplina).forEach((rotulo, i) => {
+            const cx = x + i * colNota;
+            if (i > 0) {
+              p.drawLine({
+                start: { x: cx, y: yTopo - alturaNome }, end: { x: cx, y: yTopo - alturaCabecalho },
+                thickness: 0.7, color: BORDA,
+              });
+            }
+            centrado(p, rotulo, cx, colNota, yTopo - alturaCabecalho + 5, cfg.disciplinasRodadas ? 5.5 : 6.5, boldFont);
+          });
+          x += colDisciplina;
+        }
+        caixa(p, x, yTopo, colUltima, alturaCabecalho, true);
+        rotuloFixo(p, cfg.ultimaColuna.rotulo, x, colUltima, yTopo);
+
+        // Linhas dos alunos
+        let y = yTopo - alturaCabecalho;
+        for (const aluno of alunosPagina) {
+          const yTexto = y - cfg.alturaLinha / 2 - 2.5;
+          let cx = lateral;
+          caixa(p, cx, y, colNum, cfg.alturaLinha);
+          centrado(p, String(cfg.numero(aluno)).padStart(2, "0"), cx, colNum, yTexto, 7, font);
+          cx += colNum;
+          caixa(p, cx, y, cfg.larguraNome, cfg.alturaLinha);
+          p.drawText(truncar(cfg.nome(aluno), font, 7, cfg.larguraNome - 8), {
+            x: cx + 4, y: yTexto, size: 7, font, color: TEXTO,
+          });
+          cx += cfg.larguraNome;
+          caixa(p, cx, y, colIdade, cfg.alturaLinha);
+          centrado(p, cfg.idade(aluno), cx, colIdade, yTexto, 7, font);
+          cx += colIdade;
+          caixa(p, cx, y, colSexo, cfg.alturaLinha);
+          centrado(p, cfg.sexo(aluno), cx, colSexo, yTexto, 7, font);
+          cx += colSexo;
+          for (const disciplina of cfg.disciplinas) {
+            const colDisciplina = colDisciplinaDe(disciplina);
+            caixa(p, cx, y, colDisciplina, cfg.alturaLinha);
+            cfg.notas(aluno, disciplina.id).forEach((nota, i) => {
+              const nx = cx + i * colNota;
+              if (i > 0) {
+                p.drawLine({
+                  start: { x: nx, y }, end: { x: nx, y: y - cfg.alturaLinha },
+                  thickness: 0.7, color: BORDA,
+                });
+              }
+              centrado(p, nota.texto, nx, colNota, yTexto, 7, nota.negrito ? boldFont : font);
+            });
+            cx += colDisciplina;
+          }
+          caixa(p, cx, y, colUltima, cfg.alturaLinha);
+          centrado(p, cfg.ultimaColuna.valor(aluno), cx, colUltima, yTexto, 7, font);
+          y -= cfg.alturaLinha;
+        }
+
+        if (alunosPagina.length === 0) {
+          p.drawText("Não existem alunos neste documento.", {
+            x: lateral, y: y - 14, size: 8, font, color: TEXTO,
+          });
+          y -= 14;
+        }
+
+        // Legenda NF, local/data e assinaturas em cada página,
+        // como nos templates ministeriais.
+        let fy = y - 16;
+        if (cfg.temNF) {
+          p.drawText("NF — Não frequenta", { x: lateral, y: fy, size: 7, font, color: TEXTO });
+          fy -= 12;
+        }
+        p.drawText(
+          truncar(`Local e Data: ${cfg.local}, aos ____ de ____________ de 20__`, font, 7, larguraTabela),
+          { x: lateral, y: fy, size: 7, font, color: TEXTO },
+        );
+        const linhaAssinaturaY = fy - 26;
+        const rotulos = [
+          "O(A) Director(a) de Turma",
+          "O(A) Sub-director(a) Pedagógico(a)",
+          "O(A) Director(a) Geral",
+        ];
+        const larguraAssinatura = (larguraTabela - 2 * 24) / 3;
+        rotulos.forEach((rotulo, i) => {
+          const ax = lateral + i * (larguraAssinatura + 24);
+          p.drawLine({
+            start: { x: ax, y: linhaAssinaturaY }, end: { x: ax + larguraAssinatura, y: linhaAssinaturaY },
+            thickness: 0.7, color: BORDA,
+          });
+          centrado(p, rotulo, ax, larguraAssinatura, linhaAssinaturaY - 10, 7, font);
+        });
+      };
+
+      paginas.forEach((alunosPagina, indice) => {
+        if (indice === 0) {
+          desenharPagina(page, alunosPagina, contentStartY);
+        } else {
+          const nova = pdfDoc.addPage([width, height]);
+          desenharPagina(nova, alunosPagina, height - CABECALHO_GEOMETRIA.reservaTopo);
+        }
+      });
+    },
+  });
+}
+
+export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Array> {
+  const { metadata, disciplinas, alunos } = payload;
+  return desenharPauta({
+    titulo: `Pauta de Classificação do ${metadata.trimestre}º Trimestre`,
+    escola: metadata.escola,
+    provincia: metadata.provincia,
+    municipio: metadata.municipio,
+    provinciaCodigo: metadata.provinciaCodigo,
+    municipioCodigo: metadata.municipioCodigo,
+    emissao: metadata.emissao || null,
+    local: metadata.local,
+    contexto: [
+      { rotulo: "Ano lectivo", valor: metadata.anoLectivo },
+      { rotulo: "Curso", valor: metadata.curso },
+      { rotulo: "Classe", valor: metadata.classe },
+      { rotulo: "Turma", valor: metadata.turma },
+      { rotulo: "Turno", valor: metadata.turno },
+      { rotulo: "Trimestre", valor: `${metadata.trimestre}º` },
+    ],
+    disciplinas: disciplinas.map((disciplina) => ({
+      ...disciplina,
+      subRotulos: [...(disciplina.componentes?.length ? disciplina.componentes : ["MAC", "NPT"]), "MT"],
+    })),
+    alunos,
+    subRotulos: ["MAC", "NPT", "MT"],
+    notas: (aluno, disciplinaId) => {
+      const disciplina = disciplinas.find((item) => item.id === disciplinaId);
+      const componentes = disciplina?.componentes?.length ? disciplina.componentes : ["MAC", "NPT"];
+      const notas = aluno.disciplinas[disciplinaId] ?? { mac: "-", npt: "-", mt: "-" };
+      const valor = (codigo: string) =>
+        notas.componentes?.[codigo] ??
+        (codigo === "MAC" ? notas.mac : codigo === "NPP" ? notas.npp ?? "-" : codigo === "NPT" ? notas.npt : "-");
+      return [
+        ...componentes.map((codigo) => ({ texto: String(valor(codigo)) })),
+        { texto: String(notas.mt), negrito: true },
+      ];
+    },
+    numero: (aluno) => aluno.numero,
+    nome: (aluno) => aluno.nome,
+    idade: (aluno) => String(aluno.idade),
+    sexo: (aluno) => aluno.sexo,
+    ultimaColuna: { rotulo: "Obs.", largura: 58, valor: (aluno) => aluno.obs || "-" },
+    larguraNome: 205,
+    alturaLinha: 24,
+    disciplinasRodadas: false,
+    temNF: alunos.some((aluno) =>
+      Object.values(aluno.disciplinas).some(
+        (nota) => nota.mac === "NF" || nota.npp === "NF" || nota.npt === "NF" || nota.mt === "NF" ||
+          Object.values(nota.componentes ?? {}).includes("NF"),
+      ),
+    ),
+  });
+}
+
+export function renderPautaAnualPdf(payload: PautaAnualPayload): Promise<Uint8Array> {
+  const { metadata, disciplinas, alunos, qualitativa = false } = payload;
+  return desenharPauta({
+    titulo: "Pauta Final de Classificação",
+    escola: metadata.escola,
+    provincia: metadata.provincia,
+    municipio: metadata.municipio,
+    provinciaCodigo: metadata.provinciaCodigo,
+    municipioCodigo: metadata.municipioCodigo,
+    emissao: metadata.emissao || null,
+    local: metadata.local,
+    contexto: [
+      { rotulo: "Ano lectivo", valor: metadata.anoLectivo },
+      { rotulo: "Curso", valor: metadata.curso },
+      { rotulo: "Classe", valor: metadata.classe },
+      { rotulo: "Turma", valor: metadata.turma },
+      { rotulo: "Turno", valor: metadata.turno },
+    ],
+    disciplinas,
+    alunos,
+    subRotulos: ["MT1", "MT2", "MT3", qualitativa ? "S / NS" : "MFD"],
+    notas: (aluno, disciplinaId) => {
+      const notas = aluno.disciplinas[disciplinaId];
+      return [
+        { texto: String(notas?.mt1 ?? "-") },
+        { texto: String(notas?.mt2 ?? "-") },
+        { texto: String(notas?.mt3 ?? "-") },
+        { texto: String(notas?.mfd ?? "-"), negrito: true },
+      ];
+    },
+    numero: (aluno) => aluno.numero,
+    nome: (aluno) => aluno.nome,
+    idade: (aluno) => String(aluno.idade),
+    sexo: (aluno) => aluno.sexo,
+    ultimaColuna: { rotulo: "Resultado Final", largura: 72, valor: (aluno) => aluno.resultado_final },
+    larguraNome: 195,
+    alturaLinha: 20,
+    disciplinasRodadas: true,
+    temNF: alunos.some((aluno) =>
+      Object.values(aluno.disciplinas).some(
+        (nota) => nota.mt1 === "NF" || nota.mt2 === "NF" || nota.mt3 === "NF" || nota.mfd === "NF",
+      ),
+    ),
+  });
+}

@@ -35,7 +35,7 @@ export function revisionStateLabel(estado: ProvaRevisao["estado"] | null | undef
 export function revisionErrorMessage(code: string | undefined, message: string | undefined): string | null {
   switch (message) {
     case "provas_revisao_disabled":
-      return "A edição de provas publicadas ainda não está activa nesta escola.";
+      return "A edição desta prova não está disponível.";
     case "prova_ja_realizada":
       return "Esta prova já foi realizada e já não pode ser alterada.";
     case "revisao_inexistente":

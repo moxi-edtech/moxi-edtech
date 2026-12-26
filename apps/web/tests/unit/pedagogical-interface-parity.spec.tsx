@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import {renderToStaticMarkup} from "react-dom/server";
 import {pedagogicalSchedulerAdapter,applyPedagogicalGrid} from "../../src/lib/horarios/pedagogical-scheduler-adapter";
 import {HorariosWorkspace} from "../../src/components/escola/horarios/HorariosWorkspace";
-import {SchedulerBoard,timetableSubjectColours,TimetableEditorActions,timetableProgress,placeSelectedInGrid,planRepeatDay,planFillFreeSlots,nextTimetableSlotKey} from "../../src/components/escola/horarios/SchedulerBoard";
+import {SchedulerBoard,timetableSubjectColours,TimetableEditorActions,timetableProgress,placeSelectedInGrid,planRepeatDay,planFillFreeSlots,missingLessons,nextTimetableSlotKey,commonTimetableRange} from "../../src/components/escola/horarios/SchedulerBoard";
 import {mapCopiedDistribution,timetableRevisionPayload,timetableSource} from "../../src/lib/horarios/timetable-editor-contract";
 import {TimetableEditingTools,TimetableUndoRedo} from "../../src/components/escola/horarios/TimetableEditingTools";
 import {generateTimetableDraft} from "../../src/lib/horarios/generate-timetable-draft";
@@ -112,9 +112,8 @@ test("shared toolbar exposes only explicitly provided actions",()=>{
  assert.match(editable,/Gerar horário/);assert.match(editable,/Guardar rascunho/);assert.match(editable,/Publicar horário/);
 });
 
-test("both roles mount the same editing tools and immutable revision transport",()=>{
- const dg=source("components/escola/horarios/HorarioEditor.tsx"),dp=source("components/institutional-access/DirectorTimetableEditor.tsx");
- for(const editor of [dg,dp]){
+test("the single editor mounts every editing tool and immutable revision transport",()=>{
+ for(const editor of [source("components/institutional-access/DirectorTimetableEditor.tsx")]){
   for(const component of ["TimetableEditingTools","TimetableCopyDialog","TimetableHistoryDialog","ImportHorarioDialog"])assert.ok(editor.includes("<"+component),component);
   assert.match(editor,/await readTimetableEditor\(/);
   assert.match(editor,/await saveTimetableRevision\(/);
@@ -157,6 +156,17 @@ test("horários N2: clique-para-colocar, progresso honesto, lote sem substituir 
  const fill=planFillFreeSlots({grid,diasSemana:["Segunda","Terça","Quarta"],tempoIds:["t1","t2"],aulaId:"math",slotLookup:lookup});
  assert.deepEqual(fill.changes.map(c=>c.slotKey),["Segunda-t2","Terça-t2","Quarta-t1"]);
  assert.equal(fill.grid["Terça-t1"],"bio");
+ // com carga definida: só os que faltam, no dia com menos aulas da disciplina
+ const semana=["Segunda","Terça","Quarta"],horas=["t1","t2","t3"],tudo=Object.fromEntries(semana.flatMap(d=>horas.map(t=>[`${d}-${t}`,`${d}-${t}`])));
+ const colocar=(missing:number|null,extra={})=>planFillFreeSlots({grid:{"Segunda-t1":"math"},diasSemana:semana,tempoIds:horas,aulaId:"math",slotLookup:tudo,missing,...extra}).changes.map(c=>c.slotKey);
+ assert.deepEqual(colocar(2),["Terça-t1","Quarta-t1"]);
+ assert.deepEqual(colocar(4),["Segunda-t2","Terça-t1","Terça-t2","Quarta-t1"]);
+ assert.deepEqual(colocar(0),[]);assert.equal(colocar(null).length,8,"sem carga não se inventa um limite");
+ assert.deepEqual(colocar(3,{canUseSlot:(key:string)=>key.startsWith("Quarta")&&key!=="Quarta-t1"}),["Quarta-t2","Quarta-t3"],"não força o que não cabe");
+ assert.deepEqual([missingLessons({temposAlocados:2,temposTotal:5}),missingLessons({temposAlocados:6,temposTotal:5}),missingLessons({temposAlocados:2,temposTotal:5,missingLoad:true}),missingLessons({temposAlocados:2,temposTotal:0})],[3,0,null,null]);
+ // repetir o dia também pára na carga de cada disciplina
+ const repetir=(falta:Record<string,number|null>)=>planRepeatDay({grid:{"Segunda-t1":"math","Segunda-t2":"bio"},diasSemana:semana,tempoIds:horas,sourceDay:"Segunda",slotLookup:tudo,missingOf:id=>falta[id]}).changes.map(c=>c.slotKey);
+ assert.deepEqual(repetir({math:1,bio:null}),["Terça-t1","Terça-t2","Quarta-t2"]);assert.deepEqual(repetir({math:0,bio:0}),[]);
  // setas saltam tempos inexistentes e param na fronteira
  const rows=[["Segunda-t1","Terça-t1",null],["Segunda-t2",null,"Quarta-t2"]];
  assert.equal(nextTimetableSlotKey(rows,"Segunda-t1","right"),"Terça-t1");
@@ -169,7 +179,16 @@ test("horários N2: quadro mostra progresso e lote com prévia, sem sucesso fing
  const board=pedagogicalSchedulerAdapter(slots,lessons);
  const markup=renderToStaticMarkup(<SchedulerBoard externalActions {...board} aulas={subjects.map(s=>({id:s.id,disciplina:s.nome,sigla:s.nome.slice(0,3),professor:s.professor,professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga,temposAlocados:0}))} onGridChange={()=>{}} onUndo={()=>{}} onRedo={()=>{}} canUndo canRedo/>);
  assert.match(markup,/1\/2 tempos/);
- assert.match(markup,/Repetir este dia/);
- assert.match(markup,/Preencher tempos livres/);
+ assert.match(markup,/Repetir este dia \(\d+\)/);
+ // Só aparece o que serve agora: preencher precisa de uma disciplina na mão; retirar, de uma aula a ser arrastada.
+ assert.doesNotMatch(markup,/Preencher tempos livres|Largue aqui para retirar/);
  assert.match(markup,/aria-pressed="false"/);
+});
+
+test("horários: a hora comum fica na barra lateral, mesmo com dias diferentes",()=>{
+ const tempo={labelDefault:"Tempo 1",horariosPorDia:{Segunda:"07:30 - 08:15","Terça":"07:30–08:15",Quarta:"08:00–08:45"}};
+ assert.equal(commonTimetableRange(tempo,["Segunda","Terça","Quarta"]),"07:30–08:15");
+ // O intervalo de um dia não decide a hora da aula.
+ assert.equal(commonTimetableRange({...tempo,intervalosPorDia:{Segunda:true,"Terça":true}},["Segunda","Terça","Quarta"]),"08:00–08:45");
+ assert.equal(commonTimetableRange({labelDefault:"07:30 - 08:15"},["Segunda"]),"07:30–08:15");
 });

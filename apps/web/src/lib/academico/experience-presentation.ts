@@ -246,8 +246,11 @@ export function reopeningStatusLabel(status: string | null | undefined, expiraEm
   switch ((status ?? "").trim().toUpperCase()) {
     case "PENDENTE":
       return expired ? "Pedido com prazo terminado" : "Aguarda decisão";
-    case "APROVADO":
-      return expired ? "Autorização com prazo terminado" : "Aprovado pela escola";
+    case "APROVADO": {
+      if (expired) return "Autorização com prazo terminado";
+      const ate = expiraEm ? new Intl.DateTimeFormat("pt-AO",{dateStyle:"short",timeStyle:"short",timeZone:"Africa/Luanda"}).format(new Date(expiraEm)) : null;
+      return ate ? `Aprovado pela escola · válido até ${ate}` : "Aprovado pela escola";
+    }
     case "REJEITADO":
       return "Pedido rejeitado";
     case "EXPIRADO":
@@ -268,34 +271,31 @@ function scopeText(scope: ReopeningScope): string {
   return parts.join(" · ");
 }
 
-/**
- * Impact shown before confirming an approval or a revocation, so the
- * decision is never confirmed without its scope and its limits.
- */
-export function reopeningDecisionImpact(decision: ReopeningDecision, scope: ReopeningScope, duracaoHoras?: number): string {
-  const ambito = scopeText(scope);
-  if (decision === "APROVADO") {
-    const prazo = duracaoHoras ? ` durante ${duracaoHoras} hora(s) a partir da aprovação` : " dentro do prazo aprovado";
-    return `Aprovar autoriza apenas ${ambito}${prazo}. Não altera nenhuma nota nem o calendário. O lançamento só fica disponível se a atribuição do professor estiver activa neste âmbito; essa confirmação é feita pelo servidor quando o professor abre a pauta.`;
-  }
-  if (decision === "EXPIRADO") {
-    return `Revogar termina já a autorização de ${ambito}. As notas já guardadas não são apagadas, mas o professor deixa de poder lançar ou corrigir neste âmbito.`;
-  }
-  return `Rejeitar fecha o pedido de ${ambito} sem autorizar lançamento. O professor vê o motivo da decisão.`;
+function horasLabel(duracaoHoras?: number): string {
+  if (!duracaoHoras) return "";
+  return duracaoHoras === 1 ? "1 hora" : `${duracaoHoras} horas`;
 }
 
-/**
- * Success wording after the server confirms a decision. Approval is
- * administrative; effective entry still depends on the server confirming
- * the exact scope when the teacher opens the grade sheet.
- */
-export function reopeningDecisionConfirmed(decision: ReopeningDecision, duracaoHoras?: number): string {
+/** One factual line before confirming: who, which turma/disciplina, how long. */
+export function reopeningDecisionImpact(decision: ReopeningDecision, scope: ReopeningScope, duracaoHoras?: number, expiraEm?: string | null): string {
+  const ambito = scopeText(scope);
   if (decision === "APROVADO") {
-    const prazo = duracaoHoras ? ` por ${duracaoHoras} hora(s)` : "";
-    return `Aprovação registada${prazo}. Isto não garante por si só o lançamento: o professor confirma na pauta se a autorização está disponível para a sua atribuição actual.`;
+    const ate = expiraEm ? new Intl.DateTimeFormat("pt-AO",{dateStyle:"short",timeStyle:"short",timeZone:"Africa/Luanda"}).format(new Date(expiraEm)) : null;
+    const prazo = ate ? `, válido até ${ate}` : duracaoHoras ? `, durante ${horasLabel(duracaoHoras)}` : "";
+    return `Aprovar a reabertura para ${ambito}${prazo}. O professor é avisado com esta validade.`;
   }
-  if (decision === "EXPIRADO") return "Revogação registada. O professor já não pode lançar neste âmbito.";
-  return "Rejeição registada. O professor vê o motivo da decisão.";
+  if (decision === "EXPIRADO") return `Revogar a autorização de ${ambito}.`;
+  return `Rejeitar o pedido de ${ambito}. O professor vê o motivo.`;
+}
+
+/** Short confirmation after the decision is saved, like the lesson plans. */
+export function reopeningDecisionConfirmed(decision: ReopeningDecision, duracaoHoras?: number, expiraEm?: string | null): string {
+  if (decision === "APROVADO") {
+    const ate = expiraEm ? new Intl.DateTimeFormat("pt-AO",{dateStyle:"short",timeStyle:"short",timeZone:"Africa/Luanda"}).format(new Date(expiraEm)) : null;
+    return ate ? `Reabertura aprovada · válido até ${ate}.` : `Reabertura aprovada${duracaoHoras ? ` por ${horasLabel(duracaoHoras)}` : ""}.`;
+  }
+  if (decision === "EXPIRADO") return "Autorização revogada.";
+  return "Pedido rejeitado. O professor vê o motivo.";
 }
 
 /**

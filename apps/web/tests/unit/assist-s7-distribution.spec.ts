@@ -223,7 +223,7 @@ test("ambient keeps snapshot guards, title/detail and school/year preservation",
 
 test("every known finding code has a tested disposition, none unverified", () => {
   assert.equal(new Set(KNOWN_SETUP_FINDING_CODES).size, KNOWN_SETUP_FINDING_CODES.length, "códigos duplicados");
-  assert.equal(KNOWN_SETUP_FINDING_CODES.length, 41);
+  assert.equal(KNOWN_SETUP_FINDING_CODES.length, 42);
   for (const code of KNOWN_SETUP_FINDING_CODES) {
     const disposition = setupFindingDisposition(code);
     assert.notEqual(disposition.owner, "unverified", code);
@@ -253,14 +253,18 @@ test("ambient kind map never crosses portal fences", () => {
   assert.deepEqual(AMBIENT_RESOLUTION_KINDS.timetables, ["timetables"]);
 });
 
-test("AppShell enables the host only on setup-fence portals, never director presentation", async () => {
+test("AppShell enables the host on setup-fence portals and Direcção (academic projection)", async () => {
   const { readFileSync } = await import("node:fs");
   const shell = readFileSync(new URL("../../src/components/layout/klasse/AppShell.tsx", import.meta.url), "utf8");
   const enabled = /enabled=\{([^}]+)\}/.exec(shell)?.[1] ?? "";
   for (const role of ["operacoes", "admin", "secretaria", "financeiro"]) {
     assert.ok(enabled.includes(`navRole === "${role}"`), role);
   }
-  assert.ok(enabled.includes("!directorPresentation"));
+  assert.ok(!enabled.includes("!directorPresentation"));
+  assert.ok(!AMBIENT_RESOLUTION_KINDS.direccao.includes("prices"));
+  assert.ok(!AMBIENT_RESOLUTION_KINDS.direccao.includes("financial-start"));
+  assert.ok(!AMBIENT_RESOLUTION_KINDS.direccao.includes("banking"));
+  assert.ok(AMBIENT_RESOLUTION_KINDS.direccao.includes("grades-launch"));
   assert.ok(enabled.includes("!staleDirectionScope"));
   assert.ok(!enabled.includes("professor") && !enabled.includes("aluno"));
   // Escola/ano preservados na montagem do host.

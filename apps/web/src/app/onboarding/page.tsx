@@ -3,6 +3,7 @@
 "use client";
 
 import { SchoolContactsFields } from "@/components/super-admin/SchoolContactsFields";
+import { PROVINCES, municipalitiesOfProvince } from "@/lib/documentos/territorialMunicipalities";
 import { onboardingCoursesSchema } from "@/lib/crm/onboarding-courses";
 import { OnboardingCourses, type CourseDraft } from "@/components/onboarding/OnboardingCourses";
 import { schoolContactsSchema, type SchoolContact } from "@/lib/crm/school-contacts";
@@ -41,6 +42,8 @@ interface FormData {
   escola_morada: string;
   escola_municipio: string;
   escola_provincia: string;
+  escola_municipio_codigo: string;
+  escola_provincia_codigo: string;
   escola_tel: string;
   escola_email: string;
   director_nome: string;
@@ -73,28 +76,7 @@ const CLASSES_INICIAL: ClasseConfig[] = [
   { id: "9",   nome: "9ª Classe", nivel: "ESG", activa: true },
 ];
 
-const MUNICIPIOS_POR_PROVINCIA: Record<string, string[]> = {
-  "Bengo": ["Ambriz", "Bula Atumba", "Dande", "Dembos", "Nambuangongo", "Pango Aluquém"],
-  "Benguela": ["Balombo", "Baía Farta", "Benguela", "Bocoio", "Catumbela", "Chongorói", "Cubal", "Ganda", "Lobito"],
-  "Bié": ["Andulo", "Camacupa", "Catabola", "Chinguar", "Chitembo", "Cuemba", "Cunhinga", "Kuito", "Nharea"],
-  "Cabinda": ["Belize", "Buco-Zau", "Cabinda", "Cacongo"],
-  "Cuando Cubango": ["Calai", "Cuangar", "Cuchi", "Cuito Cuanavale", "Dirico", "Mavinga", "Menongue", "Nancova", "Rivungo"],
-  "Cuanza Norte": ["Ambaca", "Banga", "Bolongongo", "Cambambe", "Cazengo", "Golungo Alto", "Lucala", "Ngonguembo", "Quiculungo", "Samba Caju"],
-  "Cuanza Sul": ["Amboim", "Cassongue", "Cela", "Conda", "Ebo", "Libolo", "Mussende", "Porto Amboim", "Quibala", "Quilenda", "Seles", "Sumbe"],
-  "Cunene": ["Cahama", "Cuanhama", "Curoca", "Cuvelai", "Namacunde", "Ombadja"],
-  "Huambo": ["Bailundo", "Caála", "Catchiungo", "Ecunha", "Huambo", "Londuimbali", "Longonjo", "Mungo", "Tchicala Tcholoanga", "Tchindjenje", "Ukuma"],
-  "Huíla": ["Caconda", "Cacula", "Caluquembe", "Chiange", "Chibia", "Chicomba", "Chipindo", "Cuvango", "Humpata", "Jamba", "Lubango", "Matala", "Quilengues", "Quipungo"],
-  "Luanda": ["Belas", "Cacuaco", "Cazenga", "Icolo e Bengo", "Kilamba Kiaxi", "Luanda", "Maianga", "Quissama", "Rangel", "Talatona", "Viana"],
-  "Lunda Norte": ["Cambulo", "Capenda Camulemba", "Caungula", "Chitato", "Cuango", "Cuilo", "Lubalo", "Lucapa", "Lóvua", "Xá-Muteba"],
-  "Lunda Sul": ["Cacolo", "Dala", "Muconda", "Saurimo"],
-  "Malanje": ["Cacuso", "Calandula", "Cambundi-Catembo", "Cangandala", "Caombo", "Cuaba Nzogo", "Cunda-dia-Baze", "Kiwaba Nzoji", "Luquembo", "Malanje", "Marimba", "Massango", "Mucari", "Quela", "Quirima"],
-  "Moxico": ["Camanongue", "Cameia", "Cazombo", "Luau", "Luena", "Luchazes", "Lumbala N'guimbo", "Léua"],
-  "Namibe": ["Bibala", "Camucuio", "Moçâmedes", "Tombwa", "Virei"],
-  "Uíge": ["Alto Cauale", "Ambuila", "Bembe", "Buengas", "Bungo", "Damba", "Maquela do Zombo", "Mucaba", "Negage", "Puri", "Quimbele", "Quitexe", "Songo", "Uíge"],
-  "Zaire": ["Cuimba", "M'Banza Kongo", "Noqui", "Nzeto", "Soyo", "Tomboco"],
-};
-
-const PROVINCIAS = Object.keys(MUNICIPIOS_POR_PROVINCIA);
+// Províncias/municípios: catálogo Lei 8/25 (21/326), códigos canónicos.
 
 const PLANOS_INTERESSE: Array<{
   value: PlanoInteresse;
@@ -127,7 +109,7 @@ function currentOnboardingSchoolYear(now = new Date()): string {
 
 const FORM_INICIAL: FormData = {
   escola_nome: "", escola_nif: "", escola_abrev: "", escola_codigo: "",
-  escola_morada: "", escola_municipio: "", escola_provincia: "Luanda",
+  escola_morada: "", escola_municipio: "", escola_provincia: "", escola_municipio_codigo: "", escola_provincia_codigo: "",
   escola_tel: "", escola_email: "",
   director_nome: "", director_tel: "",
   ano_letivo: currentOnboardingSchoolYear(),
@@ -550,16 +532,19 @@ function OnboardingContent() {
                 <div>
                   <Label required>Província</Label>
                   <Select
-                    value={form.escola_provincia}
+                    value={form.escola_provincia_codigo}
                     onChange={e => {
-                      update("escola_provincia", e.target.value);
+                      const prov = PROVINCES.find((item) => item.code === e.target.value);
+                      update("escola_provincia_codigo", e.target.value);
+                      update("escola_provincia", prov?.name ?? "");
                       update("escola_municipio", "");
+                      update("escola_municipio_codigo", "");
                     }}
                   >
                     <option value="">Seleccionar...</option>
-                    {PROVINCIAS.map((provincia) => (
-                      <option key={provincia} value={provincia}>
-                        {provincia}
+                    {PROVINCES.map((provincia) => (
+                      <option key={provincia.code} value={provincia.code}>
+                        {provincia.name}
                       </option>
                     ))}
                   </Select>
@@ -567,13 +552,17 @@ function OnboardingContent() {
                 <div>
                   <Label required>Município</Label>
                   <Select
-                    value={form.escola_municipio}
-                    onChange={e => update("escola_municipio", e.target.value)}
+                    value={form.escola_municipio_codigo}
+                    onChange={e => {
+                      const mun = municipalitiesOfProvince(form.escola_provincia_codigo).find((item) => item.code === e.target.value);
+                      update("escola_municipio_codigo", e.target.value);
+                      update("escola_municipio", mun?.municipality ?? "");
+                    }}
                   >
                     <option value="">Seleccionar...</option>
-                    {(MUNICIPIOS_POR_PROVINCIA[form.escola_provincia] ?? []).map((municipio) => (
-                      <option key={municipio} value={municipio}>
-                        {municipio}
+                    {municipalitiesOfProvince(form.escola_provincia_codigo).map((municipio) => (
+                      <option key={municipio.code} value={municipio.code}>
+                        {municipio.municipality}
                       </option>
                     ))}
                   </Select>

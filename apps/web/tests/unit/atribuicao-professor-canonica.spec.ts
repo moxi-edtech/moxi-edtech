@@ -12,7 +12,6 @@ const proposals = read("src/app/api/escola/[id]/admin/setup/teacher-proposals/ro
 const picker = read("src/components/professores/TeacherAssignmentQuickPicker.tsx");
 const modal = read("src/components/secretaria/TurmaAtribuirProfessoresModal.tsx");
 const professoresPage = read("src/app/escola/[id]/(portal)/professores/page.tsx");
-const horarioEditor = read("src/components/escola/horarios/HorarioEditor.tsx");
 const directorEditor = read("src/components/institutional-access/DirectorTimetableEditor.tsx");
 
 test("atribuição: uma só implementação, passagem única, sem auto-proxy", () => {
@@ -85,7 +84,7 @@ test("página Professores: uma leitura de disciplinas e bulk sem bootstrap compl
 });
 
 test("quadro: selector na célula, sem botão duplicado no topo", () => {
-  for (const editor of [horarioEditor, directorEditor]) {
+  for (const editor of [directorEditor]) {
     // The picker is anchored to the cell that requested it.
     assert.match(editor, /teacherPicker=\{teacherResolution\?\.slotKey\?\{slotKey:teacherResolution\.slotKey,content:teacherPicker\}:null\}/);
     assert.match(editor, /onRequestProfessor=.*requestTeacherAssignment\(aula\.id,slotKey\)/);
@@ -97,11 +96,14 @@ test("quadro: selector na célula, sem botão duplicado no topo", () => {
   assert.match(picker, /row\?\.currentProfessorId\?"Trocar professor":"Atribuir docente"/);
   assert.doesNotMatch(picker, /Pesquisar professor|Ver opções|Actual: /);
   assert.match(picker, /A verificar aula conjunta/);
-  assert.match(picker, /repair\?"Juntar e ajustar":joint\?"Confirmar aula conjunta"/);
+  assert.match(picker, /repair\?\.alteracoes\.length\?"Juntar e ajustar":joint\?"Confirmar aula conjunta"/);
   assert.match(picker, /row\?\.currentProfessorId\?"Trocar professor":"Atribuir professor"/);
-  assert.match(modal, /singleRetry.repair\?"Juntar e ajustar":"Confirmar aula conjunta"/);
-  assert.match(picker, /body\.apenas_verificar_conflito!==true/);
-  assert.match(picker, /signal:controller\.signal/);
+  assert.match(modal, /singleRetry\.repair\?\.alteracoes\.length\?"Juntar e ajustar":"Confirmar aula conjunta"/);
+  // Opening or refreshing the proposal must be read-only, even for a
+  // professor whose conflict was only found during confirmation.
+  const previewEffect = picker.slice(picker.indexOf("if(!row||row.currentProfessorId"), picker.indexOf("function selectTeacher"));
+  assert.match(previewEffect, /body:JSON\.stringify\(\{\.\.\.body,apenas_verificar_conflito:true\}\),signal:controller\.signal/);
+  assert.doesNotMatch(previewEffect, /confirmacao_ajuste_conjunto|onSaved\(/);
   assert.match(picker, /min-h-11 w-full/);
 });
 

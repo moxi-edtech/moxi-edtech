@@ -36,11 +36,11 @@ assert pages(empty) >= 1
 for file in all_files:
     text = output("pdftotext", "-layout", str(file), "-")
     assert "LISTA NOMINAL DE ALUNOS" in text, file.name
-    assert "Ano letivo: 2025/2026" in text, file.name
+    assert "Ano lectivo: 2025/2026" in text, file.name
     assert "Modo:" in text, file.name
     assert "Página 1 de" in text, file.name
     assert "Assinatura da Direcção" in text, file.name
-    assert "Gerado pelo KLASSE | Sistema de Gestão Escolar Inteligente | www.klasse.ao" in text, file.name
+    assert "KLASSE · PLATAFORMA DE GESTÃO ESCOLAR · WWW.KLASSE.AO" in text, file.name
     expected_school = "IDENTIDADE ESCOLAR FICTICIA" if file in logo_files else "INSTITUTO FICTÍCIO DE TESTES"
     assert expected_school in re.sub(r"\\s+", " ", text), file.name
     if file == empty:
@@ -61,7 +61,7 @@ for file in all_files:
     for page_no in range(1, pages(file) + 1):
         single_page = output("pdftotext", "-f", str(page_no), "-l", str(page_no), str(file), "-")
         assert expected_school in re.sub(r"\\s+", " ", single_page), (file.name, page_no, "header")
-        assert "Gerado pelo KLASSE | Sistema de Gestão Escolar Inteligente | www.klasse.ao" in single_page, (file.name, page_no, "brand")
+        assert "KLASSE · PLATAFORMA DE GESTÃO ESCOLAR · WWW.KLASSE.AO" in single_page, (file.name, page_no, "brand")
         assert "Página " + str(page_no) + " de " in single_page, (file.name, page_no, "footer")
     if file == sensitive:
         assert "INFORMAÇÃO SENSÍVEL" in text and "BI-TESTE" in text
@@ -84,12 +84,19 @@ for file in all_files:
             school_bottom = max(
                 float(w.attrib["yMax"]) for w in words if float(w.attrib["yMin"]) < title_top
             )
-            assert school_top >= 20 and title_top - school_bottom >= 12, (
+            assert school_top >= 20 and title_top - school_bottom >= 8, (
                 file.name, "header spacing", school_top, school_bottom, title_top
             )
-            if file != logo_wide:  # cabeçalho de uma linha: centro do nome e do logótipo
-                school_center = (school_top + float(school_word.attrib["yMax"])) / 2
-                assert abs(school_center - 55) <= 10, (file.name, "vertical alignment", school_center)
+            # Cabeçalho institucional centrado: a linha do nome da
+            # escola está centrada na página (logótipo acima, tutela
+            # e escola ao centro), não alinhada à esquerda.
+            page_width = float(page_el.attrib["width"])
+            school_line = [w for w in words if abs(float(w.attrib["yMin"]) - school_top) < 2]
+            line_center = (min(float(w.attrib["xMin"]) for w in school_line)
+                           + max(float(w.attrib["xMax"]) for w in school_line)) / 2
+            assert abs(line_center - page_width / 2) <= 12, (
+                file.name, "centred header", line_center, page_width / 2
+            )
         w = float(page_el.attrib["width"])
         h = float(page_el.attrib["height"])
         for word in page_el.findall(".//x:word", ns):
@@ -136,14 +143,14 @@ for file in (geral, geral_vazio):
         "Classe",
         "Bolsa",
         "Assinatura da Direcção",
-        "Gerado pelo KLASSE | Sistema de Gestão Escolar Inteligente | www.klasse.ao",
+        "KLASSE · PLATAFORMA DE GESTÃO ESCOLAR · WWW.KLASSE.AO",
         "Página 1 de",
     ]:
         assert fragment in text, (file.name, fragment)
     for page_no in range(1, pages(file) + 1):
         page_text = output("pdftotext", "-f", str(page_no), "-l", str(page_no), str(file), "-")
         assert "IDENTIDADE ESCOLAR FICTICIA" in page_text, (file.name, "header", page_no)
-        assert "Gerado pelo KLASSE" in page_text, (file.name, "footer", page_no)
+        assert "KLASSE · PLATAFORMA DE GESTÃO ESCOLAR · WWW.KLASSE.AO" in page_text, (file.name, "footer", page_no)
         assert "Página " + str(page_no) + " de " in page_text, (file.name, "pagination", page_no)
 
     # Verificar as margens reais de cada palavra no PDF gerado.

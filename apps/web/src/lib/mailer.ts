@@ -21,31 +21,6 @@ export const EMAIL_TEMPLATES = [
 export type EmailTemplateId = (typeof EMAIL_TEMPLATES)[number]['id']
 
 export function getTemplatePreview(id: EmailTemplateId, args: any = {}) {
-  const brand = getBranding()
-  const signatureHtml = `
-    <div style="margin-top: 40px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-family: sans-serif;">
-      <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px;">
-        ${brand.logoUrl ? `<img src="${brand.logoUrl}" alt="${brand.name}" style="height: 24px; width: auto;" />` : ''}
-        <span style="font-size: 16px; font-weight: 700; color: #0f172a;">${brand.name}</span>
-      </div>
-      <p style="margin: 0; font-size: 13px; color: #475569; font-weight: 600;">David Chocaliye</p>
-      <p style="margin: 0; font-size: 12px; color: #64748b;">MOXI SOLUÇÕES, (SU), LDA</p>
-      <div style="margin-top: 12px; font-size: 11px; color: #94a3b8;">
-        ${brand.supportEmail ? `Suporte: <a href="mailto:${brand.supportEmail}" style="color: #1F6B3B; text-decoration: none;">${brand.supportEmail}</a>` : ''}
-        <br />© 2026 Moxi Soluções. Todos os direitos reservados.
-      </div>
-    </div>
-  `
-
-  const wrapInLayout = (content: string) => `
-    <div style="background-color: #f8fafc; padding: 40px 20px; font-family: sans-serif;">
-      <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; border: 1px solid #eaeaea; padding: 32px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-        ${content}
-        ${signatureHtml}
-      </div>
-    </div>
-  `
-
   switch (id) {
     case 'onboarding':
       return buildOnboardingEmail({
@@ -87,7 +62,7 @@ export function getTemplatePreview(id: EmailTemplateId, args: any = {}) {
     case 'partnership_invite':
       return {
         subject: 'KLASSE · Proposta de Parceria',
-        html: wrapInLayout(`
+        html: buildKlasseEmailHtml({ title: 'Proposta de Parceria', bodyHtml: `
           <div style="line-height: 1.6; color: #334155; font-size: 15px;">
             <p>Olá <strong>[Nome]</strong>, tudo bem?</p>
             <p>Seguindo a nossa conversa sobre a <strong>KLASSE</strong>, estou enviando os documentos para formalizarmos a nossa parceria estratégica.</p>
@@ -96,7 +71,7 @@ export function getTemplatePreview(id: EmailTemplateId, args: any = {}) {
             <p>Dê uma olhada com calma e, se tiver qualquer dúvida, é só me chamar. Podemos marcar um papo rápido para alinhar os próximos passos.</p>
             <p>Estamos ansiosos para ter você no time!</p>
           </div>
-        `),
+        ` }),
         text: 'Olá, seguem os documentos para parceria KLASSE.'
       }
     default:
@@ -151,6 +126,45 @@ export async function sendMail({
   }
 }
 
+/**
+ * Layout único dos e-mails KLASSE (mesma forma do template Auth de reset):
+ * cartão em tabela 560px, marca verde, acção dourada, rodapé comum.
+ * Tabelas + estilos inline: é o que clientes de e-mail renderizam igual.
+ */
+export function buildKlasseEmailHtml(args: {
+  title: string
+  /** HTML já escapado pelo chamador. Alternativa: `text`. */
+  bodyHtml?: string
+  /** Texto simples: parágrafos por linha em branco, URLs clicáveis, tudo escapado. */
+  text?: string
+  action?: { label: string; url: string } | null
+  footerNote?: string | null
+}): string {
+  const brand = getBranding()
+  const body = args.bodyHtml ?? textToEmailHtml(args.text ?? '')
+  const action = args.action?.url
+    ? `<p style="margin:24px 0;text-align:center;"><a href="${escapeHtml(args.action.url)}" style="display:inline-block;background:#E3B23C;color:#020617;text-decoration:none;padding:12px 24px;border-radius:12px;font-weight:bold;font-size:14px;">${escapeHtml(args.action.label)}</a></p>`
+    : ''
+  const header = brand.logoUrl
+    ? `<img src="${escapeHtml(brand.logoUrl)}" alt="${escapeHtml(brand.name)}" style="height:32px;width:auto;" />`
+    : `<span style="color:#1F6B3B;font-size:24px;font-weight:bold;letter-spacing:0.5px;">${escapeHtml(brand.name)}</span>`
+  return `<!doctype html><html lang="pt"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head><body style="margin:0;background:#f8fafc;color:#020617;font-family:Arial,Helvetica,sans-serif;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;"><tr><td align="center" style="padding:24px 12px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;"><tr><td style="padding:28px;"><p style="margin:0 0 24px;">${header}</p><h1 style="font-size:22px;line-height:1.3;color:#1F6B3B;margin:0 0 16px;">${escapeHtml(args.title)}</h1><div style="font-size:15px;line-height:1.6;color:#334155;">${body}</div>${action}<p style="border-top:1px solid #e2e8f0;padding-top:16px;margin:24px 0 0;color:#475569;font-size:12px;line-height:1.6;">${args.footerNote ? `${escapeHtml(args.footerNote)}<br />` : ''}KLASSE · Plataforma de Gestão Escolar · <a href="https://www.klasse.ao" style="color:#1F6B3B;text-decoration:none;">www.klasse.ao</a>${brand.supportEmail ? `<br />Suporte: <a href="mailto:${escapeHtml(brand.supportEmail)}" style="color:#1F6B3B;text-decoration:none;">${escapeHtml(brand.supportEmail)}</a>` : ''}<br />© 2026 Moxi Soluções. Todos os direitos reservados.</p></td></tr></table></td></tr></table></body></html>`
+}
+
+function textToEmailHtml(text: string): string {
+  return text
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
+    .map((paragraph) => {
+      const escaped = escapeHtml(paragraph)
+        .replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" style="color:#1F6B3B;font-weight:600;">$1</a>')
+        .replace(/\n/g, '<br />')
+      return `<p style="margin:0 0 12px;">${escaped}</p>`
+    })
+    .join('')
+}
+
 export function buildOnboardingEmail(args: { escolaNome: string; onboardingUrl: string; adminEmail: string; adminNome?: string; plano?: string | null | undefined }) {
   const { onboardingUrl, adminNome, plano, escolaNome } = args
   const brand = getBranding()
@@ -194,38 +208,17 @@ export function buildInviteEmail(args: {
     safeOnboardingUrl ? `Aceitar convite: ${safeOnboardingUrl}` : '',
   ].filter(Boolean).join('\n')
 
-  const buttonHtml = safeOnboardingUrl
-    ? `<a href="${safeOnboardingUrl}" style="display:inline-block; background:#E3B23C; color:#020617; text-decoration:none; padding:12px 24px; border-radius:12px; font-weight:700; font-size:14px;">Entrar no KLASSE</a>`
-    : ''
-
-  const html = `
-  <div style="background-color:#f8fafc; margin:0; padding:24px 8px; font-family:Helvetica, Arial, sans-serif;">
-    <div style="border:1px solid #eaeaea; border-radius:16px; margin:40px auto; padding:20px; max-width:465px; background-color:#ffffff; box-shadow:0 1px 4px rgba(15,23,42,0.08); line-height:1.6; color:#0f172a;">
-      <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px; justify-content:center;">
-        ${brand.logoUrl ? `<img src="${brand.logoUrl}" alt="${escapeHtml(brand.name)}" style="height:32px;" />` : ''}
-        <span style="font-size:20px; font-weight:700;">${escapeHtml(displayBrand)}</span>
-      </div>
-      <h2 style="margin:0 0 12px 0; font-size:22px; color:#020617; text-align:center;">Convite para ${escapeHtml(escolaNome)}</h2>
-      ${convidadoNome ? `<p style="margin:0 0 8px 0;">Olá, <strong>${escapeHtml(convidadoNome)}</strong>.</p>` : '<p style="margin:0 0 8px 0;">Olá,</p>'}
-      <p style="margin:0 0 8px 0; color:#475569;">Você foi convidado para operar no centro <strong>${escapeHtml(escolaNome)}</strong> através da plataforma <strong>${escapeHtml(displayBrand)}</strong>.</p>
-      ${guidance.cargo ? `<p style="margin:0 0 8px 0; color:#475569;">Sua função: <strong>${escapeHtml(guidance.cargo)}</strong></p>` : ''}
-      ${guidance.portal ? `<p style="margin:0 0 8px 0; color:#475569;">Acesso via: <strong>${escapeHtml(guidance.portal)}</strong></p>` : ''}
-      ${guidance.tasks.length > 0 ? `
-      <div style="margin:14px 0 8px 0; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; background:#f8fafc;">
-        <p style="margin:0 0 8px 0; color:#334155; font-size:13px; font-weight:700;">Seu Checklist de Onboarding</p>
-        <ul style="margin:0; padding-left:18px; color:#475569; font-size:13px;">
-          ${guidance.tasks.map((task) => `<li style="margin:0 0 6px 0;">${escapeHtml(task)}</li>`).join('')}
-        </ul>
-      </div>
-      ` : ''}
-      ${buttonHtml ? `<div style="text-align:center; margin:24px 0;">${buttonHtml}</div>` : ''}
-      <hr style="border:0; border-top:1px solid #e2e8f0; margin:24px 0;" />
-      <p style="margin:0; font-size:12px; color:#64748b;">Este e-mail foi enviado para ${escapeHtml(convidadoEmail)}.</p>
-      ${brand.supportEmail ? `<p style="margin:8px 0 0 0; font-size:12px; color:#64748b;">Suporte: <a href="mailto:${escapeHtml(brand.supportEmail)}">${escapeHtml(brand.supportEmail)}</a></p>` : ''}
-      <p style="margin:10px 0 0 0; font-size:12px; color:#64748b;">© 2026 Moxi Soluções. Todos os direitos reservados.</p>
-    </div>
-  </div>
-  `
+  const html = buildKlasseEmailHtml({
+    title: `Convite para ${escolaNome}`,
+    bodyHtml: `
+      ${convidadoNome ? `<p style="margin:0 0 12px;">Olá, <strong>${escapeHtml(convidadoNome)}</strong>.</p>` : '<p style="margin:0 0 12px;">Olá,</p>'}
+      <p style="margin:0 0 12px;">Você foi convidado para operar no centro <strong>${escapeHtml(escolaNome)}</strong> através da plataforma <strong>${escapeHtml(displayBrand)}</strong>.</p>
+      ${guidance.cargo ? `<p style="margin:0 0 12px;">Sua função: <strong>${escapeHtml(guidance.cargo)}</strong></p>` : ''}
+      ${guidance.portal ? `<p style="margin:0 0 12px;">Acesso via: <strong>${escapeHtml(guidance.portal)}</strong></p>` : ''}
+      ${guidance.tasks.length > 0 ? `<div style="margin:14px 0;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;background:#f8fafc;"><p style="margin:0 0 8px;font-size:13px;font-weight:700;color:#334155;">Seu Checklist de Onboarding</p><ul style="margin:0;padding-left:18px;font-size:13px;">${guidance.tasks.map((task) => `<li style="margin:0 0 6px;">${escapeHtml(task)}</li>`).join('')}</ul></div>` : ''}`,
+    action: safeOnboardingUrl ? { label: 'Entrar no KLASSE', url: safeOnboardingUrl } : null,
+    footerNote: `Este e-mail foi enviado para ${convidadoEmail}.`,
+  })
   return { subject, html, text }
 }
 
@@ -363,23 +356,11 @@ export function buildResetPasswordEmail(args: { resetUrl: string; expiresEm?: st
     expiresEm ? `Este link expira em ${expiresEm}.` : '',
   ].filter(Boolean).join('\n')
 
-  const html = `
-  <div style="background-color:#f8fafc; margin:0; padding:24px 8px; font-family:Helvetica, Arial, sans-serif;">
-    <div style="border:1px solid #eaeaea; border-radius:16px; margin:40px auto; padding:20px; max-width:465px; background-color:#ffffff; box-shadow:0 1px 4px rgba(15,23,42,0.08); line-height:1.6; color:#0f172a;">
-      <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px; justify-content:center;">
-        ${brand.logoUrl ? `<img src="${brand.logoUrl}" alt="${escapeHtml(brand.name)}" style="height:32px;" />` : ''}
-        <span style="font-size:20px; font-weight:700;">${escapeHtml(brand.name)}</span>
-      </div>
-      <h2 style="margin:0 0 12px 0; font-size:22px; color:#020617; text-align:center;">Redefinir senha</h2>
-      <p style="margin:0 0 8px 0; color:#475569;">Recebemos um pedido para redefinir sua senha no ${escapeHtml(brand.name)}.</p>
-      ${safeResetUrl ? `<div style="text-align:center; margin:24px 0;"><a href="${safeResetUrl}" style="display:inline-block; background:#E3B23C; color:#020617; text-decoration:none; padding:12px 24px; border-radius:12px; font-weight:700; font-size:14px;">Redefinir senha</a></div>` : ''}
-      ${expiresEm ? `<p style="margin:0 0 8px 0; font-size:13px; color:#475569;">Este link expira em <strong>${escapeHtml(expiresEm)}</strong>.</p>` : ''}
-      <hr style="border:0; border-top:1px solid #e2e8f0; margin:24px 0;" />
-      ${brand.supportEmail ? `<p style="margin:0; font-size:12px; color:#64748b;">Suporte: <a href="mailto:${escapeHtml(brand.supportEmail)}">${escapeHtml(brand.supportEmail)}</a></p>` : ''}
-      <p style="margin:10px 0 0 0; font-size:12px; color:#64748b;">© 2026 Moxi Soluções. Todos os direitos reservados.</p>
-    </div>
-  </div>
-  `
+  const html = buildKlasseEmailHtml({
+    title: 'Redefinir senha',
+    bodyHtml: `<p style="margin:0 0 12px;">Recebemos um pedido para redefinir sua senha no ${escapeHtml(brand.name)}.</p>${expiresEm ? `<p style="margin:0;font-size:13px;">Este link expira em <strong>${escapeHtml(expiresEm)}</strong>.</p>` : ''}`,
+    action: safeResetUrl ? { label: 'Redefinir senha', url: safeResetUrl } : null,
+  })
   return { subject, html, text }
 }
 
@@ -455,24 +436,17 @@ export function buildBillingEmail(args: { escolaNome: string; destinatarioEmail:
     dashboardUrl && !boletoUrl ? `Você também pode acessar o painel financeiro: ${dashboardUrl}` : '',
   ].filter(Boolean).join('\n')
 
-  const html = `
-  <div style="font-family: Inter,system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif; line-height:1.6; color:#0f172a;">
-    <div style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
-      ${brand.logoUrl ? `<img src="${brand.logoUrl}" alt="${escapeHtml(brand.name)}" style="height:28px;" />` : ''}
-      <span style="font-size:18px; font-weight:700;">${escapeHtml(brand.name)}</span>
-    </div>
-    <h2 style="margin:0 0 12px 0; font-size:20px;">Cobrança</h2>
-    ${destinatarioNome ? `<p style=\"margin:0 0 8px 0;\">Olá, <strong>${escapeHtml(destinatarioNome)}</strong>.</p>` : ''}
-    <p style="margin:0 0 8px 0;">Segue a cobrança referente à escola <strong>${escapeHtml(escolaNome)}</strong>.</p>
-    ${valor ? `<p style=\"margin:0 0 8px 0; color:#475569;\">Valor: <strong>${escapeHtml(valor)}</strong></p>` : ''}
-    ${vencimento ? `<p style=\"margin:0 0 8px 0; color:#475569;\">Vencimento: <strong>${escapeHtml(vencimento)}</strong></p>` : ''}
-    ${actionUrl ? `<p style=\"margin:0 0 16px 0;\"><a href=\"${actionUrl}\" style=\"display:inline-block; background:${brand.primaryColor}; color:#fff; text-decoration:none; padding:10px 16px; border-radius:8px; font-weight:600;\">Visualizar Cobrança</a></p>` : ''}
-    ${dashboardUrl && !boletoUrl ? `<p style=\"margin:8px 0 0 0; font-size:14px; color:#475569;\">Ou acesse o painel financeiro: <a href=\"${dashboardUrl}\">${dashboardUrl}</a></p>` : ''}
-    <hr style="margin:24px 0; border:0; border-top:1px solid #e2e8f0;" />
-    <p style="margin:0; font-size:12px; color:#64748b;">Este e-mail foi enviado para ${escapeHtml(destinatarioEmail)}.</p>
-    ${brand.supportEmail ? `<p style=\"margin:8px 0 0 0; font-size:12px; color:#64748b;\">Suporte: <a href=\"mailto:${escapeHtml(brand.supportEmail)}\">${escapeHtml(brand.supportEmail)}</a></p>` : ''}
-  </div>
-  `
+  const html = buildKlasseEmailHtml({
+    title: 'Cobrança',
+    bodyHtml: `
+      ${destinatarioNome ? `<p style="margin:0 0 12px;">Olá, <strong>${escapeHtml(destinatarioNome)}</strong>.</p>` : ''}
+      <p style="margin:0 0 12px;">Segue a cobrança referente à escola <strong>${escapeHtml(escolaNome)}</strong>.</p>
+      ${valor ? `<p style="margin:0 0 12px;">Valor: <strong>${escapeHtml(valor)}</strong></p>` : ''}
+      ${vencimento ? `<p style="margin:0 0 12px;">Vencimento: <strong>${escapeHtml(vencimento)}</strong></p>` : ''}
+      ${dashboardUrl && !boletoUrl ? `<p style="margin:0;font-size:14px;">Ou acesse o painel financeiro: <a href="${escapeHtml(dashboardUrl)}" style="color:#1F6B3B;font-weight:600;">${escapeHtml(dashboardUrl)}</a></p>` : ''}`,
+    action: actionUrl ? { label: 'Visualizar Cobrança', url: actionUrl } : null,
+    footerNote: `Este e-mail foi enviado para ${destinatarioEmail}.`,
+  })
   return { subject, html, text }
 }
 
@@ -491,28 +465,18 @@ export function buildCredentialsEmail(args: { nome?: string | null; email: strin
     senha_temp ? `Por segurança, altere sua senha após o primeiro acesso.` : '',
   ].filter(Boolean).join('\n')
 
-  const html = `
-  <div style="background-color:#f8fafc; margin:0; padding:24px 8px; font-family:Helvetica, Arial, sans-serif;">
-    <div style="border:1px solid #eaeaea; border-radius:16px; margin:40px auto; padding:20px; max-width:465px; background-color:#ffffff; box-shadow:0 1px 4px rgba(15,23,42,0.08); line-height:1.6; color:#0f172a;">
-      <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px; justify-content:center;">
-        ${brand.logoUrl ? `<img src="${brand.logoUrl}" alt="${escapeHtml(brand.name)}" style="height:32px;" />` : ''}
-        <span style="font-size:20px; font-weight:700;">${escapeHtml(brand.name)}</span>
-      </div>
-      <h2 style="margin:0 0 12px 0; font-size:22px; color:#020617; text-align:center;">Seus dados de acesso</h2>
-      ${nome ? `<p style="margin:0 0 8px 0;">Olá, <strong>${escapeHtml(nome)}</strong>.</p>` : '<p style="margin:0 0 8px 0;">Olá,</p>'}
-      <p style="margin:0 0 8px 0; color:#475569;">Suas credenciais foram configuradas${escolaNome ? ` para a escola <strong>${escapeHtml(escolaNome)}</strong>` : ''}.</p>
-      <p style="margin:0 0 8px 0; color:#475569;">Login: <strong>${escapeHtml(email)}</strong></p>
-      ${numero_processo_login ? `<p style="margin:0 0 8px 0; color:#475569;">Número de processo (login): <strong>${escapeHtml(numero_processo_login)}</strong></p>` : ''}
-      ${senha_temp ? `<p style="margin:0 0 8px 0; color:#475569;">Senha temporária: <strong>${escapeHtml(senha_temp)}</strong></p>` : ''}
-      ${safeLoginUrl ? `<div style="text-align:center; margin:24px 0;"><a href="${safeLoginUrl}" style="display:inline-block; background:#E3B23C; color:#020617; text-decoration:none; padding:12px 24px; border-radius:12px; font-weight:700; font-size:14px;">Entrar no KLASSE</a></div>` : ''}
-      ${senha_temp ? `<p style="margin:0 0 8px 0; font-size:13px; color:#334155;">Por segurança, altere sua senha após o primeiro acesso.</p>` : ''}
-      <hr style="border:0; border-top:1px solid #e2e8f0; margin:24px 0;" />
-      <p style="margin:0; font-size:12px; color:#64748b;">Este e-mail foi enviado para ${escapeHtml(email)}.</p>
-      ${brand.supportEmail ? `<p style="margin:8px 0 0 0; font-size:12px; color:#64748b;">Suporte: <a href="mailto:${escapeHtml(brand.supportEmail)}">${escapeHtml(brand.supportEmail)}</a></p>` : ''}
-      <p style="margin:10px 0 0 0; font-size:12px; color:#64748b;">© 2026 Moxi Soluções. Todos os direitos reservados.</p>
-    </div>
-  </div>
-  `
+  const html = buildKlasseEmailHtml({
+    title: 'Seus dados de acesso',
+    bodyHtml: `
+      ${nome ? `<p style="margin:0 0 12px;">Olá, <strong>${escapeHtml(nome)}</strong>.</p>` : '<p style="margin:0 0 12px;">Olá,</p>'}
+      <p style="margin:0 0 12px;">Suas credenciais foram configuradas${escolaNome ? ` para a escola <strong>${escapeHtml(escolaNome)}</strong>` : ''}.</p>
+      <p style="margin:0 0 12px;">Login: <strong>${escapeHtml(email)}</strong></p>
+      ${numero_processo_login ? `<p style="margin:0 0 12px;">Número de processo (login): <strong>${escapeHtml(numero_processo_login)}</strong></p>` : ''}
+      ${senha_temp ? `<p style="margin:0 0 12px;">Senha temporária: <strong>${escapeHtml(senha_temp)}</strong></p>` : ''}
+      ${senha_temp ? '<p style="margin:0;font-size:13px;">Por segurança, altere sua senha após o primeiro acesso.</p>' : ''}`,
+    action: safeLoginUrl ? { label: 'Entrar no KLASSE', url: safeLoginUrl } : null,
+    footerNote: `Este e-mail foi enviado para ${email}.`,
+  })
   return { subject, html, text }
 }
 
@@ -536,30 +500,17 @@ export function buildAffiliateCredentialsEmail(args: {
     "Guarde estas credenciais em local seguro.",
   ].filter(Boolean).join("\n")
 
-  const html = `
-  <div style="background-color:#f8fafc; margin:0; padding:24px 8px; font-family:Helvetica, Arial, sans-serif;">
-    <div style="border:1px solid #eaeaea; border-radius:16px; margin:40px auto; padding:20px; max-width:465px; background-color:#ffffff; box-shadow:0 1px 4px rgba(15,23,42,0.08); line-height:1.6; color:#0f172a;">
-      <div style="display:flex; align-items:center; gap:12px; margin-bottom:16px; justify-content:center;">
-        ${brand.logoUrl ? `<img src="${brand.logoUrl}" alt="${escapeHtml(brand.name)}" style="height:32px;" />` : ""}
-        <span style="font-size:20px; font-weight:700;">${escapeHtml(brand.name)}</span>
-      </div>
-      <h2 style="margin:0 0 12px 0; font-size:22px; color:#020617; text-align:center;">Portal de Parceiros</h2>
-      ${nome ? `<p style="margin:0 0 8px 0;">Olá, <strong>${escapeHtml(nome)}</strong>.</p>` : '<p style="margin:0 0 8px 0;">Olá,</p>'}
-      <p style="margin:0 0 8px 0; color:#475569;">Seu acesso ao Portal de Parceiros foi criado.</p>
-      ${safePortalUrl ? `<p style="margin:0 0 8px 0; color:#475569;">Portal: <a href="${safePortalUrl}">${escapeHtml(safePortalUrl)}</a></p>` : ""}
-      <div style="margin:16px 0; border:1px solid #e2e8f0; border-radius:12px; padding:14px; background:#f8fafc;">
-        <p style="margin:0 0 8px 0; color:#334155;">Código: <strong>${escapeHtml(codigo)}</strong></p>
-        <p style="margin:0; color:#334155;">PIN: <strong>${escapeHtml(pin)}</strong></p>
-      </div>
-      ${safePortalUrl ? `<div style="text-align:center; margin:24px 0;"><a href="${safePortalUrl}" style="display:inline-block; background:#E3B23C; color:#020617; text-decoration:none; padding:12px 24px; border-radius:12px; font-weight:700; font-size:14px;">Entrar no Portal</a></div>` : ""}
-      <p style="margin:0 0 8px 0; font-size:13px; color:#334155;">Guarde estas credenciais em local seguro.</p>
-      <hr style="border:0; border-top:1px solid #e2e8f0; margin:24px 0;" />
-      <p style="margin:0; font-size:12px; color:#64748b;">Este e-mail foi enviado para ${escapeHtml(email)}.</p>
-      ${brand.supportEmail ? `<p style="margin:8px 0 0 0; font-size:12px; color:#64748b;">Suporte: <a href="mailto:${escapeHtml(brand.supportEmail)}">${escapeHtml(brand.supportEmail)}</a></p>` : ""}
-      <p style="margin:10px 0 0 0; font-size:12px; color:#64748b;">© 2026 Moxi Soluções. Todos os direitos reservados.</p>
-    </div>
-  </div>
-  `
+  const html = buildKlasseEmailHtml({
+    title: 'Portal de Parceiros',
+    bodyHtml: `
+      ${nome ? `<p style="margin:0 0 12px;">Olá, <strong>${escapeHtml(nome)}</strong>.</p>` : '<p style="margin:0 0 12px;">Olá,</p>'}
+      <p style="margin:0 0 12px;">Seu acesso ao Portal de Parceiros foi criado.</p>
+      ${safePortalUrl ? `<p style="margin:0 0 12px;">Portal: <a href="${escapeHtml(safePortalUrl)}" style="color:#1F6B3B;font-weight:600;">${escapeHtml(safePortalUrl)}</a></p>` : ''}
+      <div style="margin:16px 0;border:1px solid #e2e8f0;border-radius:12px;padding:14px;background:#f8fafc;"><p style="margin:0 0 8px;">Código: <strong>${escapeHtml(codigo)}</strong></p><p style="margin:0;">PIN: <strong>${escapeHtml(pin)}</strong></p></div>
+      <p style="margin:0;font-size:13px;">Guarde estas credenciais em local seguro.</p>`,
+    action: safePortalUrl ? { label: 'Entrar no Portal', url: safePortalUrl } : null,
+    footerNote: `Este e-mail foi enviado para ${email}.`,
+  })
 
   return { subject, html, text }
 }

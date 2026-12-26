@@ -5,11 +5,18 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
 import { ACADEMIC_ACTION_ROLES } from "@/lib/portal-actions/academic";
+import { dispatchDirectorNotificacao } from "@/lib/notificacoes/dispatchDirectorNotificacao";
+import { resolveReopeningExpiry, REOPENING_VALIDITY_ERROR, formatExpiryLuanda } from "@/lib/academico/reopening-validity";
+import { signalCommittedPushNotifications } from "@/lib/notificacoes/signalCommittedPushNotifications";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 const ROLES = ACADEMIC_ACTION_ROLES;
-const Body = z.object({ id: z.string().uuid(), status: z.enum(["APROVADO", "REJEITADO", "EXPIRADO"]), motivo_decisao: z.string().trim().min(5).max(1000), duracao_horas: z.number().int().min(1).max(24).optional(), review_revision:z.string().regex(/^[a-f0-9]{32}$/).optional() });
+const Validity = z.union([
+  z.object({ tipo: z.literal("preset"), horas: z.union([z.literal(1), z.literal(4), z.literal(24)]) }),
+  z.object({ tipo: z.literal("ate"), expiraEm: z.string().datetime() }),
+]);
+const Body = z.object({ id: z.string().uuid(), status: z.enum(["APROVADO", "REJEITADO", "EXPIRADO"]), motivo_decisao: z.string().trim().min(5).max(1000), validade: Validity.optional(), duracao_horas: z.union([z.literal(1), z.literal(4), z.literal(24)]).optional(), review_revision:z.string().regex(/^[a-f0-9]{32}$/).optional() });
 
 export async function GET(req: Request) {
   const supabase = await supabaseServerTyped<any>();
@@ -90,15 +97,38 @@ export async function PATCH(req: Request) {
   }
   if(parsed.data.status==="APROVADO"){
     if(!parsed.data.review_revision)return NextResponse.json({ok:false,error:"Abra a pauta antes de aprovar."},{status:409});
-    const {data:item,error}=await supabase.rpc("approve_reviewed_reopening_v1",{
+    const validity = parsed.data.validade ?? (parsed.data.duracao_horas ? { tipo:"preset" as const, horas:parsed.data.duracao_horas } : null);
+    const expiry = validity ? resolveReopeningExpiry(validity) : null;
+    if(!expiry)return NextResponse.json({ok:false,error:REOPENING_VALIDITY_ERROR},{status:400});
+    const {data:requestRow}=await supabase.from("excecoes_pauta").select("user_id").eq("id",parsed.data.id).eq("escola_id",escolaId).maybeSingle();
+    let {data:item,error}=await supabase.rpc("approve_reviewed_reopening_v2",{
       p_school:escolaId,p_request:parsed.data.id,p_revision:parsed.data.review_revision,
-      p_reason:parsed.data.motivo_decisao,p_hours:parsed.data.duracao_horas??24
+      p_reason:parsed.data.motivo_decisao,p_expira_em:expiry.toISOString()
     });
-    if(error||!item?.id)return NextResponse.json({ok:false,error:error?.code==="42501"?"Não tem autorização para esta decisão.":"A pauta ou o pedido mudou, ou está a ser actualizado. Consulte novamente."},{status:error?.code==="42501"?403:409});
+    // Pré-SQL: presets até 24h usam a v1 instalada; data própria exige a v2.
+    if(error && validity?.tipo==="preset" && (error.code==="PGRST202"||error.code==="42883")){
+      ({data:item,error}=await supabase.rpc("approve_reviewed_reopening_v1",{
+        p_school:escolaId,p_request:parsed.data.id,p_revision:parsed.data.review_revision,
+        p_reason:parsed.data.motivo_decisao,p_hours:validity.horas
+      }));
+    }
+    if(error||!item?.id)return NextResponse.json({ok:false,error:error?.code==="42501"?"Não tem autorização para esta decisão.":error?.code==="22023"?REOPENING_VALIDITY_ERROR:"A pauta ou o pedido mudou, ou está a ser actualizado. Consulte novamente."},{status:error?.code==="42501"?403:error?.code==="22023"?400:409});
+    const ate=formatExpiryLuanda(item.expira_em);
+    await dispatchDirectorNotificacao({supabase,escolaId,key:"REABERTURA_DECIDIDA",params:{decisao:"APROVADO",validadeAte:ate},actorId:auth.user.id,agrupamentoSufixo:parsed.data.id}).catch(()=>null);
+    if(requestRow?.user_id && requestRow.user_id!==auth.user.id){
+      try{
+        const {data:evento}=await supabase.from("eventos").insert({escola_id:escolaId,tipo:"notas.reabertura_decidida",payload:{request_id:parsed.data.id,expira_em:item.expira_em},actor_id:auth.user.id,entidade_tipo:"notificacao_professor"}).select("id").single();
+        if(evento?.id){
+          await supabase.from("notificacoes").insert({escola_id:escolaId,evento_id:evento.id,destinatario_id:requestRow.user_id,titulo:"Reabertura de notas aprovada",corpo:ate?`Pode lançar as notas até ${ate}.`:null,prioridade:"aviso",action_label:"Lançar notas",gatilho:"H",tipo:"A",agrupamento_chave:`reabertura_decidida_professor:${parsed.data.id}`});
+          await signalCommittedPushNotifications({escolaId,eventoId:evento.id}).catch(()=>null);
+        }
+      }catch{/* aviso ao professor é best-effort; a validade está na pauta */}
+    }
     return NextResponse.json({ok:true,item},{headers:{"Cache-Control":"private, no-store"}});
   }
   const { data, error } = await supabase.from("excecoes_pauta").update({ status: parsed.data.status, aprovado_por: auth.user.id, decidido_em: new Date().toISOString(), decisao_motivo: parsed.data.motivo_decisao, expira_em: new Date().toISOString() }).eq("id", parsed.data.id).eq("escola_id", escolaId).eq("status", parsed.data.status === "EXPIRADO" ? "APROVADO" : "PENDENTE").neq("user_id",auth.user.id).gt("expira_em",new Date().toISOString()).select("id, status, expira_em, decidido_em, decisao_motivo").maybeSingle();
   if (error) { console.error("[reabertura] decision failed", error); return NextResponse.json({ok:false,error:error.code === "42501" ? "Não tem autorização para esta decisão ou o pedido já não é válido." : "Não foi possível guardar a decisão. Actualize a lista antes de repetir."},{status:error.code === "42501" ? 403 : 500}); }
   if (!data) return NextResponse.json({ ok: false, error: "Solicitação não encontrada ou já decidida." }, { status: 409 });
+  await dispatchDirectorNotificacao({supabase,escolaId,key:"REABERTURA_DECIDIDA",params:{decisao:parsed.data.status},actorId:auth.user.id,agrupamentoSufixo:parsed.data.id}).catch(()=>null);
   return NextResponse.json({ ok: true, item: data },{headers:{"Cache-Control":"private, no-store"}});
 }

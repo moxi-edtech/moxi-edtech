@@ -27,9 +27,9 @@ test("quick assignment uses existing initial proposal and guarded replacement co
  assert.throws(()=>quickAssignmentRequest(scope,unassigned,"not-eligible"),/já não está disponível/);
  assert.deepEqual(quickAssignmentRequest({...scope,canReplace:true},assigned,"u"),{url:"/api/escolas/school/professores/trocar-atribuicao",body:{turma_id:"class",curso_matriz_id:"bio",professor_anterior_id:"old",professor_novo_user_id:"u"}});
 });
-test("both timetable editors mount the compact picker; full class assignment remains outside schedules",()=>{
+test("the timetable editor mounts the compact picker; full class assignment remains outside schedules",()=>{
  const source=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
- for(const editor of [source("components/escola/horarios/HorarioEditor.tsx"),source("components/institutional-access/DirectorTimetableEditor.tsx")]){
+ for(const editor of [source("components/institutional-access/DirectorTimetableEditor.tsx")]){
   assert.match(editor,/<TeacherAssignmentQuickPicker/);
   assert.match(editor,/onRequestProfessor=\{!?canResolveTeachers/);
   assert.doesNotMatch(editor,/onTeachers=\{/);
@@ -37,7 +37,7 @@ test("both timetable editors mount the compact picker; full class assignment rem
   assert.doesNotMatch(editor,/<TurmaAtribuirProfessoresModal/);
  }
  const host=source("components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
- assert.match(host,/area!=="horarios"&&assignmentTurma&&<TurmaAtribuirProfessoresModal/);
+ assert.match(host,/area!=="professores"&&area!=="horarios"&&canAssign&&assignmentTurma&&<TurmaAtribuirProfessoresModal/);
  assert.match(host,/canAssignTeachers=\{assignmentPermissions\?\.assign===true\}/);
  assert.match(host,/canReplaceTeachers=\{assignmentPermissions\?\.replace===true\}/);
 });
@@ -90,8 +90,8 @@ test("the Pedagógico board allows first assignment on a saved draft, including 
  const editor=readFileSync(new URL("../../src/components/institutional-access/DirectorTimetableEditor.tsx",import.meta.url),"utf8");
  assert.match(editor,/if\(dirty&&!await save\(false,true\)\)return;/);
  assert.match(editor,/onPublish=\{\(\)=>void save\(true\)\}/);
- assert.match(editor,/jointActions\[key\]="Aula conjunta"/);
- assert.match(editor,/Confirmar aula conjunta/);
+ assert.match(editor,/jointActions\[key\]=\[\{label:"Juntar com outra turma",mode:"join"\}\]/);
+ assert.match(editor,/onJointAction=\{openSharedLesson\}/);
  assert.match(editor,/canReplaceProfessor=\{canReplaceHere\}/);
  });
 
@@ -135,4 +135,13 @@ test("joint working timetable keeps the exact revision for explicit publication"
  assert.ok("aula_conjunta" in result.body);
  assert.deepEqual(result.body.aula_conjunta,[item]);
  assert.equal(jointAssignmentItems([{...item,publish_revision:"invalid"}]),null);
+});
+
+test("a joint confirmation rejected after an unflagged selection can refresh the preview read-only",()=>{
+ const picker=readFileSync(new URL("../../src/components/professores/TeacherAssignmentQuickPicker.tsx",import.meta.url),"utf8");
+ assert.match(picker,/!selected\.timetableConflict&&previewRetry===0/);
+ assert.match(picker,/JSON\.stringify\(\{\.\.\.body,apenas_verificar_conflito:true\}\)/);
+ assert.match(picker,/previewError&&selected&&!row\?\.currentProfessorId/);
+ assert.match(picker,/Actualizar proposta/);
+ assert.match(picker,/Não há um ajuste automático disponível\. Volte ao quadro/);
 });

@@ -1,11 +1,9 @@
+import { createUuid } from "../browser-compat";
 import { ATTENDANCE_TYPE, sameAttendanceScope, type AttendanceScope } from "./attendance";
 import { addAttendanceAction, claimAttendanceAttempt, finishAttendanceAttempt, enqueueAction, listActions, removeAction, type OfflineQueueItem } from "./store";
 
 function createId() {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return crypto.randomUUID();
-  }
-  return `offline-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return createUuid();
 }
 
 export async function enqueueOfflineAction(

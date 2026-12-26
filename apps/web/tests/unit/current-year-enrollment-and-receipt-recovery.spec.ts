@@ -202,7 +202,7 @@ test("issued receipt preview requires an explicit, authorized and retry-safe pri
   assert.match(trigger, /Imprimir recibo/);
   assert.match(trigger, /onClick=\{\(\) => void requestPrint\(\)\}/);
   assert.match(trigger, /if \(locked.current\) return/);
-  assert.match(trigger, /pending.current \?\?= crypto.randomUUID/);
+  assert.match(trigger, /pending.current \?\?= createUuid\(\)/);
   assert.match(trigger, /if \(!response.ok[\s\S]*?window\.print\(\)/);
   assert.doesNotMatch(trigger, /useEffect/);
   assert.match(trigger, /print:hidden/);

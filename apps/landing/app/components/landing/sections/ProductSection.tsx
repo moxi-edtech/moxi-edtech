@@ -30,7 +30,7 @@ export function ProductSection() {
     {
       title: 'Facturação Electrónica',
       description:
-        'Organize a gestão fiscal da escola no KLASSE, com menos tarefas repetidas. Módulo complementar.',
+        'Módulo complementar para centralizar a gestão fiscal da sua escola. Disponibilidade sob consulta.',
       icon: ReceiptText,
     },
     {

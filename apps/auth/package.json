@@ -40,5 +40,14 @@
     "@cloudflare/vite-plugin": "2.0.0-rc.0",
     "cf": "1.0.0-rc.7"
   },
-  "type": "module"
+  "type": "module",
+  "browserslist": [
+    "safari >= 15",
+    "ios_saf >= 15",
+    "chrome >= 90",
+    "and_chr >= 90",
+    "samsung >= 15",
+    "firefox >= 90",
+    "edge >= 90"
+  ]
 }

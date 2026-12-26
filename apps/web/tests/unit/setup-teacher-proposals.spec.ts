@@ -46,7 +46,9 @@ test("DP manual assignment and proposal confirmation use narrow canonical routes
  assert.match(writer,/body.proposal_year_id \? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic'/);
  assert.match(writer,/!body.replace_existing && body.horarios == null && body.planejamento == null/);
  assert.match(writer,/hasPedagogicalCapability\(supabase as any,escolaId,"teachers.assign",user.id\)/);
- assert.match(shell,/showAssignments&&!canAssign/);
+ assert.match(shell,/if\(showAssignments&&!showClasses&&!canAssign\)notFound\(\)/);
+ assert.match(host,/const canAssign=assignmentPermissions\?\.assign===true/);
+ assert.match(host,/const assignClass=canAssign\?/);
  assert.match(host,/<TurmaAtribuirProfessoresModal/);
  assert.match(host,/permissions=\{assignmentPermissions\}/);
  assert.doesNotMatch(host,/service[_]role|staff_lifecycle|reset-password/);
@@ -62,7 +64,7 @@ test("selected pedagogical class shares the timetable state without mounting the
  assert.match(host,/timetableStateLabels\[timetable.state\]/);
  assert.match(host,/<TurmaAtribuirProfessoresModal/);
  assert.match(host,/permissions=\{assignmentPermissions\}/);
- assert.doesNotMatch(host,/<HorarioEditor|\/api\/secretaria\/professores/);
+ assert.doesNotMatch(host,/<TimetableWorkspace|\/api\/secretaria\/professores/);
  assert.match(reader,/escolaIdResolved===escolaId && await hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.read'\)/);
  const post=reader.slice(reader.indexOf("export async function POST"),reader.indexOf("export async function DELETE"));
  assert.match(post,/hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.publish_initial',user.id\)/);

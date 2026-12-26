@@ -1,4 +1,4 @@
-import { hasPedagogicalCapability } from "@/lib/institutional-access/authority.server";
+import { hasPedagogicalCapability, readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
@@ -210,9 +210,19 @@ export async function handleAtribuirProfessor(
       return NextResponse.json({ ok: false, code: 'DISCIPLINA_ALREADY_ASSIGNED', error: message, requestId }, { status: 409, headers })
     }
 
+    // This is an operation-specific bridge, not a wider role alias. SQL
+    // rechecks the current tenant, session, role and every affected class.
+    let jointAuthority: Promise<boolean> | undefined
+    const canUseJointAssignment = () => jointAuthority ??= readInstitutionalAuthority(supabase as any, escolaId, user.id)
+      .then(authority => authority?.membershipRole === 'diretor' || (
+        authority?.membershipRole === 'diretor_pedagogico' &&
+        process.env.KLASSE_INSTITUTIONAL_PORTAL === 'true' &&
+        authority.capabilities.includes('teachers.assign') &&
+        authority.capabilities.includes('schedules.sync_assignments')
+      ))
     const jointArgs = { p_escola_id: escolaId, p_turma_id: turmaId, p_matrix: cursoMatrizId, p_professor: professorId }
     const readJoint = async (reportUnavailable = false) => {
-      if (existingProfessorId || !pedagogicalEligible || !await probePedagogical()) return null
+      if (existingProfessorId || !pedagogicalEligible || !await canUseJointAssignment()) return null
       const { data, error } = await supabase.rpc('pedagogical_joint_first_assignment_v1', jointArgs)
       if (error && reportUnavailable) {
         emitObs('error', 503, { error_code: 'JOINT_PREVIEW_UNAVAILABLE', rpc_code: error.code })
@@ -244,7 +254,8 @@ export async function handleAtribuirProfessor(
       // incremental RPC leaves ordinary assignments unchanged.
       return repair ? {...await presentJoint(joint), ajuste_conjunto:repair} : {}
     }
-    if (body.confirmacao_ajuste_conjunto && (!pedagogicalEligible || existingProfessorId || !await probePedagogical())) {
+    if ((body.confirmacao_ajuste_conjunto || body.aula_conjunta) &&
+      (!pedagogicalEligible || existingProfessorId || !await canUseJointAssignment())) {
       return NextResponse.json({ ok: false, error: 'A atribuição deixou de estar disponível. Actualize a turma.', requestId }, { status: 409, headers })
     }
     if (body.aula_conjunta?.some(item=>item.publish_revision)) {
@@ -290,6 +301,12 @@ export async function handleAtribuirProfessor(
         return NextResponse.json({ ok: false, code: 'TEACHER_ASSIGNMENT_BUSY',
           error: 'Há outra alteração em curso no horário. Tente novamente em instantes.', requestId }, { status: 409, headers })
       }
+      if (rpcErr.code === 'PT409' && msg === 'HORARIO_SYNC_SLOT_UNRESOLVED') {
+        emitObs('error', 409, { error_code: 'HORARIO_SYNC_SLOT_UNRESOLVED', rpc_code: rpcErr.code })
+        return NextResponse.json({ ok: false, code: 'HORARIO_SYNC_SLOT_UNRESOLVED',
+          error: 'O horário publicado tem um tempo desactivado sem substituto compatível. Reveja o quadro e publique o horário antes de atribuir. Nenhuma atribuição foi alterada.',
+          requestId }, { status: 409, headers })
+      }
       const status =
         (rpcErr.code==='40001' || rpcErr.code==='PT409') ? 409 : rpcErr.code==='42501' ? 403 :
         msg.includes('NOT_FOUND')
@@ -306,7 +323,7 @@ export async function handleAtribuirProfessor(
       })
       const errorMessage = msg.includes('PEDAGOGICAL_ASSIGNMENT_SYNC_REQUIRED')
         ? 'Esta disciplina já está no horário. Atribua pelo quadro de horários para manter os dados sincronizados.'
-        : msg.includes("professor ocupado no horário do rascunho") ? "Professor ocupado neste horário. Escolha outro professor ou ajuste o horário da turma. Nenhuma atribuição foi alterada." : /HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(msg) ? 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.' : msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
+        : msg.includes("professor ocupado no horário do rascunho") ? "Professor ocupado neste horário. Escolha outro professor ou ajuste o horário da turma. Nenhuma atribuição foi alterada." : /HORARIO_REVISION_STALE|HORARIO_SYNC_SLOT_REMOVED/.test(msg) ? 'Os tempos do horário mudaram. Actualize o quadro e tente novamente. Nenhuma atribuição foi alterada.' : /HORARIO_SYNC_CONFLICT|HORARIO_SYNC_STALE|HORARIO_RETRY/.test(msg) ? 'O horário oficial não pode ser sincronizado. Nenhuma atribuição foi alterada.' : msg.includes('TEACHER_PROPOSAL_CHANGED') ? 'A proposta mudou. Actualize as propostas antes de confirmar.' : msg.includes('QUADRO_CONFLICT')
         ? 'O professor já está ocupado nesse horário noutra disciplina ou turma.'
         : msg.includes('ALREADY_ASSIGNED')
           ? 'O professor actual mudou. Actualize a turma antes de continuar.'

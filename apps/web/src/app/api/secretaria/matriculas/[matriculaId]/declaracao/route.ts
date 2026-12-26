@@ -7,6 +7,7 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { dispatchAlunoNotificacao } from "@/lib/notificacoes/dispatchAlunoNotificacao";
 import type { Database } from "~types/supabase";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context";
 
 export const dynamic = "force-dynamic";
@@ -165,7 +166,10 @@ export async function GET(
     return NextResponse.json({ ok: false, error: numeroError.message, ...deprecationPayload }, { status: 400 });
   }
 
+  const territorioEscola = await lerTerritorioEscola(supabase, escolaId);
   const snapshot = {
+    escola_provincia_codigo: territorioEscola.provinciaCodigo,
+    escola_municipio_codigo: territorioEscola.municipioCodigo,
     aluno_id: matricula.aluno_id,
     aluno_nome: aluno.nome_completo || aluno.nome || "",
     aluno_bi: aluno.bi_numero || null,
