@@ -234,17 +234,17 @@ function scopeOverview(scope: AcademicScopeSummary | null | undefined, pautasCon
   const metrics = [
     ["Turmas concluídas", ratio(turma?.concluidas,turma?.total)],
     ["Alunos com avaliação completa", ratio(alunos?.com_avaliacao_completa,alunos?.total)],
-    ["Pautas concluídas", ratio(pautasConcluidas,pautasTotal)],
+    ...(!scope ? [["Pautas concluídas", ratio(pautasConcluidas,pautasTotal)]] : []),
   ];
-  if(docente){const subtitle="Nas suas pautas";text.push(subtitle);html.push(sectionTitle(subtitle));}
+  if(docente){const subtitle="Nas suas turmas e disciplinas";text.push(subtitle);html.push(sectionTitle(subtitle));}
   else html.push(sectionTitle("O progresso em números"));
   html.push(metricsTable(metrics.map(([label,value])=>[metricCell(label,value)])));
   text.push(...metrics.map(([label,value])=>`${label}: ${value}`),"");
   if (scope) {
     const details = [
       `Turmas indisponíveis: ${num(turma!.indisponiveis)}. Sem alunos: ${num(turma!.sem_alunos)}.`,
-      `Alunos com avaliação por completar: ${num(alunos!.afectados)}. Por apurar: ${num(alunos!.indisponiveis)}.`,
-      "Alunos distintos identificados nas pautas.",
+      ...((alunos!.indisponiveis??0)>0 ? [`Alunos por apurar: ${num(alunos!.indisponiveis)}.`] : []),
+      "Alunos distintos identificados nas avaliações.",
     ];
     text.push(...details,""); html.push(...details.map(paragraph));
   } else {
@@ -252,26 +252,32 @@ function scopeOverview(scope: AcademicScopeSummary | null | undefined, pautasCon
     text.push(line,""); html.push(paragraph(line));
   }
 }
-function pendingClasses(scope: AcademicScopeSummary | null | undefined, max: number, text: string[], html: string[]) {
+function classProgress(scope: AcademicScopeSummary | null | undefined, max: number, text: string[], html: string[]) {
   if (!scope) return;
-  const total=scope.turmas_pendentes_total ?? scope.turmas.filter(c=>c.pautas_pendentes+c.pautas_indisponiveis>0).length;
+  // Mapas anteriores só transportavam pendentes; não inventar linhas concluídas.
+  const total=scope.turmas_mapa_total ?? scope.turmas_pendentes_total ?? scope.turmas.length;
   if (total===0) return;
-  const visible=scope.turmas.filter(c=>c.pautas_pendentes+c.pautas_indisponiveis>0).slice(0,max);
-  text.push("Turmas por concluir:"); html.push(sectionTitle("Turmas por concluir"));
+  const visible=scope.turmas.slice(0,max);
+  const title=scope.turmas_mapa_total===undefined ? "Turmas por concluir" : "Progresso por turma";
+  text.push(title+":"); html.push(sectionTitle(title));
   const rows=visible.map(c=>{
     const name=formatTurmaNomeCompleto({turmaNome:c.turma_nome,turmaClasseNum:c.turma_classe_num,turmaCursoNome:c.turma_curso_nome,turmaTurno:c.turma_turno,turmaLetra:c.turma_letra});
-    const alunos=c.alunos_afectados==null || c.alunos_total==null ? "Alunos por apurar" : `${num(c.alunos_afectados)} de ${num(c.alunos_total)} ${c.alunos_total===1?"aluno":"alunos"} com avaliação por completar`;
-    const totalPautas=c.pautas_total-c.pautas_sem_alunos;
-    const detalhe=`${num(c.pautas_pendentes)} de ${num(totalPautas)} ${totalPautas===1?"pauta":"pautas"} por concluir`
-      + (c.pautas_indisponiveis>0?` · ${num(c.pautas_indisponiveis)} ${c.pautas_indisponiveis===1?"indisponível":"indisponíveis"}`:"")
-      + ` · ${alunos}`
-      + ((c.alunos_indisponiveis??0)>0?` · ${num(c.alunos_indisponiveis)} alunos por apurar`:"");
-    text.push(`- ${name}: ${detalhe}`);
-    return `<tr><td class="k-row" style="padding:10px 0;border-bottom:1px solid ${BORDA};overflow-wrap:break-word;"><div class="k-text" style="font-size:14px;font-weight:bold;color:${TEXTO};">${escapeHtml(name)}</div><div class="k-muted" style="font-size:13px;color:${MUTED};line-height:1.5;">${escapeHtml(detalhe)}</div></td></tr>`;
+    const status=c.pautas_indisponiveis>0 ? "Indisponível" : c.pautas_pendentes>0 ? "Por concluir" : "Concluída";
+    const computed=percentOf(c.alunos_com_avaliacao_completa,c.alunos_total);
+    // Não anunciar 100% por arredondamento se falta um aluno.
+    const percent=computed===100 && c.alunos_com_avaliacao_completa!==c.alunos_total ? 99 : computed;
+    const alunos=percent==null ? "Alunos por apurar" : `${num(c.alunos_com_avaliacao_completa)} / ${num(c.alunos_total)} alunos com avaliação completa`;
+    text.push(`- ${name}: ${percent==null?"Progresso por apurar":percent+"%"} · ${alunos} · ${status}`);
+    const color=status==="Concluída"?VERDE:MUTED;
+    return `<tr><td class="k-row" style="padding:14px 0;border-bottom:1px solid ${BORDA};overflow-wrap:break-word;">`
+      + `<div class="k-text" style="font-size:14px;font-weight:bold;color:${TEXTO};">${escapeHtml(name)}</div>`
+      + `<div class="k-verde" style="font-size:18px;font-weight:bold;color:${VERDE};margin:7px 0 0;">${percent==null?"Por apurar":percent+"%"}</div>`
+      + progressBarHtml(percent)
+      + `<div class="k-muted" style="font-size:13px;color:${MUTED};line-height:1.5;">${escapeHtml(alunos)} · <span class="${status==="Concluída"?"k-verde":"k-muted"}" style="color:${color};font-weight:bold;">${status}</span></div></td></tr>`;
   });
   if(rows.length) html.push(`<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">${rows.join("")}</table>`);
   const rest=Math.max(0,total-visible.length);
-  if(rest>0){const line=`E mais ${rest} ${rest===1?"turma":"turmas"} por concluir ou indisponíveis — veja no portal.`;text.push(line); html.push(paragraph(line));}
+  if(rest>0){const line=`E mais ${rest} ${rest===1?"turma":"turmas"} — veja no portal.`;text.push(line); html.push(paragraph(line));}
   text.push("");
 }
 
@@ -300,22 +306,20 @@ function renderDireccao(payload: AcademicEmailPayload, maxClasses: number): Rend
     : pautasPorConcluir === 0
       ? "Sem pautas avaliáveis por concluir."
       : `${pautasPorConcluir} ${pautasPorConcluir === 1 ? "pauta por concluir" : "pautas por concluir"}.`;
-  text.push(resumo, "");
-  html.push(paragraph(resumo), progressBarHtml(percent));
+  if (!report.resumoAcademico) {text.push(resumo,"");html.push(paragraph(resumo),progressBarHtml(percent));}
 
   const pautasLine = `Pautas: ${report.pautas.concluidas} concluídas · `
     + `${report.pautas.porConcluir} preenchidas por concluir · `
     + `${report.pautas.notasPendentes} com notas pendentes · `
     + `${report.pautas.indisponivel} indisponíveis · `
     + `${report.pautas.semAlunos} sem alunos (total ${report.pautas.total}).`;
-  text.push(pautasLine, "");
   scopeOverview(report.resumoAcademico, report.pautas.concluidas, totalAccionaveis,text,html);
-  html.push(paragraph(pautasLine));
+  if (!report.resumoAcademico) {text.push(pautasLine,"");html.push(paragraph(pautasLine));}
   const alunos = report.alunosUnicosSemNotas;
   const alunosLine = alunos == null ? "Alunos com notas por lançar: por apurar."
     : `${num(alunos)} ${alunos===1?"aluno":"alunos"} com notas por lançar nas pautas avaliáveis.`;
   if (!report.resumoAcademico) {text.push(alunosLine,"");html.push(paragraph(alunosLine));}
-  pendingClasses(report.resumoAcademico,maxClasses,text,html);
+  classProgress(report.resumoAcademico,maxClasses,text,html);
 
   if (report.professores.completos !== null) {
     const profLine = `Professores: ${report.professores.completos} ${report.professores.completos === 1 ? "completo" : "completos"} · `
@@ -325,7 +329,8 @@ function renderDireccao(payload: AcademicEmailPayload, maxClasses: number): Rend
     html.push(sectionTitle("Professores"), paragraph(profLine));
   }
   if (report.semResponsavel.pendentes !== null && report.semResponsavel.pendentes > 0) {
-    const line = `${report.semResponsavel.pendentes} ${report.semResponsavel.pendentes === 1 ? "pauta pendente sem professor responsável" : "pautas pendentes sem professor responsável"}.`;
+    const line = report.resumoAcademico ? "Há disciplinas por concluir sem professor responsável."
+      : `${report.semResponsavel.pendentes} ${report.semResponsavel.pendentes === 1 ? "pauta pendente sem professor responsável" : "pautas pendentes sem professor responsável"}.`;
     text.push(line, "");
     html.push(paragraph(line));
   }
@@ -335,7 +340,7 @@ function renderDireccao(payload: AcademicEmailPayload, maxClasses: number): Rend
     const rows = report.professores.lista.map((prof) => {
       const nome = prof.professorNome?.trim() || "Professor sem nome registado";
       const nPautas = prof.pendentes + prof.preenchidasPorConcluir;
-      const detalhe = `${nPautas} ${nPautas === 1 ? "pauta" : "pautas"} por concluir`
+      const detalhe = (report.resumoAcademico ? "Por concluir" : `${nPautas} ${nPautas === 1 ? "pauta" : "pautas"} por concluir`)
         + (prof.alunosUnicosSemNotas != null
           ? ` · ${prof.alunosUnicosSemNotas} ${prof.alunosUnicosSemNotas === 1 ? "aluno" : "alunos"} com notas por lançar` : "");
       text.push(`- ${nome}: ${detalhe}`);
@@ -400,20 +405,19 @@ function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): 
     : prof.pendencias.length === 0
       ? "Sem pautas avaliáveis por concluir."
       : `Tem ${prof.pendencias.length} ${prof.pendencias.length === 1 ? "pauta por concluir" : "pautas por concluir"}.`;
-  text.push(resumo, "");
-  html.push(paragraph(resumo), progressBarHtml(percent));
+  if (!prof.resumoAcademico) {text.push(resumo,"");html.push(paragraph(resumo),progressBarHtml(percent));}
 
   const pautasLine = `As suas pautas: ${prof.concluidas} concluídas · `
     + `${prof.preenchidasPorConcluir} preenchidas por concluir · `
     + `${prof.pendentes} com notas pendentes (total ${prof.pautasAccionaveis}).`;
-  text.push(pautasLine, "");
+  if (!prof.resumoAcademico) {text.push(pautasLine,"");html.push(paragraph(pautasLine));}
   const alunos = prof.alunosUnicosSemNotas;
   const alunosLine = alunos == null
     ? "Alunos com notas por lançar: por apurar."
     : `${num(alunos)} ${alunos === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"} nas suas pautas avaliáveis.`;
   scopeOverview(prof.resumoAcademico,prof.concluidas,totalPautas,text,html,true);
   if (!prof.resumoAcademico) {text.push(alunosLine,"");html.push(paragraph(alunosLine));}
-  pendingClasses(prof.resumoAcademico,maxPendencias,text,html);
+  classProgress(prof.resumoAcademico,maxPendencias,text,html);
 
   if (!prof.resumoAcademico && prof.pendencias.length > 0) {
     text.push("Por concluir:");
@@ -488,4 +492,5 @@ export function renderAcademicEmail(payload: AcademicEmailPayload): Rendered {
   }
   return result;
 }
+
 

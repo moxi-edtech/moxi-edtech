@@ -41,6 +41,7 @@ export function planDirectorDigest(args: {
   /** Pendências por pauta (mesmo snapshot) para nomear quem falta e onde. */
   pendencias?: readonly ProfessorPendencia[];
   alunosUnicosSemNotasPorProfessor?: Readonly<Record<string, number | null>> | null;
+  turmasPorConcluir?: number | null;
 }): DirectorDigestPlan {
   const no = (reason: DirectorDigestPlan["reason"]): DirectorDigestPlan =>
     ({ send: false, reason, idempotencyKey: null, legacyIdempotencyKey: null, subject: null, text: null });
@@ -105,6 +106,7 @@ export function planDirectorDigest(args: {
       audience: "direccao",
       trimestre: gl.trimestre,
       pautasPorConcluir: pending,
+      turmasPorConcluir: args.turmasPorConcluir,
       prazoEfectivoEm: gl.prazo_efectivo_em,
       todayLuanda: args.todayLuanda,
       prorrogado: args.prorrogado,

@@ -3,14 +3,17 @@
 Brief David 24/12/2026. Base: `main` em `01310d92`. Sem e-mails reais,
 sem SQL em produção, sem merge nesta entrega (PR draft).
 
-## Organização final — turmas, alunos e pautas (26/12)
+## Organização final — progresso por turma e alunos (26/12)
 
-A visualização passa a ter três indicadores principais: turmas concluídas
-sobre turmas não vazias, alunos distintos com avaliação completa sobre
-alunos identificáveis no âmbito das pautas, e pautas concluídas sobre
-pautas não vazias (inclui indisponíveis no denominador; discriminadas à
-parte). O detalhe organiza as pendências pela turma original, com classe,
-curso, turno e letra. As turmas com aulas conjuntas não são fundidas no
+A pedido do David, a visualização passa a ter dois indicadores principais:
+turmas concluídas sobre turmas não vazias e alunos distintos com avaliação
+completa sobre alunos identificáveis no âmbito das pautas. Uma barra
+individual por turma mostra alunos com avaliação completa / alunos
+identificáveis. O fecho oficial é um estado secundário: 100% das avaliações
+registadas não significa pauta fechada. O assunto conta turmas por concluir
+quando há âmbito validado; sem esse âmbito, utiliza o contrato legado
+honestamente. O mapa organiza as turmas originais por classe, curso, turno
+e letra; as turmas concluídas também podem aparecer. As turmas com aulas conjuntas não são fundidas no
 relatório. Cada professor vê apenas as suas ofertas, as suas próprias
 turmas e os seus alunos; não vê agregados ou turmas dos colegas.
 Pautas preenchidas mas não concluídas ainda contam como por concluir.
@@ -23,13 +26,12 @@ uma pauta histórica congelada), a contagem indisponível é explicitamente
 por apurar. Não se somam os totais de alunos por turma ou por pauta para
 produzir o total de alunos distintos na escola/professor. A escola não
 recebe identificadores ou nomes de alunos pelo contrato de relatório.
-A lista por turma está limitada a 50 entradas na mensagem e é novamente
-limitada pelo orçamento de HTML; o total de pendências omitidas é explícito.
+O mapa de turmas não vazias está limitado a 50 entradas na mensagem (pendentes primeiro) e é novamente limitado pelo orçamento de HTML; o total de turmas omitidas é explícito. O total de turmas sem alunos é indicado em separado.
 
-**Evidência desta versão:** testes locais 51/51, incluindo handlers reais
+**Evidência desta versão:** testes locais 52/52, incluindo handlers reais
 com serviços sintéticos, validação de âmbito escolar/docente, contagem
 distinta, classes indisponíveis, dados desconhecidos, turma com aluno
-duplicado e truncamento HTML de 100 turmas. TypeScript estrito dos
+duplicado e truncamento HTML de 100 turmas. Validado 100% de alunos avaliados com o fecho ainda pendente, sem barras quando denominador é desconhecido, isolamento do assunto por turma e ausência de barra geral de pautas. TypeScript estrito dos
 módulos passou. SQL isolado em homologação, sem mutação persistente:
 Alfa: 0/5 turmas não vazias, 8 vazias, 0/19 alunos com avaliação completa,
 19 afectados, 123 pautas (55 pendentes; 68 sem alunos). Estevão: 0/4
@@ -46,7 +48,7 @@ dos limites de memória nem da infraestrutura. Os artefactos de e-mail
 foram regenerados com dados fictícios, não reenviados. Rollback com
 hashes exactos do PostgreSQL actualizado.
 
-## Alteração de produto — 26/12, após os testes Gmail
+## Primeira iteração de produto — 26/12, após os testes Gmail (histórico)
 
 A pedido do David, os e-mails passam a mostrar **alunos distintos e
 pautas**, não a quantidade de notas em falta. A barra representa pautas

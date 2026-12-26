@@ -72,6 +72,8 @@ export type AcademicScopeSummary = {
   turmas: AcademicClassSummary[];
   /** Present only for a bounded email copy; count of all incomplete classes. */
   turmas_pendentes_total?: number;
+  /** Total de turmas no mapa (inclui concluídas; sem alunos à parte), antes do tecto. */
+  turmas_mapa_total?: number;
 };
 
 export type AcademicReportInput = {
@@ -353,13 +355,16 @@ export function academicSubject(args: {
   audience: "direccao" | "professor";
   trimestre: number;
   pautasPorConcluir: number;
+  turmasPorConcluir?: number | null;
   prazoEfectivoEm: string | null;
   todayLuanda: string;
   prorrogado?: boolean;
   prazoOfertaEspecifica?: boolean;
 }): string {
-  const pautas = `${args.pautasPorConcluir} ${args.pautasPorConcluir === 1 ? "pauta" : "pautas"} por concluir`;
-  return `KLASSE — Notas do ${args.trimestre}.º trimestre: ${pautas} · ${prazoLabel(args.prazoEfectivoEm, args.todayLuanda, args.prorrogado)}`
+  const pendencias = typeof args.turmasPorConcluir === "number" && Number.isSafeInteger(args.turmasPorConcluir) && args.turmasPorConcluir >= 0
+    ? `${args.turmasPorConcluir} ${args.turmasPorConcluir === 1 ? "turma" : "turmas"} por concluir`
+    : `${args.pautasPorConcluir} ${args.pautasPorConcluir === 1 ? "pauta" : "pautas"} por concluir`;
+  return `KLASSE — Notas do ${args.trimestre}.º trimestre: ${pendencias} · ${prazoLabel(args.prazoEfectivoEm, args.todayLuanda, args.prorrogado)}`
     + (args.prazoOfertaEspecifica ? " (prazo geral da escola)" : "");
 }
 
@@ -419,7 +424,7 @@ function validStudentCounts(total: unknown, complete: unknown, affected: unknown
       && complete + affected + unavailable === total);
 }
 function validScope(v: unknown, email = false): v is AcademicScopeSummary {
-  if (!isRecord(v) || !hasOnlyKeys(v, ["turmas_resumo","alunos_resumo","pautas_resumo","turmas","turmas_pendentes_total"])
+  if (!isRecord(v) || !hasOnlyKeys(v, ["turmas_resumo","alunos_resumo","pautas_resumo","turmas","turmas_pendentes_total","turmas_mapa_total"])
     || !isRecord(v.turmas_resumo) || !isRecord(v.alunos_resumo) || !isRecord(v.pautas_resumo)
     || !Array.isArray(v.turmas) || v.turmas.length > (email ? 50 : 5000)) return false;
   const t=v.turmas_resumo, a=v.alunos_resumo, p=v.pautas_resumo;
@@ -442,16 +447,26 @@ function validScope(v: unknown, email = false): v is AcademicScopeSummary {
       || !validStudentCounts(raw.alunos_total,raw.alunos_com_avaliacao_completa,raw.alunos_afectados,raw.alunos_indisponiveis)
       || !count(raw.pautas_total) || !count(raw.pautas_concluidas) || !count(raw.pautas_pendentes) || !count(raw.pautas_indisponiveis) || !count(raw.pautas_sem_alunos)
       || raw.pautas_concluidas+raw.pautas_pendentes+raw.pautas_indisponiveis+raw.pautas_sem_alunos !== raw.pautas_total) return false;
-    if (email && raw.pautas_pendentes+raw.pautas_indisponiveis===0) return false;
+    // Payload anterior ao mapa transportava apenas turmas pendentes.
+    if (email && v.turmas_mapa_total===undefined && raw.pautas_pendentes+raw.pautas_indisponiveis===0) return false;
     ids.add(raw.turma_id);
   }
   const rows = v.turmas as AcademicClassSummary[];
   const sum = (key: "pautas_total"|"pautas_concluidas"|"pautas_pendentes"|"pautas_indisponiveis"|"pautas_sem_alunos") =>
     rows.reduce((acc,c)=>acc+c[key],0);
-  if (email) return count(v.turmas_pendentes_total) && v.turmas_pendentes_total===t.total-t.concluidas
-    && rows.length<=v.turmas_pendentes_total && sum("pautas_pendentes")<=p.pendentes && sum("pautas_indisponiveis")<=p.indisponiveis;
   const nonempty = rows.filter(c=>c.pautas_total>c.pautas_sem_alunos);
-  return v.turmas_pendentes_total===undefined && nonempty.length===t.total && rows.length-nonempty.length===t.sem_alunos
+  if (email) {
+    const pending=nonempty.filter(c=>c.pautas_pendentes+c.pautas_indisponiveis>0).length;
+    const concluded=nonempty.length-pending;
+    return count(v.turmas_pendentes_total) && v.turmas_pendentes_total===t.total-t.concluidas
+      && pending<=v.turmas_pendentes_total && concluded<=t.concluidas
+      && rows.length-nonempty.length<=t.sem_alunos
+      && (v.turmas_mapa_total===undefined ? rows.length<=v.turmas_pendentes_total
+        : count(v.turmas_mapa_total) && v.turmas_mapa_total===t.total && rows.length<=v.turmas_mapa_total && rows.length===nonempty.length)
+      && sum("pautas_total")<=p.total && sum("pautas_concluidas")<=p.concluidas && sum("pautas_sem_alunos")<=p.sem_alunos
+      && sum("pautas_pendentes")<=p.pendentes && sum("pautas_indisponiveis")<=p.indisponiveis;
+  }
+  return v.turmas_pendentes_total===undefined && v.turmas_mapa_total===undefined && nonempty.length===t.total && rows.length-nonempty.length===t.sem_alunos
     && nonempty.filter(c=>c.pautas_pendentes+c.pautas_indisponiveis===0).length===t.concluidas
     && nonempty.filter(c=>c.pautas_indisponiveis>0).length===t.indisponiveis
     && sum("pautas_total")===p.total && sum("pautas_concluidas")===p.concluidas
@@ -471,12 +486,17 @@ function scopeMatchingReport(v: unknown, resumo: AcademicReportInput["resumo"]):
 }
 function scopeForEmail(scope: AcademicScopeSummary | null | undefined): AcademicScopeSummary | null {
   if (!scope) return null;
-  const pending = scope.turmas.filter(c=>c.pautas_pendentes+c.pautas_indisponiveis>0).sort((a,b)=>
-    (b.alunos_afectados??-1)-(a.alunos_afectados??-1)
+  const rowPriority=(c:AcademicClassSummary)=>c.pautas_pendentes+c.pautas_indisponiveis>0 ? 0
+    : c.pautas_total>c.pautas_sem_alunos ? 1 : 2;
+  const ordered=scope.turmas.filter(c=>c.pautas_total>c.pautas_sem_alunos).sort((a,b)=>
+    rowPriority(a)-rowPriority(b)
+    || (b.alunos_afectados??-1)-(a.alunos_afectados??-1)
     || b.pautas_pendentes-a.pautas_pendentes
     || b.pautas_indisponiveis-a.pautas_indisponiveis
     || a.turma_nome.localeCompare(b.turma_nome,"pt"));
-  return { ...scope, turmas: pending.slice(0,50), turmas_pendentes_total: scope.turmas_pendentes_total ?? pending.length };
+  return { ...scope, turmas: ordered.slice(0,50),
+    turmas_pendentes_total: scope.turmas_resumo.total-scope.turmas_resumo.concluidas,
+    turmas_mapa_total: scope.turmas_resumo.total };
 }
 
 function validPautaRow(v: unknown): v is AcademicPautaRow {
@@ -658,5 +678,6 @@ export function reportForDireccao(report: AcademicReport): {
     restantes: Math.max(0, pendentes.length - top.length),
   };
 }
+
 
 

@@ -33,16 +33,21 @@ test("turmas e alunos: direcção total distinto, docente só âmbito próprio e
   const r=buildAcademicReport({...reportInput([pauta(),pauta({professorId:null,turmaNome:"12-B",estado:"concluida"})]),
     resumoAcademico:scope,resumoAcademicoPorProfessor:{"prof-a":one}});
   const d=reportForDireccao(r).report;
-  assert.equal(d.resumoAcademico?.turmas.length,1);
+  assert.equal(d.resumoAcademico?.turmas.length,2);
+  assert.equal(d.resumoAcademico?.turmas_mapa_total,2);
   assert.equal(d.professores.lista[0].resumoAcademico,null);
   const director={...base,audience:"direccao" as const,report:d};
   const teacher={...base,audience:"professor" as const,report:reportForProfessor(r),professor:professorReportForEmail(r.professores.lista[0])};
   const pd=parseAcademicEmailPayload(director),pt=parseAcademicEmailPayload(teacher);
   assert.ok(pd&&pt);
   const dh=renderAcademicEmail(pd),th=renderAcademicEmail(pt);
-  assert.match(dh.text,/Turmas concluídas: 1 \/ 2/);assert.match(dh.text,/Alunos com avaliação completa: 4 \/ 5/);assert.match(dh.text,/Pautas concluídas: 1 \/ 2/);
+  assert.match(dh.text,/Turmas concluídas: 1 \/ 2/);assert.match(dh.text,/Alunos com avaliação completa: 4 \/ 5/);assert.doesNotMatch(dh.text,/Pautas concluídas|% das pautas/);
+  assert.match(dh.text,/Turma A: 67% · 2 \/ 3 alunos com avaliação completa · Por concluir/);
+  assert.match(dh.text,/Turma B: 100% · 3 \/ 3 alunos com avaliação completa · Concluída/);
+  assert.equal((dh.html.match(/margin:8px 0 4px/g)??[]).length,2);
   assert.match(th.text,/Turmas concluídas: 0 \/ 1/);assert.match(th.text,/Alunos com avaliação completa: 2 \/ 3/);assert.doesNotMatch(th.text,/Turma B|notas em falta/);
-  assert.doesNotMatch(dh.text,/notas em falta|Turma B/);
+  assert.doesNotMatch(dh.text,/notas em falta/);
+  assert.equal((th.html.match(/margin:8px 0 4px/g)??[]).length,1);
   assert.equal(parseAcademicEmailPayload({...teacher,report:{...teacher.report,resumoAcademico:d.resumoAcademico}}),null);
   assert.equal(parseAcademicEmailPayload({...director,report:{...d,resumoAcademico:{...d.resumoAcademico,turmas:[{...classRow("A"),aluno_id:"abc"}]}}}),null);
 });
@@ -56,8 +61,9 @@ test("turmas e alunos: indisponível ou desconhecido não se torna completo nem 
   const d=reportForDireccao(report).report;
   const mail=renderAcademicEmail({...base,audience:"direccao",report:d});
   assert.match(mail.text,/Turmas concluídas: 0 \/ 2/);assert.match(mail.text,/Turmas indisponíveis: 1/);
-  assert.match(mail.text,/Turma B: 0 de 1 pauta por concluir · 1 indisponível · Alunos por apurar/);
-  assert.match(mail.text,/Pautas concluídas: 0 \/ 2/);
+  assert.match(mail.text,/Turma B: Progresso por apurar · Alunos por apurar · Indisponível/);
+  assert.doesNotMatch(mail.text,/Pautas concluídas|% das pautas/);
+  assert.equal((mail.html.match(/margin:8px 0 4px/g)??[]).length,1);
   const bad=buildAcademicReport({...input,resumoAcademico:{...scope,alunos_resumo:{...scope.alunos_resumo,com_avaliacao_completa:8}}});
   assert.equal(bad.resumoAcademico,null);
   const mismatch=buildAcademicReport({...input,resumoAcademico:one});
@@ -79,10 +85,33 @@ test("turmas e alunos: lista limitada e orçamento UTF-8 incluem aviso e CTA",()
   for(const payload of [director,teacher]){
     const parsed=parseAcademicEmailPayload(payload);assert.ok(parsed);
     const rendered=renderAcademicEmail(parsed);assert.ok(Buffer.byteLength(rendered.html)<=80_000);
-    const visible=(rendered.text.match(/pauta por concluir · 1 de 3 alunos com avaliação por completar/g)??[]).length;
+    const visible=(rendered.text.match(/67% · 2 \/ 3 alunos com avaliação completa · Por concluir/g)??[]).length;
     assert.ok(visible>0&&visible<=50);
     assert.match(rendered.text,new RegExp(`E mais ${n-visible} turmas`));
     assert.match(rendered.html,/www\.klasse\.ao/);
   }
+});
+
+
+test("100% dos alunos não implica fecho oficial; turma vazia não recebe barra",()=>{
+  const all=classRow("A",{alunos_com_avaliacao_completa:3,alunos_afectados:0});
+  const empty=classRow("E",{alunos_total:0,alunos_com_avaliacao_completa:0,alunos_afectados:0,pautas_sem_alunos:1,pautas_pendentes:0});
+  const scope:AcademicScopeSummary={turmas_resumo:{total:1,concluidas:0,indisponiveis:0,sem_alunos:1},
+    alunos_resumo:{total:3,com_avaliacao_completa:3,afectados:0,indisponiveis:0},
+    pautas_resumo:{total:2,concluidas:0,pendentes:1,indisponiveis:0,sem_alunos:1},turmas:[all,empty]};
+  const r=buildAcademicReport({...reportInput([pauta({estado:"por_concluir"}),pauta({estado:"sem_alunos"})]),resumoAcademico:scope,resumoAcademicoPorProfessor:{"prof-a":scope}});
+  const d=reportForDireccao(r).report;
+  assert.equal(d.resumoAcademico?.turmas_mapa_total,1);
+  assert.equal(d.resumoAcademico?.turmas.length,1);
+  const parsed=parseAcademicEmailPayload({...base,audience:"direccao",report:d});assert.ok(parsed);
+  const mail=renderAcademicEmail(parsed);
+  assert.match(mail.text,/Turma A: 100% · 3 \/ 3 alunos com avaliação completa · Por concluir/);
+  assert.match(mail.text,/Turmas concluídas: 0 \/ 1/);
+  assert.match(mail.text,/Sem alunos: 1/);
+  assert.doesNotMatch(mail.text,/Turma E|Pautas concluídas/);
+  const old= {...d.resumoAcademico!,turmas_mapa_total:undefined};
+  assert.ok(parseAcademicEmailPayload({...base,audience:"direccao",report:{...d,resumoAcademico:old}}));
+  const invalid={...d.resumoAcademico!,turmas_mapa_total:2};
+  assert.equal(parseAcademicEmailPayload({...base,audience:"direccao",report:{...d,resumoAcademico:invalid}}),null);
 });
 

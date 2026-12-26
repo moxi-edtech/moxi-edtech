@@ -139,6 +139,7 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     const out=await (await job(request("/api/jobs/grade-deadlines"))).json();
     assert.equal(out.accoes,2); assert.equal(f.enqueued.length,1);
     assert.equal(f.enqueued[0].payload.recipientUserId,dg);
+    assert.match(f.enqueued[0].payload.subject,/1 turma por concluir/);
     assert.equal(f.enqueued[0].payload.report.alunosUnicosSemNotas,1);
     assert.equal(f.enqueued[0].payload.report.resumoAcademico.turmas_resumo.total,2);
     assert.equal(f.enqueued[0].payload.report.resumoAcademico.alunos_resumo.total,64);
@@ -148,6 +149,7 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     await job(request("/api/jobs/grade-deadlines"));
     const teacherEvent=f.enqueued.find(e=>e.payload.recipientUserId===uid);
     assert.ok(teacherEvent);
+    assert.match(teacherEvent.payload.subject,/1 turma por concluir/);
     assert.equal(teacherEvent.payload.report.resumoAcademico,null);
     assert.equal(teacherEvent.payload.professor.resumoAcademico.turmas_resumo.total,1);
     assert.equal(teacherEvent.payload.professor.resumoAcademico.alunos_resumo.total,32);

@@ -193,6 +193,8 @@ export function planGradeDeadlineSchool(
       dashboardUrl: input.dashboardUrl,
       pendencias: input.pendencias,
       alunosUnicosSemNotasPorProfessor: input.alunosUnicosSemNotasPorProfessor,
+      turmasPorConcluir: report.detalheDisponivel && report.resumoAcademico
+        ? report.resumoAcademico.turmas_resumo.total - report.resumoAcademico.turmas_resumo.concluidas : null,
       prorrogado: input.prorrogado,
       prazoOfertaEspecifica: input.prazoOfertaEspecifica,
     });
@@ -228,6 +230,8 @@ export function planGradeDeadlineSchool(
     professores: input.professores,
     pendencias: input.pendencias,
     alunosUnicosSemNotasPorProfessor: input.alunosUnicosSemNotasPorProfessor,
+    turmasPorConcluirPorProfessor: Object.fromEntries(report.professores.lista.map(p => [p.professorId,
+      p.resumoAcademico ? p.resumoAcademico.turmas_resumo.total - p.resumoAcademico.turmas_resumo.concluidas : null])),
   })) {
     if (plan.idempotencyKey && plan.to && plan.subject && plan.text) {
       const professor = plan.professorId

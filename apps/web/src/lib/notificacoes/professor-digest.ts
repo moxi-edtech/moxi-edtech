@@ -119,6 +119,7 @@ export function planProfessorDigest(args: {
   /** Identidade do período para a chave nova; ausência = chave antiga. */
   periodoId?: string | null;
   alunosUnicosSemNotas?: number | null;
+  turmasPorConcluir?: number | null;
   /** Pode vir misturado: filtra estritamente professor+escola+trimestre. */
   pendencias: readonly ProfessorPendencia[];
   todayLuanda: string;
@@ -180,6 +181,7 @@ export function planProfessorDigest(args: {
       audience: "professor",
       trimestre: args.trimestre,
       pautasPorConcluir: mine.length,
+      turmasPorConcluir: args.turmasPorConcluir,
       prazoEfectivoEm: mine.find((p) =>
         academicDaysToDeadline(p.prazoEfectivoEm, args.todayLuanda) === days)
         ?.prazoEfectivoEm ?? null,
@@ -214,6 +216,7 @@ export function planProfessorDigests(args: {
   }[];
   pendencias: readonly ProfessorPendencia[];
   alunosUnicosSemNotasPorProfessor?: Readonly<Record<string, number | null>> | null;
+  turmasPorConcluirPorProfessor?: Readonly<Record<string, number | null>> | null;
 }): ProfessorDigestPlan[] {
   return args.professores
     .map((prof) => planProfessorDigest({
@@ -226,6 +229,7 @@ export function planProfessorDigests(args: {
       periodoId: args.periodoId,
       pendencias: args.pendencias,
       alunosUnicosSemNotas: args.alunosUnicosSemNotasPorProfessor?.[prof.professorId] ?? null,
+      turmasPorConcluir: args.turmasPorConcluirPorProfessor?.[prof.professorId] ?? null,
       todayLuanda: args.todayLuanda,
     }))
     .filter((plan) => plan.send);
