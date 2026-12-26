@@ -137,13 +137,21 @@ test("barras por turma: categorias 0, 1–49, 50–89, 90–100 e modo escuro",(
   for(const [tone,color,pct] of tones){
     assert.ok(r.html.includes(`class="k-pct-${tone}" style="font-size:18px;font-weight:bold;color:${color};margin:7px 0 0;">${pct}%</div>`));
   }
-  const fills=[["low","#B84C47",1],["low","#B84C47",49],["mid","#B18B39",50],["mid","#B18B39",89],["high","#35734C",90],["high","#35734C",100]] as const;
-  for(const [tone,color,pct] of fills) assert.ok(r.html.includes(`class="k-fill-${tone}" width="${pct}%" bgcolor="${color}"`));
-  assert.match(r.html,/class="k-track" width="100%" bgcolor="#e2e8f0"/);
+  const fills=[["low","#B84C47",1],["low","#B84C47",49],["mid","#B18B39",50],["mid","#B18B39",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
+  for(const [tone,color,pct] of fills) assert.ok(r.html.includes(`class="k-fill-${tone}" width="${pct}%" bgcolor="${color}" style="background:${color};background-color:${color};`));
+  assert.match(r.html,/class="k-track" width="100%" bgcolor="#e2e8f0" style="background:#e2e8f0;background-color:#e2e8f0;/);
   assert.match(r.html,/\.k-pct-low\{color:#F0AAA4 !important;\}/);
   assert.match(r.html,/\.k-pct-mid\{color:#DEC085 !important;\}/);
   assert.match(r.html,/\.k-pct-high\{color:#92C6A3 !important;\}/);
-  assert.match(r.html,/\[data-ogsb\] \.k-fill-high\{background:#82B696 !important;\}/);
+  assert.match(r.html,/\[data-ogsb\] \.k-fill-high\{background:#82B696 !important;background-color:#82B696 !important;\}/);
+  // As cores e as contagens chegam juntas: não dependem só do CSS de cliente.
+  assert.match(r.html,/class="k-fill-low" width="1%" bgcolor="#B84C47" style="background:#B84C47;background-color:#B84C47;/);
+  assert.match(r.html,/class="k-fill-mid" width="50%" bgcolor="#B18B39" style="background:#B18B39;background-color:#B18B39;/);
+  assert.match(r.html,/class="k-fill-high" width="90%" bgcolor="#1F6B3B" style="background:#1F6B3B;background-color:#1F6B3B;/);
+  assert.match(r.html,/\.k-fill-low\{background:#CF8B84 !important;background-color:#CF8B84 !important;\}/);
+  assert.match(r.html,/\.k-fill-mid\{background:#D3B16E !important;background-color:#D3B16E !important;\}/);
+  assert.match(r.html,/\.k-track\{background:#334155 !important;background-color:#334155 !important;\}/);
+  assert.match(r.text,/90% · 90 \/ 100 alunos com avaliação completa/);
   assert.equal((r.html.match(/margin:8px 0 4px/g)??[]).length,values.length);
   assert.match(r.text,/Turma X: Progresso por apurar · Alunos por apurar · Indisponível/);
   assert.match(r.text,/Turmas indisponíveis: 1/);
@@ -165,4 +173,5 @@ test("direcção: resumo distinto desconhecido é uma única linha por apurar, s
   assert.doesNotMatch(mail.text,/0 de 0|Turmas concluídas:|Turmas sem alunos: 0|O progresso em números/);
   assert.doesNotMatch(mail.html,/<td class="k-metric"/);
 });
+
 

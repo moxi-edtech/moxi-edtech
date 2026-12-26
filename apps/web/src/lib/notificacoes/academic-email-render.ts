@@ -63,13 +63,13 @@ const STYLE_BLOCK = `<style>`
   + `.k-verde{color:#4ade80 !important;}`
   + `.k-metric{background:#1e293b !important;border-color:#334155 !important;}`
   + `.k-row{border-bottom-color:#334155 !important;}`
-  + `.k-track{background:#334155 !important;}`
+  + `.k-track{background:#334155 !important;background-color:#334155 !important;}`
   + `.k-pct-low{color:#F0AAA4 !important;}`
-  + `.k-fill-low{background:#CF8B84 !important;}`
+  + `.k-fill-low{background:#CF8B84 !important;background-color:#CF8B84 !important;}`
   + `.k-pct-mid{color:#DEC085 !important;}`
-  + `.k-fill-mid{background:#D3B16E !important;}`
+  + `.k-fill-mid{background:#D3B16E !important;background-color:#D3B16E !important;}`
   + `.k-pct-high{color:#92C6A3 !important;}`
-  + `.k-fill-high{background:#82B696 !important;}`
+  + `.k-fill-high{background:#82B696 !important;background-color:#82B696 !important;}`
   + `.k-pct-zero{color:#94A3B8 !important;}`
   + `.k-footer{border-top-color:#334155 !important;}`
   + `}`
@@ -80,13 +80,13 @@ const STYLE_BLOCK = `<style>`
   + `[data-ogsb] .k-card{background:#0f172a !important;}`
   + `[data-ogsb] .k-metric{background:#1e293b !important;}`
   + `[data-ogsc] .k-pct-low{color:#F0AAA4 !important;}`
-  + `[data-ogsb] .k-fill-low{background:#CF8B84 !important;}`
+  + `[data-ogsb] .k-fill-low{background:#CF8B84 !important;background-color:#CF8B84 !important;}`
   + `[data-ogsc] .k-pct-mid{color:#DEC085 !important;}`
-  + `[data-ogsb] .k-fill-mid{background:#D3B16E !important;}`
+  + `[data-ogsb] .k-fill-mid{background:#D3B16E !important;background-color:#D3B16E !important;}`
   + `[data-ogsc] .k-pct-high{color:#92C6A3 !important;}`
-  + `[data-ogsb] .k-fill-high{background:#82B696 !important;}`
+  + `[data-ogsb] .k-fill-high{background:#82B696 !important;background-color:#82B696 !important;}`
   + `[data-ogsc] .k-pct-zero{color:#94A3B8 !important;}`
-  + `[data-ogsb] .k-track{background:#334155 !important;}`
+  + `[data-ogsb] .k-track{background:#334155 !important;background-color:#334155 !important;}`
   + `</style>`;
 
 export function escapeHtml(value: string): string {
@@ -114,7 +114,7 @@ function classProgressTone(percent: number | null): ProgressTone {
   if (percent===null || percent===0) return {text:MUTED,fill:BORDA,textClass:"k-pct-zero",fillClass:"k-track"};
   if (percent<50) return {text:"#9F2F2A",fill:"#B84C47",textClass:"k-pct-low",fillClass:"k-fill-low"};
   if (percent<90) return {text:"#805719",fill:"#B18B39",textClass:"k-pct-mid",fillClass:"k-fill-mid"};
-  return {text:VERDE,fill:"#35734C",textClass:"k-pct-high",fillClass:"k-fill-high"};
+  return {text:VERDE,fill:VERDE,textClass:"k-pct-high",fillClass:"k-fill-high"};
 }
 function progressBarHtml(percent: number | null, tone?: ProgressTone): string {
   if (percent === null) return "";
@@ -123,7 +123,7 @@ function progressBarHtml(percent: number | null, tone?: ProgressTone): string {
   // nesga da cor errada nos extremos 0%/100%.
   const cell = (width: number, color: string, cls: string, radius: string) =>
     `<td class="${cls}" width="${width}%" bgcolor="${color}" `
-    + `style="background:${color};height:10px;border-radius:${radius};`
+    + `style="background:${color};background-color:${color};height:10px;border-radius:${radius};`
     + `font-size:0;line-height:0;mso-line-height-rule:exactly;">&nbsp;</td>`;
   const cells = filled === 0
     ? cell(100, BORDA, "k-track", "5px")
@@ -532,6 +532,7 @@ export function renderAcademicEmail(payload: AcademicEmailPayload): Rendered {
   }
   return result;
 }
+
 
 
 
