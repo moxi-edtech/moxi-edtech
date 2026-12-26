@@ -2167,3 +2167,11 @@ html{scroll-behavior:smooth}body{background:var(--bg);color:var(--t1);font-size:
   }
   .portais .portais-swap-content li:nth-child(n+2) { display: list-item; }
 }
+
+/* Produto: funcionalidades em lista, por baixo das cenas (ProductScenes). */
+.product-more{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 clamp(24px,4vw,56px);margin:clamp(40px,5vw,64px) 0 0;padding:0}
+.product-more li{padding:22px 0 26px;border-top:1px solid var(--bd)}
+.product-more h3{font-family:var(--font-sora),sans-serif;font-size:18px;font-weight:800;line-height:1.25;color:var(--t1);margin-bottom:8px}
+.product-more p{font-size:15px;line-height:1.55;font-weight:600;color:var(--t2)}
+@media (max-width:900px){.product-more{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.product-more{grid-template-columns:1fr}}
