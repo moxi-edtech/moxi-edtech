@@ -26,7 +26,7 @@ uma pauta histórica congelada), a contagem indisponível é explicitamente
 por apurar. Não se somam os totais de alunos por turma ou por pauta para
 produzir o total de alunos distintos na escola/professor. A escola não
 recebe identificadores ou nomes de alunos pelo contrato de relatório.
-Nas barras, 0% fica cinzento; 1–49% vermelho, 50–89% dourado e 90–100% verde, com vermelho #B84C47, dourado #B18B39 e verde institucional #1F6B3B no modo claro, tons adaptados no modo escuro, e texto de contraste adequado. Cada célula de progresso incorpora bgcolor e background/background-color inline; a declaração dupla de CSS no tema escuro preserva o significado de cor quando suportado. O modo escuro imposto pelo cliente de e-mail pode ainda alterar a reprodução exacta: confirmar em mensagens reais. Não se mostram cartões globais redundantes. A Direcção tem uma única linha com o total de alunos distintos da escola; os professores vêem directamente as suas turmas. Avisos de dados não disponíveis ou ausência de alunos aparecem quando relevantes. Os testes cobrem os limites 0/1/49/50/89/90/100 e desconhecido.
+Nas barras, 0% fica cinzento; 1–49% vermelho, 50–89% dourado e 90–100% verde, com os códigos exactos fornecidos pelo David para o relatório Zinga: vermelho #DC2626, dourado #E3B23C e verde institucional #1F6B3B; castanho escuro #422006 para texto em dourado e branco #FFFFFF para texto em fundos escuros. As cores das barras são as mesmas no tema claro/escuro quando o cliente respeita o HTML; o texto mantém contraste adequado. Cada célula de progresso incorpora bgcolor e background/background-color inline; a declaração dupla de CSS no tema escuro preserva o significado de cor quando suportado. O modo escuro imposto pelo cliente de e-mail pode ainda alterar a reprodução exacta: confirmar em mensagens reais. Não se mostram cartões globais redundantes. A Direcção tem uma única linha com o total de alunos distintos da escola; os professores vêem directamente as suas turmas. Avisos de dados não disponíveis ou ausência de alunos aparecem quando relevantes. Os testes cobrem os limites 0/1/49/50/89/90/100 e desconhecido.
 
 O mapa de turmas não vazias está limitado a 50 entradas na mensagem (pendentes primeiro) e é novamente limitado pelo orçamento de HTML; o total de turmas omitidas é explícito. O total de turmas sem alunos é indicado em separado.
 
@@ -46,8 +46,10 @@ A agregação sintética isolada de 2.500 pautas e 75 mil linhas de roster
 passou de 3,963 s para 0,813 s, por remoção do nested loop de 3,735
 milhões de rejeições. Temp: 678 blocos lidos/1.153 escritos (~5,3/9 MiB).
 Não é prova end-to-end à escala: permanece pendente. Não houve alteração
-dos limites de memória nem da infraestrutura. Os artefactos de e-mail
-foram regenerados com dados fictícios, não reenviados. Rollback com
+dos limites de memória nem da infraestrutura. Os artefactos de e-mail foram regenerados com dados fictícios. Os dois
+testes pessoais autorizados da versão imediatamente anterior (verde exacto,
+vermelho e dourado atenuados) chegaram ao Gmail. Esta revisão da paleta
+com os cinco códigos exactos não foi reenviada. Rollback com
 hashes exactos do PostgreSQL actualizado.
 
 ## Primeira iteração de produto — 26/12, após os testes Gmail (histórico)

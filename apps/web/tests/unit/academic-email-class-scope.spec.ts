@@ -133,24 +133,28 @@ test("barras por turma: categorias 0, 1–49, 50–89, 90–100 e modo escuro",(
   const teacher={...base,audience:"professor" as const,report:reportForProfessor(report),professor:professorReportForEmail(report.professores.lista[0])};
   const parsed=parseAcademicEmailPayload(teacher);assert.ok(parsed);
   const r=renderAcademicEmail(parsed);
-  const tones=[["zero","#475569",0],["low","#9F2F2A",1],["low","#9F2F2A",49],["mid","#805719",50],["mid","#805719",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
+  const tones=[["zero","#475569",0],["low","#DC2626",1],["low","#DC2626",49],["mid","#422006",50],["mid","#422006",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
   for(const [tone,color,pct] of tones){
     assert.ok(r.html.includes(`class="k-pct-${tone}" style="font-size:18px;font-weight:bold;color:${color};margin:7px 0 0;">${pct}%</div>`));
   }
-  const fills=[["low","#B84C47",1],["low","#B84C47",49],["mid","#B18B39",50],["mid","#B18B39",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
+  const fills=[["low","#DC2626",1],["low","#DC2626",49],["mid","#E3B23C",50],["mid","#E3B23C",89],["high","#1F6B3B",90],["high","#1F6B3B",100]] as const;
   for(const [tone,color,pct] of fills) assert.ok(r.html.includes(`class="k-fill-${tone}" width="${pct}%" bgcolor="${color}" style="background:${color};background-color:${color};`));
   assert.match(r.html,/class="k-track" width="100%" bgcolor="#e2e8f0" style="background:#e2e8f0;background-color:#e2e8f0;/);
-  assert.match(r.html,/\.k-pct-low\{color:#F0AAA4 !important;\}/);
-  assert.match(r.html,/\.k-pct-mid\{color:#DEC085 !important;\}/);
-  assert.match(r.html,/\.k-pct-high\{color:#92C6A3 !important;\}/);
-  assert.match(r.html,/\[data-ogsb\] \.k-fill-high\{background:#82B696 !important;background-color:#82B696 !important;\}/);
+  assert.match(r.html,/\.k-pct-low\{color:#FFFFFF !important;\}/);
+  assert.match(r.html,/\.k-pct-mid\{color:#FFFFFF !important;\}/);
+  assert.match(r.html,/\.k-pct-high\{color:#FFFFFF !important;\}/);
+  assert.match(r.html,/\[data-ogsb\] \.k-fill-high\{background:#1F6B3B !important;background-color:#1F6B3B !important;\}/);
   // As cores e as contagens chegam juntas: não dependem só do CSS de cliente.
-  assert.match(r.html,/class="k-fill-low" width="1%" bgcolor="#B84C47" style="background:#B84C47;background-color:#B84C47;/);
-  assert.match(r.html,/class="k-fill-mid" width="50%" bgcolor="#B18B39" style="background:#B18B39;background-color:#B18B39;/);
+  assert.match(r.html,/class="k-fill-low" width="1%" bgcolor="#DC2626" style="background:#DC2626;background-color:#DC2626;/);
+  assert.match(r.html,/class="k-fill-mid" width="50%" bgcolor="#E3B23C" style="background:#E3B23C;background-color:#E3B23C;/);
   assert.match(r.html,/class="k-fill-high" width="90%" bgcolor="#1F6B3B" style="background:#1F6B3B;background-color:#1F6B3B;/);
-  assert.match(r.html,/\.k-fill-low\{background:#CF8B84 !important;background-color:#CF8B84 !important;\}/);
-  assert.match(r.html,/\.k-fill-mid\{background:#D3B16E !important;background-color:#D3B16E !important;\}/);
+  assert.match(r.html,/\.k-fill-low\{background:#DC2626 !important;background-color:#DC2626 !important;\}/);
+  assert.match(r.html,/\.k-fill-mid\{background:#E3B23C !important;background-color:#E3B23C !important;\}/);
   assert.match(r.html,/\.k-track\{background:#334155 !important;background-color:#334155 !important;\}/);
+  assert.match(r.html,/bgcolor="#E3B23C" class="k-cta-bg" style="background:#E3B23C;background-color:#E3B23C;/);
+  assert.match(r.html,/class="k-cta-text" style="display:inline-block;color:#422006;/);
+  assert.match(r.html,/\.k-cta-text\{color:#422006 !important;\}/);
+  assert.match(r.html,/\.k-cta-bg\{background:#E3B23C !important;background-color:#E3B23C !important;\}/);
   assert.match(r.text,/90% · 90 \/ 100 alunos com avaliação completa/);
   assert.equal((r.html.match(/margin:8px 0 4px/g)??[]).length,values.length);
   assert.match(r.text,/Turma X: Progresso por apurar · Alunos por apurar · Indisponível/);
@@ -173,5 +177,6 @@ test("direcção: resumo distinto desconhecido é uma única linha por apurar, s
   assert.doesNotMatch(mail.text,/0 de 0|Turmas concluídas:|Turmas sem alunos: 0|O progresso em números/);
   assert.doesNotMatch(mail.html,/<td class="k-metric"/);
 });
+
 
 

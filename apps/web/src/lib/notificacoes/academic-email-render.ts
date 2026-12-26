@@ -34,6 +34,9 @@ import { formatTurmaNomeCompleto } from "./professor-digest";
 
 const VERDE = "#1F6B3B";
 const DOURADO = "#E3B23C";
+const VERMELHO = "#DC2626";
+const CASTANHO = "#422006";
+const BRANCO = "#FFFFFF";
 const TEXTO = "#020617";
 const MUTED = "#475569";
 const BORDA = "#e2e8f0";
@@ -58,35 +61,39 @@ const STYLE_BLOCK = `<style>`
   + `@media (prefers-color-scheme:dark){`
   + `.k-bg{background:#020617 !important;}`
   + `.k-card{background:#0f172a !important;border-color:#334155 !important;}`
-  + `.k-text{color:#f1f5f9 !important;}`
+  + `.k-text{color:${BRANCO} !important;}`
   + `.k-muted{color:#94a3b8 !important;}`
-  + `.k-verde{color:#4ade80 !important;}`
+  + `.k-verde{color:${BRANCO} !important;}`
   + `.k-metric{background:#1e293b !important;border-color:#334155 !important;}`
   + `.k-row{border-bottom-color:#334155 !important;}`
   + `.k-track{background:#334155 !important;background-color:#334155 !important;}`
-  + `.k-pct-low{color:#F0AAA4 !important;}`
-  + `.k-fill-low{background:#CF8B84 !important;background-color:#CF8B84 !important;}`
-  + `.k-pct-mid{color:#DEC085 !important;}`
-  + `.k-fill-mid{background:#D3B16E !important;background-color:#D3B16E !important;}`
-  + `.k-pct-high{color:#92C6A3 !important;}`
-  + `.k-fill-high{background:#82B696 !important;background-color:#82B696 !important;}`
+  + `.k-pct-low{color:${BRANCO} !important;}`
+  + `.k-fill-low{background:#DC2626 !important;background-color:#DC2626 !important;}`
+  + `.k-pct-mid{color:${BRANCO} !important;}`
+  + `.k-fill-mid{background:#E3B23C !important;background-color:#E3B23C !important;}`
+  + `.k-pct-high{color:${BRANCO} !important;}`
+  + `.k-fill-high{background:#1F6B3B !important;background-color:#1F6B3B !important;}`
   + `.k-pct-zero{color:#94A3B8 !important;}`
   + `.k-footer{border-top-color:#334155 !important;}`
+  + `.k-cta-bg{background:${DOURADO} !important;background-color:${DOURADO} !important;}`
+  + `.k-cta-text{color:${CASTANHO} !important;}`
   + `}`
   // Outlook.com/Outlook novo em dark marcam o que inverteram.
-  + `[data-ogsc] .k-text{color:#f1f5f9 !important;}`
+  + `[data-ogsc] .k-text{color:${BRANCO} !important;}`
   + `[data-ogsc] .k-muted{color:#94a3b8 !important;}`
-  + `[data-ogsc] .k-verde{color:#4ade80 !important;}`
+  + `[data-ogsc] .k-verde{color:${BRANCO} !important;}`
   + `[data-ogsb] .k-card{background:#0f172a !important;}`
   + `[data-ogsb] .k-metric{background:#1e293b !important;}`
-  + `[data-ogsc] .k-pct-low{color:#F0AAA4 !important;}`
-  + `[data-ogsb] .k-fill-low{background:#CF8B84 !important;background-color:#CF8B84 !important;}`
-  + `[data-ogsc] .k-pct-mid{color:#DEC085 !important;}`
-  + `[data-ogsb] .k-fill-mid{background:#D3B16E !important;background-color:#D3B16E !important;}`
-  + `[data-ogsc] .k-pct-high{color:#92C6A3 !important;}`
-  + `[data-ogsb] .k-fill-high{background:#82B696 !important;background-color:#82B696 !important;}`
+  + `[data-ogsc] .k-pct-low{color:${BRANCO} !important;}`
+  + `[data-ogsb] .k-fill-low{background:#DC2626 !important;background-color:#DC2626 !important;}`
+  + `[data-ogsc] .k-pct-mid{color:${BRANCO} !important;}`
+  + `[data-ogsb] .k-fill-mid{background:#E3B23C !important;background-color:#E3B23C !important;}`
+  + `[data-ogsc] .k-pct-high{color:${BRANCO} !important;}`
+  + `[data-ogsb] .k-fill-high{background:#1F6B3B !important;background-color:#1F6B3B !important;}`
   + `[data-ogsc] .k-pct-zero{color:#94A3B8 !important;}`
   + `[data-ogsb] .k-track{background:#334155 !important;background-color:#334155 !important;}`
+  + `[data-ogsb] .k-cta-bg{background:${DOURADO} !important;background-color:${DOURADO} !important;}`
+  + `[data-ogsc] .k-cta-text{color:${CASTANHO} !important;}`
   + `</style>`;
 
 export function escapeHtml(value: string): string {
@@ -112,8 +119,8 @@ type ProgressTone={ text: string; fill: string; textClass: string; fillClass: st
 /** Category uses displayed percentage; text colors are contrast-safe on white. */
 function classProgressTone(percent: number | null): ProgressTone {
   if (percent===null || percent===0) return {text:MUTED,fill:BORDA,textClass:"k-pct-zero",fillClass:"k-track"};
-  if (percent<50) return {text:"#9F2F2A",fill:"#B84C47",textClass:"k-pct-low",fillClass:"k-fill-low"};
-  if (percent<90) return {text:"#805719",fill:"#B18B39",textClass:"k-pct-mid",fillClass:"k-fill-mid"};
+  if (percent<50) return {text:VERMELHO,fill:VERMELHO,textClass:"k-pct-low",fillClass:"k-fill-low"};
+  if (percent<90) return {text:CASTANHO,fill:DOURADO,textClass:"k-pct-mid",fillClass:"k-fill-mid"};
   return {text:VERDE,fill:VERDE,textClass:"k-pct-high",fillClass:"k-fill-high"};
 }
 function progressBarHtml(percent: number | null, tone?: ProgressTone): string {
@@ -160,8 +167,8 @@ function ctaHtml(label: string, url: string | null): string {
   // Célula de tabela com bgcolor: o Outlook Word ignora padding e
   // inline-block no <a>, mas respeita padding/fundo da célula.
   return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px auto;"><tr>`
-    + `<td align="center" bgcolor="${DOURADO}" style="background:${DOURADO};border-radius:12px;">`
-    + `<a href="${escapeHtml(url)}" style="display:inline-block;color:${TEXTO};text-decoration:none;`
+    + `<td align="center" bgcolor="${DOURADO}" class="k-cta-bg" style="background:${DOURADO};background-color:${DOURADO};border-radius:12px;">`
+    + `<a href="${escapeHtml(url)}" class="k-cta-text" style="display:inline-block;color:${CASTANHO};text-decoration:none;`
     + `padding:12px 24px;font-weight:bold;font-size:14px;mso-padding-alt:12px 24px;">${escapeHtml(label)}</a>`
     + `</td></tr></table>`;
 }
@@ -532,6 +539,7 @@ export function renderAcademicEmail(payload: AcademicEmailPayload): Rendered {
   }
   return result;
 }
+
 
 
 
