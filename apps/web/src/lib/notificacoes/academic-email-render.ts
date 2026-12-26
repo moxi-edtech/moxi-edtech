@@ -9,11 +9,12 @@ import {
   type ProfessorReportRow,
 } from "./academic-email-report";
 import { formatTurmaNomeCompleto } from "./professor-digest";
+import { KLASSE_SIGNATURE_BLOCK, KLASSE_SIGNATURE_TEXT } from "../../../../../packages/design-tokens/src/email-signature";
 
 /**
  * Renderer partilhado do relatório académico (Direcção e professor).
  * HTML de e-mail: tabelas, estilos inline, 600px, sem JavaScript, sem
- * SVG e sem imagens — idêntico com imagens desligadas.
+ * SVG; apenas o logo opcional da assinatura (contactos e marca em texto).
  * Clientes (auditoria 24/12, sem envio real — não homologado):
  * - Outlook Windows (motor Word): ghost table MSO de 600px, `bgcolor`
  *   redundante e CTA em célula de tabela (padding no <a> é ignorado).
@@ -238,8 +239,8 @@ function shell(args: {
     + `<p class="k-muted" style="margin:0 0 16px;font-size:14px;color:${MUTED};overflow-wrap:break-word;">${escapeHtml(args.subtitle)}</p>`
     + args.bodyHtml
     + `<p class="k-muted k-footer" style="border-top:1px solid ${BORDA};padding-top:16px;margin:24px 0 0;color:${MUTED};font-size:12px;line-height:1.6;">`
-    + `KLASSE · Plataforma de Gestão Escolar · <a class="k-verde" href="https://www.klasse.ao" style="color:${VERDE};text-decoration:none;">www.klasse.ao</a>`
-    + `<br />© 2026 Moxi Soluções. Todos os direitos reservados.</p>`
+    + `© 2026 Moxi Soluções. Todos os direitos reservados.</p>`
+    + KLASSE_SIGNATURE_BLOCK
     + `</td></tr></table>`
     + `<!--[if mso]></td></tr></table><![endif]-->`
     + `</td></tr></table></body></html>`;
@@ -250,7 +251,7 @@ function shell(args: {
     "",
     ...args.bodyText,
     "",
-    "KLASSE · Plataforma de Gestão Escolar · www.klasse.ao",
+    KLASSE_SIGNATURE_TEXT,
   ].join("\n");
   return { html, text };
 }

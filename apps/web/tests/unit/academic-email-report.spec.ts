@@ -208,7 +208,7 @@ test("payload: validação runtime, isolamento e links autorizados", () => {
   assert.equal(parseAcademicEmailPayload({ ...payload, version: 2 }), null);
 });
 
-test("renderer: DS, escape, sem JS/SVG/imagens, texto equivalente", () => {
+test("renderer: DS, escape, sem JS/SVG, único logo institucional e texto equivalente", () => {
   const report = buildAcademicReport(input([
     pauta({ professorNome: "<script>alert(1)</script>", disciplinaNome: "História & Geografia" }),
   ]));
@@ -221,7 +221,11 @@ test("renderer: DS, escape, sem JS/SVG/imagens, texto equivalente", () => {
   assert.match(rendered.html, /max-width:600px/);
   assert.match(rendered.html, /#1F6B3B/);
   assert.match(rendered.html, /#E3B23C/);
-  assert.doesNotMatch(rendered.html, /<script|<svg|<img|tailwind/i);
+  assert.doesNotMatch(rendered.html, /<script|<svg|tailwind/i);
+  assert.equal((rendered.html.match(/<img\b/g) ?? []).length, 1);
+  assert.match(rendered.html, /data-klasse-signature="institutional-v1"/);
+  assert.match(rendered.html, /https:\/\/app\.klasse\.ao\/logo-klasse-ui\.png/);
+  assert.match(rendered.text, /contato@klasse\.ao/);
   assert.doesNotMatch(rendered.html, /<script>alert/);
   assert.match(rendered.html, /&lt;script&gt;/);
   assert.match(rendered.text, /Pautas:/);
