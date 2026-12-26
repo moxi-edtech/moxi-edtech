@@ -5,11 +5,30 @@ import { pageMetadata, publicPages, SITE_URL } from '../app/data/seo'
 import { FISCAL_MONTHLY_KZ, FISCAL_PRICE_LABEL, fiscalPlanContact, planQuote } from '../app/data/fiscal-offer'
 import sitemap from '../app/sitemap'
 import robots from '../app/robots'
-import { pricingPlans } from '../app/data/landing'
-import { premiumMonthlyQuote } from '../../../packages/commercial-pricing'
+import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { PricingPlanCard, PricingSection } from '../app/components/landing/sections/PricingSection'
+
+// Node 24 CI executes TypeScript directly. The landing is ESM while the
+// shared pricing file is outside its package scope, and Node has no CSS
+// module loader. Adapt those two imports only; the actual component and
+// price calculation remain real code.
+const hooks = registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith('/PricingSection.module.css')) {
+      return { format: 'module', source: 'export default new Proxy({}, { get: (_, key) => String(key) })', shortCircuit: true }
+    }
+    if (url.endsWith('/packages/commercial-pricing.ts')) {
+      const source = stripTypeScriptTypes(readFileSync(new URL(url), 'utf8'), { mode: 'strip' })
+      return { format: 'module', source, shortCircuit: true }
+    }
+    return nextLoad(url, context)
+  },
+})
+const { pricingPlans } = await import('../app/data/landing')
+const { premiumMonthlyQuote } = await import('../../../packages/commercial-pricing')
+const { PricingPlanCard, PricingSection } = await import('../app/components/landing/sections/PricingSection')
+hooks.deregister()
 
 test('sitemap and every public metadata entry use the same unique canonical URLs', () => {
   const pages = sitemap()

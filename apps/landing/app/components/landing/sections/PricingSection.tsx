@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { PricingPlan } from '../../../data/landing'
 import { pricingPlans } from '../../../data/landing'
