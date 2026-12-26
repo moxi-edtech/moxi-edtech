@@ -1,5 +1,4 @@
-import { gradeLaunchDaysToDeadline } from "../assist/grade-launch";
-import { academicSubject } from "./academic-email-report";
+import { academicDaysToDeadline, academicSubject } from "./academic-email-report";
 import type { DirectorDigestPreference } from "./director-digest";
 
 /**
@@ -46,6 +45,7 @@ export type ProfessorPendencia = {
   componentesPrevistos?: number | null;
   componentesPreenchidos?: number | null;
   prorrogado?: boolean;
+  prazoOfertaEspecifica?: boolean;
 };
 
 export type ProfessorDigestPlan = {
@@ -141,7 +141,7 @@ export function planProfessorDigest(args: {
 
   // Prazo mais próximo entre as suas pautas com prazo real.
   const daysList = mine
-    .map((p) => gradeLaunchDaysToDeadline(p.prazoEfectivoEm, args.todayLuanda))
+    .map((p) => academicDaysToDeadline(p.prazoEfectivoEm, args.todayLuanda))
     .filter((d): d is number => d !== null);
   if (daysList.length === 0) return no("sem_prazo");
   const days = Math.min(...daysList);
@@ -184,10 +184,11 @@ export function planProfessorDigest(args: {
       trimestre: args.trimestre,
       pautasPorConcluir: mine.length,
       prazoEfectivoEm: mine.find((p) =>
-        gradeLaunchDaysToDeadline(p.prazoEfectivoEm, args.todayLuanda) === days)
+        academicDaysToDeadline(p.prazoEfectivoEm, args.todayLuanda) === days)
         ?.prazoEfectivoEm ?? null,
       todayLuanda: args.todayLuanda,
       prorrogado: mine.some((p) => p.prorrogado),
+      prazoOfertaEspecifica: mine.some((p) => p.prazoOfertaEspecifica),
     }),
     text: [
       `${prazo} Tem ${mine.length} ${mine.length === 1 ? "pauta" : "pautas"} por concluir ` +
@@ -232,3 +233,4 @@ export function planProfessorDigests(args: {
     }))
     .filter((plan) => plan.send);
 }
+

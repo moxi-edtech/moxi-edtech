@@ -1,6 +1,6 @@
-import { gradeLaunchDaysToDeadline } from "../assist/grade-launch";
 import type { SetupGradeLaunchSnapshot } from "../setupStateContract";
 import {
+  academicDaysToDeadline,
   buildAcademicReport,
   reportForDireccao,
   reportForProfessor,
@@ -62,6 +62,7 @@ export type GradeDeadlineAction =
       idempotencyKey: string;
       legacyIdempotencyKey: string;
       to: string;
+      recipientUserId?: string;
       subject: string;
       text: string;
       /** Payload estruturado; ausente = e-mail genérico legado. */
@@ -82,6 +83,7 @@ export type GradeDeadlineSchoolInput = {
   }[];
   professores: readonly {
     professorId: string;
+    userId?: string | null;
     email: string | null | undefined;
     preference: DirectorDigestPreference | null | undefined;
   }[];
@@ -101,6 +103,7 @@ export type GradeDeadlineSchoolInput = {
   todayLuanda: string;
   weekdayLuanda: number;
   dashboardUrl?: string | null;
+  professorDashboardUrl?: string | null;
 };
 
 export function planGradeDeadlineSchool(
@@ -110,7 +113,7 @@ export function planGradeDeadlineSchool(
   const snapshot = input.snapshot;
   if (!snapshot) return [];
   const pending = snapshot.por_concluir + snapshot.notas_pendentes;
-  const days = gradeLaunchDaysToDeadline(snapshot.prazo_efectivo_em, input.todayLuanda);
+  const days = academicDaysToDeadline(snapshot.prazo_efectivo_em, input.todayLuanda);
   const marco = gradeDeadlineMarco(days);
   if (pending <= 0 || days === null || !marco) return [];
 
@@ -163,7 +166,7 @@ export function planGradeDeadlineSchool(
     dashboardUrl: input.dashboardUrl,
   });
   const direccaoReport = reportForDireccao(report).report;
-  const professorReportBase = reportForProfessor(report);
+  const professorReportBase = { ...reportForProfessor(report), dashboardUrl: input.professorDashboardUrl ?? null };
   const professorById = new Map(
     report.professores.lista.map((prof) => [prof.professorId, prof]),
   );
@@ -180,6 +183,8 @@ export function planGradeDeadlineSchool(
       weekdayLuanda: input.weekdayLuanda,
       dashboardUrl: input.dashboardUrl,
       pendencias: input.pendencias,
+      prorrogado: input.prorrogado,
+      prazoOfertaEspecifica: input.prazoOfertaEspecifica,
     });
     if (plan.send && plan.idempotencyKey && plan.subject && plan.text) {
       push({
@@ -187,17 +192,19 @@ export function planGradeDeadlineSchool(
         idempotencyKey: plan.idempotencyKey,
         legacyIdempotencyKey: plan.legacyIdempotencyKey ?? plan.idempotencyKey,
         to: director.email.trim(),
+        recipientUserId: director.userId,
         subject: plan.subject,
         text: plan.text,
-        payload: {
+        payload: report.detalheDisponivel ? {
           kind: ACADEMIC_EMAIL_PAYLOAD_KIND,
           version: ACADEMIC_EMAIL_PAYLOAD_VERSION,
           audience: "direccao",
           to: director.email.trim(),
+          recipientUserId: director.userId,
           subject: plan.subject,
           todayLuanda: input.todayLuanda,
           report: direccaoReport,
-        },
+        } : undefined,
       });
     }
   }
@@ -214,11 +221,13 @@ export function planGradeDeadlineSchool(
     if (plan.idempotencyKey && plan.to && plan.subject && plan.text) {
       const professor = plan.professorId
         ? professorById.get(plan.professorId) : undefined;
+      const recipientUserId = input.professores.find(p => p.professorId === plan.professorId)?.userId ?? undefined;
       push({
         kind: "email",
         idempotencyKey: plan.idempotencyKey,
         legacyIdempotencyKey: plan.legacyIdempotencyKey ?? plan.idempotencyKey,
         to: plan.to,
+        recipientUserId,
         subject: plan.subject,
         text: plan.text,
         // Sem detalhe de pautas não se inventa agregado do professor:
@@ -228,9 +237,15 @@ export function planGradeDeadlineSchool(
           version: ACADEMIC_EMAIL_PAYLOAD_VERSION,
           audience: "professor",
           to: plan.to,
+          recipientUserId,
           subject: plan.subject,
           todayLuanda: input.todayLuanda,
-          report: professorReportBase,
+          report: {
+            ...professorReportBase,
+            pautas: { total: professor.pautasAccionaveis, concluidas: professor.concluidas,
+              porConcluir: professor.preenchidasPorConcluir, notasPendentes: professor.pendentes,
+              semAlunos: 0, indisponivel: 0 },
+          },
           professor,
         } : undefined,
       });
@@ -239,3 +254,4 @@ export function planGradeDeadlineSchool(
 
   return actions;
 }
+

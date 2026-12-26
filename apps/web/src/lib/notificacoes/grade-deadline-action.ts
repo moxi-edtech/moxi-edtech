@@ -26,3 +26,25 @@ export async function executeAndClaimGradeDeadlineAction(
   }
   await deps.claim(action);
 }
+
+
+/** Só lê chaves candidatas, incluindo legado. Erro em qualquer lote impede o envio. */
+export async function excludeClaimedGradeDeadlineActions(
+  actions: readonly GradeDeadlineAction[],
+  fetchClaims: (keys: string[]) => Promise<readonly string[]>,
+): Promise<GradeDeadlineAction[]> {
+  const keys = [...new Set(actions.flatMap(a => [a.idempotencyKey, a.legacyIdempotencyKey]))];
+  const claimed = new Set<string>();
+  for (let offset = 0; offset < keys.length; offset += 40) {
+    for (const key of await fetchClaims(keys.slice(offset, offset + 40))) claimed.add(key);
+  }
+  return actions.filter(a => !claimed.has(a.idempotencyKey) && !claimed.has(a.legacyIdempotencyKey));
+}
+
+export function filterCurrentlyOptedIn(
+  actions: readonly GradeDeadlineAction[],
+  optedInUserIds: ReadonlySet<string>,
+): GradeDeadlineAction[] {
+  return actions.filter(a => a.kind !== "email" ||
+    (typeof a.recipientUserId === "string" && optedInUserIds.has(a.recipientUserId)));
+}

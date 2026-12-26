@@ -3,6 +3,96 @@
 Brief David 24/12/2026. Base: `main` em `01310d92`. Sem e-mails reais,
 sem SQL em produção, sem merge nesta entrega (PR draft).
 
+## Revalidação de 26/12 — candidato reconciliado, ainda draft
+
+**Não publicar antes da homologação.** Três gates reais já estão ligados;
+o histórico observado tem 98 e-mails enviados (21–26/12) e seis notificações
+à Direcção. Não correr o job, não ligar/desligar gates, não reprocessar filas,
+não enviar aos professores e não publicar via main durante a validação.
+
+- Produção: core `5a5d859d403fc1ed44bd0436182e8768`, snapshot v3
+  `6e16b2cefcc84d30c1400faec3dc6c`. Homologação: core anterior
+  `b6cb28a8688b9498f2cc7bbd075ad527`, snapshot igual. A divergência
+  inclui isenções, componentes curriculares e revalidação de conclusão
+  de pautas abertas. O guard anterior abortaria; nunca retirar o guard.
+- O novo candidato exige **dez** hashes exactos e privilégios existentes.
+  Move literalmente o corpo canónico de produção para uma implementação
+  privada, alterando somente a autorização do limite e `LIMIT p_limit`.
+  O wrapper de 8 argumentos continua com 50 linhas; a leitura do job
+  usa o modo completo uma vez, exclusivamente service_role e sem
+  filtro docente, sem criar tabela histórica, worker ou cron.
+- Em homologação, dentro de transacções que criaram **só funções e dados
+  temporários** (pg_temp), foram reproduzidas as dependências actuais
+  de produção. Alfa: 123/123 pautas, resumo e JSON completo iguais ao
+  anterior, páginas 0/50/100 iguais, escola Beta negada. EXPLAIN ANALYZE
+  BUFFERS: v4 paginado 156,515 ms e 14.851 hits; v4 de passagem única
+  74,004 ms e 9.742 hits (redução de 52,7% e 34,4%); 0 blocos lidos,
+  escritos ou temporários em ambos. Nenhuma função permanente, gate ou
+  dado foi alterado; read-back confirma hashes iniciais e RPC nova ausente.
+  DDL completo recomposto em pg_temp com guards, ACLs e rollback aprovado.
+  Segunda escola de teste de aula conjunta: 132/132, 1 concluída, 88 sem
+  alunos, 43 pendentes; JSON idêntico. 117,973 → 62,605 ms e
+  15.340 → 9.729 hits (-46,9% tempo; -36,6% hits), zero blocos
+  lidos/escritos/temporários.
+  Em produção, estatísticas naturais do v3: 18 chamadas, média 2,985 s,
+  máximo 7,662 s, zero blocos temporários. Não foi executado benchmark
+  pesado em produção.
+- A maior escola de teste tem cerca de 132 vínculos. Para 300/1000/2500
+  pautas, 6/20/50 invocações passam a uma por análise do código; **não**
+  são medições end-to-end de escala. Exigir evidência em fixture
+  sintética representativa e ambiente isolado antes da activação.
+- Destinatários: professor com vínculo activo K12, papel, email e
+  sem suspensão, Direcção conforme contrato DG/DP. Nova RPC restrita
+  `grade_deadline_email_recipient_allowed_v1` revalida gate, consentimento,
+  vínculo, papel, suspensão e endereço imediatamente antes de enviar.
+  Em caso de revogação definitiva, evento termina como dead/suppressed,
+  nunca sent; falha técnica não envia. Legado genérico preservado.
+- O job consulta apenas chaves candidatas actuais/legadas em lotes de 40,
+  falha fechado na leitura, relê opt-in pelo ID da conta (não pelo email),
+  e só reivindica quando enqueue devolve ID. Sem reenvio histórico.
+- Resumo e detalhe têm de coincidir por estado; percentagens inválidas
+  ficam indisponíveis e progresso desconhecido não vira zero. CTA abre
+  as rotas canónicas próprias de cada papel. O assunto respeita
+  prorrogação e a última data útil do prazo exclusivo à meia-noite de
+  Luanda. Data de snapshot também é apresentada em Luanda.
+- Payload allowlist em vários níveis, destinatário singular, escola
+  corresponde à outbox; não aceita campos de aluno, ligações não
+  autorizadas ou lista de colegas no e-mail de professor.
+- O limite fixo de 50 linhas não bastava: fixture de URLs/nomes longos
+  produzia 693.197 bytes. O render agora tem orçamento UTF-8 de 80 KB,
+  mantendo HTML/texto coerentes, rodapé, CTA e quantidade omitida.
+  Teste sintético adversarial: ~70,8 KB, quatro linhas e 46 omitidas.
+- 45 testes unitários locais (3 suites de relatórios/deadlines/notificações;
+  45 aprovados, 0 falhas); TypeScript strict dos módulos puros, com tipos
+  exportados de notificações, aprovado. CI da revisão anterior 8/8.
+  Nova versão precisa CI próprio; não confundir com QA do serviço real.
+- Clientes reais ainda não certificados. Geração MIME com dois e-mails
+  fictícios (direcção/professor) para abrir nativamente, sem envio. Mac
+  estava offline. Gmail visual exige caixa de testes autorizada. O HTML
+  e texto são testados; não se confunde Chromium com Gmail, Outlook ou Mail.
+
+### Sequência segura
+
+1. Finalizar CI e reconciliar homologação com a base académica corrente
+   em coordenação com a frente de QA. Não instalar o SQL sobre a versão
+   antiga. Testar incremental, sem replay, no ambiente autorizado.
+2. Provar o candidato completo, read-back dos hashes e ACLs, paridade nas
+   páginas habituais, escala sintética, e execução do job/outbox apenas
+   com fixtures/mocks e caixas de testes. Verificar isolamento, opt-out e
+   ausência de envio real.
+3. Produção apenas com autorização do David para merge e aplicação SQL,
+   na ordem combinada, ciente dos três gates activos; verificar deploy e
+   primeira execução natural, sem disparar manualmente nem reenviar.
+4. Se rollback, interromper a geração de novos estruturados sob aprovação,
+   verificar e drenar/cancelar com segurança apenas os estruturados que
+   estiverem na fila; não reverter o web enquanto eles existirem.
+   O rollback guardado em `docs/qa/academic-email-reports/rollback-v4.sql`
+   restaura o core e snapshot v3 exactos e remove só as novas funções.
+   Confirmar dependências/hashes antes de executar. Nada de replay.
+
+Os números e declarações que seguem são o **registo histórico de 24/12**;
+para decisão de rollout, prevalece a revalidação de 26/12 acima.
+
 ## Auditoria do estado anterior
 
 - Núcleo canónico (`school_grade_progress_core_v1`): estados `concluida`,
@@ -147,3 +237,4 @@ payloads v1 na fila exige drenar a fila antes.
 - Tempo/buffers SQL e clientes de e-mail reais: não exercidos.
 - Agregado dentro do núcleo (evitar repetição por página): contrato Core.
 - Sem sessão real/homologação autenticada; CI verde não certifica.
+

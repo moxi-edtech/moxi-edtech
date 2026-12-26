@@ -263,7 +263,7 @@ test("candidato SQL v4: guard exacto, sem alunos, service_role, sem tecto", asyn
   const sql = readFileSync(new URL(
     "../../../../supabase/ops/candidates/grade_deadline_academic_report_v4.sql",
     import.meta.url), "utf8");
-  assert.match(sql, /b6cb28a8688b9498f2cc7bbd075ad527/);
+  assert.match(sql, /5a5d859d403fc1ed44bd0436182e8768/);
   assert.match(sql, /6e16b2cefcc84d30c1400faec3dc6c6c/);
   assert.match(sql, /GRADE_DEADLINE_ACADEMIC_REPORT_V4_BASELINE_CHANGED/);
   assert.match(sql, /'pautas',v_pautas/);
@@ -272,6 +272,11 @@ test("candidato SQL v4: guard exacto, sem alunos, service_role, sem tecto", asyn
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.grade_deadline_job_snapshot_v1\(uuid\) TO service_role/);
   assert.doesNotMatch(sql, /aluno_nome|nome_aluno/);
   assert.doesNotMatch(sql, /v_total>2000|v_total <= 2000/);
+  assert.match(sql, /school_grade_progress_impl_v2\(p_school,p_year,p_period,p_q,p_state,p_offset,p_teacher,p_all_visible,50\)/);
+  assert.match(sql, /school_grade_progress_impl_v2\(p_escola_id,v_year,v_period,'','todos',0,NULL,true,NULL\)/);
+  assert.doesNotMatch(sql, /v_offset := v_offset \+ 50/);
+  assert.match(sql, /SCHOOL_GRADE_PROGRESS_LIMIT_DENIED/);
+  assert.match(sql, /grade_deadline_email_recipient_allowed_v1/);
 });
 
 test("outbox: ramo académico valida; legado genérico intacto", async () => {
@@ -383,5 +388,151 @@ test("renderer barra: extremos 0%/100% sem célula de largura zero", () => {
     });
     assert.doesNotMatch(rendered.html, /width="0%"/);
     assert.match(rendered.html, new RegExp(`width="100%" bgcolor="${cor}"`));
+  }
+});
+
+
+test("payload cortante UTF-8: URLs e nomes longos mantêm CTA, rodapé e contagem", () => {
+  const pautas = Array.from({length: 50}, () => pauta({
+    turmaNome: "&".repeat(300), turmaCursoNome: "&".repeat(300),
+    disciplinaNome: "&".repeat(300),
+    lancarUrl: "https://app.klasse.ao/notas?a=" + "&".repeat(2010),
+  }));
+  const report = buildAcademicReport(input(pautas));
+  const payload = parseAcademicEmailPayload({
+    kind: "academic_email_report", version: 1, audience: "professor",
+    to: "p@escola.ao", subject: "s", todayLuanda: "2026-12-20",
+    report: reportForProfessor(report), professor: report.professores.lista[0],
+  });
+  assert.ok(payload);
+  const rendered = renderAcademicEmail(payload);
+  const visible = (rendered.html.match(/<td class="k-row k-action"/g) ?? []).length;
+  assert.ok(visible > 0 && visible < 50);
+  assert.ok(Buffer.byteLength(rendered.html) <= 80_000);
+  assert.equal((rendered.text.match(/^- /gm) ?? []).length, visible);
+  assert.match(rendered.text, new RegExp(`E mais ${50 - visible} pautas`));
+  assert.match(rendered.html, /www\.klasse\.ao/);
+  assert.match(rendered.html, /Lançar notas/);
+});
+
+test("data local de Luanda: snapshot depois das 23Z e prazo exclusivo de meia-noite", () => {
+  const r = buildAcademicReport({...input([pauta()]),
+    dataSnapshot: "2026-12-23T23:40:00.000Z",
+    prazoEfectivoEm: "2026-12-28T23:00:00.000Z"});
+  const {report} = reportForDireccao(r);
+  const rendered = renderAcademicEmail({
+    kind: "academic_email_report", version: 1, audience: "direccao",
+    to: "dg@escola.ao", subject: "s", todayLuanda: "2026-12-28", report,
+  });
+  assert.match(rendered.text, /24\/12\/2026/);
+  assert.match(rendered.text, /prazo termina hoje \(28\/12\/2026\)/);
+  assert.match(prazoLabel("2026-12-28T23:30:00.000Z","2026-12-28"), /falta 1 dia/);
+  assert.match(prazoLabel("2026-12-28T23:00:00.000Z","2026-12-29"), /expirado há 1 dia/);
+});
+
+test("detalhe incompleto não gera totais e percentagens de escola", () => {
+  const source = input([pauta()]);
+  assert.throws(() => buildAcademicReport({...source,resumo:{...source.resumo,total:2}}), /DETAIL_MISMATCH/);
+  assert.throws(() => buildAcademicReport({...source,resumo:{...source.resumo,notasPendentes:0,porConcluir:1}}), /DETAIL_MISMATCH/);
+  assert.equal(percentOf(11,10),null);
+});
+
+test("payload: destinatário singular, assunto sem injecção e lista da direcção limitada", () => {
+  const r = buildAcademicReport(input(Array.from({length:6},(_,i) => pauta({professorId:`p${i}` }))));
+  const {report} = reportForDireccao(r);
+  const payload = {kind:"academic_email_report",version:1,audience:"direccao",
+    to:"director@escola.ao",subject:"s",todayLuanda:"2026-12-20",report};
+  assert.ok(parseAcademicEmailPayload(payload));
+  assert.equal(parseAcademicEmailPayload({...payload,to:"director@escola.ao,other@escola.ao"}),null);
+  assert.equal(parseAcademicEmailPayload({...payload,subject:"s\r\nBcc:x"}),null);
+  assert.equal(parseAcademicEmailPayload({...payload,report:r}),null);
+  assert.equal(parseAcademicEmailPayload({...payload,report:{...report,professores:{...report.professores,
+    lista:[{...report.professores.lista[0],pendencias:[pauta()]}]}}}),null);
+});
+
+test("dedupe consulta apenas chaves exactas, incluindo antigas, sem limite silencioso e falha fechada", async () => {
+  const {excludeClaimedGradeDeadlineActions,filterCurrentlyOptedIn} = await import("../../src/lib/notificacoes/grade-deadline-action");
+  const actions = Array.from({length:125},(_,i) => ({
+    kind:"email" as const,idempotencyKey:`new${i}`,legacyIdempotencyKey:`old${i}`,
+    to:"same@escola.ao",recipientUserId:`user${i}`,subject:"s",text:"t",
+  }));
+  const calls: string[][] = [];
+  const filtered = await excludeClaimedGradeDeadlineActions(actions,async keys=>{
+    calls.push(keys);
+    return keys.filter(k=> k==="old124" || k==="new0");
+  });
+  assert.equal(calls.flat().length,250);
+  assert.ok(calls.every(c=>c.length<=40));
+  assert.equal(filtered.length,123);
+  assert.ok(!filtered.some(a=>a.idempotencyKey==="new124"||a.idempotencyKey==="new0"));
+  await assert.rejects(excludeClaimedGradeDeadlineActions(actions,async()=>{throw new Error("DB");}),/DB/);
+  assert.deepEqual(filterCurrentlyOptedIn(actions,new Set(["user90"])).map(a=>a.idempotencyKey),["new90"]);
+});
+
+test("plano v4: identidades de entrega não dependem do e-mail compartilhado e CTA do docente é próprio", () => {
+  const rows=[pauta(),pauta({professorId:"prof2",professorNome:"Outro"})];
+  const snapshot={periodo_id:"p1",trimestre:2,ano:2026,prazo_efectivo_em:"2026-12-23",
+    total:2,concluidas:0,por_concluir:0,notas_pendentes:2,sem_alunos:0,indisponivel:0,
+    professores_terminaram:0,professores_faltam:2,sem_professor:0};
+  const actions=planGradeDeadlineSchool({
+    escolaId:"e1",gateEnabled:true,snapshot,
+    directores:[{userId:"dg",email:"same@escola.ao",preference:profBase.preference}],
+    professores:[
+      {professorId:"prof1",userId:"u1",email:"same@escola.ao",preference:profBase.preference},
+      {professorId:"prof2",userId:"u2",email:"p2@escola.ao",preference:profBase.preference},
+    ],
+    pautas:rows,pendencias:rows.map(p=>({
+      professorId:p.professorId!,escolaId:"e1",trimestre:2,turmaNome:p.turmaNome,
+      disciplinaNome:p.disciplinaNome,notasEmFalta:p.notasEmFalta!,prazoEfectivoEm:"2026-12-23",
+    })),
+    dashboardUrl:"https://app.klasse.ao/escola/e1/direccao?area=notas",
+    professorDashboardUrl:"https://app.klasse.ao/escola/e1/professor/notas",
+    todayLuanda:"2026-12-20",weekdayLuanda:0,alreadySent:new Set(),
+  });
+  const emails=actions.flatMap(a=>a.kind==="email"?[a]:[]);
+  assert.equal(emails.length,3);
+  assert.ok(emails.every(a=>a.recipientUserId===a.payload?.recipientUserId));
+  const professor=emails.find(a=>a.recipientUserId==="u1")!;
+  assert.equal(professor.payload?.professor?.professorId,"prof1");
+  assert.equal(professor.payload?.report.pautas.total,1);
+  assert.equal(professor.payload?.report.professores.lista.length,0);
+  assert.equal(professor.payload?.report.dashboardUrl,"https://app.klasse.ao/escola/e1/professor/notas");
+  assert.equal(emails.find(a=>a.recipientUserId==="dg")?.payload?.report.dashboardUrl,
+    "https://app.klasse.ao/escola/e1/direccao?area=notas");
+});
+
+test("job e outbox ligam o novo relatório ao destinatário, escola, consentimento e terminal sem entrega", async () => {
+  const {readFileSync}=await import("node:fs");
+  const job=readFileSync(new URL("../../src/app/api/jobs/grade-deadlines/route.ts",import.meta.url),"utf8");
+  const outbox=readFileSync(new URL("../../src/app/api/jobs/outbox/route.ts",import.meta.url),"utf8");
+  assert.match(job,/if \(claimsError\) throw/);
+  assert.match(job,/if \(!eventId\) throw/);
+  assert.match(job,/filterCurrentlyOptedIn\(actions, optInNow\)/);
+  assert.doesNotMatch(job,/userByEmail/);
+  assert.match(outbox,/payload\.report\.escolaId !== event\.escola_id/);
+  assert.match(outbox,/grade_deadline_email_recipient_allowed_v1/);
+  assert.match(outbox,/if \(!recipient\.data\) return "suppressed"/);
+  assert.match(outbox,/status: "dead", processed_at: null, last_error: "ACADEMIC_EMAIL_SUPPRESSED"/);
+});
+
+test("progresso desconhecido nunca é classificado como zero", () => {
+  const unknown=pauta({componentesPrevistos:null,componentesPreenchidos:null,notasEmFalta:null,alunosSemNotas:null});
+  const r=buildAcademicReport(input([unknown]));
+  assert.equal(r.professores.lista[0].estado,"indeterminado");
+  assert.equal(r.professores.semProgresso,0);
+  assert.equal(r.professores.indeterminados,1);
+  assert.equal(buildAcademicReport(input([unknown,pauta()])).professores.lista[0].estado,"parcial");
+});
+
+test("rollback captura MD5 exacto do corpo instalado (btrim PostgreSQL preserva newlines)", async()=>{
+  const {readFileSync}=await import("node:fs");
+  const {createHash}=await import("node:crypto");
+  const sql=readFileSync(new URL("../../../../supabase/ops/candidates/grade_deadline_academic_report_v4.sql",import.meta.url),"utf8");
+  const rollback=readFileSync(new URL("../../../../docs/qa/academic-email-reports/rollback-v4.sql",import.meta.url),"utf8");
+  const defs=[...sql.matchAll(/CREATE (?:OR REPLACE )?FUNCTION ([^(]+)\([\s\S]*?\nAS \$function\$([\s\S]*?)\$function\$/g)];
+  assert.equal(defs.length,4);
+  for(const [,name,body] of defs){
+    const hash=createHash("md5").update(body.replace(/^ +| +$/g,"")).digest("hex");
+    assert.ok(rollback.includes(hash),name+" rollback hash "+hash);
   }
 });

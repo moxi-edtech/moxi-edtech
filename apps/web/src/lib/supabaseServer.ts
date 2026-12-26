@@ -85,7 +85,7 @@ export async function supabaseServer() {
  * Example (como no /api/escolas/create):
  *   const supabase = await supabaseServerTyped<DBWithRPC>();
  */
-export async function supabaseServerTyped<TDatabase = Database>() {
+export async function supabaseServerTyped<TDatabase = Database>(requestSignal?: AbortSignal) {
   const { url, anonKey } = getSupabaseEnv();
   const cookieStore = await cookies();
   const headerStore = await headers();
@@ -105,7 +105,7 @@ export async function supabaseServerTyped<TDatabase = Database>() {
     global: {
       fetch: createAuthRefreshFetch(url, createSupabaseDebugFetch({
         label: "web_supabase_server_typed", requestPath, cookies: requestCookies,
-      })),
+      }), requestSignal),
     },
     cookies: buildCookieAdapter(cookieStore),
   });

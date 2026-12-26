@@ -710,10 +710,10 @@ export default function DirectorTimetableEditor({schoolId,yearId,turmaId,onSaved
          aulas={snapshot.subjects.map(s=>({id:s.id,cursoMatrizId:s.curso_matriz_id,disciplina:s.nome,sigla:s.nome.slice(0,3).toUpperCase(),professor:s.professor??"Docente por atribuir",professorId:s.professor_id,cor:"bg-klasse-green/10",temposTotal:s.carga??0,temposAlocados:0,missingLoad:s.carga==null,janelaHorario:s.janela_horario}))}
          existingAssignments={items} salas={snapshot.rooms} showRoomControl={false} turmaSala={roomName} onRequestProfessor={canResolveTeachers&&!quickOpen?(aula,slotKey)=>void requestTeacherAssignment(aula.id,slotKey):undefined} teacherPicker={teacherResolution?.slotKey?{slotKey:teacherResolution.slotKey,content:teacherPicker}:null} busy={busy||stale||unavailable||(quickOpen&&!teacherResolution?.slotKey&&!sharedLessonCell)||!persistence.ready}
          onUndo={undoEdit} onRedo={redoEdit} canUndo={undo.length>0} canRedo={redo.length>0}
-         renderBreak={(key,day,range)=>{const anchor=boardTimeSlots.find(slot=>slot.id===board.breakLookup[key]);return anchor?<div>
-           <div className="flex flex-wrap items-center"><TimetableBreakDragHandle slotKey={key} disabled={timeDisabled}/>
+         renderBreak={(key,day,range,sameHour)=>{const anchor=boardTimeSlots.find(slot=>slot.id===board.breakLookup[key]);return anchor?<div>
+           <div className={"flex items-center"+(sameHour?"":" flex-wrap")}><TimetableBreakDragHandle slotKey={key} disabled={timeDisabled}/>
              <button type="button" disabled={timeDisabled} aria-label={`Mover intervalo de ${day}, ${range}`} aria-expanded={inlineTime?.key===key}
-              className="min-h-11 text-left text-xs underline disabled:opacity-50" onClick={()=>setInlineTime({key,mode:"break"})}>{range} · Intervalo</button>
+              className="min-h-11 text-left text-xs underline disabled:opacity-50" onClick={()=>setInlineTime({key,mode:"break"})}>{sameHour?"Intervalo":`${range} · Intervalo`}</button>
            </div>{renderInlineTime(key,day,anchor)}</div>:null;}}
          onEditTime={timeDisabled?undefined:key=>{if(boardTimeSlots.some(slot=>slot.id===board.slotLookup[key]))setInlineTime({key,mode:"duration"});}}
          renderTimeEdit={key=>{const anchor=boardTimeSlots.find(slot=>slot.id===board.slotLookup[key]);return anchor?renderInlineTime(key,key.split("-")[0],anchor):null;}}

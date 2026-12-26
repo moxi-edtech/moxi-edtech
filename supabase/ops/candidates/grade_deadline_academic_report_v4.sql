@@ -1,29 +1,174 @@
--- Relatório académico por e-mail v4 — candidato DRAFT, NÃO aplicado.
--- David 24/12: snapshot consistente escola/ano/período/data/prazo com
--- todas as pautas (componentes previstos/preenchidos/em falta, alunos
--- sem notas/total, estado incl. preenchida por concluir e sem
--- responsável), para o relatório ser agregado uma vez no job.
--- Aditivo: campos novos; consumidores antigos ignoram. Sem nomes de
--- alunos. Sem tecto de 2000 pautas no detalhe (o núcleo continua a ser
--- chamado por página de 50 — custo declarado no relatório da PR;
--- agregado dentro do núcleo é contrato Core futuro).
--- Predecessores exactos (read-back produção=homologação 22/12):
---   core     b6cb28a8688b9498f2cc7bbd075ad527
---   snapshot 6e16b2cefcc84d30c1400faec3dc6c6c
--- Verificar os md5 instalados imediatamente antes de aplicar; qualquer
--- divergência aborta. Não reaplicar. Ordem: frontend -> SQL, por ordem
--- do David. Rollback: reaplicar o corpo v3 (grade_deadline_director_geral_v3.sql)
--- com o guard invertido; campos aditivos não partem consumidores.
+-- Draft candidate: one-pass academic report v4 on exact current production core; run only on separately reconciled homologation first. No historical replay.
 BEGIN;
 DO $guard$
+DECLARE r record;
 BEGIN
- IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)'))
-      IS DISTINCT FROM 'b6cb28a8688b9498f2cc7bbd075ad527'
- OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.grade_deadline_job_snapshot_v1(uuid)'))
-      IS DISTINCT FROM '6e16b2cefcc84d30c1400faec3dc6c6c'
- THEN RAISE EXCEPTION 'GRADE_DEADLINE_ACADEMIC_REPORT_V4_BASELINE_CHANGED'; END IF;
+ FOR r IN SELECT * FROM (VALUES
+   ('klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','5a5d859d403fc1ed44bd0436182e8768'),
+   ('public.grade_deadline_job_snapshot_v1(uuid)','6e16b2cefcc84d30c1400faec3dc6c6c'),
+   ('public.concluir_pauta_trimestral(uuid,uuid,uuid)','73ccad71a3e23cc4436c249026db4d8d'),
+   ('klasse_private.pauta_components_v2(uuid,uuid,jsonb,integer)','69ba9ecf0a57b68dea3625361b9a4ee6'),
+   ('internal.matricula_curricular_enabled_v1()','54e8a284fbc2158f1623eef63c7ce2bf'),
+   ('internal.matricula_curricular_eligible_v1(uuid,uuid,uuid)','0817a715039b5f430cd6e06854a10f50'),
+   ('internal.raa_general_period_components_v1(jsonb,integer)','19d592b6ceb375e9208ee41608189ca8'),
+   ('klasse_private.school_grade_required_components(uuid,uuid)','6d0992831603788717ad2df272d05f8d'),
+   ('klasse_private.school_grade_pauta_read_v1(uuid,uuid,uuid,uuid,uuid,integer,boolean)','8cb91ea16833422f4681cb3863b3f48b'),
+   ('klasse_private.school_grade_progress_v1(uuid,uuid,uuid,text,text,integer,uuid)','ea181e195e3e5f25bf8b3a5a815cf3db')
+ ) f(sig,hash) LOOP
+  IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure(r.sig)) IS DISTINCT FROM r.hash THEN
+   RAISE EXCEPTION 'GRADE_DEADLINE_ACADEMIC_REPORT_V4_BASELINE_CHANGED: %',r.sig;
+  END IF;
+ END LOOP;
+ IF to_regprocedure('klasse_private.school_grade_progress_impl_v2(uuid,uuid,uuid,text,text,integer,uuid,boolean,integer)') IS NOT NULL OR to_regprocedure('public.grade_deadline_email_recipient_allowed_v1(uuid,uuid,uuid,text,text)') IS NOT NULL THEN RAISE EXCEPTION 'GRADE_DEADLINE_ACADEMIC_REPORT_V4_ALREADY_EXISTS'; END IF;
+ IF EXISTS (SELECT 1 FROM pg_proc WHERE oid IN (to_regprocedure('klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)'),to_regprocedure('public.grade_deadline_job_snapshot_v1(uuid)')) AND (proowner IS DISTINCT FROM 'postgres'::regrole OR NOT prosecdef OR provolatile <> 's' OR proconfig IS DISTINCT FROM ARRAY['search_path=""'])) THEN RAISE EXCEPTION 'GRADE_DEADLINE_ACADEMIC_REPORT_V4_CONTRACT_CHANGED'; END IF;
+ IF has_function_privilege('anon','klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','EXECUTE') OR has_function_privilege('authenticated','klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','EXECUTE') OR has_function_privilege('service_role','klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','EXECUTE')
+ OR has_function_privilege('anon','public.grade_deadline_job_snapshot_v1(uuid)','EXECUTE') OR has_function_privilege('authenticated','public.grade_deadline_job_snapshot_v1(uuid)','EXECUTE') OR NOT has_function_privilege('service_role','public.grade_deadline_job_snapshot_v1(uuid)','EXECUTE') THEN RAISE EXCEPTION 'GRADE_DEADLINE_ACADEMIC_REPORT_V4_ACL_CHANGED'; END IF;
 END $guard$;
-
+CREATE FUNCTION klasse_private.school_grade_progress_impl_v2(p_school uuid, p_year uuid, p_period uuid, p_q text, p_state text, p_offset integer, p_teacher uuid, p_all_visible boolean, p_limit integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE term integer; year_number integer; result jsonb; v_all_visible boolean; v_curricular_enabled boolean;
+BEGIN
+ IF p_limit IS DISTINCT FROM 50 AND (p_limit IS NOT NULL OR p_offset IS DISTINCT FROM 0 OR p_teacher IS NOT NULL OR p_all_visible IS DISTINCT FROM true OR p_q IS DISTINCT FROM '' OR p_state IS DISTINCT FROM 'todos' OR current_setting('role',true) IS DISTINCT FROM 'service_role') THEN RAISE EXCEPTION 'SCHOOL_GRADE_PROGRESS_LIMIT_DENIED' USING ERRCODE='42501'; END IF;
+ IF p_offset IS NULL OR p_offset NOT BETWEEN 0 AND 100000 OR p_q IS NULL OR length(p_q)>100
+ OR p_state IS NULL OR p_state NOT IN ('todos','concluida','por_concluir','notas_pendentes','sem_alunos','indisponivel')
+ THEN RAISE EXCEPTION 'SCHOOL_GRADE_PROGRESS_INVALID' USING ERRCODE='22023'; END IF;
+ IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.concluir_pauta_trimestral(uuid,uuid,uuid)')) IS DISTINCT FROM '73ccad71a3e23cc4436c249026db4d8d'
+ THEN RAISE EXCEPTION 'SCHOOL_GRADE_PROGRESS_CONTRACT_CHANGED' USING ERRCODE='55000'; END IF;
+ SELECT y.ano,p.numero INTO year_number,term
+ FROM public.anos_letivos y JOIN public.periodos_letivos p ON p.ano_letivo_id=y.id AND p.escola_id=y.escola_id
+ WHERE y.id=p_year AND y.escola_id=p_school AND y.ativo AND y.arquivado_em IS NULL
+ AND p.id=p_period AND p.tipo::text='TRIMESTRE' AND p.offering_id IS NULL AND p.numero BETWEEN 1 AND 3;
+ IF NOT FOUND OR (SELECT count(*) FROM public.periodos_letivos p WHERE p.escola_id=p_school AND p.ano_letivo_id=p_year AND p.tipo::text='TRIMESTRE' AND p.offering_id IS NULL AND p.numero=term)<>1
+ THEN RAISE EXCEPTION 'SCHOOL_GRADE_PERIOD_DENIED' USING ERRCODE='42501'; END IF;
+ v_all_visible := p_all_visible;
+ v_curricular_enabled := internal.matricula_curricular_enabled_v1();
+ WITH offerings_raw AS MATERIALIZED (
+  SELECT td.id,td.turma_id,t.nome AS turma_nome,t.turno,t.classe_num AS turma_classe_num,t.letra AS turma_letra,cu.nome AS turma_curso_nome,cm.disciplina_id,dc.nome AS disciplina_nome,td.professor_id,pf.nome AS professor_nome,
+   pc.id AS conclusao_id,pc.concluido_em,pc.total_alunos AS alunos_concluidos,pc.total_componentes AS componentes_concluidos,
+   t.curso_id,t.classe_id,cm.avaliacao_mode,cm.avaliacao_modelo_id,cm.avaliacao_disciplina_id,td.avaliacao_modelo_snapshot,
+   (t.status_validacao='ativo' AND t.status_fecho='ABERTO' AND NOT EXISTS(
+    SELECT 1 FROM public.pautas_oficiais po WHERE po.escola_id=p_school AND po.turma_id=t.id AND po.periodo_letivo_id=p_period AND po.status='SUCCESS')) AS open_class,
+   NOT EXISTS(SELECT 1 FROM public.turma_disciplinas other JOIN public.curso_matriz om ON om.id=other.curso_matriz_id AND om.escola_id=other.escola_id
+     JOIN public.curso_curriculos oc ON oc.id=om.curso_curriculo_id AND oc.escola_id=om.escola_id
+     WHERE other.escola_id=p_school AND other.turma_id=t.id AND other.id<>td.id AND om.disciplina_id=cm.disciplina_id AND om.ativo
+       AND oc.ano_letivo_id=p_year AND oc.status='published') AS unique_offering
+  FROM public.turma_disciplinas td
+  JOIN public.turmas t ON t.id=td.turma_id AND t.escola_id=td.escola_id AND t.session_id=p_year AND t.ano_letivo_id=p_year AND t.ano_letivo=year_number
+  LEFT JOIN public.cursos cu ON cu.id=t.curso_id AND cu.escola_id=p_school
+  JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=td.escola_id AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id
+  JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=cm.escola_id AND cc.ano_letivo_id=p_year
+  LEFT JOIN public.disciplinas_catalogo dc ON dc.id=cm.disciplina_id AND dc.escola_id=p_school
+  LEFT JOIN public.professores pr ON pr.id=td.professor_id AND pr.escola_id=p_school
+  LEFT JOIN public.profiles pf ON pf.user_id=pr.profile_id AND pf.deleted_at IS NULL
+  LEFT JOIN public.pauta_conclusoes pc ON pc.escola_id=p_school AND pc.turma_disciplina_id=td.id AND pc.periodo_letivo_id=p_period
+  WHERE td.escola_id=p_school AND (p_teacher IS NULL OR td.professor_id=p_teacher)
+    AND (v_all_visible OR cc_security.allowed_turma(p_school,t.id,year_number))
+    AND (pc.id IS NOT NULL OR (cm.ativo AND cc.status='published'))
+    AND (pc.id IS NOT NULL OR coalesce(array_length(td.periodos_ativos,1),0)=0 OR term=ANY(td.periodos_ativos))
+    AND (p_q='' OR strpos(lower(concat_ws(' ',t.nome,t.turno,dc.nome,pf.nome)),lower(p_q))>0)
+ ), model_keys AS MATERIALIZED (
+  SELECT curso_id,classe_id,avaliacao_mode,avaliacao_modelo_id,avaliacao_disciplina_id,avaliacao_modelo_snapshot,
+   klasse_private.pauta_components_v2(p_school,(array_agg(id ORDER BY id))[1],avaliacao_modelo_snapshot,term) AS required
+  FROM offerings_raw WHERE open_class
+  GROUP BY curso_id,classe_id,avaliacao_mode,avaliacao_modelo_id,avaliacao_disciplina_id,avaliacao_modelo_snapshot
+ ), offerings AS MATERIALIZED (
+  SELECT o.*, k.required
+  FROM offerings_raw o
+  LEFT JOIN model_keys k ON o.open_class
+   AND k.curso_id=o.curso_id AND k.classe_id=o.classe_id
+   AND k.avaliacao_mode IS NOT DISTINCT FROM o.avaliacao_mode
+   AND k.avaliacao_modelo_id IS NOT DISTINCT FROM o.avaliacao_modelo_id
+   AND k.avaliacao_disciplina_id IS NOT DISTINCT FROM o.avaliacao_disciplina_id
+   AND k.avaliacao_modelo_snapshot IS NOT DISTINCT FROM o.avaliacao_modelo_snapshot
+ ), opcao_matriculas AS MATERIALIZED (
+  SELECT DISTINCT op.matricula_id FROM internal.matricula_curricular_opcoes op
+  JOIN public.matriculas m ON m.id=op.matricula_id AND m.escola_id=p_school AND m.session_id=p_year
+  WHERE v_curricular_enabled
+ ), roster AS MATERIALIZED (
+  SELECT o.id,m.id AS matricula_id,m.aluno_id
+  FROM offerings o JOIN public.matriculas m ON m.escola_id=p_school AND m.turma_id=o.turma_id AND m.session_id=p_year
+  LEFT JOIN opcao_matriculas op ON op.matricula_id=m.id
+  WHERE o.open_class AND o.unique_offering AND m.ativo IS TRUE
+    AND (op.matricula_id IS NULL OR internal.matricula_curricular_eligible_v1(p_school,m.id,o.id))
+ ), aluno_visible AS MATERIALIZED (
+  SELECT DISTINCT aluno_id,cc_security.allowed_aluno(p_school,aluno_id) AS visible
+  FROM roster WHERE NOT v_all_visible
+ ), roster_counts AS (
+  SELECT r.id,count(*) AS total,count(DISTINCT r.aluno_id) AS students,
+   (v_all_visible OR bool_and(v.visible IS TRUE)) AS all_visible
+  FROM roster r LEFT JOIN aluno_visible v ON v.aluno_id=r.aluno_id GROUP BY r.id
+ ), recorded AS MATERIALIZED (
+  SELECT DISTINCT n.matricula_id,av.turma_disciplina_id AS offering_id,
+   CASE WHEN upper(trim(av.tipo)) IN ('NPT','PT') THEN 'NPT' ELSE upper(trim(av.tipo)) END AS tipo_norm
+  FROM public.notas n
+  JOIN public.avaliacoes av ON av.id=n.avaliacao_id AND av.escola_id=n.escola_id
+  JOIN offerings o ON o.id=av.turma_disciplina_id AND o.open_class
+  WHERE n.escola_id=p_school AND av.periodo_letivo_id=p_period AND av.trimestre=term
+    AND (n.valor IS NOT NULL OR n.is_isento)
+ ), component_counts AS (
+  SELECT o.id,required.tipo,count(r.matricula_id) AS total,
+   count(r.matricula_id) FILTER(WHERE rec.matricula_id IS NOT NULL) AS recorded
+  FROM offerings o CROSS JOIN LATERAL unnest(o.required) required(tipo)
+  JOIN roster r ON r.id=o.id
+  LEFT JOIN recorded rec ON rec.matricula_id=r.matricula_id AND rec.offering_id=o.id
+   AND rec.tipo_norm=CASE WHEN required.tipo IN ('NPT','PT') THEN 'NPT' ELSE required.tipo END
+  GROUP BY o.id,required.tipo
+ ), alunos_sem_notas AS (
+  SELECT o.id,count(DISTINCT r.aluno_id) FILTER (WHERE rec.matricula_id IS NULL)::bigint AS alunos_sem_notas
+  FROM offerings o CROSS JOIN LATERAL unnest(o.required) required(tipo)
+  JOIN roster r ON r.id=o.id
+  LEFT JOIN recorded rec ON rec.matricula_id=r.matricula_id AND rec.offering_id=o.id
+   AND rec.tipo_norm=CASE WHEN required.tipo IN ('NPT','PT') THEN 'NPT' ELSE required.tipo END
+  GROUP BY o.id
+ ), totals AS (
+  SELECT id,sum(total-recorded)::bigint AS missing,sum(total)::bigint AS expected,
+   jsonb_agg(jsonb_build_object('tipo',tipo,'total',total,'registadas',recorded,'pendentes',total-recorded) ORDER BY tipo) AS components
+  FROM component_counts GROUP BY id
+ ), rows AS MATERIALIZED (
+  SELECT o.id,o.turma_id,o.turma_nome,o.turno,o.turma_classe_num,o.turma_letra,o.turma_curso_nome,o.disciplina_id,o.disciplina_nome,o.professor_id,o.professor_nome,
+   CASE WHEN o.open_class IS NOT TRUE OR (o.unique_offering AND r.all_visible AND r.total=r.students AND x.missing=0) THEN o.concluido_em END AS concluido_em,
+   CASE WHEN o.conclusao_id IS NOT NULL AND o.open_class IS NOT TRUE THEN 'concluida'
+    WHEN o.open_class IS DISTINCT FROM true OR NOT o.unique_offering OR o.required IS NULL OR cardinality(o.required)=0 OR (r.total IS NOT NULL AND (r.total<>r.students OR NOT r.all_visible)) THEN 'indisponivel'
+    WHEN coalesce(r.total,0)=0 THEN 'sem_alunos' WHEN x.missing=0 AND o.conclusao_id IS NOT NULL THEN 'concluida' WHEN x.missing=0 THEN 'por_concluir' ELSE 'notas_pendentes' END AS estado,
+   CASE WHEN o.conclusao_id IS NOT NULL AND o.open_class IS NOT TRUE THEN NULL
+    WHEN o.open_class IS DISTINCT FROM true THEN 'Registo encerrado, turma inactiva ou pauta oficial emitida; sem recálculo.'
+    WHEN NOT o.unique_offering THEN 'Oferta curricular ambígua.'
+    WHEN o.required IS NULL OR cardinality(o.required)=0 THEN 'Modelo trimestral por configurar.'
+    WHEN r.total IS NOT NULL AND (r.total<>r.students OR NOT r.all_visible) THEN 'Lista curricular por reconciliar ou fora do escopo.'
+    ELSE NULL END AS motivo,
+   CASE WHEN o.conclusao_id IS NOT NULL AND o.open_class IS NOT TRUE THEN o.alunos_concluidos::bigint WHEN r.all_visible AND r.total=r.students THEN r.total END AS alunos,
+   CASE WHEN o.conclusao_id IS NOT NULL AND o.open_class IS NOT TRUE THEN o.alunos_concluidos::bigint*o.componentes_concluidos WHEN o.open_class AND r.all_visible AND r.total=r.students THEN x.expected END AS expected,
+   CASE WHEN o.conclusao_id IS NOT NULL AND o.open_class IS NOT TRUE THEN NULL WHEN o.open_class AND r.all_visible AND r.total=r.students THEN x.missing END AS missing,
+   CASE WHEN o.open_class AND r.all_visible AND r.total=r.students THEN x.components END AS componentes,
+   CASE WHEN o.conclusao_id IS NOT NULL AND o.open_class IS NOT TRUE THEN 0::bigint
+    WHEN o.open_class AND r.all_visible AND r.total=r.students THEN coalesce(sn.alunos_sem_notas,0) END AS alunos_sem_notas
+  FROM offerings o LEFT JOIN roster_counts r ON r.id=o.id LEFT JOIN totals x ON x.id=o.id
+  LEFT JOIN alunos_sem_notas sn ON sn.id=o.id
+ ), filtered AS MATERIALIZED (
+  SELECT * FROM rows WHERE p_state='todos' OR estado=p_state
+ ), page AS (
+  SELECT * FROM filtered ORDER BY turma_nome NULLS LAST,disciplina_nome NULLS LAST,id LIMIT p_limit OFFSET p_offset
+ )
+ SELECT jsonb_build_object('ok',true,'trimestre',term,'ano',year_number,'total',(SELECT count(*) FROM filtered),
+   'summary',(SELECT jsonb_build_object('concluida',count(*) FILTER(WHERE estado='concluida'),'por_concluir',count(*) FILTER(WHERE estado='por_concluir'),
+     'notas_pendentes',count(*) FILTER(WHERE estado='notas_pendentes'),'sem_alunos',count(*) FILTER(WHERE estado='sem_alunos'),'indisponivel',count(*) FILTER(WHERE estado='indisponivel')) FROM rows),
+   'items',coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY turma_nome NULLS LAST,disciplina_nome NULLS LAST,id) FROM page p),'[]'::jsonb))
+ INTO result;
+ RETURN result;
+END $function$
+;
+CREATE OR REPLACE FUNCTION klasse_private.school_grade_progress_core_v1(p_school uuid, p_year uuid, p_period uuid, p_q text, p_state text, p_offset integer, p_teacher uuid, p_all_visible boolean)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+SELECT klasse_private.school_grade_progress_impl_v2(p_school,p_year,p_period,p_q,p_state,p_offset,p_teacher,p_all_visible,50)
+$function$;
 CREATE OR REPLACE FUNCTION public.grade_deadline_job_snapshot_v1(p_escola_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -32,7 +177,7 @@ CREATE OR REPLACE FUNCTION public.grade_deadline_job_snapshot_v1(p_escola_id uui
 AS $function$
 DECLARE
  v_year uuid; v_ano integer; v_period uuid; v_term integer; v_prazo timestamptz;
- v_first jsonb; v_total integer; v_items jsonb := '[]'::jsonb; v_page jsonb; v_offset integer := 0;
+ v_first jsonb; v_total integer; v_items jsonb := '[]'::jsonb; 
  v_snapshot jsonb; v_directores jsonb; v_professores jsonb; v_pendencias jsonb;
  v_escola_nome text; v_data_fim date; v_trava timestamptz;
  v_pautas jsonb; v_prazo_oferta boolean;
@@ -74,22 +219,9 @@ BEGIN
   RETURN jsonb_build_object('snapshot',NULL,'directores','[]'::jsonb,'professores','[]'::jsonb,'pendencias','[]'::jsonb);
  END IF;
 
- v_first := klasse_private.school_grade_progress_core_v1(
-   p_escola_id,v_year,v_period,'','todos',0,NULL,true);
+ v_first := klasse_private.school_grade_progress_impl_v2(p_escola_id,v_year,v_period,'','todos',0,NULL,true,NULL);
  v_total := (v_first->>'total')::integer;
-
- LOOP
-   v_page := CASE WHEN v_offset=0 THEN v_first ELSE
-     klasse_private.school_grade_progress_core_v1(
-       p_escola_id,v_year,v_period,'','todos',v_offset,NULL,true) END;
-   IF (v_page->>'total')::integer IS DISTINCT FROM v_total
-      OR v_page->'summary' IS DISTINCT FROM v_first->'summary' THEN
-    RAISE EXCEPTION 'GRADE_DEADLINE_JOB_INCONSISTENT' USING ERRCODE='55000';
-   END IF;
-   v_items := v_items || coalesce(v_page->'items','[]'::jsonb);
-   v_offset := v_offset + 50;
-   EXIT WHEN v_offset >= v_total;
- END LOOP;
+ v_items := coalesce(v_first->'items','[]'::jsonb);
  IF jsonb_array_length(v_items) <> v_total THEN
   RAISE EXCEPTION 'GRADE_DEADLINE_JOB_INCONSISTENT' USING ERRCODE='55000';
  END IF;
@@ -172,7 +304,10 @@ BEGIN
           AND item->>'estado' IN ('concluida','por_concluir','notas_pendentes')) pend
   JOIN public.professores prof ON prof.id=pend.professor_id
     AND prof.escola_id=p_escola_id
-  LEFT JOIN auth.users u ON u.id=prof.profile_id AND u.deleted_at IS NULL
+  JOIN public.profiles p ON p.user_id=prof.profile_id AND p.escola_id=p_escola_id AND p.role::text='professor' AND p.deleted_at IS NULL
+  JOIN public.escola_users eu ON eu.user_id=p.user_id AND eu.escola_id=p_escola_id AND eu.tenant_type='k12' AND eu.papel::text='professor'
+  JOIN auth.users u ON u.id=prof.profile_id AND u.deleted_at IS NULL
+  WHERE NOT EXISTS (SELECT 1 FROM klasse_presence_private.school_staff_suspensions s WHERE s.school_id=p_escola_id AND s.user_id=prof.profile_id)
  ) s;
 
  SELECT e.nome INTO v_escola_nome FROM public.escolas e WHERE e.id=p_escola_id;
@@ -219,7 +354,48 @@ BEGIN
    'prazo_oferta_especifica',coalesce(v_prazo_oferta,false),
    'pautas',v_pautas);
 END $function$;
-
+;
+CREATE FUNCTION public.grade_deadline_email_recipient_allowed_v1(p_escola_id uuid,p_user_id uuid,p_professor_id uuid,p_audience text,p_email text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'service_role' THEN
+  RAISE EXCEPTION 'GRADE_DEADLINE_JOB_DENIED' USING ERRCODE='42501';
+ END IF;
+ IF p_escola_id IS NULL OR p_user_id IS NULL OR nullif(btrim(p_email),'') IS NULL
+  OR p_audience IS NULL OR p_audience NOT IN ('direccao','professor')
+  OR (p_audience='direccao' AND p_professor_id IS NOT NULL)
+  OR (p_audience='professor' AND p_professor_id IS NULL) THEN RETURN FALSE; END IF;
+ RETURN EXISTS (
+  SELECT 1 FROM public.grade_deadline_digest_gates g
+  JOIN public.escolas e ON e.id=g.escola_id AND e.tenant_type='k12' AND e.status='ativa'
+  JOIN public.notificacao_email_preferencias pref ON pref.escola_id=g.escola_id AND pref.user_id=p_user_id AND pref.enabled IS TRUE
+  JOIN public.profiles p ON p.user_id=p_user_id AND p.escola_id=g.escola_id AND p.deleted_at IS NULL
+  JOIN public.escola_users eu ON eu.user_id=p.user_id AND eu.escola_id=g.escola_id
+    AND eu.tenant_type='k12' AND eu.papel::text=p.role::text
+  JOIN auth.users u ON u.id=p.user_id AND u.deleted_at IS NULL AND lower(btrim(u.email))=lower(btrim(p_email))
+  WHERE g.escola_id=p_escola_id AND g.enabled IS TRUE
+   AND NOT EXISTS (SELECT 1 FROM klasse_presence_private.school_staff_suspensions s WHERE s.school_id=p_escola_id AND s.user_id=p_user_id)
+   AND ((p_audience='direccao' AND p.role::text IN ('diretor','admin_financeiro','diretor_pedagogico'))
+    OR (p_audience='professor' AND p.role::text='professor' AND EXISTS (
+         SELECT 1 FROM public.professores prof WHERE prof.id=p_professor_id
+           AND prof.escola_id=p_escola_id AND prof.profile_id=p_user_id)))
+ );
+END $function$;
+REVOKE ALL ON FUNCTION klasse_private.school_grade_progress_impl_v2(uuid,uuid,uuid,text,text,integer,uuid,boolean,integer) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.grade_deadline_job_snapshot_v1(uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.grade_deadline_job_snapshot_v1(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.grade_deadline_email_recipient_allowed_v1(uuid,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.grade_deadline_email_recipient_allowed_v1(uuid,uuid,uuid,text,text) TO service_role;
+DO $verify$
+BEGIN
+ IF has_function_privilege('anon','klasse_private.school_grade_progress_impl_v2(uuid,uuid,uuid,text,text,integer,uuid,boolean,integer)','EXECUTE') OR has_function_privilege('authenticated','klasse_private.school_grade_progress_impl_v2(uuid,uuid,uuid,text,text,integer,uuid,boolean,integer)','EXECUTE') OR has_function_privilege('service_role','klasse_private.school_grade_progress_impl_v2(uuid,uuid,uuid,text,text,integer,uuid,boolean,integer)','EXECUTE')
+ OR has_function_privilege('anon','klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','EXECUTE') OR has_function_privilege('authenticated','klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','EXECUTE') OR has_function_privilege('service_role','klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','EXECUTE')
+ OR has_function_privilege('anon','public.grade_deadline_job_snapshot_v1(uuid)','EXECUTE') OR has_function_privilege('authenticated','public.grade_deadline_job_snapshot_v1(uuid)','EXECUTE') OR NOT has_function_privilege('service_role','public.grade_deadline_job_snapshot_v1(uuid)','EXECUTE')
+ OR has_function_privilege('anon','public.grade_deadline_email_recipient_allowed_v1(uuid,uuid,uuid,text,text)','EXECUTE') OR has_function_privilege('authenticated','public.grade_deadline_email_recipient_allowed_v1(uuid,uuid,uuid,text,text)','EXECUTE') OR NOT has_function_privilege('service_role','public.grade_deadline_email_recipient_allowed_v1(uuid,uuid,uuid,text,text)','EXECUTE') THEN RAISE EXCEPTION 'GRADE_DEADLINE_ACADEMIC_REPORT_V4_ACL_FAILED'; END IF;
+END $verify$;
 COMMIT;

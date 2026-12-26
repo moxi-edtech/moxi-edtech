@@ -4,7 +4,8 @@ import { luandaToday } from "@/lib/api/gradeLaunchSnapshot";
 import { enqueueOutboxEvent } from "@/lib/outbox";
 import { dispatchDirectorNotificacao } from "@/lib/notificacoes/dispatchDirectorNotificacao";
 import { planGradeDeadlineSchool } from "@/lib/notificacoes/grade-deadline-job";
-import { executeAndClaimGradeDeadlineAction } from "@/lib/notificacoes/grade-deadline-action";
+import { executeAndClaimGradeDeadlineAction, excludeClaimedGradeDeadlineActions, filterCurrentlyOptedIn } from "@/lib/notificacoes/grade-deadline-action";
+import { parseAcademicEmailPayload } from "@/lib/notificacoes/academic-email-report";
 
 /**
  * Job diário dos prazos de notas (marcos 7/3/1/expirado).
@@ -121,23 +122,21 @@ async function runJob(req: Request) {
       }
       const contract = data as SnapshotContract;
 
-      const { data: prefs } = await admin
+      const { data: prefs, error: prefsError } = await admin
         .from("notificacao_email_preferencias")
         .select("user_id, enabled, cadence")
         .eq("escola_id", escolaId);
+      if (prefsError) throw new Error("grade_deadline_preferences_unavailable");
       const prefByUser = new Map((prefs ?? []).map((p: any) => [
         String(p.user_id),
         { enabled: p.enabled === true, cadence: p.cadence },
       ]));
-      const { data: sent } = await admin
-        .from("grade_deadline_dispatch_log")
-        .select("idempotency_key")
-        .eq("escola_id", escolaId);
-      const alreadySent = new Set((sent ?? []).map((r: any) => String(r.idempotency_key)));
 
       const snapshot = contract.snapshot;
-      const actions = planGradeDeadlineSchool({
+      const planned = planGradeDeadlineSchool({
         escolaId,
+        dashboardUrl: `https://app.klasse.ao/escola/${encodeURIComponent(escolaId)}/direccao?area=notas`,
+        professorDashboardUrl: `https://app.klasse.ao/escola/${encodeURIComponent(escolaId)}/professor/notas`,
         escolaNome: contract.escola_nome ?? null,
         anoLetivoId: contract.ano_letivo_id ?? null,
         gateEnabled: true,
@@ -168,7 +167,7 @@ async function runJob(req: Request) {
           preference: prefByUser.get(d.user_id) ?? null,
         })),
         professores: (contract.professores ?? []).map((p) => ({
-          professorId: p.professor_id, email: p.email,
+          professorId: p.professor_id, userId: p.user_id, email: p.email,
           // Opt-in persistido por user_id (profile); sem preferência
           // registada não envia (fail-closed).
           preference: (p.user_id ? prefByUser.get(p.user_id) : undefined) ?? null,
@@ -189,14 +188,23 @@ async function runJob(req: Request) {
           componentesPrevistos: p.componentes_previstos ?? null,
           componentesPreenchidos: p.componentes_preenchidos ?? null,
           prorrogado: contract.prorrogado === true,
+          prazoOfertaEspecifica: contract.prazo_oferta_especifica === true,
           prazoEfectivoEm: snapshot?.prazo_efectivo_em ?? null,
           lancarUrl: p.lancar_url,
         })),
-        alreadySent,
+        alreadySent: new Set<string>(),
         todayLuanda,
         weekdayLuanda,
       });
 
+      const actions = await excludeClaimedGradeDeadlineActions(planned, async keys => {
+        const { data: claimed, error: claimsError } = await admin
+          .from("grade_deadline_dispatch_log").select("idempotency_key")
+          .eq("escola_id", escolaId).in("idempotency_key", keys);
+        // Não se pode assumir "nenhum já enviado" se a leitura falhar.
+        if (claimsError) throw new Error("grade_deadline_claims_unavailable");
+        return (claimed ?? []).map((r: any) => String(r.idempotency_key));
+      });
       // Gate/opt-in relidos imediatamente antes de enfileirar: quem
       // desligou entre o snapshot e o envio não recebe.
       const { data: gateNow } = await admin
@@ -206,25 +214,13 @@ async function runJob(req: Request) {
         escolas.push({ escola_id: escolaId, accoes: 0, erro: "gate_desligado" });
         continue;
       }
-      const { data: prefsNow } = await admin
+      const { data: prefsNow, error: prefsNowError } = await admin
         .from("notificacao_email_preferencias")
         .select("user_id, enabled").eq("escola_id", escolaId);
+      if (prefsNowError) throw new Error("grade_deadline_preferences_unavailable");
       const optInNow = new Set((prefsNow ?? [])
         .filter((p: any) => p.enabled === true).map((p: any) => String(p.user_id)));
-      const userByEmail = new Map<string, string>();
-      for (const d of contract.directores ?? []) {
-        if (d.email) userByEmail.set(d.email.trim().toLowerCase(), d.user_id);
-      }
-      for (const prof of contract.professores ?? []) {
-        if (prof.email && prof.user_id) {
-          userByEmail.set(prof.email.trim().toLowerCase(), prof.user_id);
-        }
-      }
-      const allowed = actions.filter((action) => {
-        if (action.kind !== "email") return true;
-        const userId = userByEmail.get(action.to.trim().toLowerCase());
-        return userId !== undefined && optInNow.has(userId);
-      });
+      const allowed = filterCurrentlyOptedIn(actions, optInNow);
 
       // Enqueue antes do claim: se o enqueue falhar, a chave não fica
       // reivindicada e a próxima execução tenta outra vez; se o claim
@@ -237,7 +233,12 @@ async function runJob(req: Request) {
         try {
           await executeAndClaimGradeDeadlineAction(action, {
             enqueueEmail: async (emailAction) => {
-              await enqueueOutboxEvent(admin, {
+              if (emailAction.payload && (!parseAcademicEmailPayload(emailAction.payload)
+                || emailAction.payload.report.escolaId !== escolaId
+                || emailAction.payload.recipientUserId !== emailAction.recipientUserId)) {
+                throw new Error("ACADEMIC_EMAIL_PAYLOAD_INVALID");
+              }
+              const eventId = await enqueueOutboxEvent(admin, {
                 escolaId,
                 eventType: "grade_deadline_digest_email",
                 payload: emailAction.payload
@@ -245,6 +246,7 @@ async function runJob(req: Request) {
                   : { to: emailAction.to, subject: emailAction.subject, text: emailAction.text },
                 idempotencyKey: emailAction.idempotencyKey,
               });
+              if (!eventId) throw new Error("ACADEMIC_EMAIL_ENQUEUE_NOT_CONFIRMED");
             },
             dispatchDirector: (directorAction) => dispatchDirectorNotificacao({
               supabase: admin as any,
@@ -293,3 +295,4 @@ async function runJob(req: Request) {
 export async function POST(req: Request) {
   return runJob(req);
 }
+

@@ -1,4 +1,5 @@
 import {
+  academicDateInLuanda,
   percentOf,
   prazoLabel,
   type AcademicEmailPayload,
@@ -39,6 +40,9 @@ const FUNDO = "#f8fafc";
 
 /** Tecto de linhas do professor: ~50 × 0,5 KB ≪ corte do Gmail. */
 export const MAX_PENDENCIAS_RENDER = 50;
+/** Margem conservadora abaixo do corte Gmail, bytes UTF-8 do HTML final. */
+export const MAX_ACADEMIC_HTML_BYTES = 80_000;
+const htmlBytes = (html: string) => new TextEncoder().encode(html).byteLength;
 
 /**
  * Melhorias progressivas (mobile + dark). Tudo o que é essencial vai
@@ -81,9 +85,9 @@ export function escapeHtml(value: string): string {
 const num = (value: number | null): string =>
   value === null ? "—" : value.toLocaleString("pt-PT");
 
-function dataLegivel(iso: string): string {
-  const date = iso.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return iso;
+function dataLegivel(iso: string, exclusiveCutoff = false): string {
+  const date = academicDateInLuanda(iso, exclusiveCutoff);
+  if (!date) return iso;
   const [ano, mes, dia] = date.split("-");
   return `${dia}/${mes}/${ano}`;
 }
@@ -211,11 +215,11 @@ function shell(args: {
 function prazoLines(payload: AcademicEmailPayload): string[] {
   const report = payload.report;
   const lines = [
-    `Prazo: ${prazoLabel(report.prazoEfectivoEm, payload.todayLuanda, report.prorrogado)}`
-      + (report.prazoEfectivoEm ? ` (${dataLegivel(report.prazoEfectivoEm)})` : ""),
+    `${report.prazoOfertaEspecifica ? "Prazo geral da escola" : "Prazo"}: ${prazoLabel(report.prazoEfectivoEm, payload.todayLuanda, report.prorrogado)}`
+      + (report.prazoEfectivoEm ? ` (${dataLegivel(report.prazoEfectivoEm, true)})` : ""),
   ];
   if (report.prorrogado && report.prazoOriginalEm) {
-    lines.push(`Prazo original: ${dataLegivel(report.prazoOriginalEm)}.`);
+    lines.push(`Prazo original: ${dataLegivel(report.prazoOriginalEm, true)}.`);
   }
   if (report.prazoOfertaEspecifica) {
     lines.push("Há prazos específicos por oferta; vale o prazo de cada pauta no portal.");
@@ -229,7 +233,7 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
   const percent = percentOf(report.componentes.preenchidos, report.componentes.previstos);
   const restantes = Math.max(
     0,
-    (report.professores.parciais ?? 0) + (report.professores.semProgresso ?? 0)
+    (report.professores.parciais ?? 0) + (report.professores.semProgresso ?? 0) + (report.professores.indeterminados ?? 0)
       - report.professores.lista.length,
   );
   const subtitle = [
@@ -284,7 +288,8 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
 
   if (report.professores.completos !== null) {
     const profLine = `Professores: ${report.professores.completos} ${report.professores.completos === 1 ? "completo" : "completos"} · `
-      + `${report.professores.parciais} ${report.professores.parciais === 1 ? "parcial" : "parciais"} · ${report.professores.semProgresso} sem progresso.`;
+      + `${report.professores.parciais} ${report.professores.parciais === 1 ? "parcial" : "parciais"} · ${report.professores.semProgresso} sem progresso`
+      + ((report.professores.indeterminados ?? 0) > 0 ? ` · ${report.professores.indeterminados} por apurar` : "") + ".";
     text.push(profLine, "");
     html.push(sectionTitle("Professores"), paragraph(profLine));
   }
@@ -338,7 +343,7 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
   return { subject: payload.subject, ...rendered };
 }
 
-function renderProfessor(payload: AcademicEmailPayload): Rendered {
+function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): Rendered {
   const report = payload.report;
   const prof = payload.professor as ProfessorReportRow;
   const percent = percentOf(prof.componentesPreenchidos, prof.componentesPrevistos);
@@ -380,7 +385,7 @@ function renderProfessor(payload: AcademicEmailPayload): Rendered {
     text.push("Por concluir:");
     // Tecto anti-corte do Gmail (~102 KB): acima de 50 linhas o resto
     // fica no portal, como a Direcção já faz com os prioritários.
-    const visiveis = prof.pendencias.slice(0, MAX_PENDENCIAS_RENDER);
+    const visiveis = prof.pendencias.slice(0, maxPendencias);
     const restantes = prof.pendencias.length - visiveis.length;
     const rows = visiveis.map((pauta) => {
       const line = pautaLine(pauta);
@@ -430,7 +435,27 @@ function renderProfessor(payload: AcademicEmailPayload): Rendered {
 }
 
 export function renderAcademicEmail(payload: AcademicEmailPayload): Rendered {
-  return payload.audience === "direccao"
-    ? renderDireccao(payload)
-    : renderProfessor(payload);
+  if (payload.audience === "direccao") {
+    const rendered = renderDireccao(payload);
+    if (htmlBytes(rendered.html) > MAX_ACADEMIC_HTML_BYTES) throw new Error("ACADEMIC_EMAIL_HTML_BUDGET_EXCEEDED");
+    return rendered;
+  }
+  let high = Math.min(MAX_PENDENCIAS_RENDER, payload.professor?.pendencias.length ?? 0);
+  let result = renderProfessor(payload, high);
+  if (htmlBytes(result.html) <= MAX_ACADEMIC_HTML_BYTES) return result;
+  let low = 0;
+  result = renderProfessor(payload, 0);
+  if (htmlBytes(result.html) > MAX_ACADEMIC_HTML_BYTES) throw new Error("ACADEMIC_EMAIL_HTML_BUDGET_EXCEEDED");
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    const candidate = renderProfessor(payload, mid);
+    if (htmlBytes(candidate.html) <= MAX_ACADEMIC_HTML_BYTES) {
+      low = mid;
+      result = candidate;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return result;
 }
+

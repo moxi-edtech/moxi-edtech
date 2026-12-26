@@ -1,6 +1,5 @@
 import type { SetupGradeLaunchSnapshot } from "../setupStateContract";
-import { gradeLaunchDaysToDeadline } from "../assist/grade-launch";
-import { academicSubject } from "./academic-email-report";
+import { academicDaysToDeadline, academicSubject } from "./academic-email-report";
 import { formatTurmaNomeCompleto, type ProfessorPendencia } from "./professor-digest";
 
 /**
@@ -37,6 +36,8 @@ export function planDirectorDigest(args: {
   /** Dia da semana Luanda 0=domingo..6=sábado, para cadência semanal (segunda). */
   weekdayLuanda: number;
   dashboardUrl?: string | null;
+  prorrogado?: boolean;
+  prazoOfertaEspecifica?: boolean;
   /** Pendências por pauta (mesmo snapshot) para nomear quem falta e onde. */
   pendencias?: readonly ProfessorPendencia[];
 }): DirectorDigestPlan {
@@ -47,7 +48,7 @@ export function planDirectorDigest(args: {
   const gl = args.gradeLaunch;
   const pending = gl ? gl.por_concluir + gl.notas_pendentes : 0;
   if (!gl || pending <= 0) return no("sem_pendencias");
-  const days = gradeLaunchDaysToDeadline(gl.prazo_efectivo_em, args.todayLuanda);
+  const days = academicDaysToDeadline(gl.prazo_efectivo_em, args.todayLuanda);
   const cadence = args.preference.cadence;
   if (cadence === "semanal" && args.weekdayLuanda !== 1) return no("fora_da_janela");
   if (cadence === "alerta_prazo" && (days === null || days > 7)) return no("fora_da_janela");
@@ -108,6 +109,8 @@ export function planDirectorDigest(args: {
       pautasPorConcluir: pending,
       prazoEfectivoEm: gl.prazo_efectivo_em,
       todayLuanda: args.todayLuanda,
+      prorrogado: args.prorrogado,
+      prazoOfertaEspecifica: args.prazoOfertaEspecifica,
     }),
     text: [
       `Conclusão das notas do ${gl.trimestre}.º trimestre: ${gl.concluidas} concluídas, ${pending} por concluir.${professores}${prazo}`,
@@ -120,3 +123,4 @@ export function planDirectorDigest(args: {
     ].filter(Boolean).join("\n\n"),
   };
 }
+

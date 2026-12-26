@@ -82,7 +82,7 @@ export type AcademicReportInput = {
 export type ProfessorReportRow = {
   professorId: string;
   professorNome: string | null;
-  estado: "completo" | "parcial" | "sem_progresso";
+  estado: "completo" | "parcial" | "sem_progresso" | "indeterminado";
   pautasAccionaveis: number;
   concluidas: number;
   preenchidasPorConcluir: number;
@@ -119,6 +119,7 @@ export type AcademicReport = {
     completos: number | null;
     parciais: number | null;
     semProgresso: number | null;
+    indeterminados?: number | null;
     lista: ProfessorReportRow[];
   };
   semResponsavel: { pautas: number | null; pendentes: number | null };
@@ -143,7 +144,7 @@ function sumKnown(values: readonly (number | null)[]): number | null {
 export function percentOf(part: number | null, total: number | null): number | null {
   if (part === null || total === null || total <= 0) return null;
   if (!Number.isSafeInteger(part) || !Number.isSafeInteger(total) || part < 0) return null;
-  return Math.min(100, Math.round((part / total) * 100));
+  return part > total ? null : Math.round((part / total) * 100);
 }
 
 export function buildAcademicReport(input: AcademicReportInput): AcademicReport {
@@ -163,11 +164,22 @@ export function buildAcademicReport(input: AcademicReportInput): AcademicReport 
     pautas: input.resumo,
     componentes: { previstos: null, preenchidos: null, emFalta: null },
     alunosSemNotasPautas: null,
-    professores: { completos: null, parciais: null, semProgresso: null, lista: [] },
+    professores: { completos: null, parciais: null, semProgresso: null, indeterminados: null, lista: [] },
     semResponsavel: { pautas: null, pendentes: null },
     dashboardUrl: input.dashboardUrl ?? null,
   };
   if (input.pautas === null) return base;
+
+  // Não apresentar percentagens de um subconjunto como totais da escola.
+  const stateCounts = [
+    ["concluida", input.resumo.concluidas], ["por_concluir", input.resumo.porConcluir],
+    ["notas_pendentes", input.resumo.notasPendentes], ["sem_alunos", input.resumo.semAlunos],
+    ["indisponivel", input.resumo.indisponivel],
+  ] as const;
+  if (input.pautas.length !== input.resumo.total ||
+    stateCounts.some(([estado, count]) => input.pautas!.filter(p => p.estado === estado).length !== count)) {
+    throw new Error("ACADEMIC_REPORT_DETAIL_MISMATCH");
+  }
 
   const accionaveis = input.pautas.filter((p) => ACCIONAVEIS.includes(p.estado));
   // Pauta concluída não tem notas em falta por definição do contrato
@@ -212,10 +224,9 @@ export function buildAcademicReport(input: AcademicReportInput): AcademicReport 
         ? p.componentesPrevistos : p.componentesPreenchidos));
     const estado: ProfessorReportRow["estado"] = pendencias.length === 0
       ? "completo"
-      : (preenchidos !== null && preenchidos > 0)
-        || acc.some((p) => p.estado === "concluida" || p.estado === "por_concluir")
+      : acc.some((p) => (preenchidosDe(p) ?? 0) > 0 || p.estado === "concluida" || p.estado === "por_concluir")
         ? "parcial"
-        : "sem_progresso";
+        : preenchidos === null ? "indeterminado" : "sem_progresso";
     lista.push({
       professorId,
       professorNome: pautas.find((p) => p.professorNome?.trim())?.professorNome?.trim() ?? null,
@@ -243,9 +254,35 @@ export function buildAcademicReport(input: AcademicReportInput): AcademicReport 
     completos: lista.filter((p) => p.estado === "completo").length,
     parciais: lista.filter((p) => p.estado === "parcial").length,
     semProgresso: lista.filter((p) => p.estado === "sem_progresso").length,
+    indeterminados: lista.filter((p) => p.estado === "indeterminado").length,
     lista,
   };
   return base;
+}
+
+/** Datas de Angola; corte exclusivo às 00:00 conta como último dia útil anterior. */
+export function academicDateInLuanda(value: string, exclusiveCutoff = false): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const t = Date.parse(value + "T00:00:00Z");
+    return Number.isFinite(t) && new Date(t).toISOString().slice(0,10) === value ? value : null;
+  }
+  if (!/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return null;
+  const instant = Date.parse(value);
+  if (!Number.isFinite(instant)) return null;
+  const local = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Luanda", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
+  const parts = Object.fromEntries(local.formatToParts(instant).map(p => [p.type, p.value]));
+  const midnight = parts.hour === "00" && parts.minute === "00" && parts.second === "00" && instant % 1000 === 0;
+  const date = `${parts.year}-${parts.month}-${parts.day}`;
+  return exclusiveCutoff && midnight
+    ? new Date(Date.parse(date + "T00:00:00Z") - 86_400_000).toISOString().slice(0,10)
+    : date;
+}
+
+export function academicDaysToDeadline(prazo: string | null, todayLuanda: string): number | null {
+  return gradeLaunchDaysToDeadline(prazo ? academicDateInLuanda(prazo, true) : null, todayLuanda);
 }
 
 /** Rótulo do prazo efectivo — assunto e corpo dizem o mesmo. */
@@ -254,7 +291,7 @@ export function prazoLabel(
   todayLuanda: string,
   prorrogado = false,
 ): string {
-  const days = gradeLaunchDaysToDeadline(prazoEfectivoEm, todayLuanda);
+  const days = academicDaysToDeadline(prazoEfectivoEm, todayLuanda);
   const base = days === null ? "sem prazo definido"
     : days < 0 ? `prazo expirado há ${-days} ${-days === 1 ? "dia" : "dias"}`
     : days === 0 ? "prazo termina hoje"
@@ -270,9 +307,11 @@ export function academicSubject(args: {
   prazoEfectivoEm: string | null;
   todayLuanda: string;
   prorrogado?: boolean;
+  prazoOfertaEspecifica?: boolean;
 }): string {
   const pautas = `${args.pautasPorConcluir} ${args.pautasPorConcluir === 1 ? "pauta" : "pautas"} por concluir`;
-  return `KLASSE — Notas do ${args.trimestre}.º trimestre: ${pautas} · ${prazoLabel(args.prazoEfectivoEm, args.todayLuanda, args.prorrogado)}`;
+  return `KLASSE — Notas do ${args.trimestre}.º trimestre: ${pautas} · ${prazoLabel(args.prazoEfectivoEm, args.todayLuanda, args.prorrogado)}`
+    + (args.prazoOfertaEspecifica ? " (prazo geral da escola)" : "");
 }
 
 /* ------------------------------------------------------------------ */
@@ -287,6 +326,8 @@ export type AcademicEmailPayload = {
   version: typeof ACADEMIC_EMAIL_PAYLOAD_VERSION;
   audience: "direccao" | "professor";
   to: string;
+  /** Vínculo do destinatário confirmado pelo planeador, exigido pelo escritor da outbox. */
+  recipientUserId?: string;
   subject: string;
   todayLuanda: string;
   report: AcademicReport;
@@ -313,6 +354,7 @@ export function isAllowedAcademicLink(url: unknown): url is string {
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
+const hasOnlyKeys = (v: Record<string, unknown>, keys: readonly string[]) => Object.keys(v).every(k => keys.includes(k));
 const isCountOrNull = (v: unknown): v is number | null =>
   v === null || (Number.isSafeInteger(v) && (v as number) >= 0);
 const isShortString = (v: unknown, max = 300): v is string =>
@@ -349,10 +391,14 @@ function validPautaRow(v: unknown): v is AcademicPautaRow {
 }
 
 function validProfessorRow(v: unknown): v is ProfessorReportRow {
-  if (!isRecord(v)) return false;
+  if (!isRecord(v) || !hasOnlyKeys(v, [
+    "professorId","professorNome","estado","pautasAccionaveis","concluidas",
+    "preenchidasPorConcluir","pendentes","componentesPrevistos","componentesPreenchidos",
+    "notasEmFalta","alunosSemNotasPautas","pendencias",
+  ])) return false;
   return isShortString(v.professorId, 100) && v.professorId.length > 0
     && isStringOrNull(v.professorNome)
-    && ["completo", "parcial", "sem_progresso"].includes(v.estado as string)
+    && ["completo", "parcial", "sem_progresso", "indeterminado"].includes(v.estado as string)
     && isCountOrNull(v.pautasAccionaveis) && v.pautasAccionaveis !== null
     && isCountOrNull(v.concluidas) && v.concluidas !== null
     && isCountOrNull(v.preenchidasPorConcluir) && v.preenchidasPorConcluir !== null
@@ -370,6 +416,13 @@ function validProfessorRow(v: unknown): v is ProfessorReportRow {
 function validReport(v: unknown): v is AcademicReport {
   if (!isRecord(v) || !isRecord(v.pautas) || !isRecord(v.componentes)
     || !isRecord(v.professores) || !isRecord(v.semResponsavel)) return false;
+  if (!hasOnlyKeys(v, ["escolaId","escolaNome","anoLetivoId","ano","periodoId","trimestre","dataSnapshot",
+    "prazoEfectivoEm","prazoOriginalEm","prorrogado","prazoOfertaEspecifica","detalheDisponivel","pautas",
+    "componentes","alunosSemNotasPautas","professores","semResponsavel","dashboardUrl"])
+    || !hasOnlyKeys(v.pautas, ["total","concluidas","porConcluir","notasPendentes","semAlunos","indisponivel"])
+    || !hasOnlyKeys(v.componentes, ["previstos","preenchidos","emFalta"])
+    || !hasOnlyKeys(v.professores, ["completos","parciais","semProgresso","indeterminados","lista"])
+    || !hasOnlyKeys(v.semResponsavel, ["pautas","pendentes"])) return false;
   const pautas = v.pautas;
   return isShortString(v.escolaId, 100) && (v.escolaId as string).length > 0
     && isStringOrNull(v.escolaNome)
@@ -392,6 +445,7 @@ function validReport(v: unknown): v is AcademicReport {
     && isCountOrNull(v.professores.completos)
     && isCountOrNull(v.professores.parciais)
     && isCountOrNull(v.professores.semProgresso)
+    && (v.professores.indeterminados === undefined || isCountOrNull(v.professores.indeterminados))
     && Array.isArray(v.professores.lista) && v.professores.lista.length <= 2000
     && v.professores.lista.every(validProfessorRow)
     && isCountOrNull(v.semResponsavel.pautas)
@@ -405,20 +459,23 @@ function validReport(v: unknown): v is AcademicReport {
  * sem kind académico é legado; com kind e inválido é erro, nunca envio.
  */
 export function parseAcademicEmailPayload(raw: unknown): AcademicEmailPayload | null {
-  if (!isRecord(raw)) return null;
+  if (!isRecord(raw) || !hasOnlyKeys(raw, ["kind","version","audience","to","recipientUserId","subject","todayLuanda","report","professor"])) return null;
   if (raw.kind !== ACADEMIC_EMAIL_PAYLOAD_KIND) return null;
   if (raw.version !== ACADEMIC_EMAIL_PAYLOAD_VERSION) return null;
   if (raw.audience !== "direccao" && raw.audience !== "professor") return null;
-  if (!isShortString(raw.to, 320) || !raw.to.includes("@")) return null;
-  if (!isShortString(raw.subject, 300) || raw.subject.length === 0) return null;
+  if (!isShortString(raw.to, 320) || !/^[^\s,@;<>]+@[^\s,@;<>]+\.[^\s,@;<>]+$/.test(raw.to)) return null;
+  if (!isShortString(raw.subject, 300) || raw.subject.length === 0 || /[\r\n]/.test(raw.subject)) return null;
   if (!isShortString(raw.todayLuanda, 10)
     || !/^\d{4}-\d{2}-\d{2}$/.test(raw.todayLuanda)) return null;
+  if (raw.recipientUserId !== undefined && (!isShortString(raw.recipientUserId, 100) || !raw.recipientUserId.trim())) return null;
   if (!validReport(raw.report)) return null;
   if (raw.audience === "professor") {
     if (!validProfessorRow(raw.professor)) return null;
     // Professor nunca recebe a lista dos outros professores.
     if ((raw.report as AcademicReport).professores.lista.length > 0) return null;
-  } else if (raw.professor !== undefined) {
+  } else if (raw.professor !== undefined
+    || (raw.report as AcademicReport).professores.lista.length > 5
+    || (raw.report as AcademicReport).professores.lista.some(p => p.pendencias.length !== 0)) {
     return null;
   }
   return raw as unknown as AcademicEmailPayload;
@@ -432,7 +489,7 @@ export function isAcademicEmailPayload(raw: unknown): boolean {
 export function reportForProfessor(report: AcademicReport): AcademicReport {
   return {
     ...report,
-    professores: { completos: null, parciais: null, semProgresso: null, lista: [] },
+    professores: { completos: null, parciais: null, semProgresso: null, indeterminados: null, lista: [] },
     semResponsavel: { pautas: null, pendentes: null },
     alunosSemNotasPautas: null,
     componentes: { previstos: null, preenchidos: null, emFalta: null },
@@ -454,3 +511,4 @@ export function reportForDireccao(report: AcademicReport): {
     restantes: Math.max(0, pendentes.length - top.length),
   };
 }
+
