@@ -1,21 +1,20 @@
-Assunto: KLASSE — Notas do 2.º trimestre: 0 pautas por concluir · faltam 3 dias para o prazo
-
 KLASSE
-Notas do 2.º trimestre
-Colégio Exemplo (fictício) · Ano lectivo 2026/2027 · 2.º trimestre · 20/12/2026
+Notas do 1.º trimestre
+Escola Fictícia Alfa — TESTE · Ano lectivo 2026/2027 · 1.º trimestre · 26/12/2026
 
-Prazo: faltam 3 dias para o prazo (23/12/2026)
+Prazo: faltam 2 dias para o prazo (prazo prorrogado) (28/12/2026)
+Prazo original: 18/12/2026.
 
-100% das notas previstas estão preenchidas (64 de 64).
+100% das pautas avaliáveis estão concluídas (1 de 1).
 
 Pautas: 1 concluídas · 0 preenchidas por concluir · 0 com notas pendentes · 0 indisponíveis · 0 sem alunos (total 1).
 
-0 notas em falta · 0 alunos sem notas no conjunto das pautas.
+0 alunos com notas por lançar nas pautas avaliáveis.
 
 Professores: 1 completo · 0 parciais · 0 sem progresso.
 
-«Alunos sem notas» são os alunos com pelo menos um componente obrigatório por lançar em cada pauta; um aluno pode aparecer em várias pautas.
+Cada aluno é contado uma única vez na escola, mesmo que tenha notas por lançar em várias pautas. Pautas indisponíveis não entram nesta contagem.
 
-Ver quem falta: https://app.klasse.ao/direccao/notas
+Ver quem falta: https://app.klasse.ao
 
 KLASSE · Plataforma de Gestão Escolar · www.klasse.ao

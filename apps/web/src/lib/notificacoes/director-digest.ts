@@ -40,6 +40,7 @@ export function planDirectorDigest(args: {
   prazoOfertaEspecifica?: boolean;
   /** Pendências por pauta (mesmo snapshot) para nomear quem falta e onde. */
   pendencias?: readonly ProfessorPendencia[];
+  alunosUnicosSemNotasPorProfessor?: Readonly<Record<string, number | null>> | null;
 }): DirectorDigestPlan {
   const no = (reason: DirectorDigestPlan["reason"]): DirectorDigestPlan =>
     ({ send: false, reason, idempotencyKey: null, legacyIdempotencyKey: null, subject: null, text: null });
@@ -78,8 +79,8 @@ export function planDirectorDigest(args: {
     porProfessor.set(pend.professorId, lista);
   }
   const ordenados = [...porProfessor.values()]
-    .sort((a, b) => (b.reduce((sum, p) => sum + p.notasEmFalta, 0)
-        - a.reduce((sum, p) => sum + p.notasEmFalta, 0))
+    .sort((a, b) => ((args.alunosUnicosSemNotasPorProfessor?.[b[0].professorId] ?? -1)
+        - (args.alunosUnicosSemNotasPorProfessor?.[a[0].professorId] ?? -1))
       || (b.length - a.length)
       || (a[0].professorNome ?? "").localeCompare(b[0].professorNome ?? ""));
   const restantesProfessores = Math.max(0, ordenados.length - 5);
@@ -90,12 +91,9 @@ export function planDirectorDigest(args: {
       const turmasLabel = turmas.length <= 4
         ? turmas.join("; ")
         : `${turmas.slice(0, 4).join("; ")}; e mais ${turmas.length - 4} ${turmas.length - 4 === 1 ? "turma" : "turmas"}`;
-      const comAlunos = lista.every((pend) => typeof pend.alunosSemNotas === "number");
-      const alunos = comAlunos
-        ? lista.reduce((sum, pend) => sum + (pend.alunosSemNotas ?? 0), 0)
-        : null;
+      const alunos = args.alunosUnicosSemNotasPorProfessor?.[lista[0].professorId] ?? null;
       return `- ${nome}: ${lista.length} ${lista.length === 1 ? "pauta" : "pautas"} por concluir` +
-        (alunos !== null ? `, ${alunos} ${alunos === 1 ? "aluno sem notas" : "alunos sem notas"} no conjunto das pautas` : "") +
+        (alunos !== null ? `, ${alunos} ${alunos === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"}, sem repetir alunos` : "") +
         `\n  Turmas: ${turmasLabel}`;
     });
   return {
@@ -118,7 +116,7 @@ export function planDirectorDigest(args: {
         ...(restantesProfessores > 0
           ? [`E mais ${restantesProfessores} ${restantesProfessores === 1 ? "professor" : "professores"} por terminar — veja a lista completa no portal.`]
           : []),
-        "«Alunos sem notas» são os alunos com pelo menos um componente obrigatório por lançar em cada pauta."] : []),
+        "Alunos com notas por lançar: alunos distintos com pelo menos uma nota obrigatória por lançar nas pautas avaliáveis."] : []),
       args.dashboardUrl ? `Ver quem falta: ${args.dashboardUrl}` : null,
     ].filter(Boolean).join("\n\n"),
   };

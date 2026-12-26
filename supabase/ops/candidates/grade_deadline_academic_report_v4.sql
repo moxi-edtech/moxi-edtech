@@ -117,13 +117,19 @@ BEGIN
   LEFT JOIN recorded rec ON rec.matricula_id=r.matricula_id AND rec.offering_id=o.id
    AND rec.tipo_norm=CASE WHEN required.tipo IN ('NPT','PT') THEN 'NPT' ELSE required.tipo END
   GROUP BY o.id,required.tipo
- ), alunos_sem_notas AS (
-  SELECT o.id,count(DISTINCT r.aluno_id) FILTER (WHERE rec.matricula_id IS NULL)::bigint AS alunos_sem_notas
+ ), missing_student_rows AS MATERIALIZED (
+  -- One row per offering and identified pupil with at least one missing
+  -- required component. Same roster, component-model and recorded-note
+  -- contract as the canonical progress counts. No pupil IDs leave SQL.
+  SELECT DISTINCT o.id,r.aluno_id
   FROM offerings o CROSS JOIN LATERAL unnest(o.required) required(tipo)
   JOIN roster r ON r.id=o.id
   LEFT JOIN recorded rec ON rec.matricula_id=r.matricula_id AND rec.offering_id=o.id
    AND rec.tipo_norm=CASE WHEN required.tipo IN ('NPT','PT') THEN 'NPT' ELSE required.tipo END
-  GROUP BY o.id
+  WHERE rec.matricula_id IS NULL AND r.aluno_id IS NOT NULL
+ ), alunos_sem_notas AS (
+  SELECT id,count(*)::bigint AS alunos_sem_notas
+  FROM missing_student_rows GROUP BY id
  ), totals AS (
   SELECT id,sum(total-recorded)::bigint AS missing,sum(total)::bigint AS expected,
    jsonb_agg(jsonb_build_object('tipo',tipo,'total',total,'registadas',recorded,'pendentes',total-recorded) ORDER BY tipo) AS components
@@ -148,6 +154,19 @@ BEGIN
     WHEN o.open_class AND r.all_visible AND r.total=r.students THEN coalesce(sn.alunos_sem_notas,0) END AS alunos_sem_notas
   FROM offerings o LEFT JOIN roster_counts r ON r.id=o.id LEFT JOIN totals x ON x.id=o.id
   LEFT JOIN alunos_sem_notas sn ON sn.id=o.id
+ ), valid_missing_students AS MATERIALIZED (
+  -- Evaluável only; do not infer missing pupils from unavailable pautas.
+  -- Full mode only. The paginated reader retains exactly its old keys.
+  SELECT m.aluno_id,r.professor_id
+  FROM missing_student_rows m JOIN rows r ON r.id=m.id
+  WHERE p_limit IS NULL AND r.estado='notas_pendentes'
+ ), missing_by_professor AS (
+  SELECT professor_id,count(DISTINCT aluno_id)::bigint AS n
+  FROM valid_missing_students WHERE professor_id IS NOT NULL GROUP BY professor_id
+ ), actionable_professors AS (
+  SELECT DISTINCT professor_id FROM rows
+  WHERE p_limit IS NULL AND professor_id IS NOT NULL
+    AND estado IN ('concluida','por_concluir','notas_pendentes')
  ), filtered AS MATERIALIZED (
   SELECT * FROM rows WHERE p_state='todos' OR estado=p_state
  ), page AS (
@@ -157,6 +176,12 @@ BEGIN
    'summary',(SELECT jsonb_build_object('concluida',count(*) FILTER(WHERE estado='concluida'),'por_concluir',count(*) FILTER(WHERE estado='por_concluir'),
      'notas_pendentes',count(*) FILTER(WHERE estado='notas_pendentes'),'sem_alunos',count(*) FILTER(WHERE estado='sem_alunos'),'indisponivel',count(*) FILTER(WHERE estado='indisponivel')) FROM rows),
    'items',coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY turma_nome NULLS LAST,disciplina_nome NULLS LAST,id) FROM page p),'[]'::jsonb))
+ || CASE WHEN p_limit IS NULL THEN jsonb_build_object('student_counts',jsonb_build_object(
+   'alunos_unicos_sem_notas',(SELECT count(DISTINCT aluno_id) FROM valid_missing_students),
+   'alunos_unicos_sem_notas_por_professor',coalesce((
+     SELECT jsonb_object_agg(a.professor_id::text,coalesce(m.n,0))
+     FROM actionable_professors a LEFT JOIN missing_by_professor m USING (professor_id)
+   ),'{}'::jsonb))) ELSE '{}'::jsonb END
  INTO result;
  RETURN result;
 END $function$
@@ -352,6 +377,8 @@ BEGIN
    'prorrogado',v_trava IS NOT NULL AND v_data_fim IS NOT NULL
      AND v_trava > ((v_data_fim+1)::timestamp AT TIME ZONE 'Africa/Luanda'),
    'prazo_oferta_especifica',coalesce(v_prazo_oferta,false),
+   'alunos_unicos_sem_notas',v_first->'student_counts'->'alunos_unicos_sem_notas',
+   'alunos_unicos_sem_notas_por_professor',v_first->'student_counts'->'alunos_unicos_sem_notas_por_professor',
    'pautas',v_pautas);
 END $function$;
 ;

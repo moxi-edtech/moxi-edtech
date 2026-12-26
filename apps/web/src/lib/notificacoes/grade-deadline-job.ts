@@ -4,6 +4,7 @@ import {
   buildAcademicReport,
   reportForDireccao,
   reportForProfessor,
+  professorReportForEmail,
   ACADEMIC_EMAIL_PAYLOAD_KIND,
   ACADEMIC_EMAIL_PAYLOAD_VERSION,
   type AcademicEmailPayload,
@@ -93,6 +94,8 @@ export type GradeDeadlineSchoolInput = {
    * indisponível, relatório só com resumo (desconhecido ≠ zero).
    */
   pautas?: readonly AcademicPautaRow[] | null;
+  alunosUnicosSemNotas?: number | null;
+  alunosUnicosSemNotasPorProfessor?: Readonly<Record<string, number | null>> | null;
   prazoOriginalEm?: string | null;
   prorrogado?: boolean;
   prazoOfertaEspecifica?: boolean;
@@ -155,6 +158,8 @@ export function planGradeDeadlineSchool(
     prorrogado: input.prorrogado,
     prazoOfertaEspecifica: input.prazoOfertaEspecifica,
     pautas: input.pautas ?? null,
+    alunosUnicosSemNotas: input.alunosUnicosSemNotas,
+    alunosUnicosSemNotasPorProfessor: input.alunosUnicosSemNotasPorProfessor,
     resumo: {
       total: snapshot.total,
       concluidas: snapshot.concluidas,
@@ -183,6 +188,7 @@ export function planGradeDeadlineSchool(
       weekdayLuanda: input.weekdayLuanda,
       dashboardUrl: input.dashboardUrl,
       pendencias: input.pendencias,
+      alunosUnicosSemNotasPorProfessor: input.alunosUnicosSemNotasPorProfessor,
       prorrogado: input.prorrogado,
       prazoOfertaEspecifica: input.prazoOfertaEspecifica,
     });
@@ -217,6 +223,7 @@ export function planGradeDeadlineSchool(
     todayLuanda: input.todayLuanda,
     professores: input.professores,
     pendencias: input.pendencias,
+    alunosUnicosSemNotasPorProfessor: input.alunosUnicosSemNotasPorProfessor,
   })) {
     if (plan.idempotencyKey && plan.to && plan.subject && plan.text) {
       const professor = plan.professorId
@@ -242,11 +249,12 @@ export function planGradeDeadlineSchool(
           todayLuanda: input.todayLuanda,
           report: {
             ...professorReportBase,
+            alunosUnicosSemNotas: professor.alunosUnicosSemNotas ?? null,
             pautas: { total: professor.pautasAccionaveis, concluidas: professor.concluidas,
               porConcluir: professor.preenchidasPorConcluir, notasPendentes: professor.pendentes,
               semAlunos: 0, indisponivel: 0 },
           },
-          professor,
+          professor: professorReportForEmail(professor),
         } : undefined,
       });
     }

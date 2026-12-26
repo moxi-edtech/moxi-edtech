@@ -3,7 +3,7 @@ BEGIN;
 DO $guard$
 DECLARE r record;
 BEGIN
- FOR r IN SELECT * FROM (VALUES ('klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','e24d94d9fb8b706dd8a83a3cd3373a08'), ('public.grade_deadline_job_snapshot_v1(uuid)','8e51eab9fc91338dca87238aa306df6c'), ('klasse_private.school_grade_progress_impl_v2(uuid,uuid,uuid,text,text,integer,uuid,boolean,integer)','d6cb467432803877b355928896ec4c2b'), ('public.grade_deadline_email_recipient_allowed_v1(uuid,uuid,uuid,text,text)','d8419ea4d09de9ce4fac2355c36f3335')) f(sig,hash) LOOP
+ FOR r IN SELECT * FROM (VALUES ('klasse_private.school_grade_progress_core_v1(uuid,uuid,uuid,text,text,integer,uuid,boolean)','e24d94d9fb8b706dd8a83a3cd3373a08'), ('public.grade_deadline_job_snapshot_v1(uuid)','5cc8d22bfc0acb60c4b767d71b3f1d54'), ('klasse_private.school_grade_progress_impl_v2(uuid,uuid,uuid,text,text,integer,uuid,boolean,integer)','371223aa8acd1277c98ae304e5f93e12'), ('public.grade_deadline_email_recipient_allowed_v1(uuid,uuid,uuid,text,text)','d8419ea4d09de9ce4fac2355c36f3335')) f(sig,hash) LOOP
   IF (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure(r.sig)) IS DISTINCT FROM r.hash THEN RAISE EXCEPTION 'GRADE_DEADLINE_ACADEMIC_REPORT_V4_ROLLBACK_CHANGED: %',r.sig; END IF;
  END LOOP;
 END $guard$;

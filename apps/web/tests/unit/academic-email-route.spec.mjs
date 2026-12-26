@@ -66,7 +66,7 @@ const snapshot={snapshot:{periodo_id:"qa-term",trimestre:1,ano:2026,prazo_efecti
   escola_nome:"Escola Fictícia",ano_letivo_id:"qa-year",data_snapshot:now,pautas:[pauta],pendencias:[pauta],
   directores:[{user_id:dg,email:"qa-director@example.invalid"}],
   professores:[{professor_id:p1,user_id:uid,email:"qa-teacher@example.invalid"}],
-  prorrogado:false
+  prorrogado:false,alunos_unicos_sem_notas:1,alunos_unicos_sem_notas_por_professor:{[p1]:1}
 };
 function fixture(opts={}) {
   const emails=[],updates=[],claims=[],enqueued=[],recipientCalls=[];
@@ -133,6 +133,7 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     const out=await (await job(request("/api/jobs/grade-deadlines"))).json();
     assert.equal(out.accoes,2); assert.equal(f.enqueued.length,1);
     assert.equal(f.enqueued[0].payload.recipientUserId,dg);
+    assert.equal(f.enqueued[0].payload.report.alunosUnicosSemNotas,1);
     assert.match(f.enqueued[0].payload.report.dashboardUrl,/direccao\?area=notas/);
     const original=f.enqueued[0];
     const mailedEvent={id:"qa-event",escola_id:school,event_type:"grade_deadline_digest_email",idempotency_key:original.idempotencyKey,payload:original.payload,attempts:1};
@@ -152,6 +153,8 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     assert.equal(r.result.sent,1);assert.equal(r.f.emails.length,1);
     assert.equal(r.f.emails[0].to,"qa-director@example.invalid");
     assert.match(r.f.emails[0].html,/Escola Fictícia/);
+    assert.match(r.f.emails[0].text,/1 aluno com notas por lançar/);
+    assert.doesNotMatch(r.f.emails[0].text,/notas previstas|notas em falta/);
     assert.equal(r.f.recipientCalls[0].p_user_id,dg);
     r=await run({events:[mailedEvent],recipientAllowed:false});
     assert.equal(r.result.sent,0);assert.equal(r.result.suppressed,1);assert.equal(r.f.emails.length,0);

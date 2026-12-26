@@ -243,7 +243,7 @@ test("direcção: até 5 prioritários, restantes ficam no portal", () => {
   assert.match(rendered.text, /E mais 3 professores/);
 });
 
-test("professor 99%: percentagem e barra; sem pendências não inventa", () => {
+test("professor: percentagem é de pautas concluídas, não componentes", () => {
   const report = buildAcademicReport(input([
     pauta({ componentesPrevistos: 100, componentesPreenchidos: 99, notasEmFalta: 1, alunosSemNotas: 1 }),
   ]));
@@ -253,8 +253,8 @@ test("professor 99%: percentagem e barra; sem pendências não inventa", () => {
     to: "p@escola.ao", subject: "s", todayLuanda: "2026-12-20",
     report: reportForProfessor(report), professor: prof,
   });
-  assert.match(rendered.text, /99%/);
-  assert.match(rendered.html, /width="99%"/);
+  assert.match(rendered.text, /Concluiu 0% das suas pautas/);
+  assert.doesNotMatch(rendered.text, /99%|99 de 100|notas em falta/);
   assert.match(rendered.text, /12\.ª Classe · Ciências Humanas · Manhã · Turma C/);
 });
 
@@ -277,6 +277,8 @@ test("candidato SQL v4: guard exacto, sem alunos, service_role, sem tecto", asyn
   assert.doesNotMatch(sql, /v_offset := v_offset \+ 50/);
   assert.match(sql, /SCHOOL_GRADE_PROGRESS_LIMIT_DENIED/);
   assert.match(sql, /grade_deadline_email_recipient_allowed_v1/);
+  assert.match(sql, /alunos_unicos_sem_notas_por_professor/);
+  assert.match(sql, /missing_student_rows/);
 });
 
 test("outbox: ramo académico valida; legado genérico intacto", async () => {
@@ -350,10 +352,11 @@ test("renderer dark/mobile: color-scheme, media queries, métricas 2x2", () => {
   assert.match(rendered.html, /@media only screen and \(max-width:480px\)/);
   // 4 métricas em 2 linhas (2x2), nunca 4 em linha a transbordar.
   const metricRows = rendered.html.match(/<tr>(?:<td class="k-metric"[^>]*>.*?<\/td>)+<\/tr>/g) ?? [];
-  assert.equal(metricRows.length, 2);
-  for (const row of metricRows) {
+  assert.equal(metricRows.length, 3);
+  for (const row of metricRows.slice(0,2)) {
     assert.equal((row.match(/class="k-metric"/g) ?? []).length, 2);
   }
+  assert.equal((metricRows[2].match(/class="k-metric"/g) ?? []).length,1);
   assert.match(rendered.html, /overflow-wrap:break-word/);
 });
 
@@ -379,7 +382,7 @@ test("renderer clipping: 500 pendências ficam abaixo do corte do Gmail", () => 
 test("renderer barra: extremos 0%/100% sem célula de largura zero", () => {
   for (const [preenchidos, cor] of [[0, "#e2e8f0"], [64, "#1F6B3B"]] as const) {
     const report = buildAcademicReport(input([
-      pauta({ componentesPreenchidos: preenchidos, notasEmFalta: 64 - preenchidos }),
+      pauta({ estado: preenchidos===64?"concluida":"notas_pendentes", componentesPreenchidos: preenchidos, notasEmFalta: 64 - preenchidos }),
     ]));
     const rendered = renderAcademicEmail({
       kind: "academic_email_report", version: 1, audience: "professor",
@@ -494,6 +497,8 @@ test("plano v4: identidades de entrega não dependem do e-mail compartilhado e C
   assert.ok(emails.every(a=>a.recipientUserId===a.payload?.recipientUserId));
   const professor=emails.find(a=>a.recipientUserId==="u1")!;
   assert.equal(professor.payload?.professor?.professorId,"prof1");
+  assert.equal(professor.payload?.professor?.notasEmFalta,null);
+  assert.equal(professor.payload?.professor?.pendencias[0].notasEmFalta,null);
   assert.equal(professor.payload?.report.pautas.total,1);
   assert.equal(professor.payload?.report.professores.lista.length,0);
   assert.equal(professor.payload?.report.dashboardUrl,"https://app.klasse.ao/escola/e1/professor/notas");
@@ -535,4 +540,36 @@ test("rollback captura MD5 exacto do corpo instalado (btrim PostgreSQL preserva 
     const hash=createHash("md5").update(body.replace(/^ +| +$/g,"")).digest("hex");
     assert.ok(rollback.includes(hash),name+" rollback hash "+hash);
   }
+});
+
+test("Direcção e professor: alunos distintos e pautas, nunca componentes em falta nem soma duplicada", () => {
+  const rows = [
+    pauta({alunosSemNotas:8,notasEmFalta:21}),
+    pauta({disciplinaNome:"Filosofia",alunosSemNotas:8,notasEmFalta:22}),
+    pauta({estado:"concluida",componentesPreenchidos:64,notasEmFalta:0,alunosSemNotas:0}),
+  ];
+  const report=buildAcademicReport({...input(rows),alunosUnicosSemNotas:9,alunosUnicosSemNotasPorProfessor:{prof1:9}});
+  assert.equal(report.alunosSemNotasPautas,16); // soma por pauta não pode ser o indicador público
+  assert.equal(report.alunosUnicosSemNotas,9);
+  const prof=report.professores.lista[0];
+  const d=renderAcademicEmail({kind:"academic_email_report",version:1,audience:"direccao",to:"dg@escola.ao",
+    subject:"teste",todayLuanda:"2026-12-20",report:reportForDireccao(report).report});
+  const p=renderAcademicEmail({kind:"academic_email_report",version:1,audience:"professor",to:"p@escola.ao",
+    subject:"teste",todayLuanda:"2026-12-20",report:reportForProfessor(report),professor:prof});
+  for(const r of [d,p]){
+    assert.match(r.text,/33% das (suas )?pautas avaliáveis/);
+    assert.match(r.text,/9 alunos com notas por lançar/);
+    assert.doesNotMatch(r.text,/16 alunos|43 notas|notas previstas|notas em falta/);
+    assert.doesNotMatch(r.html,/16 alunos|43 notas|notas previstas|notas em falta/);
+  }
+  assert.match(p.text,/História: 8 alunos com notas por lançar \(de 32\)/);
+  assert.match(p.text,/Filosofia: 8 alunos com notas por lançar \(de 32\)/);
+});
+
+test("contagem distinta ausente nunca substitui soma por pauta", () => {
+  const report=buildAcademicReport(input([pauta(),pauta()]));
+  const d=renderAcademicEmail({kind:"academic_email_report",version:1,audience:"direccao",to:"dg@escola.ao",
+    subject:"teste",todayLuanda:"2026-12-20",report:reportForDireccao(report).report});
+  assert.match(d.text,/Alunos com notas por lançar: por apurar/);
+  assert.doesNotMatch(d.text,/16 alunos/);
 });

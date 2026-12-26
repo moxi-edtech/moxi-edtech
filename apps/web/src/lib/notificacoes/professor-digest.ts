@@ -93,11 +93,11 @@ export function formatTurmaNomeCompleto(p: Pick<ProfessorPendencia,
 /** «8 alunos sem notas (de 32)» — ou fallback honesto pré-SQL v2. */
 export function formatAlunosSemNotas(p: ProfessorPendencia): string {
   if (typeof p.alunosSemNotas === "number" && Number.isSafeInteger(p.alunosSemNotas)) {
-    const base = `${p.alunosSemNotas} ${p.alunosSemNotas === 1 ? "aluno sem notas" : "alunos sem notas"}`;
+    const base = `${p.alunosSemNotas} ${p.alunosSemNotas === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"}`;
     return typeof p.alunosTotal === "number" && p.alunosTotal > 0
       ? `${base} (de ${p.alunosTotal})` : base;
   }
-  return `${p.notasEmFalta} ${p.notasEmFalta === 1 ? "nota em falta" : "notas em falta"}`;
+  return "alunos com notas por lançar: por apurar";
 }
 
 function marcoForDays(days: number): ProfessorDigestPlan["marco"] {
@@ -118,6 +118,7 @@ export function planProfessorDigest(args: {
   trimestre: number;
   /** Identidade do período para a chave nova; ausência = chave antiga. */
   periodoId?: string | null;
+  alunosUnicosSemNotas?: number | null;
   /** Pode vir misturado: filtra estritamente professor+escola+trimestre. */
   pendencias: readonly ProfessorPendencia[];
   todayLuanda: string;
@@ -162,13 +163,9 @@ export function planProfessorDigest(args: {
         (p.lancarUrl ? `\n  Concluir pauta: ${p.lancarUrl}` : "")
       : `- ${formatTurmaNomeCompleto(p)} — ${p.disciplinaNome}: ${formatAlunosSemNotas(p)}` +
         (p.lancarUrl ? `\n  Lançar: ${p.lancarUrl}` : ""));
-  const comAlunos = mine.every((p) => typeof p.alunosSemNotas === "number");
-  const total = comAlunos
-    ? mine.reduce((sum, p) => sum + (p.alunosSemNotas ?? 0), 0)
-    : mine.reduce((sum, p) => sum + p.notasEmFalta, 0);
-  const totalLabel = comAlunos
-    ? `${total} ${total === 1 ? "aluno sem notas" : "alunos sem notas"} no conjunto das pautas`
-    : `${total} ${total === 1 ? "nota em falta" : "notas em falta"}`;
+  const total = args.alunosUnicosSemNotas;
+  const totalLabel = typeof total === "number" && Number.isSafeInteger(total) && total >= 0
+    ? ` · ${total} ${total === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"}, sem repetir alunos` : "";
   return {
     send: true,
     reason: "enviar",
@@ -191,12 +188,10 @@ export function planProfessorDigest(args: {
       prazoOfertaEspecifica: mine.some((p) => p.prazoOfertaEspecifica),
     }),
     text: [
-      `${prazo} Tem ${mine.length} ${mine.length === 1 ? "pauta" : "pautas"} por concluir ` +
-        `(${totalLabel}):`,
+      `${prazo} Tem ${mine.length} ${mine.length === 1 ? "pauta" : "pautas"} por concluir` +
+        `${totalLabel}:`,
       ...linhas,
-      ...(comAlunos
-        ? ["«Alunos sem notas» são os alunos com pelo menos um componente obrigatório por lançar em cada pauta."]
-        : []),
+      "Por pauta, conta-se cada aluno uma vez se tiver pelo menos uma nota obrigatória por lançar.",
     ].join("\n\n"),
     marco,
   };
@@ -218,6 +213,7 @@ export function planProfessorDigests(args: {
     preference: DirectorDigestPreference | null | undefined;
   }[];
   pendencias: readonly ProfessorPendencia[];
+  alunosUnicosSemNotasPorProfessor?: Readonly<Record<string, number | null>> | null;
 }): ProfessorDigestPlan[] {
   return args.professores
     .map((prof) => planProfessorDigest({
@@ -229,6 +225,7 @@ export function planProfessorDigests(args: {
       trimestre: args.trimestre,
       periodoId: args.periodoId,
       pendencias: args.pendencias,
+      alunosUnicosSemNotas: args.alunosUnicosSemNotasPorProfessor?.[prof.professorId] ?? null,
       todayLuanda: args.todayLuanda,
     }))
     .filter((plan) => plan.send);

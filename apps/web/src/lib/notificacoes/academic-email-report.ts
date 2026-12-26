@@ -68,6 +68,9 @@ export type AcademicReportInput = {
    * resto é desconhecido, nunca parcial apresentado como exacto.
    */
   pautas: readonly AcademicPautaRow[] | null;
+  /** Contagem DISTINCT de aluno_id no núcleo; nunca somar alunos por pauta. */
+  alunosUnicosSemNotas?: number | null;
+  alunosUnicosSemNotasPorProfessor?: Readonly<Record<string, number | null>> | null;
   resumo: {
     total: number;
     concluidas: number;
@@ -92,6 +95,7 @@ export type ProfessorReportRow = {
   notasEmFalta: number | null;
   /** Soma por pauta (aluno pode repetir entre pautas). */
   alunosSemNotasPautas: number | null;
+  alunosUnicosSemNotas?: number | null;
   pendencias: AcademicPautaRow[];
 };
 
@@ -115,6 +119,7 @@ export type AcademicReport = {
     emFalta: number | null;
   };
   alunosSemNotasPautas: number | null;
+  alunosUnicosSemNotas?: number | null;
   professores: {
     completos: number | null;
     parciais: number | null;
@@ -164,6 +169,7 @@ export function buildAcademicReport(input: AcademicReportInput): AcademicReport 
     pautas: input.resumo,
     componentes: { previstos: null, preenchidos: null, emFalta: null },
     alunosSemNotasPautas: null,
+    alunosUnicosSemNotas: isCountOrNull(input.alunosUnicosSemNotas) ? input.alunosUnicosSemNotas : null,
     professores: { completos: null, parciais: null, semProgresso: null, indeterminados: null, lista: [] },
     semResponsavel: { pautas: null, pendentes: null },
     dashboardUrl: input.dashboardUrl ?? null,
@@ -242,12 +248,14 @@ export function buildAcademicReport(input: AcademicReportInput): AcademicReport 
       alunosSemNotasPautas: sumKnown(
         pendencias.map((p) => p.alunosSemNotas),
       ),
+      alunosUnicosSemNotas: isCountOrNull(input.alunosUnicosSemNotasPorProfessor?.[professorId])
+        ? input.alunosUnicosSemNotasPorProfessor![professorId] : null,
       pendencias,
     });
   }
-  // Prioridade: mais notas em falta, depois mais pautas pendentes, nome.
+  // Prioridade: alunos distintos afectados, depois pautas por concluir, nome.
   lista.sort((a, b) =>
-    (b.notasEmFalta ?? -1) - (a.notasEmFalta ?? -1)
+    (b.alunosUnicosSemNotas ?? -1) - (a.alunosUnicosSemNotas ?? -1)
     || (b.pendentes + b.preenchidasPorConcluir) - (a.pendentes + a.preenchidasPorConcluir)
     || (a.professorNome ?? "").localeCompare(b.professorNome ?? "", "pt"));
   base.professores = {
@@ -394,7 +402,7 @@ function validProfessorRow(v: unknown): v is ProfessorReportRow {
   if (!isRecord(v) || !hasOnlyKeys(v, [
     "professorId","professorNome","estado","pautasAccionaveis","concluidas",
     "preenchidasPorConcluir","pendentes","componentesPrevistos","componentesPreenchidos",
-    "notasEmFalta","alunosSemNotasPautas","pendencias",
+    "notasEmFalta","alunosSemNotasPautas","alunosUnicosSemNotas","pendencias",
   ])) return false;
   return isShortString(v.professorId, 100) && v.professorId.length > 0
     && isStringOrNull(v.professorNome)
@@ -407,6 +415,7 @@ function validProfessorRow(v: unknown): v is ProfessorReportRow {
     && isCountOrNull(v.componentesPreenchidos)
     && isCountOrNull(v.notasEmFalta)
     && isCountOrNull(v.alunosSemNotasPautas)
+    && (v.alunosUnicosSemNotas === undefined || isCountOrNull(v.alunosUnicosSemNotas))
     && Array.isArray(v.pendencias) && v.pendencias.length <= 500
     && v.pendencias.every(validPautaRow)
     // Isolamento: pendências só do próprio professor.
@@ -418,7 +427,7 @@ function validReport(v: unknown): v is AcademicReport {
     || !isRecord(v.professores) || !isRecord(v.semResponsavel)) return false;
   if (!hasOnlyKeys(v, ["escolaId","escolaNome","anoLetivoId","ano","periodoId","trimestre","dataSnapshot",
     "prazoEfectivoEm","prazoOriginalEm","prorrogado","prazoOfertaEspecifica","detalheDisponivel","pautas",
-    "componentes","alunosSemNotasPautas","professores","semResponsavel","dashboardUrl"])
+    "componentes","alunosSemNotasPautas","alunosUnicosSemNotas","professores","semResponsavel","dashboardUrl"])
     || !hasOnlyKeys(v.pautas, ["total","concluidas","porConcluir","notasPendentes","semAlunos","indisponivel"])
     || !hasOnlyKeys(v.componentes, ["previstos","preenchidos","emFalta"])
     || !hasOnlyKeys(v.professores, ["completos","parciais","semProgresso","indeterminados","lista"])
@@ -442,6 +451,7 @@ function validReport(v: unknown): v is AcademicReport {
     && isCountOrNull(v.componentes.preenchidos)
     && isCountOrNull(v.componentes.emFalta)
     && isCountOrNull(v.alunosSemNotasPautas)
+    && (v.alunosUnicosSemNotas === undefined || isCountOrNull(v.alunosUnicosSemNotas))
     && isCountOrNull(v.professores.completos)
     && isCountOrNull(v.professores.parciais)
     && isCountOrNull(v.professores.semProgresso)
@@ -492,7 +502,19 @@ export function reportForProfessor(report: AcademicReport): AcademicReport {
     professores: { completos: null, parciais: null, semProgresso: null, indeterminados: null, lista: [] },
     semResponsavel: { pautas: null, pendentes: null },
     alunosSemNotasPautas: null,
+    alunosUnicosSemNotas: null,
     componentes: { previstos: null, preenchidos: null, emFalta: null },
+  };
+}
+
+/** O destinatário vê apenas alunos e pautas. Componentes não saem no payload. */
+export function professorReportForEmail(row: ProfessorReportRow): ProfessorReportRow {
+  return {
+    ...row, componentesPrevistos: null, componentesPreenchidos: null, notasEmFalta: null,
+    alunosSemNotasPautas: null,
+    pendencias: row.pendencias.map(p => ({
+      ...p, componentesPrevistos: null, componentesPreenchidos: null, notasEmFalta: null,
+    })),
   };
 }
 
@@ -502,10 +524,12 @@ export function reportForDireccao(report: AcademicReport): {
   restantes: number;
 } {
   const pendentes = report.professores.lista.filter((p) => p.estado !== "completo");
-  const top = pendentes.slice(0, 5).map((p) => ({ ...p, pendencias: [] }));
+  const top = pendentes.slice(0, 5).map((p) => professorReportForEmail({ ...p, pendencias: [] }));
   return {
     report: {
       ...report,
+      componentes: { previstos: null, preenchidos: null, emFalta: null },
+      alunosSemNotasPautas: null,
       professores: { ...report.professores, lista: top },
     },
     restantes: Math.max(0, pendentes.length - top.length),

@@ -154,11 +154,9 @@ function pautaLine(pauta: AcademicPautaRow): string {
     return `${turma} — ${pauta.disciplinaNome}: preenchida, por concluir`;
   }
   const alunos = pauta.alunosSemNotas !== null
-    ? `${pauta.alunosSemNotas} ${pauta.alunosSemNotas === 1 ? "aluno sem notas" : "alunos sem notas"}`
+    ? `${pauta.alunosSemNotas} ${pauta.alunosSemNotas === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"}`
       + (pauta.alunosTotal !== null && pauta.alunosTotal > 0 ? ` (de ${pauta.alunosTotal})` : "")
-    : pauta.notasEmFalta !== null
-      ? `${pauta.notasEmFalta} ${pauta.notasEmFalta === 1 ? "nota em falta" : "notas em falta"}`
-      : "notas por lançar";
+    : "alunos com notas por lançar: por apurar";
   return `${turma} — ${pauta.disciplinaNome}: ${alunos}`;
 }
 
@@ -230,7 +228,8 @@ function prazoLines(payload: AcademicEmailPayload): string[] {
 function renderDireccao(payload: AcademicEmailPayload): Rendered {
   const report = payload.report;
   const pautasPorConcluir = report.pautas.porConcluir + report.pautas.notasPendentes;
-  const percent = percentOf(report.componentes.preenchidos, report.componentes.previstos);
+  const totalAccionaveis = report.pautas.concluidas + pautasPorConcluir;
+  const percent = percentOf(report.pautas.concluidas, totalAccionaveis);
   const restantes = Math.max(
     0,
     (report.professores.parciais ?? 0) + (report.professores.semProgresso ?? 0) + (report.professores.indeterminados ?? 0)
@@ -247,9 +246,9 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
   const html: string[] = prazoLines(payload).map(paragraph);
 
   const resumo = percent !== null
-    ? `${percent}% das notas previstas estão preenchidas (${num(report.componentes.preenchidos)} de ${num(report.componentes.previstos)}).`
+    ? `${percent}% das pautas avaliáveis estão concluídas (${num(report.pautas.concluidas)} de ${num(totalAccionaveis)}).`
     : pautasPorConcluir === 0
-      ? "Todas as pautas accionáveis estão concluídas."
+      ? "Sem pautas avaliáveis por concluir."
       : `${pautasPorConcluir} ${pautasPorConcluir === 1 ? "pauta por concluir" : "pautas por concluir"}.`;
   text.push(resumo, "");
   html.push(paragraph(resumo), progressBarHtml(percent));
@@ -275,16 +274,13 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
   ]));
   html.push(paragraph(`Sem alunos: ${report.pautas.semAlunos}. Total de pautas: ${report.pautas.total}.`));
 
-  if (report.componentes.emFalta !== null || report.alunosSemNotasPautas !== null) {
-    const notas = [
-      report.componentes.emFalta !== null
-        ? `${num(report.componentes.emFalta)} notas em falta` : null,
-      report.alunosSemNotasPautas !== null
-        ? `${num(report.alunosSemNotasPautas)} alunos sem notas no conjunto das pautas` : null,
-    ].filter(Boolean).join(" · ") + ".";
-    text.push(notas, "");
-    html.push(paragraph(notas));
-  }
+  const alunos = report.alunosUnicosSemNotas;
+  const alunosLine = alunos == null
+    ? "Alunos com notas por lançar: por apurar."
+    : `${num(alunos)} ${alunos === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"} nas pautas avaliáveis.`;
+  text.push(alunosLine, "");
+  html.push(sectionTitle("Alunos"),metricsTable([[metricCell("Com notas por lançar", num(alunos ?? null))]]));
+
 
   if (report.professores.completos !== null) {
     const profLine = `Professores: ${report.professores.completos} ${report.professores.completos === 1 ? "completo" : "completos"} · `
@@ -305,9 +301,8 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
       const nome = prof.professorNome?.trim() || "Professor sem nome registado";
       const nPautas = prof.pendentes + prof.preenchidasPorConcluir;
       const detalhe = `${nPautas} ${nPautas === 1 ? "pauta" : "pautas"} por concluir`
-        + (prof.notasEmFalta !== null ? ` · ${prof.notasEmFalta} notas em falta` : "")
-        + (prof.alunosSemNotasPautas !== null
-          ? ` · ${prof.alunosSemNotasPautas} alunos sem notas no conjunto das pautas` : "");
+        + (prof.alunosUnicosSemNotas != null
+          ? ` · ${prof.alunosUnicosSemNotas} ${prof.alunosUnicosSemNotas === 1 ? "aluno" : "alunos"} com notas por lançar` : "");
       text.push(`- ${nome}: ${detalhe}`);
       return `<tr><td class="k-text k-row" style="padding:8px;border-bottom:1px solid ${BORDA};font-size:14px;color:${TEXTO};overflow-wrap:break-word;">${escapeHtml(nome)}</td>`
         + `<td class="k-muted k-row" style="padding:8px;border-bottom:1px solid ${BORDA};font-size:14px;color:${MUTED};overflow-wrap:break-word;">${escapeHtml(detalhe)}</td></tr>`;
@@ -324,8 +319,8 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
     text.push("");
   }
 
-  if (report.alunosSemNotasPautas !== null) {
-    const nota = "«Alunos sem notas» são os alunos com pelo menos um componente obrigatório por lançar em cada pauta; um aluno pode aparecer em várias pautas.";
+  if (alunos != null) {
+    const nota = "Cada aluno é contado uma única vez na escola, mesmo que tenha notas por lançar em várias pautas. Pautas indisponíveis não entram nesta contagem.";
     text.push(nota, "");
     html.push(paragraph(nota));
   }
@@ -346,7 +341,7 @@ function renderDireccao(payload: AcademicEmailPayload): Rendered {
 function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): Rendered {
   const report = payload.report;
   const prof = payload.professor as ProfessorReportRow;
-  const percent = percentOf(prof.componentesPreenchidos, prof.componentesPrevistos);
+  const percent = percentOf(prof.concluidas, prof.pautasAccionaveis);
   const subtitle = [
     report.escolaNome,
     `Ano lectivo ${report.ano}/${report.ano + 1}`,
@@ -364,9 +359,9 @@ function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): 
   html.push(...prazoLines(payload).map(paragraph));
 
   const resumo = percent !== null
-    ? `Preencheu ${percent}% das notas previstas (${num(prof.componentesPreenchidos)} de ${num(prof.componentesPrevistos)}); faltam ${num(prof.notasEmFalta)}.`
+    ? `Concluiu ${percent}% das suas pautas avaliáveis (${num(prof.concluidas)} de ${num(prof.pautasAccionaveis)}).`
     : prof.pendencias.length === 0
-      ? "Todas as suas pautas estão concluídas."
+      ? "Sem pautas avaliáveis por concluir."
       : `Tem ${prof.pendencias.length} ${prof.pendencias.length === 1 ? "pauta por concluir" : "pautas por concluir"}.`;
   text.push(resumo, "");
   html.push(paragraph(resumo), progressBarHtml(percent));
@@ -375,11 +370,15 @@ function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): 
     + `${prof.preenchidasPorConcluir} preenchidas por concluir · `
     + `${prof.pendentes} com notas pendentes (total ${prof.pautasAccionaveis}).`;
   text.push(pautasLine, "");
-  html.push(metricsTable([[
-    metricCell("Concluídas", String(prof.concluidas)),
-    metricCell("Preenchidas por concluir", String(prof.preenchidasPorConcluir)),
-    metricCell("Notas pendentes", String(prof.pendentes)),
-  ]]));
+  const alunos = prof.alunosUnicosSemNotas;
+  const alunosLine = alunos == null
+    ? "Alunos com notas por lançar: por apurar."
+    : `${num(alunos)} ${alunos === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"} nas suas pautas avaliáveis.`;
+  text.push(alunosLine, "");
+  html.push(metricsTable([
+    [metricCell("Concluídas", String(prof.concluidas)), metricCell("Preenchidas por concluir", String(prof.preenchidasPorConcluir))],
+    [metricCell("Pautas com notas pendentes", String(prof.pendentes)), metricCell("Alunos com notas por lançar", num(alunos ?? null))],
+  ]));
 
   if (prof.pendencias.length > 0) {
     text.push("Por concluir:");
@@ -409,8 +408,8 @@ function renderProfessor(payload: AcademicEmailPayload, maxPendencias: number): 
     text.push("");
   }
 
-  if (prof.alunosSemNotasPautas !== null && prof.pendentes > 0) {
-    const nota = "«Alunos sem notas» são os alunos com pelo menos um componente obrigatório por lançar em cada pauta.";
+  if (alunos != null && prof.pendentes > 0) {
+    const nota = "Cada aluno é contado uma única vez no total das suas pautas avaliáveis; nas linhas por pauta pode aparecer mais de uma vez.";
     text.push(nota, "");
     html.push(paragraph(nota));
   }

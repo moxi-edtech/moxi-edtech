@@ -3,6 +3,48 @@
 Brief David 24/12/2026. Base: `main` em `01310d92`. Sem e-mails reais,
 sem SQL em produção, sem merge nesta entrega (PR draft).
 
+## Alteração de produto — 26/12, após os testes Gmail
+
+A pedido do David, os e-mails passam a mostrar **alunos distintos e
+pautas**, não a quantidade de notas em falta. A barra representa pautas
+concluídas / pautas avaliáveis (concluídas + preenchidas por concluir +
+com notas pendentes). Pautas sem alunos e indisponíveis ficam separadas.
+A contagem geral inclui os alunos das pautas sem professor responsável.
+A lista por disciplina conta o aluno uma vez naquela pauta; o total da
+escola ou professor deduplica o mesmo aluno entre pautas. Sem detalhe
+disponível, mostra «por apurar», nunca a soma duplicada ou notas em falta.
+
+O núcleo canónico agora reaproveita as linhas de alunos com componente
+obrigatório ausente para calcular COUNT(DISTINCT aluno_id) exclusivamente
+nas pautas válidas em `notas_pendentes`. A agregação completa não devolve
+identificadores de alunos (apenas contagens e mapa por professor);
+os leitores de 50 linhas continuam com JSON exacto. Componentes continuam
+usados internamente para os estados canónicos, mas os totais e campos
+correspondentes não saem no payload do relatório. Ordenação prioritária
+por alunos distintos, depois pautas. A ausência de contagem não se
+transforma em zero.
+
+Prova SQL temporária adicional, sem mutações persistentes: Alfa, 123
+pautas, 19 alunos distintos em vez de 209 ocorrências por pauta; Estevão,
+132 pautas, 4 distintos em vez de 43 ocorrências. Paridade do JSON anterior
+depois de remover apenas os dois campos novos e paginação intacta.
+Teste sintético de duplicados entre professores, sem responsável,
+indisponíveis e professor com zero pendências aprovado (3 alunos
+globais, P1=2, P2=1, P3=0, P4 indisponível ausente).
+Em Alfa, a nova deduplicação mediu 86,499 ms/9.768 hits vs versão
+one-pass anterior 80,512 ms/9.742 hits, zero leitura/escrita/temp.
+Continua por provar escala 2500 em fixture representativa; nenhum
+benchmark pesado em produção. Rollback hash exacto actualizado.
+
+48/48 testes locais incluindo os handlers reais com dependências
+sintéticas. Previews HTML/texto e .eml regenerados sem números de
+componentes; o nome histórico `professor-99` permanece como referência
+ao ficheiro, agora sem percentagem de notas. Os dois testes de envio
+anteriores (modelo antigo) chegaram ao Gmail próprio do David, sem
+corte, e foram visualmente verificados. Esta revisão altera o conteúdo:
+não foi reenviada, nenhum envio novo está autorizado. Outlook/Apple Mail
+ainda pendentes. Sem publicação ou SQL persistente.
+
 ## Revalidação de 26/12 — candidato reconciliado, ainda draft
 
 **Não publicar antes da homologação.** Três gates reais já estão ligados;

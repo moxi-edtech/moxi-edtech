@@ -1,21 +1,21 @@
-Assunto: KLASSE — Notas do 2.º trimestre: 1 pauta por concluir · faltam 3 dias para o prazo
-
 KLASSE
-As suas notas do 2.º trimestre
-Colégio Exemplo (fictício) · Ano lectivo 2026/2027 · 2.º trimestre · 20/12/2026
+As suas notas do 1.º trimestre
+Escola Fictícia Alfa — TESTE · Ano lectivo 2026/2027 · 1.º trimestre · 26/12/2026
 
-Olá, Edite Máquina.
+Olá, Professor Exemplo.
 
-Prazo: faltam 3 dias para o prazo (23/12/2026)
+Prazo: faltam 2 dias para o prazo (prazo prorrogado) (28/12/2026)
+Prazo original: 18/12/2026.
 
-Preencheu 100% das notas previstas (64 de 64); faltam 0.
+Concluiu 0% das suas pautas avaliáveis (0 de 1).
 
 As suas pautas: 0 concluídas · 1 preenchidas por concluir · 0 com notas pendentes (total 1).
 
-Por concluir:
-- 12.ª Classe · Ciências Humanas · Manhã · Turma C — História: preenchida, por concluir
-  Concluir pauta: https://app.klasse.ao/professor/notas
+0 alunos com notas por lançar nas suas pautas avaliáveis.
 
-Concluir pauta: https://app.klasse.ao/professor/notas
+Por concluir:
+- 12.ª Classe · Ciências Humanas · Manhã · Turma A — História: preenchida, por concluir (Concluir pauta)
+
+Concluir pauta: https://app.klasse.ao
 
 KLASSE · Plataforma de Gestão Escolar · www.klasse.ao
