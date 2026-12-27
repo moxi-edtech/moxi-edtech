@@ -9,7 +9,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 // Node 24 CI executes TypeScript directly. The landing is ESM while the
-// shared pricing .mts is ESM. Only CSS needs a loader in Node; the actual
+// shared pricing .mjs is ESM. Only CSS needs a loader in Node; the actual
 // component and price calculation remain real code.
 const hooks = registerHooks({
   load(url, context, nextLoad) {

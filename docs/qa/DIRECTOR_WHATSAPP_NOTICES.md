@@ -42,3 +42,6 @@ Os dois modelos da Direcção foram submetidos com categoria Serviços/Utility e
 3. Identificar agendamento que invoca hoje grade-deadlines e confirmar consumo do novo tópico/worker, sem criar agendamento paralelo. Não confundir código ligado ao endpoint com agendamento activo.
 4. Meta: categoria efectiva Utility aprovada dos três modelos. Se recategorizar Marketing, NÃO ligar; eventual revisão de texto ou recurso autorizado pelo utilizador. Verificação live é protecção adicional, não substitui aprovação.
 5. Conferir reconciliação da pilha #942/#944 e dependências antes de qualquer merge (main publica em produção). Só depois autorização explícita para SQL, produção, gates e piloto real. Nenhum envio retrospectivo.
+
+## 27/12, 18:40 UTC — CI packaging correction
+Three jobs failed at the same webpack resolution: onboarding page, onboarding route and WhatsApp Central imported the `.mjs` path but the stack only contained `.mts`. Convert the existing source to a single actual ESM runtime plus its declaration (`.d.mts`); remove the absent-runtime `.mts` input. No business rules or price change; 7 direct runtime assertions passed, additional test added. Preserve the shared source used by both apps. Confirm complete CI on the new SHA.
