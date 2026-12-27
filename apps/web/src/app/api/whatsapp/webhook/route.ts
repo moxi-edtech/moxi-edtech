@@ -6,6 +6,12 @@ import {
 } from "@/lib/server/whatsapp-reset";
 import { normalizeAngolaWhatsappPhone, whatsappCloudConfig } from "@/lib/server/whatsapp-cloud";
 import { claimMetaMessage, issueFlowSession, resolvePhone } from "@/lib/server/whatsapp-reset-store";
+import {
+  CENTRAL_ENTRY_HINT, buildCentralFlowMessagePayload, centralLog,
+  isCentralEntryIntent, isWhatsappCentralReady, sendCentralWhatsappPayload,
+  whatsappCentralConfig,
+} from "@/lib/server/whatsapp-central";
+import { claimCentralHint, issueCentralSession } from "@/lib/server/whatsapp-central-store";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -18,30 +24,80 @@ export async function GET(req: Request) {
   return new Response("forbidden", { status: 403, headers: NO_STORE_HEADERS });
 }
 
+// Webhook unico do numero institucional: reset (#923, "senha") + Central
+// (palavra de entrada + nfm_reply). Assinatura e Phone Number ID sempre;
+// dedupe atomico por message ID antes de qualquer efeito.
 export async function POST(req: Request) {
   const raw = await req.text();
   const c = whatsappResetConfig();
-  if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), c.appSecret)) {
+  const appSecret = c.appSecret || whatsappCentralConfig().appSecret;
+  if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), appSecret)) {
     return NextResponse.json({ ok: false }, { status: 401, headers: NO_STORE_HEADERS });
   }
-  if (!isWhatsappResetReady()) {
+  const resetReady = isWhatsappResetReady();
+  const centralReady = isWhatsappCentralReady();
+  if (!resetReady && !centralReady) {
     return NextResponse.json({ ok: true, skipped: "disabled" }, { headers: NO_STORE_HEADERS });
   }
   let body: any; try { body = JSON.parse(raw); } catch {
     return NextResponse.json({ ok: true }, { headers: NO_STORE_HEADERS });
   }
-  // E02: so o nosso Phone Number ID (...9106). Outro numero = ignorar.
+  // So o nosso Phone Number ID (...9106). Outro numero = ignorar.
   const expectedPhoneId = whatsappCloudConfig().phoneNumberId;
   const changes = body?.entry?.flatMap((e: any) => e?.changes ?? []) ?? [];
   for (const ch of changes) {
     if (String(ch?.value?.metadata?.phone_number_id ?? "") !== expectedPhoneId) continue;
     for (const m of ch?.value?.messages ?? []) {
       const phone = normalizeAngolaWhatsappPhone(m?.from);
-      if (!phone || !isResetIntent(m?.text?.body)) continue;
-      // E02: replay Meta deduplicado por message ID (atomico na BD).
+      if (!phone) continue;
+      const text = m?.text?.body;
+      const isNfmReply = m?.type === "interactive" && !!m?.interactive?.nfm_reply;
+      const wantsReset = resetReady && isResetIntent(text);
+      const wantsCentral = centralReady && isCentralEntryIntent(text);
+      const wantsHint = centralReady && !wantsReset && !wantsCentral && !isNfmReply &&
+        typeof text === "string" && text.trim().length > 0;
+      if (!wantsReset && !wantsCentral && !isNfmReply && !wantsHint) continue;
+      // Replay Meta deduplicado por message ID (atomico na BD).
       let first = false;
       try { first = await claimMetaMessage(String(m?.id ?? "")); } catch { first = false; }
       if (!first) continue;
+
+      if (isNfmReply) {
+        // Flow concluido: registar e nao responder (anti-loop). O resultado
+        // ja foi entregue no ecra DONE.
+        centralLog("nfm_reply", { outcome: "recorded" });
+        continue;
+      }
+
+      if (wantsCentral) {
+        const { token, tokenHash } = mintOpaqueToken();
+        let issued = false;
+        try { issued = await issueCentralSession(phone, tokenHash); } catch { issued = false; }
+        if (issued) {
+          await sendCentralWhatsappPayload(buildCentralFlowMessagePayload({
+            to: phone, flowId: whatsappCentralConfig().flowId, flowToken: token,
+          })).catch(() => null);
+          centralLog("entry", { outcome: "flow_sent" });
+        } else {
+          centralLog("entry", { outcome: "rate_limited_or_unavailable" });
+        }
+        continue;
+      }
+
+      if (wantsHint) {
+        // Texto livre: uma orientacao por hora/telefone, sem fingir conversa.
+        let allowed = false;
+        try { allowed = await claimCentralHint(phone); } catch { allowed = false; }
+        if (allowed) {
+          await sendCentralWhatsappPayload({
+            messaging_product: "whatsapp", recipient_type: "individual", to: phone,
+            type: "text", text: { body: CENTRAL_ENTRY_HINT },
+          }).catch(() => null);
+        }
+        continue;
+      }
+
+      // Reset (#923) inalterado.
       let accountId: string | null = null;
       try {
         const r = await resolvePhone(phone);

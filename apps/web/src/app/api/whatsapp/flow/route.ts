@@ -6,17 +6,27 @@ import {
 import { decryptFlowRequest, encryptFlowResponse } from "@/lib/server/whatsapp-flow-crypto";
 import { issueResetToken } from "@/lib/server/whatsapp-reset-store";
 import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer";
+import { CENTRAL_DATA_API_VERSION, whatsappCentralConfig } from "@/lib/server/whatsapp-central";
+import { handleCentralFlow } from "@/lib/server/whatsapp-central-flow";
 
 const DONE = { screen: "DONE", data: { message: GENERIC_RESET_REPLY } };
 
+// Endpoint data-exchange unico: reset (Data API 3.0, #923) e Central
+// (Data API 4.0) em simultaneo, despacho pela versao do payload.
+// Ping responde saudavel mesmo com os gates desligados (segredos/RSA
+// configurados): gate fechado recusa accoes, nunca a saude do endpoint,
+// senao a Meta degrada/bloqueia Flows ja publicados.
 export async function POST(req: Request) {
   const raw = await req.text();
   const c = whatsappResetConfig();
-  if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), c.appSecret)) {
+  const central = whatsappCentralConfig();
+  const appSecret = c.appSecret || central.appSecret;
+  if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), appSecret)) {
     return new Response("signature", { status: 432, headers: NO_STORE_HEADERS });
   }
+  const privateKeyPem = c.flowPrivateKeyPem || central.flowPrivateKeyPem;
   let decrypted: ReturnType<typeof decryptFlowRequest>;
-  try { decrypted = decryptFlowRequest(JSON.parse(raw), c.flowPrivateKeyPem); }
+  try { decrypted = decryptFlowRequest(JSON.parse(raw), privateKeyPem); }
   catch { return new Response("decrypt", { status: 421, headers: NO_STORE_HEADERS }); }
   const { payload, aesKey, iv } = decrypted;
   const reply = (obj: unknown) => new Response(encryptFlowResponse(obj, aesKey, iv), {
@@ -25,7 +35,13 @@ export async function POST(req: Request) {
 
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return reply(DONE);
   if (payload.action === "ping") return reply({ data: { status: "active" } });
+
+  if (payload.version === CENTRAL_DATA_API_VERSION) {
+    return reply(await handleCentralFlow(payload));
+  }
+
   if (payload.version !== "3.0") return reply(DONE);
+  // --- reset (#923) ---
   if (!isWhatsappResetReady()) {
     return new Response("disabled", { status: 503, headers: NO_STORE_HEADERS });
   }
@@ -34,7 +50,7 @@ export async function POST(req: Request) {
   }
   if (payload.action !== "data_exchange" || payload.screen !== "CONFIRM" || payload.data?.confirm !== true) return reply(DONE);
 
-  // E02/E03: flow_token opaco, uso unico na RPC; emissao revalida E01.
+  // flow_token opaco, uso unico na RPC; emissao revalida elegibilidade.
   // Replay da confirmacao = sessao ja usada = DONE generico, sem 2o token.
   try {
     const flowToken = String(payload.flow_token ?? "");

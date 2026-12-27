@@ -1,5 +1,6 @@
 /** Commercial information only. No fiscal activation or checkout. */
-export const FISCAL_MONTHLY_KZ = 10_000
+import { FISCAL_MONTHLY_KZ } from '../../../../packages/commercial-pricing.mjs'
+export { FISCAL_MONTHLY_KZ }
 export const FISCAL_PRICE_LABEL = String(FISCAL_MONTHLY_KZ).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' Kz'
 export const FISCAL_CONTACT_HREF = 'https://wa.me/244933349106?text=' + encodeURIComponent('Olá, quero saber mais sobre a Facturação Electrónica do KLASSE.')
 
