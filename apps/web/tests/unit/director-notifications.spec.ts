@@ -120,17 +120,20 @@ test("professor: só as suas pendências, agrupadas num e-mail, com link", () =>
   assert.doesNotMatch(plan.text ?? "", /Química|9\.ª D|8\.ª E/);
 });
 
-test("professor: escalonamento 7/3/1/expirado com idempotência por marco", () => {
+test("professor: escalonamento 7/3/1/hoje/expirado com idempotência por prazo e marco", () => {
   const at = (prazo: string) => planProfessorDigest({ ...profBase, pendencias: [pend({ prazoEfectivoEm: prazo })] as any });
   assert.equal(at("2026-12-27").marco, "7d");
   assert.equal(at("2026-12-24").marco, "7d");
   assert.equal(at("2026-12-23").marco, "3d");
   assert.equal(at("2026-12-21").marco, "1d");
-  assert.equal(at("2026-12-20").marco, "1d");
+  assert.equal(at("2026-12-20").marco, "hoje");
   assert.equal(at("2026-12-19").marco, "expirado");
   assert.equal(at("2026-12-28").reason, "fora_da_janela");
-  // Mesmo marco em dias diferentes = mesma chave (não duplica).
-  assert.equal(at("2026-12-27").idempotencyKey, at("2026-12-25").idempotencyKey);
+  // Mesmo marco com prazo diferente é um novo aviso; o mesmo prazo
+  // e marco em dias diferentes não duplica.
+  assert.notEqual(at("2026-12-27").idempotencyKey, at("2026-12-25").idempotencyKey);
+  assert.equal(at("2026-12-27").idempotencyKey,
+    planProfessorDigest({...profBase,todayLuanda:"2026-12-21",pendencias:[pend({prazoEfectivoEm:"2026-12-27"})] as any}).idempotencyKey);
   assert.notEqual(at("2026-12-23").idempotencyKey, at("2026-12-21").idempotencyKey);
   assert.match(at("2026-12-19").subject ?? "", /expirado/);
 });
