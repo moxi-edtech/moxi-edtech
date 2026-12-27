@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   COBRANCA_GENERIC, COBRANCA_PROVIDER_UNAVAILABLE, COBRANCA_REFERENCE_NOTE,
-  createHttpReferenceProvider, formatKz, isCobrancaEntryIntent,
+  createHttpReferenceProvider, formatKz, isCobrancaEntryIntent, cobrancaPortalUrl,
   isCobrancaProviderReady, isWhatsappCobrancaReady, mensalidadeScreenData,
   parsePaymentWebhookEvent, routeCobrancaPayload,
   verifyPaymentWebhookSignature,
@@ -46,7 +46,7 @@ test("fail-closed: master, infra e fornecedor sao opt-in separados", () => {
 });
 
 test("entrada cobranca nao rouba reset nem Central", () => {
-  for (const t of ["mensalidade", "Pagamento", "cobrança", "pagar mensalidade", "mensalidade KLASSE", "pagar KLASSE", "pagamento KLASSE", "pagar mensalidade KLASSE"]) {
+  for (const t of ["mensalidade", "Pagamento", "cobrança", "pagar mensalidade", "mensalidade KLASSE", "pagar KLASSE", "pagamento KLASSE", "pagar mensalidade KLASSE", "facturas KLASSE", "recibos KLASSE"]) {
     assert.equal(isCobrancaEntryIntent(t), true, t);
   }
   for (const t of ["senha", "ajuda", "ola", "pagar", "", null]) {
@@ -177,4 +177,13 @@ test("Flow JSON 7.3/4.0 estrutural, zero precos/valores hardcoded", () => {
   assert.doesNotMatch(raw, /\b\d{2,3}[.\s]\d{3}\b|\bKz\b|kwanza/i);
   assert.doesNotMatch(raw, /password|TextInput|TextArea/i);
   assert.doesNotMatch(raw, /propina|pauta|matr[ií]cula|assiduidade|\bnotas\b/i);
+});
+
+test("histórico e documentos só pelo portal autenticado e ID da escola validado",()=>{
+  assert.equal(cobrancaPortalUrl("123e4567-e89b-12d3-a456-426614174000"),"https://app.klasse.ao/escola/123e4567-e89b-12d3-a456-426614174000/operacoes/configuracoes/assinatura");
+  assert.equal(cobrancaPortalUrl("https://evil.invalid"),null);
+  assert.equal(cobrancaPortalUrl(null),null);
+  const flow=JSON.parse(readFileSync(new URL("../../src/lib/whatsapp/klasse-cobranca.flow.json",import.meta.url),"utf8"));
+  const link=flow.screens.find((s:any)=>s.id==="INICIO").layout.children.find((c:any)=>c.type==="EmbeddedLink");
+  assert.equal(link["on-click-action"].url,"$"+"{data.portal_url}");
 });

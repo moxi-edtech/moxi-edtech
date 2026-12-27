@@ -77,8 +77,14 @@ function fold(text: string | null | undefined): string {
 // Palavra de entrada da cobranca. "senha" continua do reset (#923) e
 // "ajuda" da Central; precedencia no webhook unico.
 export function isCobrancaEntryIntent(text: string | null | undefined): boolean {
-  return ["pagamento", "mensalidade", "cobranca", "pagar mensalidade", "mensalidade klasse", "pagar klasse", "pagamento klasse", "pagar mensalidade klasse"]
+  return ["pagamento", "mensalidade", "cobranca", "pagar mensalidade", "mensalidade klasse", "pagar klasse", "pagamento klasse", "pagar mensalidade klasse", "factura klasse", "facturas klasse", "recibo klasse", "recibos klasse", "documentos klasse"]
     .includes(fold(text));
+}
+
+// Link autenticado da assinatura existente; nunca aceita URL nem escola do cliente.
+export function cobrancaPortalUrl(escolaId: unknown): string | null {
+  if (typeof escolaId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(escolaId)) return null;
+  return "https://app.klasse.ao/escola/" + encodeURIComponent(escolaId) + "/operacoes/configuracoes/assinatura";
 }
 
 // Copy honesta e generica onde a identidade nao esta provada: numero
