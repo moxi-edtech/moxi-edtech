@@ -47,7 +47,7 @@ export const publicPages = {
   },
   "/diagnostico": {
     "title": "Diagnóstico de gestão escolar | KLASSE",
-    "description": "Descubra onde a sua escola perde tempo e controlo e receba uma recomendação prática com o KLASSE."
+    "description": "Responda a cinco perguntas e veja por onde começar a organizar a sua escola: matrículas, propinas, notas, avisos e caixa."
   },
   "/ebook": {
     "title": "E-book gratuito: guia de matrículas | KLASSE",
