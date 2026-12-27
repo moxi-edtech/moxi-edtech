@@ -34,7 +34,7 @@ export function publicK12PlanDetails() {
     essencial: `${moeda(ESSENTIAL_BASE_KZ)}/mês · ${anual(ESSENTIAL_BASE_KZ)}.\nAté ${ESSENTIAL_INCLUDED_STUDENTS} alunos · 10 utilizadores de gestão.\nMatrículas, notas, presenças, propinas, recibos, horários e documentos. Apoio por e-mail.`,
     profissional: `${moeda(PROFESSIONAL_BASE_KZ)}/mês · ${anual(PROFESSIONAL_BASE_KZ)}.\nAté 1.500 alunos · 30 utilizadores de gestão.\nTudo do Essencial, mais partilha de documentos e histórico escolar. Apoio por e-mail e conversa.`,
     premium: `Desde ${moeda(PREMIUM_BASE_KZ)}/mês · ${moeda(PREMIUM_EXTRA_STUDENT_KZ)}/mês por aluno adicional acima de 1.500.\n2.000 alunos = ${moeda(premiumMonthlyQuote(2000))}/mês · ${anual(premiumMonthlyQuote(2000))}.\nUtilizadores de gestão ilimitados, várias unidades e apoio dedicado.`,
-    fiscal: `Emite facturas electrónicas: +${moeda(f)}/mês em qualquer plano.\nEssencial com fiscal: ${moeda(ESSENTIAL_BASE_KZ+f)}/mês · Profissional: ${moeda(PROFESSIONAL_BASE_KZ+f)}/mês.\nPagamento anual: 10 meses de gestão + 12 de fiscal.`,
+    fiscal: `Facturação electrónica: +${moeda(f)}/mês em qualquer plano.\nEssencial com fiscal: ${moeda(ESSENTIAL_BASE_KZ+f)}/mês · Profissional: ${moeda(PROFESSIONAL_BASE_KZ+f)}/mês.\nPagamento anual: 10 meses de gestão + 12 de fiscal.\nA equipa confirma a activação.`,
   }
 }
 

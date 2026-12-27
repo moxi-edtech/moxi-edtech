@@ -312,7 +312,7 @@
         },
         "fiscal": {
           "type": "string",
-          "__example__": "Emite facturas electrónicas: +10.000 Kz/mês em qualquer plano.\nEssencial com fiscal: 90.000 Kz/mês · Profissional: 150.000 Kz/mês.\nPagamento anual: 10 meses de gestão + 12 de fiscal."
+          "__example__": "Facturação electrónica: +10.000 Kz/mês em qualquer plano.\nEssencial com fiscal: 90.000 Kz/mês · Profissional: 150.000 Kz/mês.\nPagamento anual: 10 meses de gestão + 12 de fiscal.\nA equipa confirma a activação."
         }
       }
     },
