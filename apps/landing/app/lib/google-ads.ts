@@ -8,6 +8,10 @@ export function conversionPayload({id,label,eventId,granted}:{id?:string,label?:
   if(!granted||!sendTo||!/^[a-f0-9]{64}$/.test(eventId))return null
   return {send_to:sendTo,transaction_id:eventId}
 }
+export function selectConversionLabel(intent:LeadIntent,demo?:string,diagnosis?:string){
+  // Fail closed if the secondary action accidentally reuses the primary label.
+  return intent==='demonstracao'?demo:diagnosis&&diagnosis!==demo?diagnosis:undefined
+}
 export function configuredLabel(intent:LeadIntent){
-  return intent==='demonstracao'?process.env.NEXT_PUBLIC_GOOGLE_ADS_DEMO_LABEL:process.env.NEXT_PUBLIC_GOOGLE_ADS_DIAGNOSIS_LABEL
+  return selectConversionLabel(intent,process.env.NEXT_PUBLIC_GOOGLE_ADS_DEMO_LABEL,process.env.NEXT_PUBLIC_GOOGLE_ADS_DIAGNOSIS_LABEL)
 }

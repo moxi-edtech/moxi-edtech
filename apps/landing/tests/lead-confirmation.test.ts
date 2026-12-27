@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {campaignMetadata, issueConfirmation,readConfirmation,confirmationPath,confirmationCookie} from '../app/lib/lead-confirmation'
 import {commercialHref} from '../app/lib/commercial-attribution'
-import {conversionPayload} from '../app/lib/google-ads'
+import {conversionPayload,selectConversionLabel} from '../app/lib/google-ads'
 const secret='test-secret-012345678901234567890123456789',now=1800000000000
 const id='00000000-0000-4000-8000-000000000101'
 const raw=(c:string,k:string)=>c.split(';')[0].slice(k.length+1)
@@ -33,4 +33,11 @@ test('Google event requires consent and two public identifiers and uses only opa
  assert.equal(conversionPayload({id,eventId,granted:true}),null)
  assert.equal(conversionPayload({id,label,eventId:'contact@example.invalid',granted:true}),null)
  assert.deepEqual(conversionPayload({id,label,eventId,granted:true}),{send_to:'AW-123456/TEST_Demo',transaction_id:eventId})
+})
+
+test('missing or duplicated secondary conversion label never counts diagnosis as demo',()=>{
+ assert.equal(selectConversionLabel('demonstracao','primary',undefined),'primary')
+ assert.equal(selectConversionLabel('diagnostico','primary',undefined),undefined)
+ assert.equal(selectConversionLabel('diagnostico','primary','primary'),undefined)
+ assert.equal(selectConversionLabel('diagnostico','primary','secondary'),'secondary')
 })
