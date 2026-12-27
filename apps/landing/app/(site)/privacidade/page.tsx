@@ -7,7 +7,7 @@ export default function Page() {
     <article className="legal-page container">
       <a href="/" className="legal-back">← Voltar ao início</a>
       <h1>Política de Privacidade — KLASSE</h1>
-      <p className="legal-updated"><strong>Última atualização: <time dateTime="2026-09-23">23 de setembro de 2026</time></strong></p>
+      <p className="legal-updated"><strong>Última atualização: <time dateTime="2026-12-27">27 de dezembro de 2026</time></strong></p>
       <p>A KLASSE é um produto da <strong>MOXI SOLUÇÕES - COMERCIO GERAL E PRESTAÇÃO DE SERVIÇOS, (SU), LDA.</strong>, NIF <strong>5002637618</strong>, com sede no Bairro Azul, Rua dos Bombeiros, N.º S/N, Município de Menongue, Província do Cubango, Angola.</p>
       <h2>1. Dados tratados</h2>
       <p>A KLASSE pode tratar dados fornecidos pelas instituições de ensino e pelos utilizadores da plataforma, incluindo:</p>
@@ -58,7 +58,8 @@ export default function Page() {
       <li><strong>Vercel</strong> — alojamento e execução da aplicação;</li>
       <li><strong>Cloudflare</strong> — segurança de rede, proteção de tráfego e entrega de conteúdo;</li>
       <li><strong>Inngest</strong> — processamento de filas, eventos e tarefas automáticas;</li>
-      <li><strong>WhatsApp / Meta</strong> — envio e receção de mensagens quando essas funcionalidades são utilizadas.</li>
+      <li><strong>WhatsApp / Meta</strong> — envio e receção de mensagens quando essas funcionalidades são utilizadas;</li>
+      <li><strong>Google Ads</strong> — medição dos anúncios no site público (ver secção 9).</li>
       </ul>
       <p>A lista de fornecedores poderá ser atualizada conforme as necessidades técnicas e operacionais da plataforma.</p>
       <h2>6. Transferências internacionais</h2>
@@ -69,7 +70,15 @@ export default function Page() {
       <h2>8. Direitos relacionados aos dados</h2>
       <p>Quando aplicável, pedidos relacionados com acesso, correção, oposição ou eliminação de dados poderão ser apresentados à instituição de ensino responsável pelos dados.</p>
       <p>Quando a KLASSE receber diretamente um pedido relacionado com dados controlados por uma escola, poderá encaminhá-lo à respetiva instituição para tratamento.</p>
-      <h2>9. Contacto</h2>
+      <h2 id="medicao-anuncios" className="scroll-mt-28">9. Cookies e medição de anúncios no site</h2>
+      <p>O site público da KLASSE (klasse.ao) utiliza a etiqueta do Google Ads para sabermos se os nossos anúncios ajudam as escolas a encontrar-nos. A etiqueta é carregada em todas as visitas, com os cookies de publicidade <strong>recusados por defeito</strong>.</p>
+      <ul>
+      <li><strong>Sem a sua autorização:</strong> a etiqueta não grava nem lê cookies de publicidade. O Google pode receber sinais técnicos sem cookies, como o endereço IP, o tipo de navegador, a página visitada, a data e hora e o estado da sua escolha.</li>
+      <li><strong>Com a sua autorização:</strong> a etiqueta pode utilizar cookies para associar um pedido de demonstração ou de diagnóstico ao anúncio que o originou.</li>
+      </ul>
+      <p>Em nenhum dos casos ativamos a personalização de anúncios, nem enviamos ao Google, através desta etiqueta, o nome, o e-mail ou o telefone indicados nos formulários.</p>
+      <p>Pode mudar a sua escolha em qualquer altura no botão «Preferências de privacidade», no canto inferior do site. Se retirar a autorização, apagamos os cookies de publicidade que a etiqueta tenha gravado neste site.</p>
+      <h2>10. Contacto</h2>
       <p>Para questões relacionadas com privacidade ou proteção de dados:</p>
       <address>
       <strong>MOXI SOLUÇÕES - COMERCIO GERAL E PRESTAÇÃO DE SERVIÇOS, (SU), LDA.</strong><br />
