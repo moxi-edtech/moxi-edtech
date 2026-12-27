@@ -10,6 +10,21 @@ BEGIN;
 ALTER TABLE public.super_admin_commercial_settings
   ADD COLUMN IF NOT EXISTS whatsapp_cloud_billing_enabled boolean NOT NULL DEFAULT false;
 
+-- Consentimento do canal institucional KLASSE -> escola, distinto da
+-- preferência WAHA escola -> encarregado. Sem opt-in explícito, nada sai.
+CREATE TABLE IF NOT EXISTS public.klasse_whatsapp_billing_consents (
+  escola_id uuid NOT NULL REFERENCES public.escolas(id),
+  user_id uuid NOT NULL REFERENCES auth.users(id),
+  phone_norm text NOT NULL CHECK (phone_norm ~ '^2449[0-9]{8}$'),
+  consent_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  PRIMARY KEY (escola_id,user_id),
+  CHECK (revoked_at IS NULL OR revoked_at >= consent_at)
+);
+ALTER TABLE public.klasse_whatsapp_billing_consents ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.klasse_whatsapp_billing_consents FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT,INSERT,UPDATE ON public.klasse_whatsapp_billing_consents TO service_role;
+
 -- Reservar topico/prefixo como o e-mail (direct insert + enqueue generico).
 DROP POLICY IF EXISTS saas_billing_whatsapp_outbox_direct_guard ON public.outbox_events;
 CREATE POLICY saas_billing_whatsapp_outbox_direct_guard ON public.outbox_events AS RESTRICTIVE FOR INSERT TO authenticated,anon
@@ -95,14 +110,30 @@ BEGIN
    OR EXISTS(SELECT 1 FROM klasse_private.saas_billing_balance(c.id)b WHERE b.confirmed>0 OR b.reserved>0) THEN RETURN jsonb_build_object('skip',true); END IF;
    content:=jsonb_build_object('amount_kz',c.amount_kz,'due_on',c.due_on,'milestone',milestone);
  END IF;
- -- Financeiro primeiro, depois administradores/DG; telefone do perfil.
- SELECT eu.user_id, pf.telefone, pf.nome INTO recipient_id, recipient_phone, recipient_name
+ -- A fonte canónica de telefone verificado chega na #923. A base #920
+ -- isolada pode ser instalada desligada sem tentar aceder à tabela futura.
+ IF to_regclass('public.klasse_verified_phones') IS NULL
+ OR to_regprocedure('public.klasse_whatsapp_reset_norm(text)') IS NULL THEN
+   RETURN jsonb_build_object('skip',true);
+ END IF;
+ -- Financeiro primeiro; só conta activa, telefone actual verificado, opt-in
+ -- específico da escola e do número, sem número partilhado. Não herdar a
+ -- exclusão de cargos privilegiados do reset: aqui são os responsáveis.
+ SELECT eu.user_id, opt.phone_norm, pf.nome INTO recipient_id, recipient_phone, recipient_name
  FROM public.escola_users eu JOIN public.profiles pf ON pf.user_id=eu.user_id JOIN auth.users u ON u.id=eu.user_id
+ JOIN public.klasse_whatsapp_billing_consents opt ON opt.escola_id=eu.escola_id AND opt.user_id=eu.user_id
  WHERE eu.escola_id=ev.escola_id AND eu.papel IN ('admin_financeiro','financeiro','admin_escola','admin','staff_admin','diretor')
- AND pf.deleted_at IS NULL AND (u.banned_until IS NULL OR u.banned_until<=now())
- AND pf.telefone IS NOT NULL AND length(regexp_replace(pf.telefone,'\D','','g'))>=9
+ AND pf.deleted_at IS NULL AND u.deleted_at IS NULL AND u.email_confirmed_at IS NOT NULL
+ AND (u.banned_until IS NULL OR u.banned_until<=now())
+ AND opt.revoked_at IS NULL AND opt.consent_at<=now()
+ AND public.klasse_whatsapp_reset_norm(pf.telefone)=opt.phone_norm
+ AND (EXISTS(SELECT 1 FROM public.klasse_verified_phones v WHERE v.account_id=eu.user_id AND v.phone_norm=opt.phone_norm)
+   OR (u.phone_confirmed_at IS NOT NULL AND public.klasse_whatsapp_reset_norm(u.phone)=opt.phone_norm))
+ AND NOT EXISTS(SELECT 1 FROM public.klasse_verified_phones v WHERE v.account_id<>eu.user_id AND v.phone_norm=opt.phone_norm)
+ AND NOT EXISTS(SELECT 1 FROM public.profiles p2 WHERE p2.user_id<>eu.user_id AND p2.deleted_at IS NULL AND public.klasse_whatsapp_reset_norm(p2.telefone)=opt.phone_norm)
+ AND NOT EXISTS(SELECT 1 FROM public.alunos al WHERE public.klasse_whatsapp_reset_norm(al.encarregado_telefone)=opt.phone_norm OR public.klasse_whatsapp_reset_norm(al.telefone_responsavel)=opt.phone_norm)
  ORDER BY CASE WHEN eu.papel IN ('admin_financeiro','financeiro') THEN 0 ELSE 1 END,u.id LIMIT 1;
- IF recipient_phone IS NULL THEN RAISE EXCEPTION 'SAAS_BILLING_WHATSAPP_RECIPIENT_MISSING'; END IF;
+ IF recipient_phone IS NULL THEN RETURN jsonb_build_object('skip',true); END IF;
  IF ev.payload->'dispatch' IS NOT NULL THEN
    RAISE EXCEPTION 'SAAS_BILLING_WHATSAPP_DELIVERY_REVIEW_REQUIRED';
  END IF;
