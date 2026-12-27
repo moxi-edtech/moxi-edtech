@@ -41,11 +41,11 @@ export function isWhatsappResetReady(env: WhatsappResetEnv = process.env): boole
 }
 
 export const GENERIC_RESET_REPLY =
-  "Se este número estiver ligado a uma conta KLASSE, vais receber os passos para redefinir a senha. Se não receberes, usa a recuperação por e-mail ou fala com a secretaria da tua escola.";
+  "Se este número estiver ligado à tua conta KLASSE, vais receber um link. Também podes recuperar o acesso por e-mail.";
 
 export function isResetIntent(text: string | null | undefined): boolean {
   const t = String(text ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  return ["senha", "reset", "redefinir senha", "esqueci a senha", "esqueci senha", "recuperar senha"].includes(t);
+  return ["senha", "reset", "redefinir senha", "esqueci a senha", "esqueci senha", "recuperar senha", "recuperar acesso", "redefinir palavra-passe", "esqueci a palavra-passe", "recuperar palavra-passe"].includes(t);
 }
 
 // --- segredos opacos (flow_token e token do link): BD so hash SHA-256 ---
@@ -87,10 +87,10 @@ export function buildFlowMessagePayload(input: { to: string; flowId: string; flo
     type: "interactive",
     interactive: {
       type: "flow",
-      body: { text: "Redefinir a senha da tua conta KLASSE." },
+      body: { text: "Recupera o acesso à tua conta KLASSE." },
       action: { name: "flow", parameters: {
         flow_message_version: "3", flow_token: input.flowToken, flow_id: input.flowId,
-        flow_cta: "Redefinir senha", flow_action: "data_exchange",
+        flow_cta: "Recuperar acesso", flow_action: "data_exchange",
       } },
     },
   };
@@ -102,7 +102,7 @@ export function buildResetLink(appOrigin: string, token: string): string {
 }
 
 export function buildResetLinkMessage(link: string): string {
-  return `Abre este link para definires uma nova senha KLASSE (válido 10 minutos, uso único): ${link}\nSe não pediste isto, ignora esta mensagem.`;
+  return `Escolhe uma nova senha: ${link}\nO link é válido por 10 minutos e só pode ser usado uma vez. Se não fizeste o pedido, ignora esta mensagem.`;
 }
 
 export async function sendWhatsappPayload(payload: unknown, env: WhatsappResetEnv = process.env, fetchImpl = globalThis.fetch) {
