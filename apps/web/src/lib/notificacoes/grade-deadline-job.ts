@@ -17,6 +17,7 @@ import {
 import {
   planProfessorDigests,
   type ProfessorPendencia,
+  type ProfessorDigestPlan,
 } from "./professor-digest";
 import type { DirectorNotificacaoKey } from "./directores";
 
@@ -64,6 +65,7 @@ export type GradeDeadlineAction =
       legacyIdempotencyKey: string;
       to: string;
       recipientUserId?: string;
+      previousDeadline?: ProfessorDigestPlan["previousDeadline"];
       subject: string;
       text: string;
       /** Payload estruturado; ausente = e-mail genérico legado. */
@@ -125,7 +127,8 @@ export function planGradeDeadlineSchool(
   const actions: GradeDeadlineAction[] = [];
   const push = (action: GradeDeadlineAction) => {
     if (!input.alreadySent.has(action.idempotencyKey)
-      && !input.alreadySent.has(action.legacyIdempotencyKey)) {
+      && !input.alreadySent.has(action.legacyIdempotencyKey)
+      && !(action.kind === "email" && action.previousDeadline?.keys.some(key => input.alreadySent.has(key)))) {
       actions.push(action);
     }
   };
@@ -243,6 +246,7 @@ export function planGradeDeadlineSchool(
         legacyIdempotencyKey: plan.legacyIdempotencyKey ?? plan.idempotencyKey,
         to: plan.to,
         recipientUserId,
+        previousDeadline: plan.previousDeadline,
         subject: plan.subject,
         text: plan.text,
         // Sem detalhe de pautas não se inventa agregado do professor:
