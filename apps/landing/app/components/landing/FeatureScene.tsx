@@ -21,11 +21,11 @@ const scenes = {
 export type SceneId = keyof typeof scenes
 
 function ClipScene({ video: name, label, width, height }: Clip) {
-  const { video, played, play } = useSceneVideo({ name, label, width, height })
+  const { video, played, needsButton, play } = useSceneVideo({ name, label, width, height })
   return (
     <>
       {video}
-      {played && <button type="button" className={s.replay} onClick={play}>Ver de novo</button>}
+      {needsButton && <button type="button" className={s.replay} onClick={play}>{played ? 'Ver de novo' : 'Ver o vídeo'}</button>}
     </>
   )
 }
