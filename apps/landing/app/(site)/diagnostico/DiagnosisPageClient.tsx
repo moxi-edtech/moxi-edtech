@@ -18,6 +18,8 @@ export function DiagnosisPageClient() {
   const [done, setDone] = useState(false)
   const pending = useRef(false)
   const requestId = useRef<string | null>(null)
+  // Guarda o contacto já escrito: o formulário sai do ecrã quando se muda uma resposta.
+  const contact = useRef<Record<string, string>>({})
   const heading = useRef<HTMLHeadingElement>(null)
   const moved = useRef(false)
 
@@ -118,13 +120,13 @@ export function DiagnosisPageClient() {
               <a className="btn-p" href="https://wa.me/244933349106?text=Ol%C3%A1%21%20J%C3%A1%20enviei%20o%20diagn%C3%B3stico%20de%20gest%C3%A3o%20escolar.">Continuar no WhatsApp</a>
             </section>
           ) : (
-            <form className={s.form} onSubmit={submit}>
+            <form className={s.form} onSubmit={submit} onChange={(e) => { const field = e.target as unknown as HTMLInputElement; contact.current[field.name] = field.value }}>
               <h2>Quer ver isto com a nossa equipa?</h2>
               <p>Recebemos as suas respostas e ligamos já a saber por onde começar.</p>
-              <label>Nome<input name="nome" autoComplete="name" required minLength={2} maxLength={120} /></label>
-              <label>Escola ou colégio<input name="escola" autoComplete="organization" required minLength={2} maxLength={160} /></label>
+              <label>Nome<input name="nome" defaultValue={contact.current.nome} autoComplete="name" required minLength={2} maxLength={120} /></label>
+              <label>Escola ou colégio<input name="escola" defaultValue={contact.current.escola} autoComplete="organization" required minLength={2} maxLength={160} /></label>
               <label>Alunos
-                <select name="alunos" required defaultValue="">
+                <select name="alunos" required defaultValue={contact.current.alunos ?? ''}>
                   <option value="" disabled>Seleccione</option>
                   <option value="100">Até 100</option>
                   <option value="300">101 a 500</option>
@@ -132,8 +134,8 @@ export function DiagnosisPageClient() {
                   <option value="1500">Mais de 1000</option>
                 </select>
               </label>
-              <label>WhatsApp<input name="whatsapp" type="tel" autoComplete="tel" placeholder="9XXXXXXXX" required maxLength={25} /></label>
-              <label>E-mail<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
+              <label>WhatsApp<input name="whatsapp" defaultValue={contact.current.whatsapp} type="tel" autoComplete="tel" placeholder="9XXXXXXXX" required maxLength={25} /></label>
+              <label>E-mail<input name="email" defaultValue={contact.current.email} type="email" autoComplete="email" required maxLength={254} /></label>
               <input className={s.trap} tabIndex={-1} autoComplete="off" name="website" aria-hidden="true" />
               {error && <p role="alert" className={s.error}>{error}</p>}
               <button className="btn-p" disabled={busy}>{busy ? 'A guardar...' : 'Pedir contacto'}</button>
