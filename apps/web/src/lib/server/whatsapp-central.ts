@@ -9,6 +9,8 @@ import { KLASSE_WHATSAPP_GRAPH_API_VERSION, normalizeAngolaWhatsappPhone, whatsa
 import { hashOpaqueToken } from "./whatsapp-reset";
 import { publicK12PlanDetails, quotePublicK12, formatPublicKz } from "../../../../../packages/commercial-pricing.mjs";
 
+import { schoolProgress, stepLabel, type SchoolStep } from "../crm/school-tracking";
+
 export type WhatsappCentralEnv = Record<string, string | undefined>;
 
 // Uma única versão Graph pinada e homologada na base #920.
@@ -205,6 +207,36 @@ export function centralQuoteDetails(data: Record<string, unknown>) {
   return { titulo, valor, detalhes: details };
 }
 
+export type CentralExtraService = "tracking" | "onboarding_status" | "feedback";
+export function isCentralExtraEnabled(service: CentralExtraService, env: WhatsappCentralEnv = process.env) {
+  if (service === "onboarding_status") return isCentralServiceEnabled("formacao",env) && env.WHATSAPP_CENTRAL_ONBOARDING_STATUS_ENABLED === "true";
+  const tracking = isCentralServiceEnabled("suporte",env) && env.WHATSAPP_CENTRAL_TRACKING_ENABLED === "true";
+  return service === "tracking" ? tracking : tracking && env.WHATSAPP_CENTRAL_FEEDBACK_ENABLED === "true";
+}
+export const CENTRAL_TRACKING_UNAVAILABLE = "Não foi possível localizar o pedido. Confirma a referência ou fala com a equipa.";
+export const CENTRAL_ONBOARDING_UNAVAILABLE = "Não foi possível localizar a adesão. Usa o link que recebeste ou fala com a equipa.";
+export function parseCentralReference(value: unknown) {
+  const ref = String(value ?? "").trim().toUpperCase();
+  return /^KLS-[0-9]{6}$/.test(ref) ? ref : null;
+}
+export function parseCentralTrackingCode(value: unknown) {
+  const code = String(value ?? "").trim().toUpperCase();
+  return /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code) ? code : null;
+}
+export function centralTicketStatus(status: unknown): string | null {
+  const labels: Record<string,string> = {aberto:"Pedido recebido",em_atendimento:"Em atendimento",aguardando_cliente:"A aguardar a tua resposta",escalado_klasse:"Em análise pela equipa",resolvido:"Resolvido"};
+  return typeof status==="string" && Object.prototype.hasOwnProperty.call(labels,status) ? labels[status] : null;
+}
+export function centralOnboardingStatus(status: unknown, value: unknown) {
+  if (!["pendente","em_configuracao","activo"].includes(String(status))) return null;
+  if (!Array.isArray(value)) return null;
+  const steps: SchoolStep[] = value.filter(s=>s && typeof s.step_code==="string" && typeof s.status==="string").slice(0,20).map(s=>({id:"",title:"",step_code:s.step_code,status:s.status, owner_type:s.owner_type==="escola"?"escola":"klasse"}));
+  const step=steps.find(s=>s.status!=="concluido");
+  const progress=schoolProgress(String(status),steps,false);
+  const next=step ? stepLabel(step.step_code) + " · " + (step.owner_type==="escola"?"A cargo da escola":"A cargo do KLASSE") : "Consulta o teu acompanhamento para veres os próximos passos.";
+  return {titulo:progress.title,progresso:progress.total ? progress.completed+" de "+progress.total+" etapas concluídas" : "Acompanhar a adesão",proxima:next};
+}
+
 export type CentralRoute =
   | { kind: "ping" }
   | { kind: "home" }
@@ -214,6 +246,11 @@ export type CentralRoute =
   | { kind: "quote_open" }
   | { kind: "quote_submit" }
   | { kind: "quote_next"; service: "demonstracao" | "humano" }
+  | { kind: "tracking_open" }
+  | { kind: "tracking_lookup" }
+  | { kind: "rating_submit" }
+  | { kind: "onboarding_open" }
+  | { kind: "onboarding_lookup" }
   | { kind: "primeiros_passos_next"; service: "formacao" | "humano" }
   | { kind: "reject" };
 
@@ -232,6 +269,7 @@ export function routeCentralPayload(payload: any): CentralRoute {
   const screen = String(payload.screen ?? "");
   const data = (payload.data ?? {}) as Record<string, unknown>;
   if (screen === "HOME") {
+    if (data.servico === "acompanhar_pedido") return {kind:"tracking_open"};
     return isCentralService(data.servico)
       ? { kind: "select_service", service: data.servico }
       : { kind: "reject" };
@@ -247,7 +285,11 @@ export function routeCentralPayload(payload: any): CentralRoute {
     if (data.proximo === "simular") return {kind:"quote_open"};
     return data.proximo === "demonstracao" || data.proximo === "humano" ? {kind:"quote_next",service:data.proximo} : {kind:"reject"};
   }
+  if (screen === "PEDIDO") return {kind:"tracking_lookup"};
+  if (screen === "PEDIDO_AVALIAR") return {kind:"rating_submit"};
+  if (screen === "ADESAO") return {kind:"onboarding_lookup"};
   if (screen === "PRIMEIROS_PASSOS") {
+    if (data.proximo === "acompanhar") return {kind:"onboarding_open"};
     return data.proximo === "formacao" || data.proximo === "humano"
       ? { kind: "primeiros_passos_next", service: data.proximo } : { kind: "reject" };
   }

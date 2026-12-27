@@ -82,3 +82,12 @@ export const createCentralHandoff = (input: {
 // Catalogo SSOT app_plan_limits (campos publicos apenas), lido em runtime.
 export const readCentralPlans = () =>
   rpc<unknown>("klasse_central_plans_v1", {});
+
+export const readCentralTicketStatus = (sessionHash: string, reference: string) =>
+  rpc<{status: string; rated: boolean} | null>("klasse_central_ticket_status_v1",{p_session_hash:sessionHash,p_reference:reference});
+
+export const rateCentralTicket = (sessionHash: string, reference: string, rating: number) =>
+  rpc<boolean>("klasse_central_ticket_rate_v1",{p_session_hash:sessionHash,p_reference:reference,p_rating:rating});
+
+export const readCentralOnboardingStatus = (sessionHash: string, code: string) =>
+  rpc<{status:string;steps:unknown[]} | null>("klasse_central_onboarding_status_v1",{p_session_hash:sessionHash,p_code:code});

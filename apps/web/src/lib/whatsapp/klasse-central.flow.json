@@ -8,7 +8,8 @@
       "DEMO",
       "PRIMEIROS_PASSOS",
       "HUMANO",
-      "DONE"
+      "DONE",
+      "PEDIDO"
     ],
     "SUPORTE": [
       "DONE"
@@ -33,7 +34,8 @@
     "PRIMEIROS_PASSOS": [
       "FORMACAO",
       "HUMANO",
-      "DONE"
+      "DONE",
+      "ADESAO"
     ],
     "SIMULAR": [
       "SIMULACAO",
@@ -44,7 +46,21 @@
       "DEMO",
       "HUMANO",
       "DONE"
-    ]
+    ],
+    "PEDIDO": [
+      "PEDIDO_ESTADO",
+      "PEDIDO_AVALIAR",
+      "DONE"
+    ],
+    "PEDIDO_ESTADO": [],
+    "PEDIDO_AVALIAR": [
+      "DONE"
+    ],
+    "ADESAO": [
+      "ADESAO_ESTADO",
+      "DONE"
+    ],
+    "ADESAO_ESTADO": []
   },
   "screens": [
     {
@@ -71,6 +87,10 @@
               {
                 "id": "suporte",
                 "title": "Apoio ao cliente"
+              },
+              {
+                "id": "acompanhar_pedido",
+                "title": "Acompanhar pedido"
               },
               {
                 "id": "formacao",
@@ -494,6 +514,10 @@
             "required": true,
             "data-source": [
               {
+                "id": "acompanhar",
+                "title": "Acompanhar adesão"
+              },
+              {
                 "id": "formacao",
                 "title": "Pedir formação"
               },
@@ -780,6 +804,233 @@
                 "nome": "${form.nome}",
                 "mensagem": "${form.mensagem}"
               }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PEDIDO",
+      "title": "Acompanhar pedido",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Consulta o teu pedido"
+          },
+          {
+            "type": "TextBody",
+            "text": "Indica a referência que recebeste."
+          },
+          {
+            "type": "TextInput",
+            "name": "referencia",
+            "label": "Referência",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "Footer",
+            "label": "Consultar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "referencia": "${form.referencia}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PEDIDO_ESTADO",
+      "title": "Estado do pedido",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "referencia": {
+          "type": "string",
+          "__example__": "KLS-000001"
+        },
+        "estado": {
+          "type": "string",
+          "__example__": "Em atendimento"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.estado}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.referencia}"
+          },
+          {
+            "type": "Footer",
+            "label": "Fechar",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PEDIDO_AVALIAR",
+      "title": "Pedido resolvido",
+      "terminal": false,
+      "data": {
+        "referencia": {
+          "type": "string",
+          "__example__": "KLS-000001"
+        },
+        "estado": {
+          "type": "string",
+          "__example__": "Resolvido"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.estado}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.referencia}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "nota",
+            "label": "Como foi o apoio?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "5",
+                "title": "5 · Excelente"
+              },
+              {
+                "id": "4",
+                "title": "4 · Muito bom"
+              },
+              {
+                "id": "3",
+                "title": "3 · Bom"
+              },
+              {
+                "id": "2",
+                "title": "2 · Razoável"
+              },
+              {
+                "id": "1",
+                "title": "1 · Mau"
+              },
+              {
+                "id": "saltar",
+                "title": "Prefiro não avaliar"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Continuar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "referencia": "${data.referencia}",
+                "nota": "${form.nota}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ADESAO",
+      "title": "Acompanhar adesão",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Em que ponto está a adesão?"
+          },
+          {
+            "type": "TextBody",
+            "text": "Indica o código de acompanhamento que recebeste."
+          },
+          {
+            "type": "TextInput",
+            "name": "codigo",
+            "label": "Código de adesão",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "Footer",
+            "label": "Consultar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "codigo": "${form.codigo}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ADESAO_ESTADO",
+      "title": "Estado da adesão",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "titulo": {
+          "type": "string",
+          "__example__": "A preparar a sua escola"
+        },
+        "progresso": {
+          "type": "string",
+          "__example__": "2 de 7 etapas concluídas"
+        },
+        "proxima": {
+          "type": "string",
+          "__example__": "Documentos da escola · A cargo da escola"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.titulo}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.progresso}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.proxima}"
+          },
+          {
+            "type": "TextBody",
+            "text": "Para enviares documentos, abre o link de acompanhamento que recebeste."
+          },
+          {
+            "type": "Footer",
+            "label": "Fechar",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {}
             }
           }
         ]

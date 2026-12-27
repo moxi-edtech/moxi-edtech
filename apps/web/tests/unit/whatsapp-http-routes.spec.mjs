@@ -49,7 +49,7 @@ function req(path,body,sig,headers={}){
 const token="x".repeat(43), cbToken="b".repeat(43);
 function fixture(){
  const calls=[],out=[],mails=[],provider=[],auth=[],seen=new Set(),sessions=new Map([[hash(token),{phone,account_id:account,escola_id:"qa-school",kind:"central"}],[hash(cbToken),{phone,account_id:account,escola_id:"qa-school",kind:"cobranca"}]]),resetSessions=new Set(),resetTokens=new Map(),tickets=new Map();
- let reference=null,paid=false,failAuth=false;
+ let reference=null,paid=false,failAuth=false,feedback=null;
  const fixtures={
   "klasse_whatsapp_claim_message_v1":a=>{if(seen.has(a.p_message_id))return false;seen.add(a.p_message_id);return true;},
   "klasse_whatsapp_reset_resolve_v1":a=>({account_id:a.p_phone===phone?account:null,rate_limited:false}),
@@ -62,6 +62,9 @@ function fixture(){
   "klasse_central_session_touch_v1":a=>sessions.get(a.p_token_hash)??null,
   "klasse_central_ticket_create_v1":a=>{const old=tickets.has(a.p_idempotency_key);tickets.set(a.p_idempotency_key,true);return {created:!old,referencia:"QA-0001"};},
   "klasse_central_hint_claim_v1":a=>true,
+  "klasse_central_ticket_status_v1":a=>a.p_session_hash===hash(token)&&a.p_reference==="KLS-000001"?{status:"resolvido",rated:feedback!==null}:null,
+  "klasse_central_ticket_rate_v1":a=>{if(a.p_session_hash!==hash(token)||a.p_reference!=="KLS-000001"||a.p_rating<1||a.p_rating>5)return false;if(feedback===null)feedback=a.p_rating;return feedback===a.p_rating;},
+  "klasse_central_onboarding_status_v1":a=>a.p_session_hash===hash(token)&&a.p_code==="QA01-TEST-0001"?{status:"em_configuracao",steps:[{step_code:"diagnostico",status:"concluido",owner_type:"escola"},{step_code:"planilhas",status:"pendente",owner_type:"escola"}]}:null,
   "klasse_cobranca_identity_v1":a=>({account_id:account,escola_id:"qa-school",escola_nome:"Escola QA",rate_limited:false}),
   "klasse_cobranca_charge_v1":a=>({found:true,escola_nome:"Escola QA",due_on:"2027-01-05",period_end:"2027-01-31",amount_kz:80000,estado:"aberta"}),
   "klasse_cobranca_reference_claim_v1":a=>reference?{outcome:"existing",...reference}:{outcome:"claimed",claim_id:"qa-claim",amount_kz:80000},
@@ -193,4 +196,36 @@ test("simulador WhatsApp: preço final sem criar lead, pagamento ou consultar da
  process.env.WHATSAPP_CENTRAL_PLANOS_ENABLED="false";
  assert.equal((await send("SIMULAR",{alunos:"10",plano:"essencial",periodo:"mensal",fiscal:"nao"})).body.screen,"DONE");
  assert.ok(f.calls.every(c=>c.name==="klasse_central_session_touch_v1"));assert.equal(f.out.length,0);assert.equal(f.provider.length,0);
+});
+test("acompanhamento: sessão, serviço, referência e avaliação; não aceita telefone do cliente",async t=>{
+ const f=scope(t);
+ const send=(screen,data)=>exchange({version:"4.0",action:"data_exchange",screen,flow_token:token,data});
+ assert.equal((await send("HOME",{servico:"acompanhar_pedido"})).body.screen,"DONE");
+ process.env.WHATSAPP_CENTRAL_TRACKING_ENABLED="true";
+ process.env.WHATSAPP_CENTRAL_FEEDBACK_ENABLED="true";
+ t.after(()=>{delete process.env.WHATSAPP_CENTRAL_TRACKING_ENABLED;delete process.env.WHATSAPP_CENTRAL_FEEDBACK_ENABLED;});
+ assert.equal((await send("HOME",{servico:"acompanhar_pedido"})).body.screen,"PEDIDO");
+ assert.equal((await send("PEDIDO",{referencia:"KLS-000002",phone:"244999999999"})).body.screen,"DONE");
+ const status=await send("PEDIDO",{referencia:"KLS-000001",phone:"244999999999"});
+ assert.equal(status.body.screen,"PEDIDO_AVALIAR");
+ assert.deepEqual(status.body.data,{referencia:"KLS-000001",estado:"Resolvido"});
+ assert.equal((await send("PEDIDO_AVALIAR",{referencia:"KLS-000001",nota:"5"})).body.screen,"DONE");
+ assert.equal((await send("PEDIDO",{referencia:"KLS-000001"})).body.screen,"PEDIDO_ESTADO");
+ assert.ok(f.calls.filter(c=>c.name==="klasse_central_ticket_status_v1").every(c=>c.args.p_session_hash===hash(token)&&!("p_phone" in c.args)));
+ assert.equal(f.out.length,0);
+});
+test("adesão: código fechado, retorno sanitizado, sem ficheiros nem envio",async t=>{
+ const f=scope(t);
+ const send=(screen,data)=>exchange({version:"4.0",action:"data_exchange",screen,flow_token:token,data});
+ process.env.WHATSAPP_CENTRAL_ONBOARDING_STATUS_ENABLED="true";
+ t.after(()=>delete process.env.WHATSAPP_CENTRAL_ONBOARDING_STATUS_ENABLED);
+ assert.equal((await send("PRIMEIROS_PASSOS",{proximo:"acompanhar"})).body.screen,"ADESAO");
+ assert.equal((await send("ADESAO",{codigo:"QA01-TEST-0002",phone:"244999999999"})).body.screen,"DONE");
+ const status=await send("ADESAO",{codigo:"QA01-TEST-0001"});
+ assert.equal(status.body.screen,"ADESAO_ESTADO");
+ assert.equal(status.body.data.progresso,"1 de 2 etapas concluídas");
+ assert.equal(status.body.data.proxima,"Documentos da escola · A cargo da escola");
+ assert.doesNotMatch(JSON.stringify(status.body.data),/QA01|file_path|escola_id/);
+ assert.ok(f.calls.filter(c=>c.name==="klasse_central_onboarding_status_v1").every(c=>c.args.p_session_hash===hash(token)&&!("p_phone" in c.args)));
+ assert.equal(f.out.length,0);
 });

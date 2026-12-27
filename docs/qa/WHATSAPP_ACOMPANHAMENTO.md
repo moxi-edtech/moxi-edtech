@@ -1,0 +1,12 @@
+# WhatsApp — acompanhamento e avaliação (incremento candidato)
+
+Empilhado na #934. Não publicar o novo Flow da Central antes de validar todo o stack e as permissões; não instalar em produção. Os novos percursos têm gates próprios desligados por defeito: WHATSAPP_CENTRAL_TRACKING_ENABLED, WHATSAPP_CENTRAL_ONBOARDING_STATUS_ENABLED, WHATSAPP_CENTRAL_FEEDBACK_ENABLED. Reutilizam os gates de apoio/formação e a sessão assinada da Central. Nenhum dado de aluno/escola financeira, nenhum texto do ticket, nenhuma referência de outra pessoa, nenhum ficheiro.
+
+- Apoio: "Acompanhar pedido", referência no formato existente KLS-XXXXXX, telefone ligado à sessão (não do cliente), revalidação da conta verificada quando o ticket tem conta. Retorna somente estado e se já avaliado.
+- Avaliação: só pedido resolvido; uma nota 1–5 por pedido, idempotência com repetição da mesma nota, nunca substitui nota existente. Acronizar a avaliação no mesmo ticket, sem nova fonte.
+- Adesão: "Acompanhar adesão" em Primeiros passos; código de acompanhamento oficial + correspondência ao contacto da escola registado, sessão central válida, restrição de escola se identificada. Código não devolvido. Retorna estado, passos mínimos e o responsável; não devolve nomes, detalhes internos, documentos, links privados nem IDs. A descrição pública dos passos usa o mesmo módulo escolar. Documentos continuam no portal.
+- Operações internas: ticket tem estado actual verdadeiro; a interface interna para atribuir, responder e resolver deverá ser completada antes de activar acompanhamento/avaliação. Nunca fabricar estado de resolução. Informação de avaliação deve ficar visível à equipa nessa área.
+
+## Evidência 27/12
+51/51 testes WhatsApp locais em Node 24 + tsx / web ESM (handlers, Flow cifrado e assinado, RPCs fictícias, gates, resposta sanitizada).
+Candidato `supabase/ops/candidates/whatsapp_central_self_service_v1.sql` **testado apenas numa transacção com rollback** em homologação, projecto hjmcxqchhqrjxdwrootk; fixture `apps/web/tests/sql/whatsapp-central-self-service-rpcs.sql` devolveu WA_SELF_SERVICE_FIXTURE_OK. Isolamento de telefone/sessão errada/expirada, acesso anónimo negado, pedido não resolvido não avalia, rating imutável/idempotente, código e contacto da adesão têm de coincidir. Releitura pós-rollback: função ausente, 0 colunas adicionadas, 0 sessões, 0 tickets, 0 pedidos sintéticos. Sem alterações persistentes. Ainda faltam concorrência real de avaliação, Fluxo Meta draft, homologação autenticada e UI interna.
