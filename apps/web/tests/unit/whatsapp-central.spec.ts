@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   CENTRAL_COPY, CENTRAL_DATA_API_VERSION, CENTRAL_GRAPH_API_VERSION,
-  centralIdempotencyKey, centralPublicPlanDetails, centralQuoteDetails, isCentralExtraEnabled, centralTicketStatus, centralOnboardingStatus, parseCentralReference, parseCentralTrackingCode, isCentralEntryIntent,
+  centralIdempotencyKey, centralPublicPlanDetails, centralQuoteDetails, isCentralAgendaEnabled, centralAgendaOptions, parseCentralAgendaSlot, isCentralExtraEnabled, centralTicketStatus, centralOnboardingStatus, parseCentralReference, parseCentralTrackingCode, isCentralEntryIntent,
   isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
   parseSuporteInput, routeCentralPayload,
 } from "../../src/lib/server/whatsapp-central";
@@ -190,4 +190,14 @@ test("consulta e avaliação por serviço, entradas e estados fechados",()=>{
   assert.equal(centralOnboardingStatus("cancelado",[]),null);
   assert.equal(routeCentralPayload({version:"4.0",action:"data_exchange",screen:"HOME",data:{servico:"acompanhar_pedido"}}).kind,"tracking_open");
   assert.equal(routeCentralPayload({version:"4.0",action:"data_exchange",screen:"PRIMEIROS_PASSOS",data:{proximo:"acompanhar"}}).kind,"onboarding_open");
+});
+test("agenda pública mostra só horários publicados e opção de combinar, sem inventar",()=>{
+ const valid="123e4567-e89b-12d3-a456-426614174000";
+ assert.equal(isCentralAgendaEnabled("demonstracao",READY),false);
+ assert.equal(isCentralAgendaEnabled("demonstracao",{...READY,WHATSAPP_CENTRAL_DEMONSTRACAO_ENABLED:"true",WHATSAPP_CENTRAL_AGENDA_ENABLED:"true"}),true);
+ assert.equal(parseCentralAgendaSlot(valid),valid);
+ assert.equal(parseCentralAgendaSlot("https://fake.invalid"),null);
+ assert.deepEqual(centralAgendaOptions([]),[{id:"combinar",title:"Combinar com a equipa"}]);
+ const opts=centralAgendaOptions([{id:valid,starts_at:"2026-12-28T13:00:00Z"},{id:"invalid",starts_at:"invalid"}]);
+ assert.equal(opts.length,2);assert.equal(opts[1].id,valid);assert.match(opts[1].title,/14:00/);
 });

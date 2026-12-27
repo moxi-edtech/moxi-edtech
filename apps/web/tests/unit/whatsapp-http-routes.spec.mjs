@@ -49,7 +49,7 @@ function req(path,body,sig,headers={}){
 const token="x".repeat(43), cbToken="b".repeat(43);
 function fixture(){
  const calls=[],out=[],mails=[],provider=[],auth=[],seen=new Set(),sessions=new Map([[hash(token),{phone,account_id:account,escola_id:"qa-school",kind:"central"}],[hash(cbToken),{phone,account_id:account,escola_id:"qa-school",kind:"cobranca"}]]),resetSessions=new Set(),resetTokens=new Map(),tickets=new Map();
- let reference=null,paid=false,failAuth=false,feedback=null;
+ let reference=null,paid=false,failAuth=false,feedback=null,booked=false;
  const fixtures={
   "klasse_whatsapp_claim_message_v1":a=>{if(seen.has(a.p_message_id))return false;seen.add(a.p_message_id);return true;},
   "klasse_whatsapp_reset_resolve_v1":a=>({account_id:a.p_phone===phone?account:null,rate_limited:false}),
@@ -62,6 +62,8 @@ function fixture(){
   "klasse_central_session_touch_v1":a=>sessions.get(a.p_token_hash)??null,
   "klasse_central_ticket_create_v1":a=>{const old=tickets.has(a.p_idempotency_key);tickets.set(a.p_idempotency_key,true);return {created:!old,referencia:"QA-0001"};},
   "klasse_central_hint_claim_v1":a=>true,
+  "klasse_central_agenda_available_v1":a=>[{id:"123e4567-e89b-12d3-a456-426614174000",starts_at:"2026-12-28T13:00:00Z"}],
+  "klasse_central_agenda_book_v1":a=>{if(a.p_session_hash!==hash(token)||a.p_slot!=="123e4567-e89b-12d3-a456-426614174000")return {confirmed:false};const created=!booked;booked=true;return {confirmed:true,created,starts_at:"2026-12-28T13:00:00Z"};},
   "klasse_central_ticket_status_v1":a=>a.p_session_hash===hash(token)&&a.p_reference==="KLS-000001"?{status:"resolvido",rated:feedback!==null}:null,
   "klasse_central_ticket_rate_v1":a=>{if(a.p_session_hash!==hash(token)||a.p_reference!=="KLS-000001"||a.p_rating<1||a.p_rating>5)return false;if(feedback===null)feedback=a.p_rating;return feedback===a.p_rating;},
   "klasse_central_onboarding_status_v1":a=>a.p_session_hash===hash(token)&&a.p_code==="QA01-TEST-0001"?{status:"em_configuracao",steps:[{step_code:"diagnostico",status:"concluido",owner_type:"escola"},{step_code:"planilhas",status:"pendente",owner_type:"escola"}]}:null,
@@ -228,4 +230,22 @@ test("adesão: código fechado, retorno sanitizado, sem ficheiros nem envio",asy
  assert.doesNotMatch(JSON.stringify(status.body.data),/QA01|file_path|escola_id/);
  assert.ok(f.calls.filter(c=>c.name==="klasse_central_onboarding_status_v1").every(c=>c.args.p_session_hash===hash(token)&&!("p_phone" in c.args)));
  assert.equal(f.out.length,0);
+});
+test("agenda: opções reais, reserva exacta e replay sem duplicar aviso",async t=>{
+ const f=scope(t);
+ const send=(screen,data)=>exchange({version:"4.0",action:"data_exchange",screen,flow_token:token,data});
+ process.env.WHATSAPP_CENTRAL_DEMONSTRACAO_ENABLED="true";process.env.WHATSAPP_CENTRAL_AGENDA_ENABLED="true";
+ t.after(()=>{delete process.env.WHATSAPP_CENTRAL_DEMONSTRACAO_ENABLED;delete process.env.WHATSAPP_CENTRAL_AGENDA_ENABLED;});
+ const entry=await send("HOME",{servico:"demonstracao"});assert.equal(entry.body.screen,"DEMO");
+ assert.equal(entry.body.data.agenda_options.length,2);assert.match(entry.body.data.agenda_options[1].title,/14:00/);
+ const payload={nome:"QA Pessoa",escola:"QA Escola",email:"qa@example.invalid",alunos_faixa:"301_600",horario:"qualquer",agenda:entry.body.data.agenda_options[1].id,phone:"244999999999"};
+ const first=await send("DEMO",payload);assert.match(first.body.data.message,/confirmada.*14:00/);
+ const count=f.mails.length;await send("DEMO",payload);assert.equal(f.mails.length,count);
+ assert.ok(f.calls.filter(c=>c.name==="klasse_central_agenda_book_v1").every(c=>c.args.p_session_hash===hash(token)&&c.args.p_slot===payload.agenda&&!("p_phone" in c.args)));
+ process.env.WHATSAPP_CENTRAL_AGENDA_ENABLED="false";
+ assert.equal((await send("HOME",{servico:"demonstracao"})).body.data.agenda_options.length,1);
+ const before=f.calls.filter(c=>c.name==="klasse_central_agenda_book_v1").length;
+ assert.match((await send("DEMO",payload)).body.data.message,/indisponível|disponível/);
+ assert.equal(f.calls.filter(c=>c.name==="klasse_central_agenda_book_v1").length,before);
+ assert.equal(f.provider.length,0);
 });

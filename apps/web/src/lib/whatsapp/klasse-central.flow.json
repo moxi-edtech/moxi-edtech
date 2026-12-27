@@ -553,7 +553,7 @@
           },
           {
             "type": "TextBody",
-            "text": "Vamos combinar uma demonstração contigo."
+            "text": "Escolhe um horário ou combina connosco."
           },
           {
             "type": "TextInput",
@@ -602,23 +602,10 @@
           },
           {
             "type": "Dropdown",
-            "name": "horario",
-            "label": "Horário preferido",
+            "name": "agenda",
+            "label": "Dia e hora (Angola)",
             "required": true,
-            "data-source": [
-              {
-                "id": "manha",
-                "title": "Manhã"
-              },
-              {
-                "id": "tarde",
-                "title": "Tarde"
-              },
-              {
-                "id": "qualquer",
-                "title": "Qualquer"
-              }
-            ]
+            "data-source": "${data.agenda_options}"
           },
           {
             "type": "Footer",
@@ -630,11 +617,34 @@
                 "escola": "${form.escola}",
                 "email": "${form.email}",
                 "alunos_faixa": "${form.alunos_faixa}",
-                "horario": "${form.horario}"
+                "horario": "qualquer",
+                "agenda": "${form.agenda}"
               }
             }
           }
         ]
+      },
+      "data": {
+        "agenda_options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "combinar",
+              "title": "Combinar com a equipa"
+            }
+          ]
+        }
       }
     },
     {
@@ -650,7 +660,7 @@
           },
           {
             "type": "TextBody",
-            "text": "Escolhe a área. Combinamos a formação contigo."
+            "text": "Escolhe a área e um horário."
           },
           {
             "type": "Dropdown",
@@ -707,23 +717,10 @@
           },
           {
             "type": "Dropdown",
-            "name": "horario",
-            "label": "Horário preferido",
+            "name": "agenda",
+            "label": "Dia e hora (Angola)",
             "required": true,
-            "data-source": [
-              {
-                "id": "manha",
-                "title": "Manhã"
-              },
-              {
-                "id": "tarde",
-                "title": "Tarde"
-              },
-              {
-                "id": "qualquer",
-                "title": "Qualquer"
-              }
-            ]
+            "data-source": "${data.agenda_options}"
           },
           {
             "type": "Footer",
@@ -735,11 +732,34 @@
                 "nome": "${form.nome}",
                 "escola": "${form.escola}",
                 "participantes": "${form.participantes}",
-                "horario": "${form.horario}"
+                "horario": "qualquer",
+                "agenda": "${form.agenda}"
               }
             }
           }
         ]
+      },
+      "data": {
+        "agenda_options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "combinar",
+              "title": "Combinar com a equipa"
+            }
+          ]
+        }
       }
     },
     {

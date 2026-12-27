@@ -7,7 +7,7 @@ import "server-only";
 import {
   CENTRAL_COPY, CENTRAL_GENERIC_FAILURE,
   CENTRAL_SERVICE_UNAVAILABLE, centralIdempotencyKey, centralLog,
-  centralPublicPlanDetails, centralQuoteDetails, isCentralExtraEnabled, parseCentralReference, parseCentralTrackingCode, centralTicketStatus, centralOnboardingStatus, CENTRAL_TRACKING_UNAVAILABLE, CENTRAL_ONBOARDING_UNAVAILABLE, isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
+  centralPublicPlanDetails, centralQuoteDetails, isCentralAgendaEnabled, centralAgendaOptions, centralAgendaLabel, parseCentralAgendaSlot, isCentralExtraEnabled, parseCentralReference, parseCentralTrackingCode, centralTicketStatus, centralOnboardingStatus, CENTRAL_TRACKING_UNAVAILABLE, CENTRAL_ONBOARDING_UNAVAILABLE, isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
   parseFormacaoInput, parseHumanoInput, parseSuporteInput,
   routeCentralPayload, sendCentralWhatsappPayload, whatsappCentralConfig,
   type CentralService,
@@ -19,7 +19,7 @@ import {
 import { issueFlowSession, resolvePhone } from "./whatsapp-reset-store";
 import {
   createCentralDemo, createCentralHandoff, createCentralTicket,
-  createCentralTraining, touchCentralSession, readCentralTicketStatus, rateCentralTicket, readCentralOnboardingStatus,
+  createCentralTraining, touchCentralSession, readCentralTicketStatus, rateCentralTicket, readCentralOnboardingStatus, readCentralAgenda, bookCentralAgenda,
   type CentralSession,
 } from "./whatsapp-central-store";
 import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer";
@@ -97,6 +97,15 @@ export async function handleCentralFlow(
 
   try {
     if (route.kind === "home") return screen("HOME");
+    const entry = async (service: CentralService) => {
+      const name=SERVICE_SCREEN[service] as string;
+      if (service!=="demonstracao"&&service!=="formacao") return screen(name);
+      let slots:unknown=[];
+      if (isCentralAgendaEnabled(service)) {
+        try {slots=await readCentralAgenda(hashOpaqueToken(flowToken),service);} catch {slots=[];}
+      }
+      return screen(name,{agenda_options:centralAgendaOptions(slots)});
+    };
 
     if (route.kind === "tracking_open" || route.kind === "tracking_lookup" || route.kind === "rating_submit") {
       if (!isCentralExtraEnabled("tracking")) return done(CENTRAL_SERVICE_UNAVAILABLE);
@@ -130,17 +139,17 @@ export async function handleCentralFlow(
       if (route.kind === "quote_open") return screen("SIMULAR");
       if (route.kind === "quote_submit") return screen("SIMULACAO", centralQuoteDetails(data));
       if (!isCentralServiceEnabled(route.service)) return done(CENTRAL_SERVICE_UNAVAILABLE);
-      return screen(SERVICE_SCREEN[route.service] as string);
+      return entry(route.service);
     }
 
     if (route.kind === "planos_next") {
       if (!isCentralServiceEnabled(route.service)) return done(CENTRAL_SERVICE_UNAVAILABLE);
       if (route.service === "formacao") return screen("PRIMEIROS_PASSOS");
-      return screen(SERVICE_SCREEN[route.service] as string);
+      return entry(route.service);
     }
     if (route.kind === "primeiros_passos_next") {
       if (!isCentralServiceEnabled("formacao") || !isCentralServiceEnabled(route.service)) return done(CENTRAL_SERVICE_UNAVAILABLE);
-      return screen(SERVICE_SCREEN[route.service] as string);
+      return entry(route.service);
     }
 
     if (route.kind === "select_service") {
@@ -158,13 +167,26 @@ export async function handleCentralFlow(
         return screen("PLANOS", centralPublicPlanDetails());
       }
       if (service === "formacao") return screen("PRIMEIROS_PASSOS");
-      return screen(SERVICE_SCREEN[service] as string);
+      return entry(service);
     }
 
     // submit
     const service = route.service;
     if (!isCentralServiceEnabled(service)) return done(CENTRAL_SERVICE_UNAVAILABLE);
     const key = centralIdempotencyKey(flowToken, service);
+
+    if ((service==="demonstracao" || service==="formacao") && data.agenda!==undefined && data.agenda!=="combinar") {
+      const slot=parseCentralAgendaSlot(data.agenda);
+      if (!slot||!isCentralAgendaEnabled(service)) return done("Este horário já não está disponível. Escolhe outro ou combina com a equipa.");
+      const input=service==="demonstracao"?parseDemoInput(data):parseFormacaoInput(data);
+      if (!input) return done(CENTRAL_GENERIC_FAILURE);
+      const booking=await bookCentralAgenda(hashOpaqueToken(flowToken),service,slot,key,input);
+      const date=centralAgendaLabel(booking?.starts_at);
+      if (!booking?.confirmed||!date) return done("Este horário já não está disponível. Escolhe outro ou combina com a equipa.");
+      const label=service==="demonstracao"?"Demonstração":"Formação";
+      if(booking.created) await notifyInternal(label+" confirmada pelo WhatsApp",["Data: "+date+" (hora de Angola)","Escola: "+input.escola,"Contacto: "+input.nome+" ("+phone+")"]);
+      return done(label+" confirmada: "+date+" (hora de Angola).");
+    }
 
     if (service === "suporte") {
       const input = parseSuporteInput(data);

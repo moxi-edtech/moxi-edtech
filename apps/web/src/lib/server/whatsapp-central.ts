@@ -208,6 +208,10 @@ export function centralQuoteDetails(data: Record<string, unknown>) {
 }
 
 export type CentralExtraService = "tracking" | "onboarding_status" | "feedback";
+export function isCentralAgendaEnabled(kind: "demonstracao" | "formacao",env:WhatsappCentralEnv=process.env){return isCentralServiceEnabled(kind,env)&&env.WHATSAPP_CENTRAL_AGENDA_ENABLED==="true";}
+export function centralAgendaLabel(value:unknown){const date=new Date(String(value??""));return Number.isFinite(date.getTime())?new Intl.DateTimeFormat("pt-PT",{timeZone:"Africa/Luanda",day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(date):null;}
+export function centralAgendaOptions(rows:unknown){const list=[{id:"combinar",title:"Combinar com a equipa"}];if(Array.isArray(rows)){for(const r of rows.slice(0,8)){const label=centralAgendaLabel(r?.starts_at);if(label&&typeof r?.id==="string"&&/^[0-9a-f-]{36}$/i.test(r.id))list.push({id:r.id,title:label});}}return list;}
+export function parseCentralAgendaSlot(data:unknown){return typeof data==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data)?data:null;}
 export function isCentralExtraEnabled(service: CentralExtraService, env: WhatsappCentralEnv = process.env) {
   if (service === "onboarding_status") return isCentralServiceEnabled("formacao",env) && env.WHATSAPP_CENTRAL_ONBOARDING_STATUS_ENABLED === "true";
   const tracking = isCentralServiceEnabled("suporte",env) && env.WHATSAPP_CENTRAL_TRACKING_ENABLED === "true";
