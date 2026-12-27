@@ -13,7 +13,7 @@ export const hero = {
   titleLines: ['Assuma o controlo total', 'da sua escola hoje.'],
   subtitle:
     'Uma plataforma de gestão escolar, financeira e fiscal para escolas em Angola. Direcção, secretaria, financeiro, professores e famílias ligados pela mesma informação.',
-  primaryCta: 'Falar no WhatsApp',
+  primaryCta: 'Solicitar demonstração',
   secondaryCta: 'Fale connosco',
   note: 'Implementação acompanhada pela nossa equipa.',
 }

@@ -32,7 +32,7 @@ hooks.deregister()
 
 test('sitemap and every public metadata entry use the same unique canonical URLs', () => {
   const pages = sitemap()
-  assert.equal(pages.length, 16)
+  assert.equal(pages.length, 17)
   assert.equal(new Set(pages.map(p => p.url)).size, pages.length)
   for (const path of Object.keys(publicPages) as (keyof typeof publicPages)[]) {
     const metadata = pageMetadata(path)
@@ -44,9 +44,9 @@ test('sitemap and every public metadata entry use the same unique canonical URLs
     assert.equal(metadata.twitter?.title, metadata.title)
     assert.ok(pages.some(p => p.url === url && p.lastModified === undefined))
   }
-  assert.ok(!pages.some(p => new URL(p.url).pathname === '/obrigado' || new URL(p.url).pathname === '/login'))
+  assert.ok(!pages.some(p => new URL(p.url).pathname.startsWith('/obrigado') || new URL(p.url).pathname === '/login'))
   assert.equal(robots().sitemap, SITE_URL + '/sitemap.xml')
-  assert.match(readFileSync(new URL('../app/obrigado/page.tsx', import.meta.url), 'utf8'), /index:\s*false/)
+  for (const route of ['','/demonstracao','/diagnostico']) assert.match(readFileSync(new URL('../app/obrigado'+route+'/page.tsx', import.meta.url), 'utf8'), /index:\s*false/)
 })
 
 test('all fiscal selections add the advertised 10,000 Kz each month without discounting fiscal', () => {

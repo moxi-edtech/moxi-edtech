@@ -41,6 +41,10 @@ export const publicPages = {
     "title": "Facturação electrónica para escolas em Angola | KLASSE",
     "description": `Conheça a facturação electrónica do KLASSE para escolas: gestão fiscal junto das propinas e pagamentos, por ${FISCAL_PRICE_LABEL}/mês. Disponibilidade sob consulta.`
   },
+  "/demonstracao": {
+    "title": "Solicitar demonstração | KLASSE Angola",
+    "description": "Conheça o sistema de gestão escolar, financeira e fiscal do KLASSE. Solicite uma demonstração para a sua escola ou colégio em Angola."
+  },
   "/diagnostico": {
     "title": "Diagnóstico de gestão escolar | KLASSE",
     "description": "Descubra onde a sua escola perde tempo e controlo e receba uma recomendação prática com o KLASSE."

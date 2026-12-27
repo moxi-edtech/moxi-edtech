@@ -136,6 +136,9 @@ jobs:
       - name: Build all three before publishing any
         env:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.KLASSE_PUBLIC_SUPABASE_KEY }}
+          NEXT_PUBLIC_GOOGLE_ADS_ID: ${{ vars.KLASSE_GOOGLE_ADS_ID }}
+          NEXT_PUBLIC_GOOGLE_ADS_DEMO_LABEL: ${{ vars.KLASSE_GOOGLE_ADS_DEMO_LABEL }}
+          NEXT_PUBLIC_GOOGLE_ADS_DIAGNOSIS_LABEL: ${{ vars.KLASSE_GOOGLE_ADS_DIAGNOSIS_LABEL }}
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
           test -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY"

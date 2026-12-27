@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Manrope, Sora } from 'next/font/google'
 import type { ReactNode } from 'react'
 
+import { GoogleAdsConsent } from './components/landing/GoogleAdsConsent'
 import { SchemaMarkup } from './components/landing/SchemaMarkup'
 
 import { SITE_URL, publicPages } from './data/seo'
@@ -39,6 +40,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body className={`${manrope.variable} ${sora.variable}`}>
         {children}
+        <GoogleAdsConsent />
       </body>
     </html>
   )

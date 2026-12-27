@@ -1,0 +1,17 @@
+# Google Ads — pedidos comerciais KLASSE
+## Percursos
+- Conversão principal: /demonstracao → POST /api/leads → /obrigado/demonstracao. Diagnóstico é secundário: /diagnostico → /obrigado/diagnostico. E-books e adesão conservados.
+- Ambas as submissões passam pelo contrato incremental classe landing commercial lead; CRM e marketing são gravados numa transacção com ligação explícita, sem criar escolaridade fictícia ou aceitação comercial. Origem, campanha allowlist e dados de contacto ficam no KLASSE. Caso afiliado activo, preserva o código.
+- Um UUID por tentativa de formulário (sessionStorage para retries/refresh), índice único parcial e lock transaccional: reenvio devolve os mesmos IDs. Intent/contacto divergente recusa o mesmo UUID. Submissões genuinamente distintas não são colapsadas por nome de escola. Dados legados sem UUID continuam aceites mas não têm idempotência do cliente.
+- Confirmação só após escritor devolver ambos IDs válidos. Recibo HMAC de 10 minutos, específico do intent, seguro e sem dados de contacto; transaction_id HMAC estável por lead/intent é enviado só após consentimento e configuração. URL directa ou recibo de outro intent não converte. Refresh pode emitir o mesmo transaction_id, que Google Ads deduplica na mesma acção. Sem tag por omissão. Não configurar simultaneamente URL e evento como duas conversões para o mesmo pedido.
+- CTA da landing e links comerciais preservam UTM/click IDs explícitos na URL ao navegar para os formulários. Sem armazenamento de atribuição entre domínios/visitas ou rastreio invasivo; campanha deve usar principalmente /demonstracao.
+## Rollout (não executado)
+1. Validar SQL incremental apenas em homologação com rollback, sem replay. Aplicar candidato em produção apenas mediante autorização própria; deploy landing não aplica SQL.
+2. QA de desktop/mobile, erros, retries, refresh e CRM. Configurar KLASSE_LEAD_CONFIRMATION_SECRET aleatório >=32 chars no runtime da landing, não no cliente.
+3. A workflow de produção lê as variáveis públicas do ambiente protegido `cloudflare-production`: `KLASSE_GOOGLE_ADS_ID`, `KLASSE_GOOGLE_ADS_DEMO_LABEL`, `KLASSE_GOOGLE_ADS_DIAGNOSIS_LABEL` (mapeadas para NEXT_PUBLIC_*). O e-mail oficial do Google de 27/12 confirmou `AW-18660033183` e `1QLWCOeoidYdEJ-F5sFF` para a acção Submit lead forms (demonstração primária). O diagnóstico fica sem label até configurar a acção secundária distinta. Configurar Count One na conta; nunca reutilizar a label da demonstração. Sem ID e pelo menos uma label válida, nenhuma tag externa é carregada. Não foram configuradas variáveis de produção. Consentimento começa negado e permite revogar; ad_personalization sempre negado. Sem dados pessoais ou enhanced conversions transmitidos.
+4. Confirmar em Tag Assistant e CRM os testes reais antes de autorizar campanha. Nenhum custo novo, serviço, cron ou Worker, nenhum envio real autorizado por esta PR. Conversões qualificadas offline não fazem parte deste corte.
+Referências oficiais: https://support.google.com/google-ads/answer/6386790 e https://developers.google.com/tag-platform/security/guides/consent.
+
+## Evidência 27/12
+- CI do head 7e6dd8f6: três workflows aprovados. 11/11 testes e typecheck locais repetidos.
+- HTTP_QA_OK: Next dev local com RPC fictícia. As duas páginas de confirmação rejeitam URL directa; falha upstream 502 sem recibo; dois pedidos fictícios persistidos no mock, reenvio conserva transaction_id, intents separados e UTM limitada. Sem tráfego Google/CRM real. Navegador local Chromium ausente; validação visual e Tag Assistant pendentes.
