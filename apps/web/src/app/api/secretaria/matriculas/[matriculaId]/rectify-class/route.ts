@@ -46,6 +46,8 @@ async function previewCourse(matriculaId:string,target:string) {
     blockers:data.blockers.map((x:string)=>courseBlockerMessages[x]??"A alteração requer revisão."),
     avisos:["As notas equivalentes mantêm o valor original. As restantes ficam no histórico; as mensalidades não serão duplicadas."],
     requer_confirmacao_historico:true,requer_conciliacao_academica:true,
+    lotada:data.blockers.includes('destino_sem_vagas'),vagas_restantes:data.vagas_restantes,mudanca_turno:data.mudanca_turno,
+    financeiro:{altera_valor:false,valor_antigo:0,valor_novo:0,diferenca:0,mensagem:'Os títulos serão preservados; qualquer alteração de valores impede a operação.'},
     course_reconciliation:{revision:data.revision,session_id:data.session_id,equivalent_count:data.equivalent_count,history_only_count:data.history_only_count,
       finance_count:data.finance_count,conclusions_count:data.conclusions_count,
       grades:data.grades.map((g:any)=>({discipline_name:g.discipline_name,component:g.component,disposition:g.disposition}))},
