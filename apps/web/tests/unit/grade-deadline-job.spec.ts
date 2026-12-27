@@ -85,8 +85,8 @@ test("custo: 275 pautas nunca viram e-mail por pauta nem por nota", () => {
   // 30 professores + 1 director com opt-in. Nunca 270, nunca 10 800.
   assert.equal(emails.length, 31);
   assert.equal(actions.filter((a) => a.kind === "notificacao_directores").length, 1);
-  // Por trimestre inteiro: 4 marcos × 31 = tecto de 124 e-mails/escola.
-  assert.ok(emails.length * 4 <= 124);
+  // Por prazo: até cinco marcos por professor; nunca por pauta.
+  assert.ok(emails.length * 5 <= 155);
 });
 
 test("candidato SQL: núcleo partilhado, job só service_role, gate fechado", async () => {
@@ -164,3 +164,28 @@ test("candidato SQL v2: alunos distintos e partes da turma, predecessor guardado
   assert.doesNotMatch(sql, /aluno_nome|nome_aluno/);
 });
 
+
+
+test("prazo prorrogado: avisos de ontem e do prazo antigo não bloqueiam hoje, sem duplicar quem já recebeu", async () => {
+  const {excludeClaimedGradeDeadlineActions} = await import("../../src/lib/notificacoes/grade-deadline-action");
+  const deadline = "2026-12-27T23:00:00.000Z"; // 28/12 00h Angola, termina dia 27
+  const input = {...base, todayLuanda:"2026-12-27", snapshot:{...snapshot,prazo_efectivo_em:deadline},
+    pendencias:base.pendencias.map(p=>({...p,prazoEfectivoEm:deadline})), prorrogado:true};
+  const all = planGradeDeadlineSchool(input as any);
+  const prof = all.find(a=>a.kind==="email" && a.previousDeadline)!;
+  assert.equal(prof.kind,"email");
+  assert.ok(prof.idempotencyKey.includes(":hoje:prazo:"));
+  const oldKey="professor-digest:e1:prof1:p1:1d";
+  for(const [createdAt,keep] of [["2026-12-22T06:00:00Z",true],["2026-12-26T06:00:00Z",true],["2026-12-27T06:00:00Z",false]] as const) {
+    const result = await excludeClaimedGradeDeadlineActions(all,async keys=>keys.includes(oldKey)?[{key:oldKey,createdAt}]:[]);
+    assert.equal(result.some(a=>a.idempotencyKey===prof.idempotencyKey),keep);
+  }
+  const result = await excludeClaimedGradeDeadlineActions(all,async keys=>keys.includes(prof.idempotencyKey)?[prof.idempotencyKey]:[]);
+  assert.ok(!result.some(a=>a.idempotencyKey===prof.idempotencyKey));
+  const old = await excludeClaimedGradeDeadlineActions(all,async keys=>keys.includes(oldKey)?[{key:oldKey}]:[]);
+  assert.ok(!old.some(a=>a.idempotencyKey===prof.idempotencyKey)); // falta de data -> não reenviar
+  const withoutPending = planGradeDeadlineSchool({...input,pendencias:[]} as any);
+  assert.ok(!withoutPending.some(a=>a.kind==="email" && a.previousDeadline));
+  const other = planGradeDeadlineSchool({...input,escolaId:"other"} as any);
+  assert.ok(!other.some(a=>a.kind==="email" && a.previousDeadline));
+});
