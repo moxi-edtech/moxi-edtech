@@ -137,7 +137,7 @@ BEGIN
     'session_id',m.session_id,'source_count',expected,'grades',grades,
     'equivalent_count',(SELECT count(*) FROM jsonb_array_elements(grades) g WHERE g->>'disposition'='equivalent'),
     'history_only_count',(SELECT count(*) FROM jsonb_array_elements(grades) g WHERE g->>'disposition'='history_only'),
-    'conclusions',completions,'dest_occupancy',dest_count,'finance_count',finance_count,'blockers',to_jsonb(blockers),
+    'conclusions',completions,'dest_occupancy',dest_count,'vagas_restantes',greatest(0,coalesce(d.capacidade_maxima,0)-dest_count),'mudanca_turno',s.turno IS DISTINCT FROM d.turno,'finance_count',finance_count,'blockers',to_jsonb(blockers),
     'revision',md5(jsonb_build_object('enrollment',to_jsonb(m),'source',to_jsonb(s),'destination',to_jsonb(d),
        'grades',grades,'source_grades',(SELECT jsonb_agg(to_jsonb(n) ORDER BY n.id) FROM public.notas n WHERE n.escola_id=p_school AND n.matricula_id=m.id),
        'assessment_contracts',(SELECT jsonb_agg(jsonb_build_object('a',to_jsonb(a),'td',to_jsonb(td),'cm',to_jsonb(cm),'cc',to_jsonb(cc)) ORDER BY a.id)
