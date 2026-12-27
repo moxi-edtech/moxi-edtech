@@ -5,9 +5,9 @@ import "server-only";
 // qualquer falha (Meta/Supabase/timeout) = copy generica, sem referencia,
 // sem prometer o que nao foi gravado.
 import {
-  CENTRAL_COPY, CENTRAL_GENERIC_FAILURE, CENTRAL_PLANS_FALLBACK,
+  CENTRAL_COPY, CENTRAL_GENERIC_FAILURE,
   CENTRAL_SERVICE_UNAVAILABLE, centralIdempotencyKey, centralLog,
-  formatCentralPlans, isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
+  centralPublicPlanDetails, isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
   parseFormacaoInput, parseHumanoInput, parseSuporteInput,
   routeCentralPayload, sendCentralWhatsappPayload, whatsappCentralConfig,
   type CentralService,
@@ -19,7 +19,7 @@ import {
 import { issueFlowSession, resolvePhone } from "./whatsapp-reset-store";
 import {
   createCentralDemo, createCentralHandoff, createCentralTicket,
-  createCentralTraining, readCentralPlans, touchCentralSession,
+  createCentralTraining, touchCentralSession,
   type CentralSession,
 } from "./whatsapp-central-store";
 import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer";
@@ -100,6 +100,11 @@ export async function handleCentralFlow(
 
     if (route.kind === "planos_next") {
       if (!isCentralServiceEnabled(route.service)) return done(CENTRAL_SERVICE_UNAVAILABLE);
+      if (route.service === "formacao") return screen("PRIMEIROS_PASSOS");
+      return screen(SERVICE_SCREEN[route.service] as string);
+    }
+    if (route.kind === "primeiros_passos_next") {
+      if (!isCentralServiceEnabled("formacao") || !isCentralServiceEnabled(route.service)) return done(CENTRAL_SERVICE_UNAVAILABLE);
       return screen(SERVICE_SCREEN[route.service] as string);
     }
 
@@ -115,10 +120,9 @@ export async function handleCentralFlow(
         return done(CENTRAL_COPY.recuperarAcesso);
       }
       if (service === "planos") {
-        let planos: string | null = null;
-        try { planos = formatCentralPlans(await readCentralPlans()); } catch { planos = null; }
-        return screen("PLANOS", { planos: planos ?? CENTRAL_PLANS_FALLBACK });
+        return screen("PLANOS", centralPublicPlanDetails());
       }
+      if (service === "formacao") return screen("PRIMEIROS_PASSOS");
       return screen(SERVICE_SCREEN[service] as string);
     }
 

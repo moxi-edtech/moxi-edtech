@@ -7,6 +7,7 @@
 // identidade verificada, mailer). Ver docs/qa/WHATSAPP_CENTRAL_ATENDIMENTO.md.
 import { KLASSE_WHATSAPP_GRAPH_API_VERSION, normalizeAngolaWhatsappPhone, whatsappCloudConfig, isWhatsappCloudReady } from "./whatsapp-cloud";
 import { hashOpaqueToken } from "./whatsapp-reset";
+import { publicK12PlanDetails } from "../../../../../packages/commercial-pricing";
 
 export type WhatsappCentralEnv = Record<string, string | undefined>;
 
@@ -79,7 +80,7 @@ export function isCentralEntryIntent(text: string | null | undefined): boolean {
 }
 
 export const CENTRAL_ENTRY_HINT =
-  "Olá, aqui é a Central de Atendimento KLASSE. Escreve «ajuda» para veres as opções: recuperar acesso, suporte técnico, formação, planos, demonstração ou falar com a nossa equipa.";
+  "Olá, aqui é a Central de Atendimento KLASSE. Escreve «ajuda» para veres as opções: recuperar acesso, apoio ao cliente, primeiros passos, planos e informações, demonstração ou falar com a nossa equipa.";
 
 export const CENTRAL_GENERIC_FAILURE =
   "Não conseguimos registar o pedido neste momento. Tenta novamente dentro de alguns minutos. Se o problema continuar, escreve «ajuda» para recomeçar.";
@@ -180,36 +181,11 @@ export function centralIdempotencyKey(flowToken: string, service: CentralService
 
 // --- planos: SSOT app_plan_limits, lidos em runtime via RPC. Nunca
 // hardcoded no Flow JSON nem aqui; sem dados validos, copy generica. ---
-export type CentralPlanRow = {
-  plan: string; price_mensal_kz: number; price_anual_kz?: number | null;
-  max_alunos?: number | null; max_admin_users?: number | null; trial_days?: number | null;
-};
-const PLAN_LABEL: Record<string, string> = {
-  essencial: "Essencial", profissional: "Profissional", premium: "Premium",
-};
-function kz(value: number): string {
-  return `${Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")} Kz`;
+// Valores comerciais públicos: os mesmos do site. A tabela financeira
+// representa contratos, não a proposta pública (Premium e anual diferem).
+export function centralPublicPlanDetails() {
+  return publicK12PlanDetails();
 }
-export function formatCentralPlans(rows: unknown): string | null {
-  if (!Array.isArray(rows) || rows.length === 0) return null;
-  const lines: string[] = [];
-  for (const raw of rows as CentralPlanRow[]) {
-    const label = PLAN_LABEL[String(raw?.plan ?? "")];
-    const mensal = Number(raw?.price_mensal_kz);
-    if (!label || !Number.isFinite(mensal) || mensal < 0) return null;
-    const parts = [mensal > 0 ? `${kz(mensal)}/mês` : "preço sob consulta"];
-    if (raw.max_alunos != null && Number(raw.max_alunos) > 0) {
-      parts.push(`até ${Number(raw.max_alunos)} alunos`);
-    }
-    if (raw.trial_days != null && Number(raw.trial_days) > 0) {
-      parts.push(`${Number(raw.trial_days)} dias de teste`);
-    }
-    lines.push(`${label}: ${parts.join(" · ")}`);
-  }
-  return lines.length ? lines.join("\n") : null;
-}
-export const CENTRAL_PLANS_FALLBACK =
-  "Os planos KLASSE adaptam-se ao tamanho da escola. Pede uma demonstração e a nossa equipa comercial apresenta a opção certa para a tua escola, sem compromisso.";
 
 // --- router allowlist do endpoint Flow (contratos versionados) ---
 // Um endpoint serve reset (data_api_version 3.0) e Central (4.0). Qualquer
@@ -219,7 +195,8 @@ export type CentralRoute =
   | { kind: "home" }
   | { kind: "select_service"; service: CentralService }
   | { kind: "submit"; service: Exclude<CentralService, "recuperar_acesso" | "planos"> }
-  | { kind: "planos_next"; service: "demonstracao" | "humano" }
+  | { kind: "planos_next"; service: "demonstracao" | "humano" | "formacao" }
+  | { kind: "primeiros_passos_next"; service: "formacao" | "humano" }
   | { kind: "reject" };
 
 const SUBMIT_SCREENS: Record<string, CentralRoute> = {
@@ -242,9 +219,13 @@ export function routeCentralPayload(payload: any): CentralRoute {
       : { kind: "reject" };
   }
   if (screen === "PLANOS") {
-    return data.proximo === "demonstracao" || data.proximo === "humano"
+    return data.proximo === "demonstracao" || data.proximo === "humano" || data.proximo === "formacao"
       ? { kind: "planos_next", service: data.proximo }
       : { kind: "reject" };
+  }
+  if (screen === "PRIMEIROS_PASSOS") {
+    return data.proximo === "formacao" || data.proximo === "humano"
+      ? { kind: "primeiros_passos_next", service: data.proximo } : { kind: "reject" };
   }
   return SUBMIT_SCREENS[screen] ?? { kind: "reject" };
 }

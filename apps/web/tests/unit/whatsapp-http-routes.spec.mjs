@@ -38,7 +38,7 @@ const env={WHATSAPP_CLOUD_ENABLED:"true",WHATSAPP_CLOUD_TOKEN:"fixture-not-real"
  WHATSAPP_RESET_ENABLED:"true",WHATSAPP_RESET_FLOW_ID:"100002",NEXT_PUBLIC_APP_URL:"https://app.klasse.ao",
  WHATSAPP_META_APP_SECRET:"x".repeat(32),WHATSAPP_WEBHOOK_VERIFY_TOKEN:"y".repeat(32),
  WHATSAPP_FLOW_PRIVATE_KEY_PEM:privateKey.export({format:"pem",type:"pkcs8"}).toString(),
- WHATSAPP_CENTRAL_ENABLED:"true",WHATSAPP_CENTRAL_FLOW_ID:"100003",WHATSAPP_CENTRAL_SUPORTE_ENABLED:"true",WHATSAPP_CENTRAL_NOTIFY_EMAIL:"internal@example.invalid",
+ WHATSAPP_CENTRAL_ENABLED:"true",WHATSAPP_CENTRAL_FLOW_ID:"100003",WHATSAPP_CENTRAL_SUPORTE_ENABLED:"true",WHATSAPP_CENTRAL_PLANOS_ENABLED:"true",WHATSAPP_CENTRAL_FORMACAO_ENABLED:"true",WHATSAPP_CENTRAL_HUMANO_ENABLED:"true",WHATSAPP_CENTRAL_NOTIFY_EMAIL:"internal@example.invalid",
  WHATSAPP_COBRANCA_ENABLED:"true",WHATSAPP_COBRANCA_FLOW_ID:"100004",WHATSAPP_COBRANCA_PROVIDER_ENABLED:"true",WHATSAPP_COBRANCA_PROVIDER_BASE_URL:"https://provider.invalid",
  WHATSAPP_COBRANCA_PROVIDER_API_KEY:"fixture-key-not-real-123456789",WHATSAPP_COBRANCA_ENTIDADE:"12345",WHATSAPP_COBRANCA_WEBHOOK_SECRET:"s".repeat(40)};
 const hash=t=>createHash("sha256").update(t).digest("hex");
@@ -165,4 +165,18 @@ const f=scope(t);process.env.WHATSAPP_CLOUD_ENABLED="false";process.env.WHATSAPP
 assert.equal((await exchange({version:"4.0",action:"INIT",flow_token:token})).body.screen,"DONE");assert.equal(f.calls.length,0);
 process.env.WHATSAPP_COBRANCA_WEBHOOK_SECRET="";const body=JSON.stringify({event_id:"qa-existing",status:"paid",entidade:"12345",referencia:"123456789",amount_kz:80000,paid_on:"2026-12-27"});
 assert.equal((await payment.POST(req("/api/whatsapp/cobranca/webhook",body,undefined,{"x-klasse-payment-signature":sign(body,env.WHATSAPP_COBRANCA_WEBHOOK_SECRET)}))).status,503);assert.equal(f.calls.length,0);
+});
+
+test("Central: informações de planos, Fiscal e primeiros passos sem ler dados privados",async t=>{
+ const f=scope(t);
+ const p=await exchange({version:"4.0",action:"data_exchange",screen:"HOME",flow_token:token,data:{servico:"planos",amount_kz:1}});
+ assert.equal(p.body.screen,"PLANOS");assert.match(p.body.data.essencial,/80\.000 Kz/);assert.match(p.body.data.profissional,/140\.000 Kz/);assert.match(p.body.data.premium,/185\.000 Kz/);assert.match(p.body.data.fiscal,/10\.000 Kz/);
+ assert.ok(f.calls.every(c=>c.name==="klasse_central_session_touch_v1"));
+ const start=await exchange({version:"4.0",action:"data_exchange",screen:"HOME",flow_token:token,data:{servico:"formacao"}});
+ assert.equal(start.body.screen,"PRIMEIROS_PASSOS");
+ const form=await exchange({version:"4.0",action:"data_exchange",screen:"PRIMEIROS_PASSOS",flow_token:token,data:{proximo:"formacao"}});
+ assert.equal(form.body.screen,"FORMACAO");
+ process.env.WHATSAPP_CENTRAL_FORMACAO_ENABLED="false";
+ assert.equal((await exchange({version:"4.0",action:"data_exchange",screen:"PRIMEIROS_PASSOS",flow_token:token,data:{proximo:"humano"}})).body.screen,"DONE");
+ assert.ok(f.calls.every(c=>c.name==="klasse_central_session_touch_v1"));assert.equal(f.out.length,0);assert.equal(f.provider.length,0);
 });

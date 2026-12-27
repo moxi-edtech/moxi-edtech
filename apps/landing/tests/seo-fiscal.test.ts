@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { pageMetadata, publicPages, SITE_URL } from '../app/data/seo'
-import { FISCAL_MONTHLY_KZ, FISCAL_PRICE_LABEL, fiscalPlanContact, planQuote } from '../app/data/fiscal-offer'
 import sitemap from '../app/sitemap'
 import robots from '../app/robots'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
@@ -25,6 +24,7 @@ const hooks = registerHooks({
     return nextLoad(url, context)
   },
 })
+const { FISCAL_MONTHLY_KZ, FISCAL_PRICE_LABEL, fiscalPlanContact, planQuote } = await import('../app/data/fiscal-offer')
 const { pricingPlans } = await import('../app/data/landing')
 const { premiumMonthlyQuote } = await import('../../../packages/commercial-pricing')
 const { PricingPlanCard, PricingSection } = await import('../app/components/landing/sections/PricingSection')

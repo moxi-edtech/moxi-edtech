@@ -1,4 +1,4 @@
-import { PROFESSIONAL_BASE_KZ, PROFESSIONAL_INCLUDED_STUDENTS, PREMIUM_BASE_KZ, PREMIUM_ANNUAL_PAID_MONTHS } from '../../../../packages/commercial-pricing'
+import { ESSENTIAL_BASE_KZ, ESSENTIAL_INCLUDED_STUDENTS, K12_ANNUAL_PAID_MONTHS, PROFESSIONAL_BASE_KZ, PROFESSIONAL_INCLUDED_STUDENTS, PREMIUM_BASE_KZ, PREMIUM_ANNUAL_PAID_MONTHS } from '../../../../packages/commercial-pricing'
 
 export const navLinks = [
   { href: '#produto', label: 'Produto' },
@@ -208,11 +208,11 @@ export const pricingPlans: PricingPlan[] = [
     name: 'Essencial',
     slug: 'basic',
     description: 'O essencial para pôr a secretaria a trabalhar sem stress.',
-    price: 80000,
+    price: ESSENTIAL_BASE_KZ,
     priceNote: 'por mês',
-    annualPaidMonths: 10,
+    annualPaidMonths: K12_ANNUAL_PAID_MONTHS,
     capacity: {
-      alunos: 600,
+      alunos: ESSENTIAL_INCLUDED_STUDENTS,
       utilizadores: 'até 10',
       storage: '5 GB',
     },
@@ -233,7 +233,7 @@ export const pricingPlans: PricingPlan[] = [
     description: 'Para escolas que querem crescer com tudo organizado.',
     price: PROFESSIONAL_BASE_KZ,
     priceNote: 'por mês',
-    annualPaidMonths: 10,
+    annualPaidMonths: K12_ANNUAL_PAID_MONTHS,
     capacity: {
       alunos: PROFESSIONAL_INCLUDED_STUDENTS,
       utilizadores: 'até 30',
