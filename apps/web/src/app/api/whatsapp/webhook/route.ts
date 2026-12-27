@@ -12,6 +12,11 @@ import {
   whatsappCentralConfig,
 } from "@/lib/server/whatsapp-central";
 import { claimCentralHint, issueCentralSession } from "@/lib/server/whatsapp-central-store";
+import {
+  buildCobrancaFlowMessagePayload, cobrancaLog, isCobrancaEntryIntent,
+  isWhatsappCobrancaReady, sendCobrancaWhatsappPayload, whatsappCobrancaConfig,
+} from "@/lib/server/whatsapp-cobranca";
+import { issueCobrancaSession } from "@/lib/server/whatsapp-cobranca-store";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -24,8 +29,9 @@ export async function GET(req: Request) {
   return new Response("forbidden", { status: 403, headers: NO_STORE_HEADERS });
 }
 
-// Webhook unico do numero institucional: reset (#923, "senha") + Central
-// (palavra de entrada + nfm_reply). Assinatura e Phone Number ID sempre;
+// Webhook unico do numero institucional: reset (#923, "senha") + cobranca
+// ("mensalidade"/"pagamento") + Central (palavra de entrada + nfm_reply).
+// Assinatura e Phone Number ID sempre;
 // dedupe atomico por message ID antes de qualquer efeito.
 export async function POST(req: Request) {
   const raw = await req.text();
@@ -36,7 +42,8 @@ export async function POST(req: Request) {
   }
   const resetReady = isWhatsappResetReady();
   const centralReady = isWhatsappCentralReady();
-  if (!resetReady && !centralReady) {
+  const cobrancaReady = isWhatsappCobrancaReady();
+  if (!resetReady && !centralReady && !cobrancaReady) {
     return NextResponse.json({ ok: true, skipped: "disabled" }, { headers: NO_STORE_HEADERS });
   }
   let body: any; try { body = JSON.parse(raw); } catch {
@@ -53,10 +60,11 @@ export async function POST(req: Request) {
       const text = m?.text?.body;
       const isNfmReply = m?.type === "interactive" && !!m?.interactive?.nfm_reply;
       const wantsReset = resetReady && isResetIntent(text);
-      const wantsCentral = centralReady && isCentralEntryIntent(text);
-      const wantsHint = centralReady && !wantsReset && !wantsCentral && !isNfmReply &&
+      const wantsCobranca = cobrancaReady && !wantsReset && isCobrancaEntryIntent(text);
+      const wantsCentral = centralReady && !wantsCobranca && isCentralEntryIntent(text);
+      const wantsHint = centralReady && !wantsReset && !wantsCentral && !wantsCobranca && !isNfmReply &&
         typeof text === "string" && text.trim().length > 0;
-      if (!wantsReset && !wantsCentral && !isNfmReply && !wantsHint) continue;
+      if (!wantsReset && !wantsCentral && !wantsCobranca && !isNfmReply && !wantsHint) continue;
       // Replay Meta deduplicado por message ID (atomico na BD).
       let first = false;
       try { first = await claimMetaMessage(String(m?.id ?? "")); } catch { first = false; }
@@ -66,6 +74,23 @@ export async function POST(req: Request) {
         // Flow concluido: registar e nao responder (anti-loop). O resultado
         // ja foi entregue no ecra DONE.
         centralLog("nfm_reply", { outcome: "recorded" });
+        continue;
+      }
+
+      if (wantsCobranca) {
+        // Sessao opaca kind=cobranca ligada ao telefone; identidade e
+        // mensalidade sao resolvidas na BD dentro do Flow.
+        const { token, tokenHash } = mintOpaqueToken();
+        let issued = false;
+        try { issued = await issueCobrancaSession(phone, tokenHash); } catch { issued = false; }
+        if (issued) {
+          await sendCobrancaWhatsappPayload(buildCobrancaFlowMessagePayload({
+            to: phone, flowId: whatsappCobrancaConfig().flowId, flowToken: token,
+          })).catch(() => null);
+          cobrancaLog("entry", { outcome: "flow_sent" });
+        } else {
+          cobrancaLog("entry", { outcome: "rate_limited_or_unavailable" });
+        }
         continue;
       }
 

@@ -20,6 +20,7 @@ import { issueFlowSession, resolvePhone } from "./whatsapp-reset-store";
 import {
   createCentralDemo, createCentralHandoff, createCentralTicket,
   createCentralTraining, touchCentralSession,
+  type CentralSession,
 } from "./whatsapp-central-store";
 import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer";
 
@@ -69,7 +70,9 @@ async function startResetJourney(phone: string): Promise<void> {
   })).catch(() => null);
 }
 
-export async function handleCentralFlow(payload: any): Promise<unknown> {
+export async function handleCentralFlow(
+  payload: any, preTouched?: CentralSession,
+): Promise<unknown> {
   const route = routeCentralPayload(payload);
   if (route.kind === "ping") return { data: { status: "active" } };
   if (route.kind === "reject") {
@@ -80,9 +83,12 @@ export async function handleCentralFlow(payload: any): Promise<unknown> {
   if (!isWhatsappCentralReady()) return done(CENTRAL_SERVICE_UNAVAILABLE);
   const flowToken = String(payload.flow_token ?? "");
   if (flowToken.length < 32) return done(CENTRAL_GENERIC_FAILURE);
-  let session: Awaited<ReturnType<typeof touchCentralSession>> = null;
-  try { session = await touchCentralSession(hashOpaqueToken(flowToken)); } catch { session = null; }
-  if (!session?.phone) {
+  let session: CentralSession = preTouched ?? null;
+  // undefined = chamador não consultou; null = consulta já falhou/expirou.
+  if (preTouched === undefined) {
+    try { session = await touchCentralSession(hashOpaqueToken(flowToken)); } catch { session = null; }
+  }
+  if (!session?.phone || (session.kind && session.kind !== "central")) {
     centralLog("session", { outcome: "invalid_or_expired" });
     return done(CENTRAL_GENERIC_FAILURE);
   }

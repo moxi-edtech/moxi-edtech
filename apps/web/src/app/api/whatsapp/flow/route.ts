@@ -6,13 +6,17 @@ import {
 import { decryptFlowRequest, encryptFlowResponse } from "@/lib/server/whatsapp-flow-crypto";
 import { issueResetToken } from "@/lib/server/whatsapp-reset-store";
 import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer";
-import { CENTRAL_DATA_API_VERSION, whatsappCentralConfig } from "@/lib/server/whatsapp-central";
+import { CENTRAL_DATA_API_VERSION, isWhatsappCentralReady, whatsappCentralConfig } from "@/lib/server/whatsapp-central";
 import { handleCentralFlow } from "@/lib/server/whatsapp-central-flow";
+import { touchCentralSession, type CentralSession } from "@/lib/server/whatsapp-central-store";
+import { handleCobrancaFlow } from "@/lib/server/whatsapp-cobranca-flow";
+import { isWhatsappCobrancaReady } from "@/lib/server/whatsapp-cobranca";
 
 const DONE = { screen: "DONE", data: { message: GENERIC_RESET_REPLY } };
 
-// Endpoint data-exchange unico: reset (Data API 3.0, #923) e Central
-// (Data API 4.0) em simultaneo, despacho pela versao do payload.
+// Endpoint data-exchange unico: reset (Data API 3.0, #923), Central e
+// cobranca (ambas Data API 4.0). Entre Central e cobranca o despacho e
+// pelo kind da sessao opaca (touch unico), nunca so pela versao.
 // Ping responde saudavel mesmo com os gates desligados (segredos/RSA
 // configurados): gate fechado recusa accoes, nunca a saude do endpoint,
 // senao a Meta degrada/bloqueia Flows ja publicados.
@@ -37,9 +41,21 @@ export async function POST(req: Request) {
   if (payload.action === "ping") return reply({ data: { status: "active" } });
 
   if (payload.version === CENTRAL_DATA_API_VERSION) {
-    return reply(await handleCentralFlow(payload));
+    if (!isWhatsappCentralReady() && !isWhatsappCobrancaReady()) return reply(DONE);
+    const flowToken = String(payload.flow_token ?? "");
+    let session: CentralSession = null;
+    if (flowToken.length >= 32) {
+      try { session = await touchCentralSession(hashOpaqueToken(flowToken)); }
+      catch { session = null; }
+    }
+    if (session?.kind === "cobranca") {
+      return reply(await handleCobrancaFlow(payload, session));
+    }
+    if (session?.kind && session.kind !== "central") return reply(DONE);
+    return reply(await handleCentralFlow(payload, session));
   }
 
+  // Só o protocolo e ecrã declarados do Flow de reset podem emitir link.
   if (payload.version !== "3.0") return reply(DONE);
   // --- reset (#923) ---
   if (!isWhatsappResetReady()) {
