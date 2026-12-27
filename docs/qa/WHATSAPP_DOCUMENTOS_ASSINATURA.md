@@ -1,0 +1,7 @@
+# WhatsApp — documentos da assinatura
+Empilhado na #935. A consulta da mensalidade continua possível sem fornecedor de referências; a entrada da cobrança passa a apresentar «Ver pagamentos e documentos» na primeira página. Assim funciona também quando não há mensalidade em aberto. "Facturas KLASSE", "Recibos KLASSE" e "Documentos KLASSE" abrem esta opção. O link usa unicamente o UUID da escola devolvido pela autoridade financeira, nunca dados enviados pelo cliente. Abre o portal existente de assinatura autenticado (/escola/[id]/operacoes/configuracoes/assinatura); sem URLs de storage, token privado, sessão fabricada, ficheiros ou dados de outra escola enviados pelo WhatsApp.
+
+## Limite factual
+Na versão actual, o workspace tem histórico e confirmações não fiscais de pagamento (PDF de `saas_billing_confirmation`), não emissão fiscal da assinatura KLASSE. Não os chamar facturas fiscais nem inventar recibos. A referência e o estado são dados da cobrança oficial; o portal autenticado continua responsável por autorização e emissão dos documentos existentes. Emissão fiscal própria exige fluxo comercial/fiscal válido, separado da integração de facturação das escolas.
+
+52/52 testes WhatsApp locais em ESM, incluindo abertura das informações do portal pela identidade certa, URL adulterada do cliente ignorada e nenhum fornecedor chamado. Falta CI, validação do EmbeddedLink dinâmico na Meta rascunho e teste autenticado no ambiente de homologação. Sem SQL, merge, produção ou pagamento real.

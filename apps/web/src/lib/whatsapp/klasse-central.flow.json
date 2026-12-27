@@ -8,12 +8,14 @@
       "DEMO",
       "PRIMEIROS_PASSOS",
       "HUMANO",
-      "DONE"
+      "DONE",
+      "PEDIDO"
     ],
     "SUPORTE": [
       "DONE"
     ],
     "PLANOS": [
+      "SIMULAR",
       "PRIMEIROS_PASSOS",
       "DEMO",
       "HUMANO",
@@ -32,8 +34,33 @@
     "PRIMEIROS_PASSOS": [
       "FORMACAO",
       "HUMANO",
+      "DONE",
+      "ADESAO"
+    ],
+    "SIMULAR": [
+      "SIMULACAO",
       "DONE"
-    ]
+    ],
+    "SIMULACAO": [
+      "SIMULAR",
+      "DEMO",
+      "HUMANO",
+      "DONE"
+    ],
+    "PEDIDO": [
+      "PEDIDO_ESTADO",
+      "PEDIDO_AVALIAR",
+      "DONE"
+    ],
+    "PEDIDO_ESTADO": [],
+    "PEDIDO_AVALIAR": [
+      "DONE"
+    ],
+    "ADESAO": [
+      "ADESAO_ESTADO",
+      "DONE"
+    ],
+    "ADESAO_ESTADO": []
   },
   "screens": [
     {
@@ -60,6 +87,10 @@
               {
                 "id": "suporte",
                 "title": "Apoio ao cliente"
+              },
+              {
+                "id": "acompanhar_pedido",
+                "title": "Acompanhar pedido"
               },
               {
                 "id": "formacao",
@@ -237,6 +268,10 @@
             "required": true,
             "data-source": [
               {
+                "id": "simular",
+                "title": "Simular preço"
+              },
+              {
                 "id": "formacao",
                 "title": "Primeiros passos"
               },
@@ -279,6 +314,158 @@
           "type": "string",
           "__example__": "Emite facturas electrónicas: +10.000 Kz/mês em qualquer plano.\nEssencial com fiscal: 90.000 Kz/mês · Profissional: 150.000 Kz/mês.\nPagamento anual: 10 meses de gestão + 12 de fiscal."
         }
+      }
+    },
+    {
+      "id": "SIMULAR",
+      "title": "Simular preço",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Quanto ficará o teu plano?"
+          },
+          {
+            "type": "TextInput",
+            "name": "alunos",
+            "label": "Número de alunos",
+            "required": true,
+            "input-type": "number"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "plano",
+            "label": "Plano",
+            "required": true,
+            "data-source": [
+              {
+                "id": "essencial",
+                "title": "Essencial"
+              },
+              {
+                "id": "profissional",
+                "title": "Profissional"
+              },
+              {
+                "id": "premium",
+                "title": "Premium"
+              }
+            ]
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "periodo",
+            "label": "Pagamento",
+            "required": true,
+            "data-source": [
+              {
+                "id": "mensal",
+                "title": "Mensal"
+              },
+              {
+                "id": "anual",
+                "title": "Anual"
+              }
+            ]
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "fiscal",
+            "label": "Incluir fiscal?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "sim",
+                "title": "Incluir"
+              },
+              {
+                "id": "nao",
+                "title": "Não incluir"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Calcular",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "alunos": "${form.alunos}",
+                "plano": "${form.plano}",
+                "periodo": "${form.periodo}",
+                "fiscal": "${form.fiscal}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "SIMULACAO",
+      "title": "O teu orçamento",
+      "terminal": false,
+      "data": {
+        "titulo": {
+          "type": "string",
+          "__example__": "Plano Profissional"
+        },
+        "valor": {
+          "type": "string",
+          "__example__": "150.000 Kz/mês"
+        },
+        "detalhes": {
+          "type": "string",
+          "__example__": "1.000 alunos · Com facturação electrónica"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.titulo}"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "${data.valor}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.detalhes}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "proximo",
+            "label": "O que queres fazer?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "simular",
+                "title": "Simular novamente"
+              },
+              {
+                "id": "demonstracao",
+                "title": "Pedir demonstração"
+              },
+              {
+                "id": "humano",
+                "title": "Pedir informações"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Continuar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "proximo": "${form.proximo}"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -327,6 +514,10 @@
             "required": true,
             "data-source": [
               {
+                "id": "acompanhar",
+                "title": "Acompanhar adesão"
+              },
+              {
                 "id": "formacao",
                 "title": "Pedir formação"
               },
@@ -362,7 +553,7 @@
           },
           {
             "type": "TextBody",
-            "text": "Vamos combinar uma demonstração contigo."
+            "text": "Escolhe um horário ou combina connosco."
           },
           {
             "type": "TextInput",
@@ -411,23 +602,10 @@
           },
           {
             "type": "Dropdown",
-            "name": "horario",
-            "label": "Horário preferido",
+            "name": "agenda",
+            "label": "Dia e hora (Angola)",
             "required": true,
-            "data-source": [
-              {
-                "id": "manha",
-                "title": "Manhã"
-              },
-              {
-                "id": "tarde",
-                "title": "Tarde"
-              },
-              {
-                "id": "qualquer",
-                "title": "Qualquer"
-              }
-            ]
+            "data-source": "${data.agenda_options}"
           },
           {
             "type": "Footer",
@@ -439,11 +617,34 @@
                 "escola": "${form.escola}",
                 "email": "${form.email}",
                 "alunos_faixa": "${form.alunos_faixa}",
-                "horario": "${form.horario}"
+                "horario": "qualquer",
+                "agenda": "${form.agenda}"
               }
             }
           }
         ]
+      },
+      "data": {
+        "agenda_options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "combinar",
+              "title": "Combinar com a equipa"
+            }
+          ]
+        }
       }
     },
     {
@@ -459,7 +660,7 @@
           },
           {
             "type": "TextBody",
-            "text": "Escolhe a área. Combinamos a formação contigo."
+            "text": "Escolhe a área e um horário."
           },
           {
             "type": "Dropdown",
@@ -516,23 +717,10 @@
           },
           {
             "type": "Dropdown",
-            "name": "horario",
-            "label": "Horário preferido",
+            "name": "agenda",
+            "label": "Dia e hora (Angola)",
             "required": true,
-            "data-source": [
-              {
-                "id": "manha",
-                "title": "Manhã"
-              },
-              {
-                "id": "tarde",
-                "title": "Tarde"
-              },
-              {
-                "id": "qualquer",
-                "title": "Qualquer"
-              }
-            ]
+            "data-source": "${data.agenda_options}"
           },
           {
             "type": "Footer",
@@ -544,11 +732,34 @@
                 "nome": "${form.nome}",
                 "escola": "${form.escola}",
                 "participantes": "${form.participantes}",
-                "horario": "${form.horario}"
+                "horario": "qualquer",
+                "agenda": "${form.agenda}"
               }
             }
           }
         ]
+      },
+      "data": {
+        "agenda_options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "__example__": [
+            {
+              "id": "combinar",
+              "title": "Combinar com a equipa"
+            }
+          ]
+        }
       }
     },
     {
@@ -613,6 +824,233 @@
                 "nome": "${form.nome}",
                 "mensagem": "${form.mensagem}"
               }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PEDIDO",
+      "title": "Acompanhar pedido",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Consulta o teu pedido"
+          },
+          {
+            "type": "TextBody",
+            "text": "Indica a referência que recebeste."
+          },
+          {
+            "type": "TextInput",
+            "name": "referencia",
+            "label": "Referência",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "Footer",
+            "label": "Consultar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "referencia": "${form.referencia}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PEDIDO_ESTADO",
+      "title": "Estado do pedido",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "referencia": {
+          "type": "string",
+          "__example__": "KLS-000001"
+        },
+        "estado": {
+          "type": "string",
+          "__example__": "Em atendimento"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.estado}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.referencia}"
+          },
+          {
+            "type": "Footer",
+            "label": "Fechar",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PEDIDO_AVALIAR",
+      "title": "Pedido resolvido",
+      "terminal": false,
+      "data": {
+        "referencia": {
+          "type": "string",
+          "__example__": "KLS-000001"
+        },
+        "estado": {
+          "type": "string",
+          "__example__": "Resolvido"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.estado}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.referencia}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "nota",
+            "label": "Como foi o apoio?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "5",
+                "title": "5 · Excelente"
+              },
+              {
+                "id": "4",
+                "title": "4 · Muito bom"
+              },
+              {
+                "id": "3",
+                "title": "3 · Bom"
+              },
+              {
+                "id": "2",
+                "title": "2 · Razoável"
+              },
+              {
+                "id": "1",
+                "title": "1 · Mau"
+              },
+              {
+                "id": "saltar",
+                "title": "Prefiro não avaliar"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Continuar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "referencia": "${data.referencia}",
+                "nota": "${form.nota}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ADESAO",
+      "title": "Acompanhar adesão",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Em que ponto está a adesão?"
+          },
+          {
+            "type": "TextBody",
+            "text": "Indica o código de acompanhamento que recebeste."
+          },
+          {
+            "type": "TextInput",
+            "name": "codigo",
+            "label": "Código de adesão",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "Footer",
+            "label": "Consultar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "codigo": "${form.codigo}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ADESAO_ESTADO",
+      "title": "Estado da adesão",
+      "terminal": true,
+      "success": true,
+      "data": {
+        "titulo": {
+          "type": "string",
+          "__example__": "A preparar a sua escola"
+        },
+        "progresso": {
+          "type": "string",
+          "__example__": "2 de 7 etapas concluídas"
+        },
+        "proxima": {
+          "type": "string",
+          "__example__": "Documentos da escola · A cargo da escola"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.titulo}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.progresso}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.proxima}"
+          },
+          {
+            "type": "TextBody",
+            "text": "Para enviares documentos, abre o link de acompanhamento que recebeste."
+          },
+          {
+            "type": "Footer",
+            "label": "Fechar",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {}
             }
           }
         ]

@@ -7,7 +7,9 @@
 // identidade verificada, mailer). Ver docs/qa/WHATSAPP_CENTRAL_ATENDIMENTO.md.
 import { KLASSE_WHATSAPP_GRAPH_API_VERSION, normalizeAngolaWhatsappPhone, whatsappCloudConfig, isWhatsappCloudReady } from "./whatsapp-cloud";
 import { hashOpaqueToken } from "./whatsapp-reset";
-import { publicK12PlanDetails } from "../../../../../packages/commercial-pricing.mjs";
+import { publicK12PlanDetails, quotePublicK12, formatPublicKz } from "../../../../../packages/commercial-pricing.mjs";
+
+import { schoolProgress, stepLabel, type SchoolStep } from "../crm/school-tracking";
 
 export type WhatsappCentralEnv = Record<string, string | undefined>;
 
@@ -190,12 +192,69 @@ export function centralPublicPlanDetails() {
 // --- router allowlist do endpoint Flow (contratos versionados) ---
 // Um endpoint serve reset (data_api_version 3.0) e Central (4.0). Qualquer
 // outra versao/ecra/acao e recusada de forma generica, sem executar nada.
+export function centralQuoteDetails(data: Record<string, unknown>) {
+  const quote = quotePublicK12(data.plano, data.alunos, data.periodo, data.fiscal);
+  if (!quote) return { titulo: "Confirma os dados", valor: "Número de alunos inválido ou opção por seleccionar.", detalhes: "Escolhe Simular novamente." };
+  const label = (id: string) => ({ essencial: "Essencial", profissional: "Profissional", premium: "Premium" })[id as "essencial" | "profissional" | "premium"];
+  const changed = quote.plan !== quote.requestedPlan;
+  const titulo = changed ? "Plano recomendado: " + label(quote.plan) : "Plano " + label(quote.plan);
+  const valor = formatPublicKz(quote.annual ? quote.annualTotal : quote.monthlyTotal) + (quote.annual ? "/ano" : "/mês");
+  const details = [
+    quote.students.toLocaleString("pt-PT") + " alunos · " + (quote.includeFiscal ? "Com facturação electrónica" : "Sem facturação electrónica"),
+    changed ? "O plano " + label(quote.requestedPlan) + " não cobre este número de alunos." : "",
+    quote.annual ? "Facturação anual · média de " + formatPublicKz(quote.displayedMonthly) + "/mês." : "",
+  ].filter(Boolean).join("\n");
+  return { titulo, valor, detalhes: details };
+}
+
+export type CentralExtraService = "tracking" | "onboarding_status" | "feedback";
+export function isCentralAgendaEnabled(kind: "demonstracao" | "formacao",env:WhatsappCentralEnv=process.env){return isCentralServiceEnabled(kind,env)&&env.WHATSAPP_CENTRAL_AGENDA_ENABLED==="true";}
+export function centralAgendaLabel(value:unknown){const date=new Date(String(value??""));return Number.isFinite(date.getTime())?new Intl.DateTimeFormat("pt-PT",{timeZone:"Africa/Luanda",day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(date):null;}
+export function centralAgendaOptions(rows:unknown){const list=[{id:"combinar",title:"Combinar com a equipa"}];if(Array.isArray(rows)){for(const r of rows.slice(0,8)){const label=centralAgendaLabel(r?.starts_at);if(label&&typeof r?.id==="string"&&/^[0-9a-f-]{36}$/i.test(r.id))list.push({id:r.id,title:label});}}return list;}
+export function parseCentralAgendaSlot(data:unknown){return typeof data==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data)?data:null;}
+export function isCentralExtraEnabled(service: CentralExtraService, env: WhatsappCentralEnv = process.env) {
+  if (service === "onboarding_status") return isCentralServiceEnabled("formacao",env) && env.WHATSAPP_CENTRAL_ONBOARDING_STATUS_ENABLED === "true";
+  const tracking = isCentralServiceEnabled("suporte",env) && env.WHATSAPP_CENTRAL_TRACKING_ENABLED === "true";
+  return service === "tracking" ? tracking : tracking && env.WHATSAPP_CENTRAL_FEEDBACK_ENABLED === "true";
+}
+export const CENTRAL_TRACKING_UNAVAILABLE = "Não foi possível localizar o pedido. Confirma a referência ou fala com a equipa.";
+export const CENTRAL_ONBOARDING_UNAVAILABLE = "Não foi possível localizar a adesão. Usa o link que recebeste ou fala com a equipa.";
+export function parseCentralReference(value: unknown) {
+  const ref = String(value ?? "").trim().toUpperCase();
+  return /^KLS-[0-9]{6}$/.test(ref) ? ref : null;
+}
+export function parseCentralTrackingCode(value: unknown) {
+  const code = String(value ?? "").trim().toUpperCase();
+  return /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code) ? code : null;
+}
+export function centralTicketStatus(status: unknown): string | null {
+  const labels: Record<string,string> = {aberto:"Pedido recebido",em_atendimento:"Em atendimento",aguardando_cliente:"A aguardar a tua resposta",escalado_klasse:"Em análise pela equipa",resolvido:"Resolvido"};
+  return typeof status==="string" && Object.prototype.hasOwnProperty.call(labels,status) ? labels[status] : null;
+}
+export function centralOnboardingStatus(status: unknown, value: unknown) {
+  if (!["pendente","em_configuracao","activo"].includes(String(status))) return null;
+  if (!Array.isArray(value)) return null;
+  const steps: SchoolStep[] = value.filter(s=>s && typeof s.step_code==="string" && typeof s.status==="string").slice(0,20).map(s=>({id:"",title:"",step_code:s.step_code,status:s.status, owner_type:s.owner_type==="escola"?"escola":"klasse"}));
+  const step=steps.find(s=>s.status!=="concluido");
+  const progress=schoolProgress(String(status),steps,false);
+  const next=step ? stepLabel(step.step_code) + " · " + (step.owner_type==="escola"?"A cargo da escola":"A cargo do KLASSE") : "Consulta o teu acompanhamento para veres os próximos passos.";
+  return {titulo:progress.title,progresso:progress.total ? progress.completed+" de "+progress.total+" etapas concluídas" : "Acompanhar a adesão",proxima:next};
+}
+
 export type CentralRoute =
   | { kind: "ping" }
   | { kind: "home" }
   | { kind: "select_service"; service: CentralService }
   | { kind: "submit"; service: Exclude<CentralService, "recuperar_acesso" | "planos"> }
   | { kind: "planos_next"; service: "demonstracao" | "humano" | "formacao" }
+  | { kind: "quote_open" }
+  | { kind: "quote_submit" }
+  | { kind: "quote_next"; service: "demonstracao" | "humano" }
+  | { kind: "tracking_open" }
+  | { kind: "tracking_lookup" }
+  | { kind: "rating_submit" }
+  | { kind: "onboarding_open" }
+  | { kind: "onboarding_lookup" }
   | { kind: "primeiros_passos_next"; service: "formacao" | "humano" }
   | { kind: "reject" };
 
@@ -214,16 +273,27 @@ export function routeCentralPayload(payload: any): CentralRoute {
   const screen = String(payload.screen ?? "");
   const data = (payload.data ?? {}) as Record<string, unknown>;
   if (screen === "HOME") {
+    if (data.servico === "acompanhar_pedido") return {kind:"tracking_open"};
     return isCentralService(data.servico)
       ? { kind: "select_service", service: data.servico }
       : { kind: "reject" };
   }
   if (screen === "PLANOS") {
+    if (data.proximo === "simular") return {kind: "quote_open"};
     return data.proximo === "demonstracao" || data.proximo === "humano" || data.proximo === "formacao"
       ? { kind: "planos_next", service: data.proximo }
       : { kind: "reject" };
   }
+  if (screen === "SIMULAR") return {kind:"quote_submit"};
+  if (screen === "SIMULACAO") {
+    if (data.proximo === "simular") return {kind:"quote_open"};
+    return data.proximo === "demonstracao" || data.proximo === "humano" ? {kind:"quote_next",service:data.proximo} : {kind:"reject"};
+  }
+  if (screen === "PEDIDO") return {kind:"tracking_lookup"};
+  if (screen === "PEDIDO_AVALIAR") return {kind:"rating_submit"};
+  if (screen === "ADESAO") return {kind:"onboarding_lookup"};
   if (screen === "PRIMEIROS_PASSOS") {
+    if (data.proximo === "acompanhar") return {kind:"onboarding_open"};
     return data.proximo === "formacao" || data.proximo === "humano"
       ? { kind: "primeiros_passos_next", service: data.proximo } : { kind: "reject" };
   }

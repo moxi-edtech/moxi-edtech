@@ -8,7 +8,7 @@ import {
   COBRANCA_PENDING, COBRANCA_PROVIDER_UNAVAILABLE, COBRANCA_REFERENCE_NOTE,
   COBRANCA_UNAVAILABLE, cobrancaIdempotencyKey, cobrancaLog,
   createHttpReferenceProvider, formatKz, formatReferencia, formatValidade,
-  isWhatsappCobrancaReady, mensalidadeScreenData, routeCobrancaPayload,
+  isWhatsappCobrancaReady, mensalidadeScreenData, routeCobrancaPayload, cobrancaPortalUrl,
 } from "./whatsapp-cobranca";
 import {
   attachCobrancaReference, claimCobrancaReference, failCobrancaReference,
@@ -50,12 +50,14 @@ export async function handleCobrancaFlow(
 
     if (route.kind === "inicio") {
       const id = await resolveCobrancaIdentity(phone);
-      if (!id.account_id || !id.escola_nome) {
+      const portalUrl = cobrancaPortalUrl(id.escola_id);
+      if (!id.account_id || !id.escola_nome || !portalUrl) {
         cobrancaLog("identity", { outcome: id.rate_limited ? "rate_limited" : "generic" });
         return done(COBRANCA_GENERIC);
       }
       return screen("INICIO", {
-        mensagem: `${id.escola_nome}. Consulta a mensalidade em aberto.`,
+        mensagem: `${id.escola_nome}. Consulta a mensalidade ou o histórico de pagamentos.`,
+        portal_url: portalUrl,
       });
     }
 
