@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   CENTRAL_COPY, CENTRAL_DATA_API_VERSION, CENTRAL_GRAPH_API_VERSION,
-  centralIdempotencyKey, centralPublicPlanDetails, isCentralEntryIntent,
+  centralIdempotencyKey, centralPublicPlanDetails, centralQuoteDetails, isCentralEntryIntent,
   isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
   parseSuporteInput, routeCentralPayload,
 } from "../../src/lib/server/whatsapp-central";
@@ -112,7 +112,7 @@ test("Flow JSON 7.3/4.0 estrutural, sem precos hardcoded nem operacoes escolares
   assert.equal(flow.version, "7.3");
   assert.equal(flow.data_api_version, "4.0");
   const ids = flow.screens.map((s: any) => s.id);
-  assert.deepEqual(ids, ["HOME", "SUPORTE", "PLANOS", "PRIMEIROS_PASSOS", "DEMO", "FORMACAO", "HUMANO", "DONE"]);
+  assert.deepEqual(ids, ["HOME", "SUPORTE", "PLANOS", "SIMULAR", "SIMULACAO", "PRIMEIROS_PASSOS", "DEMO", "FORMACAO", "HUMANO", "DONE"]);
   for (const [from, tos] of Object.entries(flow.routing_model)) {
     assert.ok(ids.includes(from), from);
     for (const to of tos as string[]) assert.ok(ids.includes(to), to);
@@ -159,4 +159,16 @@ test("rótulos de campos da Central cabem no telemóvel (Meta, máximo 20 caract
 test("palavras do cliente abrem atendimento sem colidir com pagamento ou recuperação", () => {
   for (const term of ["Planos", "Preços", "Facturação electrónica", "Fiscal", "Primeiros passos", "Adesão", "Apoio ao cliente", "Formação", "Demonstração", "Falar com a equipa"]) assert.equal(isCentralEntryIntent(term), true, term);
   for (const term of ["senha", "recuperar acesso", "mensalidade", "pagar mensalidade", "propina"]) assert.equal(isCentralEntryIntent(term), false, term);
+});
+
+test("simulador público: preço do catálogo, capacidade e fiscal",()=>{
+  assert.equal(centralQuoteDetails({plano:"essencial",alunos:"600",periodo:"mensal",fiscal:"sim"}).valor,"90.000 Kz/mês");
+  assert.equal(centralQuoteDetails({plano:"essencial",alunos:"600",periodo:"anual",fiscal:"sim"}).valor,"920.000 Kz/ano");
+  const upgrade=centralQuoteDetails({plano:"essencial",alunos:"601",periodo:"mensal",fiscal:"nao"});
+  assert.equal(upgrade.titulo,"Plano recomendado: Profissional");
+  assert.equal(upgrade.valor,"140.000 Kz/mês");
+  assert.match(upgrade.detalhes,/não cobre/);
+  assert.equal(centralQuoteDetails({plano:"premium",alunos:"2000",periodo:"anual",fiscal:"sim",amount_kz:1}).valor,"1.970.000 Kz/ano");
+  assert.equal(centralQuoteDetails({plano:"premium",alunos:"-2",periodo:"mensal",fiscal:"sim"}).titulo,"Confirma os dados");
+  for (const [screen,data,kind] of [["PLANOS",{proximo:"simular"},"quote_open"],["SIMULAR",{alunos:"500"},"quote_submit"],["SIMULACAO",{proximo:"simular"},"quote_open"]]) assert.equal(routeCentralPayload({version:"4.0",action:"data_exchange",screen,data}).kind,kind);
 });

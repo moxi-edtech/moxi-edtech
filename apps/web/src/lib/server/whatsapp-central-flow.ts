@@ -7,7 +7,7 @@ import "server-only";
 import {
   CENTRAL_COPY, CENTRAL_GENERIC_FAILURE,
   CENTRAL_SERVICE_UNAVAILABLE, centralIdempotencyKey, centralLog,
-  centralPublicPlanDetails, isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
+  centralPublicPlanDetails, centralQuoteDetails, isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
   parseFormacaoInput, parseHumanoInput, parseSuporteInput,
   routeCentralPayload, sendCentralWhatsappPayload, whatsappCentralConfig,
   type CentralService,
@@ -97,6 +97,14 @@ export async function handleCentralFlow(
 
   try {
     if (route.kind === "home") return screen("HOME");
+
+    if (route.kind === "quote_open" || route.kind === "quote_submit" || route.kind === "quote_next") {
+      if (!isCentralServiceEnabled("planos")) return done(CENTRAL_SERVICE_UNAVAILABLE);
+      if (route.kind === "quote_open") return screen("SIMULAR");
+      if (route.kind === "quote_submit") return screen("SIMULACAO", centralQuoteDetails(data));
+      if (!isCentralServiceEnabled(route.service)) return done(CENTRAL_SERVICE_UNAVAILABLE);
+      return screen(SERVICE_SCREEN[route.service] as string);
+    }
 
     if (route.kind === "planos_next") {
       if (!isCentralServiceEnabled(route.service)) return done(CENTRAL_SERVICE_UNAVAILABLE);

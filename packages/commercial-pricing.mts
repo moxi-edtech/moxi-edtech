@@ -37,3 +37,30 @@ export function publicK12PlanDetails() {
     fiscal: `Emite facturas electrónicas: +${moeda(f)}/mês em qualquer plano.\nEssencial com fiscal: ${moeda(ESSENTIAL_BASE_KZ+f)}/mês · Profissional: ${moeda(PROFESSIONAL_BASE_KZ+f)}/mês.\nPagamento anual: 10 meses de gestão + 12 de fiscal.`,
   }
 }
+
+export type PublicK12Plan = 'essencial' | 'profissional' | 'premium'
+export const PUBLIC_K12_PLANS = ['essencial', 'profissional', 'premium'] as const
+
+/** Single public quote calculation for the website and WhatsApp. */
+export function commercialPlanQuote(baseMonthly: number, annualPaidMonths: number, annualBilling: boolean, includeFiscal: boolean) {
+  const fiscalMonthly = includeFiscal ? FISCAL_MONTHLY_KZ : 0
+  const monthlyTotal = baseMonthly + fiscalMonthly
+  const annualTotal = baseMonthly * annualPaidMonths + fiscalMonthly * 12
+  return { monthlyTotal, annualTotal, displayedMonthly: annualBilling ? Math.round(annualTotal / 12) : monthlyTotal, annualSavings: monthlyTotal * 12 - annualTotal }
+}
+
+export function quotePublicK12(plan: unknown, studentsInput: unknown, cycle: unknown, fiscal: unknown) {
+  if (!PUBLIC_K12_PLANS.includes(plan as PublicK12Plan) || (cycle !== 'mensal' && cycle !== 'anual') || (fiscal !== 'sim' && fiscal !== 'nao')) return null
+  const students = parseQuoteStudents(studentsInput)
+  if (students === null) return null
+  const requestedPlan = plan as PublicK12Plan
+  const recommendedPlan: PublicK12Plan =
+    requestedPlan === 'essencial' && students > ESSENTIAL_INCLUDED_STUDENTS
+      ? students <= PROFESSIONAL_INCLUDED_STUDENTS ? 'profissional' : 'premium'
+      : requestedPlan === 'profissional' && students > PROFESSIONAL_INCLUDED_STUDENTS
+      ? 'premium' : requestedPlan
+  const base = recommendedPlan === 'essencial' ? ESSENTIAL_BASE_KZ : recommendedPlan === 'profissional' ? PROFESSIONAL_BASE_KZ : premiumMonthlyQuote(students)
+  return { requestedPlan, plan: recommendedPlan, students, annual: cycle === 'anual', includeFiscal: fiscal === 'sim', ...commercialPlanQuote(base, K12_ANNUAL_PAID_MONTHS, cycle === 'anual', fiscal === 'sim') }
+}
+
+export const formatPublicKz = moeda

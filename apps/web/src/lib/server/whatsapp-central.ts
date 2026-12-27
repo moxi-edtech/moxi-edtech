@@ -7,7 +7,7 @@
 // identidade verificada, mailer). Ver docs/qa/WHATSAPP_CENTRAL_ATENDIMENTO.md.
 import { KLASSE_WHATSAPP_GRAPH_API_VERSION, normalizeAngolaWhatsappPhone, whatsappCloudConfig, isWhatsappCloudReady } from "./whatsapp-cloud";
 import { hashOpaqueToken } from "./whatsapp-reset";
-import { publicK12PlanDetails } from "../../../../../packages/commercial-pricing.mjs";
+import { publicK12PlanDetails, quotePublicK12, formatPublicKz } from "../../../../../packages/commercial-pricing.mjs";
 
 export type WhatsappCentralEnv = Record<string, string | undefined>;
 
@@ -190,12 +190,30 @@ export function centralPublicPlanDetails() {
 // --- router allowlist do endpoint Flow (contratos versionados) ---
 // Um endpoint serve reset (data_api_version 3.0) e Central (4.0). Qualquer
 // outra versao/ecra/acao e recusada de forma generica, sem executar nada.
+export function centralQuoteDetails(data: Record<string, unknown>) {
+  const quote = quotePublicK12(data.plano, data.alunos, data.periodo, data.fiscal);
+  if (!quote) return { titulo: "Confirma os dados", valor: "Número de alunos inválido ou opção por seleccionar.", detalhes: "Escolhe Simular novamente." };
+  const label = (id: string) => ({ essencial: "Essencial", profissional: "Profissional", premium: "Premium" })[id as "essencial" | "profissional" | "premium"];
+  const changed = quote.plan !== quote.requestedPlan;
+  const titulo = changed ? "Plano recomendado: " + label(quote.plan) : "Plano " + label(quote.plan);
+  const valor = formatPublicKz(quote.annual ? quote.annualTotal : quote.monthlyTotal) + (quote.annual ? "/ano" : "/mês");
+  const details = [
+    quote.students.toLocaleString("pt-PT") + " alunos · " + (quote.includeFiscal ? "Com facturação electrónica" : "Sem facturação electrónica"),
+    changed ? "O plano " + label(quote.requestedPlan) + " não cobre este número de alunos." : "",
+    quote.annual ? "Facturação anual · média de " + formatPublicKz(quote.displayedMonthly) + "/mês." : "",
+  ].filter(Boolean).join("\n");
+  return { titulo, valor, detalhes: details };
+}
+
 export type CentralRoute =
   | { kind: "ping" }
   | { kind: "home" }
   | { kind: "select_service"; service: CentralService }
   | { kind: "submit"; service: Exclude<CentralService, "recuperar_acesso" | "planos"> }
   | { kind: "planos_next"; service: "demonstracao" | "humano" | "formacao" }
+  | { kind: "quote_open" }
+  | { kind: "quote_submit" }
+  | { kind: "quote_next"; service: "demonstracao" | "humano" }
   | { kind: "primeiros_passos_next"; service: "formacao" | "humano" }
   | { kind: "reject" };
 
@@ -219,9 +237,15 @@ export function routeCentralPayload(payload: any): CentralRoute {
       : { kind: "reject" };
   }
   if (screen === "PLANOS") {
+    if (data.proximo === "simular") return {kind: "quote_open"};
     return data.proximo === "demonstracao" || data.proximo === "humano" || data.proximo === "formacao"
       ? { kind: "planos_next", service: data.proximo }
       : { kind: "reject" };
+  }
+  if (screen === "SIMULAR") return {kind:"quote_submit"};
+  if (screen === "SIMULACAO") {
+    if (data.proximo === "simular") return {kind:"quote_open"};
+    return data.proximo === "demonstracao" || data.proximo === "humano" ? {kind:"quote_next",service:data.proximo} : {kind:"reject"};
   }
   if (screen === "PRIMEIROS_PASSOS") {
     return data.proximo === "formacao" || data.proximo === "humano"

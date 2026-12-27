@@ -14,6 +14,7 @@
       "DONE"
     ],
     "PLANOS": [
+      "SIMULAR",
       "PRIMEIROS_PASSOS",
       "DEMO",
       "HUMANO",
@@ -31,6 +32,16 @@
     "DONE": [],
     "PRIMEIROS_PASSOS": [
       "FORMACAO",
+      "HUMANO",
+      "DONE"
+    ],
+    "SIMULAR": [
+      "SIMULACAO",
+      "DONE"
+    ],
+    "SIMULACAO": [
+      "SIMULAR",
+      "DEMO",
       "HUMANO",
       "DONE"
     ]
@@ -237,6 +248,10 @@
             "required": true,
             "data-source": [
               {
+                "id": "simular",
+                "title": "Simular preço"
+              },
+              {
                 "id": "formacao",
                 "title": "Primeiros passos"
               },
@@ -279,6 +294,158 @@
           "type": "string",
           "__example__": "Emite facturas electrónicas: +10.000 Kz/mês em qualquer plano.\nEssencial com fiscal: 90.000 Kz/mês · Profissional: 150.000 Kz/mês.\nPagamento anual: 10 meses de gestão + 12 de fiscal."
         }
+      }
+    },
+    {
+      "id": "SIMULAR",
+      "title": "Simular preço",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Quanto ficará o teu plano?"
+          },
+          {
+            "type": "TextInput",
+            "name": "alunos",
+            "label": "Número de alunos",
+            "required": true,
+            "input-type": "number"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "plano",
+            "label": "Plano",
+            "required": true,
+            "data-source": [
+              {
+                "id": "essencial",
+                "title": "Essencial"
+              },
+              {
+                "id": "profissional",
+                "title": "Profissional"
+              },
+              {
+                "id": "premium",
+                "title": "Premium"
+              }
+            ]
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "periodo",
+            "label": "Pagamento",
+            "required": true,
+            "data-source": [
+              {
+                "id": "mensal",
+                "title": "Mensal"
+              },
+              {
+                "id": "anual",
+                "title": "Anual"
+              }
+            ]
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "fiscal",
+            "label": "Incluir fiscal?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "sim",
+                "title": "Incluir"
+              },
+              {
+                "id": "nao",
+                "title": "Não incluir"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Calcular",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "alunos": "${form.alunos}",
+                "plano": "${form.plano}",
+                "periodo": "${form.periodo}",
+                "fiscal": "${form.fiscal}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "SIMULACAO",
+      "title": "O teu orçamento",
+      "terminal": false,
+      "data": {
+        "titulo": {
+          "type": "string",
+          "__example__": "Plano Profissional"
+        },
+        "valor": {
+          "type": "string",
+          "__example__": "150.000 Kz/mês"
+        },
+        "detalhes": {
+          "type": "string",
+          "__example__": "1.000 alunos · Com facturação electrónica"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.titulo}"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "${data.valor}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.detalhes}"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "proximo",
+            "label": "O que queres fazer?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "simular",
+                "title": "Simular novamente"
+              },
+              {
+                "id": "demonstracao",
+                "title": "Pedir demonstração"
+              },
+              {
+                "id": "humano",
+                "title": "Pedir informações"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Continuar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "proximo": "${form.proximo}"
+              }
+            }
+          }
+        ]
       }
     },
     {
