@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   CENTRAL_COPY, CENTRAL_DATA_API_VERSION, CENTRAL_GRAPH_API_VERSION,
-  centralIdempotencyKey, centralPublicPlanDetails, centralQuoteDetails, isCentralEntryIntent,
+  centralIdempotencyKey, centralPublicPlanDetails, centralQuoteDetails, isCentralExtraEnabled, centralTicketStatus, centralOnboardingStatus, parseCentralReference, parseCentralTrackingCode, isCentralEntryIntent,
   isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
   parseSuporteInput, routeCentralPayload,
 } from "../../src/lib/server/whatsapp-central";
@@ -112,7 +112,7 @@ test("Flow JSON 7.3/4.0 estrutural, sem precos hardcoded nem operacoes escolares
   assert.equal(flow.version, "7.3");
   assert.equal(flow.data_api_version, "4.0");
   const ids = flow.screens.map((s: any) => s.id);
-  assert.deepEqual(ids, ["HOME", "SUPORTE", "PLANOS", "SIMULAR", "SIMULACAO", "PRIMEIROS_PASSOS", "DEMO", "FORMACAO", "HUMANO", "DONE"]);
+  assert.deepEqual(ids, ["HOME", "SUPORTE", "PLANOS", "SIMULAR", "SIMULACAO", "PRIMEIROS_PASSOS", "DEMO", "FORMACAO", "HUMANO", "PEDIDO", "PEDIDO_ESTADO", "PEDIDO_AVALIAR", "ADESAO", "ADESAO_ESTADO", "DONE"]);
   for (const [from, tos] of Object.entries(flow.routing_model)) {
     assert.ok(ids.includes(from), from);
     for (const to of tos as string[]) assert.ok(ids.includes(to), to);
@@ -171,4 +171,23 @@ test("simulador público: preço do catálogo, capacidade e fiscal",()=>{
   assert.equal(centralQuoteDetails({plano:"premium",alunos:"2000",periodo:"anual",fiscal:"sim",amount_kz:1}).valor,"1.970.000 Kz/ano");
   assert.equal(centralQuoteDetails({plano:"premium",alunos:"-2",periodo:"mensal",fiscal:"sim"}).titulo,"Confirma os dados");
   for (const [screen,data,kind] of [["PLANOS",{proximo:"simular"},"quote_open"],["SIMULAR",{alunos:"500"},"quote_submit"],["SIMULACAO",{proximo:"simular"},"quote_open"]]) assert.equal(routeCentralPayload({version:"4.0",action:"data_exchange",screen,data}).kind,kind);
+});
+test("consulta e avaliação por serviço, entradas e estados fechados",()=>{
+  const env={...READY,WHATSAPP_CENTRAL_SUPORTE_ENABLED:"true",WHATSAPP_CENTRAL_FORMACAO_ENABLED:"true"};
+  assert.equal(isCentralExtraEnabled("tracking",env),false);
+  assert.equal(isCentralExtraEnabled("feedback",{...env,WHATSAPP_CENTRAL_TRACKING_ENABLED:"true"}),false);
+  assert.equal(isCentralExtraEnabled("onboarding_status",env),false);
+  assert.equal(isCentralExtraEnabled("tracking",{...env,WHATSAPP_CENTRAL_TRACKING_ENABLED:"true"}),true);
+  assert.equal(parseCentralReference(" kls-000001 "),"KLS-000001");
+  assert.equal(parseCentralReference("KLS-1"),null);
+  assert.equal(parseCentralTrackingCode("qa01-test-0001"),"QA01-TEST-0001");
+  assert.equal(parseCentralTrackingCode("https://app.klasse.ao/onboarding/acompanhar/QA01-TEST-0001"),null);
+  assert.equal(centralTicketStatus("resolvido"),"Resolvido");
+  assert.equal(centralTicketStatus("__proto__"),null);
+  const summary=centralOnboardingStatus("em_configuracao",[{step_code:"diagnostico",status:"concluido",owner_type:"escola"},{step_code:"planilhas",status:"pendente",owner_type:"escola",title:"internal"}]);
+  assert.equal(summary?.progresso,"1 de 2 etapas concluídas");
+  assert.equal(summary?.proxima,"Documentos da escola · A cargo da escola");
+  assert.equal(centralOnboardingStatus("cancelado",[]),null);
+  assert.equal(routeCentralPayload({version:"4.0",action:"data_exchange",screen:"HOME",data:{servico:"acompanhar_pedido"}}).kind,"tracking_open");
+  assert.equal(routeCentralPayload({version:"4.0",action:"data_exchange",screen:"PRIMEIROS_PASSOS",data:{proximo:"acompanhar"}}).kind,"onboarding_open");
 });

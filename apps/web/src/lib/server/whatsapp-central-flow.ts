@@ -7,7 +7,7 @@ import "server-only";
 import {
   CENTRAL_COPY, CENTRAL_GENERIC_FAILURE,
   CENTRAL_SERVICE_UNAVAILABLE, centralIdempotencyKey, centralLog,
-  centralPublicPlanDetails, centralQuoteDetails, isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
+  centralPublicPlanDetails, centralQuoteDetails, isCentralExtraEnabled, parseCentralReference, parseCentralTrackingCode, centralTicketStatus, centralOnboardingStatus, CENTRAL_TRACKING_UNAVAILABLE, CENTRAL_ONBOARDING_UNAVAILABLE, isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
   parseFormacaoInput, parseHumanoInput, parseSuporteInput,
   routeCentralPayload, sendCentralWhatsappPayload, whatsappCentralConfig,
   type CentralService,
@@ -19,7 +19,7 @@ import {
 import { issueFlowSession, resolvePhone } from "./whatsapp-reset-store";
 import {
   createCentralDemo, createCentralHandoff, createCentralTicket,
-  createCentralTraining, touchCentralSession,
+  createCentralTraining, touchCentralSession, readCentralTicketStatus, rateCentralTicket, readCentralOnboardingStatus,
   type CentralSession,
 } from "./whatsapp-central-store";
 import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer";
@@ -97,6 +97,33 @@ export async function handleCentralFlow(
 
   try {
     if (route.kind === "home") return screen("HOME");
+
+    if (route.kind === "tracking_open" || route.kind === "tracking_lookup" || route.kind === "rating_submit") {
+      if (!isCentralExtraEnabled("tracking")) return done(CENTRAL_SERVICE_UNAVAILABLE);
+      if (route.kind === "tracking_open") return screen("PEDIDO");
+      const ref=parseCentralReference(data.referencia);
+      if (!ref) return done(CENTRAL_TRACKING_UNAVAILABLE);
+      const sessionHash=hashOpaqueToken(flowToken);
+      if (route.kind === "rating_submit") {
+        if (data.nota==="saltar") return done("Obrigado pelo teu contacto.");
+        if (!isCentralExtraEnabled("feedback") || typeof data.nota!=="string" || !/^[1-5]$/.test(data.nota)) return done(CENTRAL_TRACKING_UNAVAILABLE);
+        const saved=await rateCentralTicket(sessionHash,ref,Number(data.nota));
+        return done(saved ? "Obrigado pela tua avaliação!" : CENTRAL_TRACKING_UNAVAILABLE);
+      }
+      const result=await readCentralTicketStatus(sessionHash,ref);
+      const status=centralTicketStatus(result?.status);
+      if (!status) return done(CENTRAL_TRACKING_UNAVAILABLE);
+      return screen(result?.status==="resolvido" && result?.rated===false && isCentralExtraEnabled("feedback") ? "PEDIDO_AVALIAR" : "PEDIDO_ESTADO",{referencia:ref,estado:status});
+    }
+    if (route.kind === "onboarding_open" || route.kind === "onboarding_lookup") {
+      if (!isCentralExtraEnabled("onboarding_status")) return done(CENTRAL_SERVICE_UNAVAILABLE);
+      if (route.kind === "onboarding_open") return screen("ADESAO");
+      const code=parseCentralTrackingCode(data.codigo);
+      if (!code) return done(CENTRAL_ONBOARDING_UNAVAILABLE);
+      const result=await readCentralOnboardingStatus(hashOpaqueToken(flowToken),code);
+      const details=centralOnboardingStatus(result?.status,result?.steps);
+      return details ? screen("ADESAO_ESTADO",details) : done(CENTRAL_ONBOARDING_UNAVAILABLE);
+    }
 
     if (route.kind === "quote_open" || route.kind === "quote_submit" || route.kind === "quote_next") {
       if (!isCentralServiceEnabled("planos")) return done(CENTRAL_SERVICE_UNAVAILABLE);
