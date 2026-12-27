@@ -8,8 +8,8 @@ import type { DirectorDigestPreference } from "./director-digest";
  * Esta lib só decide e constrói; o gatilho temporal é o mesmo job em falta
  * para os directores (Core/David), sem polling novo.
  *
- * Escalonamento declarado: marcos 7d → 3d → 1d → expirado, um e-mail
- * agrupado por professor/escola/trimestre/marco (idempotência estável).
+ * Escalonamento: 7d → 3d → 1d → hoje → expirado, um e-mail
+ * por professor, escola, período, prazo efectivo e marco.
  * Sem prazo real não há alerta; sem pendência não recebe; sem conta/e-mail
  * não se inventa destinatário. Sem nomes de alunos, só contagens.
  */
@@ -61,7 +61,9 @@ export type ProfessorDigestPlan = {
   subject: string | null;
   text: string | null;
   /** Marco do escalonamento quando envia. */
-  marco: "7d" | "3d" | "1d" | "expirado" | null;
+  marco: ProfessorDeadlineMarco | null;
+  /** Chaves anteriores sem prazo, avaliadas por data/evidência no job. */
+  previousDeadline?: { keys: string[]; effectiveDeadline: string; marco: ProfessorDeadlineMarco };
 };
 
 const TURNO_NOME: Record<string, string> = {
@@ -100,8 +102,11 @@ export function formatAlunosSemNotas(p: ProfessorPendencia): string {
   return "alunos com notas por lançar: por apurar";
 }
 
-function marcoForDays(days: number): ProfessorDigestPlan["marco"] {
+export type ProfessorDeadlineMarco = "7d" | "3d" | "1d" | "hoje" | "expirado";
+
+export function professorDeadlineMarco(days: number): ProfessorDeadlineMarco | null {
   if (days < 0) return "expirado";
+  if (days === 0) return "hoje";
   if (days <= 1) return "1d";
   if (days <= 3) return "3d";
   if (days <= 7) return "7d";
@@ -147,8 +152,19 @@ export function planProfessorDigest(args: {
     .filter((d): d is number => d !== null);
   if (daysList.length === 0) return no("sem_prazo");
   const days = Math.min(...daysList);
-  const marco = marcoForDays(days);
+  const marco = professorDeadlineMarco(days);
   if (!marco) return no("fora_da_janela");
+  const effectiveDeadline = mine.find(p =>
+    academicDaysToDeadline(p.prazoEfectivoEm, args.todayLuanda) === days)?.prazoEfectivoEm;
+  if (!effectiveDeadline) return no("sem_prazo");
+  const deadlineInstant = new Date(effectiveDeadline);
+  if (!Number.isFinite(deadlineInstant.getTime())) return no("sem_prazo");
+  const deadlineKey = deadlineInstant.toISOString();
+  // Antes deste ajuste o último dia também era identificado por "1d".
+  const previousMarco = marco === "hoje" ? "1d" : marco;
+  const prefix = `professor-digest:${args.escolaId}:${args.professorId}`;
+  const legacyIdempotencyKey = `${prefix}:${args.trimestre}:${previousMarco}`;
+  const previousPeriodKey = `${prefix}:${args.periodoId ?? args.trimestre}:${previousMarco}`;
 
   // Assunto deriva do prazo efectivo (antes: template fixo «em 3 dias»
   // para os marcos 7/3/1, contradizendo o corpo).
@@ -170,11 +186,12 @@ export function planProfessorDigest(args: {
   return {
     send: true,
     reason: "enviar",
-    idempotencyKey: args.periodoId
-      ? `professor-digest:${args.escolaId}:${args.professorId}:${args.periodoId}:${marco}`
-      : `professor-digest:${args.escolaId}:${args.professorId}:${args.trimestre}:${marco}`,
-    legacyIdempotencyKey:
-      `professor-digest:${args.escolaId}:${args.professorId}:${args.trimestre}:${marco}`,
+    idempotencyKey: `${prefix}:${args.periodoId ?? args.trimestre}:${marco}:prazo:${deadlineKey}`,
+    legacyIdempotencyKey,
+    previousDeadline: {
+      keys: [...new Set([previousPeriodKey, legacyIdempotencyKey])],
+      effectiveDeadline, marco,
+    },
     professorId: args.professorId,
     to: email,
     subject: academicSubject({
@@ -182,9 +199,7 @@ export function planProfessorDigest(args: {
       trimestre: args.trimestre,
       pautasPorConcluir: mine.length,
       turmasPorConcluir: args.turmasPorConcluir,
-      prazoEfectivoEm: mine.find((p) =>
-        academicDaysToDeadline(p.prazoEfectivoEm, args.todayLuanda) === days)
-        ?.prazoEfectivoEm ?? null,
+      prazoEfectivoEm: effectiveDeadline,
       todayLuanda: args.todayLuanda,
       prorrogado: mine.some((p) => p.prorrogado),
       prazoOfertaEspecifica: mine.some((p) => p.prazoOfertaEspecifica),
