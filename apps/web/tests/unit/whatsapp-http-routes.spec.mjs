@@ -24,7 +24,7 @@ function compile(url){
  if(spec.startsWith("node:"))return node;
  let target=boundary.get(spec);
  if(!target&&spec.startsWith("@/lib/server/"))target=compile(new URL(spec.slice(2)+".ts",root));
- if(!target&&spec.startsWith("."))target=compile(new URL(spec+".ts",url));
+ if(!target&&spec.startsWith("."))target=compile(new URL(spec.endsWith(".mjs")?spec.replace(/\.mjs$/,".mts"):spec+".ts",url));
  assert.ok(target,"unexpected import: "+spec);
  return ctx.factory.updateImportDeclaration(node,node.modifiers,node.importClause,ctx.factory.createStringLiteral(target),node.attributes);
  }

@@ -3,7 +3,7 @@ import { missingCourseSchema } from "@/lib/crm/missing-course";
 import { schoolContactsSchema } from "@/lib/crm/school-contacts";
 import { NextResponse } from "next/server";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
-import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../../packages/commercial-pricing";
+import { parseQuoteStudents, premiumMonthlyQuote } from "../../../../../../packages/commercial-pricing.mjs";
 import { validarTerritorioEscola } from "@/lib/documentos/escolaTerritorio";
 
 export const dynamic = "force-dynamic";
