@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {campaignMetadata, issueConfirmation,readConfirmation,confirmationPath,confirmationCookie} from '../app/lib/lead-confirmation'
 import {commercialHref} from '../app/lib/commercial-attribution'
-import {conversionPayload,selectConversionLabel} from '../app/lib/google-ads'
+import {adsBootstrap,adsTagId,conversionPayload,expiredAdsCookies,selectConversionLabel} from '../app/lib/google-ads'
 const secret='test-secret-012345678901234567890123456789',now=1800000000000
 const id='00000000-0000-4000-8000-000000000101'
 const raw=(c:string,k:string)=>c.split(';')[0].slice(k.length+1)
@@ -40,4 +40,37 @@ test('missing or duplicated secondary conversion label never counts diagnosis as
  assert.equal(selectConversionLabel('diagnostico','primary',undefined),undefined)
  assert.equal(selectConversionLabel('diagnostico','primary','primary'),undefined)
  assert.equal(selectConversionLabel('diagnostico','primary','secondary'),'secondary')
+})
+
+function runBootstrap(saved:string|null|Error){
+ const appended:{src?:string}[]=[],w:{dataLayer?:ArrayLike<unknown>[],localStorage:object}={localStorage:{getItem:()=>{if(saved instanceof Error)throw saved;return saved}}}
+ const d={createElement:()=>({}),head:{appendChild:(s:{src?:string})=>{appended.push(s)}}}
+ new Function('window','document',adsBootstrap('AW-123456'))(w,d)
+ return {calls:(w.dataLayer??[]).map(a=>Array.from(a)),appended}
+}
+test('Google tag loads without a choice but consent is denied first',()=>{
+ for(const saved of [null,'denied',new Error('storage blocked')]){
+  const {calls,appended}=runBootstrap(saved)
+  assert.deepEqual(calls[0],['consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied'}])
+  assert.deepEqual(calls[1],['set','ads_data_redaction',true])
+  assert.equal(calls.some(c=>c[1]==='update'),false)
+  assert.equal(appended[0].src,'https://www.googletagmanager.com/gtag/js?id=AW-123456')
+ }
+})
+test('saved permission is applied before config and never enables personalisation',()=>{
+ const {calls}=runBootstrap('granted')
+ const update=calls.findIndex(c=>c[1]==='update'),config=calls.findIndex(c=>c[0]==='config')
+ assert.ok(update>0&&update<config)
+ assert.deepEqual(calls[update][2],{ad_storage:'granted',ad_user_data:'granted',ad_personalization:'denied',analytics_storage:'denied'})
+})
+test('no tag without a valid ID and at least one valid label',()=>{
+ assert.equal(adsTagId(undefined,'demo'),null)
+ assert.equal(adsTagId("AW-1');alert(1)//",'demo'),null)
+ assert.equal(adsTagId('AW-123456'),null)
+ assert.equal(adsTagId('AW-123456',undefined,'diag'),'AW-123456')
+})
+
+test('withdrawing permission expires only Google Ads cookies',()=>{
+ assert.deepEqual(expiredAdsCookies('a=1; _gcl_au=x; b=2','www.klasse.ao'),['_gcl_au=; Max-Age=0; Path=/','_gcl_au=; Max-Age=0; Path=/; Domain=www.klasse.ao','_gcl_au=; Max-Age=0; Path=/; Domain=klasse.ao'])
+ assert.deepEqual(expiredAdsCookies('a=1','klasse.ao'),[])
 })

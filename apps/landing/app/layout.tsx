@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { GoogleAdsConsent } from './components/landing/GoogleAdsConsent'
 import { SchemaMarkup } from './components/landing/SchemaMarkup'
 
+import { adsBootstrap, adsTagId } from './lib/google-ads'
 import { SITE_URL, publicPages } from './data/seo'
 import './globals.css'
 
@@ -27,6 +28,12 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 }
 
+const adsId = adsTagId(
+  process.env.NEXT_PUBLIC_GOOGLE_ADS_ID,
+  process.env.NEXT_PUBLIC_GOOGLE_ADS_DEMO_LABEL,
+  process.env.NEXT_PUBLIC_GOOGLE_ADS_DIAGNOSIS_LABEL,
+)
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="pt-AO">
@@ -37,6 +44,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <link rel="icon" href="/logo-klasse.png" type="image/png" />
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <SchemaMarkup />
+        {adsId ? <script dangerouslySetInnerHTML={{ __html: adsBootstrap(adsId) }} /> : null}
       </head>
       <body className={`${manrope.variable} ${sora.variable}`}>
         {children}
