@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { NO_STORE_HEADERS } from "@/lib/server/whatsapp-reset";
 import {
-  cobrancaLog, isCobrancaProviderReady, parsePaymentWebhookEvent,
+  cobrancaLog, isCobrancaWebhookReady, parsePaymentWebhookEvent,
   verifyPaymentWebhookSignature, whatsappCobrancaConfig,
 } from "@/lib/server/whatsapp-cobranca";
 import { confirmCobrancaWebhook } from "@/lib/server/whatsapp-cobranca-store";
@@ -9,9 +9,9 @@ import { confirmCobrancaWebhook } from "@/lib/server/whatsapp-cobranca-store";
 // Webhook do banco/gateway (entidade/referencia). Unica via que marca a
 // mensalidade como paga: assinatura HMAC + referencia + valor exacto,
 // idempotente por referencia/evento na RPC. Sem fornecedor configurado:
-// 503 e nada e confirmado. Contrato: docs/qa/WHATSAPP_COBRANCA_FLOW.md.
+// 503 se faltar segredo de assinatura. Desligar novas referências não recusa as anteriores. Contrato: docs/qa/WHATSAPP_COBRANCA_FLOW.md.
 export async function POST(req: Request) {
-  if (!isCobrancaProviderReady()) {
+  if (!isCobrancaWebhookReady()) {
     return NextResponse.json({ ok: false, skipped: "disabled" },
       { status: 503, headers: NO_STORE_HEADERS });
   }

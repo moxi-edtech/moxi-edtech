@@ -211,11 +211,27 @@ async function runJob(req: Request) {
 
       const actions = await excludeClaimedGradeDeadlineActions(planned, async keys => {
         const { data: claimed, error: claimsError } = await admin
-          .from("grade_deadline_dispatch_log").select("idempotency_key")
+          .from("grade_deadline_dispatch_log").select("idempotency_key, created_at")
           .eq("escola_id", escolaId).in("idempotency_key", keys);
         // Não se pode assumir "nenhum já enviado" se a leitura falhar.
         if (claimsError) throw new Error("grade_deadline_claims_unavailable");
-        return (claimed ?? []).map((r: any) => String(r.idempotency_key));
+        // Consultar apenas eventos candidatos (inclusive enqueue cujo claim
+        // falhou), sem ler corpo, destinatários ou histórico não relacionado.
+        const professorKeys = keys.filter(key => key.startsWith("professor-digest:"));
+        const { data: queued, error: queuedError } = professorKeys.length
+          ? await admin.from("outbox_events")
+              .select("idempotency_key, created_at, status, effective_deadline:payload->report->>prazoEfectivoEm")
+              .eq("escola_id", escolaId).eq("event_type", "grade_deadline_digest_email")
+              .in("idempotency_key", professorKeys)
+          : { data: [], error: null };
+        if (queuedError) throw new Error("grade_deadline_claims_unavailable");
+        const queuedKeys = new Set((queued ?? []).map((r: any) => String(r.idempotency_key)));
+        return [
+          ...(claimed ?? []).filter((r: any) => !queuedKeys.has(String(r.idempotency_key)))
+            .map((r: any) => ({key: String(r.idempotency_key), createdAt: r.created_at})),
+          ...(queued ?? []).map((r: any) => ({key: String(r.idempotency_key),
+            createdAt: r.created_at, effectiveDeadline: r.effective_deadline, status:r.status})),
+        ];
       });
       // Gate/opt-in relidos imediatamente antes de enfileirar: quem
       // desligou entre o snapshot e o envio não recebe.
