@@ -6,7 +6,7 @@ export const metadata = pageMetadata('/diagnostico')
 
 export default function Page() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#F5F0E8] flex items-center justify-center">Carregando...</div>}>
+    <Suspense fallback={<div className="min-h-screen bg-[#F5F0E8] flex items-center justify-center">A carregar...</div>}>
       <DiagnosisPageClient />
     </Suspense>
   )
