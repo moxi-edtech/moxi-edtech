@@ -15,9 +15,6 @@ export async function POST(req: Request) {
   if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), c.appSecret)) {
     return new Response("signature", { status: 432, headers: NO_STORE_HEADERS });
   }
-  if (!isWhatsappResetReady()) {
-    return new Response("disabled", { status: 503, headers: NO_STORE_HEADERS });
-  }
   let decrypted: ReturnType<typeof decryptFlowRequest>;
   try { decrypted = decryptFlowRequest(JSON.parse(raw), c.flowPrivateKeyPem); }
   catch { return new Response("decrypt", { status: 421, headers: NO_STORE_HEADERS }); }
@@ -26,11 +23,16 @@ export async function POST(req: Request) {
     status: 200, headers: { "Content-Type": "text/plain", ...NO_STORE_HEADERS },
   });
 
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return reply(DONE);
   if (payload.action === "ping") return reply({ data: { status: "active" } });
+  if (payload.version !== "3.0") return reply(DONE);
+  if (!isWhatsappResetReady()) {
+    return new Response("disabled", { status: 503, headers: NO_STORE_HEADERS });
+  }
   if (payload.action === "INIT" || payload.action === "BACK") {
     return reply({ screen: "CONFIRM", data: {} });
   }
-  if (payload.action !== "data_exchange") return reply(DONE);
+  if (payload.action !== "data_exchange" || payload.screen !== "CONFIRM" || payload.data?.confirm !== true) return reply(DONE);
 
   // E02/E03: flow_token opaco, uso unico na RPC; emissao revalida E01.
   // Replay da confirmacao = sessao ja usada = DONE generico, sem 2o token.
