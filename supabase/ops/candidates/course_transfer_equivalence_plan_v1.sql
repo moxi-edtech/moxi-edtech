@@ -149,15 +149,27 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION internal.course_transfer_plan_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Explicit legacy Director-Geral role, with a live institutional decision.
+-- No grant for plain finance/teacher roles; no generic super-admin fallback.
+CREATE OR REPLACE FUNCTION internal.course_transfer_actor_v1(p_school uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path TO '' AS $$
+  SELECT auth.uid() IS NOT NULL AND public.klasse_auth_session_live() IS TRUE
+   AND public.current_tenant_escola_id() IS NOT DISTINCT FROM p_school
+   AND coalesce(public.user_has_role_in_school(p_school,ARRAY['diretor','diretor_pedagogico','admin','admin_escola','staff_admin','admin_financeiro']),false)
+   AND EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_school AND eu.user_id=auth.uid()
+      AND (eu.papel IN('diretor','diretor_pedagogico','admin','admin_escola','staff_admin')
+        OR (eu.papel='admin_financeiro'
+          AND public.klasse_institutional_membership_authority(p_school)->>'membership_role'='admin_financeiro'
+          AND public.klasse_institutional_membership_authority(p_school)->>'portal'='operacoes')))
+$$;
+REVOKE ALL ON FUNCTION internal.course_transfer_actor_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
 -- The public reader derives authority from live institutional school membership.
 CREATE OR REPLACE FUNCTION public.preview_course_transfer_v1(p_escola_id uuid,p_matricula_id uuid,p_turma_destino_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE plan jsonb; origin_id uuid; ano int;
 BEGIN
-  IF auth.uid() IS NULL OR public.klasse_auth_session_live() IS NOT TRUE
-    OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
-    OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['diretor','diretor_pedagogico','admin','admin_escola','staff_admin']),false)
-    OR NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid() AND eu.papel IN('diretor','diretor_pedagogico','admin','admin_escola','staff_admin'))
+  IF NOT coalesce(internal.course_transfer_actor_v1(p_escola_id),false)
     THEN RAISE EXCEPTION 'Sem autorização para conciliar mudança de curso' USING ERRCODE='42501'; END IF;
   SELECT turma_id,ano_letivo INTO origin_id,ano FROM public.matriculas
     WHERE escola_id=p_escola_id AND id=p_matricula_id;
