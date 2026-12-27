@@ -1,4 +1,6 @@
 import { pageMetadata } from '../../data/seo'
+import { FeaturePage, FeatureRows, FeatureText } from '../../components/landing/FeaturePage'
+import s from '../../components/landing/FeaturePage.module.css'
 
 export const metadata = pageMetadata('/sistema-de-gestao-escolar')
 
@@ -14,47 +16,26 @@ const areas = [
 
 export default function SistemaGestaoEscolarPage() {
   return (
-    <section className="seo-page">
-      <div className="container">
-        <div className="seo-header">
-          <div className="sec-eyebrow">KLASSE</div>
-          <h1 className="sec-title">Sistema de gestão escolar, financeira e fiscal em Angola</h1>
-          <p className="sec-sub">A gestão completa da sua escola numa única plataforma, com informação organizada para a direcção, a secretaria, os professores e as famílias.</p>
-          <div className="seo-actions">
-            <a className="btn-p" href="/#onboarding">Pedir demonstração</a>
-            <a className="btn-s" href="/#precos">Conhecer os planos</a>
-          </div>
-        </div>
-        <div className="seo-block">
-          <h2 className="seo-title">Da matrícula ao fecho do trimestre</h2>
-          <p className="seo-text">O KLASSE foi pensado para a rotina das escolas em Angola. Organize alunos, turmas, horários, matrículas e avaliações, acompanhe propinas e pagamentos e prepare a documentação escolar sem depender de folhas de cálculo dispersas.</p>
-          <div className="seo-grid">
-            {areas.map((area) => (
-              <div key={area.href} className="seo-card">
-                <h3 className="seo-card-title"><a href={area.href}>{area.title}</a></h3>
-                <p className="seo-card-text">{area.text}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="seo-block">
-          <h2 className="seo-title">Informação certa para cada equipa</h2>
-          <div className="seo-grid">
-            <div className="seo-card"><h3 className="seo-card-title">Direcção</h3><p className="seo-card-text">Acompanhe a situação académica e financeira, identifique pendências e tome decisões com dados da própria escola.</p></div>
-            <div className="seo-card"><h3 className="seo-card-title">Secretaria e financeiro</h3><p className="seo-card-text">Trate dos processos dos alunos, documentos, propinas e recebimentos sem repetir o trabalho em vários sistemas.</p></div>
-            <div className="seo-card"><h3 className="seo-card-title">Professores e famílias</h3><p className="seo-card-text">Os professores lançam notas e presenças, e os alunos e encarregados acompanham o percurso escolar nos seus portais.</p></div>
-          </div>
-        </div>
-        <div className="seo-block">
-          <h2 className="seo-title">Comece com acompanhamento</h2>
-          <p className="seo-text">A nossa equipa apoia a configuração, a organização dos dados e a formação inicial da escola. Consulte os planos e fale connosco sobre as necessidades da sua instituição.</p>
-          <div className="seo-actions"><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/diagnostico">Agendar diagnóstico</a></div>
-        </div>
-        <div className="seo-block">
-          <h2 className="seo-title">Guias para a sua escola</h2>
-          <p className="seo-text"><a href="/ebook">Guia de matrículas</a> · <a href="/ebook/futuro">O futuro da educação em Angola</a> · <a href="/escola-moderna">Escola moderna e portal do aluno</a></p>
-        </div>
-      </div>
-    </section>
+    <FeaturePage
+      scene="director"
+      title="Sistema de gestão escolar, financeira e fiscal em Angola"
+      lead="A mesma informação para a direcção, a secretaria, os professores e as famílias."
+      actions={<><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      rowsTitle="Da matrícula ao fecho do trimestre"
+      rows={areas}
+    >
+      <section className={s.section}>
+        <h2>O que cada pessoa encontra</h2>
+        <FeatureRows rows={[
+          { title: 'Direcção', text: 'Acompanha a situação académica e financeira e decide com dados da própria escola.' },
+          { title: 'Secretaria e financeiro', text: 'Trata dos processos dos alunos, documentos, propinas e recebimentos sem repetir o trabalho em vários sistemas.' },
+          { title: 'Professores e famílias', text: 'Os professores lançam notas e presenças. Os alunos e encarregados acompanham o percurso escolar nos seus portais.' },
+        ]} />
+      </section>
+      <FeatureText title="Comece com acompanhamento">
+        <p>A nossa equipa apoia a configuração, a organização dos dados e a formação inicial da escola. Se não sabe por onde começar, faça o <a href="/diagnostico">diagnóstico de cinco perguntas</a>.</p>
+        <p>Guias para a sua escola: <a href="/ebook">matrículas</a>, <a href="/ebook/futuro">o futuro da educação em Angola</a> e <a href="/escola-moderna">escola moderna e portal do aluno</a>.</p>
+      </FeatureText>
+    </FeaturePage>
   )
 }

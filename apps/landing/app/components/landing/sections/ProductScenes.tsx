@@ -14,12 +14,13 @@ type SceneVideoProps = {
 }
 
 /** Plays once when it comes into view. With reduced motion it shows the last frame, still. */
-function useSceneVideo({ name, label, width, height }: SceneVideoProps) {
+export function useSceneVideo({ name, label, width, height }: SceneVideoProps) {
   const ref = useRef<HTMLVideoElement>(null)
   const near = useInView(ref, { once: true, margin: '600px 0px' })
   const inView = useInView(ref, { once: true, amount: 0.6 })
   const reducedMotion = useReducedMotion()
   const [played, setPlayed] = useState(false)
+  const [blocked, setBlocked] = useState(false)
   // Set after mount: the server cannot know the preference, and React does not patch mismatched attributes.
   const [still, setStill] = useState(false)
 
@@ -30,7 +31,9 @@ function useSceneVideo({ name, label, width, height }: SceneVideoProps) {
     if (!video) return
     video.currentTime = 0
     // Autoplay can be refused (e.g. low power mode); the button still works.
-    void video.play().catch(() => undefined)
+    void video.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'NotAllowedError') setBlocked(true)
+    })
   }, [])
 
   useEffect(() => {
@@ -54,7 +57,10 @@ function useSceneVideo({ name, label, width, height }: SceneVideoProps) {
     />
   )
 
-  return { video, played, play }
+  /** The scene will not start (or restart) by itself, so the visitor needs a button. */
+  const needsButton = played || blocked || still
+
+  return { video, played, needsButton, play }
 }
 
 function CashScene() {
