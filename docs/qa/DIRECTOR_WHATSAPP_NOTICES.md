@@ -51,3 +51,6 @@ Leitura Cloudflare comprovou que o Worker **já existente** `klasse-jobs-cron` e
 
 ## 27/12, 18:55 UTC — CI regression fix
 Webpack now builds Command Center Explorer successfully after the ESM fix. Portal unit suite found one residual test harness path that forced every `.mjs` import to the removed `.mts` file. The harness now loads the actual `.mjs` used in production without rewriting it; no code/pricing changes. Full suite rerun on exact new SHA.
+
+## 27/12, 18:59 UTC — prova positiva financeira
+`scripts/qa/director-finance-snapshot-synthetic.mjs` gera uma única transacção rollback com schema isolado QA (o corpo exacto do candidato, alterando só nomes dos schemas). Executado exclusivamente no projeto `klasse-homologacao` e resultado `DIRECTOR_FINANCE_SYNTHETIC_PARITY_OK`, `zero_residue=true`. Dados fictícios: duas linhas do Radar e total exactamente paritário, origem de outra escola não interfere; ACL anon/authenticated proibida, divergência de montante e contagem, dados stale/de outro dia, dois anos activos e MV não populada suprimidos. As MVs reais **não foram refrescadas, alteradas ou lidas pelo cenário sintético**. Não equivale à certificação de dados reais, nem ao teste concorrente.
