@@ -65,7 +65,7 @@
               },
               {
                 "id": "planos",
-                "title": "Planos e subscrições"
+                "title": "Planos e informações"
               },
               {
                 "id": "demonstracao",
@@ -150,7 +150,7 @@
           {
             "type": "TextArea",
             "name": "descricao",
-            "label": "Descrição do problema",
+            "label": "O que aconteceu?",
             "required": true
           },
           {
@@ -171,7 +171,7 @@
     },
     {
       "id": "PLANOS",
-      "title": "Planos e subscrições",
+      "title": "Planos e informações",
       "terminal": false,
       "layout": {
         "type": "SingleColumnLayout",
@@ -258,7 +258,7 @@
           {
             "type": "Dropdown",
             "name": "alunos_faixa",
-            "label": "Número aproximado de alunos",
+            "label": "Número de alunos",
             "required": true,
             "data-source": [
               {
@@ -282,7 +282,7 @@
           {
             "type": "Dropdown",
             "name": "horario",
-            "label": "Horário preferido para contacto",
+            "label": "Horário preferido",
             "required": true,
             "data-source": [
               {
@@ -380,7 +380,7 @@
           {
             "type": "TextInput",
             "name": "participantes",
-            "label": "Número aproximado de participantes",
+            "label": "Participantes",
             "required": false,
             "input-type": "text"
           },
