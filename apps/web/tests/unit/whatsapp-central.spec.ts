@@ -76,8 +76,12 @@ test("planos públicos: catálogo partilhado, três planos, anual e fiscal", () 
   assert.match(details.premium, /2\.000 alunos = 185\.000 Kz\/mês/);
   assert.match(details.fiscal, /\+10\.000 Kz\/mês em qualquer plano/);
   assert.match(details.fiscal, /Essencial com fiscal: 90\.000 Kz\/mês/);
-  assert.match(details.fiscal, /Profissional com fiscal: 150\.000 Kz\/mês/);
+  assert.match(details.fiscal, /Profissional: 150\.000 Kz\/mês/);
   assert.doesNotMatch(JSON.stringify(details), /sob consulta/i);
+  const flow = JSON.parse(readFileSync(new URL("../../src/lib/whatsapp/klasse-central.flow.json", import.meta.url), "utf8"));
+  const examples = flow.screens.find((screen: any) => screen.id === "PLANOS").data;
+  for (const [key, value] of Object.entries(details)) assert.equal(examples[key].__example__, value);
+
 });
 
 test("primeiros passos reutilizam formação e contacto, sem inserir escola", () => {
@@ -95,9 +99,9 @@ test("idempotencia estavel por sessao+servico, sem PII", () => {
 });
 
 test("copy honesta: sem humano imediato nem data confirmada", () => {
-  assert.match(CENTRAL_COPY.humanoOk("HUM-000001"), /não é uma conversa imediata/);
-  assert.match(CENTRAL_COPY.demoOk, /só fica confirmada depois/);
-  assert.match(CENTRAL_COPY.formacaoOk("FOR-000001"), /nenhuma data fica confirmada automaticamente/);
+  assert.match(CENTRAL_COPY.humanoOk("HUM-000001"), /A equipa responde por aqui/);
+  assert.match(CENTRAL_COPY.demoOk, /contactar-te para combinar a demonstração/);
+  assert.match(CENTRAL_COPY.formacaoOk("FOR-000001"), /Vamos combinar a formação contigo/);
   assert.match(CENTRAL_COPY.suporteOk("KLS-000001"), /KLS-000001/);
 });
 

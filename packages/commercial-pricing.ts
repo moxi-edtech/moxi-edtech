@@ -31,9 +31,9 @@ const anual = (n: number) => moeda(n * K12_ANNUAL_PAID_MONTHS) + '/ano'
 export function publicK12PlanDetails() {
   const f = FISCAL_MONTHLY_KZ
   return {
-    essencial: `${moeda(ESSENTIAL_BASE_KZ)}/mês · ${anual(ESSENTIAL_BASE_KZ)}.\nAté ${ESSENTIAL_INCLUDED_STUDENTS} alunos e 10 utilizadores de gestão. Matrículas, notas, presenças, propinas, recibos, horários e documentos escolares. Apoio por e-mail.`,
-    profissional: `${moeda(PROFESSIONAL_BASE_KZ)}/mês · ${anual(PROFESSIONAL_BASE_KZ)}.\nAté 1.500 alunos e 30 utilizadores de gestão. Tudo do Essencial, partilha de documentos, histórico escolar e apoio por e-mail e conversa.`,
-    premium: `Desde ${moeda(PREMIUM_BASE_KZ)}/mês até 1.500 alunos; mais ${moeda(PREMIUM_EXTRA_STUDENT_KZ)}/mês por aluno adicional. Exemplo: 2.000 alunos = ${moeda(premiumMonthlyQuote(2000))}/mês ou ${anual(premiumMonthlyQuote(2000))}. Utilizadores de gestão ilimitados, várias unidades escolares e apoio dedicado.`,
-    fiscal: `Facturação electrónica da escola: +${moeda(f)}/mês em qualquer plano. Essencial com fiscal: ${moeda(ESSENTIAL_BASE_KZ+f)}/mês; Profissional com fiscal: ${moeda(PROFESSIONAL_BASE_KZ+f)}/mês. Premium: soma-se o mesmo valor à mensalidade calculada. No plano anual, pagam-se 10 meses da gestão escolar e 12 meses da facturação electrónica. A equipa confirma a disponibilidade e a activação fiscal.`,
+    essencial: `${moeda(ESSENTIAL_BASE_KZ)}/mês · ${anual(ESSENTIAL_BASE_KZ)}.\nAté ${ESSENTIAL_INCLUDED_STUDENTS} alunos · 10 utilizadores de gestão.\nMatrículas, notas, presenças, propinas, recibos, horários e documentos. Apoio por e-mail.`,
+    profissional: `${moeda(PROFESSIONAL_BASE_KZ)}/mês · ${anual(PROFESSIONAL_BASE_KZ)}.\nAté 1.500 alunos · 30 utilizadores de gestão.\nTudo do Essencial, mais partilha de documentos e histórico escolar. Apoio por e-mail e conversa.`,
+    premium: `Desde ${moeda(PREMIUM_BASE_KZ)}/mês · ${moeda(PREMIUM_EXTRA_STUDENT_KZ)}/mês por aluno adicional acima de 1.500.\n2.000 alunos = ${moeda(premiumMonthlyQuote(2000))}/mês · ${anual(premiumMonthlyQuote(2000))}.\nUtilizadores de gestão ilimitados, várias unidades e apoio dedicado.`,
+    fiscal: `Emite facturas electrónicas: +${moeda(f)}/mês em qualquer plano.\nEssencial com fiscal: ${moeda(ESSENTIAL_BASE_KZ+f)}/mês · Profissional: ${moeda(PROFESSIONAL_BASE_KZ+f)}/mês.\nPagamento anual: 10 meses de gestão + 12 de fiscal.`,
   }
 }

@@ -80,7 +80,7 @@ export function isCentralEntryIntent(text: string | null | undefined): boolean {
 }
 
 export const CENTRAL_ENTRY_HINT =
-  "Olá, aqui é a Central de Atendimento KLASSE. Escreve «ajuda» para veres as opções: recuperar acesso, apoio ao cliente, primeiros passos, planos e informações, demonstração ou falar com a nossa equipa.";
+  "Olá! Escreve «ajuda» para veres como podemos ajudar.";
 
 export const CENTRAL_GENERIC_FAILURE =
   "Não conseguimos registar o pedido neste momento. Tenta novamente dentro de alguns minutos. Se o problema continuar, escreve «ajuda» para recomeçar.";
@@ -92,19 +92,19 @@ export const CENTRAL_SERVICE_UNAVAILABLE =
 // API hoje) nem confirmacao automatica de data.
 export const CENTRAL_COPY = {
   suporteOk: (ref: string) =>
-    `Pedido de suporte registado. A tua referência é ${ref}. A equipa KLASSE vai analisar e responder neste número. Guarda a referência para qualquer contacto sobre este pedido.`,
+    `Pedido recebido! Referência: ${ref}. Respondemos por aqui.`,
   demoOk:
-    "Pedido de demonstração registado. A nossa equipa comercial vai entrar em contacto neste número para combinar o melhor momento. A data só fica confirmada depois desse contacto.",
+    "Pedido recebido! Vamos contactar-te para combinar a demonstração.",
   demoExisting:
-    "Já existe um pedido em curso associado a este número. A nossa equipa comercial vai entrar em contacto neste número; não precisas de repetir o pedido.",
+    "Já recebemos o teu pedido. Entraremos em contacto por aqui.",
   formacaoOk: (ref: string) =>
-    `Pedido de formação registado. A tua referência é ${ref}. Vamos entrar em contacto para combinar formato e data; nenhuma data fica confirmada automaticamente.`,
+    `Pedido recebido! Referência: ${ref}. Vamos combinar a formação contigo.`,
   humanoOk: (ref: string) =>
-    `Pedido registado. A tua referência é ${ref}. A nossa equipa vai responder neste número assim que estiver disponível — não é uma conversa imediata. Se for urgente, regista também um pedido de suporte técnico em «ajuda».`,
+    `Pedido recebido! Referência: ${ref}. A equipa responde por aqui.`,
   humanoExisting: (ref: string) =>
-    `Já tens um pedido de contacto em curso, referência ${ref}. A nossa equipa vai responder neste número assim que estiver disponível; não precisas de repetir.`,
+    `Já recebemos o teu pedido. Referência: ${ref}.`,
   recuperarAcesso:
-    "Se este número estiver ligado a uma conta KLASSE, vais receber os passos para redefinir a senha. Se não receberes, usa a recuperação por e-mail ou fala com a secretaria da tua escola.",
+    "Se este número estiver ligado à tua conta, recebes os passos para recuperar o acesso. Também podes recuperar por e-mail.",
 } as const;
 
 // --- catalogos fechados (allowlist; cliente nunca inventa categoria) ---
