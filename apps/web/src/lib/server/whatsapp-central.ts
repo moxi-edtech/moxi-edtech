@@ -203,6 +203,7 @@ export function centralQuoteDetails(data: Record<string, unknown>) {
     quote.students.toLocaleString("pt-PT") + " alunos · " + (quote.includeFiscal ? "Com facturação electrónica" : "Sem facturação electrónica"),
     changed ? "O plano " + label(quote.requestedPlan) + " não cobre este número de alunos." : "",
     quote.annual ? "Facturação anual · média de " + formatPublicKz(quote.displayedMonthly) + "/mês." : "",
+    quote.includeFiscal ? "A equipa confirma a activação." : "",
   ].filter(Boolean).join("\n");
   return { titulo, valor, detalhes: details };
 }

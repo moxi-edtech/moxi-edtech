@@ -75,6 +75,7 @@ test("planos públicos: catálogo partilhado, três planos, anual e fiscal", () 
   assert.match(details.premium, /90 Kz\/mês por aluno adicional/);
   assert.match(details.premium, /2\.000 alunos = 185\.000 Kz\/mês/);
   assert.match(details.fiscal, /\+10\.000 Kz\/mês em qualquer plano/);
+  assert.match(details.fiscal, /A equipa confirma a activação/);
   assert.match(details.fiscal, /Essencial com fiscal: 90\.000 Kz\/mês/);
   assert.match(details.fiscal, /Profissional: 150\.000 Kz\/mês/);
   assert.doesNotMatch(JSON.stringify(details), /sob consulta/i);
@@ -164,6 +165,8 @@ test("palavras do cliente abrem atendimento sem colidir com pagamento ou recuper
 test("simulador público: preço do catálogo, capacidade e fiscal",()=>{
   assert.equal(centralQuoteDetails({plano:"essencial",alunos:"600",periodo:"mensal",fiscal:"sim"}).valor,"90.000 Kz/mês");
   assert.equal(centralQuoteDetails({plano:"essencial",alunos:"600",periodo:"anual",fiscal:"sim"}).valor,"920.000 Kz/ano");
+  assert.match(centralQuoteDetails({plano:"essencial",alunos:"600",periodo:"mensal",fiscal:"sim"}).detalhes,/A equipa confirma a activação/);
+  assert.doesNotMatch(centralQuoteDetails({plano:"essencial",alunos:"600",periodo:"mensal",fiscal:"nao"}).detalhes,/confirma a activação/);
   const upgrade=centralQuoteDetails({plano:"essencial",alunos:"601",periodo:"mensal",fiscal:"nao"});
   assert.equal(upgrade.titulo,"Plano recomendado: Profissional");
   assert.equal(upgrade.valor,"140.000 Kz/mês");
