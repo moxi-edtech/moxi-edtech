@@ -8,6 +8,7 @@ import SchoolPortalLinks from "./SchoolPortalLinks";
 import { angolaDateTimeInput,parseAngolaDateTimeInput } from "@/lib/crm/school-implementation";
 import { SCHOOL_APPLICATION_URL } from "@/lib/crm/school-links";
 import CommercialLeadFiche from "./CommercialLeadFiche";
+import WhatsappOperationsPanel from "./WhatsappOperationsPanel";
 import CommercialPipeline from "@/components/crm/CommercialPipeline";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { useWorkspaceGuard, useSuperAdminWorkspace, WorkspaceLink } from "./workspace-navigation";
@@ -24,7 +25,7 @@ const secondary = "inline-flex items-center justify-center gap-2 rounded-xl bord
 const endpoint = "/api/super-admin/crm/operations";
 
 export default function InternalCrm() {
-  const [tab, setTab] = useState<"leads" | "team">("leads");
+  const [tab, setTab] = useState<"leads" | "team" | "whatsapp">("leads");
   const [view, setView] = useState<"kanban" | "lista">("kanban");
   const [page, setPage] = useState(0);
   const [archived,setArchived]=useState(false);
@@ -96,6 +97,7 @@ export default function InternalCrm() {
   const lead = modal?.kind === "edit" ? modal.lead : null;
   const owners = data?.members ?? [];
   const manageTeam = data?.access.manageTeam === true;
+  const canWhatsapp=!!data&&["admin","suporte","comercial","implementacao"].includes(data.access.area);
   const canEdit = data?.access.editLeads === true;
   const canViewSchools = !data || manageTeam || ["comercial","implementacao"].includes(data.access.area);
   const ownerName = (id: string | null) => owners.find(m => m.user_id === id)?.nome ?? "Sem responsável";
@@ -108,7 +110,7 @@ export default function InternalCrm() {
   return <section ref={root} className="min-w-0 space-y-4 text-sm">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-xl font-semibold text-klasse-green">CRM</h1><p className="text-muted-foreground">{manageTeam ? "Acompanhe as escolas interessadas e organize a sua equipa." : "Acompanhe as escolas sob a sua responsabilidade."}</p></div>
-      {(canEdit || manageTeam) && <button className={primary} onClick={() => open({ kind: tab === "team" ? "member" : "new" })} disabled={busy}><Plus className="h-4 w-4" />{tab === "team" ? "Adicionar colaborador" : "Nova escola interessada"}</button>}
+      {tab!=="whatsapp"&&(canEdit || manageTeam) && <button className={primary} onClick={() => open({ kind: tab === "team" ? "member" : "new" })} disabled={busy}><Plus className="h-4 w-4" />{tab === "team" ? "Adicionar colaborador" : "Nova escola interessada"}</button>}
     </header>
     <nav className="flex flex-wrap gap-2" aria-label="Gestão comercial">
       <button className={secondary} aria-pressed={tab === "leads"} onClick={() => {setTab("leads");if(tab!=="leads")void load(undefined,true);}}>{manageTeam ? "Escolas interessadas" : "Minhas escolas"}</button>
@@ -117,13 +119,14 @@ export default function InternalCrm() {
       <WorkspaceLink className={secondary} href="/super-admin/analise/comercial">Resultados</WorkspaceLink>
       <WorkspaceLink className={secondary} href="/super-admin/parceiros">Parceiros</WorkspaceLink>
       <WorkspaceLink className={secondary} href="/super-admin/comissoes">Comissões</WorkspaceLink></>}
+      {canWhatsapp&&<button className={secondary} aria-pressed={tab==="whatsapp"} onClick={()=>setTab("whatsapp")}>Atendimento WhatsApp</button>}
     </nav>
     {manageTeam&&tab==="leads"&&<SchoolPortalLinks url={SCHOOL_APPLICATION_URL} label="candidatura"/>}
     {error && <div role="alert" className="rounded-xl border border-red-300 p-3 text-red-600">{error} <button onClick={() => void load()} className={secondary}><RefreshCw className="h-4 w-4" />Actualizar</button></div>}
     {data?.intakeUnavailable&&<p role="status" className="text-sm text-muted-foreground">Não foi possível actualizar o estado das informações recebidas.</p>}
     {data?.messagesUnavailable&&<p role="status" className="text-sm text-muted-foreground">Não foi possível actualizar o estado das mensagens.</p>}
     {data?.documentsUnavailable&&<p role="status" className="text-sm text-muted-foreground">Não foi possível actualizar o estado dos documentos recebidos.</p>}
-    {loading ? <p role="status">A carregar…</p> : data && (!canViewSchools ? <p className="rounded-xl border border-border bg-card p-4">A sua área ainda não tem ferramentas disponíveis.</p> : tab === "leads" ? <>
+    {tab==="whatsapp"&&canWhatsapp? <WhatsappOperationsPanel/> : loading ? <p role="status">A carregar…</p> : data && (!canViewSchools ? <p className="rounded-xl border border-border bg-card p-4">A sua área ainda não tem ferramentas disponíveis.</p> : tab === "leads" ? <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold text-foreground">{archived?"Leads arquivados":"Negociações comerciais"}</h2>
         {manageTeam&&<button className={secondary} onClick={()=>{setPage(0);setArchived(v=>!v);}} aria-pressed={archived}><Archive size={16}/>{archived?"Ver activos":"Arquivados"}</button>}

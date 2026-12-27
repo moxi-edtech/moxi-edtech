@@ -91,3 +91,8 @@ export const rateCentralTicket = (sessionHash: string, reference: string, rating
 
 export const readCentralOnboardingStatus = (sessionHash: string, code: string) =>
   rpc<{status:string;steps:unknown[]} | null>("klasse_central_onboarding_status_v1",{p_session_hash:sessionHash,p_code:code});
+
+export const readCentralAgenda = (sessionHash:string,kind:"demonstracao"|"formacao") =>
+ rpc<{id:string;starts_at:string}[]>("klasse_central_agenda_available_v1",{p_session_hash:sessionHash,p_kind:kind});
+export const bookCentralAgenda = (sessionHash:string,kind:"demonstracao"|"formacao",slot:string,key:string,input:Record<string,unknown>) =>
+ rpc<{confirmed:boolean;created?:boolean;starts_at?:string}>("klasse_central_agenda_book_v1",{p_session_hash:sessionHash,p_kind:kind,p_slot:slot,p_request_key:key,p_input:input});
