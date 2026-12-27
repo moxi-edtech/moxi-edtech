@@ -32,6 +32,7 @@ BEGIN
   IF actor IS NULL OR public.klasse_auth_session_live() IS NOT TRUE
      OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
      OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['diretor','diretor_pedagogico','admin','admin_escola','staff_admin']),false)
+    OR NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid() AND eu.papel IN('diretor','diretor_pedagogico','admin','admin_escola','staff_admin'))
   THEN RAISE EXCEPTION 'Sem autorização para conciliar mudança de curso' USING ERRCODE='42501'; END IF;
   IF reason IS NULL OR length(reason) NOT BETWEEN 10 AND 300 OR p_revision IS NULL OR p_revision !~ '^[a-f0-9]{32}$'
   THEN RAISE EXCEPTION 'Confirme a prévia e indique um motivo' USING ERRCODE='23514'; END IF;
@@ -76,13 +77,24 @@ BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('financeiro:student:'||p_escola_id::text||':'||m.aluno_id::text,0))
   THEN RAISE EXCEPTION 'Pagamento em processamento; tente novamente' USING ERRCODE='40001'; END IF;
   PERFORM 1 FROM public.mensalidades WHERE escola_id=p_escola_id AND matricula_id=m.id ORDER BY id FOR UPDATE;
+  -- Acquire every canonical completion key for both classes (including
+  -- offerings not yet concluded), so a new conclusion cannot race the roster.
+  FOR rec IN SELECT td.id turma_disciplina_id,pl.id periodo_letivo_id FROM public.turma_disciplinas td
+    JOIN public.periodos_letivos pl ON pl.escola_id=p_escola_id AND pl.ano_letivo_id=m.session_id
+      AND pl.tipo::text='TRIMESTRE' AND pl.offering_id IS NULL
+    WHERE td.escola_id=p_escola_id AND td.turma_id IN(s_id,p_turma_destino_id)
+    ORDER BY td.id,pl.id
+  LOOP
+    IF NOT pg_try_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||rec.turma_disciplina_id::text||':'||rec.periodo_letivo_id::text,0))
+    THEN RAISE EXCEPTION 'Pauta em conclusão; tente novamente' USING ERRCODE='40001'; END IF;
+  END LOOP;
   -- A completion writer takes its advisory lock before the class: fail rather
   -- than waiting in reverse order. Never touch conclusões of another term/year.
   FOR rec IN SELECT pc.* FROM public.pauta_conclusoes pc JOIN public.turma_disciplinas td
     ON td.id=pc.turma_disciplina_id AND td.escola_id=p_escola_id
     JOIN public.periodos_letivos pl ON pl.id=pc.periodo_letivo_id AND pl.escola_id=p_escola_id
     WHERE pc.escola_id=p_escola_id AND td.turma_id IN(s_id,p_turma_destino_id) AND pl.ano_letivo_id=m.session_id
-    ORDER BY pc.turma_disciplina_id,pc.periodo_letivo_id
+    ORDER BY pc.turma_disciplina_id,pc.periodo_letivo_id FOR UPDATE OF pc NOWAIT
   LOOP
     IF NOT pg_try_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||rec.turma_disciplina_id::text||':'||rec.periodo_letivo_id::text,0))
     THEN RAISE EXCEPTION 'Pauta em conclusão; tente novamente' USING ERRCODE='40001'; END IF;
@@ -158,7 +170,7 @@ BEGIN
        LEFT JOIN public.notas n ON n.id=(e->'note'->>'id')::uuid AND n.escola_id=p_escola_id AND n.matricula_id=m.id
        WHERE (e->'mapping'->>'disposition'='equivalent' AND
          (n.id IS NULL OR n.avaliacao_id IS DISTINCT FROM (e->'mapping'->>'target_assessment')::uuid
-          OR (to_jsonb(n)-ARRAY['avaliacao_id','updated_at','updated_by']) IS DISTINCT FROM (e->'note'-ARRAY['avaliacao_id','updated_at','updated_by'])))
+          OR (to_jsonb(n)-ARRAY['avaliacao_id','updated_at','updated_by']) IS DISTINCT FROM ((e->'note')-ARRAY['avaliacao_id','updated_at','updated_by'])))
        OR (e->'mapping'->>'disposition'='history_only' AND n.id IS NOT NULL))
   THEN RAISE EXCEPTION 'Notas reconciliadas sem paridade' USING ERRCODE='23514'; END IF;
 
@@ -219,6 +231,7 @@ BEGIN
   IF auth.uid() IS NULL OR public.klasse_auth_session_live() IS NOT TRUE OR
     public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id OR NOT coalesce(
       public.user_has_role_in_school(p_escola_id,ARRAY['diretor','diretor_pedagogico','admin','admin_escola','staff_admin']),false)
+    OR NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid() AND eu.papel IN('diretor','diretor_pedagogico','admin','admin_escola','staff_admin'))
   THEN RAISE EXCEPTION 'Sem autorização' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',r.id,'source_turma_id',r.source_turma_id,
     'target_turma_id',r.target_turma_id,'created_at',r.created_at,'notes',r.source_notes,'reason',r.motivo) ORDER BY r.created_at,r.id),'[]')
