@@ -180,3 +180,17 @@ test("Central: informações de planos, Fiscal e primeiros passos sem ler dados 
  assert.equal((await exchange({version:"4.0",action:"data_exchange",screen:"PRIMEIROS_PASSOS",flow_token:token,data:{proximo:"humano"}})).body.screen,"DONE");
  assert.ok(f.calls.every(c=>c.name==="klasse_central_session_touch_v1"));assert.equal(f.out.length,0);assert.equal(f.provider.length,0);
 });
+
+test("simulador WhatsApp: preço final sem criar lead, pagamento ou consultar dados privados",async t=>{
+ const f=scope(t);
+ const send=(screen,data)=>exchange({version:"4.0",action:"data_exchange",screen,flow_token:token,data});
+ assert.equal((await send("PLANOS",{proximo:"simular"})).body.screen,"SIMULAR");
+ const quote=await send("SIMULAR",{alunos:"2000",plano:"premium",periodo:"anual",fiscal:"sim",valor:1});
+ assert.equal(quote.body.screen,"SIMULACAO");
+ assert.equal(quote.body.data.valor,"1.970.000 Kz/ano");
+ assert.match(quote.body.data.titulo,/Premium/);
+ assert.equal((await send("SIMULACAO",{proximo:"simular"})).body.screen,"SIMULAR");
+ process.env.WHATSAPP_CENTRAL_PLANOS_ENABLED="false";
+ assert.equal((await send("SIMULAR",{alunos:"10",plano:"essencial",periodo:"mensal",fiscal:"nao"})).body.screen,"DONE");
+ assert.ok(f.calls.every(c=>c.name==="klasse_central_session_touch_v1"));assert.equal(f.out.length,0);assert.equal(f.provider.length,0);
+});
