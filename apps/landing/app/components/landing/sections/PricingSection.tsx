@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { PricingPlan } from '../../../data/landing'
 import { pricingPlans } from '../../../data/landing'
 import { FISCAL_PRICE_LABEL, fiscalPlanContact, planQuote } from '../../../data/fiscal-offer'
-import { PREMIUM_INCLUDED_STUDENTS, PREMIUM_EXTRA_STUDENT_KZ, MAX_QUOTE_STUDENTS, parseQuoteStudents, premiumMonthlyQuote } from '../../../../../../packages/commercial-pricing'
+import { PREMIUM_INCLUDED_STUDENTS, PREMIUM_EXTRA_STUDENT_KZ, MAX_QUOTE_STUDENTS, parseQuoteStudents, premiumMonthlyQuote } from '../../../../../../packages/commercial-pricing.mjs'
 import styles from './PricingSection.module.css'
 
 type Billing = 'monthly' | 'annual'

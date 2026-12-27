@@ -1,0 +1,655 @@
+{
+  "version": "7.3",
+  "data_api_version": "4.0",
+  "routing_model": {
+    "HOME": [
+      "SUPORTE",
+      "PLANOS",
+      "DEMO",
+      "PRIMEIROS_PASSOS",
+      "HUMANO",
+      "DONE"
+    ],
+    "SUPORTE": [
+      "DONE"
+    ],
+    "PLANOS": [
+      "PRIMEIROS_PASSOS",
+      "DEMO",
+      "HUMANO",
+      "DONE"
+    ],
+    "DEMO": [
+      "DONE"
+    ],
+    "FORMACAO": [
+      "DONE"
+    ],
+    "HUMANO": [
+      "DONE"
+    ],
+    "DONE": [],
+    "PRIMEIROS_PASSOS": [
+      "FORMACAO",
+      "HUMANO",
+      "DONE"
+    ]
+  },
+  "screens": [
+    {
+      "id": "HOME",
+      "title": "Central de Atendimento",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Como podemos ajudar?"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "servico",
+            "label": "Opção",
+            "required": true,
+            "data-source": [
+              {
+                "id": "recuperar_acesso",
+                "title": "Recuperar acesso"
+              },
+              {
+                "id": "suporte",
+                "title": "Apoio ao cliente"
+              },
+              {
+                "id": "formacao",
+                "title": "Primeiros passos"
+              },
+              {
+                "id": "planos",
+                "title": "Planos e informações"
+              },
+              {
+                "id": "demonstracao",
+                "title": "Pedir demonstração"
+              },
+              {
+                "id": "humano",
+                "title": "Falar com a equipa"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Continuar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "servico": "${form.servico}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "SUPORTE",
+      "title": "Apoio ao cliente",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Apoio ao cliente"
+          },
+          {
+            "type": "TextBody",
+            "text": "Conta-nos o que aconteceu. Não incluas senhas nem dados de terceiros."
+          },
+          {
+            "type": "Dropdown",
+            "name": "categoria",
+            "label": "Categoria",
+            "required": true,
+            "data-source": [
+              {
+                "id": "nao_consigo_entrar",
+                "title": "Não consigo entrar"
+              },
+              {
+                "id": "erro_plataforma",
+                "title": "Erro na plataforma"
+              },
+              {
+                "id": "dificuldade_funcionalidade",
+                "title": "Dificuldade com uma funcionalidade"
+              },
+              {
+                "id": "desempenho",
+                "title": "Desempenho / lentidão"
+              },
+              {
+                "id": "outro",
+                "title": "Outro"
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "nome",
+            "label": "O teu nome",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "TextInput",
+            "name": "escola",
+            "label": "Nome da escola",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "TextArea",
+            "name": "descricao",
+            "label": "O que aconteceu?",
+            "required": true
+          },
+          {
+            "type": "Footer",
+            "label": "Enviar pedido",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "categoria": "${form.categoria}",
+                "nome": "${form.nome}",
+                "escola": "${form.escola}",
+                "descricao": "${form.descricao}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "PLANOS",
+      "title": "Planos e informações",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Planos do KLASSE"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "Essencial"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.essencial}"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "Profissional"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.profissional}"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "Premium"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.premium}"
+          },
+          {
+            "type": "TextSubheading",
+            "text": "Facturação electrónica"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.fiscal}"
+          },
+          {
+            "type": "EmbeddedLink",
+            "text": "Consultar preços no site",
+            "on-click-action": {
+              "name": "open_url",
+              "url": "https://www.klasse.ao/#precos"
+            }
+          },
+          {
+            "type": "EmbeddedLink",
+            "text": "Sobre a facturação electrónica",
+            "on-click-action": {
+              "name": "open_url",
+              "url": "https://www.klasse.ao/facturacao-electronica-escolas"
+            }
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "proximo",
+            "label": "O que queres fazer?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "formacao",
+                "title": "Primeiros passos"
+              },
+              {
+                "id": "demonstracao",
+                "title": "Pedir demonstração"
+              },
+              {
+                "id": "humano",
+                "title": "Pedir informações"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Continuar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "proximo": "${form.proximo}"
+              }
+            }
+          }
+        ]
+      },
+      "data": {
+        "essencial": {
+          "type": "string",
+          "__example__": "80.000 Kz/mês · 800.000 Kz/ano.\nAté 600 alunos · 10 utilizadores de gestão.\nMatrículas, notas, presenças, propinas, recibos, horários e documentos. Apoio por e-mail."
+        },
+        "profissional": {
+          "type": "string",
+          "__example__": "140.000 Kz/mês · 1.400.000 Kz/ano.\nAté 1.500 alunos · 30 utilizadores de gestão.\nTudo do Essencial, mais partilha de documentos e histórico escolar. Apoio por e-mail e conversa."
+        },
+        "premium": {
+          "type": "string",
+          "__example__": "Desde 140.000 Kz/mês · 90 Kz/mês por aluno adicional acima de 1.500.\n2.000 alunos = 185.000 Kz/mês · 1.850.000 Kz/ano.\nUtilizadores de gestão ilimitados, várias unidades e apoio dedicado."
+        },
+        "fiscal": {
+          "type": "string",
+          "__example__": "Emite facturas electrónicas: +10.000 Kz/mês em qualquer plano.\nEssencial com fiscal: 90.000 Kz/mês · Profissional: 150.000 Kz/mês.\nPagamento anual: 10 meses de gestão + 12 de fiscal."
+        }
+      }
+    },
+    {
+      "id": "PRIMEIROS_PASSOS",
+      "title": "Primeiros passos",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Como começar no KLASSE"
+          },
+          {
+            "type": "TextBody",
+            "text": "1. Envia o pedido de adesão da escola."
+          },
+          {
+            "type": "EmbeddedLink",
+            "text": "Iniciar pedido de adesão",
+            "on-click-action": {
+              "name": "open_url",
+              "url": "https://app.klasse.ao/onboarding"
+            }
+          },
+          {
+            "type": "TextBody",
+            "text": "2. Acompanha o pedido e envia os documentos pelo link que receberes."
+          },
+          {
+            "type": "TextBody",
+            "text": "3. Preparamos a escola e combinamos a formação e a entrada no KLASSE."
+          },
+          {
+            "type": "EmbeddedLink",
+            "text": "Entrar no KLASSE",
+            "on-click-action": {
+              "name": "open_url",
+              "url": "https://app.klasse.ao/login"
+            }
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "proximo",
+            "label": "O que queres fazer?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "formacao",
+                "title": "Pedir formação"
+              },
+              {
+                "id": "humano",
+                "title": "Pedir ajuda ou informações"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Continuar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "proximo": "${form.proximo}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "DEMO",
+      "title": "Pedir demonstração",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Pedir demonstração"
+          },
+          {
+            "type": "TextBody",
+            "text": "Vamos combinar uma demonstração contigo."
+          },
+          {
+            "type": "TextInput",
+            "name": "nome",
+            "label": "O teu nome",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "TextInput",
+            "name": "escola",
+            "label": "Nome da escola",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "TextInput",
+            "name": "email",
+            "label": "E-mail",
+            "required": true,
+            "input-type": "email"
+          },
+          {
+            "type": "Dropdown",
+            "name": "alunos_faixa",
+            "label": "Número de alunos",
+            "required": true,
+            "data-source": [
+              {
+                "id": "ate_300",
+                "title": "Até 300"
+              },
+              {
+                "id": "301_600",
+                "title": "301 a 600"
+              },
+              {
+                "id": "601_1500",
+                "title": "601 a 1500"
+              },
+              {
+                "id": "mais_1500",
+                "title": "Mais de 1500"
+              }
+            ]
+          },
+          {
+            "type": "Dropdown",
+            "name": "horario",
+            "label": "Horário preferido",
+            "required": true,
+            "data-source": [
+              {
+                "id": "manha",
+                "title": "Manhã"
+              },
+              {
+                "id": "tarde",
+                "title": "Tarde"
+              },
+              {
+                "id": "qualquer",
+                "title": "Qualquer"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Enviar pedido",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "nome": "${form.nome}",
+                "escola": "${form.escola}",
+                "email": "${form.email}",
+                "alunos_faixa": "${form.alunos_faixa}",
+                "horario": "${form.horario}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "FORMACAO",
+      "title": "Pedir formação",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Pedir formação"
+          },
+          {
+            "type": "TextBody",
+            "text": "Escolhe a área. Combinamos a formação contigo."
+          },
+          {
+            "type": "Dropdown",
+            "name": "tipo",
+            "label": "Tipo de formação",
+            "required": true,
+            "data-source": [
+              {
+                "id": "primeiros_passos",
+                "title": "Primeiros passos"
+              },
+              {
+                "id": "secretaria",
+                "title": "Secretaria"
+              },
+              {
+                "id": "pedagogico",
+                "title": "Pedagógico"
+              },
+              {
+                "id": "financeiro",
+                "title": "Financeiro"
+              },
+              {
+                "id": "direccao",
+                "title": "Direcção"
+              },
+              {
+                "id": "outro",
+                "title": "Outro"
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "nome",
+            "label": "O teu nome",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "TextInput",
+            "name": "escola",
+            "label": "Nome da escola",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "TextInput",
+            "name": "participantes",
+            "label": "Participantes",
+            "required": false,
+            "input-type": "text"
+          },
+          {
+            "type": "Dropdown",
+            "name": "horario",
+            "label": "Horário preferido",
+            "required": true,
+            "data-source": [
+              {
+                "id": "manha",
+                "title": "Manhã"
+              },
+              {
+                "id": "tarde",
+                "title": "Tarde"
+              },
+              {
+                "id": "qualquer",
+                "title": "Qualquer"
+              }
+            ]
+          },
+          {
+            "type": "Footer",
+            "label": "Enviar pedido",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "tipo": "${form.tipo}",
+                "nome": "${form.nome}",
+                "escola": "${form.escola}",
+                "participantes": "${form.participantes}",
+                "horario": "${form.horario}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "HUMANO",
+      "title": "Falar com a equipa",
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Falar com a equipa"
+          },
+          {
+            "type": "TextBody",
+            "text": "Deixa a tua mensagem. Respondemos por aqui."
+          },
+          {
+            "type": "Dropdown",
+            "name": "assunto",
+            "label": "Assunto",
+            "required": true,
+            "data-source": [
+              {
+                "id": "suporte",
+                "title": "Suporte"
+              },
+              {
+                "id": "comercial",
+                "title": "Comercial"
+              },
+              {
+                "id": "formacao",
+                "title": "Formação"
+              },
+              {
+                "id": "outro",
+                "title": "Outro"
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "nome",
+            "label": "O teu nome",
+            "required": true,
+            "input-type": "text"
+          },
+          {
+            "type": "TextArea",
+            "name": "mensagem",
+            "label": "Mensagem",
+            "required": true
+          },
+          {
+            "type": "Footer",
+            "label": "Enviar pedido",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "assunto": "${form.assunto}",
+                "nome": "${form.nome}",
+                "mensagem": "${form.mensagem}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "DONE",
+      "title": "Pedido registado",
+      "terminal": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Central de Atendimento KLASSE"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.message}"
+          },
+          {
+            "type": "Footer",
+            "label": "Fechar",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {}
+            }
+          }
+        ]
+      },
+      "data": {
+        "message": {
+          "type": "string",
+          "__example__": "Pedido registado."
+        }
+      },
+      "success": true
+    }
+  ]
+}
