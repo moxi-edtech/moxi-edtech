@@ -123,3 +123,14 @@ test("Graph API da Central e corrente, nao a v21 da #920", () => {
   assert.notEqual(CENTRAL_GRAPH_API_VERSION, "v21.0");
   assert.match(CENTRAL_GRAPH_API_VERSION, /^v2[5-9]\.0$/);
 });
+
+
+test("rótulos de campos da Central cabem no telemóvel (Meta, máximo 20 caracteres)", () => {
+ const flow=JSON.parse(readFileSync(new URL("../../src/lib/whatsapp/klasse-central.flow.json",import.meta.url),"utf8"));
+ const walk=(node: any)=>{ if(!node||typeof node!=="object")return;
+   if(["TextInput","TextArea","Dropdown"].includes(node.type)) assert.ok(typeof node.label==="string"&&node.label.length<=20,
+     `${node.name}: ${node.label}`);
+   Object.values(node).forEach(walk);
+ }; walk(flow);
+ assert.equal(flow.screens[0].layout.children.find((c:any)=>c.name==="servico")["data-source"].find((s:any)=>s.id==="planos").title,"Planos e informações");
+});
