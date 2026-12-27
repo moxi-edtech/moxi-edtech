@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { commercialHref } from '../../lib/commercial-attribution'
 
 import { footerLinks, hero, navLinks, pricingNote, pricingIntro, schools } from '../../data/landing'
 
@@ -18,12 +19,16 @@ import { WaveDivider } from './sections/WaveDivider'
 
 export function LandingPage() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [demoHref, setDemoHref] = useState('/demonstracao')
+  const [diagnosisHref, setDiagnosisHref] = useState('/diagnostico')
+  useEffect(() => {setDemoHref(commercialHref('/demonstracao',window.location.search));setDiagnosisHref(commercialHref('/diagnostico',window.location.search))}, [])
+  const links = navLinks.map(link => link.href === '/diagnostico' ? {...link,href:diagnosisHref} : link)
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'https://app.klasse.ao'
   const scheduleUrl =
     process.env.NEXT_PUBLIC_SCHEDULE_URL ?? 'https://wa.me/244933349106?text=Quero%20saber%20mais%20sobre%20o%20KLASSE'
 
-  const heroPrimaryCta = { label: hero.primaryCta, href: scheduleUrl }
+  const heroPrimaryCta = { label: hero.primaryCta, href: demoHref }
   const navPrimaryCta = { label: 'Começar', href: '#onboarding' }
   const mobilePrimaryCta = { label: 'Começar agora', href: '#onboarding' }
 
@@ -31,13 +36,13 @@ export function LandingPage() {
     <>
       <Navbar
         appUrl={appUrl}
-        links={navLinks}
+        links={links}
         primaryCta={navPrimaryCta}
         onMenuToggle={() => setIsMenuOpen((prev) => !prev)}
       />
       <MobileMenu
         isOpen={isMenuOpen}
-        links={navLinks}
+        links={links}
         primaryCta={mobilePrimaryCta}
         loginHref={`${appUrl}/login`}
         onClose={() => setIsMenuOpen(false)}

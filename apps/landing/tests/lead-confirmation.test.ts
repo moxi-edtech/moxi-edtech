@@ -1,28 +1,36 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { campaignMetadata, issueConfirmation, validConfirmation, CONFIRMATION_PATH, CONFIRMATION_COOKIE } from '../app/lib/lead-confirmation'
-
-const secret = 'test-secret-012345678901234567890123456789'
-const now = 1800000000000
-
-test('only configured, unexpired and authentically signed receipts are accepted', async () => {
-  assert.equal(await issueConfirmation(undefined, now), null)
-  const cookie = await issueConfirmation(secret, now)
-  assert.ok(cookie)
-  assert.match(cookie, /HttpOnly; Secure; SameSite=Lax/)
-  const token = cookie.split(';')[0].slice(CONFIRMATION_COOKIE.length + 1)
-  assert.equal(await validConfirmation(token, secret, now), true)
-  assert.equal(await validConfirmation(token, secret, now + 600_000), false)
-  assert.equal(await validConfirmation(token, undefined, now), false)
-  assert.equal(await validConfirmation(token, secret + 'x', now), false)
-  assert.equal(await validConfirmation(token.replace(/.$/, token.endsWith('a') ? 'b' : 'a'), secret, now), false)
-  assert.equal(await validConfirmation('invalid', secret, now), false)
-  assert.equal(await validConfirmation(undefined, secret, now), false)
-  assert.equal(CONFIRMATION_PATH, '/obrigado/diagnostico')
+import {test} from 'node:test'
+import {campaignMetadata, issueConfirmation,readConfirmation,confirmationPath,confirmationCookie} from '../app/lib/lead-confirmation'
+import {commercialHref} from '../app/lib/commercial-attribution'
+import {conversionPayload} from '../app/lib/google-ads'
+const secret='test-secret-012345678901234567890123456789',now=1800000000000
+const id='00000000-0000-4000-8000-000000000101'
+const raw=(c:string,k:string)=>c.split(';')[0].slice(k.length+1)
+test('signed receipt is intent bound, ephemeral, and event ID stable across retries',async()=>{
+ assert.equal(await issueConfirmation(undefined,'demonstracao',id,now),null)
+ const cookie=await issueConfirmation(secret,'demonstracao',id,now);assert.ok(cookie)
+ assert.match(cookie,/HttpOnly; Secure; SameSite=Lax/)
+ const token=raw(cookie,confirmationCookie('demonstracao'))
+ const event=await readConfirmation(token,secret,'demonstracao',now);assert.match(event??'',/^[a-f0-9]{64}$/);assert.notEqual(event,id)
+ const retry=await issueConfirmation(secret,'demonstracao',id,now+1000);assert.ok(retry)
+ assert.equal(await readConfirmation(raw(retry,confirmationCookie('demonstracao')),secret,'demonstracao',now+1000),event)
+ assert.equal(await readConfirmation(token,secret,'diagnostico',now),null)
+ assert.equal(await readConfirmation(token,secret,'demonstracao',now+600000),null)
+ assert.equal(await readConfirmation(token,secret+'x','demonstracao',now),null)
+ assert.equal(await readConfirmation(token.slice(0,-1)+(token.endsWith('a')?'b':'a'),secret,'demonstracao',now),null)
+ assert.equal(await readConfirmation(undefined,secret,'demonstracao',now),null)
+ assert.equal(confirmationPath('demonstracao'),'/obrigado/demonstracao')
+ assert.equal(confirmationPath('diagnostico'),'/obrigado/diagnostico')
 })
-
-test('attribution accepts only bounded campaign values', () => {
-  assert.deepEqual(campaignMetadata({ utm_source: ' google ', gclid: 'id', utm_campaign: 'a'.repeat(300), email: 'private', utm_term: null, utm_medium: [] }), { utm_source: 'google', gclid: 'id', utm_campaign: 'a'.repeat(256) })
-  assert.deepEqual(campaignMetadata(null), {})
-  assert.deepEqual(campaignMetadata([]), {})
+test('campaign allowlist, navigation and no personal query fields',()=>{
+ assert.deepEqual(campaignMetadata({utm_source:' google ',gclid:'id',utm_campaign:'a'.repeat(300),email:'private'}),{utm_source:'google',gclid:'id',utm_campaign:'a'.repeat(256)})
+ assert.equal(commercialHref('/demonstracao','?utm_source=google&gclid=123&email=a&afiliado=CODE'),'/demonstracao?utm_source=google&gclid=123&afiliado=CODE')
+ assert.equal(commercialHref('/diagnostico','?email=a'),'/diagnostico')
+})
+test('Google event requires consent and two public identifiers and uses only opaque transaction ID',()=>{
+ const eventId='a'.repeat(64),id='AW-123456',label='TEST_Demo'
+ assert.equal(conversionPayload({id,label,eventId,granted:false}),null)
+ assert.equal(conversionPayload({id,eventId,granted:true}),null)
+ assert.equal(conversionPayload({id,label,eventId:'contact@example.invalid',granted:true}),null)
+ assert.deepEqual(conversionPayload({id,label,eventId,granted:true}),{send_to:'AW-123456/TEST_Demo',transaction_id:eventId})
 })

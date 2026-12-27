@@ -2,7 +2,8 @@
 
 import { useSearchParams } from 'next/navigation'
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { campaignMetadata, campaignKeys, CONFIRMATION_PATH } from '../../lib/lead-confirmation'
+import { confirmationPath } from '../../lib/lead-confirmation'
+import { campaignFromQuery, commercialSubmissionId, clearCommercialSubmission } from '../../lib/commercial-attribution'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
   Check, ChevronRight, ChevronLeft, BarChart3, Clock, 
@@ -92,6 +93,7 @@ export function DiagnosisPageClient() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const submitting = useRef(false)
+  const requestId = useRef<string | null>(null)
 
   const handleNext = () => setStep((current) => current + 1)
   const handleBack = () => setStep((current) => current - 1)
@@ -121,23 +123,29 @@ export function DiagnosisPageClient() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          intent: 'diagnostico',
+          submissionId: requestId.current ?? (requestId.current = commercialSubmissionId('diagnostico')),
           nome: leadData.nome,
           escola: leadData.escola,
           whatsapp: leadData.whatsapp,
           email: leadData.email,
+          alunos: Number(leadData.qtdAlunos),
           score: totalScore,
           answers: answers,
           origem: 'diagnostico_gestao',
           pathname: window.location.pathname,
-          utm: campaignMetadata(Object.fromEntries(campaignKeys.map(key => [key, searchParams.get(key)])))
+          afiliado: searchParams.get('afiliado') ?? searchParams.get('ref'),
+          utm: campaignFromQuery(searchParams)
         })
       })
 
       if (!response.ok) throw new Error('Falha ao enviar lead')
       const result = await response.json() as { ok?: boolean; confirmationUrl?: string | null }
       if (!result.ok) throw new Error('Falha ao confirmar lead')
-      if (result.confirmationUrl === CONFIRMATION_PATH) {
-        window.location.assign(CONFIRMATION_PATH)
+      clearCommercialSubmission('diagnostico')
+      requestId.current = null
+      if (result.confirmationUrl === confirmationPath('diagnostico')) {
+        window.location.assign(confirmationPath('diagnostico'))
         return
       }
 
