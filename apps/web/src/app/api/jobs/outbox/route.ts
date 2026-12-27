@@ -21,6 +21,11 @@ import { billingWhatsappTemplate, isWhatsappCloudReady, sendKlasseWhatsappTempla
 import { registeredPaymentEmail } from "@/lib/financeiro/manual-email";
 import { outboxErrorCode } from "@/lib/server/outbox-error";
 import { buildOutboxTransition } from "@/lib/server/outbox-transition";
+import {
+  isAcademicEmailPayload,
+  parseAcademicEmailPayload,
+} from "@/lib/notificacoes/academic-email-report";
+import { renderAcademicEmail } from "@/lib/notificacoes/academic-email-render";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -832,16 +837,17 @@ async function sendSaasBillingEmail(admin: NonNullable<ReturnType<typeof getAdmi
   if(!result.ok)throw new Error("SAAS_BILLING_EMAIL_DELIVERY_FAILED");
 }
 
-async function sendSaasBillingWhatsapp(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent) {
+async function sendSaasBillingWhatsapp(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent): Promise<void | "whatsapp_suppressed" | "whatsapp_review_required"> {
   // Fail-closed antes de reclamar contexto: sem token/phone-id/enabled,
   // o evento falha de forma visivel e nada e enviado. Nunca cair para WAHA.
   if (!isWhatsappCloudReady()) throw new Error("WHATSAPP_CLOUD_DISABLED");
   const context = await admin.rpc("saas_billing_whatsapp_context", { p_event: event.id });
+  if (context.error?.message === "SAAS_BILLING_WHATSAPP_DELIVERY_REVIEW_REQUIRED") return "whatsapp_review_required";
   if (context.error) throw new Error("SAAS_BILLING_WHATSAPP_CONTEXT_FAILED");
-  if (context.data?.skip === true) return;
+  if (context.data?.skip === true) return "whatsapp_suppressed";
   const c = context.data;
   if (!c || c.school_id !== event.escola_id || c.idempotency_key !== event.idempotency_key || typeof c.to !== "string") {
-    throw new Error("SAAS_BILLING_WHATSAPP_CONTEXT_INVALID");
+    return "whatsapp_review_required";
   }
   const mapped = billingWhatsappTemplate({
     kind: c.kind,
@@ -850,12 +856,48 @@ async function sendSaasBillingWhatsapp(admin: NonNullable<ReturnType<typeof getA
     schoolName: c.school_name,
     dueOn: c.data?.due_on ?? null,
   });
-  if (!mapped) return;
-  const result = await sendKlasseWhatsappTemplate({ to: c.to, template: mapped.template, params: mapped.params });
-  if (result.skipped) throw new Error("WHATSAPP_CLOUD_DISABLED");
+  if (!mapped) return "whatsapp_review_required";
+  // The context has frozen the dispatch. Any uncertain or failed provider
+  // response must be reviewed, not automatically resent or marked delivered.
+  try {
+    const result = await sendKlasseWhatsappTemplate({ to: c.to, template: mapped.template, params: mapped.params });
+    if (result.skipped || !result.providerMessageId) return "whatsapp_review_required";
+  } catch {
+    return "whatsapp_review_required";
+  }
 }
 
-async function sendGradeDeadlineDigestEmail(event: OutboxEvent) {
+async function sendGradeDeadlineDigestEmail(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent): Promise<void | "suppressed"> {
+  // Payload académico estruturado (versionado): valida em runtime e
+  // renderiza no renderer partilhado. Inválido = falha sem envio.
+  // Payload sem kind académico é legado genérico e segue o caminho
+  // antigo intacto — fila antiga não é reprocessada nem convertida.
+  if (isAcademicEmailPayload(event.payload)) {
+    const payload = parseAcademicEmailPayload(event.payload);
+    if (!payload || payload.report.escolaId !== event.escola_id || !payload.recipientUserId) {
+      throw new Error("ACADEMIC_EMAIL_PAYLOAD_INVALID");
+    }
+    // Gate, opt-in, vínculo, papel, suspensão e endereço actuais num
+    // único contrato restrito à service_role. Erro técnico não autoriza enviar.
+    const recipient = await admin.rpc("grade_deadline_email_recipient_allowed_v1", {
+      p_escola_id: event.escola_id,
+      p_user_id: payload.recipientUserId,
+      p_professor_id: payload.audience === "professor" ? payload.professor!.professorId : null,
+      p_audience: payload.audience,
+      p_email: payload.to,
+    });
+    if (recipient.error || typeof recipient.data !== "boolean") {
+      throw new Error("ACADEMIC_EMAIL_RECIPIENT_UNAVAILABLE");
+    }
+    if (!recipient.data) return "suppressed";
+    const rendered = renderAcademicEmail(payload);
+    const result = await sendMail({
+      to: payload.to, subject: rendered.subject, text: rendered.text,
+      html: rendered.html, idempotencyKey: event.idempotency_key ?? event.id,
+    });
+    if (!result.ok) throw new Error("GRADE_DEADLINE_DIGEST_EMAIL_FAILED");
+    return;
+  }
   const to=event.payload?.to, subject=event.payload?.subject, text=event.payload?.text;
   if(typeof to!=="string"||!to||typeof subject!=="string"||typeof text!=="string")throw new Error("GRADE_DEADLINE_DIGEST_CONTEXT_INVALID");
   const html=buildKlasseEmailHtml({title:subject.replace(/^KLASSE\s*[—·-]\s*/,""),text});
@@ -875,7 +917,7 @@ async function runOutboxWorker(req: Request) {
 
   const processTopic = async (
     topic: string,
-    handler: (event: OutboxEvent) => Promise<void>
+    handler: (event: OutboxEvent) => Promise<void | "suppressed" | "whatsapp_suppressed" | "whatsapp_review_required">
   ) => {
     const { data: events, error } = await admin.rpc("claim_outbox_events", {
       p_topic: topic,
@@ -892,8 +934,30 @@ async function runOutboxWorker(req: Request) {
     for (const event of items) {
       let phase: "handler" | "persist" = "handler";
       try {
-        await handler(event);
+        const outcome = await handler(event);
         phase = "persist";
+        if (outcome === "whatsapp_suppressed" || outcome === "whatsapp_review_required") {
+          const review = outcome === "whatsapp_review_required";
+          const reason = review ? "SAAS_BILLING_WHATSAPP_DELIVERY_REVIEW_REQUIRED" : "SAAS_BILLING_WHATSAPP_SUPPRESSED";
+          const { error: terminalError } = await admin.from("outbox_events").update({
+            status: "dead", processed_at: null, last_error: reason,
+            next_attempt_at: new Date().toISOString(), locked_at: null, locked_by: null,
+          }).eq("id", event.id).eq("escola_id", event.escola_id);
+          if (terminalError) throw terminalError;
+          results.push({ id: event.id, status: review ? "failed" : "suppressed", error: reason });
+          continue;
+        }
+        if (outcome === "suppressed") {
+          // Não classificar como entregue um e-mail que nunca saiu. O enum
+          // só dispõe de dead como terminal sem envio; não haverá replay.
+          const { error: suppressError } = await admin.from("outbox_events").update({
+            status: "dead", processed_at: null, last_error: "ACADEMIC_EMAIL_SUPPRESSED",
+            next_attempt_at: new Date().toISOString(), locked_at: null, locked_by: null,
+          }).eq("id", event.id).eq("escola_id", event.escola_id);
+          if (suppressError) throw suppressError;
+          results.push({ id: event.id, status: "suppressed" });
+          continue;
+        }
         await markEvent(admin, event, "sent");
         results.push({ id: event.id, status: "sent" });
       } catch (err: unknown) {
@@ -907,31 +971,26 @@ async function runOutboxWorker(req: Request) {
     return results;
   };
 
-  // Execução limitada a um tópico (schedule diário dos prazos de notas):
-  // só o digest é processado — nenhum outro tópico/fila é tocado, para o
-  // agendamento não disparar pendências antigas de outros fluxos.
+  // Execução limitada: digest académico OU WhatsApp SaaS billing.
+  // Um tópico por chamada; nenhum outro tópico/fila é reclamado.
   const topicParam = new URL(req.url).searchParams.get("topic");
   if (topicParam !== null) {
-    // Allowlist fechada: digest de prazos e WhatsApp SaaS billing.
-    // Nenhum outro topico/fila (incl. WhatsApp antigo) e tocado aqui, e o
-    // topico WhatsApp nunca corre no run completo sem topic explicito.
     if (topicParam !== "grade_deadline_digest_email" && topicParam !== "saas_billing_whatsapp") {
       return NextResponse.json({ ok: false, error: "topic_not_allowed" }, { status: 400 });
     }
     if (topicParam === "saas_billing_whatsapp" && !isWhatsappCloudReady()) {
-      // Sem reclamar eventos: token/phone-id/enabled em falta nao queima
-      // tentativas nem envia nada.
       return NextResponse.json({ ok: false, error: "whatsapp_cloud_disabled", topic: topicParam, processed: 0 }, { status: 503 });
     }
     const scopedResults = topicParam === "saas_billing_whatsapp"
       ? await processTopic("saas_billing_whatsapp", event=>sendSaasBillingWhatsapp(admin,event))
-      : await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(event));
+      : await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(admin,event));
     return NextResponse.json({
       ok: true,
       topic: topicParam,
       processed: scopedResults.length,
       sent: scopedResults.filter((r) => r.status === "sent").length,
       failed: scopedResults.filter((r) => r.status === "failed").length,
+      suppressed: scopedResults.filter((r) => r.status === "suppressed").length,
       results: scopedResults,
     });
   }
@@ -953,7 +1012,7 @@ async function runOutboxWorker(req: Request) {
 
   const expedienteEmailResults = await processTopic("secretaria_expediente_email", event => sendExpedienteSummary(admin,event));
   const tuitionEmailResults = await processTopic("financeiro_propina_validada_email", event=>sendManualTuitionConfirmation(admin,event));
-  const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(event));
+  const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(admin,event));
   const results = [...billingEmailResults,...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults,...gradeDeadlineEmailResults];
   return NextResponse.json({
     ok: !queuedBillingReminders.error,
@@ -972,3 +1031,4 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   return runOutboxWorker(req);
 }
+

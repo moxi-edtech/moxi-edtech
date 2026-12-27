@@ -115,7 +115,7 @@ test("professor: só as suas pendências, agrupadas num e-mail, com link", () =>
   assert.equal(plan.send, true);
   assert.equal(plan.marco, "3d");
   assert.match(plan.subject ?? "", /2 pautas/);
-  assert.match(plan.text ?? "", /10\.ª A — Matemática: 5 notas em falta/);
+  assert.match(plan.text ?? "", /10\.ª A — Matemática: alunos com notas por lançar: por apurar/);
   assert.match(plan.text ?? "", /Lançar: https:\/\/app\.klasse\.ao\/lancar\/1/);
   assert.doesNotMatch(plan.text ?? "", /Química|9\.ª D|8\.ª E/);
 });
@@ -158,3 +158,4 @@ test("professores: um plano por professor com pendência, resto fica de fora", (
   assert.equal(plans.length, 1);
   assert.equal(plans[0].to, "p1@escola.ao");
 });
+

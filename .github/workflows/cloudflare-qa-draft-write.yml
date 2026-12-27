@@ -10,6 +10,10 @@ on:
       - 'scripts/ci/homologacao_joint_write.mjs'
       - 'scripts/ci/homologacao_qa.mjs'
       - 'scripts/ci/test_homologacao_qa.mjs'
+      - 'scripts/ci/homologacao_board_ux_write.mjs'
+      - 'scripts/ci/test_homologacao_board_ux_write.mjs'
+      - 'scripts/ci/homologacao_board_ef_write.mjs'
+      - 'scripts/ci/test_homologacao_board_ef_write.mjs'
   workflow_dispatch:
     inputs:
       confirm_draft_write:
@@ -18,6 +22,14 @@ on:
         default: false
       confirm_publish_write:
         description: 'Publicar e restaurar exclusivamente os horários-padrão das turmas QA X/Y'
+        type: boolean
+        default: false
+      confirm_board_ux:
+        description: 'Testar professor ocupado, carga e remanejamento apenas V/W vazias'
+        type: boolean
+        default: false
+      confirm_board_ef:
+        description: 'Só depois X/Y e V/W: testar 3 tempos EF da tarde e repor Alfa'
         type: boolean
         default: false
 permissions:
@@ -36,9 +48,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.21.0
-      - run: node --test scripts/ci/test_homologacao_draft_write.mjs scripts/ci/test_homologacao_joint_write.mjs scripts/ci/test_homologacao_publish_write.mjs scripts/ci/test_homologacao_qa.mjs
+      - run: node --test scripts/ci/test_homologacao_draft_write.mjs scripts/ci/test_homologacao_joint_write.mjs scripts/ci/test_homologacao_publish_write.mjs scripts/ci/test_homologacao_qa.mjs scripts/ci/test_homologacao_board_ux_write.mjs scripts/ci/test_homologacao_board_ef_write.mjs
   draft-stage:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && (inputs.confirm_draft_write || inputs.confirm_publish_write)
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && (inputs.confirm_draft_write || inputs.confirm_publish_write || inputs.confirm_board_ux || inputs.confirm_board_ef)
     needs: contract
     runs-on: ubuntu-24.04
     timeout-minutes: 85
@@ -53,22 +65,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.21.0
+      - name: Accept exactly one scoped test mode
+        env:
+          DRAFT: ${{ inputs.confirm_draft_write }}
+          PUBLISH: ${{ inputs.confirm_publish_write }}
+          UX: ${{ inputs.confirm_board_ux }}
+          EF: ${{ inputs.confirm_board_ef }}
+        run: |
+          set -euo pipefail
+          test "$(printf '%s\n' "$DRAFT" "$PUBLISH" "$UX" "$EF" | grep -c '^true$')" = 1
       - name: Verify exact trusted staging deployment (no redeploy)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status] | @tsv')"
-          test "$record" = "$(printf '51573547930\tcompleted')"
+          test "$record" = "$(printf '51637475829\tcompleted')"
           # Only deployment identity is certified here. The full read-only
           # regression below is a hard prerequisite, never a waived failure.
-          jobs="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/runs/51573547930/jobs?filter=latest')"
+          jobs="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/runs/51637475829/jobs?filter=latest')"
           jq -e '[.jobs[] | select(.name=="build" or .name=="deploy")] | length==2 and all(.status=="completed" and .conclusion=="success")' <<< "$jobs"
           deploy_job="$(jq -er '.jobs[] | select(.name=="deploy") | .id' <<< "$jobs")"
-          log="$(gh run view 51573547930 --repo moxi-edtech/moxi-edtech --job "$deploy_job" --log)"
-          [[ "$log" == *7f21cafa2d657157fa5c8481b54b5740d50aa72b* ]]
-          [[ "$log" == *bf2b6529-8869-4e87-95b6-f2351c175c24* ]]
-          [[ "$log" == *81d0e6f0-6f12-49fb-b5e5-6ef065c965b2* ]]
+          log="$(gh run view 51637475829 --repo moxi-edtech/moxi-edtech --job "$deploy_job" --log)"
+          [[ "$log" == *029996d7411312c079fe7f18a37c172947da94b1* ]]
+          [[ "$log" == *e918be61-cec7-4e80-ba91-a12380fc3175* ]]
+          [[ "$log" == *835d4248-82de-46c6-8cd0-31b2df26698e* ]]
           unset log
       - name: Install pinned browser without credentials
         run: |
@@ -77,12 +98,12 @@ jobs:
       - name: Repeat full authenticated access regression before any writes
         env:
           KLASSE_CF_TARGET: homologacao
-          STAGE_HEAD: 7f21cafa2d657157fa5c8481b54b5740d50aa72b
-          STAGE_APP_VERSION: bf2b6529-8869-4e87-95b6-f2351c175c24
-          STAGE_AUTH_VERSION: 81d0e6f0-6f12-49fb-b5e5-6ef065c965b2
+          STAGE_HEAD: 029996d7411312c079fe7f18a37c172947da94b1
+          STAGE_APP_VERSION: e918be61-cec7-4e80-ba91-a12380fc3175
+          STAGE_AUTH_VERSION: 835d4248-82de-46c6-8cd0-31b2df26698e
           KLASSE_QA_FINANCE: 'false'
           KLASSE_QA_JOINT_SLOT: 'true'
-          STAGE_PR: '910'
+          STAGE_PR: '917'
           KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
@@ -110,3 +131,27 @@ jobs:
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
         run: node scripts/ci/homologacao_publish_write.mjs
+
+      - name: Scoped board UX across four institutional roles
+        if: inputs.confirm_board_ux
+        env:
+          KLASSE_CF_TARGET: homologacao
+          CONFIRM_DRAFT_WRITE: 'true'
+          CONFIRM_BOARD_UX: ${{ inputs.confirm_board_ux }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_board_ux_write.mjs
+
+      - name: "EF opposite shift: temporary three afternoon periods, move and undo"
+        if: inputs.confirm_board_ef
+        env:
+          KLASSE_CF_TARGET: homologacao
+          CONFIRM_DRAFT_WRITE: 'true'
+          CONFIRM_BOARD_EF: ${{ inputs.confirm_board_ef }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_board_ef_write.mjs

@@ -19,7 +19,7 @@ export const ROLES=["diretor","diretor_pedagogico","admin_financeiro","admin_esc
 const DIRECTORS=new Set(["diretor","diretor_pedagogico","admin_financeiro"]);
 const STAFF=new Set([...DIRECTORS,"admin_escola","secretaria"]);
 // The Director Geral can have either diretor or admin_financeiro membership.
-export function consolidatedJointSlotCandidate(stagePr){return stagePr==="896"||stagePr==="910";}
+export function consolidatedJointSlotCandidate(stagePr){return stagePr==="896"||stagePr==="910"||stagePr==="917";}
 export function jointSlotEnabled(role,stagePr){return role==="diretor"||role==="diretor_pedagogico"||(consolidatedJointSlotCandidate(stagePr)&&(role==="secretaria"||role==="admin_financeiro"));}
 // Only the institutional Direcção host exposes data-timetable-selected.
 // admin_financeiro uses the ordinary workspace, like Secretaria.
@@ -77,7 +77,7 @@ export function validateContext(e){
  require(e.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&e.GITHUB_REF==="refs/heads/main"
   &&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.KLASSE_CF_TARGET==="homologacao","UNAUTHORIZED_QA_CONTEXT");
  require(SHA.test(e.STAGE_HEAD??"")&&validId(e.STAGE_APP_VERSION)&&validId(e.STAGE_AUTH_VERSION),"UNVERIFIED_DEPLOYMENT_IDENTITY");
- require(e.KLASSE_QA_JOINT_SLOT!=="true"||["887","896","910"].includes(e.STAGE_PR),"JOINT_SLOT_WRONG_CANDIDATE");
+ require(e.KLASSE_QA_JOINT_SLOT!=="true"||["887","896","910","917"].includes(e.STAGE_PR),"JOINT_SLOT_WRONG_CANDIDATE");
  require(!e.CLOUDFLARE_API_TOKEN&&!e.STAGE_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY,"PRIVILEGED_QA_CREDENTIAL_PRESENT");
  require(e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID&&e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET,"ACCESS_SMOKE_CREDENTIALS_MISSING");
  return parseAccounts(e.KLASSE_QA_ACCOUNTS_JSON);
