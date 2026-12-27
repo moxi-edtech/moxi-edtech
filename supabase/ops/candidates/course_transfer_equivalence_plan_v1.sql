@@ -103,6 +103,16 @@ BEGIN
     OR EXISTS(SELECT 1 FROM public.pautas_lote_itens i JOIN public.pautas_lote_jobs j ON j.id=i.job_id
        WHERE j.escola_id=p_school AND i.turma_id IN(s.id,d.id))
     THEN blockers:=array_append(blockers,'pauta_oficial_ou_lote_existente'); END IF;
+  IF EXISTS(SELECT 1 FROM public.notas n
+    LEFT JOIN public.avaliacoes a ON a.id=n.avaliacao_id AND a.escola_id=p_school
+    LEFT JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=p_school
+    LEFT JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=p_school
+    LEFT JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_school
+    WHERE n.escola_id=p_school AND n.matricula_id=m.id AND
+      (td.turma_id IS DISTINCT FROM s.id OR cm.curso_id IS DISTINCT FROM s.curso_id
+       OR cm.classe_id IS DISTINCT FROM s.classe_id OR cm.ativo IS DISTINCT FROM TRUE
+       OR cc.status IS DISTINCT FROM 'published' OR cc.ano_letivo_id IS DISTINCT FROM m.session_id))
+    THEN blockers:=array_append(blockers,'matriz_origem_nao_reconciliada'); END IF;
   SELECT count(*) INTO expected FROM public.notas WHERE escola_id=p_school AND matricula_id=m.id;
   SELECT coalesce(jsonb_agg(to_jsonb(g) ORDER BY g.note_id),'[]'::jsonb) INTO grades
     FROM internal.course_transfer_grade_map_v1(p_school,m.id,d.id) g;
@@ -130,6 +140,11 @@ BEGIN
     'conclusions',completions,'dest_occupancy',dest_count,'finance_count',finance_count,'blockers',to_jsonb(blockers),
     'revision',md5(jsonb_build_object('enrollment',to_jsonb(m),'source',to_jsonb(s),'destination',to_jsonb(d),
        'grades',grades,'source_grades',(SELECT jsonb_agg(to_jsonb(n) ORDER BY n.id) FROM public.notas n WHERE n.escola_id=p_school AND n.matricula_id=m.id),
+       'assessment_contracts',(SELECT jsonb_agg(jsonb_build_object('a',to_jsonb(a),'td',to_jsonb(td),'cm',to_jsonb(cm),'cc',to_jsonb(cc)) ORDER BY a.id)
+         FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=p_school
+           JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=p_school
+           JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_school
+         WHERE a.escola_id=p_school AND td.turma_id IN(s.id,d.id) AND a.ano_letivo=m.ano_letivo),
        'conclusions',completions,'occupancy',dest_count,'fees',(SELECT jsonb_agg(to_jsonb(mn) ORDER BY mn.id) FROM public.mensalidades mn WHERE mn.escola_id=p_school AND mn.matricula_id=m.id))::text));
 END $$;
 REVOKE ALL ON FUNCTION internal.course_transfer_plan_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -142,6 +157,7 @@ BEGIN
   IF auth.uid() IS NULL OR public.klasse_auth_session_live() IS NOT TRUE
     OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
     OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['diretor','diretor_pedagogico','admin','admin_escola','staff_admin']),false)
+    OR NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid() AND eu.papel IN('diretor','diretor_pedagogico','admin','admin_escola','staff_admin'))
     THEN RAISE EXCEPTION 'Sem autorização para conciliar mudança de curso' USING ERRCODE='42501'; END IF;
   SELECT turma_id,ano_letivo INTO origin_id,ano FROM public.matriculas
     WHERE escola_id=p_escola_id AND id=p_matricula_id;
