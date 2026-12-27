@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { KLASSE_SIGNATURE_BLOCK, withKlasseSignatureHtml, withKlasseSignatureText } from "../../../packages/design-tokens/src/email-signature";
 
 type SendArgs = {
   to: string;
@@ -55,13 +56,14 @@ export async function sendMail({
 
   try {
     const resend = getResendClient(config.apiKey);
-    const resolvedText = text || htmlToText(html);
+    const resolvedText = withKlasseSignatureText(text || htmlToText(html));
+    const resolvedHtml = withKlasseSignatureHtml(html);
 
     const { error } = await resend.emails.send({
       from: config.from,
       to: [to],
       subject,
-      html,
+      html: resolvedHtml,
       text: resolvedText,
     });
 
@@ -129,10 +131,11 @@ export function buildFormacaoCredentialsEmail(args: {
     <p style="margin:0; font-size:12px; color:#94a3b8; text-align:center;">
       Este e-mail foi enviado automaticamente para ${escapeHtml(email)} pelo sistema KLASSE.
     </p>
+    ${KLASSE_SIGNATURE_BLOCK}
   </div>
   `;
 
-  return { subject, html, text };
+  return { subject, html, text: withKlasseSignatureText(text) };
 }
 
 export function buildFormadorAccessEmail(args: {
@@ -214,8 +217,9 @@ export function buildFormadorAccessEmail(args: {
     <p style="margin:0; font-size:12px; color:#94a3b8; text-align:center;">
       Este e-mail foi enviado automaticamente para ${escapeHtml(email)} pelo sistema KLASSE.
     </p>
+    ${KLASSE_SIGNATURE_BLOCK}
   </div>
   `;
 
-  return { subject, html, text };
+  return { subject, html, text: withKlasseSignatureText(text) };
 }
