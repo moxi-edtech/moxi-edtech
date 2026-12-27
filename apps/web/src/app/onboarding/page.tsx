@@ -9,7 +9,7 @@ import { OnboardingCourses, type CourseDraft } from "@/components/onboarding/Onb
 import { schoolContactsSchema, type SchoolContact } from "@/lib/crm/school-contacts";
 import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { parseQuoteStudents } from "../../../../../packages/commercial-pricing";
+import { parseQuoteStudents } from "../../../../../packages/commercial-pricing.mjs";
 import { 
   Users, 
   XCircle, 
