@@ -29,6 +29,7 @@ export type PautaGeralAlunoRow = {
 }
 
 export type PautaGeralMetadata = {
+  documentMode?: "conference" | "model"
   provincia: string
   municipio?: string
   provinciaCodigo?: string | null

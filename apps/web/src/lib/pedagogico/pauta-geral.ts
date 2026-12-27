@@ -19,6 +19,7 @@ import type {
 } from "@/lib/pedagogico/pauta-geral-types"
 import { renderPautaGeralPdf } from "@/lib/pedagogico/pauta-pdf"
 import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server"
+import { previewTermMap, validatePreviewOfferings, type PautaPreviewData } from "@/lib/pedagogico/pauta-preview-projection"
 
 type Client = SupabaseClient<Database>
 
@@ -119,6 +120,7 @@ export async function buildPautaGeralPayload({
   periodoNumero,
   loadSelections,
   markedDocumentClient,
+  conferenceProjection,
 }: {
   supabase: Client
   escolaId: string
@@ -127,6 +129,7 @@ export async function buildPautaGeralPayload({
   loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
   // undefined: interactive authenticated caller; null: batch without a verified actor.
   markedDocumentClient?: Client | null
+  conferenceProjection?: PautaPreviewData
 }): Promise<PautaGeralPayload> {
   const {
     metadata,
@@ -144,6 +147,7 @@ export async function buildPautaGeralPayload({
   })
   const turmaDisciplinaIds = Array.from(turmaDisciplinaToDisciplina.keys())
   const marked = await readMarkedDocumentOffers(supabase, escolaId, turmaId)
+  if (conferenceProjection) validatePreviewOfferings(conferenceProjection, turmaDisciplinaIds, marked)
   const markedBySubject = new Map<string,string>()
   for (const id of marked) {
     const subject = turmaDisciplinaToDisciplina.get(id)?.id
@@ -161,6 +165,9 @@ export async function buildPautaGeralPayload({
     componentes: modelosPorDisciplina.get(disciplina.id)!.componentes,
   }))
 
+  let matriculaRows: any[]
+  if (conferenceProjection) matriculaRows = conferenceProjection.roster
+  else {
   let matriculasQuery = supabase
     .from("matriculas")
     .select(
@@ -185,12 +192,13 @@ export async function buildPautaGeralPayload({
   const { data: matriculas, error: matriculasError } = await matriculasQuery
   if (matriculasError) throw new Error(matriculasError.message)
 
-  const matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
+  matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
+  }
   const matriculaIds = matriculaRows.map((row: any) => row.id)
-  const curricularSelections = loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
+  const curricularSelections = conferenceProjection ? new Map<string,CurricularSelection>() : loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
 
   if (marked.size && matriculaRows.length >= 1000) throw new Error('Turma excede o limite de emissão segura.')
-  const freshRows = await loadMarkedDocumentRows(markedDocumentClient === undefined ? supabase : markedDocumentClient, escolaId, turmaId, [...marked], matriculaIds)
+  const freshRows = conferenceProjection ? previewTermMap(conferenceProjection) : await loadMarkedDocumentRows(markedDocumentClient === undefined ? supabase : markedDocumentClient, escolaId, turmaId, [...marked], matriculaIds)
 
   const alunoInfo = new Map<
     string,
@@ -204,7 +212,7 @@ export async function buildPautaGeralPayload({
     alunoInfo.set(aluno.id, {
       numero,
       nome: aluno?.nome ?? "Sem nome",
-      idade: calculateAge(aluno?.data_nascimento ?? null),
+      idade: conferenceProjection ? aluno.idade ?? "-" : calculateAge(aluno?.data_nascimento ?? null),
       sexo: sexoRaw === "F" ? "F" : sexoRaw === "M" ? "M" : "-",
     })
   })
@@ -215,7 +223,13 @@ export async function buildPautaGeralPayload({
   // PT/NPT, isenção e MT apenas com todos os componentes — nunca
   // média parcial nem filtro fixo MAC/NPT.
   const notasPorDisciplina = new Map<string, DocumentGradeRow[]>()
-  if (matriculaIds.length > 0 && legacyOfferings.length > 0) {
+  if (conferenceProjection) {
+    for(const row of conferenceProjection.notes){
+      const subject=turmaDisciplinaToDisciplina.get(row.avaliacoes.turma_disciplina_id);
+      if(!subject) throw new Error("Âmbito inválido das notas da pauta.");
+      const rows=notasPorDisciplina.get(subject.id)??[]; rows.push(row); notasPorDisciplina.set(subject.id,rows);
+    }
+  } else if (matriculaIds.length > 0 && legacyOfferings.length > 0) {
     // A pauta completa não pode depender do limite implícito de 1.000 linhas
     // do PostgREST: 25 alunos × 8 disciplinas × 6 avaliações já o excede.
     // O join INNER filtra na base, não após a paginação. Ordem estável por PK.
@@ -269,7 +283,7 @@ export async function buildPautaGeralPayload({
     let elegiveis = 0
     disciplinas.forEach((disciplina) => {
       const componentes = modelosPorDisciplina.get(disciplina.id)!.componentes
-      if (!documentSubjectEligible(curricularSelections, enrollmentId, disciplina.id)) {
+      if (!(conferenceProjection ? row.eligible_subjects.includes(disciplina.id) : documentSubjectEligible(curricularSelections, enrollmentId, disciplina.id))) {
         disciplinasNotas[disciplina.id] = {
           mac: "NF", npp: "NF", npt: "NF", mt: "NF",
           componentes: Object.fromEntries(componentes.map((codigo) => [codigo, "NF" as const])),
@@ -301,7 +315,7 @@ export async function buildPautaGeralPayload({
         ),
       }
     })
-    if (curricularSelections.size && elegiveis === 0) {
+    if ((conferenceProjection || curricularSelections.size) && elegiveis === 0) {
       throw new Error("Existe uma matrícula sem disciplinas elegíveis.")
     }
     return {

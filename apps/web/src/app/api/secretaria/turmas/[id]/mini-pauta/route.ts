@@ -5,7 +5,9 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
-import { authorizeTurmasManage } from '@/lib/escola/disciplinas'
+import { authorizePautaPreview, readPautaPreview, PautaPreviewError } from '@/lib/pedagogico/pauta-preview.server'
+import { previewTermMap,validatePreviewOfferings } from '@/lib/pedagogico/pauta-preview-projection'
+import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from '@/lib/academic-year/context'
 import { applyKf2ListInvariants } from '@/lib/kf2'
 import { requireFeature } from '@/lib/plan/requireFeature'
 import { HttpError } from '@/lib/errors'
@@ -44,14 +46,14 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       return NextResponse.json({ ok: false, error: 'Parâmetros inválidos' }, { status: 400 })
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
+    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, searchParams.get('escola_id'))
     if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
 
-    const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
+    const authz = await authorizePautaPreview(supabase, escolaId, user.id)
     if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
     try {
-      await requireFeature('doc_qr_code')
+      if(!authz.pedagogical)await requireFeature('doc_qr_code')
     } catch (err) {
       if (err instanceof HttpError) {
         return NextResponse.json({ ok: false, error: err.message, code: err.code }, { status: err.status })
@@ -61,7 +63,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const { data: turma } = await supabase
       .from('turmas')
-      .select('id, nome, curso_id, classe_id, ano_letivo, turno, diretor_turma_id')
+      .select('id, nome, curso_id, classe_id, ano_letivo, turno, diretor_turma_id, session_id')
       .eq('id', turmaId)
       .eq('escola_id', escolaId)
       .maybeSingle()
@@ -100,7 +102,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       .maybeSingle()
     const professorId = (turmaProfessor as { professor_id?: string | null } | null)?.professor_id ?? null
 
-    const { data: anoLetivo } = await supabase
+    const context=authz.pedagogical ? await resolveAcademicYearContext(supabase,{userId:user.id,requestedAcademicYearId:searchParams.get('ano_letivo_id'),operation:'READ'}) : null;
+    if(context)await assertAcademicYearEntity(supabase,{table:'turmas',entityId:turmaId,escolaId,anoLetivoId:context.anoLetivoId});
+    const { data: anoLetivo } = context ? {data:{id:context.anoLetivoId}} : await supabase
       .from('anos_letivos')
       .select('id')
       .eq('escola_id', escolaId)
@@ -133,6 +137,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const pesoPorTipo = buildPesoPorTipo(modelo.componentes)
     const usarTrimestres = modelo.tipo === 'trimestral'
 
+    const conferenceProjection=context ? await readPautaPreview(supabase,escolaId,context.anoLetivoId,turmaId,'mini',parsed.data.periodoNumero??null,turmaDisciplina.id) : null;
+    if(conferenceProjection)validatePreviewOfferings(conferenceProjection,[turmaDisciplina.id],marked?new Set([turmaDisciplina.id]):new Set());
+    let matriculaRows:any[];
+    if(conferenceProjection)matriculaRows=conferenceProjection.roster;
+    else {
     let matriculasQuery = supabase
       .from('matriculas')
       .select(
@@ -158,12 +167,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       return NextResponse.json({ ok: false, error: matriculasError.message }, { status: 400 })
     }
 
-    const matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
+    matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
+    }
     if (marked && matriculaRows.length >= 1000) throw new Error('Turma excede o limite de emissão segura.')
-    const selections = marked ? await loadDocumentCurricularSelections(supabase, escolaId, matriculaRows.map((row:any)=>row.id)) : new Map()
-    const eligibleRows = marked ? matriculaRows.filter((row:any)=>documentSubjectEligible(selections,row.id,parsed.data.disciplinaId)) : matriculaRows
+    const selections = !conferenceProjection && marked ? await loadDocumentCurricularSelections(supabase, escolaId, matriculaRows.map((row:any)=>row.id)) : new Map()
+    const eligibleRows = conferenceProjection ? matriculaRows.filter(row=>row.eligible_subjects.includes(parsed.data.disciplinaId)) : marked ? matriculaRows.filter((row:any)=>documentSubjectEligible(selections,row.id,parsed.data.disciplinaId)) : matriculaRows
     const matriculaIds = eligibleRows.map((row: any) => row.id)
-    const freshRows = await loadMarkedDocumentRows(supabase, escolaId, turmaId, marked ? [turmaDisciplina.id] : [], matriculaIds)
+    const freshRows = conferenceProjection ? previewTermMap(conferenceProjection) : await loadMarkedDocumentRows(supabase, escolaId, turmaId, marked ? [turmaDisciplina.id] : [], matriculaIds)
 
     const notasPorMatricula = new Map<
       string,
@@ -177,7 +187,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     let notasRows: DocumentGradeRow[] = []
     if (!marked && matriculaIds.length > 0) {
-      notasRows = await readDocumentGradeNotes(supabase, escolaId, turmaDisciplina.id,
+      notasRows = conferenceProjection ? conferenceProjection.notes.filter(row=>matriculaIds.includes(row.matricula_id)) : await readDocumentGradeNotes(supabase, escolaId, turmaDisciplina.id,
         Number(turma.ano_letivo), matriculaIds)
       // Non-quarterly legacy assessment retains its existing final-grade reader.
       for (const row of usarTrimestres ? [] : notasRows) {
@@ -281,6 +291,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         ...(usarTrimestres ? { componentesPorTrimestre: Object.fromEntries(([1, 2, 3] as const).map(n => [n, documentGradeColumns(modelo, n)])) } : {}),
         trimestresAtivos: periodoSelecionado ? [periodoSelecionado] : trimestresAtivos,
         mostrarTrimestresInativos: !periodoSelecionado,
+        ...(conferenceProjection?{conferencia:true}:{}),
       },
       alunos: eligibleRows.map((row: any, index: number) => {
         if (marked) {
@@ -290,7 +301,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
             const selected = parsed.data.periodoNumero
             return { mac: !selected || selected===n ? fresh.mac : null, npp:null, npt: !selected || selected===n ? fresh.npt : null, mt: !selected || selected===n ? fresh.mt : null }
           }
-          const sexo = row?.alunos?.profiles?.sexo
+          const sexo = conferenceProjection ? row?.alunos?.sexo : row?.alunos?.profiles?.sexo
           return { id: row.alunos?.id, numero: row.numero_chamada ?? index+1, nome: row.alunos?.nome ?? 'Sem nome', genero: sexo==='F'||sexo==='f'?'F':'M', trim1:term(1), trim2:term(2), trim3:term(3), mfd: parsed.data.periodoNumero ? null : freshRows.get(raaDocumentKey(row.id,turmaDisciplina.id,3))?.mfd_percurso ?? null, obs:'' }
         }
         const stats = notasPorMatricula.get(row.id)
@@ -298,13 +309,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         const t2 = usarTrimestres ? legacyTerm(row.id, 2).mt : null
         const t3 = usarTrimestres ? legacyTerm(row.id, 3).mt : null
         const finalNota = usarTrimestres ? null : calcularNota(stats, 0)
-        const generoRaw = row?.alunos?.profiles?.sexo ?? null
+        const generoRaw = (conferenceProjection ? row?.alunos?.sexo : row?.alunos?.profiles?.sexo) ?? null
         const genero = generoRaw === 'F' || generoRaw === 'f' ? 'F' : 'M'
         const selected = periodoSelecionado
         const trimValueFinal = (periodo: number) =>
           selected ? (selected === periodo ? finalNota : null) : finalNota
         return {
-          id: row.aluno_id,
+          id: row.alunos?.id ?? row.aluno_id,
           numero: row.numero_chamada ?? index + 1,
           nome: row.alunos?.nome ?? 'Sem nome',
           genero,
@@ -320,8 +331,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       }),
     }
 
-    return NextResponse.json({ ok: true, payload })
+    return NextResponse.json({ ok: true, payload },{headers:{'Cache-Control':'private, no-store'}})
   } catch (e) {
+    if(e instanceof PautaPreviewError || e instanceof AcademicYearContextError)return NextResponse.json({ok:false,code:e.code,error:e.message},{status:e.status});
     if (e instanceof CanonicalPeriodReadError) {
       return NextResponse.json({ ok: false, code: e.code, error: e.message }, { status: e.status });
     }

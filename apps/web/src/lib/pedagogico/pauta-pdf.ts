@@ -74,6 +74,7 @@ type CelulaNota = { texto: string; negrito?: boolean };
 
 type PautaDesenho<Aluno> = {
   titulo: string;
+  natureza?: "oficial" | "conferencia";
   escola: string;
   provincia?: string | null;
   municipio?: string | null;
@@ -117,10 +118,10 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
       municipio: cfg.municipio ?? null,
       provinciaCodigo: cfg.provinciaCodigo ?? null,
       municipioCodigo: cfg.municipioCodigo ?? null,
-      natureza: "oficial",
+      natureza: cfg.natureza ?? "oficial",
       contexto: cfg.contexto.map((item) => ({ rotulo: item.rotulo, valor: textoSeguro(item.valor) })),
     },
-    rodape: { natureza: "oficial", emissao: cfg.emissao ? textoSeguro(cfg.emissao) : null },
+    rodape: { natureza: cfg.natureza ?? "oficial", emissao: cfg.emissao ? textoSeguro(cfg.emissao) : null },
     content: async ({ page, pdfDoc, width, height, contentStartY, font, boldFont }) => {
       const lateral = CABECALHO_GEOMETRIA.lateral;
       const larguraTabela = width - 2 * lateral;
@@ -304,7 +305,8 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
 export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Array> {
   const { metadata, disciplinas, alunos } = payload;
   return desenharPauta({
-    titulo: `Pauta de Classificação do ${metadata.trimestre}º Trimestre`,
+    titulo: metadata.documentMode==="conference" ? `Pauta de Conferência - ${metadata.trimestre}º Trimestre` : metadata.documentMode==="model" ? `Modelo de Pauta - ${metadata.trimestre}º Trimestre` : `Pauta de Classificação do ${metadata.trimestre}º Trimestre`,
+    natureza: metadata.documentMode ? "conferencia" : "oficial",
     escola: metadata.escola,
     provincia: metadata.provincia,
     municipio: metadata.municipio,
@@ -358,7 +360,8 @@ export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Ar
 export function renderPautaAnualPdf(payload: PautaAnualPayload): Promise<Uint8Array> {
   const { metadata, disciplinas, alunos, qualitativa = false } = payload;
   return desenharPauta({
-    titulo: "Pauta Final de Classificação",
+    titulo: metadata.documentMode==="conference" ? "Pauta Anual de Conferência" : metadata.documentMode==="model" ? "Modelo de Pauta Anual" : "Pauta Final de Classificação",
+    natureza: metadata.documentMode ? "conferencia" : "oficial",
     escola: metadata.escola,
     provincia: metadata.provincia,
     municipio: metadata.municipio,

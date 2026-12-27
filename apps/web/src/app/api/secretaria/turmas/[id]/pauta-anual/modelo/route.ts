@@ -2,8 +2,10 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
-import { authorizeTurmasManage } from "@/lib/escola/disciplinas"
+import { authorizePautaPreview, readPautaPreview, PautaPreviewError } from "@/lib/pedagogico/pauta-preview.server"
 import { buildPautaAnualModeloPayload, renderPautaAnualBuffer } from "@/lib/pedagogico/pauta-anual"
+
+import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -29,14 +31,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       return NextResponse.json({ ok: false, error: "Parâmetros inválidos" }, { status: 400 })
     }
 
-    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id)
+    const escolaId = await resolveEscolaIdForUser(supabase as any, user.id, new URL(req.url).searchParams.get("escola_id"))
     if (!escolaId) return NextResponse.json({ ok: false, error: "Escola não encontrada" }, { status: 403 })
 
-    const authz = await authorizeTurmasManage(supabase as any, escolaId, user.id)
+    const authz = await authorizePautaPreview(supabase, escolaId, user.id)
     if (!authz.allowed) {
       return NextResponse.json({ ok: false, error: authz.reason || "Sem permissão" }, { status: 403 })
     }
 
+    const context=await resolveAcademicYearContext(supabase,{userId:user.id,requestedAcademicYearId:searchParams.get("ano_letivo_id"),operation:"READ"});
+    await assertAcademicYearEntity(supabase,{table:"turmas",entityId:turmaId,escolaId,anoLetivoId:context.anoLetivoId});
+    if(authz.pedagogical)await readPautaPreview(supabase,escolaId,context.anoLetivoId,turmaId,"scope");
     const payload = await buildPautaAnualModeloPayload({
       supabase,
       escolaId,
@@ -44,8 +49,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       linhas: parsed.data.linhas ?? 20,
     })
 
+    payload.metadata.documentMode="model";
     const pdfBuffer = await renderPautaAnualBuffer(payload)
     const headers = new Headers({
+      "Cache-Control": "private, no-store",
       "Content-Type": "application/pdf",
       "X-Klasse-Pdf-Template": "PautaAnualPdfLib",
       "X-Klasse-Pdf-Kind": "anual-modelo",
@@ -54,6 +61,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     return new NextResponse(pdfBuffer as any, { status: 200, headers })
   } catch (e) {
+    if (e instanceof PautaPreviewError) return NextResponse.json({ok:false,code:e.code,error:e.message},{status:e.status})
+    if(e instanceof AcademicYearContextError)return NextResponse.json({ok:false,code:e.code,error:e.message},{status:e.status});
     const message = e instanceof Error ? e.message : String(e)
     return NextResponse.json({ ok: false, error: message }, { status: 500 })
   }
