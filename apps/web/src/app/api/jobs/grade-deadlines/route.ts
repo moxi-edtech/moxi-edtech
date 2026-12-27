@@ -7,6 +7,7 @@ import { planGradeDeadlineSchool } from "@/lib/notificacoes/grade-deadline-job";
 import { executeAndClaimGradeDeadlineAction, excludeClaimedGradeDeadlineActions, filterCurrentlyOptedIn } from "@/lib/notificacoes/grade-deadline-action";
 import { parseAcademicEmailPayload } from "@/lib/notificacoes/academic-email-report";
 import { queueAcademicWhatsapp } from "@/lib/notificacoes/academic-whatsapp-dispatch";
+import { queueDirectorWhatsapp,isDirectorWhatsappReady } from "@/lib/notificacoes/director-whatsapp-dispatch";
 
 /**
  * Job diário dos prazos de notas (marcos 7/3/1/expirado).
@@ -112,6 +113,7 @@ async function runJob(req: Request) {
   const todayLuanda = luandaToday();
   const weekdayLuanda = new Date(`${todayLuanda}T12:00:00Z`).getUTCDay();
   let accoes = 0;
+  let directorSnapshot:SnapshotContract|null=null;
   const escolas: Array<{ escola_id: string; accoes: number; erro?: string }> = [];
 
   for (const gate of gates ?? []) {
@@ -129,6 +131,7 @@ async function runJob(req: Request) {
         continue;
       }
       const contract = data as SnapshotContract;
+      if(escolaId===process.env.WHATSAPP_ACADEMIC_PILOT_SCHOOL_ID)directorSnapshot=contract;
 
       const { data: prefs, error: prefsError } = await admin
         .from("notificacao_email_preferencias")
@@ -321,6 +324,12 @@ async function runJob(req: Request) {
     }
   }
 
+  // Existing job invocation; collections remains available even if the school academic digest gate is off.
+  if(isDirectorWhatsappReady()){
+    const school=process.env.WHATSAPP_ACADEMIC_PILOT_SCHOOL_ID!;
+    try{const queued=await queueDirectorWhatsapp(admin as any,school,directorSnapshot as Parameters<typeof queueDirectorWhatsapp>[2]);accoes+=queued;return NextResponse.json({ok:true,escolas,accoes,director_whatsapp:{queued}});}
+    catch{return NextResponse.json({ok:true,escolas,accoes,director_whatsapp:{queued:0,error:"director_whatsapp_unavailable"}});}
+  }
   return NextResponse.json({ ok: true, escolas, accoes });
 }
 

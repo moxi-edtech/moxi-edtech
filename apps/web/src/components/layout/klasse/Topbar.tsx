@@ -11,6 +11,7 @@ import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
 import { NotificacoesDropdown } from "@/components/ui/NotificacoesDropdown";
 import ThemeToggle from "@/components/ThemeToggle";
 import ThemePreferences from "@/components/ThemePreferences";
+import DirectorWhatsappPreference from "./DirectorWhatsappPreference";
 import LockScreenButton from "@/components/session/LockScreenButton";
 import { requestSessionConfig } from "@/components/session/SessionLockProvider";
 import { clearExplorerReturnContext } from "@/lib/command-center/explorer-return-context";
@@ -34,6 +35,7 @@ type TopbarProps = {
   onOpenReceivings?: () => boolean;
   onOpenNavigation?: () => void;
   academicSearch?: boolean;
+  directorWhatsapp?: boolean;
   portal?: "secretaria" | "financeiro" | "admin" | "operacoes" | "professor" | "aluno" | "gestor" | "superadmin";
 };
 
@@ -51,6 +53,7 @@ function ScopedTopbar({
   onOpenReceivings,
   onOpenNavigation,
   academicSearch = false,
+  directorWhatsapp = false,
 }: TopbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -202,6 +205,7 @@ function ScopedTopbar({
                     Preferências de Sessão
                   </button>
 
+                  {directorWhatsapp && escolaId && userScope && <DirectorWhatsappPreference key={escolaId+userScope} schoolId={escolaId} />}
                   {showThemeControls && (
                     <>
                       <div className="my-2 border-t border-border" />

@@ -51,14 +51,22 @@ export const KLASSE_WHATSAPP_TEMPLATES = {
   novidade: { name: "klasse_novidade", category: "marketing", params: 2 },
   suporte: { name: "klasse_suporte", category: "utility", params: 2 },
   aviso_academico: { name: "klasse_aviso_academico_v1", category: "utility", params: 4 },
+  director_fecho_academico: { name: "klasse_director_fecho_academico_v1", category: "utility", params: 6 },
+  director_cobrancas: { name: "klasse_director_cobrancas_v1", category: "utility", params: 3 },
 } as const;
 
 export type KlasseWhatsappTemplateKey = keyof typeof KLASSE_WHATSAPP_TEMPLATES;
+
+const SCHOOL_UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const DIRECTOR_ACADEMIC_URL = new RegExp('^'+SCHOOL_UUID+'/direccao\\?area=notas$','i');
+const DIRECTOR_COLLECTIONS_URL = new RegExp('^'+SCHOOL_UUID+'/operacoes/financeiro/cobrancas\\?ano_letivo_id='+SCHOOL_UUID+'$','i');
+export function isDirectorWhatsappTemplate(key:KlasseWhatsappTemplateKey){return key==='director_fecho_academico'||key==='director_cobrancas';}
 
 export function buildWhatsappTemplatePayload(input: {
   to: string;
   template: KlasseWhatsappTemplateKey;
   params: string[];
+  urlSuffix?: string;
 }) {
   const spec = KLASSE_WHATSAPP_TEMPLATES[input.template];
   if (!spec) throw new Error("WHATSAPP_TEMPLATE_UNKNOWN");
@@ -68,6 +76,9 @@ export function buildWhatsappTemplatePayload(input: {
   if (params.length !== spec.params || params.some((p) => !p || p.length > 200)) {
     throw new Error("WHATSAPP_TEMPLATE_PARAMS_INVALID");
   }
+  const director=isDirectorWhatsappTemplate(input.template);
+  const suffix=input.urlSuffix;
+  if(director ? typeof suffix!=='string'||!(input.template==='director_fecho_academico'?DIRECTOR_ACADEMIC_URL:DIRECTOR_COLLECTIONS_URL).test(suffix) : suffix!==undefined) throw new Error('WHATSAPP_TEMPLATE_URL_INVALID');
   return {
     messaging_product: "whatsapp",
     recipient_type: "individual",
@@ -82,29 +93,57 @@ export function buildWhatsappTemplatePayload(input: {
           type: "body",
           parameters: params.map((text) => ({ type: "text", text })),
         },
+        ...(director ? [{type:"button",sub_type:"url",index:"0",parameters:[{type:"text",text:suffix!}]}] : []),
       ],
     },
   };
 }
 
+// Administrative templates are never sent purely on the basis of a stale local flag.
+export function isPilotUtilityTemplate(key:KlasseWhatsappTemplateKey){
+  return key==='aviso_academico'||isDirectorWhatsappTemplate(key);
+}
+function pilotTemplateAllowed(key:KlasseWhatsappTemplateKey,env:WhatsappCloudEnv){
+  if(key==='aviso_academico')return env.WHATSAPP_ACADEMIC_PILOT_ENABLED==='true'&&env.WHATSAPP_ACADEMIC_TEMPLATE_APPROVED==='true';
+  if(key==='director_fecho_academico')return env.WHATSAPP_DIRECTOR_PILOT_ENABLED==='true'&&env.WHATSAPP_DIRECTOR_ACADEMIC_TEMPLATE_APPROVED==='true';
+  if(key==='director_cobrancas')return env.WHATSAPP_DIRECTOR_PILOT_ENABLED==='true'&&env.WHATSAPP_DIRECTOR_COLLECTIONS_TEMPLATE_APPROVED==='true';
+  return true;
+}
 export type WhatsappSendResult =
   | { ok: true; skipped: "disabled" }
   | { ok: true; skipped: null; providerMessageId: string | null };
 
 type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }
+  init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }
 ) => Promise<{ ok: boolean; status: number; json: () => Promise<any> }>;
 
 export async function sendKlasseWhatsappTemplate(
-  input: { to: string; template: KlasseWhatsappTemplateKey; params: string[] },
+  input: { to: string; template: KlasseWhatsappTemplateKey; params: string[]; urlSuffix?: string },
   deps: { env?: WhatsappCloudEnv; fetchImpl?: FetchLike } = {}
 ): Promise<WhatsappSendResult> {
   const env = deps.env ?? process.env;
-  if (!isWhatsappCloudReady(env)) return { ok: true, skipped: "disabled" };
+  if (!isWhatsappCloudReady(env)||!pilotTemplateAllowed(input.template,env)) return { ok: true, skipped: "disabled" };
   const config = whatsappCloudConfig(env);
   const payload = buildWhatsappTemplatePayload(input);
   const fetchImpl = deps.fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
+  // Check the current category from Meta immediately before a billable call.
+  // Permission or network failure suppresses any pilot delivery; no Marketing fallback.
+  if(isPilotUtilityTemplate(input.template)){
+    const waba=(env.WHATSAPP_CLOUD_WABA_ID??'').trim();
+    if(!/^\d+$/.test(waba))throw new Error('WHATSAPP_UTILITY_VERIFICATION_UNAVAILABLE');
+    const q=new URLSearchParams({name:payload.template.name,fields:'name,language,category,status',limit:'10'});
+    let verified=false;
+    try{
+      const rr=await fetchImpl('https://graph.facebook.com/'+config.apiVersion+'/'+waba+'/message_templates?'+q.toString(),{
+        method:'GET',headers:{Authorization:'Bearer '+config.token},signal:AbortSignal.timeout(5000)
+      });
+      const body=rr.ok?await rr.json().catch(()=>null):null;
+      const match=Array.isArray(body?.data)?body.data.filter((v:any)=>v?.name===payload.template.name&&v?.language==='pt_PT'):[];
+      verified=match.length===1&&match[0].category==='UTILITY'&&match[0].status==='APPROVED'&&!body?.paging?.next;
+    }catch{}
+    if(!verified)throw new Error('WHATSAPP_UTILITY_VERIFICATION_UNAVAILABLE');
+  }
   let res: Awaited<ReturnType<FetchLike>>;
   try { res = await fetchImpl(
     `https://graph.facebook.com/${config.apiVersion}/${config.phoneNumberId}/messages`,
