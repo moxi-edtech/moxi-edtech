@@ -48,3 +48,6 @@ Three jobs failed at the same webpack resolution: onboarding page, onboarding ro
 
 ## 27/12, 18:42 UTC — agendamento real
 Leitura Cloudflare comprovou que o Worker **já existente** `klasse-jobs-cron` executa `0 6 * * *` UTC (07:00 Luanda), POST `/api/jobs/grade-deadlines` e drena somente `grade_deadline_digest_email`, até quatro lotes de 25. O novo tópico de professor/Direcção ainda NÃO seria consumido por essa execução. Candidato `scripts/cloudflare/klasse-jobs-cron-whatsapp.mjs` preserva o Worker, horário e fluxo de e-mail; drena separadamente os tópicos WhatsApp só com respectivos flags explícitos (false/ausentes por omissão) e job canónico de sucesso, sem retry incerto e sem logs de destinatário/token. 6/6 testes sintéticos. Não foi instalado, não criou Worker ou cron novo. Instalar/revisar diferença e autorizar activação separada posteriormente, só depois da homologação e aprovação de modelos.
+
+## 27/12, 18:55 UTC — CI regression fix
+Webpack now builds Command Center Explorer successfully after the ESM fix. Portal unit suite found one residual test harness path that forced every `.mjs` import to the removed `.mts` file. The harness now loads the actual `.mjs` used in production without rewriting it; no code/pricing changes. Full suite rerun on exact new SHA.
