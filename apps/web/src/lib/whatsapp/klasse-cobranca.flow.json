@@ -18,8 +18,12 @@
     {
       "data": {
         "mensagem": {
-          "__example__": "Consulta a mensalidade da tua escola.",
+          "__example__": "Consulta a mensalidade ou o histórico de pagamentos.",
           "type": "string"
+        },
+        "portal_url": {
+          "type": "string",
+          "__example__": "https://app.klasse.ao/login"
         }
       },
       "id": "INICIO",
@@ -32,6 +36,14 @@
           {
             "text": "${data.mensagem}",
             "type": "TextBody"
+          },
+          {
+            "type": "EmbeddedLink",
+            "text": "Ver pagamentos e documentos",
+            "on-click-action": {
+              "name": "open_url",
+              "url": "${data.portal_url}"
+            }
           },
           {
             "label": "Ver mensalidade",

@@ -65,7 +65,7 @@ function fixture(){
   "klasse_central_ticket_status_v1":a=>a.p_session_hash===hash(token)&&a.p_reference==="KLS-000001"?{status:"resolvido",rated:feedback!==null}:null,
   "klasse_central_ticket_rate_v1":a=>{if(a.p_session_hash!==hash(token)||a.p_reference!=="KLS-000001"||a.p_rating<1||a.p_rating>5)return false;if(feedback===null)feedback=a.p_rating;return feedback===a.p_rating;},
   "klasse_central_onboarding_status_v1":a=>a.p_session_hash===hash(token)&&a.p_code==="QA01-TEST-0001"?{status:"em_configuracao",steps:[{step_code:"diagnostico",status:"concluido",owner_type:"escola"},{step_code:"planilhas",status:"pendente",owner_type:"escola"}]}:null,
-  "klasse_cobranca_identity_v1":a=>({account_id:account,escola_id:"qa-school",escola_nome:"Escola QA",rate_limited:false}),
+  "klasse_cobranca_identity_v1":a=>({account_id:account,escola_id:"123e4567-e89b-12d3-a456-426614174000",escola_nome:"Escola QA",rate_limited:false}),
   "klasse_cobranca_charge_v1":a=>({found:true,escola_nome:"Escola QA",due_on:"2027-01-05",period_end:"2027-01-31",amount_kz:80000,estado:"aberta"}),
   "klasse_cobranca_reference_claim_v1":a=>reference?{outcome:"existing",...reference}:{outcome:"claimed",claim_id:"qa-claim",amount_kz:80000},
   "klasse_cobranca_reference_attach_v1":a=>{reference={entidade:a.p_entidade,referencia:a.p_referencia,amount_kz:80000,expires_at:a.p_expires_at};return true;},
@@ -138,7 +138,7 @@ test("Central real: sessão, menu, gate do serviço, suporte e replay sem segund
  assert.ok(f.calls.filter(c=>c.name==="klasse_central_ticket_create_v1").every(c=>c.args.p_phone===phone));assert.equal(f.provider.length,0);
 });
 test("Cobrança real: roteamento sessão, valor servidor, sem fornecedor, referência persistida e replay",async t=>{
- const f=scope(t);assert.equal((await exchange({version:"4.0",action:"INIT",flow_token:cbToken})).body.screen,"INICIO");
+ const f=scope(t);const init=await exchange({version:"4.0",action:"INIT",flow_token:cbToken,data:{escola_id:"evil",portal_url:"https://evil.invalid"}});assert.equal(init.body.screen,"INICIO");assert.equal(init.body.data.portal_url,"https://app.klasse.ao/escola/123e4567-e89b-12d3-a456-426614174000/operacoes/configuracoes/assinatura");assert.equal(f.provider.length,0);
  const charge={version:"4.0",action:"data_exchange",screen:"INICIO",flow_token:cbToken,data:{acao:"ver_mensalidade",amount_kz:1}};
  assert.equal((await exchange(charge)).body.data.valor,"80.000 Kz");
  const pay={version:"4.0",action:"data_exchange",screen:"MENSALIDADE",flow_token:cbToken,data:{acao:"pagar",amount_kz:1}};
