@@ -1,50 +1,22 @@
 import { pageMetadata } from '../../data/seo'
+import { FeaturePage } from '../../components/landing/FeaturePage'
 
 export const metadata = pageMetadata('/secretaria-escolar')
 
 export default function SecretariaEscolarPage() {
   return (
-    <section className="seo-page">
-      <div className="container">
-        <div className="seo-header">
-          <div className="sec-eyebrow">Secretaria</div>
-          <h1 className="sec-title">Secretaria escolar com ritmo e previsibilidade.</h1>
-          <p className="sec-sub">
-            Matrículas, documentos e histórico organizados para reduzir improviso e acelerar o fluxo diário.
-          </p>
-          <div className="seo-actions">
-            <a className="btn-p" href="/#onboarding">
-              Pedir demo
-            </a>
-            <a className="btn-s" href="https://app.klasse.ao/login">
-              Aceder ao sistema
-            </a>
-          </div>
-        </div>
-
-        <div className="seo-block">
-          <h2 className="seo-title">O que resolve</h2>
-          <p className="seo-text">
-            A secretaria trabalha com dados confiáveis, sem duplicação de planilhas ou confirmações manuais. O fluxo
-            diário fica mais rápido e rastreável.
-          </p>
-        </div>
-
-        <div className="seo-grid">
-          <div className="seo-card">
-            <h3 className="seo-card-title">Histórico centralizado</h3>
-            <p className="seo-card-text">Tudo num só lugar para evitar erros e retrabalho.</p>
-          </div>
-          <div className="seo-card">
-            <h3 className="seo-card-title">Documentos com ritmo</h3>
-            <p className="seo-card-text">Emissão de documentos sem espera e sem papel disperso.</p>
-          </div>
-          <div className="seo-card">
-            <h3 className="seo-card-title">Fluxo diário mais rápido</h3>
-            <p className="seo-card-text">Menos improviso e mais previsibilidade para a equipa.</p>
-          </div>
-        </div>
-      </div>
-    </section>
+    <FeaturePage
+      scene="documentos"
+      title="Secretaria escolar com documentos sem filas"
+      lead="Emita as declarações da turma toda em lote e deixe de escrever o mesmo nome em cada folha."
+      actions={<><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      rowsTitle="O dia da secretaria"
+      rows={[
+        { title: 'Documentos em lote', text: 'Prepare declarações e outros documentos com os dados que a escola já tem.' },
+        { title: 'Processo do aluno', text: 'Matrícula, documentos e histórico escolar ficam no mesmo lugar.' },
+        { title: 'Matrículas', href: '/matriculas-escolares', text: 'Acompanhe admissões, vagas e rematrículas até à turma.' },
+        { title: 'Propinas', href: '/gestao-de-propinas', text: 'Veja a situação financeira do aluno enquanto o atende.' },
+      ]}
+    />
   )
 }

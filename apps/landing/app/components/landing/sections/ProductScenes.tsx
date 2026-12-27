@@ -14,7 +14,7 @@ type SceneVideoProps = {
 }
 
 /** Plays once when it comes into view. With reduced motion it shows the last frame, still. */
-function useSceneVideo({ name, label, width, height }: SceneVideoProps) {
+export function useSceneVideo({ name, label, width, height }: SceneVideoProps) {
   const ref = useRef<HTMLVideoElement>(null)
   const near = useInView(ref, { once: true, margin: '600px 0px' })
   const inView = useInView(ref, { once: true, amount: 0.6 })

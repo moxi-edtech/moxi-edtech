@@ -1,50 +1,22 @@
 import { pageMetadata } from '../../data/seo'
+import { FeaturePage } from '../../components/landing/FeaturePage'
 
 export const metadata = pageMetadata('/matriculas-escolares')
 
 export default function MatriculasEscolaresPage() {
   return (
-    <section className="seo-page">
-      <div className="container">
-        <div className="seo-header">
-          <div className="sec-eyebrow">Matrículas</div>
-          <h1 className="sec-title">Matrículas escolares sem retrabalho e sem improviso.</h1>
-          <p className="sec-sub">
-            Admissões, vagas e rematrículas num fluxo disciplinado para secretarias que precisam de previsibilidade.
-          </p>
-          <div className="seo-actions">
-            <a className="btn-p" href="/#onboarding">
-              Pedir demo
-            </a>
-            <a className="btn-s" href="https://app.klasse.ao/login">
-              Aceder ao sistema
-            </a>
-          </div>
-        </div>
-
-        <div className="seo-block">
-          <h2 className="seo-title">O que resolve</h2>
-          <p className="seo-text">
-            O KLASSE organiza a matrícula com confirmação documental e histórico do aluno. A secretaria trabalha com
-            ritmo e a direção acompanha o fluxo sem ruído.
-          </p>
-        </div>
-
-        <div className="seo-grid">
-          <div className="seo-card">
-            <h3 className="seo-card-title">Fluxo previsível</h3>
-            <p className="seo-card-text">Admissões e rematrículas com etapas claras e menos pendências ocultas.</p>
-          </div>
-          <div className="seo-card">
-            <h3 className="seo-card-title">Documentação organizada</h3>
-            <p className="seo-card-text">Confirmação documental sem arquivos dispersos ou perda de tempo.</p>
-          </div>
-          <div className="seo-card">
-            <h3 className="seo-card-title">Histórico centralizado</h3>
-            <p className="seo-card-text">Tudo num só lugar para evitar duplicação e erros de secretaria.</p>
-          </div>
-        </div>
-      </div>
-    </section>
+    <FeaturePage
+      scene="documentos"
+      title="Matrículas e rematrículas escolares sem repetir trabalho"
+      lead="Os dados do aluno entram uma vez e servem para a turma, para as propinas e para a declaração de matrícula."
+      actions={<><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      rowsTitle="Da inscrição à turma"
+      rows={[
+        { title: 'Admissões e vagas', text: 'Acompanhe cada pedido, da inscrição até à turma, e veja o que ainda está pendente.' },
+        { title: 'Rematrículas', text: 'Renove a matrícula com os dados que a escola já tem do aluno.' },
+        { title: 'Documentos do aluno', text: 'Confirme os documentos entregues e guarde-os junto do processo.' },
+        { title: 'Declarações', href: '/secretaria-escolar', text: 'Emita as declarações da turma em lote, em vez de uma a uma.' },
+      ]}
+    />
   )
 }
