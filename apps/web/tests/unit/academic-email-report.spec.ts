@@ -144,7 +144,7 @@ test("professor: marco 7d já não diz «em 3 dias»; preenchida pede Concluir p
 
 test("idempotência: chave nova com período, antiga suprime reenvio", () => {
   const plan = planProfessorDigest({ ...profBase, pendencias: [pend()] as any });
-  assert.match(plan.idempotencyKey ?? "", /:p1:7d$/);
+  assert.match(plan.idempotencyKey ?? "", /:p1:7d:prazo:2026-12-27T00:00:00\.000Z$/);
   assert.match(plan.legacyIdempotencyKey ?? "", /:2:7d$/);
   const snapshot = {
     periodo_id: "p1", trimestre: 2, ano: 2026, prazo_efectivo_em: "2026-12-23",

@@ -90,6 +90,10 @@ function fixture(opts={}) {
       return {data:(opts.claimed??[]).filter(k=>filters.keys.includes(k)).map(idempotency_key=>({idempotency_key}))};
     }
     if(table==="outbox_events"&&op==="update"){updates.push({fields,filters});return {data:[]};}
+    if(table==="outbox_events"&&op==="select"){
+      if(opts.outboxReadError) return {error:{message:"injected outbox read failure"}};
+      return {data:(opts.queued??[]).filter(r=>filters.keys.includes(r.idempotency_key))};
+    }
     throw Error("unexpected table "+table+" "+op);
   };
   const admin={
@@ -146,6 +150,9 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     assert.equal(f.enqueued[0].payload.report.resumoAcademico.alunos_resumo.total,64);
     assert.match(f.enqueued[0].payload.report.dashboardUrl,/direccao\?area=notas/);
     const original=f.enqueued[0];
+    f=globalThis.__qa918=fixture({outboxReadError:true});
+    assert.equal((await (await job(request("/api/jobs/grade-deadlines"))).json()).accoes,0);
+    assert.equal(f.enqueued.length,0);
     f=globalThis.__qa918=fixture();
     await job(request("/api/jobs/grade-deadlines"));
     const teacherEvent=f.enqueued.find(e=>e.payload.recipientUserId===uid);
@@ -156,6 +163,18 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     assert.equal(teacherEvent.payload.professor.resumoAcademico.alunos_resumo.total,32);
     assert.equal(teacherEvent.payload.professor.resumoAcademico.turmas[0].turma_id,"qa-turma-a");
     assert.doesNotMatch(JSON.stringify(teacherEvent.payload),/qa-turma-b/);
+    const prevKey=`professor-digest:${school}:${p1}:qa-term:3d`;
+    // Antigo prazo: a fila contém prova do prazo anterior, e o novo
+    // relatório não é bloqueado. Um evento já enfileirado no novo
+    // prazo (mesmo sem claim) impede enviar novamente.
+    for(const [effective_deadline,expectTeacher] of [["2026-12-25T23:00:00.000Z",true],[deadline,false]]){
+      f=globalThis.__qa918=fixture({queued:[{idempotency_key:prevKey,created_at:now,effective_deadline}]});
+      await job(request("/api/jobs/grade-deadlines"));
+      assert.equal(f.enqueued.some(e=>e.payload.recipientUserId===uid),expectTeacher);
+    }
+    f=globalThis.__qa918=fixture({queued:[{idempotency_key:teacherEvent.idempotencyKey,created_at:now}]});
+    await job(request("/api/jobs/grade-deadlines"));
+    assert.ok(f.enqueued.every(e=>e.payload.recipientUserId!==uid));
     const mailedEvent={id:"qa-event",escola_id:school,event_type:"grade_deadline_digest_email",idempotency_key:original.idempotencyKey,payload:original.payload,attempts:1};
     f=globalThis.__qa918=fixture({claimed:[`director-digest:${school}:${dg}:1:alerta_prazo:3d`]});
     await job(request("/api/jobs/grade-deadlines"));
@@ -214,3 +233,4 @@ test("actual WhatsApp scoped outbox: disabled no claim, skip not sent, acceptanc
     r=await run({whatsappContextError:"SAAS_BILLING_WHATSAPP_DELIVERY_REVIEW_REQUIRED"});assert.equal(r.result.failed,1);assert.equal(r.f.updates[0].fields.status,"dead");assert.equal(calls,2);
   } finally {globalThis.fetch=originalFetch;delete globalThis.__qa918;for(const [k,v] of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
 });
+
