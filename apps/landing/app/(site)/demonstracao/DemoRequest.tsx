@@ -23,7 +23,7 @@ export function DemoRequest(){
   }catch{setError('Não foi possível confirmar o pedido. Verifique a ligação e tente novamente.')}
   finally{pending.current=false;setBusy(false)}
  }
- const input='w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100'
+ const input='mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base text-slate-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100'
  return <section className="mx-auto max-w-5xl px-5">
   <div className="grid gap-10 md:grid-cols-2 md:items-start">
    <div className="space-y-5">

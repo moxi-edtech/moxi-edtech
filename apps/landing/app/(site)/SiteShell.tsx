@@ -4,10 +4,10 @@ import type { ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
 import { useMemo, useState, useEffect } from 'react'
 import { commercialHref } from '../lib/commercial-attribution'
-import { FooterSection } from '../components/landing/sections/FooterSection'
 import { MobileMenu } from '../components/landing/sections/MobileMenu'
 import { Navbar } from '../components/landing/sections/Navbar'
-import { footerLinks, navLinks } from '../data/landing'
+import { SiteFooter } from '../components/landing/sections/SiteFooter'
+import { navLinks } from '../data/landing'
 
 export function SiteShell({ children }: { children: ReactNode }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -42,7 +42,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
         {children}
       </main>
       <div className="relative z-10 mt-auto">
-        <FooterSection links={footerLinks} />
+        <SiteFooter />
       </div>
     </div>
   )
