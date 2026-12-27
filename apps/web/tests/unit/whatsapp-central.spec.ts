@@ -108,7 +108,7 @@ test("Flow JSON 7.3/4.0 estrutural, sem precos hardcoded nem operacoes escolares
   }
   const home = JSON.stringify(flow.screens[0]);
   for (const label of ["Recuperar acesso", "Suporte técnico", "Formação e onboarding",
-    "Planos e subscrições", "Solicitar demonstração", "Falar com a nossa equipa"]) {
+    "Planos e informações", "Solicitar demonstração", "Falar com a nossa equipa"]) {
     assert.ok(home.includes(label), label);
   }
   // Guardas: sem campo de senha, sem precos, sem operacoes da escola.
