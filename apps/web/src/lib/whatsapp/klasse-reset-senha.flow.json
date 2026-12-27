@@ -1,0 +1,73 @@
+{
+  "data_api_version": "3.0",
+  "routing_model": {
+    "CONFIRM": [
+      "DONE"
+    ],
+    "DONE": []
+  },
+  "screens": [
+    {
+      "id": "CONFIRM",
+      "layout": {
+        "children": [
+          {
+            "text": "Recuperar acesso ao KLASSE",
+            "type": "TextHeading"
+          },
+          {
+            "text": "Recebe um link para escolher uma nova senha. Válido por 10 minutos.",
+            "type": "TextBody"
+          },
+          {
+            "label": "Receber link",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "confirm": true
+              }
+            },
+            "type": "Footer"
+          }
+        ],
+        "type": "SingleColumnLayout"
+      },
+      "terminal": false,
+      "title": "Recuperar acesso"
+    },
+    {
+      "data": {
+        "message": {
+          "__example__": "Se este número estiver ligado à tua conta KLASSE, vais receber um link. Também podes recuperar o acesso por e-mail.",
+          "type": "string"
+        }
+      },
+      "id": "DONE",
+      "layout": {
+        "children": [
+          {
+            "text": "Pedido registado",
+            "type": "TextHeading"
+          },
+          {
+            "text": "${data.message}",
+            "type": "TextBody"
+          },
+          {
+            "label": "Fechar",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {}
+            },
+            "type": "Footer"
+          }
+        ],
+        "type": "SingleColumnLayout"
+      },
+      "success": true,
+      "terminal": true,
+      "title": "Pedido registado"
+    }
+  ],
+  "version": "7.2"
+}

@@ -1,0 +1,231 @@
+{
+  "data_api_version": "4.0",
+  "routing_model": {
+    "DONE": [],
+    "INICIO": [
+      "MENSALIDADE",
+      "DONE"
+    ],
+    "MENSALIDADE": [
+      "REFERENCIA",
+      "DONE"
+    ],
+    "REFERENCIA": [
+      "DONE"
+    ]
+  },
+  "screens": [
+    {
+      "data": {
+        "mensagem": {
+          "__example__": "Consulta a mensalidade ou o histórico de pagamentos.",
+          "type": "string"
+        },
+        "portal_url": {
+          "type": "string",
+          "__example__": "https://app.klasse.ao/login"
+        }
+      },
+      "id": "INICIO",
+      "layout": {
+        "children": [
+          {
+            "text": "Mensalidade KLASSE",
+            "type": "TextHeading"
+          },
+          {
+            "text": "${data.mensagem}",
+            "type": "TextBody"
+          },
+          {
+            "type": "EmbeddedLink",
+            "text": "Ver pagamentos e documentos",
+            "on-click-action": {
+              "name": "open_url",
+              "url": "${data.portal_url}"
+            }
+          },
+          {
+            "label": "Ver mensalidade",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "acao": "ver_mensalidade"
+              }
+            },
+            "type": "Footer"
+          }
+        ],
+        "type": "SingleColumnLayout"
+      },
+      "terminal": false,
+      "title": "Mensalidade KLASSE"
+    },
+    {
+      "data": {
+        "escola": {
+          "__example__": "Nome da escola",
+          "type": "string"
+        },
+        "estado": {
+          "__example__": "Estado da mensalidade",
+          "type": "string"
+        },
+        "periodo": {
+          "__example__": "Período da mensalidade",
+          "type": "string"
+        },
+        "valor": {
+          "__example__": "Valor da mensalidade",
+          "type": "string"
+        },
+        "vencimento": {
+          "__example__": "Data de vencimento",
+          "type": "string"
+        }
+      },
+      "id": "MENSALIDADE",
+      "layout": {
+        "children": [
+          {
+            "text": "Mensalidade",
+            "type": "TextHeading"
+          },
+          {
+            "text": "Escola: ${data.escola}",
+            "type": "TextBody"
+          },
+          {
+            "text": "Período: ${data.periodo}",
+            "type": "TextBody"
+          },
+          {
+            "text": "Valor: ${data.valor}",
+            "type": "TextBody"
+          },
+          {
+            "text": "Vencimento: ${data.vencimento}",
+            "type": "TextBody"
+          },
+          {
+            "text": "Estado: ${data.estado}",
+            "type": "TextBody"
+          },
+          {
+            "label": "Gerar referência",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "acao": "pagar"
+              }
+            },
+            "type": "Footer"
+          }
+        ],
+        "type": "SingleColumnLayout"
+      },
+      "terminal": false,
+      "title": "Mensalidade"
+    },
+    {
+      "data": {
+        "entidade": {
+          "__example__": "Entidade de pagamento",
+          "type": "string"
+        },
+        "mensagem": {
+          "__example__": "Paga na app do banco ou no Multicaixa. O pagamento fica confirmado pelo banco. Não precisas de enviar comprovativo.",
+          "type": "string"
+        },
+        "referencia": {
+          "__example__": "Referência de pagamento",
+          "type": "string"
+        },
+        "validade": {
+          "__example__": "Data de validade da referência",
+          "type": "string"
+        },
+        "valor": {
+          "__example__": "Valor a pagar",
+          "type": "string"
+        }
+      },
+      "id": "REFERENCIA",
+      "layout": {
+        "children": [
+          {
+            "text": "Dados de pagamento",
+            "type": "TextHeading"
+          },
+          {
+            "text": "Entidade: ${data.entidade}",
+            "type": "TextBody"
+          },
+          {
+            "text": "Referência: ${data.referencia}",
+            "type": "TextBody"
+          },
+          {
+            "text": "Valor: ${data.valor}",
+            "type": "TextBody"
+          },
+          {
+            "text": "Válida até: ${data.validade}",
+            "type": "TextBody"
+          },
+          {
+            "text": "${data.mensagem}",
+            "type": "TextBody"
+          },
+          {
+            "label": "Fechar",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "acao": "concluir"
+              }
+            },
+            "type": "Footer"
+          }
+        ],
+        "type": "SingleColumnLayout"
+      },
+      "terminal": false,
+      "title": "Pagar mensalidade"
+    },
+    {
+      "data": {
+        "message": {
+          "__example__": "Referência gerada. Aguardamos a confirmação do banco.",
+          "type": "string"
+        }
+      },
+      "id": "DONE",
+      "layout": {
+        "children": [
+          {
+            "text": "Mensalidade KLASSE",
+            "type": "TextHeading"
+          },
+          {
+            "text": "${data.message}",
+            "type": "TextBody"
+          },
+          {
+            "label": "Fechar",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {}
+            },
+            "type": "Footer"
+          }
+        ],
+        "type": "SingleColumnLayout"
+      },
+      "success": true,
+      "terminal": true,
+      "title": "Mensalidade KLASSE"
+    }
+  ],
+  "version": "7.3"
+}
