@@ -10,12 +10,10 @@ export const navLinks = [
 ]
 
 export const hero = {
-  eyebrow: 'A escola inteira, numa única visão.',
   titleLines: ['Assuma o controlo total', 'da sua escola hoje.'],
   subtitle:
-    'Direção, secretaria, professores, alunos e famílias ligados pela mesma informação. Menos retrabalho. Mais controlo para decidir.',
+    'Uma plataforma de gestão escolar, financeira e fiscal para escolas em Angola. Direcção, secretaria, financeiro, professores e famílias ligados pela mesma informação.',
   primaryCta: 'Falar no WhatsApp',
-  diagnosticCta: 'Agendar diagnóstico',
   secondaryCta: 'Fale connosco',
   note: 'Implementação acompanhada pela nossa equipa.',
 }
@@ -175,12 +173,17 @@ export const portalHighlights = {
   },
 }
 
-export const pilot = {
-  badge: 'Lançamento em Angola',
-  title: 'As primeiras escolas têm acompanhamento direto',
-  description:
-    'Não é só software. A equipa KLASSE configura consigo, forma a equipa e acompanha a operação nos primeiros meses.',
+export interface School {
+  name: string
+  logo: string
+  width: number
+  height: number
 }
+
+/** Só escolas que usam o KLASSE e autorizaram o uso do nome e do logo. Sem escolas, a faixa não aparece. */
+export const schools: School[] = [
+  { name: 'Colégio Zinga', logo: '/assets/escolas/zinga.png', width: 222, height: 207 },
+]
 
 export interface PricingPlan {
   name: string
@@ -275,6 +278,8 @@ export const pricingPlans: PricingPlan[] = [
 export const footerLinks = [
   { href: '/diagnostico', label: 'Diagnóstico de Gestão' },
   { href: '/sistema-de-gestao-escolar', label: 'Sistema de Gestão Escolar' },
+  { href: '/financeiro-escolar', label: 'Gestão Financeira' },
+  { href: '/facturacao-electronica-escolas', label: 'Facturação Electrónica' },
   { href: '/termos', label: 'Termos de Serviço' },
   { href: '/privacidade', label: 'Política de Privacidade' },
   { href: '/exclusao-de-dados', label: 'Política de Exclusão de Dados' },

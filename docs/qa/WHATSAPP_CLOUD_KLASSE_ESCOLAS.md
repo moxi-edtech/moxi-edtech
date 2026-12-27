@@ -53,7 +53,7 @@ Marcos agrupados como o e-mail (7/3/0/-1/-7), nunca por evento.
 WHATSAPP_CLOUD_ENABLED=false   # true só na activação ordenada
 WHATSAPP_CLOUD_TOKEN=<token System User>
 WHATSAPP_CLOUD_PHONE_NUMBER_ID=<id do …9106>
-WHATSAPP_CLOUD_API_VERSION=v21.0
+WHATSAPP_CLOUD_API_VERSION=v25.0
 ```
 
 ## Activação (ordem, cada passo com ordem expressa)
@@ -65,3 +65,10 @@ WHATSAPP_CLOUD_API_VERSION=v21.0
    número de David via tópico, com 1 evento fixture.
 5. `ENABLED=true` + agendar chamada diária ao tópico (worker cron
    existente, junto ao digest) — volume: ≤1 mensagem/escola/marco.
+
+## Reconciliação 27/12 — não activar
+
+- Versão Graph fixada em v25.0, igual à Central: [versões Meta](https://developers.facebook.com/docs/graph-api/changelog/versions/). A v21 termina em Janeiro de 2027; versões não homologadas recusadas. Nenhuma chamada real feita.
+- A main inclui o relatório académico #918: preservado o consentimento/estado terminal e contador de suprimidos. Escopo do tópico WhatsApp separado, nunca executado no run completo.
+- SQL candidato: gate adicional `super_admin_commercial_settings.whatsapp_cloud_billing_enabled=false`; nada enfileira enquanto off. Só o email novo enfileira o irmão (sem recriar a partir de dedupe antigo). No worker, contexto suprimido não conta como enviado; aceitação sem ID, erro do fornecedor ou dispatch já congelado ficam terminais para revisão, sem replay automático.
+- P0 antes de ligar: provar destinatário financeiro verificado e número não partilhado usando a autoridade canónica da #923 (sem reutilizar exclusões do reset); confirmar opt-in de WhatsApp, modelo do catálogo e permissões da fonte instalada. Provar RLS e estado do gate na BD de homologação, comparar o predecessor `saas_billing_queue_email`, sem replay histórico. Não ligar o gate DB nem app até estas provas e autorização.

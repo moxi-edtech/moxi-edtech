@@ -13,6 +13,13 @@ async function pedidos(page,total){
  }
  throw new Error(`Esperados ${total} pedidos.`);
 }
+// Aqui, gravar recarrega a página inteira: se apanhar essa recarga a meio, repete.
+async function recarregarCom(page,chave){
+ for(let i=0;;i++)try{
+  await page.evaluate(key=>sessionStorage.setItem(key,"1"),chave);
+  await page.waitForTimeout(400);await page.reload();return;
+ }catch(error){if(i>=5||!/context was destroyed|navigation|ERR_ABORTED/i.test(error.message))throw error;await page.waitForLoadState();}
+}
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
 try{
  for(const width of [1440,390]){
@@ -96,7 +103,7 @@ try{
   const quadro=novo.getByRole("dialog").first(),tempo=quadro.locator("[data-timetable-slot]").first();
   const abrirNovo=async()=>{await novo.getByRole("button",{name:"Horário de 10.ª A",exact:true}).click();await tempo.waitFor();};
   await abrirNovo();
-  if(width===390)await quadro.locator("select").filter({has:novo.locator("option",{hasText:"Matemática"})}).first().selectOption({label:"Matemática"});
+  if(width===390)await tempo.locator("select").first().selectOption({label:"Matemática"});
   else{await quadro.locator("[data-discipline-card]",{hasText:"Matemática"}).click();await tempo.click();await novo.keyboard.press("Escape");}
   await tempo.getByRole("button",{name:/^Acções da aula|^Juntar com outra turma/}).first().waitFor();
   const accoes=tempo.getByRole("button",{name:/^Acções da aula/});if(await accoes.count())await accoes.click();
@@ -107,7 +114,7 @@ try{
   const gravados=await pedidos(novo,2);
   assert.deepEqual([gravados[0][0],gravados[1][1].acao],["quadro","rascunho_juntar"],"guarda e só depois junta");
   // A leitura das turmas juntas falha ao abrir: nunca publicar esta turma sozinha.
-  await novo.evaluate(()=>sessionStorage.setItem("leitura-falha","1"));await novo.waitForTimeout(400);await novo.reload();await abrirNovo();
+  await recarregarCom(novo,"leitura-falha");await abrirNovo();
   await tempo.getByRole("button",{name:/^Acções da aula|^Juntar com outra turma/}).first().waitFor();
   const antes=(await pedidos(novo,2)).length,publicar=quadro.getByRole("button",{name:"Publicar horário",exact:true});
   await publicar.click();await novo.getByText("Não foi possível consultar as turmas juntas.").first().waitFor();

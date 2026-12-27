@@ -5,13 +5,12 @@ import { LaptopPreview } from './LaptopPreview'
 
 interface HeroSectionProps {
   titleLines: string[]
-  eyebrow: string
   subtitle: string
   primaryCta: { label: string; href: string }
   note: string
 }
 
-export function HeroSection({ titleLines, eyebrow, subtitle, primaryCta, note }: HeroSectionProps) {
+export function HeroSection({ titleLines, subtitle, primaryCta, note }: HeroSectionProps) {
   const containerVariants: Variants = {
     hidden: { opacity: 0 },
     visible: {
@@ -47,9 +46,6 @@ export function HeroSection({ titleLines, eyebrow, subtitle, primaryCta, note }:
             initial="hidden"
             animate="visible"
           >
-            <motion.div variants={itemVariants} className="hero-eyebrow">
-              {eyebrow}
-            </motion.div>
             <motion.h1 variants={itemVariants}>
               {titleLines.map((line, index) => (
                 <span key={line}>

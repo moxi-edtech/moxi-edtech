@@ -7,6 +7,13 @@ const url=(extra="")=>`${base}/?module=quadro&role=academic&q=teste&joint=outro-
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
 const outro=/^Aula fora do horário$/;
 try{
+ // Intervalo: uma linha baixa; a hora só se repete no dia em que é diferente.
+ {const page=await browser.newPage({viewport:{width:1440,height:1000}});page.setDefaultTimeout(12000);await page.goto(url("&intervalo"));
+  const pausa=dia=>page.getByRole("button",{name:new RegExp("^Mover intervalo de "+dia)});await pausa("Segunda").waitFor();
+  assert.deepEqual(await Promise.all(["Segunda","Sexta"].map(async dia=>(await pausa(dia).textContent()).trim())),["Intervalo","09:30–09:45 · Intervalo"]);
+  const linha=await pausa("Segunda").evaluate(node=>{const cell=node.closest(".border-r"),handle=cell.querySelector("button");return{cell:cell.scrollWidth<=cell.clientWidth,lado:Math.abs(handle.getBoundingClientRect().top-node.getBoundingClientRect().top)<2};});
+  assert.deepEqual(linha,{cell:true,lado:true});
+  if(process.env.EVIDENCE_DIR)await page.screenshot({path:process.env.EVIDENCE_DIR+"/intervalo.png"});await page.close();}
  await Promise.all([1440,390].map(async width=>{
   const page=await browser.newPage({viewport:{width,height:width===390?844:1000},hasTouch:width===390});
   page.setDefaultTimeout(12000);const erros=[];page.on("pageerror",e=>erros.push(e.message));

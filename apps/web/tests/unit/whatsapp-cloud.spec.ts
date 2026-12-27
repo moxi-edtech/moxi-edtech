@@ -68,6 +68,8 @@ test("fail-closed: sem enabled/token/phone-id nao faz fetch", async () => {
     { ...READY, WHATSAPP_CLOUD_TOKEN: "" },
     { ...READY, WHATSAPP_CLOUD_PHONE_NUMBER_ID: "" },
     { ...READY, WHATSAPP_CLOUD_PHONE_NUMBER_ID: "abc" },
+    { ...READY, WHATSAPP_CLOUD_API_VERSION: "v21.0" },
+    { ...READY, WHATSAPP_CLOUD_API_VERSION: "v25.0/invalid" },
   ]) {
     assert.equal(isWhatsappCloudReady(env), false);
     const r = await sendKlasseWhatsappTemplate(
@@ -93,7 +95,7 @@ test("envio pronto chama Graph API uma vez e devolve id", async () => {
   );
   assert.deepEqual(r, { ok: true, skipped: null, providerMessageId: "wamid.1" });
   assert.equal(seen.length, 1);
-  assert.equal(seen[0].url, "https://graph.facebook.com/v21.0/1234567890/messages");
+  assert.equal(seen[0].url, "https://graph.facebook.com/v25.0/1234567890/messages");
   assert.equal(seen[0].init.headers.Authorization, "Bearer test-token");
   assert.equal(JSON.parse(seen[0].init.body).template.name, "klasse_pagamento_confirmado");
 });
@@ -138,4 +140,13 @@ test("outbox: whatsapp so no ramo topic limitado, nunca no run completo", () => 
   assert.match(route, /whatsapp_cloud_disabled/);
   const fullRun = route.slice(route.indexOf("saas_billing_queue_reminders"));
   assert.doesNotMatch(fullRun, /processTopic\("saas_billing_whatsapp"/);
+});
+
+
+test("ausência de message id e erro de transporte são incertos, sem fetch repetido", async () => {
+  const input = { to: "933349106", template: "suporte" as const, params: ["Direcção", "horários"] };
+  let calls=0;
+  await assert.rejects(sendKlasseWhatsappTemplate(input,{env:READY,fetchImpl:async()=>{calls++;return {ok:true,status:200,json:async()=>({messages:[]})};}}),/WHATSAPP_CLOUD_ACCEPTANCE_UNCONFIRMED/);
+  await assert.rejects(sendKlasseWhatsappTemplate(input,{env:READY,fetchImpl:async()=>{calls++;throw Error("private raw data");}}),/WHATSAPP_CLOUD_TRANSPORT_UNCERTAIN/);
+  assert.equal(calls,2);
 });
