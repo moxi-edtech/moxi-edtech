@@ -11,7 +11,7 @@ interface FooterSectionProps {
   links: FooterLink[]
 }
 
-const SOCIAL_ICONS: Record<string, ReactNode> = {
+export const SOCIAL_ICONS: Record<string, ReactNode> = {
   facebook: (
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <path d="M13.5 21v-8h2.7l.4-3.1h-3.1V7.9c0-.9.25-1.5 1.55-1.5h1.65V3.6c-.29-.04-1.27-.13-2.41-.13-2.38 0-4.01 1.45-4.01 4.12v2.3H7.5V13h2.78v8h3.22Z" />
