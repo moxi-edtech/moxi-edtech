@@ -77,7 +77,7 @@ function fold(text: string | null | undefined): string {
 // Palavra de entrada da cobranca. "senha" continua do reset (#923) e
 // "ajuda" da Central; precedencia no webhook unico.
 export function isCobrancaEntryIntent(text: string | null | undefined): boolean {
-  return ["pagamento", "mensalidade", "cobranca", "pagar mensalidade"]
+  return ["pagamento", "mensalidade", "cobranca", "pagar mensalidade", "mensalidade klasse", "pagar klasse", "pagamento klasse", "pagar mensalidade klasse"]
     .includes(fold(text));
 }
 
@@ -85,19 +85,19 @@ export function isCobrancaEntryIntent(text: string | null | undefined): boolean 
 // partilhado, nao verificado ou sem acesso financeiro recebem EXACTAMENTE
 // a mesma resposta (nao revelar se a conta/escola existe).
 export const COBRANCA_GENERIC =
-  "Se este número estiver ligado a uma conta KLASSE com acesso à mensalidade da escola, vais ver os dados aqui. Se não vires, confirma o número registado na tua conta ou escreve «ajuda».";
+  "Se este número estiver ligado à conta autorizada da escola, podes ver a mensalidade. Precisas de ajuda? Escreve «ajuda».";
 export const COBRANCA_UNAVAILABLE =
-  "Este serviço não está disponível neste momento. Escreve «ajuda» para veres as opções da Central de Atendimento KLASSE.";
+  "Serviço indisponível de momento. Escreve «ajuda».";
 export const COBRANCA_PROVIDER_UNAVAILABLE =
-  "O pagamento por entidade/referência ainda não está disponível neste canal e não foi gerada nenhuma referência. Usa o método de pagamento habitual da tua escola ou escreve «ajuda».";
+  "Pagamento por referência indisponível. Não foi gerada nenhuma referência. Usa o meio habitual ou escreve «ajuda».";
 export const COBRANCA_NO_CHARGE =
-  "Não tens nenhuma mensalidade em aberto neste momento. Se achas que isto está errado, escreve «ajuda» e fala com a nossa equipa.";
+  "Não há mensalidades em aberto. Precisas de ajuda? Escreve «ajuda».";
 export const COBRANCA_PENDING =
-  "Já existe um pagamento desta mensalidade a aguardar confirmação. Não pagues outra vez; a confirmação chega depois de o banco avisar o KLASSE.";
+  "Pagamento a aguardar confirmação. Não pagues novamente.";
 export const COBRANCA_REFERENCE_NOTE =
-  "Paga na tua app bancária ou num ATM com estes dados. O pagamento só fica confirmado depois de o banco avisar o KLASSE — pode demorar algumas horas. Não precisas de enviar comprovativo nesta conversa.";
+  "Paga na app do banco ou no Multicaixa. O pagamento fica confirmado pelo banco. Não precisas de enviar comprovativo.";
 export const COBRANCA_DONE_AGUARDA =
-  "Referência registada. Assim que o banco confirmar o pagamento, a mensalidade fica marcada como paga e recebes a confirmação. Se a referência expirar antes de pagares, escreve «mensalidade» para gerar outra.";
+  "Referência gerada. Aguardamos a confirmação do banco. Se expirar, escreve «mensalidade» para gerar outra.";
 
 // --- router allowlist (Data API 4.0, ecras proprios; despacho final e por
 // kind da sessao no endpoint unico, porque Central tambem e 4.0) ---
@@ -288,7 +288,7 @@ export function buildCobrancaFlowMessagePayload(input: {
     type: "interactive",
     interactive: {
       type: "flow",
-      body: { text: "Mensalidade KLASSE. Abre para veres a mensalidade da tua escola e pagares por entidade/referência." },
+      body: { text: "Consulta a mensalidade e paga por referência." },
       action: { name: "flow", parameters: {
         flow_message_version: "3", flow_token: input.flowToken, flow_id: input.flowId,
         flow_cta: "Ver mensalidade", flow_action: "data_exchange",

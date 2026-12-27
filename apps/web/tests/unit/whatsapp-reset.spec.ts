@@ -33,6 +33,9 @@ test("resposta generica nao enumera contas", () => {
   assert.match(GENERIC_RESET_REPLY, /^Se este número/);
   assert.doesNotMatch(GENERIC_RESET_REPLY, /existe|encontr|conta associada a/);
   assert.equal(isResetIntent("Esqueci a senha"), true);
+  for (const intent of ["Recuperar acesso", "redefinir palavra-passe", "esqueci a palavra-passe", "recuperar palavra-passe"]) assert.equal(isResetIntent(intent), true);
+  assert.equal(isResetIntent("planos"), false);
+  assert.equal(isResetIntent("mensalidade"), false);
   assert.equal(isResetIntent("propina"), false);
 });
 

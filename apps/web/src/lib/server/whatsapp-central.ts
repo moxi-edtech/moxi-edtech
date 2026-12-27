@@ -75,18 +75,18 @@ function fold(text: string | null | undefined): string {
 // no webhook); texto livre desconhecido nao abre a Central (anti-loop e sem
 // fingir conversa humana/IA).
 export function isCentralEntryIntent(text: string | null | undefined): boolean {
-  return ["ajuda", "atendimento", "menu", "central", "ola", "bom dia", "boa tarde", "boa noite"]
+  return ["ajuda", "atendimento", "menu", "central", "ola", "bom dia", "boa tarde", "boa noite", "apoio", "apoio ao cliente", "suporte", "planos", "precos", "informacoes", "facturacao", "facturacao electronica", "fiscal", "adesao", "primeiros passos", "formacao", "demonstracao", "falar com a equipa"]
     .includes(fold(text));
 }
 
 export const CENTRAL_ENTRY_HINT =
-  "Olá! Escreve «ajuda» para veres como podemos ajudar.";
+  "Olá! Escreve «ajuda» para abrir o atendimento KLASSE.";
 
 export const CENTRAL_GENERIC_FAILURE =
-  "Não conseguimos registar o pedido neste momento. Tenta novamente dentro de alguns minutos. Se o problema continuar, escreve «ajuda» para recomeçar.";
+  "Não conseguimos registar o pedido. Tenta novamente ou escreve «ajuda».";
 
 export const CENTRAL_SERVICE_UNAVAILABLE =
-  "Este serviço não está disponível neste momento. Escreve «ajuda» para veres as outras opções da Central de Atendimento KLASSE.";
+  "Serviço indisponível de momento. Escreve «ajuda» para outras opções.";
 
 // Copy honesta: nunca prometer humano imediato (nao ha inbox humano na Cloud
 // API hoje) nem confirmacao automatica de data.
@@ -245,7 +245,7 @@ export function buildCentralFlowMessagePayload(input: { to: string; flowId: stri
     type: "interactive",
     interactive: {
       type: "flow",
-      body: { text: "Central de Atendimento KLASSE. Como podemos ajudar?" },
+      body: { text: "Olá! Como podemos ajudar?" },
       action: { name: "flow", parameters: {
         flow_message_version: "3", flow_token: input.flowToken, flow_id: input.flowId,
         flow_cta: "Abrir atendimento", flow_action: "data_exchange",
