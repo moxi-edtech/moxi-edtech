@@ -27,3 +27,18 @@ Sem valores nem nomes de alunos no WhatsApp. Os dados de cobrança permanecem no
 
 ## 27/12, 18:01 UTC — Meta e transportador
 Os dois modelos da Direcção foram submetidos com categoria Serviços/Utility e estão Em revisão; o validador previu possível rejeição de categoria. Modelo docente anterior reclassificado Marketing, zero envios. O adaptador verifica agora a categoria efectiva (APPROVED + UTILITY, pt_PT, WABA explicitamente configurada) via Graph antes de qualquer POST de piloto; erro de leitura ou recategorização bloqueia. CTA dinâmica restrita a UUID e rotas oficiais, sem redirect arbitrário. 7/7 testes de transportador sintético, sem chamadas reais.
+
+
+## 27/12, 18:19 UTC — implementação e provas
+- Entrega ligada ao job existente de prazos e ao tópico explícito `director_whatsapp_notice`, mais worker geral existente. Não cria cron, Worker ou telefone. A função de cobrança não depende de uma oferta académica activa. Falha de snapshot financeiro é registada, não equivale a zero e não cancela aviso académico.
+- Consentimento no menu de conta, RPC autenticado que resolve escola e actor no servidor, cada finalidade independente; DP não recebe cobrança.
+- Candidato incremental `director_whatsapp_delivery_v1.sql` usa a mesma trava do piloto docente, limite por escola/conta/dia, transição durável antes do HTTP, status e STOP partilhados. QA `DIRECTOR_WHATSAPP_DELIVERY_QA_OK` em transacção rollback, fixture QA sintética: ACL, nenhum opt-in implícito, opt-in separado, DP sem finanças, quota partilhada inclusive reserva docente anterior, reserva única, claim repetido bloqueado, status e revogação. Readback após rollback: zero objectos/telefones/eventos de teste. Prova de concorrência simultânea ainda pendente.
+- 42/42 testes focados de planner, transportador e dispatch/outbox; typecheck focado. Mais 4/4 HTTP sintéticos da rota de preferências (actor, tenant, propósito, recusa/indisponibilidade), 2/2 regressões existentes da rota de e-mail/outbox. Nenhuma chamada a Meta ou dados reais.
+- Ordem de instalação candidata, depois de reconciliar com main: `academic_whatsapp_pilot_v1.sql` (#942) após dependências verificadas, `director_whatsapp_finance_snapshot_v1.sql`, `director_whatsapp_delivery_v1.sql`. Incrementos isolados, sem replay. Não instalar em produção neste estado.
+
+## Bloqueios reais de lançamento
+1. CI deste head e homologação autenticada da UI (DG/DP/admin_financeiro e isolamento de escolas), sem substituir um ambiente de QA ocupado.
+2. Evidência de snapshot financeiro positivo sintético em stage; as MVs não populadas devem continuar a devolver NULL até haver dados válidos.
+3. Identificar agendamento que invoca hoje grade-deadlines e confirmar consumo do novo tópico/worker, sem criar agendamento paralelo. Não confundir código ligado ao endpoint com agendamento activo.
+4. Meta: categoria efectiva Utility aprovada dos três modelos. Se recategorizar Marketing, NÃO ligar; eventual revisão de texto ou recurso autorizado pelo utilizador. Verificação live é protecção adicional, não substitui aprovação.
+5. Conferir reconciliação da pilha #942/#944 e dependências antes de qualquer merge (main publica em produção). Só depois autorização explícita para SQL, produção, gates e piloto real. Nenhum envio retrospectivo.
