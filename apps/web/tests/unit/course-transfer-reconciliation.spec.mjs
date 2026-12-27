@@ -31,3 +31,11 @@ test("Director-Geral revalidation is only in a current scoped archive",()=>{
   assert.match(sql,/PAUTA_CONCLUSION_CONTRACT_DRIFT/);
   assert.doesNotMatch(sql,/DISABLE TRIGGER|session_replication_role/);
 });
+
+const transferForm=readFileSync(new URL("apps/web/src/components/secretaria/TransferForm.tsx",root),"utf8");
+test("student ficha modal uses the same verified revision and disables stale confirmation",()=>{
+  assert.match(transferForm,/targetUrl\+"&reconcile_course=1"/);
+  assert.match(transferForm,/plan\.course_reconciliation\?\.session_id===anoLetivoId/);
+  assert.match(transferForm,/course_transfer_revision:impacto\.course_reconciliation\.revision/);
+  assert.match(transferForm,/impacto\.requer_confirmacao_historico && !confirmarHistorico/);
+});
