@@ -1,3 +1,5 @@
+import { campaignMetadata, CONFIRMATION_PATH, issueConfirmation } from '../../lib/lead-confirmation'
+
 const RATE_WINDOW_MS = 60_000
 const RATE_MAX = 5
 
@@ -48,7 +50,7 @@ export async function POST(request: Request) {
   const scoreNormalizado = Number.isFinite(score) ? Math.max(0, Math.min(20, Number(score))) : 0
   const pathname = normalizeText((body as { pathname?: string }).pathname)
   const search = normalizeText((body as { search?: string }).search)
-  const utm = typeof (body as { utm?: unknown }).utm === 'object' && (body as { utm?: unknown }).utm !== null ? (body as { utm?: Record<string, string | null | undefined> }).utm : {}
+  const utm = campaignMetadata((body as { utm?: unknown }).utm)
 
   if (!nomeNormalizado || !escolaNormalizada || !whatsappNormalizado || !emailNormalizado) {
     return new Response(JSON.stringify({ ok: false, error: 'missing_fields' }), { status: 400 })
@@ -93,5 +95,10 @@ export async function POST(request: Request) {
     return new Response(JSON.stringify({ ok: false, error: 'upstream_error' }), { status: 500 })
   }
 
-  return new Response(JSON.stringify({ ok: true }), { status: 200 })
+  // The confirmation must never precede the durable lead write; if the
+  // optional signing key is absent, preserve the existing WhatsApp flow.
+  const proof = await issueConfirmation(process.env.KLASSE_LEAD_CONFIRMATION_SECRET).catch(() => null)
+  const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+  if (proof) headers.set('Set-Cookie', proof)
+  return new Response(JSON.stringify({ ok: true, confirmationUrl: proof ? CONFIRMATION_PATH : null }), { status: 200, headers })
 }
