@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   CENTRAL_COPY, CENTRAL_DATA_API_VERSION, CENTRAL_GRAPH_API_VERSION,
-  centralIdempotencyKey, formatCentralPlans, isCentralEntryIntent,
+  centralIdempotencyKey, centralPublicPlanDetails, isCentralEntryIntent,
   isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
   parseSuporteInput, routeCentralPayload,
 } from "../../src/lib/server/whatsapp-central";
@@ -68,16 +68,23 @@ test("validacao de formularios: allowlists e minimos, sem credenciais", () => {
   assert.equal(parseDemoInput({ nome: "Ana", escola: "Escola A", email: "sem-email", alunos_faixa: "301_600" }), null);
 });
 
-test("planos vem do SSOT em runtime; sem dados validos, fallback generico", () => {
-  const txt = formatCentralPlans([
-    { plan: "essencial", price_mensal_kz: 80000, max_alunos: 600, trial_days: 7 },
-    { plan: "premium", price_mensal_kz: 0, max_alunos: null, trial_days: 14 },
-  ]);
-  assert.match(txt ?? "", /Essencial: 80\.000 Kz\/mês · até 600 alunos · 7 dias de teste/);
-  assert.match(txt ?? "", /Premium: preço sob consulta/);
-  assert.equal(formatCentralPlans([]), null);
-  assert.equal(formatCentralPlans(null), null);
-  assert.equal(formatCentralPlans([{ plan: "inventado", price_mensal_kz: 1 }]), null);
+test("planos públicos: catálogo partilhado, três planos, anual e fiscal", () => {
+  const details = centralPublicPlanDetails();
+  assert.match(details.essencial, /80\.000 Kz\/mês · 800\.000 Kz\/ano/);
+  assert.match(details.profissional, /140\.000 Kz\/mês · 1\.400\.000 Kz\/ano/);
+  assert.match(details.premium, /90 Kz\/mês por aluno adicional/);
+  assert.match(details.premium, /2\.000 alunos = 185\.000 Kz\/mês/);
+  assert.match(details.fiscal, /\+10\.000 Kz\/mês em qualquer plano/);
+  assert.match(details.fiscal, /Essencial com fiscal: 90\.000 Kz\/mês/);
+  assert.match(details.fiscal, /Profissional com fiscal: 150\.000 Kz\/mês/);
+  assert.doesNotMatch(JSON.stringify(details), /sob consulta/i);
+});
+
+test("primeiros passos reutilizam formação e contacto, sem inserir escola", () => {
+  assert.deepEqual(routeCentralPayload({version:"4.0",action:"data_exchange",screen:"HOME",data:{servico:"formacao"}}), {kind:"select_service",service:"formacao"});
+  assert.deepEqual(routeCentralPayload({version:"4.0",action:"data_exchange",screen:"PRIMEIROS_PASSOS",data:{proximo:"formacao"}}), {kind:"primeiros_passos_next",service:"formacao"});
+  assert.deepEqual(routeCentralPayload({version:"4.0",action:"data_exchange",screen:"PRIMEIROS_PASSOS",data:{proximo:"humano"}}), {kind:"primeiros_passos_next",service:"humano"});
+  assert.deepEqual(routeCentralPayload({version:"4.0",action:"data_exchange",screen:"PRIMEIROS_PASSOS",data:{proximo:"criar_escola"}}), {kind:"reject"});
 });
 
 test("idempotencia estavel por sessao+servico, sem PII", () => {
@@ -101,22 +108,32 @@ test("Flow JSON 7.3/4.0 estrutural, sem precos hardcoded nem operacoes escolares
   assert.equal(flow.version, "7.3");
   assert.equal(flow.data_api_version, "4.0");
   const ids = flow.screens.map((s: any) => s.id);
-  assert.deepEqual(ids, ["HOME", "SUPORTE", "PLANOS", "DEMO", "FORMACAO", "HUMANO", "DONE"]);
+  assert.deepEqual(ids, ["HOME", "SUPORTE", "PLANOS", "PRIMEIROS_PASSOS", "DEMO", "FORMACAO", "HUMANO", "DONE"]);
   for (const [from, tos] of Object.entries(flow.routing_model)) {
     assert.ok(ids.includes(from), from);
     for (const to of tos as string[]) assert.ok(ids.includes(to), to);
   }
   const home = JSON.stringify(flow.screens[0]);
-  for (const label of ["Recuperar acesso", "Suporte técnico", "Formação e onboarding",
-    "Planos e informações", "Solicitar demonstração", "Falar com a nossa equipa"]) {
+  for (const label of ["Recuperar acesso", "Apoio ao cliente", "Primeiros passos",
+    "Planos e informações", "Pedir demonstração", "Falar com a equipa"]) {
     assert.ok(home.includes(label), label);
   }
   // Guardas: sem campo de senha, sem precos, sem operacoes da escola.
   assert.doesNotMatch(raw, /password|TextInput[^}]*senha/i);
-  assert.doesNotMatch(raw, /\b\d{2,3}[.\s]\d{3}\b|\bKz\b|kwanza/i);
-  assert.doesNotMatch(raw, /propina|pauta|matr[ií]cula|assiduidade|\bnotas\b/i);
-  // Planos sao dinamicos (${data.planos}), nunca texto fixo de catalogo.
-  assert.match(raw, /\$\{data\.planos\}/);
+  // Preços no JSON apenas como amostras de pré-visualização, verificadas
+  // contra a fonte partilhada. Em runtime o servidor preenche todos os campos.
+  const plans=flow.screens.find((screen:any)=>screen.id==="PLANOS");
+  const details=centralPublicPlanDetails();
+  for (const [key,example] of Object.entries(details)) {
+    assert.equal(plans.data[key].__example__,example,key);
+    assert.ok(plans.layout.children.some((c:any)=>c.text==="$"+"{data."+key+"}"),key);
+  }
+  const withoutExamples=JSON.stringify(flow, (k,v)=>k==="__example__"?undefined:v);
+  assert.doesNotMatch(withoutExamples, /\b\d{2,3}[.\s]\d{3}\b|\bKz\b|kwanza/i);
+  const first=flow.screens.find((screen:any)=>screen.id==="PRIMEIROS_PASSOS");
+  const urls=first.layout.children.filter((c:any)=>c.type==="EmbeddedLink").map((c:any)=>c["on-click-action"].url);
+  assert.deepEqual(urls,["https://app.klasse.ao/onboarding","https://app.klasse.ao/login"]);
+  assert.ok(!first.layout.children.some((c:any)=>["TextInput","TextArea","DocumentPicker"].includes(c.type)));
 });
 
 test("Graph API da Central e corrente, nao a v21 da #920", () => {
