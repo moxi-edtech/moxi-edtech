@@ -155,3 +155,8 @@ test("rótulos de campos da Central cabem no telemóvel (Meta, máximo 20 caract
  }; walk(flow);
  assert.equal(flow.screens[0].layout.children.find((c:any)=>c.name==="servico")["data-source"].find((s:any)=>s.id==="planos").title,"Planos e informações");
 });
+
+test("palavras do cliente abrem atendimento sem colidir com pagamento ou recuperação", () => {
+  for (const term of ["Planos", "Preços", "Facturação electrónica", "Fiscal", "Primeiros passos", "Adesão", "Apoio ao cliente", "Formação", "Demonstração", "Falar com a equipa"]) assert.equal(isCentralEntryIntent(term), true, term);
+  for (const term of ["senha", "recuperar acesso", "mensalidade", "pagar mensalidade", "propina"]) assert.equal(isCentralEntryIntent(term), false, term);
+});

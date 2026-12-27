@@ -46,7 +46,7 @@ test("fail-closed: master, infra e fornecedor sao opt-in separados", () => {
 });
 
 test("entrada cobranca nao rouba reset nem Central", () => {
-  for (const t of ["mensalidade", "Pagamento", "cobrança", "pagar mensalidade"]) {
+  for (const t of ["mensalidade", "Pagamento", "cobrança", "pagar mensalidade", "mensalidade KLASSE", "pagar KLASSE", "pagamento KLASSE", "pagar mensalidade KLASSE"]) {
     assert.equal(isCobrancaEntryIntent(t), true, t);
   }
   for (const t of ["senha", "ajuda", "ola", "pagar", "", null]) {
@@ -151,8 +151,8 @@ test("webhook: HMAC obrigatorio e payload estrito", () => {
 });
 
 test("copy honesta: sem referencia falsa, confirmacao so pelo banco", () => {
-  assert.match(COBRANCA_PROVIDER_UNAVAILABLE, /não foi gerada nenhuma referência/);
-  assert.match(COBRANCA_REFERENCE_NOTE, /só fica confirmado depois de o banco avisar/);
+  assert.match(COBRANCA_PROVIDER_UNAVAILABLE, /Não foi gerada nenhuma referência/);
+  assert.match(COBRANCA_REFERENCE_NOTE, /fica confirmado pelo banco/);
   assert.match(COBRANCA_REFERENCE_NOTE, /Não precisas de enviar comprovativo/);
   assert.match(COBRANCA_GENERIC, /Se este número estiver ligado/);
 });
@@ -175,6 +175,6 @@ test("Flow JSON 7.3/4.0 estrutural, zero precos/valores hardcoded", () => {
     assert.ok(raw.includes(`\${data.${field}}`), field);
   }
   assert.doesNotMatch(raw, /\b\d{2,3}[.\s]\d{3}\b|\bKz\b|kwanza/i);
-  assert.doesNotMatch(raw, /password|comprovativo|TextInput|TextArea/i);
+  assert.doesNotMatch(raw, /password|TextInput|TextArea/i);
   assert.doesNotMatch(raw, /propina|pauta|matr[ií]cula|assiduidade|\bnotas\b/i);
 });

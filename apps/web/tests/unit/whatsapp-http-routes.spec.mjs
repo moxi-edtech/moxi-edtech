@@ -102,11 +102,11 @@ test("webhook real: challenge, assinatura, número wrong, gates, routing, replay
  assert.equal((await webhook.POST(req("/api/whatsapp/webhook",inbound("1","senha"),"sha256=bad"))).status,401);
  await webhook.POST(req("/api/whatsapp/webhook",inbound("2","senha","999")));assert.equal(f.calls.length,0);
  process.env.WHATSAPP_CLOUD_ENABLED="false";await webhook.POST(req("/api/whatsapp/webhook",inbound("3","senha")));assert.equal(f.calls.length,0);process.env.WHATSAPP_CLOUD_ENABLED="true";
- for(const [id,word,flowId] of [["a","senha","100002"],["b","ajuda","100003"],["c","mensalidade","100004"]]){
+ for(const [id,word,flowId] of [["a","senha","100002"],["b","ajuda","100003"],["c","mensalidade","100004"],["d","Recuperar acesso","100002"],["e","Facturação electrónica","100003"],["f","Mensalidade KLASSE","100004"]]){
   const body=inbound(id,word);assert.equal((await webhook.POST(req("/api/whatsapp/webhook",body))).status,200);assert.equal(f.out.at(-1).interactive.action.parameters.flow_id,flowId);
   const n=f.out.length;await webhook.POST(req("/api/whatsapp/webhook",body));assert.equal(f.out.length,n);
  }
- assert.equal(f.out.length,3);
+ assert.equal(f.out.length,6);assert.equal(f.provider.length,0);
 });
 test("Flow real: RSA/AES ping, assinatura e GCM inválidos sem efeitos",async t=>{
  const f=scope(t);process.env.WHATSAPP_CLOUD_ENABLED="false";

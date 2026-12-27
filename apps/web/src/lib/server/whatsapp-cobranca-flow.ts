@@ -55,7 +55,7 @@ export async function handleCobrancaFlow(
         return done(COBRANCA_GENERIC);
       }
       return screen("INICIO", {
-        mensagem: `Olá. Este número está ligado à conta de ${id.escola_nome}. Confirma para veres a mensalidade em aberto.`,
+        mensagem: `${id.escola_nome}. Consulta a mensalidade em aberto.`,
       });
     }
 
