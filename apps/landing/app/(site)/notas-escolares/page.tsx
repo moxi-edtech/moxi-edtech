@@ -1,13 +1,6 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
 
-export const metadata: Metadata = {
-  title: 'Notas Escolares com Menos Retrabalho',
-  description:
-    'Notas escolares e pautas com fluxo claro entre professores, secretaria e direção, sem fricção operacional.',
-  alternates: {
-    canonical: 'https://klasse.ao/notas-escolares',
-  },
-}
+export const metadata = pageMetadata('/notas-escolares')
 
 export default function NotasEscolaresPage() {
   return (
@@ -20,10 +13,10 @@ export default function NotasEscolaresPage() {
             Avaliações, pautas e histórico académico ligados ao fluxo real da escola, sem retrabalho informal.
           </p>
           <div className="seo-actions">
-            <a className="btn-p" href="/#contacto">
+            <a className="btn-p" href="/#onboarding">
               Pedir demo
             </a>
-            <a className="btn-s" href="/login">
+            <a className="btn-s" href="https://app.klasse.ao/login">
               Aceder ao sistema
             </a>
           </div>

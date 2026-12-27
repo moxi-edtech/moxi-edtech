@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { teacherBusyMap, type TeacherOccupancy, type TeacherOccupancyItem } from "../../src/lib/horarios/teacher-occupancy";
+import { teacherBusyMap, teacherBusyText, type TeacherOccupancy, type TeacherOccupancyItem } from "../../src/lib/horarios/teacher-occupancy";
 
 const turmas = [
   { id: "a", nome: "11.ª A", classe_id: "11" }, { id: "b", nome: "11.ª B", classe_id: "11" }, { id: "c", nome: "12.ª C", classe_id: "12" },
@@ -45,4 +45,15 @@ test("a rota é só leitura, resolve a escola, autoriza e nunca devolve leitura 
   assert.equal(route.match(/\.from\("/g)?.length, route.match(/\.eq\("escola_id", escolaId\)/g)?.length);
   assert.match(route, /private, no-store/);
   assert.ok((route.match(/return incomplete\(\)/g)?.length ?? 0) >= 4);
+});
+test("o aviso diz quem, onde e quando; duas turmas com o mesmo nome curto ficam por extenso", () => {
+  const nomes = (b: string, c: string) => teacherBusyMap({
+    occupancy: { items: [row()], turmas: [turmas[0], { ...turmas[1], nome: b }, { ...turmas[2], nome: c }] as TeacherOccupancy["turmas"] }, turmaId: "a",
+    slotLookup: { "Quinta-1": "s1" }, slots: new Map([["s1", { dia_semana: 1, inicio: "08:00", fim: "08:45" }]]), subjects: [{ id: "fis", professorId: "p1" }],
+  })["Quinta-1"].fis;
+  assert.deepEqual(teacherBusyText("Dias Catimba", nomes("9ª Classe — Turma A (Manhã)", "9ª Classe — Turma B (Manhã)"), "Quinta"),
+    { title: "Dias Catimba já dá aula à 9ª Turma A", when: "Quinta, neste horário." });
+  const igual = nomes("Económicas — 11ª Classe — Turma A", "Humanas — 11ª Classe — Turma A");
+  assert.equal(igual.short, igual.label);
+  assert.match(teacherBusyText(null, { label: "10.ª B" }, "Sexta").title, /^O professor já dá aula à 10\.ª B$/);
 });

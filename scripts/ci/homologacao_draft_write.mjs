@@ -266,3 +266,5 @@ async function main(){
  if(failures)process.exitCode=1;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error("Draft QA stopped: "+(e instanceof Qa?e.code:"SAFE_STOP_TRANSPORT_OR_UI"));process.exitCode=1;});
+
+export {validate,setupFixture,identity,read,outsideProof};

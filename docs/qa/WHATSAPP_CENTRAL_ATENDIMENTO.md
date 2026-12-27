@@ -141,7 +141,7 @@ canal comercial actual.
    e-mail interno de aviso (`WHATSAPP_CENTRAL_NOTIFY_EMAIL`).
 2. Enrolamento de telefone verificado (bloqueio herdado da #923) — sem ele,
    recuperar acesso e ligação conta/escola ficam vazios por desenho.
-3. Merge #920 desligada com Graph API subida de v21.0 e retestada; token
+3. Merge #920 desligada (Graph v25.0 reconciliada e testes locais); token
    System User permanente + Phone Number ID do …9106 + método de pagamento.
 4. Par RSA-2048; upload da chave pública; criar/publicar Flows (reset 3.0 e
    Central 7.3/4.0) com endpoint `https://app.klasse.ao/api/whatsapp/flow`;
@@ -182,5 +182,5 @@ canal comercial actual.
 - **David (produto)**: agente WAHA vs Central + coexistência do número;
   inbox humano (equipa, SLA, janela/templates); catálogo mostrável; SLA
   Central; enrolamento de telefone verificado; UI interna de tickets/handoffs.
-- **Engenharia**: bump Graph v21.0 na #920 + reteste; homologação SQL/
+- **Engenharia**: homologação real Graph v25.0, SQL/
   Cloudflare/Flow publicado; `flow_token_signature` (Data API 4.0) avaliar.

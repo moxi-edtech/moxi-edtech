@@ -49,9 +49,13 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
   if(p.endsWith("/horarios/quadro")&&m==="POST"){estado.gravado=true;guardar();return respond({ok:true,data:{revision:rev(id),official_id:null,draft_id:id,items:JSON.parse(String(init?.body)).items}});}
   if(p.endsWith("/aulas-partilhadas")&&u.searchParams.get("acao")==="rascunho"&&sessionStorage.getItem("leitura-falha"))return respond({ok:false,error:"Não foi possível consultar as turmas juntas."},500);
   if(p.endsWith("/aulas-partilhadas")&&u.searchParams.get("acao")==="rascunho"){
-   const membros=[id,...estado.juntas],pendente=estado.juntas.length&&!estado.publicado;
-   return respond({ok:true,data:{links:pendente?estado.juntas.map((t:string)=>({slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:estado.sala,ancora_id:id,turma_id:t,grupo:false})):[],
-    publicar:estado.publicado?[]:membros.map(t=>({turma_id:t,revision:rev(t),completo:t===id,disciplinas:[{id:grade,nome:"Matemática"}]})),revisoes:Object.fromEntries(membros.map(t=>[t,rev(t)]))}});
+   // O leitor real devolve sempre a revisão da turma pedida, mesmo se ainda
+   // não está junta. Nas turmas ligadas, as ligações são relativas à pedida.
+   const turma=u.searchParams.get("turma_id")!,grupo=[id,...estado.juntas] as string[];
+   const membros=grupo.includes(turma)&&!estado.publicado?grupo:[turma];
+   const pares=membros.filter(t=>t!==turma);
+   return respond({ok:true,data:{links:pares.map(t=>({slot_id:period,disciplina_id:grade,professor_id:teacher,sala_id:estado.sala,ancora_id:id,turma_id:t,grupo:false})),
+    publicar:estado.publicado?[]:membros.map(t=>({turma_id:t,revision:rev(t),completo:t===turma,disciplinas:[{id:grade,nome:"Matemática"}]})),revisoes:Object.fromEntries(membros.map(t=>[t,rev(t)]))}});
   }
   if(p.endsWith("/aulas-partilhadas")&&m==="POST"){
    const body=JSON.parse(String(init?.body));
@@ -77,6 +81,7 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
   const guardar=()=>sessionStorage.setItem("outro",JSON.stringify(estado));
   const horas=[["a","08:00","08:45","matinal"],["b","08:45","09:30","matinal"],["c","13:00","13:45","tarde"],["d","13:45","14:30","tarde"]].slice(0,qs.has("sem-tarde")?2:4);
   const tempos=[1,2,3,4,5].flatMap(dia=>horas.map(([ordem,inicio,fim,turno_id],i)=>({id:turno_id[0]+dia+ordem,dia_semana:dia,ordem:i%2+1,inicio,fim,turno_id,is_intervalo:false})));
+  if(qs.has("intervalo"))for(const dia of [1,2,3,4,5])tempos.push({id:"m"+dia+"i",dia_semana:dia,ordem:3,inicio:"09:30",fim:dia===5?"09:45":"09:50",turno_id:"matinal",is_intervalo:true});
   const dados=()=>({revision:String(estado.rev).padStart(32,"0"),school_id:id,actor_id:teacher,turno_turma:"matinal",official_id:null,draft_id:id,source_id:id,items:estado.items,joint_candidates:[],
    slots:[...tempos.filter(t=>t.turno_id==="matinal"),...estado.criados],subjects:[{id:grade,curso_matriz_id:grade,nome:"Matemática",professor_id:teacher,professor:"Ana Fictícia",carga:4},{id:period,curso_matriz_id:period,nome:"Educação Física",professor_id:id,professor:"Berta Fictícia",carga:2}],rooms:[{id:course,nome:"Sala 1"}]});
   if(p.endsWith("/horarios/slots"))return respond({ok:true,items:tempos,total:tempos.length});

@@ -1,9 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { PricingPlan } from '../../../data/landing'
 import { pricingPlans } from '../../../data/landing'
+import { FISCAL_PRICE_LABEL, fiscalPlanContact, planQuote } from '../../../data/fiscal-offer'
 import { PREMIUM_INCLUDED_STUDENTS, PREMIUM_EXTRA_STUDENT_KZ, MAX_QUOTE_STUDENTS, parseQuoteStudents, premiumMonthlyQuote } from '../../../../../../packages/commercial-pricing'
 import styles from './PricingSection.module.css'
 
@@ -49,10 +50,12 @@ function RollingPrice({ value }: { value: number }) {
   )
 }
 
-function PricingPlanCard({ plan, appUrl, billing }: {
+export function PricingPlanCard({ plan, appUrl, billing, includeFiscal, onToggleFiscal }: {
   plan: PricingPlan
   appUrl: string
   billing: Billing
+  includeFiscal: boolean
+  onToggleFiscal: () => void
 }) {
   const [studentInput, setStudentInput] = useState(String(PREMIUM_INCLUDED_STUDENTS))
   const premium = plan.slug === 'enterprise'
@@ -60,14 +63,17 @@ function PricingPlanCard({ plan, appUrl, billing }: {
   const quoteStudents = students ?? PREMIUM_INCLUDED_STUDENTS
   const monthlyPrice = premium ? premiumMonthlyQuote(quoteStudents) : plan.price
   const annual = billing === 'annual'
-  const annualTotal = monthlyPrice * plan.annualPaidMonths
-  const monthlyEquivalent = annual ? Math.round(annualTotal / 12) : monthlyPrice
-  const planHref = resolveHref(appUrl, plan, premium ? students ?? undefined : undefined)
+  const quote = planQuote(monthlyPrice, plan.annualPaidMonths, annual, includeFiscal)
+  const { annualTotal, displayedMonthly: monthlyEquivalent, annualSavings } = quote
+  const planHref = includeFiscal
+    ? fiscalPlanContact(plan.name, annual, annualTotal, quote.monthlyTotal, premium ? students ?? undefined : undefined)
+    : resolveHref(appUrl, plan, premium ? students ?? undefined : undefined)
+  const ctaLabel = includeFiscal ? 'Falar com a equipa' : plan.cta
 
   return (
     <article className={styles.plan + (plan.featured ? ' ' + styles.featured : '')}>
       {plan.featured && annual && plan.annualPaidMonths !== null && (
-        <span className={styles.offerBadge}>{12 - plan.annualPaidMonths} meses grátis</span>
+        <span className={styles.offerBadge}>{12 - plan.annualPaidMonths} meses grátis no plano</span>
       )}
       <h3>{plan.name}</h3>
       <p className={styles.description}>{plan.description}</p>
@@ -81,7 +87,7 @@ function PricingPlanCard({ plan, appUrl, billing }: {
           {annual ? format(annualTotal) + ' Kz facturados por ano' : plan.priceNote}
         </div>
         <div className={styles.saving}>
-          {annual ? 'Poupe ' + format(monthlyPrice * 12 - annualTotal) + ' Kz/ano' : (12 - plan.annualPaidMonths) + ' meses grátis no anual'}
+          {annual ? 'Poupe ' + format(annualSavings) + ' Kz/ano' : (12 - plan.annualPaidMonths) + ' meses grátis no plano anual'}
         </div>
       </div>
       {premium && (
@@ -97,8 +103,18 @@ function PricingPlanCard({ plan, appUrl, billing }: {
           {students === null && <p role="alert">Introduza um número inteiro entre 1 e {format(MAX_QUOTE_STUDENTS)}.</p>}
         </div>
       )}
-      {premium && students === null ? <button type="button" disabled className={styles.cta}>{plan.cta}</button> : (
-        <a href={planHref} className={styles.cta}>{plan.cta}</a>
+      <button
+        type="button"
+        className={styles.fiscalCardButton}
+        aria-label={`Facturação electrónica no plano ${plan.name}`}
+        aria-pressed={includeFiscal}
+        onClick={onToggleFiscal}
+      >
+        <span>{includeFiscal ? 'Facturação electrónica' : 'Incluir facturação electrónica'}</span>
+        <strong>{includeFiscal ? '✓ Incluída' : '+' + FISCAL_PRICE_LABEL + '/mês'}</strong>
+      </button>
+      {premium && students === null ? <button type="button" disabled className={styles.cta}>{ctaLabel}</button> : (
+        <a href={planHref} className={styles.cta}>{ctaLabel}</a>
       )}
       <ul className={styles.features}>
         <li>{plan.capacity.alunos === null ? 'Escala acima de ' + format(PREMIUM_INCLUDED_STUDENTS) + ' alunos' : 'Até ' + format(plan.capacity.alunos) + ' alunos'}</li>
@@ -112,6 +128,7 @@ function PricingPlanCard({ plan, appUrl, billing }: {
 
 export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
   const [billing, setBilling] = useState<Billing>('monthly')
+  const [fiscalSelections, setFiscalSelections] = useState<Record<PricingPlan['slug'], boolean>>({ basic: false, pro: false, enterprise: false })
   const [active, setActive] = useState(1)
   const activeRef = useRef(1)
   const railRef = useRef<HTMLDivElement>(null)
@@ -163,7 +180,7 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
           <p className={styles.eyebrow}>{intro}</p>
           <h2 className={styles.title} id="pricing-title">Planos</h2>
           <fieldset className={styles.billing}>
-            <legend className={styles.srOnly}>Facturação</legend>
+            <legend className={styles.srOnly}>Periodicidade de pagamento</legend>
             <div className={styles.toggle} data-billing={billing}>
               <label><input type="radio" name="pricing-billing" checked={billing === 'monthly'} onChange={() => setBilling('monthly')} /><span>Mensal</span></label>
               <label><input type="radio" name="pricing-billing" checked={billing === 'annual'} onChange={() => setBilling('annual')} /><span>Anual</span></label>
@@ -171,7 +188,11 @@ export function PricingSection({ intro, note, appUrl }: PricingSectionProps) {
           </fieldset>
         </header>
         <div className={styles.plans} ref={railRef} onScroll={syncActive} aria-label="Planos disponíveis">
-          {pricingPlans.map(plan => <PricingPlanCard key={plan.slug} plan={plan} appUrl={appUrl} billing={billing} />)}
+          {pricingPlans.map(plan => (
+            <PricingPlanCard key={plan.slug} plan={plan} appUrl={appUrl} billing={billing}
+              includeFiscal={fiscalSelections[plan.slug]}
+              onToggleFiscal={() => setFiscalSelections(current => ({ ...current, [plan.slug]: !current[plan.slug] }))} />
+          ))}
         </div>
         <div className={styles.mobileNav}>
           <input type="range" min={0} max={pricingPlans.length - 1} step={1}

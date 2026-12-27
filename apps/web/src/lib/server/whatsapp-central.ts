@@ -5,16 +5,13 @@
 // tudo deterministico e fail-closed por servico (env, desligado por defeito).
 // Reutiliza #920 (config Cloud) e #923 (assinatura, cripto Flow, dedupe,
 // identidade verificada, mailer). Ver docs/qa/WHATSAPP_CENTRAL_ATENDIMENTO.md.
-import { normalizeAngolaWhatsappPhone, whatsappCloudConfig, isWhatsappCloudReady } from "./whatsapp-cloud";
+import { KLASSE_WHATSAPP_GRAPH_API_VERSION, normalizeAngolaWhatsappPhone, whatsappCloudConfig, isWhatsappCloudReady } from "./whatsapp-cloud";
 import { hashOpaqueToken } from "./whatsapp-reset";
 
 export type WhatsappCentralEnv = Record<string, string | undefined>;
 
-// Graph API: a #920 usa v21.0 (removida a 21 Jan 2027). A Central nasce numa
-// versao corrente e NAO herda o default da #920; subir a #920 (env
-// WHATSAPP_CLOUD_API_VERSION) e retestar payloads antes de activar qualquer
-// canal. Nao editar a branch da #920 a partir daqui.
-export const CENTRAL_GRAPH_API_VERSION = "v25.0";
+// Uma única versão Graph pinada e homologada na base #920.
+export const CENTRAL_GRAPH_API_VERSION = KLASSE_WHATSAPP_GRAPH_API_VERSION;
 export const CENTRAL_FLOW_JSON_VERSION = "7.3";
 export const CENTRAL_DATA_API_VERSION = "4.0";
 

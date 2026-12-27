@@ -386,7 +386,7 @@ test("horários N2: montagem por clique, teclado, conflito com acções e um só
   assert.match(board,/progress\.complete && !selected && !isDragging \? "opacity-60"/);
   // 3: conflito em texto junto à célula com Trocar/Desfazer, nunca só em title
   assert.doesNotMatch(board,/title=\{conflictReason/);
-  assert.match(board,/>Trocar</);
+  assert.match(board,/>Trocar disciplina</);
   assert.match(board,/Acima da carga prevista/);
   // 4: lote com prévia e confirmação, só tempos livres
   assert.match(board,/Só tempos livres são preenchidos; nenhum tempo ocupado é substituído/);

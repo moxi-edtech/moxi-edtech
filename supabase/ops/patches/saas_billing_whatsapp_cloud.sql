@@ -2,10 +2,13 @@
 -- (topico outbox saas_billing_whatsapp), irmao do saas_billing_email.
 -- Predecessor: supabase/ops/patches/saas_billing_school_workspace.sql
 -- aplicado. Aplicar uma vez, apos homologacao, por ordem expressa.
--- Sem gate proprio: o master switch e WHATSAPP_CLOUD_ENABLED na app
--- (fail-closed); charge continua sob auto_reminders_enabled via
--- saas_billing_queue_reminders, como o e-mail.
+-- Gate proprio na BD e WHATSAPP_CLOUD_ENABLED na app (ambos false por omissao).
+-- Charge continua sob auto_reminders_enabled, como o e-mail. Sem backlog
+-- WhatsApp criado enquanto desligado; nunca reabrir e-mails historicos.
 BEGIN;
+
+ALTER TABLE public.super_admin_commercial_settings
+  ADD COLUMN IF NOT EXISTS whatsapp_cloud_billing_enabled boolean NOT NULL DEFAULT false;
 
 -- Reservar topico/prefixo como o e-mail (direct insert + enqueue generico).
 DROP POLICY IF EXISTS saas_billing_whatsapp_outbox_direct_guard ON public.outbox_events;
@@ -29,6 +32,7 @@ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE k text; event_id uuid;
 BEGIN
  -- So kinds com template Meta aprovado/criado; renewal/rejected sem template.
+ IF NOT EXISTS(SELECT 1 FROM public.super_admin_commercial_settings WHERE id=true AND whatsapp_cloud_billing_enabled) THEN RETURN false; END IF;
  IF p_kind NOT IN ('confirmed','charge') OR p_entity IS NULL OR p_school IS NULL THEN RETURN false; END IF;
  k:='saas-billing-whatsapp:'||p_kind||':'||p_entity::text||':'||coalesce(p_milestone::text,'event');
  INSERT INTO public.outbox_events(escola_id,event_type,dedupe_key,idempotency_key,payload)
@@ -50,7 +54,9 @@ BEGIN
  INSERT INTO public.outbox_events(escola_id,event_type,dedupe_key,idempotency_key,payload)
  VALUES(p_school,'saas_billing_email',k,k,jsonb_build_object('kind',p_kind,'entity_id',p_entity,'milestone',p_milestone))
  ON CONFLICT DO NOTHING RETURNING id INTO event_id;
- PERFORM klasse_private.saas_billing_queue_whatsapp(p_school,p_kind,p_entity,p_milestone);
+ IF event_id IS NOT NULL THEN
+   PERFORM klasse_private.saas_billing_queue_whatsapp(p_school,p_kind,p_entity,p_milestone);
+ END IF;
  RETURN event_id IS NOT NULL;
 END $$;
 REVOKE ALL ON FUNCTION klasse_private.saas_billing_queue_email(uuid,text,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
@@ -68,6 +74,7 @@ DECLARE ev public.outbox_events%ROWTYPE; a public.assinaturas%ROWTYPE; p public.
 BEGIN
  SELECT * INTO ev FROM public.outbox_events WHERE id=p_event AND event_type='saas_billing_whatsapp' AND status='processing' AND locked_by='outbox_worker' FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'SAAS_BILLING_WHATSAPP_EVENT_INVALID'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.super_admin_commercial_settings WHERE id=true AND whatsapp_cloud_billing_enabled) THEN RETURN jsonb_build_object('skip',true); END IF;
  kind:=ev.payload->>'kind'; entity_id:=(ev.payload->>'entity_id')::uuid; milestone:=(ev.payload->>'milestone')::integer;
  expected:='saas-billing-whatsapp:'||kind||':'||entity_id::text||':'||coalesce(milestone::text,'event');
  IF ev.dedupe_key IS DISTINCT FROM expected OR ev.idempotency_key IS DISTINCT FROM expected OR kind NOT IN ('confirmed','charge') THEN RAISE EXCEPTION 'SAAS_BILLING_WHATSAPP_EVENT_INVALID'; END IF;
