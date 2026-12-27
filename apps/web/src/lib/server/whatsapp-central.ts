@@ -7,7 +7,7 @@
 // identidade verificada, mailer). Ver docs/qa/WHATSAPP_CENTRAL_ATENDIMENTO.md.
 import { KLASSE_WHATSAPP_GRAPH_API_VERSION, normalizeAngolaWhatsappPhone, whatsappCloudConfig, isWhatsappCloudReady } from "./whatsapp-cloud";
 import { hashOpaqueToken } from "./whatsapp-reset";
-import { publicK12PlanDetails } from "../../../../../packages/commercial-pricing";
+import * as commercialPricing from "../../../../../packages/commercial-pricing";
 
 export type WhatsappCentralEnv = Record<string, string | undefined>;
 
@@ -184,7 +184,10 @@ export function centralIdempotencyKey(flowToken: string, service: CentralService
 // Valores comerciais públicos: os mesmos do site. A tabela financeira
 // representa contratos, não a proposta pública (Premium e anual diferem).
 export function centralPublicPlanDetails() {
-  return publicK12PlanDetails();
+  // Shared pricing sits outside the web ESM package. Node/tsx may load it as
+  // CommonJS; Next bundles it as ESM. Keep a single source in both runtimes.
+  const module = commercialPricing as typeof commercialPricing & { default?: typeof commercialPricing };
+  return (module.default ?? module).publicK12PlanDetails();
 }
 
 // --- router allowlist do endpoint Flow (contratos versionados) ---
