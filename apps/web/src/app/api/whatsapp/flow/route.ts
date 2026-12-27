@@ -8,7 +8,7 @@ import { issueResetToken } from "@/lib/server/whatsapp-reset-store";
 import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer";
 import { CENTRAL_DATA_API_VERSION, whatsappCentralConfig } from "@/lib/server/whatsapp-central";
 import { handleCentralFlow } from "@/lib/server/whatsapp-central-flow";
-import { touchCentralSession } from "@/lib/server/whatsapp-central-store";
+import { touchCentralSession, type CentralSession } from "@/lib/server/whatsapp-central-store";
 import { handleCobrancaFlow } from "@/lib/server/whatsapp-cobranca-flow";
 
 const DONE = { screen: "DONE", data: { message: GENERIC_RESET_REPLY } };
@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   if (payload.version === CENTRAL_DATA_API_VERSION) {
     if (payload.action === "ping") return reply({ data: { status: "active" } });
     const flowToken = String(payload.flow_token ?? "");
-    let session = null;
+    let session: CentralSession = null;
     if (flowToken.length >= 32) {
       try { session = await touchCentralSession(hashOpaqueToken(flowToken)); }
       catch { session = null; }
