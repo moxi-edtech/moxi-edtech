@@ -33,20 +33,22 @@ export async function POST(req: Request) {
     status: 200, headers: { "Content-Type": "text/plain", ...NO_STORE_HEADERS },
   });
 
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return reply(DONE);
   if (payload.action === "ping") return reply({ data: { status: "active" } });
 
   if (payload.version === CENTRAL_DATA_API_VERSION) {
     return reply(await handleCentralFlow(payload));
   }
 
-  // --- reset (#923), comportamento inalterado ---
+  if (payload.version !== "3.0") return reply(DONE);
+  // --- reset (#923) ---
   if (!isWhatsappResetReady()) {
     return new Response("disabled", { status: 503, headers: NO_STORE_HEADERS });
   }
   if (payload.action === "INIT" || payload.action === "BACK") {
     return reply({ screen: "CONFIRM", data: {} });
   }
-  if (payload.action !== "data_exchange") return reply(DONE);
+  if (payload.action !== "data_exchange" || payload.screen !== "CONFIRM" || payload.data?.confirm !== true) return reply(DONE);
 
   // flow_token opaco, uso unico na RPC; emissao revalida elegibilidade.
   // Replay da confirmacao = sessao ja usada = DONE generico, sem 2o token.

@@ -7,7 +7,7 @@ import "server-only";
 import {
   CENTRAL_COPY, CENTRAL_GENERIC_FAILURE, CENTRAL_PLANS_FALLBACK,
   CENTRAL_SERVICE_UNAVAILABLE, centralIdempotencyKey, centralLog,
-  formatCentralPlans, isCentralServiceEnabled, parseDemoInput,
+  formatCentralPlans, isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
   parseFormacaoInput, parseHumanoInput, parseSuporteInput,
   routeCentralPayload, sendCentralWhatsappPayload, whatsappCentralConfig,
   type CentralService,
@@ -77,6 +77,7 @@ export async function handleCentralFlow(payload: any): Promise<unknown> {
     return done(CENTRAL_GENERIC_FAILURE);
   }
 
+  if (!isWhatsappCentralReady()) return done(CENTRAL_SERVICE_UNAVAILABLE);
   const flowToken = String(payload.flow_token ?? "");
   if (flowToken.length < 32) return done(CENTRAL_GENERIC_FAILURE);
   let session: Awaited<ReturnType<typeof touchCentralSession>> = null;
