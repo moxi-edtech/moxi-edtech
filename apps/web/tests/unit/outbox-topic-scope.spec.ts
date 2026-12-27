@@ -9,8 +9,8 @@ const route = readFileSync(
   "utf8",
 );
 
-test("topic limitado só aceita os três tópicos declarados", () => {
-  assert.match(route, /topicParam !== "grade_deadline_digest_email" && topicParam !== "saas_billing_whatsapp" && topicParam !== "grade_deadline_whatsapp"/);
+test("topic limitado só aceita os quatro tópicos declarados", () => {
+  assert.match(route, /topicParam !== "grade_deadline_digest_email" && topicParam !== "saas_billing_whatsapp" && topicParam !== "grade_deadline_whatsapp" && topicParam !== "director_whatsapp_notice"/);
   assert.match(route, /topic_not_allowed/);
 });
 
@@ -25,3 +25,5 @@ test("ramo limitado retorna antes dos outros processadores", () => {
 });
 
 test("piloto desligado não reclama tópico académico WhatsApp",()=>{assert.match(route,/topicParam === "grade_deadline_whatsapp" && !isAcademicWhatsappReady\(\)/);assert.match(route,/isAcademicWhatsappReady\(\) \? await processTopic\("grade_deadline_whatsapp"/);});
+
+test("pilot director disabled never claims topic",()=>{assert.match(route,/topicParam==="director_whatsapp_notice"&&!isDirectorWhatsappReady\(\)/);assert.match(route,/isDirectorWhatsappReady\(\)\?await processTopic\("director_whatsapp_notice"/);});

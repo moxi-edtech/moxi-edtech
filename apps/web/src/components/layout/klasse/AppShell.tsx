@@ -576,6 +576,7 @@ export default function AppShell({
             escolaParam={navEscolaId}
             portal={navRole ?? undefined}
             academicSearch={directorPresentation?.academicSearch === true}
+            directorWhatsapp={!staleDirectionScope && (Boolean(directorPresentation) || ["diretor","diretor_pedagogico","admin_financeiro"].includes(String(inferredRole)))}
             onOpenNavigation={directorPresentation ? () => setMobileMenuOpen(true) : undefined}
             onOpenReceivings={showReceivingBadge ? () => { if (activeInbox || activeAcademicModal || activeExamModal || activeDocument) return false; return openReceivingModal(); } : undefined}
           />
