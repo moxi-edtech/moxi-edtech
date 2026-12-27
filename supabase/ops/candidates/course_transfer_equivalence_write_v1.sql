@@ -29,10 +29,7 @@ DECLARE
   n_equiv int:=0; n_hist int:=0; n_rows int; result_pauta jsonb; errmsg text;
   reason text:=nullif(btrim(p_motivo),''); course_before uuid; class_before uuid;
 BEGIN
-  IF actor IS NULL OR public.klasse_auth_session_live() IS NOT TRUE
-     OR public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id
-     OR NOT coalesce(public.user_has_role_in_school(p_escola_id,ARRAY['diretor','diretor_pedagogico','admin','admin_escola','staff_admin']),false)
-    OR NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid() AND eu.papel IN('diretor','diretor_pedagogico','admin','admin_escola','staff_admin'))
+  IF NOT coalesce(internal.course_transfer_actor_v1(p_escola_id),false)
   THEN RAISE EXCEPTION 'Sem autorização para conciliar mudança de curso' USING ERRCODE='42501'; END IF;
   IF reason IS NULL OR length(reason) NOT BETWEEN 10 AND 300 OR p_revision IS NULL OR p_revision !~ '^[a-f0-9]{32}$'
   THEN RAISE EXCEPTION 'Confirme a prévia e indique um motivo' USING ERRCODE='23514'; END IF;
@@ -228,10 +225,7 @@ CREATE OR REPLACE FUNCTION public.course_transfer_history_v1(p_escola_id uuid,p_
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE h jsonb;
 BEGIN
-  IF auth.uid() IS NULL OR public.klasse_auth_session_live() IS NOT TRUE OR
-    public.current_tenant_escola_id() IS DISTINCT FROM p_escola_id OR NOT coalesce(
-      public.user_has_role_in_school(p_escola_id,ARRAY['diretor','diretor_pedagogico','admin','admin_escola','staff_admin']),false)
-    OR NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=auth.uid() AND eu.papel IN('diretor','diretor_pedagogico','admin','admin_escola','staff_admin'))
+  IF NOT coalesce(internal.course_transfer_actor_v1(p_escola_id),false)
   THEN RAISE EXCEPTION 'Sem autorização' USING ERRCODE='42501'; END IF;
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',r.id,'source_turma_id',r.source_turma_id,
     'target_turma_id',r.target_turma_id,'created_at',r.created_at,'notes',r.source_notes,'reason',r.motivo) ORDER BY r.created_at,r.id),'[]')
@@ -244,3 +238,178 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.course_transfer_history_v1(uuid,uuid) FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.course_transfer_history_v1(uuid,uuid) TO authenticated;
+
+-- Permit legacy Director-Geral to revalidate ONLY a pre-existing receipt
+-- archived inside his currently executing course transfer. Does not let a
+-- financial operator conclude arbitrary mini-pautas. No externally writable row.
+CREATE OR REPLACE FUNCTION internal.course_transfer_revalidation_allowed_v1(p_school uuid,p_td uuid,p_period uuid,p_actor uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path TO '' AS $$
+ SELECT p_actor IS NOT NULL AND p_actor=auth.uid() AND coalesce(internal.course_transfer_actor_v1(p_school),false)
+   AND EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_school AND eu.user_id=p_actor AND eu.papel='admin_financeiro')
+   AND EXISTS(SELECT 1 FROM internal.course_transfer_reviews_v1 r
+     CROSS JOIN LATERAL jsonb_array_elements(r.source_conclusions) c
+     WHERE r.escola_id=p_school AND r.actor_id=p_actor AND r.result IS NULL
+       AND c->>'turma_disciplina_id'=p_td::text AND c->>'periodo_letivo_id'=p_period::text)
+$$;
+REVOKE ALL ON FUNCTION internal.course_transfer_revalidation_allowed_v1(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Existing canonical completion contract, adding solely the scoped active
+-- transfer context above. Reject drift rather than overwrite another release.
+DO $$BEGIN
+ IF md5(pg_get_functiondef('public.concluir_pauta_trimestral(uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM '3c71b5017e46eae8b3f284fbdf13eeaf'
+ THEN RAISE EXCEPTION 'PAUTA_CONCLUSION_CONTRACT_DRIFT'; END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.concluir_pauta_trimestral(p_escola_id uuid, p_turma_disciplina_id uuid, p_periodo_letivo_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_ctx record;
+  v_required text[];
+  v_ano_id uuid;
+  v_trimestre integer;
+  v_total integer;
+  v_missing integer;
+  v_new_id uuid;
+  v_assigned boolean;
+BEGIN
+  IF v_uid IS NULL OR public.klasse_auth_session_live() IS NOT TRUE
+    OR p_escola_id IS DISTINCT FROM public.current_tenant_escola_id() THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Sessão ou escola não autorizada.';
+  END IF;
+
+  SELECT td.turma_id, td.periodos_ativos, t.nome AS turma_nome,
+         t.curso_id, t.classe_id, t.ano_letivo_id AS ano_id, t.ano_letivo AS ano_numero,
+         t.status_validacao, t.status_fecho,
+         cm.disciplina_id, cm.avaliacao_mode, cm.avaliacao_modelo_id,
+         cm.avaliacao_disciplina_id
+  INTO v_ctx
+  FROM public.turma_disciplinas td
+  JOIN public.turmas t ON t.id = td.turma_id AND t.escola_id = p_escola_id
+    AND t.session_id=t.ano_letivo_id
+  JOIN public.anos_letivos y ON y.id=t.session_id AND y.escola_id=p_escola_id
+    AND y.ano=t.ano_letivo AND y.ativo AND y.arquivado_em IS NULL
+  JOIN public.curso_matriz cm ON cm.id = td.curso_matriz_id AND cm.escola_id = p_escola_id
+    AND cm.curso_id=t.curso_id AND cm.classe_id=t.classe_id AND cm.ativo
+  JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_escola_id
+    AND cc.ano_letivo_id=y.id AND cc.status='published'
+  WHERE td.id = p_turma_disciplina_id AND td.escola_id = p_escola_id;
+
+  IF NOT FOUND OR v_ctx.ano_id IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Disciplina/turma/ano não encontrados nesta escola.';
+  END IF;
+  v_ano_id := v_ctx.ano_id;
+
+  SELECT pl.numero INTO v_trimestre
+  FROM public.periodos_letivos pl
+  WHERE pl.id = p_periodo_letivo_id AND pl.escola_id = p_escola_id
+    AND pl.ano_letivo_id = v_ano_id
+    AND pl.tipo::text = 'TRIMESTRE'
+    AND pl.offering_id IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Trimestre não corresponde à turma e ao ano letivo.';
+  END IF;
+
+  IF coalesce(array_length(v_ctx.periodos_ativos,1),0) > 0
+     AND NOT v_trimestre = ANY(v_ctx.periodos_ativos) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'Esta disciplina não é oferecida neste trimestre.';
+  END IF;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.professores pr
+    JOIN public.turma_disciplinas td ON td.id = p_turma_disciplina_id
+      AND td.escola_id = p_escola_id AND td.turma_id = v_ctx.turma_id
+    WHERE pr.profile_id = v_uid AND pr.escola_id = p_escola_id
+      AND EXISTS (SELECT 1 FROM public.escola_users eu WHERE eu.escola_id=p_escola_id AND eu.user_id=v_uid AND eu.papel='professor')
+      AND (
+        td.professor_id = pr.id
+        OR EXISTS (
+          SELECT 1 FROM public.turma_disciplinas_professores tdp
+          WHERE tdp.professor_id = pr.id AND tdp.escola_id = p_escola_id
+            AND tdp.turma_id = v_ctx.turma_id
+            AND tdp.disciplina_id = v_ctx.disciplina_id
+        )
+      )
+  ) OR EXISTS (
+    SELECT 1 FROM public.escola_users eu
+    WHERE eu.escola_id = p_escola_id AND eu.user_id = v_uid
+      AND eu.papel = ANY(ARRAY['secretaria','admin_secretaria','admin_secretario',
+                               'admin','admin_escola','staff_admin','diretor','diretor_pedagogico'])
+  ) INTO v_assigned;
+  v_assigned := v_assigned OR coalesce(internal.course_transfer_revalidation_allowed_v1(p_escola_id,p_turma_disciplina_id,p_periodo_letivo_id,v_uid),false);
+  IF NOT v_assigned OR NOT coalesce(cc_security.allowed_turma(p_escola_id,v_ctx.turma_id,v_ctx.ano_numero),false) THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'Sem permissão para concluir esta pauta.';
+  END IF;
+  IF v_ctx.status_validacao IS DISTINCT FROM 'ativo' OR v_ctx.status_fecho IS DISTINCT FROM 'ABERTO'
+    OR EXISTS (SELECT 1 FROM public.pautas_oficiais po WHERE po.escola_id=p_escola_id AND po.turma_id=v_ctx.turma_id
+       AND po.periodo_letivo_id=p_periodo_letivo_id AND po.status='SUCCESS') THEN
+    RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='A pauta está encerrada ou já foi emitida oficialmente.';
+  END IF;
+
+  -- One transaction wins a completion. Repeated clicks cannot publish twice.
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    p_escola_id::text || ':' || p_turma_disciplina_id::text || ':' || p_periodo_letivo_id::text,0
+  ));
+  -- Never use a historic receipt as proof of current completeness.
+  SELECT klasse_private.pauta_components_v2(p_escola_id,td.id,td.avaliacao_modelo_snapshot,v_trimestre)
+    INTO v_required FROM public.turma_disciplinas td
+    WHERE td.id=p_turma_disciplina_id AND td.escola_id=p_escola_id;
+  IF coalesce(array_length(v_required,1),0) = 0 THEN
+    RAISE EXCEPTION USING ERRCODE='P0001',
+      MESSAGE='Configure os componentes da avaliação antes de concluir a pauta.';
+  END IF;
+
+  -- Acquire the publication fence before reading the eligible roster,
+  -- not only when writing the completion row.
+  IF internal.matricula_curricular_enabled_v1() THEN
+    PERFORM 1 FROM public.turmas t WHERE t.id=v_ctx.turma_id AND t.escola_id=p_escola_id FOR UPDATE NOWAIT;
+  END IF;
+  SELECT count(*)::integer INTO v_total
+  FROM public.matriculas m
+  WHERE m.escola_id = p_escola_id AND m.turma_id = v_ctx.turma_id
+    AND m.session_id = v_ano_id AND m.ativo IS TRUE
+    AND internal.matricula_curricular_eligible_v1(p_escola_id,m.id,p_turma_disciplina_id);
+  IF v_total = 0 THEN
+    RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='A turma não possui matrículas ativas.';
+  END IF;
+
+  SELECT count(*)::integer INTO v_missing
+  FROM public.matriculas m
+  CROSS JOIN unnest(v_required) required(tipo)
+  WHERE m.escola_id = p_escola_id AND m.turma_id = v_ctx.turma_id
+    AND m.session_id = v_ano_id AND m.ativo IS TRUE
+    AND internal.matricula_curricular_eligible_v1(p_escola_id,m.id,p_turma_disciplina_id)
+    AND NOT EXISTS (
+      SELECT 1 FROM public.notas n
+      JOIN public.avaliacoes a ON a.id = n.avaliacao_id AND a.escola_id = p_escola_id
+      WHERE n.escola_id = p_escola_id AND n.matricula_id = m.id
+        AND a.turma_disciplina_id = p_turma_disciplina_id
+        AND a.periodo_letivo_id = p_periodo_letivo_id
+        AND a.trimestre = v_trimestre
+        AND (upper(trim(a.tipo)) = required.tipo
+          OR (required.tipo IN ('NPT','PT') AND upper(trim(a.tipo)) IN ('NPT','PT')))
+        AND (n.valor IS NOT NULL OR n.is_isento)
+    );
+  IF v_missing > 0 THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001',
+      MESSAGE = format('Ainda faltam %s notas/componentes nesta pauta. Guarde-as antes de concluir.',v_missing);
+  END IF;
+
+  INSERT INTO public.pauta_conclusoes(
+    escola_id,turma_disciplina_id,periodo_letivo_id,total_alunos,total_componentes,concluido_por
+  ) VALUES (
+    p_escola_id,p_turma_disciplina_id,p_periodo_letivo_id,v_total,array_length(v_required,1),v_uid
+  )
+  ON CONFLICT (escola_id,turma_disciplina_id,periodo_letivo_id) DO NOTHING
+  RETURNING id INTO v_new_id;
+  RETURN jsonb_build_object(
+    'ok',true,'already_completed',v_new_id IS NULL,
+    'total_alunos',v_total,'total_componentes',array_length(v_required,1)
+  );
+END;
+$function$
+;
