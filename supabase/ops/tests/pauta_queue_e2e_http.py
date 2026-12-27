@@ -95,6 +95,49 @@ denied(request_app(route,foreign_cookie,"POST",body))
 denied(request_app(route,cookie,"POST",{**body,"turma_ids":[outside]}))
 assert sql("SELECT count(*) FROM public.pautas_lote_jobs")=="0"
 print("PASS real HTTP negative cases (anonymous, another school, another polo)",flush=True)
+
+# Download conference/model with the same genuine user session before any
+# official job. A PDF read must not create an official artifact or expose
+# another classroom/student, and the direct route must check polo scope.
+def preview_path(t,model=False):
+ return "/api/secretaria/turmas/"+t+"/pauta-geral"+("/modelo" if model else "")+"?escola_id="+school+"&ano_letivo_id="+year+"&periodoLetivoId="+period+"&periodoNumero=1"
+for t,expected,forbidden in [(classes[0],"Aluno QA Alfa","Aluno QA Beta"),(classes[1],"Aluno QA Beta","Aluno QA Alfa")]:
+ status,headers,pdf=request_app(preview_path(t),cookie)
+ assert status==200 and headers.get("Content-Type","").startswith("application/pdf") and pdf.startswith(b"%PDF-"),("conference HTTP",status,pdf.decode(errors="replace")[:400] if status!=200 else "")
+ flat=" ".join(subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode().split())
+ assert expected in flat and forbidden not in flat and "NPP" in flat and "NÃO OFICIAL" in flat,("conference scope",t)
+ row=next(line for line in subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode().splitlines() if expected in " ".join(line.split()))
+ suffix=row.split(expected if expected in row else expected.split()[-1],1)[-1]
+ marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
+ assert marks[-7:]==[12,18,15,12,6,18,12],("conference grades",marks)
+ status,headers,model_pdf=request_app(preview_path(t,True),cookie)
+ assert status==200 and model_pdf.startswith(b"%PDF-"),("model HTTP",status,model_pdf.decode(errors="replace")[:400] if status!=200 else "")
+ text=" ".join(subprocess.check_output(["pdftotext","-layout","-","-"],input=model_pdf).decode().split())
+ assert expected not in text and forbidden not in text and "NÃO OFICIAL" in text and "MODELO" in text
+
+# A missing real component must not stop conference or produce a partial MT.
+removed=sql(f"""WITH removed AS (DELETE FROM public.notas n USING public.avaliacoes a,public.turma_disciplinas td
+ WHERE n.avaliacao_id=a.id AND td.id=a.turma_disciplina_id AND td.turma_id='{classes[0]}'
+ AND td.curso_matriz_id='70000000-0000-4000-8000-000000000002' AND a.tipo='NPT'
+ RETURNING n.*) SELECT to_jsonb(removed)::text FROM removed""")
+assert removed and len(removed.splitlines())==1
+try:
+ status,headers,partial=request_app(preview_path(classes[0]),cookie)
+ assert status==200 and partial.startswith(b"%PDF-")
+ row=next(line for line in subprocess.check_output(["pdftotext","-layout","-","-"],input=partial).decode().splitlines() if "Aluno QA Alfa" in " ".join(line.split()))
+ suffix=row.split("Aluno QA Alfa" if "Aluno QA Alfa" in row else "Alfa",1)[-1]
+ marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
+ assert marks[-5:]==[12,18,15,12,6] and "-" in suffix,("partial conference must not invent MT",marks)
+finally:
+ escaped=removed.replace("'","''")
+ sql("INSERT INTO public.notas SELECT * FROM jsonb_populate_record(NULL::public.notas,'"+escaped+"'::jsonb)")
+print("PASS conference with incomplete component, no partial MT; fixture restored",flush=True)
+denied(request_app(preview_path(classes[0]),""))
+denied(request_app(preview_path(classes[0]),foreign_cookie))
+denied(request_app(preview_path(outside),cookie))
+assert sql("SELECT count(*) FROM public.pautas_lote_jobs")==sql("SELECT count(*) FROM public.pautas_oficiais")=="0"
+print("PASS signed DP real HTTP conference/model PDF, no official writes, foreign tenant/polo denied",flush=True)
+
 started=json_result(request_app(route,cookie,"POST",body),202)
 job=str(uuid.UUID(started["job_id"]))
 assert started["ok"] is True
@@ -152,5 +195,6 @@ assert sql(f"SELECT count(*) FROM public.pautas_lote_jobs WHERE escola_id='{scho
 denied(request_app(download,foreign_cookie))
 sql(f"DELETE FROM auth.sessions WHERE user_id='{actor}'")
 denied(request_app(download,cookie))
+denied(request_app(preview_path(classes[0]),cookie))
 print("PASS idempotence, independent foreign JWT and revoked original session denied",flush=True)
 print("LIMIT: disposable reduced schema; source-version and MED-readiness fixture doubles remain; not a deployed Cloudflare/Inngest test.")
