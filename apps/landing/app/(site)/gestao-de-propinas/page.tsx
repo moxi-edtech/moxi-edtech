@@ -1,13 +1,6 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
 
-export const metadata: Metadata = {
-  title: 'Gestão de Propinas Escolar',
-  description:
-    'Gestão de propinas com previsibilidade, cobranças e rastreio financeiro para escolas que precisam de controlo real.',
-  alternates: {
-    canonical: 'https://klasse.ao/gestao-de-propinas',
-  },
-}
+export const metadata = pageMetadata('/gestao-de-propinas')
 
 export default function GestaoDePropinasPage() {
   return (
@@ -21,10 +14,10 @@ export default function GestaoDePropinasPage() {
             direção.
           </p>
           <div className="seo-actions">
-            <a className="btn-p" href="/#contacto">
+            <a className="btn-p" href="/#onboarding">
               Pedir demo
             </a>
-            <a className="btn-s" href="/login">
+            <a className="btn-s" href="https://app.klasse.ao/login">
               Aceder ao sistema
             </a>
           </div>

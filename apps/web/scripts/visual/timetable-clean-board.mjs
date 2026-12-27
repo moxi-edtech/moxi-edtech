@@ -38,11 +38,11 @@ try{
 
  // Pegar numa disciplina não move o quadro nem abre um vazio nas células.
  await page.goto(base+"?vazio&ocupacao");await slot("Quinta-tempo-3").waitFor();
- assert.equal(await tools.getByRole("button",{name:/Repetir|Preencher/}).count(),0,"nada para repetir ou preencher");
+ assert.equal(await tools.getByRole("button",{name:/Repetir|Preencher|que falta/}).count(),0,"nada para repetir ou preencher");
  const antes=await slot("Quinta-tempo-3").boundingBox();
  await card(2).click();
  assert.deepEqual(await slot("Quinta-tempo-3").boundingBox(),antes);
- await tools.getByRole("button",{name:/^Preencher tempos livres \(\d+\)/}).waitFor();await shot("na-mao");
+ await tools.getByRole("button",{name:/^Colocar os 5 que faltam$/}).waitFor();await shot("na-mao");
  await page.keyboard.press("Escape");
 
  // Sem nada na mão, o tempo livre fica vazio; "Adicionar" só com o rato ou o teclado na célula.

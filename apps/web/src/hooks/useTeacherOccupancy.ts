@@ -7,6 +7,13 @@ import { readTeacherOccupancy, type TeacherOccupancy } from "@/lib/horarios/teac
 export function useTeacherOccupancy(schoolId?: string | null, turmaId?: string | null, yearId?: string | null, version?: string | null): TeacherOccupancy | null {
   const scope = schoolId && turmaId && yearId && version ? JSON.stringify([schoolId, turmaId, yearId, version]) : null;
   const [state, setState] = useState<{ scope: string; data: TeacherOccupancy } | null>(null);
+  const [visit, setVisit] = useState(0);
+  // Ao voltar a esta janela lê de novo: a aula pode ter sido mudada na outra turma.
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === "visible") setVisit((value) => value + 1); };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
   useEffect(() => {
     if (!scope) return;
     const [school, turma, year] = JSON.parse(scope) as string[];
@@ -15,6 +22,6 @@ export function useTeacherOccupancy(schoolId?: string | null, turmaId?: string |
       .then((data) => { if (!controller.signal.aborted) setState({ scope, data }); })
       .catch(() => { /* Ajuda opcional. */ });
     return () => controller.abort();
-  }, [scope]);
+  }, [scope, visit]);
   return scope && state?.scope === scope ? state.data : null;
 }

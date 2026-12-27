@@ -84,3 +84,7 @@ chamar de job existente ou manual até haver necessidade comprovada.
 ## Custo
 Janela de serviço: primeiras 1.000 respostas/mês grátis por número,
 depois ~US$0.004. Sem template de autenticação (utilizador inicia).
+
+## Reconciliação #920 (27/12)
+
+Base passou a Graph v25.0 fixada; sem opt-in/segredos válidos nenhum envio. #918 preservada. A origem de reset continua estritamente produção até incluir contrato de homologação: não usar a conta/telefone reais para provar o reset. Falta provar o enrolamento canónico (telefone verificado) e o isolamento, antes de activar qualquer serviço.

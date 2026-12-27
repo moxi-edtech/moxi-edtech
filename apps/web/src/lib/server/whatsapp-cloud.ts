@@ -8,6 +8,9 @@
 // boas_vindas e novidade foram forcados a Marketing pela Meta
 // (~US$0.0225/msg Angola), os restantes Utility (~US$0.004/msg).
 
+// Uma versão suportada comum à pilha, não auto-upgrade nem fallback v21.
+export const KLASSE_WHATSAPP_GRAPH_API_VERSION = "v25.0";
+
 export type WhatsappCloudEnv = Record<string, string | undefined>;
 
 export type WhatsappCloudConfig = {
@@ -22,13 +25,13 @@ export function whatsappCloudConfig(env: WhatsappCloudEnv = process.env): Whatsa
     enabled: env.WHATSAPP_CLOUD_ENABLED === "true",
     token: (env.WHATSAPP_CLOUD_TOKEN ?? "").trim(),
     phoneNumberId: (env.WHATSAPP_CLOUD_PHONE_NUMBER_ID ?? "").trim(),
-    apiVersion: (env.WHATSAPP_CLOUD_API_VERSION ?? "v21.0").trim() || "v21.0",
+    apiVersion: (env.WHATSAPP_CLOUD_API_VERSION ?? KLASSE_WHATSAPP_GRAPH_API_VERSION).trim() || KLASSE_WHATSAPP_GRAPH_API_VERSION,
   };
 }
 
 export function isWhatsappCloudReady(env: WhatsappCloudEnv = process.env): boolean {
   const c = whatsappCloudConfig(env);
-  return c.enabled && c.token.length > 0 && /^\d+$/.test(c.phoneNumberId);
+  return c.enabled && c.token.length > 0 && /^\d+$/.test(c.phoneNumberId) && c.apiVersion === KLASSE_WHATSAPP_GRAPH_API_VERSION;
 }
 
 // Angola: 9 digitos comecados por 9, com ou sem indicativo 244 / 00244 / +244.
@@ -89,7 +92,7 @@ export type WhatsappSendResult =
 
 type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string }
+  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }
 ) => Promise<{ ok: boolean; status: number; json: () => Promise<any> }>;
 
 export async function sendKlasseWhatsappTemplate(
@@ -101,7 +104,8 @@ export async function sendKlasseWhatsappTemplate(
   const config = whatsappCloudConfig(env);
   const payload = buildWhatsappTemplatePayload(input);
   const fetchImpl = deps.fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
-  const res = await fetchImpl(
+  let res: Awaited<ReturnType<FetchLike>>;
+  try { res = await fetchImpl(
     `https://graph.facebook.com/${config.apiVersion}/${config.phoneNumberId}/messages`,
     {
       method: "POST",
@@ -110,8 +114,9 @@ export async function sendKlasseWhatsappTemplate(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000),
     }
-  );
+  ); } catch { throw new Error("WHATSAPP_CLOUD_TRANSPORT_UNCERTAIN"); }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     // Codigo Meta apenas; nunca token, telefone ou corpo integral.
@@ -119,7 +124,8 @@ export async function sendKlasseWhatsappTemplate(
     throw new Error(`WHATSAPP_CLOUD_SEND_FAILED:${res.status}:${typeof code === "number" ? code : "unknown"}`);
   }
   const providerMessageId =
-    typeof data?.messages?.[0]?.id === "string" ? data.messages[0].id : null;
+    typeof data?.messages?.[0]?.id === "string" ? data.messages[0].id.trim() : "";
+  if (!providerMessageId) throw new Error("WHATSAPP_CLOUD_ACCEPTANCE_UNCONFIRMED");
   return { ok: true, skipped: null, providerMessageId };
 }
 

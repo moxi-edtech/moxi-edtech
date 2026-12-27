@@ -1,10 +1,6 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
 
-export const metadata: Metadata = {
-  title: 'Política de Privacidade — KLASSE',
-  description: 'Política de Privacidade da plataforma KLASSE.',
-  alternates: { canonical: 'https://klasse.ao/privacidade' },
-}
+export const metadata = pageMetadata('/privacidade')
 
 export default function Page() {
   return (

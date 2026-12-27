@@ -81,7 +81,7 @@ fornecedor/banco tem de suportar (ou adaptar-se a) este contrato:
   pagamento, RSA + upload, publicar o Flow, webhook/verify token,
   enrolamento de telefone verificado (sem ele ninguém é elegível).
 - **Engenharia**: homologação Supabase real (401 anterior), runtime
-  Cloudflare (crypto), bump Graph da #920, teste controlado com escola
+  Cloudflare (crypto), Graph v25.0 já reconciliada na base #920 (homologação remota pendente), teste controlado com escola
   fictícia e referência de sandbox do fornecedor.
 
 ## Checklist de activação (só com ordem expressa, por esta ordem)
