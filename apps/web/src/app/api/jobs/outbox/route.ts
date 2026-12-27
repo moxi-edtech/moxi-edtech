@@ -18,6 +18,7 @@ import { requireFinanceChargeMessages } from "@/lib/school-profile/guards";
 import { sendMail, buildLifecycleReminderEmail, buildKlasseEmailHtml } from "@/lib/mailer";
 import { billingEmailCopy } from "@/lib/billing/subscription-email";
 import { billingWhatsappTemplate, isWhatsappCloudReady, sendKlasseWhatsappTemplate } from "@/lib/server/whatsapp-cloud";
+import { academicWhatsappHandler, isAcademicWhatsappReady } from "@/lib/notificacoes/academic-whatsapp-dispatch";
 import { registeredPaymentEmail } from "@/lib/financeiro/manual-email";
 import { outboxErrorCode } from "@/lib/server/outbox-error";
 import { buildOutboxTransition } from "@/lib/server/outbox-transition";
@@ -915,9 +916,10 @@ async function runOutboxWorker(req: Request) {
     return NextResponse.json({ ok: false, error: "Server misconfigured" }, { status: 500 });
   }
 
+  const sendAcademicWhatsapp = academicWhatsappHandler(admin as any);
   const processTopic = async (
     topic: string,
-    handler: (event: OutboxEvent) => Promise<void | "suppressed" | "whatsapp_suppressed" | "whatsapp_review_required">
+    handler: (event: OutboxEvent) => Promise<void | "suppressed" | "whatsapp_suppressed" | "whatsapp_review_required" | "academic_whatsapp_suppressed" | "academic_whatsapp_review_required">
   ) => {
     const { data: events, error } = await admin.rpc("claim_outbox_events", {
       p_topic: topic,
@@ -936,9 +938,10 @@ async function runOutboxWorker(req: Request) {
       try {
         const outcome = await handler(event);
         phase = "persist";
-        if (outcome === "whatsapp_suppressed" || outcome === "whatsapp_review_required") {
-          const review = outcome === "whatsapp_review_required";
-          const reason = review ? "SAAS_BILLING_WHATSAPP_DELIVERY_REVIEW_REQUIRED" : "SAAS_BILLING_WHATSAPP_SUPPRESSED";
+        if (outcome === "whatsapp_suppressed" || outcome === "whatsapp_review_required" || outcome === "academic_whatsapp_suppressed" || outcome === "academic_whatsapp_review_required") {
+          const review = outcome === "whatsapp_review_required" || outcome === "academic_whatsapp_review_required";
+          const prefix = outcome.startsWith("academic_") ? "ACADEMIC_WHATSAPP" : "SAAS_BILLING_WHATSAPP";
+          const reason = prefix + (review ? "_DELIVERY_REVIEW_REQUIRED" : "_SUPPRESSED");
           const { error: terminalError } = await admin.from("outbox_events").update({
             status: "dead", processed_at: null, last_error: reason,
             next_attempt_at: new Date().toISOString(), locked_at: null, locked_by: null,
@@ -975,13 +978,16 @@ async function runOutboxWorker(req: Request) {
   // Um tópico por chamada; nenhum outro tópico/fila é reclamado.
   const topicParam = new URL(req.url).searchParams.get("topic");
   if (topicParam !== null) {
-    if (topicParam !== "grade_deadline_digest_email" && topicParam !== "saas_billing_whatsapp") {
+    if (topicParam !== "grade_deadline_digest_email" && topicParam !== "saas_billing_whatsapp" && topicParam !== "grade_deadline_whatsapp") {
       return NextResponse.json({ ok: false, error: "topic_not_allowed" }, { status: 400 });
     }
     if (topicParam === "saas_billing_whatsapp" && !isWhatsappCloudReady()) {
       return NextResponse.json({ ok: false, error: "whatsapp_cloud_disabled", topic: topicParam, processed: 0 }, { status: 503 });
     }
-    const scopedResults = topicParam === "saas_billing_whatsapp"
+    if (topicParam === "grade_deadline_whatsapp" && !isAcademicWhatsappReady()) return NextResponse.json({ok:false,error:"academic_whatsapp_disabled",topic:topicParam,processed:0},{status:503});
+    const scopedResults = topicParam === "grade_deadline_whatsapp"
+      ? await processTopic("grade_deadline_whatsapp", sendAcademicWhatsapp)
+      : topicParam === "saas_billing_whatsapp"
       ? await processTopic("saas_billing_whatsapp", event=>sendSaasBillingWhatsapp(admin,event))
       : await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(admin,event));
     return NextResponse.json({
@@ -1013,7 +1019,8 @@ async function runOutboxWorker(req: Request) {
   const expedienteEmailResults = await processTopic("secretaria_expediente_email", event => sendExpedienteSummary(admin,event));
   const tuitionEmailResults = await processTopic("financeiro_propina_validada_email", event=>sendManualTuitionConfirmation(admin,event));
   const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(admin,event));
-  const results = [...billingEmailResults,...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults,...gradeDeadlineEmailResults];
+  const academicWhatsappResults = isAcademicWhatsappReady() ? await processTopic("grade_deadline_whatsapp", sendAcademicWhatsapp) : [];
+  const results = [...academicWhatsappResults,...billingEmailResults,...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults,...gradeDeadlineEmailResults];
   return NextResponse.json({
     ok: !queuedBillingReminders.error,
     billingReminders: { queued: Number(queuedBillingReminders.data??0), ok: !queuedBillingReminders.error },

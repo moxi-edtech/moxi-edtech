@@ -17,6 +17,8 @@ import {
   isWhatsappCobrancaReady, sendCobrancaWhatsappPayload, whatsappCobrancaConfig,
 } from "@/lib/server/whatsapp-cobranca";
 import { issueCobrancaSession } from "@/lib/server/whatsapp-cobranca-store";
+import { academicWhatsappInstalled, revokeAcademicWhatsappPhone, updateAcademicWhatsappStatus } from "@/lib/server/academic-whatsapp-store";
+import { isAcademicWhatsappStopIntent } from "@/lib/server/academic-whatsapp-intent";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -43,7 +45,8 @@ export async function POST(req: Request) {
   const resetReady = isWhatsappResetReady();
   const centralReady = isWhatsappCentralReady();
   const cobrancaReady = isWhatsappCobrancaReady();
-  if (!resetReady && !centralReady && !cobrancaReady) {
+  const academicInstalled = academicWhatsappInstalled();
+  if (!resetReady && !centralReady && !cobrancaReady && !academicInstalled) {
     return NextResponse.json({ ok: true, skipped: "disabled" }, { headers: NO_STORE_HEADERS });
   }
   let body: any; try { body = JSON.parse(raw); } catch {
@@ -53,11 +56,23 @@ export async function POST(req: Request) {
   const expectedPhoneId = whatsappCloudConfig().phoneNumberId;
   const changes = body?.entry?.flatMap((e: any) => e?.changes ?? []) ?? [];
   for (const ch of changes) {
-    if (String(ch?.value?.metadata?.phone_number_id ?? "") !== expectedPhoneId) continue;
+    if (!expectedPhoneId || String(ch?.value?.metadata?.phone_number_id ?? "") !== expectedPhoneId) continue;
+    if (academicInstalled) {
+      for (const status of ch?.value?.statuses ?? []) {
+        try { await updateAcademicWhatsappStatus(String(status?.id??""),String(status?.status??"")); }
+        catch { return NextResponse.json({ok:false},{status:503,headers:NO_STORE_HEADERS}); }
+      }
+    }
     for (const m of ch?.value?.messages ?? []) {
       const phone = normalizeAngolaWhatsappPhone(m?.from);
       if (!phone) continue;
       const text = m?.text?.body;
+      if(academicInstalled && isAcademicWhatsappStopIntent(text)) {
+        // Revoke is idempotent; provider retries on failure, no outgoing message.
+        try { await revokeAcademicWhatsappPhone(phone); }
+        catch { return NextResponse.json({ok:false},{status:503,headers:NO_STORE_HEADERS}); }
+        continue;
+      }
       const isNfmReply = m?.type === "interactive" && !!m?.interactive?.nfm_reply;
       const wantsReset = resetReady && isResetIntent(text);
       const wantsCobranca = cobrancaReady && !wantsReset && isCobrancaEntryIntent(text);

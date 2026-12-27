@@ -6,6 +6,7 @@ import { dispatchDirectorNotificacao } from "@/lib/notificacoes/dispatchDirector
 import { planGradeDeadlineSchool } from "@/lib/notificacoes/grade-deadline-job";
 import { executeAndClaimGradeDeadlineAction, excludeClaimedGradeDeadlineActions, filterCurrentlyOptedIn } from "@/lib/notificacoes/grade-deadline-action";
 import { parseAcademicEmailPayload } from "@/lib/notificacoes/academic-email-report";
+import { queueAcademicWhatsapp } from "@/lib/notificacoes/academic-whatsapp-dispatch";
 
 /**
  * Job diário dos prazos de notas (marcos 7/3/1/expirado).
@@ -305,6 +306,9 @@ async function runJob(req: Request) {
           falhas += 1;
         }
       }
+      // Avisos WhatsApp são opcionais e nunca impedem e-mails ou notificações.
+      try { escolaAccoes += await queueAcademicWhatsapp(admin as any, escolaId, contract, todayLuanda); }
+      catch { falhas += 1; }
       if (falhas > 0) {
         escolas.push({ escola_id: escolaId, accoes: escolaAccoes, erro: `falhas_${falhas}` });
         accoes += escolaAccoes;

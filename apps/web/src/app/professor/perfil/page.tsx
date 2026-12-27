@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
+import AcademicWhatsappPreference from "@/components/professor/AcademicWhatsappPreference";
 import {
   canSaveProfessorProfile,
   emptyProfessorProfile,
@@ -215,6 +216,7 @@ export default function ProfessorPerfilPage() {
               </div>
             </section>
 
+            <AcademicWhatsappPreference schoolParam={schoolParam} />
             <section className="rounded-xl border border-border bg-card p-5 space-y-4 max-md:p-3 max-md:space-y-3 lg:col-span-2">
               <div className="text-sm font-semibold text-foreground">Disciplinas habilitadas</div>
               <p className="text-xs text-muted-foreground">Apenas leitura neste ecrã. As disciplinas habilitadas são registadas pela escola; para pedir uma alteração, contacte a secretaria.</p>

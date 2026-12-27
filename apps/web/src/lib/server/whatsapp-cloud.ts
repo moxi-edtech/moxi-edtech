@@ -50,6 +50,7 @@ export const KLASSE_WHATSAPP_TEMPLATES = {
   pagamento_confirmado: { name: "klasse_pagamento_confirmado", category: "utility", params: 2 },
   novidade: { name: "klasse_novidade", category: "marketing", params: 2 },
   suporte: { name: "klasse_suporte", category: "utility", params: 2 },
+  aviso_academico: { name: "klasse_aviso_academico_v1", category: "utility", params: 4 },
 } as const;
 
 export type KlasseWhatsappTemplateKey = keyof typeof KLASSE_WHATSAPP_TEMPLATES;

@@ -51,6 +51,8 @@ function fixture(){
  const calls=[],out=[],mails=[],provider=[],auth=[],seen=new Set(),sessions=new Map([[hash(token),{phone,account_id:account,escola_id:"qa-school",kind:"central"}],[hash(cbToken),{phone,account_id:account,escola_id:"qa-school",kind:"cobranca"}]]),resetSessions=new Set(),resetTokens=new Map(),tickets=new Map();
  let reference=null,paid=false,failAuth=false,feedback=null,booked=false;
  const fixtures={
+  "academic_whatsapp_revoke_phone_v1":a=>true,
+  "academic_whatsapp_status_v1":a=>true,
   "klasse_whatsapp_claim_message_v1":a=>{if(seen.has(a.p_message_id))return false;seen.add(a.p_message_id);return true;},
   "klasse_whatsapp_reset_resolve_v1":a=>({account_id:a.p_phone===phone?account:null,rate_limited:false}),
   "klasse_whatsapp_flow_session_issue_v1":a=>{resetSessions.add(a.p_token_hash);return true;},
@@ -249,3 +251,4 @@ test("agenda: opções reais, reserva exacta e replay sem duplicar aviso",async 
  assert.equal(f.calls.filter(c=>c.name==="klasse_central_agenda_book_v1").length,before);
  assert.equal(f.provider.length,0);
 });
+test("piloto académico: STOP e estado assinado no número oficial; sem resposta",async t=>{const f=scope(t);const old=process.env.WHATSAPP_ACADEMIC_PILOT_SCHOOL_ID;process.env.WHATSAPP_ACADEMIC_PILOT_SCHOOL_ID="00000000-0000-4000-8000-000000000001";t.after(()=>{if(old===undefined)delete process.env.WHATSAPP_ACADEMIC_PILOT_SCHOOL_ID;else process.env.WHATSAPP_ACADEMIC_PILOT_SCHOOL_ID=old});const stop=inbound("stop-qa","PARAR");assert.equal((await webhook.POST(req("/api/whatsapp/webhook",stop,"sha256=bad"))).status,401);await webhook.POST(req("/api/whatsapp/webhook",inbound("stop-other","PARAR","999")));assert.equal(f.calls.length,0);assert.equal((await webhook.POST(req("/api/whatsapp/webhook",stop))).status,200);assert.deepEqual(f.calls.map(x=>x.name),["academic_whatsapp_revoke_phone_v1"]);assert.equal(f.out.length,0);const status=JSON.stringify({entry:[{changes:[{value:{metadata:{phone_number_id:"100001"},statuses:[{id:"wamid.qa",status:"read"}]}}]}]});assert.equal((await webhook.POST(req("/api/whatsapp/webhook",status))).status,200);assert.deepEqual(f.calls.at(-1),{name:"academic_whatsapp_status_v1",args:{p_provider_id:"wamid.qa",p_status:"read"}});assert.equal(f.out.length,0)});
