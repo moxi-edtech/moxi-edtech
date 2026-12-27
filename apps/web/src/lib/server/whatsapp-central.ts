@@ -225,7 +225,7 @@ export function parseCentralTrackingCode(value: unknown) {
 }
 export function centralTicketStatus(status: unknown): string | null {
   const labels: Record<string,string> = {aberto:"Pedido recebido",em_atendimento:"Em atendimento",aguardando_cliente:"A aguardar a tua resposta",escalado_klasse:"Em análise pela equipa",resolvido:"Resolvido"};
-  return typeof status==="string" && Object.hasOwn(labels,status) ? labels[status] : null;
+  return typeof status==="string" && Object.prototype.hasOwnProperty.call(labels,status) ? labels[status] : null;
 }
 export function centralOnboardingStatus(status: unknown, value: unknown) {
   if (!["pendente","em_configuracao","activo"].includes(String(status))) return null;
