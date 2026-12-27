@@ -45,6 +45,10 @@ nunca por comprovativo na conversa nem por concluir o Flow.
    API key + entidade + webhook secret): sem isto, o Flow mostra a
    mensalidade mas **não gera nem reserva referência nenhuma** e diz isso.
 3. Webhook de pagamento sem segredo configurado: 503, nada confirmado.
+   A recepção de confirmações assinadas é independente dos gates de emissão;
+   desligar novas referências não invalida referências já emitidas. Manter o
+   segredo de assinatura até reconciliar as referências activas; a RPC exige
+   referência existente, valor exacto e evento idempotente.
 
 ## Contrato exigido ao fornecedor (David fornece/contrata)
 
@@ -63,7 +67,7 @@ fornecedor/banco tem de suportar (ou adaptar-se a) este contrato:
   Body: `{ "event_id": "...", "status": "paid", "entidade": "...", "referencia": "...", "amount_kz": <inteiro>, "paid_on": "YYYY-MM-DD" }`
   Respostas: 200 pago/já pago (replay idempotente), 401 assinatura,
   422 permanente (desconhecida/valor divergente/expirada — não repetir,
-  reconciliação manual), 500 transitório (repetir), 503 desligado.
+  reconciliação manual), 500 transitório (repetir), 503 sem segredo de assinatura.
   Pagamento feito antes da validade mas avisado depois confirma;
   referência de charge já paga por outra via é recusada
   (`already_settled`) para reconciliação manual, sem duplicar.
@@ -107,3 +111,8 @@ fornecedor/banco tem de suportar (ou adaptar-se a) este contrato:
   concorrência 8 claims → 1, 8 webhooks → 1 pago + 7 already_paid.
 - Typecheck local limpo (stubs). Não provado: homologação Supabase,
   Cloudflare, Meta Flow publicado, fornecedor real, sessão real.
+
+
+### Regressão HTTP sintética (27/12)
+
+`node --test apps/web/tests/unit/whatsapp-http-routes.spec.mjs`: 10/10. As rotas reais, RSA/AES-GCM, HMAC e parsers correm com RPCs, Auth, Graph e fornecedor fictícios. O gate de emissão pode ficar desligado durante a reconciliação; o webhook exige o segredo e a RPC valida a referência. Sem acesso a redes, mensagens, contas ou pagamentos reais. Não substitui homologação da Meta nem do fornecedor financeiro.

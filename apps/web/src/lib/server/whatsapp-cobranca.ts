@@ -48,6 +48,13 @@ export function isWhatsappCobrancaReady(env: WhatsappCobrancaEnv = process.env):
   );
 }
 
+// Receber confirmações de referências já emitidas é independente do gate
+// que permite criar novas. Manter o segredo de assinatura até liquidar as
+// referências existentes; a RPC continua a exigir referência e valor exactos.
+export function isCobrancaWebhookReady(env: WhatsappCobrancaEnv = process.env): boolean {
+  return whatsappCobrancaConfig(env).webhookSecret.length >= 32;
+}
+
 // Rail de pagamento: so com fornecedor real configurado. Entidade e codigo
 // numerico atribuido pelo fornecedor/banco (nunca inventado aqui).
 export function isCobrancaProviderReady(env: WhatsappCobrancaEnv = process.env): boolean {

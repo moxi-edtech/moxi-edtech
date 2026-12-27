@@ -7,7 +7,7 @@ import "server-only";
 import {
   CENTRAL_COPY, CENTRAL_GENERIC_FAILURE, CENTRAL_PLANS_FALLBACK,
   CENTRAL_SERVICE_UNAVAILABLE, centralIdempotencyKey, centralLog,
-  formatCentralPlans, isCentralServiceEnabled, parseDemoInput,
+  formatCentralPlans, isCentralServiceEnabled, isWhatsappCentralReady, parseDemoInput,
   parseFormacaoInput, parseHumanoInput, parseSuporteInput,
   routeCentralPayload, sendCentralWhatsappPayload, whatsappCentralConfig,
   type CentralService,
@@ -80,13 +80,15 @@ export async function handleCentralFlow(
     return done(CENTRAL_GENERIC_FAILURE);
   }
 
+  if (!isWhatsappCentralReady()) return done(CENTRAL_SERVICE_UNAVAILABLE);
   const flowToken = String(payload.flow_token ?? "");
   if (flowToken.length < 32) return done(CENTRAL_GENERIC_FAILURE);
   let session: CentralSession = preTouched ?? null;
-  if (!session) {
+  // undefined = chamador não consultou; null = consulta já falhou/expirou.
+  if (preTouched === undefined) {
     try { session = await touchCentralSession(hashOpaqueToken(flowToken)); } catch { session = null; }
   }
-  if (!session?.phone) {
+  if (!session?.phone || (session.kind && session.kind !== "central")) {
     centralLog("session", { outcome: "invalid_or_expired" });
     return done(CENTRAL_GENERIC_FAILURE);
   }

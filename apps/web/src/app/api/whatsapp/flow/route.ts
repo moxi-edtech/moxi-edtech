@@ -6,10 +6,11 @@ import {
 import { decryptFlowRequest, encryptFlowResponse } from "@/lib/server/whatsapp-flow-crypto";
 import { issueResetToken } from "@/lib/server/whatsapp-reset-store";
 import { buildKlasseEmailHtml, sendMail } from "@/lib/mailer";
-import { CENTRAL_DATA_API_VERSION, whatsappCentralConfig } from "@/lib/server/whatsapp-central";
+import { CENTRAL_DATA_API_VERSION, isWhatsappCentralReady, whatsappCentralConfig } from "@/lib/server/whatsapp-central";
 import { handleCentralFlow } from "@/lib/server/whatsapp-central-flow";
 import { touchCentralSession, type CentralSession } from "@/lib/server/whatsapp-central-store";
 import { handleCobrancaFlow } from "@/lib/server/whatsapp-cobranca-flow";
+import { isWhatsappCobrancaReady } from "@/lib/server/whatsapp-cobranca";
 
 const DONE = { screen: "DONE", data: { message: GENERIC_RESET_REPLY } };
 
@@ -36,10 +37,11 @@ export async function POST(req: Request) {
     status: 200, headers: { "Content-Type": "text/plain", ...NO_STORE_HEADERS },
   });
 
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return reply(DONE);
   if (payload.action === "ping") return reply({ data: { status: "active" } });
 
   if (payload.version === CENTRAL_DATA_API_VERSION) {
-    if (payload.action === "ping") return reply({ data: { status: "active" } });
+    if (!isWhatsappCentralReady() && !isWhatsappCobrancaReady()) return reply(DONE);
     const flowToken = String(payload.flow_token ?? "");
     let session: CentralSession = null;
     if (flowToken.length >= 32) {
@@ -49,17 +51,20 @@ export async function POST(req: Request) {
     if (session?.kind === "cobranca") {
       return reply(await handleCobrancaFlow(payload, session));
     }
+    if (session?.kind && session.kind !== "central") return reply(DONE);
     return reply(await handleCentralFlow(payload, session));
   }
 
-  // --- reset (#923), comportamento inalterado ---
+  // Só o protocolo e ecrã declarados do Flow de reset podem emitir link.
+  if (payload.version !== "3.0") return reply(DONE);
+  // --- reset (#923) ---
   if (!isWhatsappResetReady()) {
     return new Response("disabled", { status: 503, headers: NO_STORE_HEADERS });
   }
   if (payload.action === "INIT" || payload.action === "BACK") {
     return reply({ screen: "CONFIRM", data: {} });
   }
-  if (payload.action !== "data_exchange") return reply(DONE);
+  if (payload.action !== "data_exchange" || payload.screen !== "CONFIRM" || payload.data?.confirm !== true) return reply(DONE);
 
   // flow_token opaco, uso unico na RPC; emissao revalida elegibilidade.
   // Replay da confirmacao = sessao ja usada = DONE generico, sem 2o token.
