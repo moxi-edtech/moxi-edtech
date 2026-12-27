@@ -18,7 +18,7 @@ import {
 } from "@/lib/server/whatsapp-cobranca";
 import { issueCobrancaSession } from "@/lib/server/whatsapp-cobranca-store";
 import { academicWhatsappInstalled, revokeAcademicWhatsappPhone, updateAcademicWhatsappStatus } from "@/lib/server/academic-whatsapp-store";
-import { isAcademicWhatsappStopIntent } from "@/lib/notificacoes/academic-whatsapp-dispatch";
+import { isAcademicWhatsappStopIntent } from "@/lib/server/academic-whatsapp-intent";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);

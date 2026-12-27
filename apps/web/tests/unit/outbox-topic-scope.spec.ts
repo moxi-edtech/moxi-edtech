@@ -9,8 +9,8 @@ const route = readFileSync(
   "utf8",
 );
 
-test("topic limitado só aceita grade_deadline_digest_email e saas_billing_whatsapp", () => {
-  assert.match(route, /topicParam !== "grade_deadline_digest_email" && topicParam !== "saas_billing_whatsapp"/);
+test("topic limitado só aceita os três tópicos declarados", () => {
+  assert.match(route, /topicParam !== "grade_deadline_digest_email" && topicParam !== "saas_billing_whatsapp" && topicParam !== "grade_deadline_whatsapp"/);
   assert.match(route, /topic_not_allowed/);
 });
 
@@ -23,3 +23,5 @@ test("ramo limitado retorna antes dos outros processadores", () => {
   assert.match(branch, /processTopic\("grade_deadline_digest_email"/);
   assert.doesNotMatch(branch, /auth_provision_student|processWhatsappNotifications|processCommunicationOutbox/);
 });
+
+test("piloto desligado não reclama tópico académico WhatsApp",()=>{assert.match(route,/topicParam === "grade_deadline_whatsapp" && !isAcademicWhatsappReady\(\)/);assert.match(route,/isAcademicWhatsappReady\(\) \? await processTopic\("grade_deadline_whatsapp"/);});

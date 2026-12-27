@@ -24,3 +24,5 @@ Botão URL estático Abrir KLASSE: https://app.klasse.ao/professor/notas. Não c
 
 ## Evidência 27/12
 4/4 testes unitários em Node24, incluindo cutoff exclusivo, turmas distintas, gate, aceite provider mock e reenvio incerto. SQL ACADEMIC_WHATSAPP_PILOT_QA_OK em homologação, com rollback integral: quatro ACLs, opt-in do próprio actor sintético, cap atomicamente reservado e dedupe, claim repetido em revisão, entrega/leitura mock e PARAR. Readback: tabela/RPC ausentes, telefones verificados 0, gates 0, outbox resíduos 0. Não é teste de concorrência real, UI autenticada ou Meta. Confirmar invocação do tópico explícito no mesmo agendamento de produção após autorização; pg_cron actual não mostra job de aviso académico nem Worker cron, portanto não afirmar que esse trecho já corre automaticamente. Não criar scheduler adicional sem verificar host actual.
+
+Regressão HTTP/outbox: 23/23 aprovados, incluindo STOP/estado assinado no número oficial, sem resposta, e gate de fila desligado. Teste de integração usa stubs dos fornecedores; não certifica Meta ou UI real.

@@ -1,7 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {planAcademicWhatsapp,academicWhatsappParams,academicWhatsappEnabled} from "../../src/lib/notificacoes/academic-whatsapp";
-import {academicWhatsappHandler,isAcademicWhatsappStopIntent} from "../../src/lib/notificacoes/academic-whatsapp-dispatch";
+import {academicWhatsappHandler} from "../../src/lib/notificacoes/academic-whatsapp-dispatch";
+import {isAcademicWhatsappStopIntent} from "../../src/lib/server/academic-whatsapp-intent";
 const school="00000000-0000-4000-8000-000000000001",prof="00000000-0000-4000-8000-000000000002",user="00000000-0000-4000-8000-000000000003",term="00000000-0000-4000-8000-000000000004",classId="00000000-0000-4000-8000-000000000005";
 const today="2026-12-27",deadline="2026-12-27T23:00:00.000Z";
 const contract={snapshot:{periodo_id:term,trimestre:1,prazo_efectivo_em:deadline},escola_nome:"QA fictícia",professores:[{professor_id:prof,user_id:user}],pendencias:[{professor_id:prof,estado:"por_concluir",notas_em_falta:0}],resumo_por_professor:{[prof]:{turmas:[{turma_id:classId,pautas_pendentes:2},{turma_id:classId,pautas_pendentes:1}]}}};
