@@ -1,7 +1,8 @@
 'use client'
 
 import { useSearchParams } from 'next/navigation'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { campaignMetadata, campaignKeys, CONFIRMATION_PATH } from '../../lib/lead-confirmation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { 
   Check, ChevronRight, ChevronLeft, BarChart3, Clock, 
@@ -89,6 +90,8 @@ export function DiagnosisPageClient() {
   const [answers, setAnswers] = useState<Record<string, number>>({})
   const [leadData, setLeadData] = useState({ nome: '', escola: '', whatsapp: '', email: '', qtdAlunos: '100' })
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+  const submitting = useRef(false)
 
   const handleNext = () => setStep((current) => current + 1)
   const handleBack = () => setStep((current) => current - 1)
@@ -108,6 +111,9 @@ export function DiagnosisPageClient() {
 
   const submitLead = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submitting.current) return
+    submitting.current = true
+    setSubmitError('')
     setIsSubmitting(true)
     
     try {
@@ -121,11 +127,19 @@ export function DiagnosisPageClient() {
           email: leadData.email,
           score: totalScore,
           answers: answers,
-          origem: 'diagnostico_gestao'
+          origem: 'diagnostico_gestao',
+          pathname: window.location.pathname,
+          utm: campaignMetadata(Object.fromEntries(campaignKeys.map(key => [key, searchParams.get(key)])))
         })
       })
 
       if (!response.ok) throw new Error('Falha ao enviar lead')
+      const result = await response.json() as { ok?: boolean; confirmationUrl?: string | null }
+      if (!result.ok) throw new Error('Falha ao confirmar lead')
+      if (result.confirmationUrl === CONFIRMATION_PATH) {
+        window.location.assign(CONFIRMATION_PATH)
+        return
+      }
 
       const message = encodeURIComponent(
         `Olá, sou ${leadData.nome}, da escola ${leadData.escola}.\n\nAcabei de responder ao diagnóstico de gestão escolar e gostaria de receber a leitura da minha escola e agendar uma conversa com a equipa KLASSE.`
@@ -133,7 +147,8 @@ export function DiagnosisPageClient() {
       window.location.href = `https://wa.me/244933349106?text=${message}`
     } catch (error) {
       console.error('Erro ao enviar lead:', error)
-    } finally {
+      setSubmitError('Não foi possível confirmar o pedido. Verifique a ligação e tente novamente.')
+      submitting.current = false
       setIsSubmitting(false)
     }
   }
@@ -371,8 +386,13 @@ export function DiagnosisPageClient() {
                         <input required type="tel" placeholder="9XXXXXXXX" className="w-full rounded-xl border border-slate-200 bg-white px-5 py-4 text-base font-bold text-slate-900 outline-none transition-all placeholder:text-slate-300 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100" value={leadData.whatsapp} onChange={(e) => setLeadData({ ...leadData, whatsapp: e.target.value })} />
                     </div>
                   </div>
+                  <div className="space-y-2">
+                    <label htmlFor="diagnosis-email" className="ml-1 text-sm font-semibold text-slate-700">E-mail</label>
+                    <input id="diagnosis-email" required type="email" autoComplete="email" placeholder="nome@escola.ao" className="w-full rounded-xl border border-slate-200 bg-white px-5 py-4 text-base text-slate-900 outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100" value={leadData.email} onChange={(e) => setLeadData({ ...leadData, email: e.target.value })} />
+                  </div>
+                  {submitError && <p role="alert" className="text-sm text-red-700">{submitError}</p>}
                   <button disabled={isSubmitting} className="btn-p mt-3 justify-center py-5 text-lg font-black uppercase tracking-tight shadow-lg shadow-emerald-900/10 disabled:opacity-50">
-                    {isSubmitting ? 'A encaminhar...' : 'Enviar e falar no WhatsApp'}
+                    {isSubmitting ? 'A guardar...' : 'Enviar e continuar'}
                     <ArrowRight size={24} />
                   </button>
                 </form>
