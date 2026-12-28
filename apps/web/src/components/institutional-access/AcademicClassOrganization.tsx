@@ -9,7 +9,7 @@ type Kind="individual"|"class"|"batch"|"archive";
 type Context={matricula_id:string|null;turma_atual_id:string;ano_letivo_id:string;ano_letivo:number};
 type Result={archived?:boolean;transferred?:number};
 type Props={schoolId:string;studentId?:string;academicYearId?:string;source?:{id:string;name:string;yearId:string};onChanged:(result:Result)=>void};
-const secondary="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold hover:border-klasse-gold";
+const secondary="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-card text-foreground px-3 py-2 text-sm font-semibold hover:border-klasse-gold";
 
 export default function AcademicClassOrganization({schoolId,studentId,academicYearId,source,onChanged}:Props){
  const endpoint="/api/escolas/"+encodeURIComponent(schoolId)+"/academico/organizacao-turmas";
@@ -56,8 +56,8 @@ export default function AcademicClassOrganization({schoolId,studentId,academicYe
    completed({archived:true});
   }catch(e){setError(e instanceof Error?e.message:"Não foi possível confirmar a operação.");}finally{setBusy(false);}
  };
- if(ready===null)return <p role="status" className="text-sm text-slate-500">A verificar opções de matrícula…</p>;
- if(!ready)return <p className="text-sm text-slate-500">Organização de turmas indisponível. <button type="button" className="font-semibold text-klasse-green underline" onClick={()=>setAttempt(n=>n+1)}>Actualizar</button></p>;
+ if(ready===null)return <p role="status" className="text-sm text-muted-foreground">A verificar opções de matrícula…</p>;
+ if(!ready)return <p className="text-sm text-muted-foreground">Organização de turmas indisponível. <button type="button" className="font-semibold text-klasse-green underline" onClick={()=>setAttempt(n=>n+1)}>Actualizar</button></p>;
  const title=kind==="archive"?"Desactivar turma":kind==="batch"?"Transferir turma":kind==="class"?"Corrigir classe":"Alterar turma";
  return <div className="space-y-3">
   <div className="flex flex-wrap gap-2">
@@ -68,7 +68,7 @@ export default function AcademicClassOrganization({schoolId,studentId,academicYe
   {kind&&<ModalShell open title={title} onClose={close} closeDisabled={busy} size="wide">
    {kind==="archive"?<form className="space-y-4" onSubmit={e=>{e.preventDefault();void archive();}}>
     <p className="text-sm">Desactivar <strong>{source?.name}</strong>? A turma deixa de receber matrículas. O histórico é preservado e a turma só pode ser desactivada sem matrículas vinculadas, incluindo históricas.</p>
-    <label className="block text-sm font-medium">Motivo<textarea required minLength={10} maxLength={300} value={reason} onChange={e=>setReason(e.target.value)} className="mt-1 block w-full rounded-xl border border-slate-200 p-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
+    <label className="block text-sm font-medium">Motivo<textarea required minLength={10} maxLength={300} value={reason} onChange={e=>setReason(e.target.value)} className="mt-1 block w-full rounded-xl border border-border p-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     <div className="flex justify-end gap-2"><button type="button" disabled={busy} className={secondary} onClick={close}>Cancelar</button><button type="submit" disabled={busy||reason.trim().length<10} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy?"A desactivar…":"Confirmar desactivação"}</button></div>
    </form>:loading?<p role="status" className="flex items-center gap-2 text-sm"><Loader2 size={16} className="animate-spin"/>A consultar matrícula…</p>:context?<TransferForm matriculaId={context.matricula_id??""} currentTurmaId={context.turma_atual_id} anoLetivo={context.ano_letivo} anoLetivoId={context.ano_letivo_id}
