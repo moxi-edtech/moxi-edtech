@@ -3,7 +3,7 @@ DO $empty$
 BEGIN
  IF EXISTS(SELECT 1 FROM internal.academic_temporal_eligibility_events_v1) THEN RAISE EXCEPTION 'Installation backfilled historical state'; END IF;
 END $empty$;
-CREATE TABLE internal.qa_eligibility_test_times(key text PRIMARY KEY,at timestamptz);
+CREATE TABLE internal.qa_eligibility_test_times(key text PRIMARY KEY,observed_time timestamptz);
 DO $selection$
 DECLARE s uuid:='00000000-0000-4000-8000-000000000001'; m uuid:='00000000-0000-4000-8000-000000000090'; u uuid:='00000000-0000-4000-8000-000000000009'; r jsonb;
 BEGIN
@@ -22,10 +22,10 @@ END $selection$;
 -- Keep exact occurrence identity. Past lesson before observation, current
 -- mandatory and elective lessons after observation; no fabricated attendance.
 INSERT INTO public.aulas(id,escola_id,turma_disciplina_id,data,inicio_real,professor_id)
-SELECT x.id::uuid,'00000000-0000-4000-8000-000000000001',x.offer::uuid,(x.at AT TIME ZONE 'Africa/Luanda')::date,x.at,'00000000-0000-4000-8000-000000000009'
-FROM (SELECT '00000000-0000-4000-8000-000000000103' id,'00000000-0000-4000-8000-000000000092' offer,at-interval '30 seconds' at FROM internal.qa_eligibility_test_times WHERE key='first'
-UNION ALL SELECT '00000000-0000-4000-8000-000000000104','00000000-0000-4000-8000-000000000092',at FROM internal.qa_eligibility_test_times WHERE key='first'
-UNION ALL SELECT '00000000-0000-4000-8000-000000000105','00000000-0000-4000-8000-000000000093',at FROM internal.qa_eligibility_test_times WHERE key='first') x;
+SELECT x.id::uuid,'00000000-0000-4000-8000-000000000001',x.offer::uuid,(x.observed_time AT TIME ZONE 'Africa/Luanda')::date,x.observed_time,'00000000-0000-4000-8000-000000000009'
+FROM (SELECT '00000000-0000-4000-8000-000000000103' id,'00000000-0000-4000-8000-000000000092' offer,observed_time-interval '30 seconds' AS observed_time FROM internal.qa_eligibility_test_times WHERE key='first'
+UNION ALL SELECT '00000000-0000-4000-8000-000000000104','00000000-0000-4000-8000-000000000092',observed_time FROM internal.qa_eligibility_test_times WHERE key='first'
+UNION ALL SELECT '00000000-0000-4000-8000-000000000105','00000000-0000-4000-8000-000000000093',observed_time FROM internal.qa_eligibility_test_times WHERE key='first') x;
 UPDATE public.matriculas SET ativo=false,status='desistente' WHERE id='00000000-0000-4000-8000-000000000090';
 INSERT INTO public.aulas(id,escola_id,turma_disciplina_id,data,inicio_real,professor_id)
 VALUES('00000000-0000-4000-8000-000000000106','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000092',
