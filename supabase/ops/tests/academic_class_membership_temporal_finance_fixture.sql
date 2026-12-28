@@ -4,12 +4,12 @@
 ALTER TABLE public.matriculas ADD COLUMN percentagem_desconto numeric DEFAULT 0,ADD COLUMN bolsa_integral boolean DEFAULT false,
  ADD COLUMN bolsa_parcial_percentagem numeric DEFAULT 0,ADD COLUMN bolsa_parcial_periodos jsonb DEFAULT '[]';
 ALTER TABLE public.audit_logs ADD COLUMN created_at timestamptz DEFAULT now();
-CREATE TABLE public.mensalidades(id uuid PRIMARY KEY,created_at timestamptz DEFAULT now(),aluno_id uuid,valor numeric,data_vencimento date,status text,
+CREATE TABLE public.mensalidades(id uuid PRIMARY KEY,created_at timestamptz DEFAULT now(),aluno_id uuid,valor numeric,data_vencimento date,status text CHECK(status IN('pendente','pago_parcial','pago','isento','cancelado')),
  escola_id uuid,turma_id uuid,ano_letivo text,mes_referencia smallint,ano_referencia int,valor_previsto numeric,valor_pago_total numeric,
  data_pagamento_efetiva date,observacoes text,updated_at timestamptz DEFAULT now(),matricula_id uuid,metodo_pagamento text,observacao text,
- updated_by uuid,valor_original numeric,desconto_aplicado numeric,tabela_id uuid,status_fiscal text,fiscal_documento_id uuid,fiscal_error text,bolsa_isencao_integral boolean DEFAULT false);
-CREATE TABLE public.pagamentos(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,mensalidade_id uuid,valor_pago numeric,status text,pagamento_intent_id uuid,fiscal_documento_id uuid,meta jsonb);
-CREATE TABLE public.financeiro_pagamento_alocacoes(id uuid PRIMARY KEY,escola_id uuid,pagamento_id uuid,mensalidade_id uuid,fiscal_documento_origem_id uuid,valor_bruto_aoa numeric,valor_liquido_aoa numeric,valor_imposto_aoa numeric);
+ updated_by uuid,valor_original numeric,desconto_aplicado numeric,tabela_id uuid,status_fiscal text CHECK(status_fiscal IS NULL OR status_fiscal IN('pending','ok','failed')),fiscal_documento_id uuid,fiscal_error text,bolsa_isencao_integral boolean DEFAULT false);
+CREATE TABLE public.pagamentos(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,mensalidade_id uuid,valor_pago numeric,status text,pagamento_intent_id uuid,fiscal_documento_id uuid,meta jsonb,settled_at timestamptz,CHECK(status<>'settled' OR settled_at IS NOT NULL));
+CREATE TABLE public.financeiro_pagamento_alocacoes(id uuid PRIMARY KEY,escola_id uuid,pagamento_id uuid,mensalidade_id uuid,fiscal_documento_origem_id uuid,valor_bruto_aoa numeric CHECK(valor_bruto_aoa>0),valor_liquido_aoa numeric,valor_imposto_aoa numeric,natureza text CHECK(natureza IN('aplicacao','reversao')),alocacao_origem_id uuid,CHECK((natureza='aplicacao' AND alocacao_origem_id IS NULL) OR (natureza='reversao' AND alocacao_origem_id IS NOT NULL)),CHECK((fiscal_documento_origem_id IS NULL AND valor_liquido_aoa IS NULL AND valor_imposto_aoa IS NULL) OR (fiscal_documento_origem_id IS NOT NULL AND valor_liquido_aoa>=0 AND valor_imposto_aoa>=0 AND round(valor_liquido_aoa+valor_imposto_aoa,2)=round(valor_bruto_aoa,2))));
 CREATE TABLE public.financeiro_recibo_alocacoes(id uuid PRIMARY KEY,escola_id uuid,pagamento_id uuid,recibo_documento_id uuid,alocacao_id uuid,fiscal_documento_origem_id uuid,valor_bruto_aoa numeric,valor_liquido_aoa numeric,valor_imposto_aoa numeric);
 CREATE TABLE public.documentos_emitidos(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,mensalidade_id uuid,dados_snapshot jsonb);
 CREATE TABLE public.financeiro_cobrancas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,mensalidade_id uuid,status text,mensagem text);
@@ -129,7 +129,7 @@ BEGIN
  IF NOT v_same_class AND EXISTS (
    SELECT 1 FROM public.mensalidades mn WHERE mn.escola_id=NEW.escola_id
    AND mn.matricula_id=NEW.id AND mn.aluno_id=NEW.aluno_id
-   AND mn.ano_letivo=NEW.ano_letivo::text AND mn.status IN ('pendente','atrasado','parcial','pago_parcial')
+   AND mn.ano_letivo=NEW.ano_letivo::text AND mn.status IN ('pendente','atrasado','pago_parcial','pago_parcial')
  ) THEN
    -- Same precedence as the previous rectification RPC; reject ambiguous ties.
    SELECT array_agg(f.id) INTO v_price_ids
@@ -146,7 +146,7 @@ BEGIN
    WHERE mn.escola_id=NEW.escola_id AND mn.aluno_id=NEW.aluno_id AND mn.matricula_id=NEW.id
      AND mn.ano_letivo=NEW.ano_letivo::text
      AND mn.turma_id IS DISTINCT FROM NEW.turma_id
-     AND mn.status IN ('pendente','atrasado','parcial','pago_parcial')
+     AND mn.status IN ('pendente','atrasado','pago_parcial','pago_parcial')
    ORDER BY mn.id
  LOOP
    v_total := v_total+1;
@@ -303,7 +303,7 @@ DECLARE s uuid:='00000000-0000-4000-8000-000000000001'; y uuid:='00000000-0000-4
  price uuid:='00000000-0000-4000-8000-000000000266'; payment uuid:='00000000-0000-4000-8000-000000000267';
  alloc uuid:='00000000-0000-4000-8000-000000000268'; company uuid:='00000000-0000-4000-8000-000000000269';
  fiscal_inv uuid:='00000000-0000-4000-8000-000000000270'; fiscal_receipt uuid:='00000000-0000-4000-8000-000000000271';
- intent uuid:='00000000-0000-4000-8000-000000000272';
+ intent uuid:='00000000-0000-4000-8000-000000000272'; paid_payment uuid:=gen_random_uuid(); legacy_payment uuid:=gen_random_uuid(); race_payment uuid:=gen_random_uuid();
  yr int:=extract(year from statement_timestamp()); due date:=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
 BEGIN
  INSERT INTO public.turmas(id,escola_id,session_id,ano_letivo_id,ano_letivo,status_validacao,status_fecho,classe_id,curso_id)
@@ -319,14 +319,14 @@ BEGIN
  INSERT INTO public.mensalidades(id,escola_id,aluno_id,matricula_id,turma_id,ano_letivo,status,valor,valor_previsto,valor_pago_total,valor_original,
  desconto_aplicado,tabela_id,data_vencimento,status_fiscal,fiscal_documento_id)
  VALUES(paid,s,a1,m1,src,yr::text,'pago',80,80,80,80,0,price,due,'pending',NULL),
- (partial,s,a1,m1,src,yr::text,'parcial',80,80,30,80,0,price,due,'issued',fiscal_inv),
+ (partial,s,a1,m1,src,yr::text,'pago_parcial',80,80,30,80,0,price,due,'ok',fiscal_inv),
  (clean,s,a1,m1,src,yr::text,'pendente',80,80,0,80,0,price,due,'pending',NULL),
  (external,s,a2,m2,src,yr::text,'pendente',80,80,0,80,0,price,due,'pending',NULL),
- (legacy,s,a3,m3,src,yr::text,'parcial',80,80,20,80,0,price,due,'pending',NULL),
- (race,s,a4,m4,src,yr::text,'parcial',80,80,10,80,0,price,due,'pending',NULL);
+ (legacy,s,a3,m3,src,yr::text,'pago_parcial',80,80,20,80,0,price,due,'pending',NULL),
+ (race,s,a4,m4,src,yr::text,'pago_parcial',80,80,10,80,0,price,due,'pending',NULL);
  INSERT INTO public.pagamento_intents VALUES(intent,s,a1,'settled',jsonb_build_object('mensalidade_id',partial),30);
- INSERT INTO public.pagamentos VALUES(payment,s,a1,partial,30,'settled',intent,fiscal_receipt,'{"fixture":"payment"}'),(gen_random_uuid(),s,a1,paid,80,'settled',NULL,NULL,'{"fixture":"paid"}');
- INSERT INTO public.financeiro_pagamento_alocacoes VALUES(alloc,s,payment,partial,fiscal_inv,30,30,0);
+ INSERT INTO public.pagamentos VALUES(payment,s,a1,partial,30,'settled',intent,fiscal_receipt,'{"fixture":"payment"}',now()),(paid_payment,s,a1,paid,80,'settled',NULL,NULL,'{"fixture":"paid"}',now()),(legacy_payment,s,a3,legacy,20,'settled',NULL,NULL,'{"fixture":"legacy"}',now()),(race_payment,s,a4,race,10,'settled',NULL,NULL,'{"fixture":"race"}',now());
+ INSERT INTO public.financeiro_pagamento_alocacoes VALUES(alloc,s,payment,partial,fiscal_inv,30,30,0,'aplicacao',NULL),(gen_random_uuid(),s,paid_payment,paid,NULL,80,NULL,NULL,'aplicacao',NULL),(gen_random_uuid(),s,legacy_payment,legacy,NULL,20,NULL,NULL,'aplicacao',NULL),(gen_random_uuid(),s,race_payment,race,NULL,10,NULL,NULL,'aplicacao',NULL);
  INSERT INTO public.financeiro_recibo_alocacoes VALUES(gen_random_uuid(),s,payment,fiscal_receipt,alloc,fiscal_inv,30,30,0);
  INSERT INTO public.documentos_emitidos VALUES(gen_random_uuid(),s,a1,partial,'{"fixture":"receipt"}');
  INSERT INTO public.financeiro_cobrancas VALUES(gen_random_uuid(),s,a1,partial,'sent','fixture');
