@@ -455,7 +455,7 @@ async function buildPautaGeralBase({
   const classeNome = (turma as any)?.classes?.nome ?? "—"
 
   const [{ data: escola }, territorio] = await Promise.all([
-    supabase.from("escolas").select("nome").eq("id", escolaId).maybeSingle(),
+    supabase.from("escolas").select("nome,logo_url").eq("id", escolaId).maybeSingle(),
     lerTerritorioEscola(supabase, escolaId),
   ])
 
@@ -504,6 +504,8 @@ async function buildPautaGeralBase({
       provinciaCodigo: territorio.provinciaCodigo,
       municipioCodigo: territorio.municipioCodigo,
       escola: escola?.nome ?? "",
+      escolaId,
+      logoUrl: escola?.logo_url ?? null,
       anoLectivo: turma.ano_letivo ? String(turma.ano_letivo) : "—",
       turma: turma.nome ?? "Turma",
       curso: cursoNome,
