@@ -42,7 +42,7 @@ jobs:
           psql "$PGURL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE class_organization_documents'
           DOC_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/class_organization_documents
           psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_document_gate_bootstrap.sql
-          sed -n '/^-- Begin exact isolated-test helper\$/,/^-- End exact isolated-test helper\$/p' supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql > /tmp/class-organization-document-gate.sql
+          sed -n '/^-- Begin exact isolated-test helper\.$/,/^-- End exact isolated-test helper\.$/p' supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql > /tmp/class-organization-document-gate.sql
           test -s /tmp/class-organization-document-gate.sql
           psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f /tmp/class-organization-document-gate.sql
           psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_document_gate_regression.sql
