@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { crmEmailClaim, crmEmailContent, crmEmailKey, crmRecipient, crmRecipientHash } from "../../src/lib/crm/email-notification";
+import { crmEmailClaim, crmEmailContent, crmEmailKey, crmRecipient, crmRecipientHash, crmEmailDispatchConfig, crmEmailWithinDispatchWindow } from "../../src/lib/crm/email-notification";
 import { buildOutboxTransition } from "../../src/lib/server/outbox-transition";
 
 const id = "10000000-0000-4000-8000-000000000001";
@@ -49,4 +49,33 @@ test("existing React Email template renders without tracking capability or defau
   assert.ok(school.text.includes("link de acompanhamento"));
   const internal = await buildLifecycleReminderEmail(crmEmailContent("klasse", ["message"], id));
   assert.ok(internal.html.includes("/super-admin/onboarding?request=" + id));
+});
+
+const activation = "2026-12-28T15:00:00.000Z";
+const now = Date.parse("2026-12-28T15:30:00.000Z");
+const enabledEnv = {
+  CRM_EMAIL_RUNTIME: "cloudflare-production", CRM_EMAIL_NOTIFICATIONS_ENABLED: "true",
+  CRM_EMAIL_ACTIVATED_AT: activation, CRM_NOTIFICATIONS_EMAIL: "crm@klasse.ao",
+  SUPABASE_URL: "https://wjtifcpxxxotsbmvbgoq.supabase.co",
+  RESEND_API_KEY: "synthetic-test-key", SUPABASE_SERVICE_ROLE_KEY: "synthetic-test-role",
+};
+test("Cloudflare production requires explicit runtime opt-in, exact DB and activation cutoff; legacy flags do not send", () => {
+  assert.deepEqual(crmEmailDispatchConfig(enabledEnv, now), { internalEmail: "crm@klasse.ao", activatedAt: Date.parse(activation) });
+  assert.equal(crmEmailDispatchConfig({ ...enabledEnv, CRM_EMAIL_RUNTIME: undefined, VERCEL_ENV: "production" }, now), null);
+  assert.equal(crmEmailDispatchConfig({ ...enabledEnv, CRM_EMAIL_NOTIFICATIONS_ENABLED: "false" }, now), null);
+  for (const patch of [
+    { VERCEL_ENV: "production" }, { SUPABASE_URL: "https://hjmcxqchhqrjxdwrootk.supabase.co" },
+    { SUPABASE_URL: "https://wjtifcpxxxotsbmvbgoq.supabase.co.evil.invalid" },
+    { NEXT_PUBLIC_SUPABASE_URL: "https://hjmcxqchhqrjxdwrootk.supabase.co" },
+    { CRM_EMAIL_ACTIVATED_AT: undefined }, { CRM_EMAIL_ACTIVATED_AT: "2030-01-01T00:00:00.000Z" },
+    { CRM_NOTIFICATIONS_EMAIL: "someone@example.test" }, { RESEND_API_KEY: "" }, { SUPABASE_SERVICE_ROLE_KEY: "" },
+  ]) assert.throws(() => crmEmailDispatchConfig({ ...enabledEnv, ...patch }, now), /CRM_EMAIL_CONFIGURATION_REQUIRED/);
+});
+test("CRM dispatch skips all pre-activation, invalid, future or stale events without replay", () => {
+  const cutoff = Date.parse(activation);
+  assert.equal(crmEmailWithinDispatchWindow(activation, cutoff, now), null);
+  assert.equal(crmEmailWithinDispatchWindow("2026-12-28T14:59:59.999Z", cutoff, now), "CRM_EMAIL_BEFORE_ACTIVATION");
+  assert.equal(crmEmailWithinDispatchWindow("invalid", cutoff, now), "CRM_EMAIL_BEFORE_ACTIVATION");
+  assert.equal(crmEmailWithinDispatchWindow("2026-12-29T13:00:00.000Z", cutoff, now), "CRM_EMAIL_BEFORE_ACTIVATION");
+  assert.equal(crmEmailWithinDispatchWindow(activation, cutoff, cutoff + 20 * 3600000 + 1), "CRM_EMAIL_RETRY_WINDOW_EXPIRED");
 });
