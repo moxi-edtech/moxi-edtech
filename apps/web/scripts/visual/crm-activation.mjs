@@ -9,24 +9,27 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  const context=await browser.newContext({viewport,timezoneId:"Africa/Luanda"});
  const page=await context.newPage();
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
- const moves=[],stepCalls=[],created=[];let failStep=true;
+ const moves=[],stepCalls=[],created=[];let failStep=true,failFicheRead=false;
  const lead={id:leadId,nome_escola:"Escola QA",nome_contacto:"Director QA",telefone:"923 000 000",email:"",segmento:"privada",alunos_estimados:500,plano_estimado:"profissional",trial_days:0,taxa_ativacao:0,mensalidade_kz:45000,commercial_status:"aceite_comercial",etapa:"prospeccao",motivo_perda:null,curriculum_preset:null,niveis_ensino:[],proposal_file_name:null,onboarding_request_id:null,updated_at:stamp,archived_at:null,proxima_acao:null,proxima_acao_data:null,internal_owner_id:null,converted_at:null};
  const steps=["diagnostico","planilhas","validacao","config","treinamento","live"].map((step_code,i)=>({id:"s"+i,step_code,title:["Diagnóstico","Planilhas","Validação","Configuração","Treinamento","Go-live"][i],status:i<3?"concluido":"pendente"}));
  const request={id:requestId,status:"em_configuracao",crm_intake_only:false,updated_at:stamp,ano_letivo:"2026",estrutura_conferida_em:null,estrutura_revisao_obrigatoria:true,escola_id:null,escola_nome:"Escola QA",escola_nif:"500123456",escola_provincia:"Luanda",public_url:null,financeiro:{plano_interesse:"profissional"},condicoes_publicadas:null,cursos_curriculares:null,curso_personalizado:null,documents:[],contactos:[{nome:"Director QA",email:"director@fixture.invalid",telefone:"923000000",funcao:"direcao"}]};
  const json=(route,data,status=200)=>route.fulfill({status,json:data});
  await page.route("**/api/super-admin/**",route=>json(route,{}));
  await page.route("**/api/super-admin/crm/operations**",route=>{
-  if(route.request().method()==="POST"){const b=route.request().postDataJSON();moves.push(b);lead.etapa=b.etapa;lead.motivo_perda=b.motivo_perda||null;return json(route,{ok:true});}
-  return json(route,{leads:[lead],total:1,members:[],access:{area:"admin",manageTeam:true,editLeads:true,userId:"fixture"}});
+  if(route.request().method()==="POST"){const b=route.request().postDataJSON();moves.push(b);lead.etapa=b.etapa;lead.motivo_perda=b.motivo_perda||null;lead.proxima_acao=b.proxima_acao||null;lead.internal_owner_id=b.internal_owner_id||null;return json(route,{ok:true});}
+  return json(route,{leads:[lead],total:1,members:[{user_id:"qa-owner",nome:"Responsável QA",ativo:true,area:"comercial"}],access:{area:"admin",manageTeam:true,editLeads:true,userId:"fixture"}});
  });
- await page.route("**/api/super-admin/crm/leads/"+leadId,route=>json(route,{lead,history:[],payments:[],proposals:[],implementation:lead.onboarding_request_id?{...request,steps}:null}));
+ await page.route("**/api/super-admin/crm/leads/"+leadId,route=>{
+  if(failFicheRead){failFicheRead=false;return json(route,{error:"Leitura indisponível."},503);}
+  return json(route,{lead,history:[],payments:[],proposals:[],implementation:lead.onboarding_request_id?{...request,steps}:null});
+ });
  await page.route("**/api/super-admin/onboarding/"+requestId+"/informacoes",route=>json(route,{request:{id:requestId,status:request.status,updated_at:stamp},entries:[]}));
  await page.route("**/api/super-admin/onboarding/"+requestId+"/etapas",route=>{
   const b=route.request().postDataJSON();stepCalls.push(b);
   if(failStep){failStep=false;return json(route,{error:"O pedido mudou."},409);}
   steps.find(s=>s.step_code===b.step_code).status=b.done?"concluido":"pendente";return json(route,{ok:true});
  });
- await page.route("**/api/super-admin/onboarding/"+requestId+"/estrutura",route=>{request.estrutura_conferida_em=stamp;return json(route,{estrutura_conferida_em:stamp,updated_at:stamp});});
+ await page.route("**/api/super-admin/onboarding/"+requestId+"/estrutura",route=>{request.estrutura_conferida_em=stamp;failFicheRead=true;return json(route,{estrutura_conferida_em:stamp,updated_at:stamp});});
  await page.route("**/api/super-admin/escolas/list?**",route=>json(route,{ok:true,items:[]}));
  await page.route("**/api/super-admin/onboarding/"+requestId+"/create-and-provision",route=>{created.push(route.request().postDataJSON());request.status="activo";request.escola_id=schoolId;for(const s of steps)s.status="concluido";return json(route,{ok:true,adminProvisioned:true,welcomeEmailStatus:"queued"});});
  await page.goto(origin+"/crm.html");
@@ -42,9 +45,13 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  await page.getByLabel("Etapa de Escola QA").selectOption("perdido");
  let dialog=page.getByRole("dialog");
  await dialog.locator('textarea[name="motivo_perda"]').fill("Sem orçamento");
+ await dialog.getByLabel("Próximo passo").fill("Rever proposta com a direcção");
+ await dialog.getByLabel("Responsável",{exact:true}).selectOption("qa-owner");
  assert.equal(moves.length,1);
  await dialog.getByRole("button",{name:"Guardar",exact:true}).click();
  await dialog.waitFor({state:"hidden"});
+ await page.getByText("Rever proposta com a direcção",{exact:true}).waitFor();
+ await page.getByText("Responsável: Responsável QA",{exact:true}).waitFor();
  assert.equal(moves[1].etapa,"perdido");assert.equal(moves[1].motivo_perda,"Sem orçamento");
  // Activação completa na ficha.
  Object.assign(lead,{etapa:"ganho",motivo_perda:null,converted_at:stamp,onboarding_request_id:requestId});
@@ -66,6 +73,10 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  assert.deepEqual(stepCalls.map(s=>s.step_code),["config","config","treinamento","live"]);
  assert.equal(await prepare.isDisabled(),true);
  await dialog.getByRole("button",{name:"Confirmar estrutura"}).click();
+ await dialog.getByText("Operação guardada. Actualize a ficha para confirmar os dados antes de continuar.",{exact:true}).waitFor();
+ assert.equal(await prepare.isDisabled(),true);
+ assert.equal(await dialog.locator("[data-modal-scroll]").getAttribute("data-mounted-before"),"true");
+ await dialog.getByRole("button",{name:"Actualizar ficha",exact:true}).click();
  await page.waitForFunction(()=>[...document.querySelectorAll("[role=dialog] button")].some(b=>b.textContent==="Preparar escola"&&!b.disabled));
  await prepare.click();
  assert.equal(await dialog.getByLabel("Email do Administrador").inputValue(),"director@fixture.invalid");

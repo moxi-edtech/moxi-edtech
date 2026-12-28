@@ -107,8 +107,16 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
    if(typeof value==="string"||value==null)node.value=typeof value==="string"?value:"";
   }
  },[lead]);
+ const [confirmingSnapshot,setConfirmingSnapshot]=useState(false);
+ const confirmGate=useRef(false);
+ async function confirmSnapshot(){
+  if(confirmGate.current)return;
+  confirmGate.current=true;setConfirmingSnapshot(true);
+  try{if(!await load(true,true)){setRefreshRequired(true);setError("Operação guardada. Actualize a ficha para confirmar os dados antes de continuar.");}}finally{confirmGate.current=false;setConfirmingSnapshot(false);}
+ }
+ const committedChange=()=>{onChanged();void confirmSnapshot();};
  const run=async(url:string,options:RequestInit,after?:(p:{id?:string})=>void)=>{
-  if(lock.current||refreshRequired)return;
+  if(lock.current||confirmGate.current||refreshRequired)return;
   lock.current=true;activeRead.current?.abort();setBusy(true);setError("");
   try{
    const r=await fetch(url,{...options,cache:"no-store"});const p=await r.json();
@@ -145,13 +153,13 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
  const ready=!!lead&&!!lead.plano_estimado&&(lead.alunos_estimados??0)>0&&(lead.mensalidade_kz??0)>0&&lead.taxa_ativacao!==null&&lead.trial_days!==null;
  const converted=!!lead?.onboarding_request_id&&implementation?.crm_intake_only!==true;
  const readonly=converted||!!lead?.archived_at;
- const close=()=>{if(busy||documentBusy)return;if((dirty||documentDirty||followUp||file||note.trim())&&!window.confirm("Descartar as alterações não guardadas?"))return;onClose();};
+ const close=()=>{if(busy||documentBusy||confirmGate.current)return;if((dirty||documentDirty||followUp||file||note.trim())&&!window.confirm("Descartar as alterações não guardadas?"))return;onClose();};
  const input=(name:string,label:string,value:string|number|null,type="text",required=false)=><label className="space-y-1">{label}<input className={field} name={name} type={type} defaultValue={value??""} required={required} {...(type==="number"?{min:0,step:1,max:name==="trial_days"?30:100000000}:{maxLength:255})}/></label>;
  const select=(name:string,label:string,value:string|null,options:Record<string,string>)=><label className="space-y-1">{label}<select className={field} name={name} defaultValue={value??""} required><option value="" disabled>Seleccionar</option>{Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>;
  return <ModalShell open title={lead?.nome_escola||"Ficha comercial"} onClose={close} size="wide" mobileFullscreen>
   {error&&<p role="alert" className="mb-3 rounded-xl border border-red-300 p-3 text-sm text-red-600">{error}</p>}
-  {refreshRequired&&<button type="button" className={secondary} onClick={()=>void load(true,true)}>Actualizar ficha</button>}
-  {loading?<p role="status">A carregar ficha…</p>:!lead?<button className={secondary} onClick={()=>void load()}>Actualizar</button>:<>
+  {refreshRequired&&<button type="button" className={secondary} disabled={confirmingSnapshot} onClick={()=>void confirmSnapshot()}>Actualizar ficha</button>}
+  {loading?<p role="status">A carregar ficha…</p>:!lead?<button className={secondary} onClick={()=>void load()}>Actualizar</button>:<fieldset className="min-w-0" disabled={refreshRequired||confirmingSnapshot} aria-busy={confirmingSnapshot}>
    <section className="mb-4 space-y-3 rounded-xl border border-border bg-muted/30 p-3 text-sm">
      <div className="flex flex-wrap items-center justify-between gap-3">
        <div className="min-w-0"><p className="text-xs font-medium text-muted-foreground">Próximo passo</p><p className="break-words font-semibold text-foreground">{lead.proxima_acao || "Por definir"}</p>
@@ -175,7 +183,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
    <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["pagamentos","Pagamentos"],["documentos",pendingDocuments>0?"Documentos ("+pendingDocuments+")":"Documentos"],["implementacao","Implementação"],["historico","Histórico"],["mensagens",unreadMessages>0?"Mensagens ("+unreadMessages+")":"Mensagens"]] as const).filter(([k])=>(k!=="mensagens"||!!implementation)&&(k!=="documentos"||!!lead.onboarding_request_id)).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty||followUp||documentBusy||documentDirty} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
    {lead.archived_at&&<p className="mb-3 text-sm text-muted-foreground">Lead arquivado — restaure na lista para editar.</p>}
    {!followUp&&tab==="ficha"&&<LeadRequestSummary {...origin}/>}
-   {!followUp&&tab==="ficha"&&implementation&&<div className="mb-4"><SchoolIntakeReview key={implementation.id} id={implementation.id} expanded disabled={!!lead.archived_at||dirty||busy||!!file||!!note.trim()} onReviewed={()=>{if(!lock.current&&!hasDraft.current)void load(true);onChanged();}}/></div>}
+   {!followUp&&tab==="ficha"&&implementation&&<div className="mb-4"><SchoolIntakeReview key={implementation.id} id={implementation.id} expanded disabled={!!lead.archived_at||dirty||busy||!!file||!!note.trim()} onReviewed={committedChange}/></div>}
    {!followUp&&tab==="ficha"&&implementationUnavailable&&<p role="status" className="mb-3 text-sm text-muted-foreground">Não foi possível carregar as informações da escola. <button type="button" className={secondary} disabled={dirty||busy} onClick={()=>void load()}>Actualizar</button></p>}
    {!followUp&&tab==="ficha"&&<form ref={ficheForm} onChange={()=>{hasDraft.current=true;setDirty(true);}} onSubmit={save} className="space-y-5 text-sm">
     <fieldset disabled={busy||readonly} className="grid gap-3 sm:grid-cols-2">
@@ -217,10 +225,10 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
      {!history.length&&<p className="text-muted-foreground">Sem interacções registadas.</p>}
      {history.map(h=><article key={h.id} className="rounded-xl border border-border bg-card p-3"><div className="flex flex-wrap justify-between gap-2"><strong>{labels[h.acao]||"Actividade comercial"}</strong><span className="text-xs text-muted-foreground">{h.created_at?new Date(h.created_at).toLocaleString("pt-AO"):""}</span></div><p className="text-xs text-muted-foreground">{h.actor}</p>{h.notes&&<p className="mt-2 whitespace-pre-wrap break-words">{h.notes}</p>}{h.file_name&&<p className="mt-2 break-all">{h.file_name}</p>}{h.stage&&<p>{commercialStatusLabel(h.stage)}</p>}{h.commercial_status&&<p>{proposalStatuses[h.commercial_status as keyof typeof proposalStatuses]||"Condições actualizadas"}</p>}</article>)}
    </section>}
-   {!followUp&&tab==="documentos"&&lead.onboarding_request_id&&<CommercialDocuments key={lead.id+":"+lead.onboarding_request_id} leadId={lead.id} onEditing={setDocumentDirty} onBusy={setDocumentBusy} onChanged={()=>{onChanged();void load(true);}}/>}
+   {!followUp&&tab==="documentos"&&lead.onboarding_request_id&&<CommercialDocuments key={lead.id+":"+lead.onboarding_request_id} leadId={lead.id} onEditing={setDocumentDirty} onBusy={setDocumentBusy} onChanged={committedChange}/>}
    {!followUp&&tab==="pagamentos"&&<CommercialPayments payments={payments} busy={busy} archived={!!lead.archived_at} post={post}/>}
-   {!followUp&&tab==="implementacao"&&<CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} archived={!!lead.archived_at} onChanged={saved=>{setImplementation(current=>current?{...current,...saved}:current);onChanged();}} onReload={()=>{void load(true);onChanged();}} onViewCommercial={()=>setTab("ficha")} onViewDocuments={()=>setTab("documentos")} onBusy={setDocumentBusy} onEditing={setDocumentDirty}/>}
+   {!followUp&&tab==="implementacao"&&<CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} archived={!!lead.archived_at} onChanged={saved=>{setImplementation(current=>current?{...current,...saved}:current);onChanged();}} onReload={committedChange} onPassiveReload={()=>void load(true)} onViewCommercial={()=>setTab("ficha")} onViewDocuments={()=>setTab("documentos")} onBusy={setDocumentBusy} onEditing={setDocumentDirty}/>}
    {!followUp&&tab==="mensagens"&&implementation&&<SchoolMessages key={implementation.id} id={implementation.id} onRead={onChanged}/>}
-  </>}
+  </fieldset>}
  </ModalShell>;
 }
