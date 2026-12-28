@@ -21,3 +21,8 @@ Referências oficiais: https://support.google.com/google-ads/answer/6386790 e ht
 - `gad_campaignid` e `gad_source` entram na allowlist. A campanha segue entre páginas do site só pelo URL, sem armazenamento.
 - `/demonstracao` é o único formulário de pedidos. O formulário da página inicial gravava em `onboarding_leads`, tabela inexistente em produção, e foi retirado com a respectiva API.
 - Perfil do pedido (tipo de escola, faixa de alunos, província, função) em `marketing_leads.metadata_json.perfil`, sem alteração de esquema nem da RPC. A ficha do CRM mostra origem, perfil e contactos repetidos.
+
+## Campos próprios no CRM — 28/12 (não aplicado)
+- `supabase/ops/candidates/crm_lead_qualification_v1.sql` acrescenta a `crm_leads` província, função, faixa, canal e campanha, grava-os no escritor `klasse_landing_commercial_lead_v1`, preenche os pedidos já recebidos e dá filtros à lista da equipa. Idempotente.
+- **Ordem obrigatória:** aplicar o SQL antes do deploy do apps/web; sem as colunas, a lista do CRM não carrega. A versão actual do apps/web continua a funcionar depois do SQL.
+- Contrato: `supabase/ops/tests/crm_lead_qualification_contract.sql` (reverte no fim). Validado em PostgreSQL 16 descartável com tabelas reduzidas; falta homologação.
