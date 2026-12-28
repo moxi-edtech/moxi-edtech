@@ -719,7 +719,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
           <span>{yearsError || turmasError || jobsError}</span>
           {!yearsError && <button type="button" onClick={handleRefresh} disabled={loading || refreshing}
-            className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-60">Tentar novamente</button>}
+            className="rounded-lg border border-rose-200 bg-card px-3 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-60">Tentar novamente</button>}
         </div>
       )}
 
@@ -1213,7 +1213,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
 
           <div className="flex items-center gap-2">
           <button type="button" onClick={() => setSelected(new Set())} disabled={submitting}
-            className="rounded-full px-3 py-2.5 text-sm font-medium text-white hover:bg-white/10 disabled:opacity-60">Limpar</button>
+            className="rounded-full px-3 py-2.5 text-sm font-medium text-white hover:bg-muted hover:text-foreground disabled:opacity-60">Limpar</button>
           <button
             onClick={handleGenerate}
             disabled={submitting || !academicYearId || loading || refreshing || Boolean(turmasError) || historicalGenerationBlocked}
