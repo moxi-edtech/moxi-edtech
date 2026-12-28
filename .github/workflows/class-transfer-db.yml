@@ -17,6 +17,7 @@ on:
       - 'supabase/ops/candidates/academic_transfer_attendance_snapshot_observation_v1.sql'
       - 'supabase/ops/candidates/academic_transfer_exam_identity_v1.sql'
       - 'supabase/ops/candidates/academic_transfer_different_class_grade_review_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_protected_finance_proof_v1.sql'
       - 'supabase/ops/tests/class_organization_browser_page.tsx'
       - 'supabase/ops/candidates/pedagogical_class_organization_20261227.sql'
       - 'supabase/ops/candidates/course_transfer_equivalence_plan_v1.sql'
@@ -145,6 +146,14 @@ jobs:
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_grade_review_fixture.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_different_class_grade_review_v1.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_grade_review_assertions.sql
+      - name: Academic same-class — exact protected financial titles and checkout fence
+        run: |
+          set -euo pipefail
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_finance_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_protected_finance_proof_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_finance_assertions.sql
+          bash supabase/ops/tests/academic_class_membership_temporal_finance_race.sh "$PERIOD_PGURL"
 
       - name: Class organization — only canonical missing destination assessments
         run: |
