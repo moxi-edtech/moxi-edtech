@@ -22,6 +22,8 @@ ALTER TABLE public.audit_logs ADD COLUMN user_id uuid,ADD COLUMN acao text,ADD C
  ADD COLUMN registro_id text,ADD COLUMN before jsonb,ADD COLUMN after jsonb;
 CREATE FUNCTION internal.student_private_access_v1(s uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
  SELECT internal.klasse_grade_staff(s) $$;
+-- Replace the reduced synthetic eligibility double with the exact installed signature.
+DROP FUNCTION internal.matricula_curricular_eligible_v1(uuid,uuid,uuid);
 SET check_function_bodies=false;
 CREATE OR REPLACE FUNCTION internal.matricula_curricular_eligible_v1(p_school uuid, p_enrollment uuid, p_offering uuid)
  RETURNS boolean
