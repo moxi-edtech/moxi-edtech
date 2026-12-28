@@ -48,6 +48,9 @@ export function phoneKey(phone: string | null | undefined): string | null {
   return digits.length >= 9 ? digits.slice(-9) : null;
 }
 
+/** Padrão LIKE tolerante a espaços e hífenes; o resultado tem de ser confirmado com phoneKey. */
+export const phonePattern = (key: string) => "%" + [...key].join("%") + "%";
+
 export function mergeRelatedLeads(...groups: Array<Array<{ id: string; nome_escola: string; created_at: string | null; archived_at: string | null }>>): RelatedLead[] {
   const unique = new Map(groups.flat().map((row) => [row.id, row]));
   return [...unique.values()]
