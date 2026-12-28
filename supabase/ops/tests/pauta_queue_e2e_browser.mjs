@@ -44,6 +44,7 @@ try{
   await periodSelect.selectOption(period);
   await row.getByRole("button",{name:"Conferência",exact:true}).waitFor({state:"visible",timeout:60000});
   assert.equal(await page.getByLabel("Mostrar apenas turmas sem pendências").isChecked(),false);
+  assert(await row.getByRole("checkbox").isEnabled(),"quarterly official selection accepts pending students");
   async function getPdf(button,mode){
    const locator=row.getByRole("button",{name:button,exact:true});
    assert(await locator.isEnabled(),button+" must be enabled even if marks incomplete");
