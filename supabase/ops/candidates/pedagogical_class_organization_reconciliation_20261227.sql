@@ -6,8 +6,62 @@ DO $preflight$ BEGIN
  OR md5(pg_get_functiondef('public.reconcile_course_transfer_v1(uuid,uuid,uuid,text,text)'::regprocedure)) IS DISTINCT FROM '92e31e052e0a1c6a7d6835394ed2c059'
  OR md5(pg_get_functiondef('internal.course_transfer_grade_map_v1(uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM '14219f48bc53ef5f22a8342ef31865e0'
  OR md5(pg_get_functiondef('public.concluir_pauta_trimestral(uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM '9ae2412498ef970c0fb9b2896a5b4be4'
+
+ OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.turma_transfer_has_secondary_evidence_v1(uuid,uuid,uuid,uuid,integer)')) IS DISTINCT FROM 'bdf488b6532d3989ec1d898a3f455bba'
+ OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('internal.pauta_lote_scope_v1(uuid,uuid,uuid,uuid,text,uuid,boolean)')) IS DISTINCT FROM '8a917f0673819d76a2aa3a506491732f'
  OR to_regclass('klasse_private.class_organization_nonce_v1') IS NULL THEN RAISE EXCEPTION 'CLASS_ORGANIZATION_RECONCILIATION_BASELINE_CHANGED'; END IF;
 END $preflight$;
+-- Same-class organization alone may retain an already attested partial
+-- snapshot. The legacy evidence guard remains unchanged for all other moves.
+-- Begin exact isolated-test helper.
+CREATE FUNCTION internal.class_organization_document_blocked_v1(p_school uuid,p_turmas uuid[])
+RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $document_gate$
+ SELECT EXISTS (
+   SELECT 1 FROM public.pautas_oficiais p
+   WHERE p.escola_id=p_school AND p.turma_id=ANY(p_turmas)
+     AND NOT coalesce(p.status IN ('PENDING','FAILED') AND coalesce(p.pdf_path,'')='' AND p.generated_at IS NULL,false)
+ ) OR EXISTS (
+   SELECT 1 FROM public.pautas_lote_itens i JOIN public.pautas_lote_jobs j ON j.id=i.job_id
+   WHERE j.escola_id=p_school AND i.turma_id=ANY(p_turmas)
+     AND NOT coalesce(
+       -- Failed batch and item with no published bytes are historical, not a
+       -- reason to prevent every future transfer in that class.
+       (j.status='FAILED' AND i.status='FAILED' AND coalesce(i.pdf_path,'')='' AND coalesce(i.checksum_sha256,'')='')
+       OR
+       -- Match the immutable ledger and deterministic path used by #952.
+       (j.status='SUCCESS' AND j.cancel_requested_at IS NULL AND j.tipo='trimestral'
+          AND i.status='SUCCESS' AND i.checksum_sha256 ~ '^[0-9a-f]{64}$'
+          AND EXISTS(SELECT 1 FROM public.balcao_academic_operacoes o
+           WHERE o.chave=i.id AND o.actor_id=j.created_by AND o.escola_id=j.escola_id
+             AND o.acao='preparar_publicacao'
+             AND o.payload=jsonb_build_object('job_id',j.id,'turma_id',i.turma_id,'periodo_id',j.periodo_letivo_id,'tipo',j.tipo)
+             AND o.resultado->>'status'='SUCCESS' AND o.resultado->>'partial'='true'
+             AND o.resultado->>'pdf_path'=i.pdf_path
+             AND i.pdf_path=j.escola_id::text||'/'||i.turma_id::text||'/'||j.periodo_letivo_id::text||'/balcao/'||i.id::text||'/'||(o.resultado->>'token')||'.pdf')),
+       false)
+ )
+$document_gate$;
+REVOKE ALL ON FUNCTION internal.class_organization_document_blocked_v1(uuid,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+-- End exact isolated-test helper.
+-- All non-document clauses of the exact installed legacy helper, deliberately
+-- repeated only for the scoped writer; the baseline check rejects drift.
+CREATE FUNCTION internal.class_organization_non_document_evidence_v1(p_school uuid,p_matricula uuid,p_turma uuid,p_aluno uuid,p_ano integer)
+RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $non_doc$
+ SELECT EXISTS(SELECT 1 FROM public.notas_avaliacoes WHERE matricula_id=p_matricula)
+ OR EXISTS(SELECT 1 FROM public.lancamentos WHERE matricula_id=p_matricula AND escola_id=p_school)
+ OR EXISTS(SELECT 1 FROM public.historico_snapshot_locks WHERE matricula_id=p_matricula AND escola_id=p_school)
+ OR EXISTS(SELECT 1 FROM public.historico_anos h WHERE h.escola_id=p_school AND
+    (h.matricula_id=p_matricula OR (h.matricula_id IS NULL AND h.aluno_id=p_aluno AND h.turma_id=p_turma AND h.ano_letivo=p_ano)))
+ OR EXISTS(SELECT 1 FROM public.reapreciacao_pedidos WHERE matricula_id=p_matricula AND escola_id=p_school)
+ OR EXISTS(SELECT 1 FROM public.raa_indisciplina_eventos WHERE matricula_id=p_matricula AND escola_id=p_school)
+ OR EXISTS(SELECT 1 FROM public.aluno_falta_justificacoes WHERE matricula_id=p_matricula AND escola_id=p_school)
+ OR EXISTS(SELECT 1 FROM public.melhoria_nota_pedidos WHERE matricula_id=p_matricula AND escola_id=p_school)
+ OR EXISTS(SELECT 1 FROM public.dependencias_academicas_transicao d WHERE d.escola_id=p_school AND (d.matricula_origem_id=p_matricula OR d.matricula_destino_id=p_matricula))
+ OR EXISTS(SELECT 1 FROM public.promocoes_com_pendencias d WHERE d.escola_id=p_school AND (d.matricula_origem_id=p_matricula OR d.matricula_destino_id=p_matricula))
+ OR EXISTS(SELECT 1 FROM public.excecoes_pauta WHERE turma_id=p_turma AND escola_id=p_school)
+ OR EXISTS(SELECT 1 FROM public.presencas_deprecated WHERE aluno_id=p_aluno AND turma_id=p_turma AND escola_id=p_school)
+$non_doc$;
+REVOKE ALL ON FUNCTION internal.class_organization_non_document_evidence_v1(uuid,uuid,uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION internal.course_transfer_plan_v1(p_school uuid, p_enrollment uuid, p_destination uuid, p_same_class boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -41,17 +95,15 @@ BEGIN
     AND session_id=m.session_id AND ativo;
   IF d.capacidade_maxima IS NULL OR dest_count>=d.capacidade_maxima
     THEN blockers:=array_append(blockers,'destino_sem_vagas'); END IF;
-  IF public.turma_transfer_has_secondary_evidence_v1(p_school,m.id,s.id,m.aluno_id,m.ano_letivo)
+  IF internal.class_organization_non_document_evidence_v1(p_school,m.id,s.id,m.aluno_id,m.ano_letivo)
     OR EXISTS(SELECT 1 FROM public.exame_resultados WHERE escola_id=p_school AND matricula_id=m.id)
     OR EXISTS(SELECT 1 FROM public.frequencias WHERE escola_id=p_school AND matricula_id=m.id)
     OR EXISTS(SELECT 1 FROM public.frequencia_status_periodo WHERE escola_id=p_school AND matricula_id=m.id)
     OR EXISTS(SELECT 1 FROM public.presencas WHERE escola_id=p_school AND aluno_id=m.aluno_id AND turma_id=s.id)
     OR EXISTS(SELECT 1 FROM internal.matricula_curricular_opcoes WHERE escola_id=p_school AND matricula_id=m.id)
     THEN blockers:=array_append(blockers,'historico_adicional_requer_revisao'); END IF;
-  IF EXISTS(SELECT 1 FROM public.pautas_oficiais WHERE escola_id=p_school AND turma_id IN(s.id,d.id))
-    OR EXISTS(SELECT 1 FROM public.pautas_lote_itens i JOIN public.pautas_lote_jobs j ON j.id=i.job_id
-       WHERE j.escola_id=p_school AND i.turma_id IN(s.id,d.id))
-    THEN blockers:=array_append(blockers,'pauta_oficial_ou_lote_existente'); END IF;
+  IF internal.class_organization_document_blocked_v1(p_school,ARRAY[s.id,d.id])
+    THEN blockers:=array_append(blockers,'pauta_definitiva_ou_lote_em_processamento_ou_nao_atestado'); END IF;
   IF EXISTS(SELECT 1 FROM public.notas n
     LEFT JOIN public.avaliacoes a ON a.id=n.avaliacao_id AND a.escola_id=p_school
     LEFT JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=p_school
@@ -406,6 +458,13 @@ BEGIN
      AND coalesce((public.turma_transfer_academic_evidence_v1(e.id)->>'has_evidence')::boolean,true)) INTO v_evidence;
  ELSE v_evidence:=coalesce((public.turma_transfer_academic_evidence_v1(m.id)->>'has_evidence')::boolean,true);
  END IF;
+ -- Even if the source student has no notes, a document in either class
+ -- must be considered by the scoped plan instead of the plain legacy move.
+ IF p_kind IN ('individual','batch') AND (
+   EXISTS(SELECT 1 FROM public.pautas_oficiais WHERE escola_id=p_school AND turma_id IN(src.id,dst.id))
+   OR EXISTS(SELECT 1 FROM public.pautas_lote_itens i JOIN public.pautas_lote_jobs j ON j.id=i.job_id
+     WHERE j.escola_id=p_school AND i.turma_id IN(src.id,dst.id))
+ ) THEN v_evidence:=true; END IF;
  IF v_evidence AND p_kind='batch' THEN
    FOR member IN SELECT e.id FROM public.matriculas e WHERE e.escola_id=p_school AND e.session_id=y.id AND e.turma_id=src.id AND e.ativo AND e.status='ativo' ORDER BY e.id LOOP
      member_plan:=internal.course_transfer_plan_v1(p_school,member.id,dst.id,true);
@@ -426,7 +485,7 @@ BEGIN
      v_evidence:=false;
    END IF;
  END IF;
- IF v_evidence AND p_kind='individual' AND EXISTS(SELECT 1 FROM public.notas n WHERE n.escola_id=p_school AND n.matricula_id=m.id) THEN
+ IF v_evidence AND p_kind='individual' THEN
    academic_plan:=internal.course_transfer_plan_v1(p_school,m.id,dst.id,true);
    v_revision:=md5(v_revision||(academic_plan->>'revision')||':'||v_occupied::text);
    IF academic_plan->'blockers'='[]'::jsonb THEN v_evidence:=false;
