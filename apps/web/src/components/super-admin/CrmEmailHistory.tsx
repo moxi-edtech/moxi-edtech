@@ -5,9 +5,9 @@ type Entry = { id: string; recipient_side: "school" | "klasse"; kinds: string[];
 const labels: Record<string, string> = {
   pending: "Na fila", processing: "A enviar", failed: "Nova tentativa", sent: "Aceite pelo serviço de e-mail", dead: "Falhou", skipped: "Não enviado",
 };
-const events: Record<string, string> = { message: "Mensagem", intake: "Informações submetidas", intake_correction: "Correcção de informações", document: "Documento recebido", document_approved: "Documento validado", document_correction: "Correcção de documento" };
+const events: Record<string, string> = { lead_received: "Pedido recebido", message: "Mensagem", intake: "Informações submetidas", intake_correction: "Correcção de informações", document: "Documento recebido", document_approved: "Documento validado", document_correction: "Correcção de documento" };
 
-export default function CrmEmailHistory({ id }: { id: string }) {
+export default function CrmEmailHistory({ id, scope = "onboarding" }: { id: string; scope?: "onboarding" | "lead" }) {
   const [rows, setRows] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -20,7 +20,7 @@ export default function CrmEmailHistory({ id }: { id: string }) {
     active.current = ctrl;
     setLoading(true); setError("");
     try {
-      const r = await fetch("/api/super-admin/onboarding/" + encodeURIComponent(id) + "/email-notifications", { cache: "no-store", signal: ctrl.signal });
+      const r = await fetch((scope === "lead" ? "/api/super-admin/crm/leads/" : "/api/super-admin/onboarding/") + encodeURIComponent(id) + "/email-notifications", { cache: "no-store", signal: ctrl.signal });
       const p = await r.json();
       if (ctrl.signal.aborted) return;
       if (!r.ok) throw new Error("Não foi possível carregar os envios.");
@@ -37,7 +37,7 @@ export default function CrmEmailHistory({ id }: { id: string }) {
       {loading && <p role="status">A carregar…</p>}
       {loaded && !rows.length && <p className="text-muted-foreground">Ainda não há notificações por e-mail.</p>}
       {rows.map(row => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-        <div className="min-w-0"><p className="font-medium">{row.recipient_side === "school" ? "Escola" : "Equipa KLASSE"}</p><p className="text-xs text-muted-foreground">{row.kinds.map(k => events[k] ?? k).join(" · ")}</p><p className="text-xs text-muted-foreground">{new Date(row.created_at).toLocaleString("pt-AO", { timeZone: "Africa/Luanda" })}</p></div>
+        <div className="min-w-0"><p className="font-medium">{row.recipient_side === "school" ? (scope === "lead" ? "Contacto" : "Escola") : "Equipa KLASSE"}</p><p className="text-xs text-muted-foreground">{row.kinds.map(k => events[k] ?? k).join(" · ")}</p><p className="text-xs text-muted-foreground">{new Date(row.created_at).toLocaleString("pt-AO", { timeZone: "Africa/Luanda" })}</p></div>
         <span className="rounded-full bg-muted px-2 py-1 text-xs">{labels[row.status] ?? "Estado indisponível"}</span>
       </div>)}
     </div>
