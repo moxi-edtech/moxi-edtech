@@ -56,7 +56,7 @@ export async function checkContextualGrades(page,row,{app,school,year,period,tur
  const pattern=u=>u.origin===app&&u.pathname==="/api/secretaria/notas";
  await page.route(pattern,handler);
  try{
-  await row.getByRole("button",{name:"Pendências",exact:true}).click();
+  await row.getByRole("button",{name:/Ver pendências de/}).click();
   const details=page.getByRole("dialog",{name:/Pendências da/});
   await details.waitFor();
   const subjectRow=details.locator("div.rounded-xl.border").filter({hasText:title}).filter({hasText:/NPT • Trimestre 1/});

@@ -17,6 +17,8 @@ import { recordAuditClient } from "@/lib/auditClient";
 import SecretaryCardView,{type FinanceiroTurmaStat,type PedagogicoTurmaStat} from "./TurmaDirectoryCards";
 import FilterBar, { DEFAULT_FILTERS, type ActiveFilters, type FilterCatalogItem } from "./TurmaDirectoryFilters";
 import TurmaForm from "./TurmaForm";
+import TransferForm from "./TransferForm";
+import { useClassOrganizationReady } from "@/hooks/useClassOrganizationReady";
 import TurmaAtribuirProfessoresModal from "./TurmaAtribuirProfessoresModal";
 import TurmaCurriculoModal from "./TurmaCurriculoModal";
 import TurmaHorarioModal from "./TurmaHorarioModal";
@@ -98,6 +100,7 @@ export default function TurmasListClient({
   const [loadingProfs,    setLoadingProfs]    = useState(false);
   const [selectedProf,    setSelectedProf]    = useState<string>("");
   const [showTransferModal, setShowTransferModal] = useState(false);
+  const sharedTransfer=useClassOrganizationReady(showTransferModal?escolaId:null);
   const [transferSourceTurmaId, setTransferSourceTurmaId] = useState<string | null>(null);
   const [transferTargetTurmaId, setTransferTargetTurmaId] = useState("");
   const [transferReason, setTransferReason] = useState("");
@@ -204,7 +207,7 @@ export default function TurmasListClient({
   // Turmas de destino não podem depender apenas da página atual da listagem.
   // Carregar todas as candidatas para a sessão de origem, mantendo o tenant.
   useEffect(() => {
-    if (!showTransferModal || !escolaId || !selectedTurmaForTransfer?.session_id) return;
+    if (!showTransferModal || sharedTransfer.state!=="disabled" || !escolaId || !selectedTurmaForTransfer?.session_id) return;
     const abort = new AbortController();
     const loadCandidates = async () => {
       setTransferCandidatesLoading(true);
@@ -242,7 +245,7 @@ export default function TurmasListClient({
     };
     void loadCandidates();
     return () => abort.abort();
-  }, [showTransferModal, escolaId, selectedTurmaForTransfer?.id, selectedTurmaForTransfer?.session_id]);
+  }, [showTransferModal, sharedTransfer.state, escolaId, selectedTurmaForTransfer?.id, selectedTurmaForTransfer?.session_id]);
 
   const transferTargetOptions = useMemo(() => {
     if (!selectedTurmaForTransfer) return [];
@@ -504,7 +507,7 @@ export default function TurmasListClient({
   }, [fetchData, nextCursor, loading, loadingMore]);
 
   const submitTransfer = useCallback(async () => {
-    if (!transferSourceTurmaId || !transferTargetTurmaId || !transferConfirmed ||
+    if (sharedTransfer.state!=="disabled" || !transferSourceTurmaId || !transferTargetTurmaId || !transferConfirmed ||
         !selectedTurmaForTransfer?.session_id || transferReason.trim().length < 10) return;
     setTransferLoading(true);
     setTransferError(null);
@@ -533,7 +536,7 @@ export default function TurmasListClient({
     } finally {
       setTransferLoading(false);
     }
-  }, [fetchData, transferReason, transferSourceTurmaId, transferTargetTurmaId,
+  }, [fetchData, sharedTransfer.state, transferReason, transferSourceTurmaId, transferTargetTurmaId,
     transferConfirmed, selectedTurmaForTransfer?.session_id, success]);
 
   // ── Financeiro fetch — stable on itemIds ──────────────────────────────────
@@ -1095,7 +1098,7 @@ export default function TurmasListClient({
 
       {showTransferModal && selectedTurmaForTransfer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-klasse-dark/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-card rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200">
+          <div className="bg-card rounded-2xl shadow-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto animate-in zoom-in-95 duration-200">
             <div className="px-6 py-4 border-b border-border flex justify-between items-center bg-muted">
               <div>
                 <h3 className="font-bold text-lg text-foreground">Transferir alunos entre turmas</h3>
@@ -1105,7 +1108,7 @@ export default function TurmasListClient({
                 </p>
               </div>
               <button
-                onClick={() => setShowTransferModal(false)}
+                onClick={() => setShowTransferModal(false)} disabled={transferLoading}
                 className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
                 aria-label="Fechar"
               >
@@ -1113,6 +1116,13 @@ export default function TurmasListClient({
               </button>
             </div>
             <div className="p-6 space-y-4">
+              {sharedTransfer.state==="ready"&&escolaId&&selectedTurmaForTransfer.session_id&&selectedTurmaForTransfer.ano_letivo ?
+                <TransferForm key={selectedTurmaForTransfer.id} matriculaId="" currentTurmaId={selectedTurmaForTransfer.id}
+                  anoLetivo={selectedTurmaForTransfer.ano_letivo} anoLetivoId={selectedTurmaForTransfer.session_id}
+                  academicScope={{schoolId:escolaId,batch:true}} canRectifyClass={false}
+                  onSubmittingChange={setTransferLoading} onCancel={()=>setShowTransferModal(false)}
+                  onSuccess={result=>{success("Transferência concluída", (result?.transferred??0)+" matrícula(s) movida(s) com sucesso.");setShowTransferModal(false);setSelectedIds(new Set());void fetchData();}}/>
+                : sharedTransfer.state==="disabled" ? <>
               <div>
                 <label className="block text-sm font-medium text-foreground mb-2">Turma destino</label>
                 <select
@@ -1200,6 +1210,9 @@ export default function TurmasListClient({
                   {transferLoading ? "A transferir..." : "Confirmar transferência"}
                 </button>
               </div>
+              </> : <p role="status" className="text-sm text-muted-foreground">{sharedTransfer.state==="error" ?
+                <>Não foi possível verificar as opções de transferência. <button type="button" className="underline" onClick={sharedTransfer.retry}>Tentar novamente</button></>
+                : sharedTransfer.state==="ready" ? "Confirme o ano lectivo da turma." : "A verificar a transferência…"}</p>}
             </div>
           </div>
         </div>

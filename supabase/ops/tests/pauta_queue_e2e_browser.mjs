@@ -38,13 +38,18 @@ try{
   const res=await page.goto(href,{waitUntil:"domcontentloaded",timeout:120000});
   assert.equal(res?.status(),200,"Director portal must load");
   const row=page.getByRole("row").filter({has:page.getByText(label,{exact:true})});
-  await row.waitFor({state:"visible",timeout:90000});
-  assert.equal(await row.count(),1,"own class exactly once");
   const periodSelect=page.locator("select").filter({has:page.locator("option[value='"+period+"']")});
   await periodSelect.waitFor({state:"visible",timeout:60000});
   await periodSelect.selectOption(period);
+  await row.waitFor({state:"visible",timeout:90000});
+  assert.equal(await row.count(),1,"own class exactly once for the selected trimester");
   await row.getByRole("button",{name:"Conferência",exact:true}).waitFor({state:"visible",timeout:60000});
-  assert.equal(await page.getByLabel("Mostrar apenas turmas sem pendências").isChecked(),false);
+  assert.equal(await page.getByRole("group",{name:"Filtrar turmas por estado"}).getByRole("button",{name:/Todas/}).getAttribute("aria-pressed"),"true");
+  const search=page.getByRole("searchbox",{name:"Pesquisar turma ou curso"});
+  await search.fill("___turma_inexistente___");
+  await row.waitFor({state:"hidden"});
+  await search.fill("");
+  await row.waitFor({state:"visible"});
   assert(await row.getByRole("checkbox").isEnabled(),"quarterly official selection accepts pending students");
   async function getPdf(button,mode){
    const locator=row.getByRole("button",{name:button,exact:true});
