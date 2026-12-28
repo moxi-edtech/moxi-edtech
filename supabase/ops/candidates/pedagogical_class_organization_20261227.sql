@@ -894,4 +894,38 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean) TO authenticated;
+-- Additive class generation: preserve installed assessment writer in both environments.
+DO $generation$
+DECLARE v_sql text:=pg_get_functiondef('public.gerar_turmas_from_curriculo(uuid,uuid,integer,jsonb,text)'::regprocedure); v_hash text;
+BEGIN
+ v_hash:=md5(v_sql);
+ IF v_hash NOT IN ('1acdf45d0677252bc8461ccf1e979703','be8216a9b789be915ac54d301fba9ad6') THEN RAISE EXCEPTION 'CLASS_GENERATION_BASELINE_CHANGED'; END IF;
+ IF position($before$        v_identity_code := v_course_code || '-' || v_identity_class_token || '-' || upper(v_turno) || '-' || v_turma_letter;$before$ IN v_sql)=0 OR position($before$        ELSE
+          IF v_dp AND EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id$before$ IN v_sql)=0 THEN RAISE EXCEPTION 'CLASS_GENERATION_ANCHOR_MISSING'; END IF;
+ v_sql:=replace(v_sql,$before$        v_identity_code := v_course_code || '-' || v_identity_class_token || '-' || upper(v_turno) || '-' || v_turma_letter;$before$,$after$        -- Explicit additive generation for the academic portal. Legacy desired-total semantics remain intact.
+        IF v_dp AND p_generation_params->>'appendNew'='true' THEN
+          SELECT candidate.letter INTO v_turma_letter
+          FROM unnest(letters) WITH ORDINALITY AS candidate(letter,position)
+          WHERE NOT EXISTS (
+            SELECT 1 FROM public.turmas t
+            WHERE t.escola_id=p_escola_id AND t.ano_letivo=p_ano_letivo
+            AND (
+              (t.curso_id=p_curso_id AND t.classe_id=(v_turma_data->>'classeId')::uuid
+                AND t.session_id=v_ano_letivo_id AND t.turno=v_turno AND upper(t.letra)=candidate.letter)
+              OR t.turma_codigo=v_course_code||'-'||v_identity_class_token||'-'||upper(v_turno)||'-'||candidate.letter
+              OR t.turma_code=v_course_code||'-'||v_identity_class_token||'-'||upper(v_turno)||'-'||candidate.letter
+              OR (t.curso_id=p_curso_id AND t.classe_id=(v_turma_data->>'classeId')::uuid AND t.turno=v_turno
+                AND t.nome=v_course_code||'-'||v_class_number||'-'||upper(v_turno)||'-'||candidate.letter)
+            )
+          ) ORDER BY candidate.position LIMIT 1;
+          IF v_turma_letter IS NULL THEN RAISE EXCEPTION 'Não há letras disponíveis nesta classe e turno.' USING ERRCODE='PT409'; END IF;
+          v_turma_nome_final := v_course_code || '-' || v_class_number || '-' || upper(v_turno) || '-' || v_turma_letter;
+        END IF;
+        v_identity_code := v_course_code || '-' || v_identity_class_token || '-' || upper(v_turno) || '-' || v_turma_letter;$after$);
+ v_sql:=replace(v_sql,$before$        ELSE
+          IF v_dp AND EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id$before$,$after$        ELSE
+          IF v_dp AND p_generation_params->>'appendNew'='true' THEN RAISE EXCEPTION 'A turma mudou durante a criação. Actualize e tente novamente.' USING ERRCODE='PT409'; END IF;
+          IF v_dp AND EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=p_escola_id AND t.curso_id=p_curso_id$after$);
+ EXECUTE v_sql;
+END $generation$;
 COMMIT;
