@@ -18,6 +18,7 @@ on:
       - 'supabase/ops/candidates/academic_transfer_exam_identity_v1.sql'
       - 'supabase/ops/candidates/academic_transfer_different_class_grade_review_v1.sql'
       - 'supabase/ops/candidates/academic_transfer_protected_finance_proof_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_protected_finance_operation_v1.sql'
       - 'supabase/ops/tests/class_organization_browser_page.tsx'
       - 'supabase/ops/candidates/pedagogical_class_organization_20261227.sql'
       - 'supabase/ops/candidates/course_transfer_equivalence_plan_v1.sql'
@@ -200,6 +201,19 @@ jobs:
           psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_writer_regression.sql
           WRITER_PGURL="$WRITER_PGURL" bash supabase/ops/tests/class_organization_writer_concurrency.sh
           psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_regression.sql
+      - name: Class organization — actual protected partial-title operation
+        run: |
+          set -euo pipefail
+          WRITER_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/class_organization_writer
+          # Replace the prior explicitly simulated finance trigger ONLY in
+          # this disposable writer DB. Full finance installation preflight
+          # already passed in the independent temporal attendance database.
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_finance_writer_fixture.sql
+          sed -n '/^ALTER TABLE klasse_presence_private.institutional_staff_rollout ADD COLUMN academic_protected_title_transfer_enabled/,/^COMMIT;/p' supabase/ops/candidates/academic_transfer_protected_finance_proof_v1.sql | sed '$d' > /tmp/protected-finance-core.sql
+          test -s /tmp/protected-finance-core.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f /tmp/protected-finance-core.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_protected_finance_operation_v1.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_finance_writer_assertions.sql
 
   signed-http-writer:
     runs-on: ubuntu-24.04
