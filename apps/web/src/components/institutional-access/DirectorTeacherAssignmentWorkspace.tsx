@@ -8,6 +8,7 @@ import { TurmaDetailIdentity } from "@/components/secretaria/TurmaDetailIdentity
 import { TurmaDirectoryTableHead, TurmaRow } from "@/components/secretaria/TurmaDirectoryTable";
 import type { TurmaItem } from "~/types/turmas";
 import SecretaryCardView from "@/components/secretaria/TurmaDirectoryCards";
+import AcademicClassOrganization from "@/components/institutional-access/AcademicClassOrganization";
 import AlunosListClient from "@/components/escola-admin/AlunosListClient";
 import {HorariosWorkspace} from "@/components/escola/horarios/HorariosWorkspace";
 import {ModalShell} from "@/components/ui/ModalShell";
@@ -24,6 +25,7 @@ import TurmaAtribuirProfessoresModal from "@/components/secretaria/TurmaAtribuir
 /** Thin host for the existing proposal/confirmation workflow. */
 export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year,classes,selected,truncated,timetable,classManagement,classStudentScope,canEditTimetable,canReadTimetables=false,canManageCurriculum=false,canCloseAttendance=false,assignmentPermissions,teacherQuery="",teacherPage="",classQuery="",classDirectory,classStatus="ativo",rosterPage=1,rosterHasMore=false,area="docencia"}:{schoolId:string;yearId:string;year:number;classes:{id:string;nome:string;sala:string|null;capacity:number|null;updatedAt?:string|null;courseId?:string|null;gradeId?:string|null;turno?:string|null;turma_codigo?:string|null;classe?:{nome:string|null}|null;curso?:{nome:string|null}|null;horario_status?:TimetablePublicationState}[];selected:string;truncated:boolean;teacherQuery?:string;teacherPage?:string;classQuery?:string;classDirectory?:{state:ReturnType<typeof academicTurmaDirectoryState>;courses:FilterCatalogItem[];grades:FilterCatalogItem[];catalogError:boolean};classStatus?:"ativo"|"pendente";rosterPage?:number;rosterHasMore?:boolean;area?:"docencia"|"turmas"|"professores"|"horarios"|"frequencia";canEditTimetable?:boolean;canReadTimetables?:boolean;canManageCurriculum?:boolean;canCloseAttendance?:boolean;assignmentPermissions?:{assign:boolean;replace:boolean;remove:boolean;regime:boolean;syncTimetable?:boolean};timetable?:{state:TimetablePublicationState|null;lessonCount:number|null};classStudentScope?:{userId:string;available:boolean};classManagement?:{choices:ClassChoice[];polos:{id:string;nome:string}[];selected:ClassMetadata|null;canCreate?:boolean}}){
  const router=useRouter();
+ const [classRosterRevision,setClassRosterRevision]=useState(0);
  const directorySearch=classDirectory?.state.search??"";
  const [searchEdit,setSearchEdit]=useState({base:directorySearch,value:directorySearch});
  const searchDraft=searchEdit.base===directorySearch?searchEdit.value:directorySearch;
@@ -136,8 +138,9 @@ export default function DirectorTeacherAssignmentWorkspace({schoolId,yearId,year
         {editClass&&<button type="button" className={detailActionClass} onClick={()=>editClass(classItem)}>Editar turma</button>}
       </>} />
   </div>}
+  {area==="turmas"&&turma&&classStudentScope?.available&&<AcademicClassOrganization key={schoolId+":"+yearId+":"+turma.id} schoolId={schoolId} source={{id:turma.id,name:formatHorarioTurmaNome(turma),yearId}} onChanged={result=>{if(result.archived)navigate(rosterHref(rosterPage));else{setClassRosterRevision(v=>v+1);router.refresh();}}}/>}
   {area==="turmas"&&turma&&classStudentScope&&(classStudentScope.available?
-    <AlunosListClient key={classStudentScope.userId+":"+schoolId+":"+yearId+":"+turma.id} escolaId={schoolId} academicOnly embedded
+    <AlunosListClient key={classStudentScope.userId+":"+schoolId+":"+yearId+":"+turma.id+":"+classRosterRevision} escolaId={schoolId} academicOnly embedded
       academicUserScope={classStudentScope.userId} fixedAcademicRoster={{turmaId:turma.id,yearId}}/>
     :<p role="status" className="text-sm text-muted-foreground">A consulta dos alunos desta turma está indisponível. <button type="button" className="font-semibold text-klasse-green underline" onClick={()=>router.refresh()}>Tentar novamente</button></p>)}
   {!classes.length&&<p className="text-sm text-muted-foreground">Nenhuma turma activa e aberta nesta consulta.</p>}
