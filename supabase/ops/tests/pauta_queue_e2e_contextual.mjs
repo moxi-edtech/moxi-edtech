@@ -59,7 +59,9 @@ export async function checkContextualGrades(page,row,{app,school,year,period,tur
   await row.getByRole("button",{name:"Pendências",exact:true}).click();
   const details=page.getByRole("dialog",{name:/Pendências da/});
   await details.waitFor();
-  const subjectRow=details.locator("div.rounded-xl.border").filter({has:details.getByText(title,{exact:true})}).filter({has:details.getByText(/NPT/)}).last();
+  const subjectRow=details.locator("div.rounded-xl.border").filter({hasText:title}).filter({hasText:/NPT • Trimestre 1/});
+  await subjectRow.waitFor({state:"visible"});
+  assert.equal(await subjectRow.count(),1,"one pending subject row");
   await subjectRow.getByRole("button",{name:"Lançar notas",exact:true}).click();
   const grid=page.getByRole("dialog",{name:/Lançar notas ·/});
   await grid.waitFor({timeout:60000});
@@ -81,7 +83,7 @@ export async function checkContextualGrades(page,row,{app,school,year,period,tur
   await Promise.all([reloadedPending,reloadedClasses]);
   await details.waitFor({state:"visible",timeout:60000});
   assert.equal(page.url(),startingUrl);
-  assert.equal(await grid.count(),0);
+  await grid.waitFor({state:"hidden"});
   assert.equal(saved.valor,16);assert(posts.length>=2);
   assert(reads.includes("subjects")&&reads.includes("roster"));
   assert.deepEqual(errors,[]);
