@@ -1,4 +1,5 @@
 import { campaignMetadata, confirmationPath, issueConfirmation, UUID, type LeadIntent } from '../../lib/lead-confirmation'
+import { leadProfile } from '../../lib/lead-profile'
 
 const RATE_WINDOW_MS = 60_000
 const RATE_MAX = 5
@@ -44,7 +45,7 @@ export async function POST(request:Request) {
   try{
     const response=await fetch(supabaseUrl+'/rest/v1/rpc/klasse_landing_commercial_lead_v1',{
       method:'POST',headers:{'Content-Type':'application/json',apikey:supabaseKey,Authorization:'Bearer '+supabaseKey},
-      body:JSON.stringify({p_submission_id:submissionId,p_intent:intent,p_nome:nome,p_escola:escola,p_phone:phone,p_email:email,p_alunos:alunos,p_score:score,p_answers:answers,p_afiliado:/^[A-Z0-9_-]{1,50}$/.test(affiliate)?affiliate:null,p_metadata:{pathname:intent==='demonstracao'?'/demonstracao':'/diagnostico',utm:campaignMetadata(body.utm)}})
+      body:JSON.stringify({p_submission_id:submissionId,p_intent:intent,p_nome:nome,p_escola:escola,p_phone:phone,p_email:email,p_alunos:alunos,p_score:score,p_answers:answers,p_afiliado:/^[A-Z0-9_-]{1,50}$/.test(affiliate)?affiliate:null,p_metadata:{pathname:intent==='demonstracao'?'/demonstracao':'/diagnostico',utm:campaignMetadata(body.utm),perfil:leadProfile(body)}})
     })
     if(!response.ok)return result({ok:false,error:'upstream_error'},502)
     const receipt=await response.json()

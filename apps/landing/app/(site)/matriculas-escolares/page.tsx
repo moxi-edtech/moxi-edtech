@@ -9,7 +9,7 @@ export default function MatriculasEscolaresPage() {
       scene="documentos"
       title="Matrículas e rematrículas escolares sem repetir trabalho"
       lead="Os dados do aluno entram uma vez e servem para a turma, para as propinas e para a declaração de matrícula."
-      actions={<><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      actions={<><a className="btn-p" href="/demonstracao">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
       rowsTitle="Da inscrição à turma"
       rows={[
         { title: 'Admissões e vagas', text: 'Acompanhe cada pedido, da inscrição até à turma, e veja o que ainda está pendente.' },

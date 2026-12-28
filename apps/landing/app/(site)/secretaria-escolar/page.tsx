@@ -9,7 +9,7 @@ export default function SecretariaEscolarPage() {
       scene="documentos"
       title="Secretaria escolar com documentos sem filas"
       lead="Emita as declarações da turma toda em lote e deixe de escrever o mesmo nome em cada folha."
-      actions={<><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      actions={<><a className="btn-p" href="/demonstracao">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
       rowsTitle="O dia da secretaria"
       rows={[
         { title: 'Documentos em lote', text: 'Prepare declarações e outros documentos com os dados que a escola já tem.' },

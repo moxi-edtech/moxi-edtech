@@ -9,7 +9,7 @@ export default function GestaoDePropinasPage() {
       scene="director"
       title="Gestão de propinas para escolas em Angola"
       lead="A secretaria sabe quem pagou. O financeiro sabe quem falta. A direcção vê o total sem pedir um mapa a ninguém."
-      actions={<><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      actions={<><a className="btn-p" href="/demonstracao">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
       rowsTitle="Do pagamento ao fecho do mês"
       rows={[
         { title: 'Quem pagou e quem falta', text: 'Consulte mensalidades, pagamentos e atrasos por aluno e por turma.' },
