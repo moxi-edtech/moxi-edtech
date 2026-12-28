@@ -122,10 +122,17 @@ DECLARE
   archive_id uuid; old_notes jsonb; old_fees jsonb; new_fees jsonb;
   finance_evidence jsonb; v_result jsonb; receipts jsonb:='[]'; note_count int;
   n_equiv int:=0; n_hist int:=0; n_rows int; result_pauta jsonb; errmsg text;
-  organization_move boolean:=false; organization_batch boolean:=false;
+  organization_move boolean:=false; organization_batch boolean:=false; legacy_actor boolean:=false; organization_context boolean:=false;
   reason text:=nullif(btrim(p_motivo),''); course_before uuid; class_before uuid;
 BEGIN
-  IF NOT coalesce(internal.course_transfer_actor_v1(p_escola_id),false)
+  legacy_actor:=coalesce(internal.course_transfer_actor_v1(p_escola_id),false);
+  -- Secretary only receives the same-class path through the exact, private
+  -- transaction nonce; never extend the ordinary course-change authority.
+  organization_context:=klasse_private.class_organization_allowed(p_escola_id)
+    AND EXISTS(SELECT 1 FROM klasse_private.class_organization_nonce_v1 n
+     WHERE n.tx=txid_current() AND n.actor=auth.uid() AND n.school=p_escola_id
+       AND n.target=p_turma_destino_id AND n.kind IN ('individual','batch'));
+  IF NOT legacy_actor AND NOT organization_context
   THEN RAISE EXCEPTION 'Sem autorização para conciliar mudança de curso' USING ERRCODE='42501'; END IF;
   IF reason IS NULL OR length(reason) NOT BETWEEN 10 AND 300 OR p_revision IS NULL OR p_revision !~ '^[a-f0-9]{32}$'
   THEN RAISE EXCEPTION 'Confirme a prévia e indique um motivo' USING ERRCODE='23514'; END IF;
@@ -134,6 +141,8 @@ BEGIN
   s_id:=m.turma_id;
   organization_move:=EXISTS(SELECT 1 FROM klasse_private.class_organization_nonce_v1 n WHERE n.tx=txid_current() AND n.actor=auth.uid() AND n.school=p_escola_id AND n.source=s_id AND n.target=p_turma_destino_id AND n.kind IN ('individual','batch'));
   organization_batch:=organization_move AND EXISTS(SELECT 1 FROM klasse_private.class_organization_nonce_v1 n WHERE n.tx=txid_current() AND n.actor=auth.uid() AND n.school=p_escola_id AND n.source=s_id AND n.target=p_turma_destino_id AND n.kind='batch');
+  IF NOT legacy_actor AND NOT organization_move
+  THEN RAISE EXCEPTION 'Sem autorização para conciliar mudança de curso' USING ERRCODE='42501'; END IF;
   IF organization_move THEN PERFORM klasse_private.class_organization_assert_scope(p_escola_id,s_id,p_turma_destino_id,m.session_id,m.aluno_id); END IF;
   SELECT * INTO prev FROM internal.course_transfer_reviews_v1
     WHERE escola_id=p_escola_id AND matricula_id=p_matricula_id AND revision=p_revision;

@@ -18,10 +18,21 @@ CREATE FUNCTION klasse_private.class_organization_allowed(p_school uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
 AS $$
  SELECT coalesce(p_school=public.current_tenant_escola_id()
-   AND klasse_private.has_academic_capability(p_school,'classes.edit')
-   AND klasse_private.has_academic_capability(p_school,'students.read')
+   AND public.klasse_auth_session_live() IS TRUE
+   AND a->>'user_id'=auth.uid()::text AND a->>'school_id'=p_school::text
+   AND CASE
+     WHEN a->>'membership_role'='diretor_pedagogico' THEN
+       klasse_private.has_academic_capability(p_school,'classes.edit')
+       AND klasse_private.has_academic_capability(p_school,'students.read')
+     WHEN a->>'membership_role'='diretor' THEN a->'capabilities' ? 'classes.edit'
+     WHEN a->>'membership_role'='admin_financeiro' THEN a->>'portal'='operacoes'
+     WHEN a->>'membership_role' IN ('admin','admin_escola','staff_admin') THEN a->>'portal'='admin'
+     WHEN a->>'membership_role' IN ('secretaria','admin_secretaria','admin_secretario','secretaria_financeiro') THEN a->>'portal'='secretaria'
+     ELSE false
+   END
    AND EXISTS(SELECT 1 FROM klasse_presence_private.institutional_staff_rollout g
     WHERE g.school_id=p_school AND g.enabled AND g.pedagogical_class_organization_enabled),false)
+ FROM (SELECT public.klasse_institutional_membership_authority(p_school) a) q
 $$;
 REVOKE ALL ON FUNCTION klasse_private.class_organization_allowed(uuid) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION public.klasse_class_organization_ready_v1(p_school uuid)
@@ -598,6 +609,12 @@ BEGIN
  PERFORM 1 FROM public.turmas WHERE escola_id=OLD.escola_id AND id IN(OLD.turma_id,NEW.turma_id) ORDER BY id FOR UPDATE NOWAIT;
  IF NOT internal.student_private_access_v1(OLD.escola_id) THEN
    PERFORM klasse_private.class_organization_assert_scope(OLD.escola_id,OLD.turma_id,NEW.turma_id,OLD.session_id,OLD.aluno_id);
+   -- A new role is not a raw-table write grant. Non-legacy actors must
+   -- have the canonical transaction's exact private confirmation context.
+   IF NOT EXISTS(SELECT 1 FROM klasse_private.class_organization_nonce_v1 n
+     WHERE n.tx=txid_current() AND n.actor=auth.uid() AND n.school=OLD.escola_id
+       AND n.source=OLD.turma_id AND n.target=NEW.turma_id AND n.kind IN ('individual','batch','class'))
+   THEN RAISE EXCEPTION 'CURRICULAR_TRANSFER_REQUIRES_RECONCILIATION' USING ERRCODE='42501'; END IF;
  END IF;
  SELECT * INTO old_t FROM public.turmas WHERE id=OLD.turma_id AND escola_id=OLD.escola_id;
  SELECT * INTO new_t FROM public.turmas WHERE id=NEW.turma_id AND escola_id=OLD.escola_id;

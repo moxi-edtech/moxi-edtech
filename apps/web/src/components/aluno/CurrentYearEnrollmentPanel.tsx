@@ -207,6 +207,7 @@ export function CurrentYearEnrollmentPanel({
                 Classe incorreta? Corrija a matrícula deste ano sem criar aprovações ou novas cobranças.
               </p>
               <RetificarMatriculaAction
+                legacyAcademicScope={{schoolId:escolaId,studentId:alunoId}}
                 matriculaId={state.matricula.id}
                 turmaId={state.matricula.turmaId}
                 anoLetivo={state.matricula.ano}

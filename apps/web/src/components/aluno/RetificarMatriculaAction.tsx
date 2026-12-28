@@ -7,7 +7,7 @@ import TransferForm from "@/components/secretaria/TransferForm";
 
 type Session = { id: string; ano_letivo?: string | number | null; nome?: string | null; data_inicio?: string | null };
 
-export function RetificarMatriculaAction({ matriculaId, turmaId, anoLetivo, anoLetivoId, canRectifyClass, onChanged }: { matriculaId: string; turmaId: string; anoLetivo: number; anoLetivoId?: string | null; canRectifyClass: boolean; onChanged?: () => void }) {
+export function RetificarMatriculaAction({ matriculaId, turmaId, anoLetivo, anoLetivoId, canRectifyClass, onChanged, legacyAcademicScope }: { matriculaId: string; turmaId: string; anoLetivo: number; anoLetivoId?: string | null; canRectifyClass: boolean; onChanged?: () => void; legacyAcademicScope?: {schoolId:string;studentId:string} }) {
   const [open, setOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const router = useRouter();
@@ -39,7 +39,7 @@ export function RetificarMatriculaAction({ matriculaId, turmaId, anoLetivo, anoL
               <h2 id="retificar-matricula-title" className="text-xl font-bold text-foreground">Corrigir classe ou turma</h2>
               <button type="button" aria-label="Fechar" onClick={() => setOpen(false)} className="rounded-lg p-2 hover:bg-muted"><X size={20} /></button>
             </div>
-            <TransferForm matriculaId={matriculaId} currentTurmaId={turmaId} anoLetivo={anoLetivo} anoLetivoId={anoLetivoId ?? sessionId} canRectifyClass={canRectifyClass} defaultRectifyClass={canRectifyClass} onSuccess={() => { setOpen(false); onChanged?.(); router.refresh(); }} />
+            <TransferForm legacyAcademicScope={legacyAcademicScope} matriculaId={matriculaId} currentTurmaId={turmaId} anoLetivo={anoLetivo} anoLetivoId={anoLetivoId ?? sessionId} canRectifyClass={canRectifyClass} defaultRectifyClass={canRectifyClass} onSuccess={() => { setOpen(false); onChanged?.(); router.refresh(); }} />
           </section>
         </div>
       )}

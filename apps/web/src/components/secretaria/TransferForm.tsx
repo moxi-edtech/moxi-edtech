@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
+import { useClassOrganizationReady } from "@/hooks/useClassOrganizationReady";
 import { isAllowedClassCorrectionTarget } from "@/lib/secretaria/class-rectification-target";
 
 interface TransferFormProps {
@@ -16,6 +17,7 @@ interface TransferFormProps {
   onCancel?: () => void;
   onSubmittingChange?: (busy:boolean)=>void;
   academicScope?: { schoolId: string; studentId?: string; batch?: boolean };
+  legacyAcademicScope?: { schoolId: string; studentId: string };
   onResolveAcademic?: () => void;
 }
 
@@ -55,11 +57,9 @@ interface ImpactoTransferencia {
   };
 }
 
-export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, anoLetivoId, onSuccess, onCancel, onSubmittingChange, academicScope, onResolveAcademic, canRectifyClass = true, defaultRectifyClass = false }: TransferFormProps) {
-  const academicSchool=academicScope?.schoolId;
-  const academicStudent=academicScope?.studentId;
+export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, anoLetivoId, onSuccess, onCancel, onSubmittingChange, academicScope, legacyAcademicScope, onResolveAcademic, canRectifyClass = true, defaultRectifyClass = false }: TransferFormProps) {
   const batch=academicScope?.batch===true;
-  const academicEndpoint=academicSchool?"/api/escolas/"+encodeURIComponent(academicSchool)+"/academico/organizacao-turmas":null;
+  const sharedReady=useClassOrganizationReady(legacyAcademicScope?.schoolId);
   const [turmaId, setTurmaId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +71,14 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
   const [confirming, setConfirming] = useState(false);
   const [retificarClasse, setRetificarClasse] = useState(canRectifyClass && defaultRectifyClass);
   const [confirmarHistorico, setConfirmarHistorico] = useState(false);
+  // Existing class/course correction retains its financial review. For the
+  // same-class operation all authorized portals use the confirmed scoped writer.
+  const sharedScope=!retificarClasse&&sharedReady.state==="ready"?legacyAcademicScope:undefined;
+  const academicSchool=academicScope?.schoolId??sharedScope?.schoolId;
+  const academicStudent=academicScope?.studentId??sharedScope?.studentId;
+  const academicEndpoint=academicSchool?"/api/escolas/"+encodeURIComponent(academicSchool)+"/academico/organizacao-turmas":null;
+  const sharedPending=Boolean(legacyAcademicScope&&!retificarClasse&&(sharedReady.state==="loading"||sharedReady.state==="error"));
+
 
   const turmaAtual = turmas.find((turma) => turma.id === currentTurmaId) ?? null;
   const turmasCompativeis = academicEndpoint ? turmas.filter(t=>t.id!==currentTurmaId) : turmaAtual
@@ -93,7 +101,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
     setConfirming(false);
     setAcademicConflict(false);
     setError(null);
-    if (!anoLetivo || !anoLetivoId) return () => controller.abort();
+    if (!anoLetivo || !anoLetivoId || sharedPending) return () => controller.abort();
     const params = new URLSearchParams({ ano: String(anoLetivo), session_id: anoLetivoId });
     // Correção: lista vinculada à matrícula e aos papéis autorizados da própria RPC.
     // O endpoint genérico pode bloquear a secretaria e não é o contrato da retificação.
@@ -118,7 +126,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
       .then((items) => { if (!controller.signal.aborted) setTurmas(items); })
       .catch(() => { if (!controller.signal.aborted) setError("Não foi possível carregar as turmas. Volte a tentar."); });
     return () => controller.abort();
-  }, [anoLetivo, anoLetivoId, matriculaId, currentTurmaId, retificarClasse, academicEndpoint, academicStudent, batch]);
+  }, [anoLetivo, anoLetivoId, matriculaId, currentTurmaId, retificarClasse, academicEndpoint, academicStudent, batch, sharedPending]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -126,7 +134,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
     setAcademicConflict(false);
     setConfirmarHistorico(false);
     setConfirming(false);
-    if (!turmaId) {
+    if (!turmaId || sharedPending) {
       setChecking(false);
       return () => controller.abort();
     }
@@ -165,11 +173,11 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
       })
       .finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
-  }, [turmaId, matriculaId, retificarClasse, anoLetivoId, turmas, currentTurmaId, academicEndpoint, academicStudent, batch]);
+  }, [turmaId, matriculaId, retificarClasse, anoLetivoId, turmas, currentTurmaId, academicEndpoint, academicStudent, batch, sharedPending]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (motivo.trim().length < 10 || motivo.trim().length > 300 || !turmaId || loading || checking || (academicEndpoint && !impacto?.revision) || !impacto?.allow || (impacto.requer_confirmacao_historico && !confirmarHistorico)) return;
+    if (sharedPending || motivo.trim().length < 10 || motivo.trim().length > 300 || !turmaId || loading || checking || (academicEndpoint && !impacto?.revision) || !impacto?.allow || (impacto.requer_confirmacao_historico && !confirmarHistorico)) return;
     if (!confirming) { setConfirming(true); return; }
     setLoading(true);
     onSubmittingChange?.(true);
@@ -196,12 +204,16 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
     }
   };
 
-  const disableConfirm = (impacto?.requer_confirmacao_historico && !confirmarHistorico) || !anoLetivoId || !turmaId || motivo.trim().length < 10 || !impacto?.allow || checking || loading || (impacto && impacto.lotada && !impacto.allow);
+  const disableConfirm = sharedPending || (impacto?.requer_confirmacao_historico && !confirmarHistorico) || !anoLetivoId || !turmaId || motivo.trim().length < 10 || !impacto?.allow || checking || loading || (impacto && impacto.lotada && !impacto.allow);
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {!batch && <fieldset className="flex flex-wrap gap-4 rounded-xl bg-muted p-3 text-sm"><legend className="sr-only">Tipo de alteração</legend><label><input type="radio" checked={!retificarClasse} onChange={() => { setRetificarClasse(false); setTurmaId(""); setImpacto(null); setConfirming(false); setConfirmarHistorico(false); }} /> Trocar turma</label>{canRectifyClass && <label><input type="radio" checked={retificarClasse} onChange={() => { setRetificarClasse(true); setTurmaId(""); setImpacto(null); setConfirming(false); setConfirmarHistorico(false); }} /> Corrigir classe</label>}</fieldset>}
       {batch && <p className="text-sm text-muted-foreground">Transferir todas as matrículas activas para outra turma do mesmo curso e classe.</p>}
+      {sharedPending && <p role="status" className="text-sm text-muted-foreground">{sharedReady.state==="error"
+        ? <>Não foi possível verificar a organização de turmas. <button type="button" className="underline" onClick={sharedReady.retry}>Tentar novamente</button></>
+        : "A verificar as opções de transferência…"}</p>}
+
       {retificarClasse && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Retificação administrativa, não progressão. Notas, pautas e movimentos financeiros anteriores serão preservados. Reveja os avisos e confirme para avançar.</p>}
       <div>
         <label htmlFor="turma" className="block text-sm font-medium text-foreground">
@@ -213,7 +225,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
           onChange={(e) => { setTurmaId(e.target.value); setImpacto(null); setAcademicConflict(false); setConfirming(false); setConfirmarHistorico(false); }}
           className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
           required
-          disabled={!anoLetivo}
+          disabled={!anoLetivo||sharedPending}
         >
           <option value="">Selecione uma turma</option>
           {turmasCompativeis.map((turma) => {

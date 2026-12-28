@@ -339,9 +339,9 @@ function client(role = 'admin_financeiro', extras = []) {
         const dp = state.role === 'diretor_pedagogico';
         return { error: null, data: state.revoked ? null : {
           user_id: actor, school_id: state.wrongSchool ? 'other' : school, membership_role: state.role,
-          portal: 'operacoes', approved_route_templates: [], capabilities: dp
+          portal: state.portal ?? 'operacoes', approved_route_templates: [], capabilities: state.caps ?? (dp
             ? ['dashboard.read','academic.summary','curriculum.read','curriculum.manage', ...extras]
-            : ['dashboard.read','academic.summary','finance.summary','staff.summary','operations.summary'],
+            : ['dashboard.read','academic.summary','finance.summary','staff.summary','operations.summary']),
         } };
       }
       if (name === 'klasse_auth_session_live') return { data: state.live };
@@ -1199,6 +1199,17 @@ test('academic organization requires exact live role and capability, confirmed r
  stale=true;assert.equal((await write()).status,409);
  ready=false;assert.equal((await write()).status,503);
  c.state.revoked=true;assert.equal((await read()).status,403);
- c.state.revoked=false;c.state.role='admin_financeiro';assert.equal((await write()).status,403);
+ c.state.revoked=false;stale=false;ready=true;
+ c.state.role='admin_financeiro';c.state.portal='operacoes';assert.equal((await write()).status,200);
+ c.state.portal='financeiro';assert.equal((await write()).status,403);
+ c.state.role='secretaria';c.state.portal='secretaria';assert.equal((await write()).status,200);
+ c.state.role='admin';c.state.portal='admin';assert.equal((await write()).status,200);
+ c.state.role='diretor';c.state.portal='admin';c.state.caps=['dashboard.read','academic.summary','curriculum.read','curriculum.manage','classes.read','teachers.read','teachers.assign','classes.create','classes.edit'];
+ assert.equal((await write()).status,200);
+ c.state.caps=['dashboard.read','academic.summary','curriculum.read','curriculum.manage'];assert.equal((await write()).status,403);
+ c.state.caps=undefined;
+ c.state.role='financeiro';c.state.portal='financeiro';assert.equal((await write()).status,403);
+ c.state.role='professor';assert.equal((await write()).status,403);
+ c.state.role='secretaria';c.state.portal='secretaria';c.state.wrongSchool=true;assert.equal((await write()).status,403);
  assert.ok(!c.calls.some(x=>x[0]==='from'));
 }));

@@ -33,11 +33,19 @@ async function context(school:string):Promise<{response:NextResponse}|{db:RpcCli
  const resolved=await resolveEscolaIdForUser(supabase,user.id,school);
  if(resolved!==school)return {response:reply({ok:false,error:"Escola não autorizada."},403)} as const;
  const authority=await readInstitutionalAuthority(supabase,school,user.id);
- if(process.env.KLASSE_INSTITUTIONAL_PORTAL!=="true"||authority?.membershipRole!=="diretor_pedagogico"||
-   !authority.capabilities.includes("classes.edit")||!authority.capabilities.includes("students.read"))
-   return {response:reply({ok:false,error:"Acesso não autorizado."},403)} as const;
+ if(!authority)return {response:reply({ok:false,error:"Acesso não autorizado."},403)} as const;
+ const role=authority.membershipRole;
+ const allowed=role==="diretor_pedagogico"
+   ? process.env.KLASSE_INSTITUTIONAL_PORTAL==="true"&&authority.capabilities.includes("classes.edit")&&authority.capabilities.includes("students.read")
+   : role==="diretor" ? authority.capabilities.includes("classes.edit")
+   : role==="admin_financeiro" ? authority.portal==="operacoes"
+   : role==="admin"||role==="admin_escola"||role==="staff_admin" ? authority.portal==="admin"
+   : role==="secretaria"||role==="admin_secretaria"||role==="admin_secretario"||role==="secretaria_financeiro" ? authority.portal==="secretaria"
+   : false;
+ if(!allowed) return {response:reply({ok:false,error:"Acesso não autorizado."},403)} as const;
  const db=supabase as unknown as RpcClient;
  const ready=await db.rpc("klasse_class_organization_ready_v1",{p_school:school});
+ if(ready.error&&ready.error.code!=="PGRST202")return {response:reply({ok:false,error:"Não foi possível verificar a organização de turmas."},503)} as const;
  return {db,ready:!ready.error&&ready.data===true} as const;
 }
 type Params={params:Promise<{id:string}>};
