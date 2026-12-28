@@ -18,6 +18,9 @@ CREATE POLICY fixture_portal_self_profile ON public.profiles FOR SELECT TO authe
 CREATE POLICY fixture_portal_self_membership ON public.escola_users FOR SELECT TO authenticated
  USING (user_id=auth.uid() AND public.klasse_auth_session_live());
 
+-- The real school-session and period readers use stable timestamps.
+ALTER TABLE public.anos_letivos ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+ALTER TABLE public.periodos_letivos ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now(), ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now();
 ALTER TABLE public.turmas ADD COLUMN diretor_turma_id uuid;
 ALTER TABLE public.turmas ADD FOREIGN KEY(curso_id) REFERENCES public.cursos(id), ADD FOREIGN KEY(classe_id) REFERENCES public.classes(id);
 ALTER TABLE public.curso_matriz ADD COLUMN avaliacao_mode text, ADD COLUMN avaliacao_modelo_id uuid, ADD COLUMN avaliacao_disciplina_id uuid, ADD COLUMN obrigatoria boolean DEFAULT true, ADD COLUMN grupo_opcao_turma text;

@@ -138,6 +138,12 @@ try:
  profile=json_result(supa('/rest/v1/profiles?select=current_escola_id,created_at&user_id=eq.'+actor+'&order=created_at.desc&limit=1',token=token,key=anon,method='GET'),200)
  memberships=json_result(supa('/rest/v1/escola_users?select=escola_id,papel,tenant_type,created_at,escola:escolas(tenant_type)&user_id=eq.'+actor+'&order=created_at.desc',token=token,key=anon,method='GET'),200)
  assert len(profile)==1 and profile[0]['current_escola_id']==school and len(memberships)==1 and memberships[0]['papel']=='diretor_pedagogico' and memberships[0]['escola_id']==school, 'canonical middleware own identity prerequisites'
+ years=json_result(request_app("/api/secretaria/school-sessions?escolaId="+school,cookie),200)
+ assert any(y["id"]==year for y in years["data"]), "real school-sessions reader"
+ periods=json_result(request_app("/api/escola/"+school+"/admin/periodos-letivos?ano_letivo_id="+year,cookie),200)
+ assert any(p["id"]==period for p in periods["periodos"]), "real period reader"
+ class_list=json_result(request_app("/api/secretaria/documentos-oficiais/turmas?escola_id="+school+"&ano_letivo_id="+year+"&trimestre=1",cookie),200)
+ assert classes[0] in {t["id"] for t in class_list["items"]} and outside not in {t["id"] for t in class_list["items"]}, "real scoped class list"
  subprocess.run(["node",os.path.join(os.environ["GITHUB_WORKSPACE"],"supabase/ops/tests/pauta_queue_e2e_browser.mjs")],
   input=json.dumps({"app":app,"school":school,"slug":scope[0]["slug"],"year":year,"period":period,"turma":classes[0],"label":label,"cookie":cookie}),
   text=True,check=True)
