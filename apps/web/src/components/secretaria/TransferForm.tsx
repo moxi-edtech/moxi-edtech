@@ -42,6 +42,7 @@ interface ImpactoTransferencia {
   blockers?: string[];
   avisos?: string[];
   requer_confirmacao_historico?: boolean;
+  academic_reconciliation?: {equivalent_count:number;conclusions_count:number} | null;
   course_reconciliation?: {revision:string;session_id:string;equivalent_count:number;history_only_count:number;finance_count:number;conclusions_count:number;grades:{discipline_name:string;component:string;disposition:string}[]};
   revision?: string;
   total?: number;
@@ -195,7 +196,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
     }
   };
 
-  const disableConfirm = (retificarClasse && impacto?.requer_confirmacao_historico && !confirmarHistorico) || !anoLetivoId || !turmaId || motivo.trim().length < 10 || !impacto?.allow || checking || loading || (impacto && impacto.lotada && !impacto.allow);
+  const disableConfirm = (impacto?.requer_confirmacao_historico && !confirmarHistorico) || !anoLetivoId || !turmaId || motivo.trim().length < 10 || !impacto?.allow || checking || loading || (impacto && impacto.lotada && !impacto.allow);
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
@@ -209,7 +210,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         <select
           id="turma"
           value={turmaId}
-          onChange={(e) => { setTurmaId(e.target.value); setImpacto(null); setAcademicConflict(false); setConfirming(false); }}
+          onChange={(e) => { setTurmaId(e.target.value); setImpacto(null); setAcademicConflict(false); setConfirming(false); setConfirmarHistorico(false); }}
           className="mt-1 block w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
           required
           disabled={!anoLetivo}
@@ -251,7 +252,8 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         </p>
       )}
 
-      {retificarClasse && impacto?.avisos?.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>Histórico existente</strong>{impacto.avisos.map(item=><p key={item} className="mt-1">{item}</p>)}<label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={confirmarHistorico} onChange={e=>{setConfirmarHistorico(e.target.checked);setConfirming(false);}} className="mt-1"/><span>{impacto.course_reconciliation ? "Confirmo aproveitar as notas equivalentes, preservar as restantes no histórico e manter as mensalidades." : "Compreendo que o histórico será preservado e confirmo a retificação da classe."}</span></label></div> : null}
+      {impacto?.requer_confirmacao_historico && impacto?.avisos?.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>Histórico existente</strong>{impacto.avisos.map(item=><p key={item} className="mt-1">{item}</p>)}<label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={confirmarHistorico} onChange={e=>{setConfirmarHistorico(e.target.checked);setConfirming(false);}} className="mt-1"/><span>{impacto.course_reconciliation ? "Confirmo aproveitar as notas equivalentes, preservar as restantes no histórico e manter as mensalidades." : impacto.academic_reconciliation ? "Confirmo transferir as notas equivalentes, preservar os originais e revalidar as mini-pautas." : "Compreendo que o histórico será preservado e confirmo a retificação da classe."}</span></label></div> : null}
+      {impacto?.academic_reconciliation && <p className="rounded-xl bg-muted p-3 text-sm">{impacto.academic_reconciliation.equivalent_count} notas a manter · {impacto.academic_reconciliation.conclusions_count} mini-pautas a revalidar</p>}
       {impacto?.course_reconciliation && (
         <section className="space-y-2 rounded-xl border border-border bg-card p-3 text-sm">
           <p className="font-semibold">Mudança de curso com avaliações</p>
