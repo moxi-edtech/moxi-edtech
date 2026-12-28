@@ -179,7 +179,7 @@ try:
   pf=bundle.read("_".join(partial_path.split("/")[-2:]))
   assert hashlib.sha256(pf).hexdigest()==artifact["checksum_sha256"]
   pdftext=subprocess.check_output(["pdftotext","-layout","-","-"],input=pf).decode()
-  assert "Pauta Oficial com Pendências" in " ".join(pdftext.split()) and "MODO CONFERÊNCIA" not in pdftext
+  assert "PAUTA OFICIAL COM PENDÊNCIAS" in " ".join(pdftext.upper().split()) and "NÃO OFICIAL" not in pdftext
   row=next(line for line in pdftext.splitlines() if "Aluno QA Alfa" in " ".join(line.split()))
   marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",row.split("Aluno QA Alfa",1)[-1])]
   assert marks[-5:]==[12,18,15,12,6] and "PENDENTE" in row and "Aluno QA Beta" not in pdftext, row

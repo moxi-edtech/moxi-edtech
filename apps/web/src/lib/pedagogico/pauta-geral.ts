@@ -174,13 +174,13 @@ export async function buildPautaGeralPayload({
       `
       id,
       numero_chamada,
-      alunos!inner (
+      alunos (
         id,
         nome,
         data_nascimento,
         sexo
       )
-    `
+    `, {count:"exact"}
     )
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId)
@@ -189,12 +189,13 @@ export async function buildPautaGeralPayload({
     .in("status", ACTIVE_MATRICULA_STATUSES)
     .order("numero_chamada", { ascending: true, nullsFirst: false })
 
-  matriculasQuery = applyKf2ListInvariants(matriculasQuery, { defaultLimit: 1000 })
+  matriculasQuery = applyKf2ListInvariants(matriculasQuery, { defaultLimit: 1000,maxLimit:1000,order:[{column:"numero_chamada",ascending:true,nullsFirst:false},{column:"id",ascending:true}] })
 
-  const { data: matriculas, error: matriculasError } = await matriculasQuery
+  const { data: matriculas, error: matriculasError, count: matriculasCount } = await matriculasQuery
   if (matriculasError) throw new Error(matriculasError.message)
 
-  matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
+  if(!Array.isArray(matriculas)||!Number.isSafeInteger(matriculasCount)||matriculasCount!==matriculas.length||matriculas.some(row=>!row.alunos)) throw new Error("DOCUMENT_BATCH_ROSTER_SCOPE")
+  matriculaRows = matriculas
   }
   const matriculaIds = matriculaRows.map((row: any) => row.id)
   const curricularSelections = conferenceProjection ? new Map<string,CurricularSelection>() : loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
@@ -247,6 +248,7 @@ export async function buildPautaGeralPayload({
         .eq("escola_id", escolaId)
         .in("matricula_id", matriculaIds)
         .in("avaliacoes.turma_disciplina_id", turmaDisciplinaIds)
+        .eq("avaliacoes.trimestre", periodoNumero)
       if (anoLetivoNumero) notasQuery = notasQuery.eq("avaliacoes.ano_letivo", anoLetivoNumero)
       const { data: notasRows, error: notasError } = await notasQuery
         .order("id", { ascending: true })

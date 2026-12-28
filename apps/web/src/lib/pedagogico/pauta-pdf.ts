@@ -2,7 +2,7 @@ import { degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { createInstitutionalPdf } from "../pdf/documentTemplate";
 import { CABECALHO_GEOMETRIA } from "../pdf/cabecalhoDocumento";
 import type { PautaGeralPayload } from "./pauta-geral-types";
-import { alunoPautaPendente,pautaComponentState,pautaComponentValue } from "./pauta-pendencias";
+import { alunoPautaPendente,pautaComponentState } from "./pauta-pendencias";
 import type { PautaAnualPayload } from "./pauta-anual-types";
 
 /**
