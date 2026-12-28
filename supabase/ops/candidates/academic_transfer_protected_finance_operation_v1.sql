@@ -138,7 +138,7 @@ BEGIN
     OR coalesce((finance_evidence->>'ajuste_total')::numeric,1)<>0
     OR EXISTS(SELECT 1 FROM public.mensalidades WHERE escola_id=p_escola_id AND matricula_id=m.id AND turma_id IS DISTINCT FROM p_turma_destino_id AND (NOT organization_move OR status NOT IN('pago','isento','cancelado')))
   THEN RAISE EXCEPTION 'Financeiro não preservado; operação revertida' USING ERRCODE='23514'; END IF;$needle$,$replace$  IF old_fees IS DISTINCT FROM new_fees OR finance_evidence IS NULL
-    OR coalesce((finance_evidence->>'pendentes_protegidas')::int,-1)<>CASE WHEN protected_move THEN jsonb_array_length(plan->'protected_finance'->'partial_ids') ELSE 0 END
+    OR coalesce((finance_evidence->>'pendentes_protegidas')::int,-1)<>(CASE WHEN protected_move THEN jsonb_array_length(plan->'protected_finance'->'partial_ids') ELSE 0 END)
     OR coalesce((finance_evidence->>'ajuste_total')::numeric,1)<>0
     OR EXISTS(SELECT 1 FROM public.mensalidades WHERE escola_id=p_escola_id AND matricula_id=m.id AND turma_id IS DISTINCT FROM p_turma_destino_id AND (NOT organization_move OR status NOT IN('pago','isento','cancelado'))
     AND NOT (protected_move AND id::text IN(SELECT jsonb_array_elements_text(plan->'protected_finance'->'partial_ids'))))
