@@ -21,8 +21,11 @@ import {
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { PautaRapidaModal } from "@/components/secretaria/PautaRapidaModal";
+import PedagogicalGradeEntryModal from "@/components/academico/PedagogicalGradeEntryModal";
+import type { ClassGradeScope } from "@/components/academico/GradeEntryWorkspace";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 import { documentPendingGroups } from "@/lib/documentos/pending-groups";
+import { createUuid } from "@/lib/browser-compat";
 import { reviewDocumentSelection } from "@/lib/academico/operational-preflight";
 import { downloadPautaPdf } from "@/lib/documentos/downloadPautaPdf";
 
@@ -86,7 +89,7 @@ function Toast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void 
   );
 }
 
-export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=false,canIssue=true,canWriteGrades=false,embedded=false,downloadsOnly=false,declarationsOnly=false}:{downloadsOnly?:boolean;declarationsOnly?:boolean;schoolId?:string;academicOnly?:boolean;canIssue?:boolean;canWriteGrades?:boolean;embedded?:boolean}={}) {
+export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=false,canIssue=true,canWriteGrades=false,pedagogicalGradeEntry=false,embedded=false,downloadsOnly=false,declarationsOnly=false}:{downloadsOnly?:boolean;declarationsOnly?:boolean;schoolId?:string;academicOnly?:boolean;canIssue?:boolean;canWriteGrades?:boolean;pedagogicalGradeEntry?:boolean;embedded?:boolean}={}) {
   const searchParams = useSearchParams();
   const pathname = usePathname() ?? "";
   const requestedAcademicYearId = searchParams?.get(ACADEMIC_YEAR_PARAM) ?? null;
@@ -110,7 +113,9 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   const [tipo, setTipo] = useState<"trimestral" | "anual" | "boletim_trimestral" | "certificado">(declarationsOnly ? "boletim_trimestral" : "trimestral");
   const needsPeriod = tipo === "trimestral" || tipo === "boletim_trimestral";
   const historicalGenerationBlocked = !canIssue || (isHistoricalYear && tipo !== "certificado");
-  const [hidePendencias, setHidePendencias] = useState(!academicOnly);
+  const allowPendingQuarterly = tipo === "trimestral" && !isHistoricalYear;
+  const [hidePendencias, setHidePendencias] = useState(declarationsOnly);
+  const quarterlyRequest = useRef<{scope:string,id:string}|null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [jobs, setJobs] = useState<JobItem[]>([]);
@@ -134,6 +139,9 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   const [manualRefresh, setManualRefresh] = useState(false);
   const [pendenciasModalOpen, setPendenciasModalOpen] = useState(false);
   const [notasModalOpen, setNotasModalOpen] = useState(false);
+  const [gradeLaunch,setGradeLaunch]=useState<{schoolId:string;scope:ClassGradeScope;turma:TurmaItem;returnToPendencias:boolean}|null>(null);
+  const pendenciasFetchVersion=useRef(0);
+  const documentsSurface=useRef<HTMLDivElement>(null);
   const [activeTurma, setActiveTurma] = useState<TurmaItem | null>(null);
   const [pendenciasLoading, setPendenciasLoading] = useState(false);
   const [pendenciasError, setPendenciasError] = useState<string|null>(null);
@@ -158,8 +166,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     if (historicalGenerationBlocked) return [];
     // O histórico fechado da turma é a fonte de emissão, não as notas operacionais.
     if (isHistoricalYear && tipo === "certificado") return filteredTurmas.filter(t=>t.alunos>0);
-    return filteredTurmas.filter((t) => t.alunos>0 && t.pendencias === 0);
-  }, [filteredTurmas, historicalGenerationBlocked, isHistoricalYear, tipo]);
+    return filteredTurmas.filter((t) => t.alunos>0 && Number.isSafeInteger(t.pendencias) && t.pendencias>=0 && (allowPendingQuarterly || t.pendencias === 0));
+  }, [filteredTurmas, historicalGenerationBlocked, isHistoricalYear, tipo, allowPendingQuarterly]);
 
   const allSelected = selectableTurmas.length > 0 && selectableTurmas.every((t) => selected.has(t.id));
 
@@ -403,8 +411,12 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     }
 
     if([...selected].some(id=>turmas.find(t=>t.id===id)?.alunos===0)){setToast({message:"Retire as turmas sem alunos. Pode baixar o modelo em branco.",type:"error"});return;}
-    const preflight=reviewDocumentSelection(selected,turmas,{historicalCertificate:isHistoricalYear&&tipo==="certificado",unavailable:Boolean(turmasError)});
+    const preflight=reviewDocumentSelection(selected,turmas,{historicalCertificate:isHistoricalYear&&tipo==="certificado",unavailable:Boolean(turmasError),allowPendingQuarterly});
     if(!preflight.ok){setToast({message:preflight.message,type:"error"});return;}
+    const scope = JSON.stringify([escolaId,academicYearId,periodoId,[...preflight.ids].sort()]);
+    if (allowPendingQuarterly && quarterlyRequest.current?.scope !== scope) {
+      quarterlyRequest.current={scope,id:createUuid()};
+    }
     setSubmitting(true);
     setOptimisticJob("RUNNING");
     try {
@@ -415,6 +427,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
           ...(escolaId ? { escola_id: escolaId } : {}),
           turma_ids: preflight.ids,
           tipo,
+          ...(allowPendingQuarterly && quarterlyRequest.current ? { quarterly_request_id:quarterlyRequest.current.id } : {}),
           ano_letivo_id: academicYearId,
           periodo_letivo_id: needsPeriod ? periodoId : undefined,
         }),
@@ -423,6 +436,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       if (!res.ok || !json?.ok) {
         throw new Error(json?.error || `Falha ao gerar ${tipo}`);
       }
+      quarterlyRequest.current=null;
       setToast({ message: "Lote iniciado. Acompanhe o progresso abaixo.", type: "success" });
       setSelected(new Set());
       loadJobs();
@@ -480,10 +494,12 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   };
 
   const handleOpenPendencias = async (turma: TurmaItem) => {
+    const version=++pendenciasFetchVersion.current;
     setActiveTurma(turma);
     setSelectedPendencia(null);
     setPendenciasModalOpen(true);
     setPendenciasLoading(true);
+    setPendencias([]);
     setPendenciasError(null);
     try {
       const query=new URLSearchParams({ano_letivo_id:academicYearId});
@@ -492,6 +508,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         cache: "no-store",
       });
       const json = await res.json().catch(() => null);
+      if(version!==pendenciasFetchVersion.current)return;
       if (res.ok && json?.ok) {
         setPendencias(documentPendingGroups(json.items,turma.id,turma.nome));
       } else {
@@ -499,11 +516,39 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         setPendenciasError(json?.error || "Falha ao carregar pendências");
       }
     } catch {
-      setPendencias([]);
-      setPendenciasError("Não foi possível consultar as pendências.");
+      if(version===pendenciasFetchVersion.current){
+        setPendencias([]);
+        setPendenciasError("Não foi possível consultar as pendências.");
+      }
     } finally {
-      setPendenciasLoading(false);
+      if(version===pendenciasFetchVersion.current)setPendenciasLoading(false);
     }
+  };
+
+  const handleOpenPedagogicalGrades=(turma:TurmaItem,pendencia?:PendenciaItem)=>{
+    if(!academicOnly||!pedagogicalGradeEntry||!canWriteGrades||isHistoricalYear||!escolaId||!academicYearId||!turma.alunos||gradeLaunch)return;
+    const term=pendencia?.trimestre??trimestreSelecionado??undefined;
+    if(needsPeriod&&!term)return;
+    setGradeLaunch({
+      schoolId:escolaId,
+      turma,
+      returnToPendencias:pendenciasModalOpen,
+      scope:{yearId:academicYearId,turmaId:turma.id,turmaLabel:turma.turma_codigo||turma.nome,disciplinaId:pendencia?.disciplina_id??undefined,turmaDisciplinaId:pendencia?.turma_disciplina_id??undefined,trimestre:term},
+    });
+    // Do not stack focus-trapping dialogs. Restore the pending details only
+    // after the canonical grade grid has flushed its outstanding mutations.
+    if(pendenciasModalOpen){
+      pendenciasFetchVersion.current++;
+      setPendenciasModalOpen(false);
+    }
+  };
+
+  const handleClosePedagogicalGrades=()=>{
+    const launch=gradeLaunch;
+    setGradeLaunch(null);
+    if(!launch||launch.schoolId!==escolaId||launch.scope.yearId!==academicYearId)return;
+    void loadTurmas();
+    if(launch.returnToPendencias)void handleOpenPendencias(launch.turma);
   };
 
   const handleOpenNotas = (turma: TurmaItem, pendencia?: PendenciaItem | null) => {
@@ -544,7 +589,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   }, [periodoNumero, periodos, tipo]);
 
   return (
-    <div className={`${embedded?"":PORTAL_PAGE_INSET} space-y-6`}>
+    <div ref={documentsSurface} tabIndex={-1} className={`${embedded?"":PORTAL_PAGE_INSET} space-y-6`}>
       {downloadsOnly ? <><h1 className="text-2xl font-bold text-klasse-green">Exportações académicas</h1>
         {jobsError && <p role="alert">{jobsError}</p>}</> : <>
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -682,7 +727,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
             <option key={p.id} value={p.id}>{`Trimestre ${p.numero}`}</option>
           ))}
         </select>
-        <span className="text-[11px] text-muted-foreground">{academicOnly?"Conferência disponível mesmo com notas pendentes. O lote oficial requer turmas prontas.":"Boletins e certificados disponíveis em lote."}</span>
+        <span className="text-[11px] text-muted-foreground">{allowPendingQuarterly?"Pode emitir a pauta oficial com pendências assinaladas, sem fechar as notas em falta.":academicOnly?"Conferência disponível mesmo com notas pendentes. A emissão definitiva exige turmas prontas.":"Boletins e certificados disponíveis em lote."}</span>
         <button
           type="button"
           onClick={() => setManualRefresh(true)}
@@ -695,7 +740,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
           onClick={() => setSelected(new Set(selectableTurmas.map((t) => t.id)))}
           className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
         >
-          {isHistoricalYear ? declarationsOnly ? "Turmas do ano seleccionado" : "Selecionar turmas para certificados" : "Selecionar turmas prontas"}
+          {isHistoricalYear ? declarationsOnly ? "Turmas do ano seleccionado" : "Selecionar turmas para certificados" : allowPendingQuarterly ? "Selecionar turmas" : "Selecionar turmas prontas"}
         </button>}
       </div>
 
@@ -736,7 +781,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                     <input
                       type="checkbox"
                       checked={isChecked}
-                      disabled={historicalGenerationBlocked || turma.alunos===0 || (hasPendencias && !isHistoricalYear)}
+                      disabled={historicalGenerationBlocked || turma.alunos===0 || (hasPendencias && !isHistoricalYear && !allowPendingQuarterly) || !Number.isSafeInteger(turma.pendencias) || turma.pendencias<0}
                       onChange={() => toggleTurma(turma.id)}
                       className="rounded text-klasse-green dark:text-klasse-green-300 focus:ring-klasse-green disabled:opacity-50 cursor-pointer"
                     />
@@ -789,7 +834,9 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                           <Eye className="h-3 w-3" /> Pendências
                         </button>
                       )}
-                      {academicOnly && canWriteGrades && turma.alunos>0 && <Link href={gradeHref(turma.id,null,periodoNumero)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-foreground"><NotebookPen className="h-3 w-3" /> Lançar notas</Link>}
+                      {academicOnly && canWriteGrades && turma.alunos>0 && (pedagogicalGradeEntry
+                        ? <button type="button" onClick={()=>handleOpenPedagogicalGrades(turma)} disabled={needsPeriod&&!trimestreSelecionado} className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-foreground disabled:opacity-50"><NotebookPen className="h-3 w-3" /> Lançar notas</button>
+                        : <Link href={gradeHref(turma.id,null,periodoNumero)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-foreground"><NotebookPen className="h-3 w-3" /> Lançar notas</Link>)}
                       {!academicOnly && <button
                         type="button"
                         disabled={academicOnly} onClick={() => handleOpenNotas(turma)}
@@ -917,8 +964,9 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       <ModalShell
         open={pendenciasModalOpen}
         title={activeTurma ? `Pendências da ${activeTurma.nome}` : "Pendências"}
-        description="Resolva avaliações e notas pendentes antes de emitir o oficial."
+        description={allowPendingQuarterly ? "A pauta oficial identifica os alunos com notas em falta e pode ser actualizada depois." : "Resolva avaliações e notas pendentes antes de emitir o oficial."}
         onClose={() => {
+          pendenciasFetchVersion.current++;
           setPendenciasModalOpen(false);
           setPendencias([]);
           setSelectedPendencia(null);
@@ -933,7 +981,9 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
               Atualizar pendências
             </button>
             <div className="flex flex-wrap items-center gap-2">
-              {academicOnly && canWriteGrades && activeTurma && <Link href={gradeHref(activeTurma.id,null,periodoNumero)} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground">Lançar notas</Link>}
+              {academicOnly && canWriteGrades && activeTurma && (pedagogicalGradeEntry
+                ? <button type="button" onClick={()=>handleOpenPedagogicalGrades(activeTurma)} disabled={needsPeriod&&!trimestreSelecionado} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground disabled:opacity-50">Lançar notas</button>
+                : <Link href={gradeHref(activeTurma.id,null,periodoNumero)} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground">Lançar notas</Link>)}
               {!academicOnly && <button
                 type="button"
                 onClick={() => {
@@ -989,7 +1039,9 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                             </p>
                           </div>
                           <div className="flex flex-col items-end gap-2">
-                            {academicOnly && canWriteGrades && activeTurma && pendenciaTipo.status !== "MODELO_PENDENTE" && pendenciaItem.disciplina_id && <Link href={gradeHref(activeTurma.id,pendenciaItem.disciplina_id,pendenciaItem.trimestre)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground"><NotebookPen className="h-3 w-3" /> Lançar notas</Link>}
+                            {academicOnly && canWriteGrades && activeTurma && pendenciaTipo.status !== "MODELO_PENDENTE" && pendenciaItem.disciplina_id && (pedagogicalGradeEntry
+                              ? <button type="button" onClick={()=>handleOpenPedagogicalGrades(activeTurma,pendenciaItem)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground"><NotebookPen className="h-3 w-3" /> Lançar notas</button>
+                              : <Link href={gradeHref(activeTurma.id,pendenciaItem.disciplina_id,pendenciaItem.trimestre)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground"><NotebookPen className="h-3 w-3" /> Lançar notas</Link>)}
                             {!academicOnly && pendenciaTipo.status !== "MODELO_PENDENTE" && <button
                               type="button"
                               onClick={() => {
@@ -1043,6 +1095,13 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
           hideNavigation
         />}
       </ModalShell>
+
+      {gradeLaunch&&<PedagogicalGradeEntryModal
+        schoolId={gradeLaunch.schoolId}
+        classScope={gradeLaunch.scope}
+        onClose={handleClosePedagogicalGrades}
+        onRestoreFocus={()=>{if(!gradeLaunch.returnToPendencias)documentsSurface.current?.focus({preventScroll:true});}}
+      />}
 
       {canIssue && selected.size > 0 && effectiveStatus !== "RUNNING" && (
         <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-klasse-dark p-3 pr-4 rounded-full shadow-2xl flex items-center gap-6 animate-in slide-in-from-bottom-8">
