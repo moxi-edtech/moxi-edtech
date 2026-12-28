@@ -45,6 +45,23 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION klasse_private.class_organization_assert_scope(uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Transaction-local, inaccessible to application roles; no session GUC
+-- can be forged to invoke a DP writer without confirmed preview.
+CREATE TABLE klasse_private.class_organization_nonce_v1 (
+ tx bigint NOT NULL, actor uuid NOT NULL, school uuid NOT NULL, source uuid NOT NULL,
+ target uuid NOT NULL, kind text NOT NULL, PRIMARY KEY(tx,actor)
+);
+REVOKE ALL ON TABLE klasse_private.class_organization_nonce_v1 FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION klasse_private.class_organization_assert_execution(p_school uuid,p_source uuid,p_target uuid,p_kind text)
+RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM klasse_private.class_organization_nonce_v1 n
+   WHERE n.tx=txid_current() AND n.actor=auth.uid() AND n.school=p_school AND n.source=p_source AND n.target=p_target AND n.kind=p_kind)
+ THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Confirme a prévia da operação académica.'; END IF;
+END $$;
+REVOKE ALL ON FUNCTION klasse_private.class_organization_assert_execution(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+
 CREATE OR REPLACE FUNCTION public.transferir_aluno_turma(p_matricula_origem_id uuid, p_turma_destino_id uuid, p_motivo text DEFAULT NULL::text)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -82,6 +99,7 @@ BEGIN
   END IF;
   IF v_scoped THEN
     PERFORM klasse_private.class_organization_assert_scope(v_school,v_enrollment.turma_id,p_turma_destino_id,v_enrollment.session_id,v_enrollment.aluno_id);
+    PERFORM klasse_private.class_organization_assert_execution(v_school,v_enrollment.turma_id,p_turma_destino_id,'individual');
   END IF;
   IF v_enrollment.turma_id=p_turma_destino_id THEN
     RAISE EXCEPTION 'DATA: Escolha uma turma de destino diferente.';
@@ -202,6 +220,7 @@ BEGIN
 
   IF v_scoped THEN
     PERFORM klasse_private.class_organization_assert_scope(v_escola_id,p_turma_origem_id,p_turma_destino_id,p_ano_letivo_id,NULL);
+    PERFORM klasse_private.class_organization_assert_execution(v_escola_id,p_turma_origem_id,p_turma_destino_id,'batch');
   END IF;
   -- Mesmo padrão de bloqueio da RPC individual (UUID crescente).
   -- Impede concorrência entre transferências que sigam esse contrato.
@@ -431,6 +450,7 @@ BEGIN
  THEN RAISE EXCEPTION 'DATA: Escolha uma turma de destino diferente.'; END IF;
  IF v_scoped THEN
    PERFORM klasse_private.class_organization_assert_scope(v_escola,v_observed.turma_id,p_turma_destino_id,v_observed.session_id,v_observed.aluno_id);
+   PERFORM klasse_private.class_organization_assert_execution(v_escola,v_observed.turma_id,p_turma_destino_id,'class');
  END IF;
  PERFORM 1 FROM public.turmas t
  WHERE t.escola_id=v_escola AND t.id IN (v_observed.turma_id,p_turma_destino_id)
@@ -774,7 +794,7 @@ GRANT EXECUTE ON FUNCTION public.klasse_archive_class_v1(uuid,uuid,text) TO auth
 CREATE FUNCTION public.klasse_class_organization_preview_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE y public.anos_letivos%ROWTYPE; src public.turmas%ROWTYPE; dst public.turmas%ROWTYPE; m public.matriculas%ROWTYPE;
- v_items jsonb; v_n integer; v_count integer; v_occupied integer; v_evidence boolean:=false; v_blockers text[]:='{}'; v_year uuid:=p_year;
+ v_items jsonb; v_revision text; v_n integer; v_count integer; v_occupied integer; v_evidence boolean:=false; v_blockers text[]:='{}'; v_year uuid:=p_year;
 BEGIN
  IF NOT klasse_private.class_organization_allowed(p_school) THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Operação académica indisponível.'; END IF;
  IF p_kind IS NULL OR p_kind NOT IN ('individual','class','batch') OR (p_student IS NULL)=(p_source IS NULL)
@@ -809,6 +829,8 @@ BEGIN
    AND cc_security.allowed_turma(p_school,t.id,t.ano_letivo) ORDER BY t.nome,t.id LIMIT 201) t
  LEFT JOIN public.classes c ON c.id=t.classe_id AND c.escola_id=p_school;
  IF v_n>200 THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Há demasiadas turmas para esta operação. Refine a organização da oferta.'; END IF;
+ SELECT md5(coalesce(string_agg(e.id::text||':'||coalesce(extract(epoch FROM e.updated_at)::text,''),',' ORDER BY e.id),'')||':'||src.id::text||':'||coalesce(p_target::text,'')||':'||y.id::text||':'||p_kind)
+ INTO v_revision FROM public.matriculas e WHERE e.escola_id=p_school AND e.turma_id=src.id AND e.session_id=y.id AND e.ativo AND e.status='ativo' AND (p_kind='batch' OR e.id=m.id);
  IF p_target IS NULL THEN
    RETURN jsonb_build_object('ok',true,'items',v_items,'turma_atual_id',src.id,'matricula_id',m.id,'ano_letivo_id',y.id,'ano_letivo',y.ano,'total',v_count);
  END IF;
@@ -831,9 +853,45 @@ BEGIN
    'requer_conciliacao_academica',v_evidence,'lotada',coalesce(dst.capacidade_maxima,0)<v_occupied+(CASE WHEN p_kind='batch' THEN v_count ELSE 1 END),
    'vagas_restantes',greatest(0,coalesce(dst.capacidade_maxima,0)-v_occupied),'mudanca_turno',src.turno IS DISTINCT FROM dst.turno,
    'requer_confirmacao_historico',p_kind='class','avisos',CASE WHEN p_kind='class' THEN jsonb_build_array('A correcção preserva os registos anteriores; a sincronização de propinas segue as regras existentes.') ELSE '[]'::jsonb END,
-   'total',CASE WHEN p_kind='batch' THEN v_count ELSE 1 END,'matricula_id',m.id,'turma_atual_id',src.id,'ano_letivo_id',y.id,'ano_letivo',y.ano);
+   'revision',v_revision,'total',CASE WHEN p_kind='batch' THEN v_count ELSE 1 END,'matricula_id',m.id,'turma_atual_id',src.id,'ano_letivo_id',y.id,'ano_letivo',y.ano);
 END $$;
 REVOKE ALL ON FUNCTION public.klasse_class_organization_preview_v1(uuid,uuid,uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.klasse_class_organization_preview_v1(uuid,uuid,uuid,uuid,uuid,text) TO authenticated;
 
+-- One execution entrypoint for the confirmed preview. Locks before re-reading
+-- revision; the legacy canonical writer performs the actual mutations.
+CREATE FUNCTION public.klasse_class_organization_apply_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text,p_revision text,p_reason text,p_confirm boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
+DECLARE plan jsonb; n integer; ret uuid; expected uuid; result jsonb;
+BEGIN
+ IF p_kind IS NULL OR p_kind NOT IN ('individual','class','batch') OR p_target IS NULL OR p_target=p_source
+ OR p_revision IS NULL OR p_revision !~ '^[0-9a-f]{32}$' OR length(coalesce(btrim(p_reason),'')) NOT BETWEEN 10 AND 300
+ OR (p_kind='class' AND p_confirm IS DISTINCT FROM true)
+ THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='Confirme a operação e indique o motivo.'; END IF;
+ PERFORM klasse_private.class_organization_assert_scope(p_school,p_source,p_target,p_year,p_student);
+ PERFORM 1 FROM public.turmas WHERE escola_id=p_school AND id IN(p_source,p_target) ORDER BY id FOR UPDATE;
+ GET DIAGNOSTICS n=ROW_COUNT;
+ IF n<>2 THEN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='Turmas indisponíveis.'; END IF;
+ PERFORM 1 FROM public.matriculas e WHERE e.escola_id=p_school AND e.session_id=p_year AND e.turma_id=p_source AND e.ativo AND e.status='ativo'
+  AND (p_kind='batch' OR e.aluno_id=p_student) ORDER BY e.id FOR UPDATE;
+ plan:=public.klasse_class_organization_preview_v1(p_school,p_year,p_student,CASE WHEN p_kind='batch' THEN p_source ELSE NULL END,p_target,p_kind);
+ IF plan->>'turma_atual_id' IS DISTINCT FROM p_source::text OR plan->>'revision' IS DISTINCT FROM p_revision
+ THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='A turma ou matrícula mudou. Reveja a transferência.'; END IF;
+ IF plan->>'allow' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='A operação não é elegível. Reveja a prévia.'; END IF;
+ INSERT INTO klasse_private.class_organization_nonce_v1(tx,actor,school,source,target,kind)
+ VALUES(txid_current(),auth.uid(),p_school,p_source,p_target,p_kind);
+ IF p_kind='batch' THEN
+   result:=public.transferir_turma_em_lote(p_source,p_target,p_year,p_reason);
+ ELSE
+   expected:=(plan->>'matricula_id')::uuid;
+   IF p_kind='class' THEN ret:=public.retificar_classe_matricula(expected,p_target,p_reason,p_confirm);
+   ELSE ret:=public.transferir_aluno_turma(expected,p_target,p_reason); END IF;
+   IF ret IS DISTINCT FROM expected THEN RAISE EXCEPTION 'CLASS_ORGANIZATION_INVALID_WRITE_RESULT'; END IF;
+   result:=jsonb_build_object('matricula_id',ret,'transferred',1,'target_turma_id',p_target);
+ END IF;
+ DELETE FROM klasse_private.class_organization_nonce_v1 WHERE tx=txid_current() AND actor=auth.uid();
+ RETURN result;
+END $$;
+REVOKE ALL ON FUNCTION public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean) TO authenticated;
 COMMIT;
