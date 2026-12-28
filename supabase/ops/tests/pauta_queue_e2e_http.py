@@ -133,8 +133,10 @@ try:
  # disposable DB and real signed DP session, while a component is missing.
  label=sql(f"SELECT coalesce(nullif(turma_codigo,''),nome) FROM public.turmas WHERE escola_id='{school}' AND id='{classes[0]}'")
  assert label
+ scope=json_result(supa('/rest/v1/escolas?select=id,slug&id=eq.'+school,token=token,key=anon,method='GET'),200)
+ assert len(scope)==1 and scope[0]['id']==school and scope[0]['slug'].startswith('pauta-qa-'), 'real actor must be able to resolve school slug'
  subprocess.run(["node",os.path.join(os.environ["GITHUB_WORKSPACE"],"supabase/ops/tests/pauta_queue_e2e_browser.mjs")],
-  input=json.dumps({"app":app,"school":school,"year":year,"period":period,"turma":classes[0],"label":label,"cookie":cookie}),
+  input=json.dumps({"app":app,"school":school,"slug":scope[0]["slug"],"year":year,"period":period,"turma":classes[0],"label":label,"cookie":cookie}),
   text=True,check=True)
 finally:
  escaped=removed.replace("'","''")

@@ -8,7 +8,8 @@ import { join } from "node:path";
 const chunks=[];
 for await(const chunk of process.stdin) chunks.push(chunk);
 const input=JSON.parse(Buffer.concat(chunks).toString("utf8"));
-const {app,school,year,period,turma,label,cookie}=input;
+const {app,school,slug,year,period,turma,label,cookie}=input;
+assert.match(slug,/^pauta-qa-[a-f0-9]{12}$/);
 assert.equal(new URL(app).origin,"http://localhost:3100","disposable app only");
 for(const id of [school,year,period,turma]) assert.match(id,/^[a-f0-9-]{36}$/);
 assert(process.env.RUNNER_TEMP,"CI-only browser");
@@ -31,7 +32,7 @@ try{
   const u=new URL(r.url());
   if(u.origin===app && u.pathname.startsWith("/api/")) requests.push([u.pathname,r.status()]);
  });
- const href=app+"/escola/"+school+"/direccao?"+new URLSearchParams({area:"documentos",ano_letivo_id:year});
+ const href=app+"/escola/"+slug+"/direccao?"+new URLSearchParams({area:"documentos",ano_letivo_id:year});
  try{
   const res=await page.goto(href,{waitUntil:"domcontentloaded",timeout:120000});
   assert.equal(res?.status(),200,"Director portal must load");

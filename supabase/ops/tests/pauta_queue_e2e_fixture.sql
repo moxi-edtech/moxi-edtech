@@ -2,6 +2,9 @@
 -- Add the real FK identities required by PostgREST embedding and two known
 -- synthetic rosters. No test writes a job, official PDF or success state.
 BEGIN;
+-- Real institutional routing resolves id and slug; the reduced API fixture had no slug.
+ALTER TABLE public.escolas ADD COLUMN IF NOT EXISTS slug text;
+UPDATE public.escolas SET slug='pauta-qa-'||right(id::text,12) WHERE slug IS NULL;
 ALTER TABLE public.profiles ADD COLUMN current_escola_id uuid, ADD COLUMN created_at timestamptz DEFAULT now();
 ALTER TABLE public.turmas ADD COLUMN diretor_turma_id uuid;
 ALTER TABLE public.turmas ADD FOREIGN KEY(curso_id) REFERENCES public.cursos(id), ADD FOREIGN KEY(classe_id) REFERENCES public.classes(id);

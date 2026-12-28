@@ -150,7 +150,7 @@ jobs:
               for line in p.read_text(errors="replace").splitlines()[-200:]:
                   if "code:" in line and ("UNCLASSIFIED" in line or "DOCUMENT_BATCH" in line or re.search(r"code: '[A-Z0-9]{5}'",line)):
                       print(line.strip())
-                  for pattern in (r"Module not found: Can't resolve '[^']+'",r"Error: [A-Z_]{5,100}",r"HTTP [0-9]{3}",r" (?:GET|POST|PUT) /api/[a-zA-Z0-9_./-]+ [0-9]{3}",r"\[documents-batch\] item generation failed"):
+                  for pattern in (r"Module not found: Can't resolve '[^']+'",r"Error: [A-Z_]{5,100}",r"HTTP [0-9]{3}",r" (?:GET|POST|PUT) /(?:api|escola)/[a-zA-Z0-9_./-]+(?:\?[^ ]+)? [0-9]{3}",r"\[documents-batch\] item generation failed"):
                       match=re.search(pattern,line)
                       if match: print(match.group(0))
           PY
