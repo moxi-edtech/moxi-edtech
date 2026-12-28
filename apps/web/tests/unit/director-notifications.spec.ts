@@ -162,3 +162,38 @@ test("professores: um plano por professor com pendência, resto fica de fora", (
   assert.equal(plans[0].to, "p1@escola.ao");
 });
 
+
+test("director: prazo prorrogado reabre o marco sem duplicar a mesma janela", () => {
+  const args = { ...base, gateEnabled: true, preference: { enabled: true, cadence: "alerta_prazo" as const },
+    todayLuanda: "2026-12-28" };
+  const plan = (prazo: string, today = args.todayLuanda) => planDirectorDigest({
+    ...args, todayLuanda: today, gradeLaunch: { ...base.gradeLaunch, prazo_efectivo_em: prazo },
+  });
+  const newDeadline = plan("2026-12-30T23:00:00.000Z");
+  const oldDeadline = plan("2026-12-28T23:00:00.000Z","2026-12-26");
+  assert.equal(newDeadline.send,true);
+  assert.match(newDeadline.idempotencyKey!, /:3d:prazo:2026-12-30T23:00:00.000Z$/);
+  assert.notEqual(newDeadline.idempotencyKey,oldDeadline.idempotencyKey);
+  assert.equal(newDeadline.idempotencyKey,plan("2026-12-30T23:00:00.000Z","2026-12-27").idempotencyKey);
+  assert.notEqual(newDeadline.idempotencyKey,plan("2026-12-30T23:00:00.000Z","2026-12-29").idempotencyKey);
+  assert.ok(newDeadline.previousDeadline?.keys.includes(newDeadline.legacyIdempotencyKey!));
+});
+
+test("director: recibos legados anteriores, fila em curso e o novo prazo", async () => {
+  const { excludeClaimedGradeDeadlineActions } = await import("../../src/lib/notificacoes/grade-deadline-action");
+  const plan = planDirectorDigest({ ...base, gateEnabled:true,
+    preference:{enabled:true,cadence:"alerta_prazo"}, todayLuanda:"2026-12-28",
+    gradeLaunch:{...gl,prazo_efectivo_em:"2026-12-30T23:00:00.000Z"} });
+  const action = {kind:"email" as const,idempotencyKey:plan.idempotencyKey!,
+    legacyIdempotencyKey:plan.legacyIdempotencyKey!, previousDeadline:plan.previousDeadline,
+    to:"direccao@example.invalid",subject:"s",text:"t"};
+  const legacy = plan.previousDeadline!.keys[0];
+  const run = (receipt: {key:string;createdAt?:string;effectiveDeadline?:string;status?:string}) =>
+    excludeClaimedGradeDeadlineActions([action],async keys=>keys.includes(receipt.key)?[receipt]:[]);
+  assert.equal((await run({key:legacy,createdAt:"2026-12-24T06:00:00Z",status:"sent"})).length,1);
+  assert.equal((await run({key:legacy,createdAt:"2026-12-28T06:00:00Z",status:"sent"})).length,0);
+  assert.equal((await run({key:legacy,createdAt:"2026-12-28T06:00:00Z",effectiveDeadline:"2026-12-27T23:00:00Z",status:"sent"})).length,1);
+  assert.equal((await run({key:legacy,createdAt:"2026-12-24T06:00:00Z",status:"pending"})).length,0);
+  assert.equal((await run({key:legacy})).length,0);
+  assert.equal((await run({key:action.idempotencyKey})).length,0);
+});

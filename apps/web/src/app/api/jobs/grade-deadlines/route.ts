@@ -110,9 +110,11 @@ async function runJob(req: Request) {
 
   const todayLuanda = luandaToday();
   const weekdayLuanda = new Date(`${todayLuanda}T12:00:00Z`).getUTCDay();
+  const started = Date.now();
   let accoes = 0;
   const escolas: Array<{ escola_id: string; accoes: number; erro?: string }> = [];
 
+  console.info("grade_deadline_job_start", { dia: todayLuanda, escolas: gates?.length ?? 0 });
   for (const gate of gates ?? []) {
     const escolaId = String(gate.escola_id);
     try {
@@ -217,12 +219,12 @@ async function runJob(req: Request) {
         if (claimsError) throw new Error("grade_deadline_claims_unavailable");
         // Consultar apenas eventos candidatos (inclusive enqueue cujo claim
         // falhou), sem ler corpo, destinatários ou histórico não relacionado.
-        const professorKeys = keys.filter(key => key.startsWith("professor-digest:"));
-        const { data: queued, error: queuedError } = professorKeys.length
+        const emailKeys = keys.filter(key => key.startsWith("professor-digest:") || key.startsWith("director-digest:"));
+        const { data: queued, error: queuedError } = emailKeys.length
           ? await admin.from("outbox_events")
               .select("idempotency_key, created_at, status, effective_deadline:payload->report->>prazoEfectivoEm")
               .eq("escola_id", escolaId).eq("event_type", "grade_deadline_digest_email")
-              .in("idempotency_key", professorKeys)
+              .in("idempotency_key", emailKeys)
           : { data: [], error: null };
         if (queuedError) throw new Error("grade_deadline_claims_unavailable");
         const queuedKeys = new Set((queued ?? []).map((r: any) => String(r.idempotency_key)));
@@ -249,6 +251,11 @@ async function runJob(req: Request) {
       const optInNow = new Set((prefsNow ?? [])
         .filter((p: any) => p.enabled === true).map((p: any) => String(p.user_id)));
       const allowed = filterCurrentlyOptedIn(actions, optInNow);
+      console.info("grade_deadline_school_plan", {
+        escola_id: escolaId, dia: todayLuanda, prazo: snapshot?.prazo_efectivo_em ?? null,
+        planeadas: planned.length, deduplicadas: planned.length - actions.length,
+        consentimento_removido: actions.length - allowed.length, elegiveis: allowed.length,
+      });
 
       // Enqueue antes do claim: se o enqueue falhar, a chave não fica
       // reivindicada e a próxima execução tenta outra vez; se o claim
@@ -317,6 +324,10 @@ async function runJob(req: Request) {
     }
   }
 
+  console.info("grade_deadline_job_finish", {
+    dia: todayLuanda, accoes, duracao_ms: Date.now() - started,
+    escolas: escolas.map(({ escola_id, accoes, erro }) => ({ escola_id, accoes, erro: erro ?? null })),
+  });
   return NextResponse.json({ ok: true, escolas, accoes });
 }
 

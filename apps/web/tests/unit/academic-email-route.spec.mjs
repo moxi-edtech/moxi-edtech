@@ -178,6 +178,23 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     f=globalThis.__qa918=fixture({claimed:[`director-digest:${school}:${dg}:1:alerta_prazo:3d`]});
     await job(request("/api/jobs/grade-deadlines"));
     assert.ok(f.enqueued.every(e=>e.payload.recipientUserId!==dg));
+    // Direcção: o aviso de um prazo anterior não consome o marco do novo.
+    const directorLegacy=`director-digest:${school}:${dg}:qa-term:alerta_prazo:3d`;
+    for(const [receipt,expectDirector] of [
+      [{created_at:"2026-12-20T06:00:00.000Z",status:"sent"},true],
+      [{created_at:now,effective_deadline:"2026-12-25T23:00:00.000Z",status:"sent"},true],
+      [{created_at:now,effective_deadline:deadline,status:"sent"},false],
+      [{created_at:now,effective_deadline:"2026-12-25T23:00:00.000Z",status:"pending"},false],
+      [{created_at:now,status:"sent"},false],
+    ]){
+      f=globalThis.__qa918=fixture({queued:[{idempotency_key:directorLegacy,...receipt}]});
+      await job(request("/api/jobs/grade-deadlines"));
+      assert.equal(f.enqueued.some(e=>e.payload.recipientUserId===dg),expectDirector);
+    }
+    // Enqueue anterior com a nova chave (claim perdido) não pode duplicar.
+    f=globalThis.__qa918=fixture({queued:[{idempotency_key:original.idempotencyKey,created_at:now,status:"sent"}]});
+    await job(request("/api/jobs/grade-deadlines"));
+    assert.ok(f.enqueued.every(e=>e.payload.recipientUserId!==dg));
     f=globalThis.__qa918=fixture({enqueueNull:true});
     await job(request("/api/jobs/grade-deadlines"));
     assert.equal(f.claims.filter(c=>c.kind==="email").length,0);

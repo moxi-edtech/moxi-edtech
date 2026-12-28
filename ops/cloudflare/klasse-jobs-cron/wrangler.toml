@@ -1,0 +1,15 @@
+name = "klasse-jobs-cron"
+main = "worker.mjs"
+compatibility_date = "2025-06-01"
+
+[triggers]
+crons = ["0 6 * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true

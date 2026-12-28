@@ -1,6 +1,6 @@
 import type { SetupGradeLaunchSnapshot } from "../setupStateContract";
 import { academicDaysToDeadline, academicSubject } from "./academic-email-report";
-import { formatTurmaNomeCompleto, type ProfessorPendencia } from "./professor-digest";
+import { formatTurmaNomeCompleto, professorDeadlineMarco, type ProfessorDigestPlan, type ProfessorPendencia } from "./professor-digest";
 
 /**
  * Digest por e-mail aos directores — desenho gated, desligado por omissão.
@@ -22,6 +22,7 @@ export type DirectorDigestPlan = {
   reason: "gate_off" | "opt_out" | "sem_pendencias" | "fora_da_janela" | "enviar";
   idempotencyKey: string | null;
   legacyIdempotencyKey: string | null;
+  previousDeadline?: ProfessorDigestPlan["previousDeadline"];
   subject: string | null;
   text: string | null;
 };
@@ -55,14 +56,27 @@ export function planDirectorDigest(args: {
   if (cadence === "semanal" && args.weekdayLuanda !== 1) return no("fora_da_janela");
   if (cadence === "alerta_prazo" && (days === null || days > 7)) return no("fora_da_janela");
 
-  // Idempotência: um digest por destinatário/escola/trimestre/dia (alerta: por marco de prazo).
-  const marco = cadence === "alerta_prazo"
-    ? (days !== null && days < 0 ? "expirado" : days === 0 ? "hoje" : days !== null && days <= 1 ? "1d" : days !== null && days <= 3 ? "3d" : "7d")
-    : args.todayLuanda;
-  const legacyIdempotencyKey = `director-digest:${args.escolaId}:${args.destinatarioId}:${gl.trimestre}:${cadence}:${marco}`;
-  const idempotencyKey = gl.periodo_id
-    ? `director-digest:${args.escolaId}:${args.destinatarioId}:${gl.periodo_id}:${cadence}:${marco}`
-    : legacyIdempotencyKey;
+  // Alertas: por prazo efectivo e marco, não só por trimestre.
+  // Diário/semanal mantêm a identidade por dia (não reenviar no mesmo dia).
+  const deadlineMarco = days === null ? null : professorDeadlineMarco(days);
+  const marco = cadence === "alerta_prazo" ? deadlineMarco : args.todayLuanda;
+  if (!marco) return no("fora_da_janela");
+  const prefix = `director-digest:${args.escolaId}:${args.destinatarioId}`;
+  const legacyIdempotencyKey = `${prefix}:${gl.trimestre}:${cadence}:${marco}`;
+  const periodKey = `${prefix}:${gl.periodo_id ?? gl.trimestre}:${cadence}:${marco}`;
+  let idempotencyKey = periodKey;
+  let previousDeadline: DirectorDigestPlan["previousDeadline"];
+  if (cadence === "alerta_prazo") {
+    const effectiveDeadline = gl.prazo_efectivo_em;
+    if (!effectiveDeadline || !deadlineMarco) return no("fora_da_janela");
+    const deadlineInstant = new Date(effectiveDeadline);
+    if (!Number.isFinite(deadlineInstant.getTime())) return no("fora_da_janela");
+    idempotencyKey = `${periodKey}:prazo:${deadlineInstant.toISOString()}`;
+    previousDeadline = {
+      keys: [...new Set([periodKey, legacyIdempotencyKey])],
+      effectiveDeadline, marco: deadlineMarco,
+    };
+  }
   const prazo = days === null ? ""
     : days < 0 ? ` O prazo terminou há ${-days} ${-days === 1 ? "dia" : "dias"}.`
     : days === 0 ? " O prazo termina hoje."
@@ -102,6 +116,7 @@ export function planDirectorDigest(args: {
     reason: "enviar",
     idempotencyKey,
     legacyIdempotencyKey,
+    previousDeadline,
     subject: academicSubject({
       audience: "direccao",
       trimestre: gl.trimestre,
