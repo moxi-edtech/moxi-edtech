@@ -607,6 +607,7 @@ function SecretariaNotasContent({schoolId,individual,classScope,embedded,onSaved
           onDataChange={setLiveRows}
           onSaveError={(error) => setSaveError(error instanceof Error ? error.message : "Não foi possível guardar as notas.")}
           showIsento={!pedagogical}
+          showCompleteness={Boolean(classScope)}
           componentesAtivos={pautaComponentes}
           averageMode={pautaAverageMode}
           trimestre={periodoNumero}
