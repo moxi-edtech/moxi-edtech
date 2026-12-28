@@ -65,6 +65,13 @@ DO \$\$ BEGIN
  OR EXISTS(SELECT 1 FROM klasse_private.class_organization_nonce_v1)
  OR EXISTS(SELECT 1 FROM public.balcao_pauta_turma_correction_nonce)
  THEN RAISE EXCEPTION 'Concurrent writer parity failed'; END IF;
+ IF to_regclass('internal.academic_class_membership_events_v1') IS NOT NULL THEN
+   IF (SELECT count(*) FROM internal.academic_class_membership_events_v1 e WHERE e.school_id='$school')<>129
+      OR (SELECT count(*) FROM internal.academic_class_membership_events_v1 e WHERE e.school_id='$school'
+        AND e.source_class_id='$source' AND e.target_class_id='$target' AND e.student_id IN('$student1','$student2')
+        AND e.confirmed_revision IN('$rev1','$rev2'))<>1
+   THEN RAISE EXCEPTION 'Concurrent temporal membership parity failed'; END IF;
+ END IF;
 END \$\$;
 SELECT 'CLASS_ORGANIZATION_CONCURRENT_LAST_SEAT_OK';
 SQL
