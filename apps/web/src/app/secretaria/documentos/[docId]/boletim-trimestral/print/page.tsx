@@ -75,7 +75,7 @@ export default async function BoletimTrimestralPrintPage({
   if (typeof snapshot.turma_id === "string") {
     const { data: turmaDisciplinas } = await supabase
       .from("turma_disciplinas")
-      .select("id, curso_matriz(disciplina_id, disciplinas_catalogo(nome))")
+      .select("id, curso_matriz(disciplina_id, disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome))")
       .eq("escola_id", doc.escola_id)
       .eq("turma_id", snapshot.turma_id);
     disciplinas = (turmaDisciplinas || []).map((row) => {

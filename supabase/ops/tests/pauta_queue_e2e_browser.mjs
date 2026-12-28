@@ -44,7 +44,12 @@ try{
   await row.waitFor({state:"visible",timeout:90000});
   assert.equal(await row.count(),1,"own class exactly once for the selected trimester");
   await row.getByRole("button",{name:"Conferência",exact:true}).waitFor({state:"visible",timeout:60000});
-  assert.equal(await page.getByLabel("Mostrar apenas turmas sem pendências").isChecked(),false);
+  assert.equal(await page.getByRole("group",{name:"Filtrar turmas por estado"}).getByRole("button",{name:/Todas/}).getAttribute("aria-pressed"),"true");
+  const search=page.getByRole("searchbox",{name:"Pesquisar turma ou curso"});
+  await search.fill("___turma_inexistente___");
+  await row.waitFor({state:"hidden"});
+  await search.fill("");
+  await row.waitFor({state:"visible"});
   assert(await row.getByRole("checkbox").isEnabled(),"quarterly official selection accepts pending students");
   async function getPdf(button,mode){
    const locator=row.getByRole("button",{name:button,exact:true});

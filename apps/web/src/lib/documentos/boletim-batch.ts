@@ -143,7 +143,7 @@ export async function runBoletimBatch(input: {
     readAllExact<Row>((from, to) =>
       supabase
         .from('turma_disciplinas')
-        .select('id, conta_para_media_med, curso_matriz(disciplina_id, disciplinas_catalogo(nome))', { count: 'exact' })
+        .select('id, conta_para_media_med, curso_matriz(disciplina_id, disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome))', { count: 'exact' })
         .eq('escola_id', escolaId)
         .eq('turma_id', turma.id)
         .order('id', { ascending: true })

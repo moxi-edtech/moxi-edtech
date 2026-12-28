@@ -133,7 +133,8 @@ GRANT EXECUTE ON FUNCTION public.user_has_role_in_school(uuid,text[]) TO authent
 ALTER TABLE public.turmas ADD COLUMN diretor_turma_id uuid;
 ALTER TABLE public.turmas ADD FOREIGN KEY(curso_id) REFERENCES public.cursos(id), ADD FOREIGN KEY(classe_id) REFERENCES public.classes(id);
 ALTER TABLE public.curso_matriz ADD COLUMN avaliacao_mode text, ADD COLUMN avaliacao_modelo_id uuid, ADD COLUMN avaliacao_disciplina_id uuid, ADD COLUMN obrigatoria boolean DEFAULT true, ADD COLUMN grupo_opcao_turma text;
-ALTER TABLE public.curso_matriz ADD FOREIGN KEY(disciplina_id) REFERENCES public.disciplinas_catalogo(id);
+ALTER TABLE public.curso_matriz ADD CONSTRAINT curso_matriz_disciplina_id_fkey FOREIGN KEY(disciplina_id) REFERENCES public.disciplinas_catalogo(id) ON DELETE RESTRICT;
+ALTER TABLE public.curso_matriz ADD CONSTRAINT curso_matriz_avaliacao_disciplina_fk FOREIGN KEY(avaliacao_disciplina_id) REFERENCES public.disciplinas_catalogo(id) ON DELETE SET NULL;
 ALTER TABLE public.turma_disciplinas ADD COLUMN avaliacao_modelo_snapshot jsonb;
 ALTER TABLE public.turma_disciplinas ADD UNIQUE(id), ADD FOREIGN KEY(curso_matriz_id) REFERENCES public.curso_matriz(id);
 ALTER TABLE public.matriculas ADD FOREIGN KEY(aluno_id) REFERENCES public.alunos(id);
