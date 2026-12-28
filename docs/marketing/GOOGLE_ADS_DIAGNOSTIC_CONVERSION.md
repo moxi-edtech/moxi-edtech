@@ -15,3 +15,9 @@ Referências oficiais: https://support.google.com/google-ads/answer/6386790 e ht
 ## Evidência 27/12
 - CI do head 7e6dd8f6: três workflows aprovados. 11/11 testes e typecheck locais repetidos.
 - HTTP_QA_OK: Next dev local com RPC fictícia. As duas páginas de confirmação rejeitam URL directa; falha upstream 502 sem recibo; dois pedidos fictícios persistidos no mock, reenvio conserva transaction_id, intents separados e UTM limitada. Sem tráfego Google/CRM real. Navegador local Chromium ausente; validação visual e Tag Assistant pendentes.
+
+## Atribuição e qualificação — 28/12
+- `www.klasse.ao` passa a ser redireccionado em `apps/landing/middleware.ts`. O `redirects()` do vinext 1.4.7 descarta a query string em destinos externos, e com ela o `gclid`/UTM. Os redirects de `admissoes`, `ativar-acesso` e `influencers` para `app.klasse.ao` têm a mesma limitação e não foram alterados.
+- `gad_campaignid` e `gad_source` entram na allowlist. A campanha segue entre páginas do site só pelo URL, sem armazenamento.
+- `/demonstracao` é o único formulário de pedidos. O formulário da página inicial gravava em `onboarding_leads`, tabela inexistente em produção, e foi retirado com a respectiva API.
+- Perfil do pedido (tipo de escola, faixa de alunos, província, função) em `marketing_leads.metadata_json.perfil`, sem alteração de esquema nem da RPC. A ficha do CRM mostra origem, perfil e contactos repetidos.

@@ -102,7 +102,7 @@ export function PortalsSection() {
             <ul>
               {portal.points.map((point) => <li key={point}>{point}</li>)}
             </ul>
-            <a className={styles.cta} href="#onboarding">Pedir demonstração</a>
+            <a className={styles.cta} href="/demonstracao">Pedir demonstração</a>
             <p className={styles.note}>Ecrãs do KLASSE, com dados de exemplo.</p>
           </div>
         </div>

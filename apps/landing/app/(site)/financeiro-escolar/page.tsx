@@ -10,7 +10,7 @@ export default function FinanceiroEscolarPage() {
       scene="fecho-caixa"
       title="Gestão financeira escolar em Angola"
       lead={<><strong>O operador declara primeiro. O sistema confere depois.</strong>Cada recebimento fica ligado ao aluno, e as diferenças de caixa aparecem no próprio dia.</>}
-      actions={<><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      actions={<><a className="btn-p" href="/demonstracao">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
       rowsTitle="Saiba o que entrou e o que falta entrar"
       rows={[
         { title: 'Fecho de caixa', text: 'O operador declara o valor de cada meio de pagamento. Só depois vê o valor do sistema e a diferença.' },

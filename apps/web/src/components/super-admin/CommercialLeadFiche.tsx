@@ -9,6 +9,8 @@ import SchoolPortalLinks from "./SchoolPortalLinks";
 import CommercialDocuments from "./CommercialDocuments";
 import { angolaDateTimeInput,parseAngolaDateTimeInput,type SchoolImplementation } from "@/lib/crm/school-implementation";
 import SchoolMessages from "./SchoolMessages";
+import LeadRequestSummary from "./LeadRequestSummary";
+import type { LeadRequest,RelatedLead } from "@/lib/crm/lead-request";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { useWorkspaceGuard } from "./workspace-navigation";
 import { CRM_PRESET_OPTIONS,crmLevels,proposalStatuses,crmCommercialSchema } from "@/lib/crm/commercial-fiche";
@@ -53,6 +55,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
  const [proposals,setProposals]=useState<Proposal[]>([]);
  const [implementation,setImplementation]=useState<SchoolImplementation|null>(null);
  const [implementationUnavailable,setImplementationUnavailable]=useState(false);
+ const [origin,setOrigin]=useState<{request:LeadRequest|null;related:RelatedLead[];unavailable:boolean}>({request:null,related:[],unavailable:false});
  const [followUp,setFollowUp]=useState(false);
  const [loading,setLoading]=useState(true);
  const [busy,setBusy]=useState(false);
@@ -77,7 +80,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
     if(!current())return;
     if(!r.ok){if(!silent||r.status===401||r.status===403||r.status===404)setLead(null);setError(p.error||"Não foi possível carregar.");return;}
     if(silent&&(hasDraft.current||lock.current))return;
-    setError("");setLead(p.lead);setHistory(p.history);setPayments(p.payments??[]);setProposals(p.proposals??[]);setImplementation(p.implementation??null);setImplementationUnavailable(p.implementationUnavailable===true);setDirty(false);
+    setError("");setLead(p.lead);setHistory(p.history);setPayments(p.payments??[]);setProposals(p.proposals??[]);setImplementation(p.implementation??null);setOrigin({request:p.leadRequest??null,related:p.relatedLeads??[],unavailable:p.leadRequestUnavailable===true});setImplementationUnavailable(p.implementationUnavailable===true);setDirty(false);
    }catch{if(current()){if(!silent)setLead(null);setError("Não foi possível carregar a ficha.");}}
    finally{if(current()&&!silent)setLoading(false);}
  },[endpoint]);
@@ -145,6 +148,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
    {!lead.onboarding_request_id&&!lead.archived_at&&lead.etapa!=="perdido"&&<div className="mb-4"><button type="button" className={primary} disabled={busy||dirty||followUp||!!file||!!note.trim()} onClick={()=>void post("prepare_intake",{},()=>setTab("implementacao"))}><Plus size={16}/>Criar portal de acompanhamento</button></div>}
    <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["pagamentos","Pagamentos"],["documentos",pendingDocuments>0?"Documentos ("+pendingDocuments+")":"Documentos"],["implementacao","Implementação"],["historico","Histórico"],["mensagens",unreadMessages>0?"Mensagens ("+unreadMessages+")":"Mensagens"]] as const).filter(([k])=>(k!=="mensagens"||!!implementation)&&(k!=="documentos"||!!lead.onboarding_request_id)).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty||followUp||documentBusy||documentDirty} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
    {lead.archived_at&&<p className="mb-3 text-sm text-muted-foreground">Lead arquivado — restaure na lista para editar.</p>}
+   {!followUp&&tab==="ficha"&&<LeadRequestSummary {...origin}/>}
    {!followUp&&tab==="ficha"&&implementation&&<div className="mb-4"><SchoolIntakeReview key={implementation.id} id={implementation.id} expanded disabled={!!lead.archived_at||dirty||busy||!!file||!!note.trim()} onReviewed={()=>{if(!lock.current&&!hasDraft.current)void load(undefined,true);onChanged();}}/></div>}
    {!followUp&&tab==="ficha"&&implementationUnavailable&&<p role="status" className="mb-3 text-sm text-muted-foreground">Não foi possível carregar as informações da escola. <button type="button" className={secondary} disabled={dirty||busy} onClick={()=>void load()}>Actualizar</button></p>}
    {!followUp&&tab==="ficha"&&<form key={lead.updated_at??lead.id} onChange={()=>{hasDraft.current=true;setDirty(true);}} onSubmit={save} className="space-y-5 text-sm">
@@ -152,7 +156,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
      <legend className="mb-2 font-semibold text-klasse-green">Dados comerciais registados</legend>
      {input("nome_escola","Escola",lead.nome_escola,"text",true)}{input("nome_contacto","Responsável",lead.nome_contacto)}
      {input("telefone","Telefone",lead.telefone,"tel")}{input("email","E-mail",lead.email,"email")}
-     {select("segmento","Tipo de escola",lead.segmento,{privada:"Privada",publica:"Pública",comparticipada:"Comparticipada"})}
+     {select("segmento","Tipo de escola",lead.segmento??origin.request?.segmento??null,{privada:"Privada",publica:"Pública",comparticipada:"Comparticipada"})}
      {input("alunos_estimados","Alunos estimados",lead.alunos_estimados,"number",true)}
     </fieldset>
     <fieldset disabled={busy||readonly} className="grid gap-3 sm:grid-cols-2">

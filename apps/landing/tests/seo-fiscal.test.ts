@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { pageMetadata, publicPages, SITE_URL } from '../app/data/seo'
 import { FISCAL_MONTHLY_KZ, FISCAL_PRICE_LABEL, fiscalPlanContact, planQuote } from '../app/data/fiscal-offer'
+import { STUDENT_BANDS } from '../app/lib/lead-profile'
 import sitemap from '../app/sitemap'
 import robots from '../app/robots'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
@@ -76,10 +77,10 @@ test('fiscal interest URL is a contact, not checkout or fiscal activation', () =
   assert.match(annual.searchParams.get('text')!, /Premium \(1750 alunos\).*1\.730\.000 Kz\/ano/)
 })
 
-test('commercial SEO pages use working onboarding target and app URL', () => {
+test('commercial SEO pages use the canonical demo form and app URL', () => {
   for (const path of ['/sistema-de-gestao-escolar','/gestao-de-propinas','/matriculas-escolares','/notas-escolares','/presencas-escolares','/secretaria-escolar','/financeiro-escolar']) {
     const source = readFileSync(new URL('../app/(site)' + path + '/page.tsx', import.meta.url), 'utf8')
-    assert.ok(source.includes('href="/#onboarding"'), path)
+    assert.ok(source.includes('href="/demonstracao"'), path)
     assert.ok(!source.includes('href="/#contacto"'), path)
     assert.ok(!source.includes('href="/login"'), path)
     assert.ok(!source.includes('Intenção de pesquisa'), path)
@@ -134,4 +135,11 @@ test('hero removes the eyebrow without losing the product positioning', () => {
   const data = readFileSync(new URL('../app/data/landing.ts', import.meta.url), 'utf8')
   assert.ok(!hero.includes('hero-eyebrow'))
   assert.match(data, /Uma plataforma de gestão escolar, financeira e fiscal para escolas em Angola/)
+})
+
+test('student bands in the lead forms follow the capacity of the published plans', () => {
+  const [essential, professional, premium] = pricingPlans.map(plan => plan.capacity.alunos)
+  assert.equal(premium, null)
+  assert.deepEqual(STUDENT_BANDS.map(band => band.value), [essential, professional, professional! + 1])
+  assert.deepEqual(STUDENT_BANDS.map(band => band.label), [`Até ${essential}`, `${essential! + 1} a ${professional}`, `Mais de ${professional}`])
 })

@@ -20,7 +20,7 @@ export default function SistemaGestaoEscolarPage() {
       scene="director"
       title="Sistema de gestão escolar, financeira e fiscal em Angola"
       lead="A mesma informação para a direcção, a secretaria, os professores e as famílias."
-      actions={<><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      actions={<><a className="btn-p" href="/demonstracao">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
       rowsTitle="Da matrícula ao fecho do trimestre"
       rows={areas}
     >

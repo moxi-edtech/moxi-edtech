@@ -95,6 +95,74 @@ denied(request_app(route,foreign_cookie,"POST",body))
 denied(request_app(route,cookie,"POST",{**body,"turma_ids":[outside]}))
 assert sql("SELECT count(*) FROM public.pautas_lote_jobs")=="0"
 print("PASS real HTTP negative cases (anonymous, another school, another polo)",flush=True)
+
+# Download conference/model with the same genuine user session before any
+# official job. A PDF read must not create an official artifact or expose
+# another classroom/student, and the direct route must check polo scope.
+def preview_path(t,model=False):
+ return "/api/secretaria/turmas/"+t+"/pauta-geral"+("/modelo" if model else "")+"?escola_id="+school+"&ano_letivo_id="+year+"&periodoLetivoId="+period+"&periodoNumero=1"
+for t,expected,forbidden in [(classes[0],"Aluno QA Alfa","Aluno QA Beta"),(classes[1],"Aluno QA Beta","Aluno QA Alfa")]:
+ status,headers,pdf=request_app(preview_path(t),cookie)
+ assert status==200 and headers.get("Content-Type","").startswith("application/pdf") and pdf.startswith(b"%PDF-"),("conference HTTP",status,pdf.decode(errors="replace")[:400] if status!=200 else "")
+ flat=" ".join(subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode().split())
+ assert expected in flat and forbidden not in flat and "NPP" in flat and "NÃO OFICIAL" in flat,("conference scope",t)
+ row=next(line for line in subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode().splitlines() if expected in " ".join(line.split()))
+ suffix=row.split(expected if expected in row else expected.split()[-1],1)[-1]
+ marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
+ assert marks[-7:]==[12,18,15,12,6,18,12],("conference grades",marks)
+ status,headers,model_pdf=request_app(preview_path(t,True),cookie)
+ assert status==200 and model_pdf.startswith(b"%PDF-"),("model HTTP",status,model_pdf.decode(errors="replace")[:400] if status!=200 else "")
+ text=" ".join(subprocess.check_output(["pdftotext","-layout","-","-"],input=model_pdf).decode().split())
+ assert expected not in text and forbidden not in text and "NÃO OFICIAL" in text and "MODELO" in text
+
+# A missing real component must not stop conference or produce a partial MT.
+removed=sql(f"""WITH removed AS (DELETE FROM public.notas n USING public.avaliacoes a,public.turma_disciplinas td
+ WHERE n.avaliacao_id=a.id AND td.id=a.turma_disciplina_id AND td.turma_id='{classes[0]}'
+ AND td.curso_matriz_id='70000000-0000-4000-8000-000000000002' AND a.tipo='NPT'
+ RETURNING n.*) SELECT to_jsonb(removed)::text FROM removed""")
+assert removed and len(removed.splitlines())==1
+try:
+ status,headers,partial=request_app(preview_path(classes[0]),cookie)
+ assert status==200 and partial.startswith(b"%PDF-")
+ row=next(line for line in subprocess.check_output(["pdftotext","-layout","-","-"],input=partial).decode().splitlines() if "Aluno QA Alfa" in " ".join(line.split()))
+ suffix=row.split("Aluno QA Alfa" if "Aluno QA Alfa" in row else "Alfa",1)[-1]
+ marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
+ assert marks[-5:]==[12,18,15,12,6] and "-" in suffix,("partial conference must not invent MT",marks)
+
+ # Exercise the actual DirectorPage and download buttons against the same
+ # disposable DB and real signed DP session, while a component is missing.
+ label=sql(f"SELECT coalesce(nullif(turma_codigo,''),nome) FROM public.turmas WHERE escola_id='{school}' AND id='{classes[0]}'")
+ assert label
+ scope=json_result(supa('/rest/v1/escolas?select=id,slug&id=eq.'+school,token=token,key=anon,method='GET'),200)
+ assert len(scope)==1 and scope[0]['id']==school and scope[0]['slug'].startswith('pauta-qa-'), 'real actor must be able to resolve school slug'
+ profile=json_result(supa('/rest/v1/profiles?select=current_escola_id,created_at&user_id=eq.'+actor+'&order=created_at.desc&limit=1',token=token,key=anon,method='GET'),200)
+ memberships=json_result(supa('/rest/v1/escola_users?select=escola_id,papel,tenant_type,created_at,escola:escolas(tenant_type)&user_id=eq.'+actor+'&order=created_at.desc',token=token,key=anon,method='GET'),200)
+ assert len(profile)==1 and profile[0]['current_escola_id']==school and len(memberships)==1 and memberships[0]['papel']=='diretor_pedagogico' and memberships[0]['escola_id']==school, 'canonical middleware own identity prerequisites'
+ years=json_result(request_app("/api/secretaria/school-sessions?escolaId="+school,cookie),200)
+ assert any(y["id"]==year for y in years["data"]), "real school-sessions reader"
+ assert sql("select count(*) from klasse_identity.membership_state")=="0", "fixture must be a non-rollout school"
+ legacy=json_result(supa("/rest/v1/rpc/user_has_role_in_school",{"p_escola_id":school,"p_roles":["admin","admin_escola","secretaria","diretor"]},token,anon),200)
+ assert legacy is False, "DP must not inherit generic role"
+ periods=json_result(request_app("/api/escola/"+school+"/admin/periodos-letivos?ano_letivo_id="+year,cookie),200)
+ assert any(p["id"]==period for p in periods["periodos"]), "real period reader"
+ class_list=json_result(request_app("/api/secretaria/documentos-oficiais/turmas?escola_id="+school+"&ano_letivo_id="+year+"&trimestre=1",cookie),200)
+ assert classes[0] in {t["id"] for t in class_list["items"]} and outside not in {t["id"] for t in class_list["items"]}, "real scoped class list"
+ assert next(t for t in class_list["items"] if t["id"]==classes[0])["pendencias"]==1, "pending NPT must be visible in real V2 class list"
+ pending=json_result(request_app("/api/secretaria/documentos-oficiais/turmas/"+classes[0]+"/pendencias?ano_letivo_id="+year+"&trimestre=1",cookie),200)
+ assert len(pending["items"])==1 and pending["items"][0]["tipo"]=="NPT" and pending["items"][0]["pendentes"]==1, "real pending subject scope"
+ subprocess.run(["node",os.path.join(os.environ["GITHUB_WORKSPACE"],"supabase/ops/tests/pauta_queue_e2e_browser.mjs")],
+  input=json.dumps({"app":app,"school":school,"slug":scope[0]["slug"],"year":year,"period":period,"turma":classes[0],"label":label,"cookie":cookie}),
+  text=True,check=True)
+finally:
+ escaped=removed.replace("'","''")
+ sql("INSERT INTO public.notas SELECT * FROM jsonb_populate_record(NULL::public.notas,'"+escaped+"'::jsonb)")
+print("PASS conference with incomplete component, no partial MT; fixture restored",flush=True)
+denied(request_app(preview_path(classes[0]),""))
+denied(request_app(preview_path(classes[0]),foreign_cookie))
+denied(request_app(preview_path(outside),cookie))
+assert sql("SELECT count(*) FROM public.pautas_lote_jobs")==sql("SELECT count(*) FROM public.pautas_oficiais")=="0"
+print("PASS signed DP real HTTP conference/model PDF, no official writes, foreign tenant/polo denied",flush=True)
+
 started=json_result(request_app(route,cookie,"POST",body),202)
 job=str(uuid.UUID(started["job_id"]))
 assert started["ok"] is True
@@ -152,5 +220,6 @@ assert sql(f"SELECT count(*) FROM public.pautas_lote_jobs WHERE escola_id='{scho
 denied(request_app(download,foreign_cookie))
 sql(f"DELETE FROM auth.sessions WHERE user_id='{actor}'")
 denied(request_app(download,cookie))
+denied(request_app(preview_path(classes[0]),cookie))
 print("PASS idempotence, independent foreign JWT and revoked original session denied",flush=True)
 print("LIMIT: disposable reduced schema; source-version and MED-readiness fixture doubles remain; not a deployed Cloudflare/Inngest test.")
