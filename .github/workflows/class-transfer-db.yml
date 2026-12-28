@@ -5,6 +5,10 @@ on:
       - 'supabase/migrations/20261016124216_audit_safe_class_transfer_20261016.sql'
       - 'supabase/ops/tests/class_transfer_*'
       - 'supabase/ops/tests/class_organization_document_gate_*'
+      - 'supabase/ops/tests/class_organization_assessment_gate_*'
+      - 'supabase/migration_candidates/raa_general_period_contract_v1.sql'
+      - 'supabase/migration_candidates/raa_quarterly_instrument_contract_v1.sql'
+      - 'supabase/migration_candidates/curriculum_assessment_impact_v1.sql'
       - 'supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql'
       - 'supabase/ops/candidates/pauta_official_pending_v1.sql'
       - '.github/workflows/class-transfer-db.yml'
@@ -51,3 +55,20 @@ jobs:
           test -s /tmp/class-organization-archive-reader.sql
           psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f /tmp/class-organization-archive-reader.sql
           psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_document_gate_regression.sql
+
+      - name: Class organization — only canonical missing destination assessments
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE class_organization_assessments'
+          ASS_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/class_organization_assessments
+          psql "$ASS_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_assessment_gate_bootstrap.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION internal.curriculum_assessment_scale_v1(/,/^REVOKE ALL ON FUNCTION internal.curriculum_assessment_scale_v1/p' supabase/migration_candidates/curriculum_assessment_impact_v1.sql > /tmp/assessment-scale.sql
+          sed -n '/^CREATE FUNCTION internal.raa_general_period_components_v1(/,/^REVOKE ALL ON FUNCTION internal.raa_general_period_components_v1/p' supabase/migration_candidates/raa_general_period_contract_v1.sql > /tmp/assessment-general.sql
+          sed -n '/^CREATE FUNCTION internal.raa_quarterly_instrument_codes_v1(/,/^REVOKE ALL ON FUNCTION internal.raa_quarterly_instrument_codes_v1/p' supabase/migration_candidates/raa_quarterly_instrument_contract_v1.sql > /tmp/assessment-quarterly.sql
+          sed -n '/^-- Begin isolated assessment preparation planner\.$/,/^-- End isolated assessment preparation planner\.$/p' supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql > /tmp/assessment-plan.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION internal.course_transfer_grade_map_v1(/,/^REVOKE ALL ON FUNCTION internal.course_transfer_grade_map_v1/p' supabase/ops/candidates/course_transfer_equivalence_plan_v1.sql > /tmp/assessment-grade-map.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION internal.course_transfer_plan_v1(/,/^REVOKE ALL ON FUNCTION internal.course_transfer_plan_v1/p' supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql > /tmp/assessment-transfer-plan.sql
+          for file in /tmp/assessment-scale.sql /tmp/assessment-general.sql /tmp/assessment-quarterly.sql /tmp/assessment-plan.sql /tmp/assessment-grade-map.sql /tmp/assessment-transfer-plan.sql; do
+            test -s "$file"
+            psql "$ASS_PGURL" -v ON_ERROR_STOP=1 -f "$file"
+          done
+          psql "$ASS_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_assessment_gate_regression.sql

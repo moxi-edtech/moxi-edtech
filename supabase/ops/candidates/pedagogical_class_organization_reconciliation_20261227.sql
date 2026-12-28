@@ -9,6 +9,12 @@ DO $preflight$ BEGIN
 
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('public.turma_transfer_has_secondary_evidence_v1(uuid,uuid,uuid,uuid,integer)')) IS DISTINCT FROM 'bdf488b6532d3989ec1d898a3f455bba'
  OR (SELECT md5(btrim(prosrc)) FROM pg_proc WHERE oid=to_regprocedure('internal.pauta_lote_scope_v1(uuid,uuid,uuid,uuid,text,uuid,boolean)')) IS DISTINCT FROM '8a917f0673819d76a2aa3a506491732f'
+ OR md5(pg_get_functiondef('internal.curriculum_assessment_scale_v1(jsonb,integer)'::regprocedure)) IS DISTINCT FROM 'b0048df64285e233e46ef145a07889da'
+ OR md5(pg_get_functiondef('internal.raa_general_period_components_v1(jsonb,integer)'::regprocedure)) IS DISTINCT FROM 'a4173e49fc102671cf1d999be0ef41db'
+ OR md5(pg_get_functiondef('internal.raa_quarterly_instrument_codes_v1(jsonb)'::regprocedure)) IS DISTINCT FROM '0f4ca20ab22b080538413cefc80397c4'
+ OR md5(pg_get_functiondef('internal.med_class_profile_id(uuid,uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM '4ea7f66245336afeb3f3ecaf263f8163'
+ OR md5(pg_get_functiondef('public.academic_grade_deadline(date,timestamp with time zone)'::regprocedure)) IS DISTINCT FROM '691f1db4566a3c254d6d1b2f0a0caf00'
+ OR md5(pg_get_functiondef('public.academic_grade_window_state(date,date,timestamp with time zone,timestamp with time zone)'::regprocedure)) IS DISTINCT FROM 'b6a889c86300977faceed41430585210'
  OR to_regclass('klasse_private.class_organization_nonce_v1') IS NULL THEN RAISE EXCEPTION 'CLASS_ORGANIZATION_RECONCILIATION_BASELINE_CHANGED'; END IF;
 END $preflight$;
 -- Same-class organization alone may retain an already attested partial
@@ -62,6 +68,59 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $non_doc$
  OR EXISTS(SELECT 1 FROM public.presencas_deprecated WHERE aluno_id=p_aluno AND turma_id=p_turma AND escola_id=p_school)
 $non_doc$;
 REVOKE ALL ON FUNCTION internal.class_organization_non_document_evidence_v1(uuid,uuid,uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+-- Begin isolated assessment preparation planner.
+-- Same-class only, current common term and exactly matching frozen model.
+-- Reuse the installed curriculum scale and component resolvers; never infer a
+-- component or an assessment from its display name. This function is read-only.
+CREATE FUNCTION internal.class_organization_missing_assessments_v1(p_school uuid,p_enrollment uuid,p_destination uuid)
+RETURNS TABLE(source_assessment uuid,target_offering uuid,period_id uuid,year_number integer,term_number smallint,component text,scale numeric,contract_digest text)
+LANGUAGE sql STABLE SET search_path='' AS $missing$
+ SELECT DISTINCT a.id,td.id,p.id,a.ano_letivo,a.trimestre,k.tipo,a.nota_max,
+    md5(jsonb_build_array(to_jsonb(a),to_jsonb(st),to_jsonb(sm),to_jsonb(sc),to_jsonb(td),to_jsonb(dm),to_jsonb(dc),to_jsonb(p),to_jsonb(cl),internal.med_class_profile_id(p_school,d.id,m.session_id,p.id))::text)
+ FROM public.matriculas m
+ JOIN public.turmas s ON s.id=m.turma_id AND s.escola_id=p_school AND s.session_id=m.session_id
+ JOIN public.turmas d ON d.id=p_destination AND d.escola_id=p_school AND d.session_id=m.session_id
+    AND d.curso_id=s.curso_id AND d.classe_id=s.classe_id AND d.id<>s.id AND d.ano_letivo_id=m.session_id
+    AND d.status_validacao='ativo' AND d.status_fecho='ABERTO'
+ JOIN public.classes cl ON cl.id=d.classe_id AND cl.escola_id=p_school
+ JOIN public.notas n ON n.matricula_id=m.id AND n.escola_id=p_school
+ JOIN public.avaliacoes a ON a.id=n.avaliacao_id AND a.escola_id=p_school AND a.ano_letivo=m.ano_letivo
+ JOIN public.turma_disciplinas st ON st.id=a.turma_disciplina_id AND st.escola_id=p_school AND st.turma_id=s.id
+ JOIN public.curso_matriz sm ON sm.id=st.curso_matriz_id AND sm.escola_id=p_school AND sm.ativo AND sm.curso_id=s.curso_id AND sm.classe_id=s.classe_id
+ JOIN public.curso_curriculos sc ON sc.id=sm.curso_curriculo_id AND sc.escola_id=p_school AND sc.status='published' AND sc.ano_letivo_id=m.session_id
+ JOIN public.curso_matriz dm ON dm.disciplina_id=sm.disciplina_id AND dm.escola_id=p_school AND dm.ativo AND dm.curso_id=d.curso_id AND dm.classe_id=d.classe_id
+ JOIN public.curso_curriculos dc ON dc.id=dm.curso_curriculo_id AND dc.escola_id=p_school AND dc.status='published' AND dc.ano_letivo_id=m.session_id
+ JOIN public.turma_disciplinas td ON td.curso_matriz_id=dm.id AND td.escola_id=p_school AND td.turma_id=d.id
+ JOIN public.periodos_letivos p ON p.id=a.periodo_letivo_id AND p.escola_id=p_school AND p.ano_letivo_id=m.session_id
+    AND p.tipo::text='TRIMESTRE' AND p.numero=a.trimestre AND p.offering_id IS NULL
+ CROSS JOIN LATERAL (
+   SELECT unnest(internal.raa_general_period_components_v1(td.avaliacao_modelo_snapshot,a.trimestre)) AS tipo
+   WHERE td.avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods'
+   UNION ALL
+   SELECT x.tipo FROM internal.raa_quarterly_instrument_codes_v1(td.avaliacao_modelo_snapshot) AS x(tipo)
+   WHERE NOT coalesce(td.avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods',false)
+ ) k
+ WHERE m.id=p_enrollment AND m.escola_id=p_school AND m.ativo AND m.status='ativo'
+   AND s.status_validacao='ativo' AND s.status_fecho='ABERTO' AND s.ano_letivo_id=m.session_id
+   AND s.ano_letivo=m.ano_letivo AND d.ano_letivo=m.ano_letivo
+   AND st.avaliacao_modelo_snapshot IS NOT NULL AND td.avaliacao_modelo_snapshot=st.avaliacao_modelo_snapshot
+   AND td.avaliacao_modelo_snapshot->>'tipo'='trimestral' AND td.avaliacao_modelo_snapshot->>'estado'='resolvido'
+   AND td.avaliacao_modelo_snapshot->>'version'='1'
+   AND (a.ano_letivo<2026 OR internal.med_class_profile_id(p_school,d.id,m.session_id,p.id) IS NOT NULL)
+   AND (SELECT count(*) FROM public.periodos_letivos v WHERE v.escola_id=p_school AND v.ano_letivo_id=m.session_id AND v.tipo::text='TRIMESTRE' AND v.numero=a.trimestre AND v.offering_id IS NULL)=1
+   AND a.trimestre=ANY(coalesce(td.periodos_ativos,ARRAY[1,2,3]))
+   AND a.tipo=k.tipo AND a.peso=1 AND a.nota_max=internal.curriculum_assessment_scale_v1(td.avaliacao_modelo_snapshot,cl.numero)
+   AND public.academic_grade_window_state(p.data_inicio,p.data_fim,p.trava_notas_em,now())='current'
+   AND (SELECT count(*) FROM public.curso_matriz cm JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_school AND cc.ano_letivo_id=m.session_id AND cc.status='published'
+      WHERE cm.escola_id=p_school AND cm.curso_id=d.curso_id AND cm.classe_id=d.classe_id AND cm.ativo AND cm.disciplina_id=sm.disciplina_id)=1
+   AND (SELECT count(*) FROM public.turma_disciplinas x JOIN public.curso_matriz cm ON cm.id=x.curso_matriz_id AND cm.escola_id=p_school
+      JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_school AND cc.ano_letivo_id=m.session_id AND cc.status='published'
+      WHERE x.escola_id=p_school AND x.turma_id=d.id AND cm.curso_id=d.curso_id AND cm.classe_id=d.classe_id AND cm.ativo AND cm.disciplina_id=sm.disciplina_id)=1
+   AND NOT EXISTS(SELECT 1 FROM public.avaliacoes prev WHERE prev.escola_id=p_school AND prev.turma_disciplina_id=td.id
+      AND prev.ano_letivo=a.ano_letivo AND prev.trimestre=a.trimestre AND upper(btrim(prev.tipo))=upper(btrim(k.tipo)))
+$missing$;
+REVOKE ALL ON FUNCTION internal.class_organization_missing_assessments_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+-- End isolated assessment preparation planner.
 CREATE OR REPLACE FUNCTION internal.course_transfer_plan_v1(p_school uuid, p_enrollment uuid, p_destination uuid, p_same_class boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -69,7 +128,7 @@ CREATE OR REPLACE FUNCTION internal.course_transfer_plan_v1(p_school uuid, p_enr
  SET search_path TO ''
 AS $function$
 DECLARE m public.matriculas%ROWTYPE; s public.turmas%ROWTYPE; d public.turmas%ROWTYPE;
-  grades jsonb; expected int; completions jsonb; blockers text[]:='{}';
+  grades jsonb; expected int; completions jsonb; missing_plan jsonb; blockers text[]:='{}';
   dest_count int; finance_count int;
 BEGIN
   SELECT * INTO m FROM public.matriculas WHERE escola_id=p_school AND id=p_enrollment;
@@ -117,9 +176,18 @@ BEGIN
   SELECT count(*) INTO expected FROM public.notas WHERE escola_id=p_school AND matricula_id=m.id;
   SELECT coalesce(jsonb_agg(to_jsonb(g) ORDER BY g.note_id),'[]'::jsonb) INTO grades
     FROM internal.course_transfer_grade_map_v1(p_school,m.id,d.id) g;
+  missing_plan:='[]'::jsonb;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(grades) g WHERE g->>'disposition'='review_required') THEN
+    SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.source_assessment,x.target_offering),'[]'::jsonb) INTO missing_plan
+      FROM internal.class_organization_missing_assessments_v1(p_school,m.id,d.id) x;
+  END IF;
+  -- Unexpected duplicate source components must not converge on one new target.
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(missing_plan) x
+       GROUP BY x->>'target_offering',x->>'period_id',x->>'year_number',x->>'term_number',x->>'component' HAVING count(*)<>1)
+  THEN blockers:=array_append(blockers,'equivalencias_ambiguas'); END IF;
   IF jsonb_array_length(grades)<>expected
     THEN blockers:=array_append(blockers,'notas_sem_vinculo_ou_sem_evidencia'); END IF;
-  IF EXISTS(SELECT 1 FROM jsonb_array_elements(grades) g WHERE g->>'disposition' NOT IN ('history_only','equivalent'))
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(grades) g WHERE g->>'disposition' NOT IN ('history_only','equivalent') AND NOT (g->>'disposition'='review_required' AND EXISTS(SELECT 1 FROM jsonb_array_elements(missing_plan) x WHERE x->>'source_assessment'=g->>'source_assessment')))
     OR EXISTS(SELECT 1 FROM jsonb_array_elements(grades) g WHERE g->>'target_assessment' IS NOT NULL
        GROUP BY g->>'target_assessment' HAVING count(*)>1)
     THEN blockers:=array_append(blockers,'equivalencias_ambiguas'); END IF;
@@ -132,7 +200,7 @@ BEGIN
       ON td.id=pc.turma_disciplina_id AND td.escola_id=p_school
     JOIN public.periodos_letivos pl ON pl.id=pc.periodo_letivo_id AND pl.escola_id=p_school
     WHERE pc.escola_id=p_school AND td.turma_id IN(s.id,d.id) AND pl.ano_letivo_id=m.session_id;
-  IF EXISTS(SELECT 1 FROM jsonb_array_elements(grades) g WHERE g->>'disposition' IS DISTINCT FROM 'equivalent')
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(grades) g WHERE g->>'disposition' IS DISTINCT FROM 'equivalent' AND NOT (g->>'disposition'='review_required' AND EXISTS(SELECT 1 FROM jsonb_array_elements(missing_plan) x WHERE x->>'source_assessment'=g->>'source_assessment')))
     THEN blockers:=array_append(blockers,'avaliacoes_destino_sem_equivalencia'); END IF;
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(completions) e
     LEFT JOIN public.periodos_letivos pl ON pl.id=(e->>'periodo_letivo_id')::uuid AND pl.escola_id=p_school
@@ -148,11 +216,12 @@ BEGIN
   -- Fingerprint is a revision, not a credential; all data re-read by writer under locks.
   RETURN jsonb_build_object('matricula_id',m.id,'turma_origem_id',s.id,'turma_destino_id',d.id,
     'session_id',m.session_id,'source_count',expected,'grades',grades,
-    'equivalent_count',(SELECT count(*) FROM jsonb_array_elements(grades) g WHERE g->>'disposition'='equivalent'),
+    'equivalent_count',(SELECT count(*) FROM jsonb_array_elements(grades) g WHERE g->>'disposition'='equivalent' OR (g->>'disposition'='review_required' AND EXISTS(SELECT 1 FROM jsonb_array_elements(missing_plan) x WHERE x->>'source_assessment'=g->>'source_assessment'))),
+    'missing_assessments',missing_plan,
     'history_only_count',(SELECT count(*) FROM jsonb_array_elements(grades) g WHERE g->>'disposition'='history_only'),
     'conclusions',completions,'dest_occupancy',dest_count,'vagas_restantes',greatest(0,coalesce(d.capacidade_maxima,0)-dest_count),'mudanca_turno',s.turno IS DISTINCT FROM d.turno,'finance_count',finance_count,'blockers',to_jsonb(blockers),
     'revision',md5(jsonb_build_object('enrollment',to_jsonb(m),'source',to_jsonb(s),'destination',to_jsonb(d),
-       'grades',grades,'source_grades',(SELECT jsonb_agg(to_jsonb(n) ORDER BY n.id) FROM public.notas n WHERE n.escola_id=p_school AND n.matricula_id=m.id),
+       'grades',grades,'missing_assessments',missing_plan,'source_grades',(SELECT jsonb_agg(to_jsonb(n) ORDER BY n.id) FROM public.notas n WHERE n.escola_id=p_school AND n.matricula_id=m.id),
        'assessment_contracts',(SELECT jsonb_agg(jsonb_build_object('a',to_jsonb(a),'td',to_jsonb(td),'cm',to_jsonb(cm),'cc',to_jsonb(cc)) ORDER BY a.id)
          FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=p_school
            JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=p_school
@@ -273,6 +342,7 @@ BEGIN
   END IF;
   IF plan->>'revision' IS DISTINCT FROM p_revision
   THEN RAISE EXCEPTION 'Dados alterados; actualize e confirme novamente' USING ERRCODE='40001'; END IF;
+  IF organization_move AND coalesce(jsonb_array_length(plan->'missing_assessments'),0)<>0 THEN RAISE EXCEPTION 'Avaliações de destino ainda não preparadas' USING ERRCODE='23514'; END IF;
   IF plan->'blockers' IS DISTINCT FROM '[]'::jsonb
   THEN RAISE EXCEPTION 'Reconciliação bloqueada; revise a prévia' USING ERRCODE='23514'; END IF;
 
@@ -407,7 +477,7 @@ END $function$
 CREATE FUNCTION klasse_private.class_organization_preview_plan_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE y public.anos_letivos%ROWTYPE; src public.turmas%ROWTYPE; dst public.turmas%ROWTYPE; m public.matriculas%ROWTYPE;
- v_items jsonb; academic_plan jsonb; member_plan jsonb; member record; batch_revisions jsonb:='[]'; notes_total integer:=0; v_revision text; v_n integer; v_count integer; v_occupied integer; v_evidence boolean:=false; v_blockers text[]:='{}'; v_year uuid:=p_year;
+ v_items jsonb; academic_plan jsonb; member_plan jsonb; member record; batch_revisions jsonb:='[]'; planned_assessments jsonb:='[]'; notes_total integer:=0; v_revision text; v_n integer; v_count integer; v_occupied integer; v_evidence boolean:=false; v_blockers text[]:='{}'; v_year uuid:=p_year;
 BEGIN
  IF NOT klasse_private.class_organization_allowed(p_school) THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Operação académica indisponível.'; END IF;
  IF p_kind IS NULL OR p_kind NOT IN ('individual','class','batch') OR (p_student IS NULL)=(p_source IS NULL)
@@ -469,6 +539,7 @@ BEGIN
    FOR member IN SELECT e.id FROM public.matriculas e WHERE e.escola_id=p_school AND e.session_id=y.id AND e.turma_id=src.id AND e.ativo AND e.status='ativo' ORDER BY e.id LOOP
      member_plan:=internal.course_transfer_plan_v1(p_school,member.id,dst.id,true);
      batch_revisions:=batch_revisions||jsonb_build_array(jsonb_build_object('id',member.id,'revision',member_plan->>'revision'));
+     planned_assessments:=planned_assessments||member_plan->'missing_assessments';
      notes_total:=notes_total+(member_plan->>'equivalent_count')::int;
      IF v_count>80 OR notes_total>1600 THEN
        v_blockers:=array_append(v_blockers,'O lote excede o volume homologado. Contacte a equipa para transferência integral assistida.');
@@ -480,7 +551,7 @@ BEGIN
      END IF;
    END LOOP;
    IF jsonb_array_length(batch_revisions)=v_count AND cardinality(v_blockers)=0 THEN
-     academic_plan:=jsonb_build_object('revision',md5(batch_revisions::text),'equivalent_count',notes_total,'conclusions',member_plan->'conclusions');
+     academic_plan:=jsonb_build_object('revision',md5(batch_revisions::text),'equivalent_count',notes_total,'conclusions',member_plan->'conclusions','missing_assessments',(SELECT coalesce(jsonb_agg(DISTINCT x),'[]'::jsonb) FROM jsonb_array_elements(planned_assessments) x));
      v_revision:=md5(v_revision||(academic_plan->>'revision')||':'||v_occupied::text);
      v_evidence:=false;
    END IF;
@@ -501,19 +572,20 @@ BEGIN
    'academic_reconciliation',CASE WHEN academic_plan IS NOT NULL AND NOT v_evidence THEN jsonb_build_object('equivalent_count',(academic_plan->>'equivalent_count')::int,'conclusions_count',jsonb_array_length(academic_plan->'conclusions')) ELSE NULL END,
    'reconciliation_revision',CASE WHEN academic_plan IS NOT NULL AND NOT v_evidence THEN academic_plan->>'revision' ELSE NULL END,
    'member_revisions',batch_revisions,
-   'requer_confirmacao_historico',p_kind='class' OR (academic_plan IS NOT NULL AND NOT v_evidence),'avisos',CASE WHEN academic_plan IS NOT NULL AND NOT v_evidence THEN jsonb_build_array('As notas equivalentes serão mantidas, com revalidação das mini-pautas e preservação do histórico.') WHEN p_kind='class' THEN jsonb_build_array('A correcção preserva os registos anteriores; a sincronização de propinas segue as regras existentes.') ELSE '[]'::jsonb END,
+   'assessment_preparation',coalesce(academic_plan->'missing_assessments','[]'::jsonb),
+   'requer_confirmacao_historico',p_kind='class' OR (academic_plan IS NOT NULL AND NOT v_evidence),'avisos',CASE WHEN academic_plan IS NOT NULL AND NOT v_evidence THEN jsonb_build_array('As notas equivalentes serão mantidas, com revalidação das mini-pautas e preservação do histórico.') || CASE WHEN jsonb_array_length(coalesce(academic_plan->'missing_assessments','[]'::jsonb))>0 THEN jsonb_build_array('Serão preparadas as avaliações em falta na turma de destino, conforme a matriz publicada, antes de transferir as notas.') ELSE '[]'::jsonb END WHEN p_kind='class' THEN jsonb_build_array('A correcção preserva os registos anteriores; a sincronização de propinas segue as regras existentes.') ELSE '[]'::jsonb END,
    'revision',v_revision,'total',CASE WHEN p_kind='batch' THEN v_count ELSE 1 END,'matricula_id',m.id,'turma_atual_id',src.id,'ano_letivo_id',y.id,'ano_letivo',y.ano);
 END $$;
 
 REVOKE ALL ON FUNCTION klasse_private.class_organization_preview_plan_v1(uuid,uuid,uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 CREATE OR REPLACE FUNCTION public.klasse_class_organization_preview_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
- SELECT klasse_private.class_organization_preview_plan_v1(p_school,p_year,p_student,p_source,p_target,p_kind)-'member_revisions'
+ SELECT result-'member_revisions'-'assessment_preparation'||jsonb_build_object('assessments_to_prepare',jsonb_array_length(coalesce(result->'assessment_preparation','[]'::jsonb))) FROM klasse_private.class_organization_preview_plan_v1(p_school,p_year,p_student,p_source,p_target,p_kind) result
 $$;
 
 CREATE OR REPLACE FUNCTION public.klasse_class_organization_apply_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text,p_revision text,p_reason text,p_confirm boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET statement_timeout TO '25s' SET lock_timeout TO '3s' AS $$
-DECLARE plan jsonb; n integer; ret uuid; expected uuid; result jsonb; member record; member_plan jsonb; moved int:=0;
+DECLARE plan jsonb; n integer; ret uuid; expected uuid; result jsonb; member record; member_plan jsonb; prepared jsonb; moved int:=0;
 BEGIN
  IF p_kind IS NULL OR p_kind NOT IN ('individual','class','batch') OR p_target IS NULL OR p_target=p_source
  OR p_revision IS NULL OR p_revision !~ '^[0-9a-f]{32}$' OR length(coalesce(btrim(p_reason),'')) NOT BETWEEN 10 AND 300
@@ -527,7 +599,7 @@ BEGIN
   AND (p_kind='batch' OR e.aluno_id=p_student) ORDER BY e.id FOR UPDATE;
  -- Batch confirmation fingerprints each member under the same locks used by
  -- the canonical writer; no silent refresh of external modifications.
- IF p_kind='batch' THEN
+ IF p_kind IN ('batch','individual') THEN
    PERFORM 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=p_school
      JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_school
      WHERE td.escola_id=p_school AND td.turma_id IN(p_source,p_target) ORDER BY td.id FOR SHARE OF td,cm,cc NOWAIT;
@@ -535,12 +607,12 @@ BEGIN
      JOIN public.periodos_letivos pl ON pl.id=a.periodo_letivo_id AND pl.escola_id=p_school WHERE a.escola_id=p_school AND td.turma_id IN(p_source,p_target)
      AND pl.ano_letivo_id=p_year ORDER BY a.id FOR SHARE OF a,pl NOWAIT;
    PERFORM 1 FROM public.notas n JOIN public.matriculas e ON e.id=n.matricula_id AND e.escola_id=p_school
-     WHERE n.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' ORDER BY n.id FOR UPDATE OF n NOWAIT;
-   FOR member IN SELECT e.aluno_id FROM public.matriculas e WHERE e.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' ORDER BY e.aluno_id LOOP
+     WHERE n.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' AND (p_kind='batch' OR e.aluno_id=p_student) ORDER BY n.id FOR UPDATE OF n NOWAIT;
+   FOR member IN SELECT e.aluno_id FROM public.matriculas e WHERE e.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' AND (p_kind='batch' OR e.aluno_id=p_student) ORDER BY e.aluno_id LOOP
      IF NOT pg_try_advisory_xact_lock(hashtextextended('financeiro:student:'||p_school::text||':'||member.aluno_id::text,0)) THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='Pagamento em processamento.'; END IF;
    END LOOP;
    PERFORM 1 FROM public.mensalidades mn JOIN public.matriculas e ON e.id=mn.matricula_id AND e.escola_id=p_school
-     WHERE mn.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' ORDER BY mn.id FOR UPDATE OF mn NOWAIT;
+     WHERE mn.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' AND (p_kind='batch' OR e.aluno_id=p_student) ORDER BY mn.id FOR UPDATE OF mn NOWAIT;
    FOR member IN SELECT td.id turma_disciplina_id,pl.id periodo_letivo_id FROM public.turma_disciplinas td JOIN public.periodos_letivos pl ON pl.escola_id=p_school AND pl.ano_letivo_id=p_year AND pl.tipo::text='TRIMESTRE' AND pl.offering_id IS NULL
      WHERE td.escola_id=p_school AND td.turma_id IN(p_source,p_target) ORDER BY td.id,pl.id LOOP
      IF NOT pg_try_advisory_xact_lock(hashtextextended(p_school::text||':'||member.turma_disciplina_id::text||':'||member.periodo_letivo_id::text,0)) THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='Pauta em conclusão.'; END IF;
@@ -554,6 +626,27 @@ BEGIN
  THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='A turma ou matrícula mudou. Reveja a transferência.'; END IF;
  IF plan->>'allow' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='A operação não é elegível. Reveja a prévia.'; END IF;
  IF plan->>'requer_confirmacao_historico'='true' AND p_confirm IS DISTINCT FROM true THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='Confirme o tratamento do histórico.'; END IF;
+ -- After confirmed, locked preview only. Insert solely the canonical missing
+ -- components named by that preview, not all periods or other classes.
+ -- A conflicting concurrent insertion aborts; no stale confirmation is reused.
+ IF jsonb_array_length(coalesce(plan->'assessment_preparation','[]'::jsonb))>0 THEN
+   prepared:=plan->'assessment_preparation';
+   IF p_kind NOT IN ('individual','batch') OR p_confirm IS DISTINCT FROM TRUE THEN RAISE EXCEPTION 'Confirme o tratamento das avaliações.' USING ERRCODE='22023'; END IF;
+   IF EXISTS(SELECT 1 FROM jsonb_array_elements(prepared) x
+      GROUP BY x->>'target_offering',x->>'period_id',x->>'year_number',x->>'term_number',x->>'component' HAVING count(*)<>1)
+   THEN RAISE EXCEPTION 'Avaliações de destino ambíguas.' USING ERRCODE='23514'; END IF;
+   BEGIN
+     INSERT INTO public.avaliacoes(escola_id,turma_disciplina_id,periodo_letivo_id,ano_letivo,trimestre,nome,tipo,peso,nota_max)
+     SELECT p_school,(x->>'target_offering')::uuid,(x->>'period_id')::uuid,(x->>'year_number')::integer,(x->>'term_number')::smallint,
+        x->>'component',x->>'component',1,(x->>'scale')::numeric FROM jsonb_array_elements(prepared) x;
+     GET DIAGNOSTICS n=ROW_COUNT;
+     IF n<>jsonb_array_length(prepared) THEN RAISE EXCEPTION 'Preparação de avaliações incompleta.' USING ERRCODE='23514'; END IF;
+   EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'Avaliações alteradas. Reveja a transferência.' USING ERRCODE='40001'; END;
+   plan:=klasse_private.class_organization_preview_plan_v1(p_school,p_year,p_student,CASE WHEN p_kind='batch' THEN p_source ELSE NULL END,p_target,p_kind);
+   IF plan->>'allow' IS DISTINCT FROM 'true' OR jsonb_array_length(coalesce(plan->'assessment_preparation','[]'::jsonb))<>0
+      OR plan->>'reconciliation_revision' IS NULL
+   THEN RAISE EXCEPTION 'Avaliações de destino não reconciliadas.' USING ERRCODE='23514'; END IF;
+ END IF;
  INSERT INTO klasse_private.class_organization_nonce_v1(tx,actor,school,source,target,kind)
  VALUES(txid_current(),auth.uid(),p_school,p_source,p_target,p_kind);
  IF p_kind='batch' THEN
