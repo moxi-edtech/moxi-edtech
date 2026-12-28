@@ -1,3 +1,4 @@
+import { saveCommercialLead } from '../../lib/commercial-lead'
 import { campaignMetadata, confirmationPath, issueConfirmation, UUID, type LeadIntent } from '../../lib/lead-confirmation'
 import { leadProfile } from '../../lib/lead-profile'
 
@@ -39,19 +40,8 @@ export async function POST(request:Request) {
     if(Object.keys(answers).length!==QUESTION_KEYS.length)return result({ok:false,error:'incomplete_diagnosis'},400)
   }
   const affiliate=normalizeText(body.afiliado).toUpperCase()
-  const supabaseUrl=process.env.SUPABASE_URL??process.env.NEXT_PUBLIC_SUPABASE_URL
-  const supabaseKey=process.env.SUPABASE_SERVICE_ROLE_KEY
-  if(!supabaseUrl||!supabaseKey)return result({ok:false,error:'missing_config'},500)
-  try{
-    const response=await fetch(supabaseUrl+'/rest/v1/rpc/klasse_landing_commercial_lead_v1',{
-      method:'POST',headers:{'Content-Type':'application/json',apikey:supabaseKey,Authorization:'Bearer '+supabaseKey},
-      body:JSON.stringify({p_submission_id:submissionId,p_intent:intent,p_nome:nome,p_escola:escola,p_phone:phone,p_email:email,p_alunos:alunos,p_score:score,p_answers:answers,p_afiliado:/^[A-Z0-9_-]{1,50}$/.test(affiliate)?affiliate:null,p_metadata:{pathname:intent==='demonstracao'?'/demonstracao':'/diagnostico',utm:campaignMetadata(body.utm),perfil:leadProfile(body)}})
-    })
-    if(!response.ok)return result({ok:false,error:'upstream_error'},502)
-    const receipt=await response.json()
-    if(receipt?.ok===false&&receipt?.error==='submission_conflict')return result({ok:false,error:'submission_conflict'},409)
-    if(receipt?.ok!==true||!UUID.test(receipt.id??'')||!UUID.test(receipt.crm_lead_id??''))return result({ok:false,error:'unconfirmed_lead'},502)
-    const proof=await issueConfirmation(process.env.KLASSE_LEAD_CONFIRMATION_SECRET,intent,receipt.id).catch(()=>null)
-    return result({ok:true,confirmationUrl:proof?confirmationPath(intent):null},200,proof)
-  }catch{return result({ok:false,error:'upstream_error'},502)}
+  const saved=await saveCommercialLead({submissionId,intent,nome,escola,phone,email,alunos,score,answers,afiliado:/^[A-Z0-9_-]{1,50}$/.test(affiliate)?affiliate:null,metadata:{pathname:intent==='demonstracao'?'/demonstracao':'/diagnostico',utm:campaignMetadata(body.utm),perfil:leadProfile(body)}})
+  if(!saved.ok)return result({ok:false,error:saved.error},saved.status)
+  const proof=await issueConfirmation(process.env.KLASSE_LEAD_CONFIRMATION_SECRET,intent,saved.id).catch(()=>null)
+  return result({ok:true,confirmationUrl:proof?confirmationPath(intent):null},200,proof)
 }

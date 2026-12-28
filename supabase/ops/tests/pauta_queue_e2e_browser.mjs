@@ -1,6 +1,7 @@
 // CI-only: real portal navigation with genuine GoTrue session cookie from the
 // isolated fixture. No mocked requests, no service role or hosted credentials.
 import assert from "node:assert/strict";
+import {checkContextualGrades} from "./pauta_queue_e2e_contextual.mjs";
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
@@ -44,6 +45,7 @@ try{
   await periodSelect.selectOption(period);
   await row.getByRole("button",{name:"Conferência",exact:true}).waitFor({state:"visible",timeout:60000});
   assert.equal(await page.getByLabel("Mostrar apenas turmas sem pendências").isChecked(),false);
+  assert(await row.getByRole("checkbox").isEnabled(),"quarterly official selection accepts pending students");
   async function getPdf(button,mode){
    const locator=row.getByRole("button",{name:button,exact:true});
    assert(await locator.isEnabled(),button+" must be enabled even if marks incomplete");
@@ -69,6 +71,8 @@ try{
   assert.equal(popup,0,"the download should not open a popup");
   assert.equal(new URL(page.url()).pathname,new URL(href).pathname,"the director stays in the document screen");
   console.log("PASS browser download keeps context with no popup");
+  await checkContextualGrades(page,row,{app,school,year,period,turma,href});
+  assert.equal(popup,0,"launching or saving contextual grades must not open a popup");
  }catch(error){
   // Only paths/status and generic UI evidence from synthetic data.
   console.error("QA failed on",new URL(page.url()).pathname,"API statuses",JSON.stringify(requests));

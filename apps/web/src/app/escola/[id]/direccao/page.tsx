@@ -313,7 +313,7 @@ export default async function DirectorPage({ params, searchParams }: { params: P
         :query.area==="fechos-sanidade"?<AcademicClosingChecksWorkspace schoolId={escolaId} academicOnly embedded/>
         :query.area==="fechos"?<AcademicClosingWorkspace schoolId={escolaId} embedded academicOnly/>
         :query.area==="relatorios"?<MapaAproveitamentoClient escolaId={escolaId} embedded/>
-        :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")} canWriteGrades={authority.capabilities.includes("grades.read")&&authority.capabilities.includes("grades.write")}/>
+        :query.area==="documentos"?<DocumentosOficiaisBatchClient schoolId={escolaId} embedded academicOnly canIssue={authority.capabilities.includes("documents.academic.issue")} canWriteGrades={authority.capabilities.includes("grades.read")&&authority.capabilities.includes("grades.write")} pedagogicalGradeEntry={exactPedagogical}/>
         :query.area==="configuracoes"?<SettingsHub escolaId={escolaId} moduleLinks={settingsLinks}/>
         :query.area==="lancamento-notas"&&exactPedagogical?<GradeEntryWorkspace key={authority.userId+":"+escolaId} schoolId={escolaId}/>:query.area==="lancamento-notas"&&authority.capabilities.includes("grades.write")?<GradeEntryWorkspace key={authority.userId+":"+escolaId} contextoPortal="direcao-geral"/>
         :query.area==="avaliacao"?<div className="space-y-4"><AvaliacaoUnificadaClient escolaId={escolaId} escolaParam={escolaId} contextual startEditing={false}/><AssessmentModelSteps /></div>

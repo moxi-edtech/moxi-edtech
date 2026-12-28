@@ -77,6 +77,7 @@ export default function Page() {
       <li><strong>Com a sua autorização:</strong> a etiqueta pode utilizar cookies para associar um pedido de demonstração ou de diagnóstico ao anúncio que o originou.</li>
       </ul>
       <p>Em nenhum dos casos ativamos a personalização de anúncios, nem enviamos ao Google, através desta etiqueta, o nome, o e-mail ou o telefone indicados nos formulários.</p>
+      <p>Se preencher um formulário da KLASSE dentro de um anúncio do Google, recebemos do Google os dados que indicou (por exemplo, nome, telefone, e-mail e escola) e usamo-los para responder ao seu pedido de demonstração.</p>
       <p>Pode mudar a sua escolha em qualquer altura no botão «Preferências de privacidade», no canto inferior do site. Se retirar a autorização, apagamos os cookies de publicidade que a etiqueta tenha gravado neste site.</p>
       <h2>10. Contacto</h2>
       <p>Para questões relacionadas com privacidade ou proteção de dados:</p>
