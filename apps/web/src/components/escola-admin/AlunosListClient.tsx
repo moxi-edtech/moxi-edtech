@@ -1146,7 +1146,7 @@ export default function AlunosListClient({
   return (
     <>
       {academicOnly && academicUserScope && academicStudent && <BalcaoWorkspace open academicOnly userScope={academicUserScope} escolaId={escolaId}
-        aluno={academicStudent} academicYearId={rosterYearId||filtros.ano_letivo_id||undefined} onClose={()=>setAcademicStudent(null)}/>}
+        aluno={academicStudent} academicYearId={rosterYearId||filtros.ano_letivo_id||undefined} onClose={()=>setAcademicStudent(null)} onSuccess={()=>{void fetchAlunos();}}/>}
       {!academicOnly && isSecretariaContext && staffUserScope && staffStudent && <BalcaoWorkspace open
         key={staffUserScope+":"+escolaId+":"+staffStudent.id} userScope={staffUserScope} escolaId={escolaId}
         aluno={staffStudent} actionId="profile" onClose={()=>setStaffStudent(null)} onSuccess={()=>{void fetchAlunos();}}/>}
