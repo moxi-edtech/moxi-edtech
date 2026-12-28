@@ -347,7 +347,7 @@ async function buildPautaAnualBase({
   const { data: turmaDisciplinas } = await supabase
     .from("turma_disciplinas")
     .select(
-      "id, conta_para_media_med, curso_matriz_id, curso_matriz(disciplina_id, disciplinas_catalogo(id, nome))"
+      "id, conta_para_media_med, curso_matriz_id, curso_matriz(disciplina_id, disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome))"
     )
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId)

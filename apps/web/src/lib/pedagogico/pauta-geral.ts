@@ -480,7 +480,7 @@ async function buildPautaGeralBase({
   const { data: turmaDisciplinas, error: turmaDisciplinasError } = await supabase
     .from("turma_disciplinas")
     .select(
-      "id, periodos_ativos, curso_matriz_id, curso_matriz(id, escola_id, curso_id, classe_id, curso_curriculo_id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, disciplinas_catalogo(id, nome))"
+      "id, periodos_ativos, curso_matriz_id, curso_matriz(id, escola_id, curso_id, classe_id, curso_curriculo_id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome))"
     )
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId)

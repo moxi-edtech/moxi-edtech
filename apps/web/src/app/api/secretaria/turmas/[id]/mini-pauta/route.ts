@@ -71,7 +71,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
     const { data: matriz } = await supabase
       .from('curso_matriz')
-      .select('id, disciplina_id, disciplina:disciplinas_catalogo(id, nome), avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
+      .select('id, disciplina_id, disciplina:disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome), avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id')
       .eq('escola_id', escolaId)
       .eq('curso_id', turma.curso_id)
       .eq('classe_id', turma.classe_id)
