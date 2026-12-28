@@ -10,6 +10,7 @@ on:
       - 'supabase/ops/tests/academic_class_membership_temporal_*'
       - 'supabase/ops/candidates/academic_transfer_temporal_membership_v1.sql'
       - 'supabase/ops/candidates/academic_transfer_attendance_occurrence_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_attendance_period_v1.sql'
       - 'supabase/ops/tests/class_organization_browser_page.tsx'
       - 'supabase/ops/candidates/pedagogical_class_organization_20261227.sql'
       - 'supabase/ops/candidates/course_transfer_equivalence_plan_v1.sql'
@@ -78,6 +79,21 @@ jobs:
           psql "$ATTN_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_occurrence_v1.sql
           psql "$ATTN_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_assertions.sql
           bash supabase/ops/tests/academic_class_membership_temporal_attendance_race.sh "$ATTN_PGURL"
+
+      - name: Temporal attendance — recorded period denominator and unresolved evidence
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE temporal_attendance_period'
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f /tmp/temporal-attendance-ledger.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f /tmp/temporal-attendance-lookup.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_baseline.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_seed.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_period_baseline.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_period_seed.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_occurrence_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_period_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_period_assertions.sql
 
       - name: Class organization — only canonical missing destination assessments
         run: |
