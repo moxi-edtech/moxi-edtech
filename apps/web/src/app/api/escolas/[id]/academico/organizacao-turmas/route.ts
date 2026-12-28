@@ -57,6 +57,15 @@ export async function GET(request:Request,{params}:Params){
   const q=new URL(request.url).searchParams;
   if(q.get("ready")==="1")return reply({ok:true,ready:ctx.ready});
   if(!ctx.ready)return reply({ok:false,error:"A organização de turmas ainda não está disponível nesta escola."},503);
+  if(q.get("history")==="1"){
+   const selection=z.object({student:uuid,year:uuid.nullable()}).safeParse({student:q.get("student"),year:q.get("year")});
+   if(!selection.success)return reply({ok:false,error:"Selecção inválida."},400);
+   const h=await ctx.db.rpc("klasse_class_organization_history_v1",{p_school:school,p_student:selection.data.student,p_year:selection.data.year});
+   if(h.error)return failure(h.error);
+   const projection=z.object({ok:z.literal(true),has_more:z.boolean(),items:z.array(z.object({id:uuid,created_at:z.string(),source_name:z.string(),target_name:z.string(),note_count:z.number().int().nonnegative(),notes:z.array(z.object({discipline:z.string().nullable(),component:z.string().nullable(),term:z.number().int().nullable(),value:z.number().nullable(),exempt:z.boolean()}))})).max(50)}).safeParse(h.data);
+   if(!projection.success)return reply({ok:false,error:"Histórico indisponível."},503);
+   return reply(projection.data);
+  }
   const parsed=readSchema.safeParse({year:q.get("year"),student:q.get("student"),source:q.get("source"),target:q.get("target"),kind:q.get("kind")});
   if(!parsed.success)return reply({ok:false,error:"Selecção inválida."},400);
   const x=parsed.data;

@@ -27,7 +27,7 @@ CREATE FUNCTION klasse_private.has_academic_capability(uuid,text) RETURNS boolea
  SELECT public.klasse_institutional_membership_authority($1)->'capabilities' ? $2
 $$;
 CREATE FUNCTION cc_security.allowed_turma(uuid,uuid,integer) RETURNS boolean LANGUAGE sql STABLE AS $$
- SELECT $1=public.current_tenant_escola_id() AND EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=$1 AND t.id=$2 AND t.ano_letivo=$3)
+ SELECT $1=public.current_tenant_escola_id() AND $2 IS DISTINCT FROM nullif(current_setting('qa.denied_turma',true),'')::uuid AND EXISTS(SELECT 1 FROM public.turmas t WHERE t.escola_id=$1 AND t.id=$2 AND t.ano_letivo=$3)
 $$;
 CREATE FUNCTION cc_security.allowed_aluno(uuid,uuid) RETURNS boolean LANGUAGE sql STABLE AS $$
  SELECT $1=public.current_tenant_escola_id() AND EXISTS(SELECT 1 FROM public.matriculas m WHERE m.escola_id=$1 AND m.aluno_id=$2)

@@ -1,17 +1,20 @@
 "use client";
 
 import {useEffect,useState} from "react";
+import {useRouter} from "next/navigation";
 import {ArrowLeftRight,Archive,Pencil,Loader2} from "lucide-react";
 import {ModalShell} from "@/components/ui/ModalShell";
 import TransferForm from "@/components/secretaria/TransferForm";
+import {ClassOrganizationHistory} from "@/components/aluno/ClassOrganizationHistory";
 
 type Kind="individual"|"class"|"batch"|"archive";
 type Context={matricula_id:string|null;turma_atual_id:string;ano_letivo_id:string;ano_letivo:number};
 type Result={archived?:boolean;transferred?:number};
-type Props={schoolId:string;studentId?:string;academicYearId?:string;source?:{id:string;name:string;yearId:string};onChanged:(result:Result)=>void};
+type Props={schoolId:string;studentId?:string;academicYearId?:string;source?:{id:string;name:string;yearId:string};onChanged?:(result:Result)=>void};
 const secondary="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-card text-foreground px-3 py-2 text-sm font-semibold hover:border-klasse-gold";
 
 export default function AcademicClassOrganization({schoolId,studentId,academicYearId,source,onChanged}:Props){
+ const router=useRouter();
  const endpoint="/api/escolas/"+encodeURIComponent(schoolId)+"/academico/organizacao-turmas";
  const [ready,setReady]=useState<boolean|null>(null);
  const [kind,setKind]=useState<Kind|null>(null);
@@ -22,6 +25,7 @@ export default function AcademicClassOrganization({schoolId,studentId,academicYe
  const [notice,setNotice]=useState<string|null>(null);
  const [reason,setReason]=useState("");
  const [attempt,setAttempt]=useState(0);
+ const [historyRevision,setHistoryRevision]=useState(0);
  useEffect(()=>{
   const c=new AbortController();setReady(null);
   void fetch(endpoint+"?ready=1",{signal:c.signal,cache:"no-store"}).then(async r=>{const j=await r.json();if(!c.signal.aborted)setReady(r.ok&&j.ready===true);}).catch(()=>{if(!c.signal.aborted)setReady(false);});
@@ -45,7 +49,8 @@ export default function AcademicClassOrganization({schoolId,studentId,academicYe
  const completed=(result:Result)=>{
   setBusy(false);setKind(null);setContext(null);
   setNotice(result.archived?"Turma desactivada.":result.transferred===1?"Matrícula actualizada.":(result.transferred??0)+" matrículas transferidas.");
-  onChanged(result);
+  setHistoryRevision(v=>v+1);
+  if(onChanged)onChanged(result);else router.refresh();
  };
  const archive=async()=>{
   if(!source||busy||reason.trim().length<10||reason.trim().length>300)return;
@@ -64,6 +69,7 @@ export default function AcademicClassOrganization({schoolId,studentId,academicYe
    {studentId&&<><button type="button" className={secondary} onClick={()=>open("individual")}><ArrowLeftRight size={16}/>Alterar turma</button><button type="button" className={secondary} onClick={()=>open("class")}><Pencil size={16}/>Corrigir classe</button></>}
    {source&&<><button type="button" className={secondary} onClick={()=>open("batch")}><ArrowLeftRight size={16}/>Transferir turma</button><button type="button" className={secondary+" text-red-700"} onClick={()=>open("archive")}><Archive size={16}/>Desactivar turma</button></>}
   </div>
+  {studentId&&<ClassOrganizationHistory schoolId={schoolId} studentId={studentId} yearId={academicYearId} refreshKey={historyRevision} ready/>}
   {notice&&<p role="status" className="text-sm font-medium text-klasse-green">{notice}</p>}
   {kind&&<ModalShell open title={title} onClose={close} closeDisabled={busy} size="wide">
    {kind==="archive"?<form className="space-y-4" onSubmit={e=>{e.preventDefault();void archive();}}>

@@ -4,6 +4,7 @@ import { canComposeSms, manualSmsEnabled } from "@/lib/klasse-connect/communicat
 import { canCorrigirNomeAluno } from "@/lib/aluno/nome-permissions";
 import { canManageBolsa } from "@/lib/aluno/bolsa-permissions";
 import { AcoesRapidasBalcao } from "@/components/secretaria/AcoesRapidasBalcao";
+import AcademicClassOrganization from "@/components/institutional-access/AcademicClassOrganization";
 import { CurrentYearEnrollmentPanel } from "@/components/aluno/CurrentYearEnrollmentPanel";
 import { canConfirmarDesistencia } from "@/lib/matriculas/desistencia-permissions";
 import { DossierHeader } from "@/components/aluno/DossierHeader";
@@ -94,7 +95,7 @@ export default async function AlunoPerfilPage({ escolaId, alunoId, role, selecte
                 alunoNome={aluno.perfil.nome} canManageDesistencia={canManageDesistencia} />}
             </div>
           )}
-          slotMatricula={pedagogical?null:<CurrentYearEnrollmentPanel alunoId={alunoId} escolaId={resolvedEscolaId}
+          slotMatricula={privateProjection?<div className="space-y-3"><p className="text-xs text-muted-foreground">Operações da matrícula do ano lectivo activo.</p><AcademicClassOrganization schoolId={resolvedEscolaId} studentId={alunoId}/></div>:pedagogical?null:<CurrentYearEnrollmentPanel alunoId={alunoId} escolaId={resolvedEscolaId}
             alunoNome={aluno.perfil.nome} canManageDesistencia={canManageDesistencia} />}
           slotFinanceiro={pedagogical?null:(
             <div className="space-y-5">

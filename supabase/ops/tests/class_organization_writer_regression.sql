@@ -6,7 +6,7 @@ DECLARE school uuid:=gen_random_uuid(); yearid uuid:=gen_random_uuid(); course u
  student uuid; enrollment uuid; fee uuid; disc uuid; matrix uuid; offering uuid; target_offering uuid;
  component text; assess uuid; i integer; j integer; role_name text; p jsonb; r jsonb; note_before jsonb; fee_before jsonb;
  job uuid:=gen_random_uuid(); item uuid:=gen_random_uuid(); token uuid:=gen_random_uuid(); pdf text; ledger_before jsonb;
- refusal boolean; failed_id uuid; blocker text; original_count int; dest2 uuid; selected_student uuid; selected_enrollment uuid; started timestamptz;
+ refusal boolean; failed_id uuid; blocker text; original_count int; dest2 uuid; selected_student uuid; selected_enrollment uuid; started timestamptz; hist jsonb;
  model jsonb:='{"tipo":"trimestral","estado":"resolvido","version":1,"formula":{"componentes":[{"code":"MAC"},{"code":"NPP"},{"code":"NPT"}]}}';
 BEGIN
  INSERT INTO public.anos_letivos VALUES(yearid,school,2026,true,NULL);
@@ -153,6 +153,45 @@ BEGIN
    IF r->>'transferred' IS DISTINCT FROM '1' OR (SELECT count(*) FROM public.notas n JOIN public.avaliacoes a ON a.id=n.avaliacao_id JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id WHERE n.matricula_id=selected_enrollment AND td.turma_id=dest2)<>18
    THEN RAISE EXCEPTION 'Individual write failed for %: %',role_name,r; END IF;
  END LOOP;
+ -- All four staff fixtures can read academic-only archives; professors,
+ -- pupils and a cross-school requested scope cannot read them.
+ FOREACH role_name IN ARRAY ARRAY['admin_financeiro','diretor','diretor_pedagogico','secretaria'] LOOP
+   UPDATE public.escola_users SET papel=role_name WHERE escola_id=school AND user_id=actor;
+   SET LOCAL ROLE authenticated;
+   hist:=public.klasse_class_organization_history_v1(school,selected_student,yearid);
+   RESET ROLE;
+   IF hist->>'ok'<>'true' OR jsonb_array_length(hist->'items')<>2 OR (hist->'items'->0->>'note_count')::int<>18
+   OR jsonb_array_length(hist->'items'->0->'notes')<>18 OR hist->'items'->0 ? 'source_enrollment'
+   OR hist->'items'->0 ? 'result' OR hist->'items'->0 ? 'mensalidades'
+   OR hist->'items'->0->'notes'->0 ? 'mapping'
+   OR (hist->'items'->0->'notes'->0->>'value') IS NULL THEN RAISE EXCEPTION 'Archive projection failed for %',role_name; END IF;
+ END LOOP;
+ FOREACH role_name IN ARRAY ARRAY['professor','aluno'] LOOP
+   UPDATE public.escola_users SET papel=role_name WHERE escola_id=school AND user_id=actor;
+   refusal:=false;
+   BEGIN
+     SET LOCAL ROLE authenticated;
+     PERFORM public.klasse_class_organization_history_v1(school,selected_student,yearid);
+   EXCEPTION WHEN SQLSTATE '42501' THEN refusal:=true; END;
+   RESET ROLE;
+   IF NOT refusal THEN RAISE EXCEPTION 'Unauthorized archive disclosed to %',role_name; END IF;
+ END LOOP;
+ UPDATE public.escola_users SET papel='secretaria' WHERE escola_id=school AND user_id=actor;
+ PERFORM set_config('qa.denied_turma',dest::text,true);
+ SET LOCAL ROLE authenticated;
+ hist:=public.klasse_class_organization_history_v1(school,selected_student,yearid);
+ RESET ROLE;
+ IF jsonb_array_length(hist->'items')<>0 THEN RAISE EXCEPTION 'Archive outside the two-class scope was disclosed'; END IF;
+ PERFORM set_config('qa.denied_turma','',true);
+ IF has_function_privilege('anon','public.klasse_class_organization_history_v1(uuid,uuid,uuid)','EXECUTE')
+ OR has_function_privilege('service_role','public.klasse_class_organization_history_v1(uuid,uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'Archive RPC granted to wrong SQL roles'; END IF;
+ refusal:=false;
+ BEGIN
+   SET LOCAL ROLE authenticated;
+   PERFORM public.klasse_class_organization_history_v1(gen_random_uuid(),selected_student,yearid);
+ EXCEPTION WHEN SQLSTATE '42501' THEN refusal:=true; END;
+ RESET ROLE;
+ IF NOT refusal THEN RAISE EXCEPTION 'Cross-tenant history request succeeded'; END IF;
  IF (SELECT jsonb_agg(to_jsonb(n)-'avaliacao_id' ORDER BY n.id) FROM public.notas n WHERE n.escola_id=school) IS DISTINCT FROM note_before
  OR (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id) FROM public.mensalidades f WHERE f.escola_id=school) IS DISTINCT FROM fee_before
  OR (SELECT count(*) FROM internal.course_transfer_reviews_v1 x WHERE x.escola_id=school)<>66
