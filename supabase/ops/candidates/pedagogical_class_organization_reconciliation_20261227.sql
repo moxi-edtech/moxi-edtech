@@ -539,7 +539,7 @@ BEGIN
    FOR member IN SELECT e.id FROM public.matriculas e WHERE e.escola_id=p_school AND e.session_id=y.id AND e.turma_id=src.id AND e.ativo AND e.status='ativo' ORDER BY e.id LOOP
      member_plan:=internal.course_transfer_plan_v1(p_school,member.id,dst.id,true);
      batch_revisions:=batch_revisions||jsonb_build_array(jsonb_build_object('id',member.id,'revision',member_plan->>'revision'));
-     planned_assessments:=planned_assessments||member_plan->'missing_assessments';
+     planned_assessments:=planned_assessments||coalesce(member_plan->'missing_assessments','[]'::jsonb);
      notes_total:=notes_total+(member_plan->>'equivalent_count')::int;
      IF v_count>80 OR notes_total>1600 THEN
        v_blockers:=array_append(v_blockers,'O lote excede o volume homologado. Contacte a equipa para transferência integral assistida.');
@@ -646,6 +646,14 @@ BEGIN
    IF plan->>'allow' IS DISTINCT FROM 'true' OR jsonb_array_length(coalesce(plan->'assessment_preparation','[]'::jsonb))<>0
       OR plan->>'reconciliation_revision' IS NULL
    THEN RAISE EXCEPTION 'Avaliações de destino não reconciliadas.' USING ERRCODE='23514'; END IF;
+   -- Link the original confirmed revision to the post-preparation revision.
+   -- Audit only the count and canonical digest, not private note/recipe data.
+   INSERT INTO public.audit_logs(escola_id,actor_id,action,entity,entity_id,portal,details)
+   VALUES(p_school,auth.uid(),'CLASS_ORGANIZATION_ASSESSMENTS_PREPARED','turmas',p_target::text,'secretaria',
+     jsonb_build_object('source_turma_id',p_source,'target_turma_id',p_target,'kind',p_kind,
+       'confirmed_revision',p_revision,'reconciliation_revision',plan->>'reconciliation_revision',
+       'assessment_count',jsonb_array_length(prepared),
+       'recipe_digest',(SELECT md5(jsonb_agg(x ORDER BY x::text)::text) FROM jsonb_array_elements(prepared) x)));
  END IF;
  INSERT INTO klasse_private.class_organization_nonce_v1(tx,actor,school,source,target,kind)
  VALUES(txid_current(),auth.uid(),p_school,p_source,p_target,p_kind);
