@@ -68,16 +68,21 @@ export function crmEmailContent(side: CrmEmailSide, kinds: CrmEmailKind[], reque
 
 // Explicit opt-in for the production Cloudflare runtime. The new marker is
 // intentionally not set by build/deploy; existing legacy flags cannot enable it.
-const CRM_PRODUCTION_DB = "https://wjtifcpxxxotsbmvbgoq.supabase.co";
+// The expected database is supplied independently as a production-only runtime
+// binding, never embedded in a binary shipped to homologation.
+const CRM_PRODUCTION_APP = "https://app.klasse.ao";
+const supabaseProjectOrigin = /^https:\/\/[a-z0-9]{20}\.supabase\.co$/;
 type CrmEmailRuntimeEnv = Record<string, string | undefined>;
 export function crmEmailDispatchConfig(env: CrmEmailRuntimeEnv, now = Date.now()) {
   if (env.CRM_EMAIL_RUNTIME !== "cloudflare-production" || env.CRM_EMAIL_NOTIFICATIONS_ENABLED !== "true") return null;
   const effectiveUrl = (env.SUPABASE_URL ?? env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim().replace(/\/$/, "");
   const publicUrl = env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/, "");
+  const expectedDatabase = env.CRM_EMAIL_PRODUCTION_DB_URL?.trim().replace(/\/$/, "") ?? "";
+  const appUrl = env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "");
   const start = env.CRM_EMAIL_ACTIVATED_AT ?? "";
   const activatedAt = Date.parse(start);
   const internalEmail = crmRecipient(env.CRM_NOTIFICATIONS_EMAIL);
-  if (env.VERCEL_ENV || effectiveUrl !== CRM_PRODUCTION_DB || (publicUrl && publicUrl !== CRM_PRODUCTION_DB) || !internalEmail?.endsWith("@klasse.ao") || !env.RESEND_API_KEY?.trim() || !env.SUPABASE_SERVICE_ROLE_KEY?.trim() || !Number.isFinite(activatedAt) || activatedAt > now || new Date(activatedAt).toISOString() !== start) {
+  if (env.VERCEL_ENV || appUrl !== CRM_PRODUCTION_APP || !supabaseProjectOrigin.test(expectedDatabase) || effectiveUrl !== expectedDatabase || (publicUrl && publicUrl !== expectedDatabase) || !internalEmail?.endsWith("@klasse.ao") || !env.RESEND_API_KEY?.trim() || !env.SUPABASE_SERVICE_ROLE_KEY?.trim() || !Number.isFinite(activatedAt) || activatedAt > now || new Date(activatedAt).toISOString() !== start) {
     throw new Error("CRM_EMAIL_CONFIGURATION_REQUIRED");
   }
   return { internalEmail, activatedAt };
