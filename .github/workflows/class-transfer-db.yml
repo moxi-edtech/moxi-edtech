@@ -7,6 +7,7 @@ on:
       - 'supabase/ops/tests/class_organization_document_gate_*'
       - 'supabase/ops/tests/class_organization_assessment_gate_*'
       - 'supabase/ops/tests/class_organization_writer_*'
+      - 'supabase/ops/tests/class_organization_browser_page.tsx'
       - 'supabase/ops/candidates/pedagogical_class_organization_20261227.sql'
       - 'supabase/ops/candidates/course_transfer_equivalence_plan_v1.sql'
       - 'supabase/ops/candidates/course_transfer_equivalence_write_v1.sql'
@@ -102,7 +103,7 @@ jobs:
 
   signed-http-writer:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -118,9 +119,33 @@ jobs:
           supabase init
           sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
           supabase start --exclude edge-runtime
-      - name: Four actor sessions, exact writer via PostgREST
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install pinned local Chromium
+        run: |
+          npm --prefix "$RUNNER_TEMP/class-browser" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/class-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Four actor sessions, exact writer via PostgREST and actual Next browser
         working-directory: ${{ runner.temp }}/class-organization-http
         run: python3 "$GITHUB_WORKSPACE/supabase/ops/tests/class_organization_writer_http.py"
+      - name: Safe local app diagnostics
+        if: failure()
+        run: |
+          python3 - <<'PYCODE'
+          import os,re,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"class-next.log"
+          if p.exists():
+              for line in p.read_text(errors="replace").splitlines()[-200:]:
+                  for pattern in (r"Module not found: Can't resolve '[^']+'",r"Error: [A-Z_]{5,100}",r" (?:GET|POST) /(?:api|qa-class-organization)[a-zA-Z0-9_./-]*(?:\?[^ ]+)? [0-9]{3}"):
+                      match=re.search(pattern,line)
+                      if match: print(match.group(0).split("?")[0])
+          PYCODE
       - name: Stop disposable services
         if: always()
         working-directory: ${{ runner.temp }}/class-organization-http

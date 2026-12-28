@@ -6,7 +6,7 @@ password-rotation state and legacy role resolver; no hosted certification.
 The seven read-only authority/polo definitions and live session guard are the
 exact stage/production readback. No mocked auth.uid, fake JWT or session GUC.
 """
-import json, os, re, secrets, subprocess, time, uuid
+import base64, json, os, re, secrets, subprocess, time, uuid, shutil
 from pathlib import Path
 from urllib import request, error
 from urllib.parse import urlparse
@@ -153,6 +153,7 @@ year, source, dest = [str(uuid.uuid4()) for _ in range(3)]
 sql(f"INSERT INTO public.escolas VALUES('{school}','k12','ativa'),('{foreign}','k12','ativa');")
 roles = ("admin_financeiro","diretor","diretor_pedagogico","secretaria","financeiro","professor","aluno","outside")
 accounts = {}
+login_sessions = {}
 for role in roles:
     tenant = foreign if role == "outside" else school
     email = "class-qa-" + uuid.uuid4().hex + "@example.invalid"
@@ -165,6 +166,7 @@ for role in roles:
     login = ok(http("/auth/v1/token?grant_type=password", anon, {"email":email,"password":password}))
     assert login["user"]["id"] == uid
     accounts[role] = (uid,login["access_token"])
+    login_sessions[role] = login
 actor = accounts["secretaria"][0]
 # Reuse exact synthetic data setup, replacing only generated test IDs with
 # local tenant/actor IDs. No direct business writes by owner after seed.
@@ -273,6 +275,97 @@ assert sql(f"SELECT count(*) FROM internal.course_transfer_reviews_v1 WHERE esco
 assert ledger_before == sql(f"SELECT jsonb_agg(to_jsonb(o) ORDER BY o.chave) FROM public.balcao_academic_operacoes o WHERE escola_id='{school}';")
 assert artifact_before == sql("SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM public.pautas_lote_itens i;")
 assert sql("SELECT (SELECT count(*) FROM klasse_private.class_organization_nonce_v1)+(SELECT count(*) FROM public.balcao_pauta_turma_correction_nonce);") == "0"
+# Real browser of production components and Next handlers on the same
+# disposable DB. The CI-only page is copied into the checkout at runtime,
+# never included in or published by any product build. No API interception.
+def browser_certify():
+    # Middleware's own identity readers: only own membership/profile and
+    # schools linked to that membership. No school or business-table writes.
+    sql("""
+    ALTER TABLE public.escolas ADD COLUMN slug text;
+    UPDATE public.escolas SET slug='class-qa-'||right(id::text,12);
+    ALTER TABLE public.escola_users ADD FOREIGN KEY(escola_id) REFERENCES public.escolas(id);
+    ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.escola_users ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE public.escolas ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY qa_self_profile ON public.profiles FOR SELECT TO authenticated USING(user_id=auth.uid());
+    CREATE POLICY qa_self_membership ON public.escola_users FOR SELECT TO authenticated USING(user_id=auth.uid());
+    CREATE POLICY qa_linked_school ON public.escolas FOR SELECT TO authenticated USING(EXISTS(
+      SELECT 1 FROM public.escola_users u WHERE u.escola_id=escolas.id AND u.user_id=auth.uid()));
+    GRANT SELECT (user_id,current_escola_id,escola_id,created_at) ON public.profiles TO authenticated;
+    GRANT SELECT (user_id,escola_id,papel,tenant_type,created_at) ON public.escola_users TO authenticated;
+    GRANT SELECT (id,slug,tenant_type,status) ON public.escolas TO authenticated;
+    """)
+    base_sql = read("supabase/migrations/20260127020139_remote_schema.sql")
+    for name in ("get_my_escola_id","has_access_to_escola_fast"):
+        start = base_sql.index('CREATE OR REPLACE FUNCTION "public"."'+name+'"')
+        sql(base_sql[start:base_sql.index("$$;",start)+3])
+    sql("REVOKE ALL ON FUNCTION public.get_my_escola_id(),public.has_access_to_escola_fast(uuid) FROM PUBLIC,anon; GRANT EXECUTE ON FUNCTION public.get_my_escola_id(),public.has_access_to_escola_fast(uuid) TO authenticated;")
+    rotation=read("supabase/migrations/20280111000000_password_rotation_authority.sql")
+    sql(rotation.replace("create function public.klasse_password_rotation_status()", "create or replace function public.klasse_password_rotation_status()",1))
+    guard=read("supabase/migrations/20280126000300_school_staff_session_guard.sql")
+    sql(guard[guard.index("DO $patch$"):guard.index("-- Compose the single existing pre-request hook")])
+    sql("NOTIFY pgrst,'reload schema';")
+    app="http://localhost:3100"
+    target_page=ROOT/"apps/web/src/app/qa-class-organization"
+    assert not target_page.exists()
+    target_page.mkdir()
+    shutil.copyfile(ROOT/suite/"class_organization_browser_page.tsx",target_page/"page.tsx")
+    env={**os.environ,"NEXT_PUBLIC_SUPABASE_URL":base,"SUPABASE_URL":base,
+         "NEXT_PUBLIC_SUPABASE_ANON_KEY":anon,"SUPABASE_ANON_KEY":anon,
+         "KLASSE_INSTITUTIONAL_PORTAL":"true","NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF":"true",
+         "NEXT_TELEMETRY_DISABLED":"1"}
+    with open(Path(os.environ["RUNNER_TEMP"])/"class-next.log","w") as log:
+        server=subprocess.Popen(["pnpm","exec","next","dev","--hostname","localhost","--port","3100"],cwd=ROOT/"apps/web",env=env,stdout=log,stderr=subprocess.STDOUT)
+        try:
+            for attempt in range(90):
+                try:
+                    with request.urlopen(app+"/qa-class-organization",timeout=5): break
+                except (OSError,error.HTTPError): time.sleep(2)
+            else: raise AssertionError("Actual local Next portal did not start")
+            def new_target():
+                target=str(uuid.uuid4())
+                sql(f"""INSERT INTO public.turmas(id,escola_id,session_id,ano_letivo_id,ano_letivo,curso_id,classe_id,status_validacao,status_fecho,nome,turma_codigo)
+ VALUES('{target}','{school}','{year}','{year}',2026,'{course}','{gradeid}','ativo','ABERTO','Destino Browser QA','QA-BROWSER');
+ INSERT INTO public.escola_turma_polos VALUES('{school}','{target}',2026,'{polo}');
+ INSERT INTO internal.qa_med VALUES('{target}','{period}',gen_random_uuid());
+ INSERT INTO public.turma_disciplinas SELECT gen_random_uuid(),escola_id,'{target}',curso_matriz_id,avaliacao_modelo_snapshot,periodos_ativos FROM public.turma_disciplinas WHERE turma_id='{dest}';""")
+                return target
+            def run_browser(role,kind,target,student=None,mid=None,count=18):
+                login=login_sessions[role]
+                encoded="base64-"+base64.urlsafe_b64encode(json.dumps(login,separators=(",",":")).encode()).decode().rstrip("=")
+                key="sb-"+urlparse(base).hostname.split(".")[0]+"-auth-token"
+                chunks=[encoded[i:i+3000] for i in range(0,len(encoded),3000)]
+                cookie=key+"="+encoded if len(chunks)==1 else "; ".join(f"{key}.{i}={c}" for i,c in enumerate(chunks))
+                subprocess.run(["node",str(ROOT/suite/"class_organization_writer_browser.mjs")],
+                    input=json.dumps({"app":app,"school":school,"year":year,"source":dest,"dest":target,
+                        "student":student,"matricula":mid,"cookie":cookie,"mode":kind,"role":role,"count":count}),
+                    text=True,check=True)
+            for role in roles[:4]:
+                target=new_target()
+                mid,student=sql(f"SELECT id,aluno_id FROM public.matriculas WHERE turma_id='{dest}' ORDER BY id LIMIT 1;").split("|")
+                run_browser(role,"legacy" if role in ("admin_financeiro","secretaria") else "individual",target,student,mid)
+                assert sql(f"SELECT turma_id FROM public.matriculas WHERE id='{mid}';")==target
+                assert sql(f"SELECT count(*) FROM public.notas n JOIN public.avaliacoes a ON a.id=n.avaliacao_id JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id WHERE n.matricula_id='{mid}' AND td.turma_id='{target}';")=="18"
+            remaining=int(sql(f"SELECT count(*) FROM public.matriculas WHERE turma_id='{dest}';"))
+            assert remaining==54
+            target=new_target()
+            run_browser("diretor_pedagogico","batch",target,count=remaining*18)
+            assert sql(f"SELECT count(*) FROM public.matriculas WHERE turma_id='{dest}';")=="0"
+            assert sql(f"SELECT count(*) FROM public.matriculas WHERE turma_id='{target}';")==str(remaining)
+            assert notes_before==snapshot("public.notas","avaliacao_id") and fees_before==snapshot("public.mensalidades")
+            assert sql(f"SELECT count(*) FROM internal.course_transfer_reviews_v1 WHERE escola_id='{school}';")==str(70+remaining)
+            assert ledger_before==sql(f"SELECT jsonb_agg(to_jsonb(o) ORDER BY o.chave) FROM public.balcao_academic_operacoes o WHERE escola_id='{school}';")
+            assert artifact_before==sql("SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM public.pautas_lote_itens i;")
+            assert sql("SELECT (SELECT count(*) FROM klasse_private.class_organization_nonce_v1)+(SELECT count(*) FROM public.balcao_pauta_turma_correction_nonce);")=="0"
+            print("PASS browser four independent roles and full remaining batch, preserved notes, titles and audit invariants",flush=True)
+        finally:
+            server.terminate()
+            try: server.wait(15)
+            except subprocess.TimeoutExpired: server.kill(); server.wait()
+            shutil.rmtree(target_page)
+browser_certify()
+
 # Actor with an otherwise valid signature must lose access when session is revoked.
 dp_uid, dp_token = accounts["diretor_pedagogico"]
 sql(f"UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE user_id='{dp_uid}';")
