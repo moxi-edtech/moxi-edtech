@@ -245,14 +245,14 @@ function ScopedBalcaoWorkspace({
 /** Changing the selected external pupil remounts the entire operation.
  * Drafts within the SAME pupil continue to be preserved in this component.
  * No reset-of-props effect or previously loaded learner data is carried over. */
-function AcademicBalcaoWorkspace({open,escolaId,userScope,aluno,academicYearId,variant="modal",onClose}:Props) {
+function AcademicBalcaoWorkspace({open,escolaId,userScope,aluno,academicYearId,variant="modal",onClose,onSuccess}:Props) {
   const [student,setStudent]=useState<{id:string;label:string;subtitle?:string|null}>(aluno);
   const updateStudent=useCallback((next:{id:string;label:string;subtitle?:string|null})=>setStudent(next),[]);
   if(!open || !userScope) return null;
   return <CommandCenterShell variant={variant} escolaId={escolaId} student={student}
     activeAction="profile" onActionChange={()=>{}} academicOnly
     onClose={onClose}>
-    <CommandCenterStudentDossier escolaId={escolaId} alunoId={aluno.id} academicOnly academicYearId={academicYearId} onAcademicStudent={updateStudent}/>
+    <CommandCenterStudentDossier escolaId={escolaId} alunoId={aluno.id} academicOnly academicYearId={academicYearId} onAcademicStudent={updateStudent} onAcademicEnrollmentChanged={onSuccess}/>
   </CommandCenterShell>;
 }
 export function BalcaoWorkspace(props: Props) {
