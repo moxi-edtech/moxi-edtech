@@ -39,7 +39,13 @@ export async function checkContextualGrades(page,row,{app,school,year,period,tur
    }
    const q=url.searchParams,mode=q.get("mode");reads.push(mode);
    assert.equal(q.get("school_id"),school);assert.equal(q.get("ano_letivo_id"),year);assert.equal(q.get("turma_id"),turma);
-   if(mode==="subjects")return await route.fulfill({status:200,json:{ok:true,items:[{id:offering,disciplina:{id:subject,nome:title},meta:{periodos_ativos:[1]}}],periodos:[{id:period,numero:1}]}});
+   if(mode==="subjects"){
+    const item={id:offering,disciplina:{id:subject,nome:title},meta:{periodos_ativos:[1]}};
+    // A pending row must keep its exact offer even when a subject identity
+    // is ambiguous. The subsequent generic classroom launch has one offer.
+    const items=closedTerm?[item]:[{...item,id:"99999999-9999-4999-8999-999999999999"},item];
+    return await route.fulfill({status:200,json:{ok:true,items,periodos:[{id:period,numero:1}]}});
+   }
    assert.equal(mode,"roster","context cannot request the general class list");
    assert.equal(q.get("disciplina_id"),subject);assert.equal(q.get("turma_disciplina_id"),offering);assert.equal(q.get("trimestre"),"1");assert.equal(q.get("offset"),"0");
    return await route.fulfill({status:200,json:{ok:true,items:[{aluno_id:student,matricula_id:enrolment,nome:"Aluno QA Alfa",numero_chamada:1,mac:12,npp:6,npt:saved?.valor??null,mt:null,versions:{...versions,NPT:saved}}],has_more:false,meta:{...meta,read_only:closedTerm}}});

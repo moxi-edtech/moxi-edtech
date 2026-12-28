@@ -70,7 +70,7 @@ type GradeEntryMeta = {
 
 export type IndividualGradeScope={schoolId:string;yearId:string;turmaId:string;alunoId:string;matriculaId:string};
 // Context from the document register, independent of the page URL/search params.
-export type ClassGradeScope={yearId:string;turmaId:string;turmaLabel:string;disciplinaId?:string;trimestre?:number};
+export type ClassGradeScope={yearId:string;turmaId:string;turmaLabel:string;disciplinaId?:string;turmaDisciplinaId?:string;trimestre?:number};
 type GradeWorkspaceProps={schoolId?:string;individual?:IndividualGradeScope;classScope?:ClassGradeScope;embedded?:boolean;onSaved?:()=>void;beforeCloseRef?:RefObject<(() => Promise<void>)|null>;contextoPortal?:'secretaria'|'direcao-geral'};
 export default function GradeEntryWorkspace({schoolId,individual,classScope,embedded,onSaved,beforeCloseRef,contextoPortal}:GradeWorkspaceProps={}) {
   return (
@@ -238,7 +238,7 @@ function SecretariaNotasContent({schoolId,individual,classScope,embedded,onSaved
           if (!block && classScope?.trimestre && !(json.periodos ?? []).some((p:PeriodoItem)=>p.numero===classScope.trimestre)) {
             block="O trimestre seleccionado na pauta não está disponível nesta turma."
           }
-          if (!block && classScope?.disciplinaId && !(json.items ?? []).some((d:DisciplinaItem)=>d.disciplina?.id===classScope.disciplinaId&&!d.meta?.entry_unavailable&&(!classScope.trimestre||!d.meta?.periodos_ativos?.length||d.meta.periodos_ativos.includes(classScope.trimestre)))) {
+          if (!block && classScope?.disciplinaId && !(json.items ?? []).some((d:DisciplinaItem)=>d.disciplina?.id===classScope.disciplinaId&&(!classScope.turmaDisciplinaId||d.id===classScope.turmaDisciplinaId)&&!d.meta?.entry_unavailable&&(!classScope.trimestre||!d.meta?.periodos_ativos?.length||d.meta.periodos_ativos.includes(classScope.trimestre)))) {
             block="A disciplina seleccionada não está disponível para lançamento neste contexto."
           }
           setEntryState({key:entryKey,block})
@@ -286,11 +286,11 @@ function SecretariaNotasContent({schoolId,individual,classScope,embedded,onSaved
       setDisciplinaNome(null)
       return
     }
-    const selected = disciplinasFiltradas.find((disc) => disc.disciplina?.id === disciplinaId&&!disc.meta?.entry_unavailable)
+    const selected = disciplinasFiltradas.find((disc) => disc.disciplina?.id === disciplinaId&&(!classScope?.turmaDisciplinaId||disc.id===classScope.turmaDisciplinaId)&&!disc.meta?.entry_unavailable)
     setTurmaDisciplinaId(selected?.id ?? null)
     setDisciplinaNome(selected?.disciplina?.nome ?? null)
     if (!selected) setDisciplinaId("")
-  }, [disciplinaId, disciplinasFiltradas,individualMatriculaId,pedagogical,currentEntry])
+  }, [disciplinaId, disciplinasFiltradas,individualMatriculaId,pedagogical,currentEntry,classScope?.turmaDisciplinaId])
 
   useEffect(() => {
     if (!academicYearId || !turmaId || !disciplinaId || !turmaDisciplinaId || (pedagogical&&(!currentEntry||entryUnavailable))) {

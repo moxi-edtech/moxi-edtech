@@ -524,7 +524,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       schoolId:escolaId,
       turma,
       returnToPendencias:pendenciasModalOpen,
-      scope:{yearId:academicYearId,turmaId:turma.id,turmaLabel:turma.turma_codigo||turma.nome,disciplinaId:pendencia?.disciplina_id??undefined,trimestre:term},
+      scope:{yearId:academicYearId,turmaId:turma.id,turmaLabel:turma.turma_codigo||turma.nome,disciplinaId:pendencia?.disciplina_id??undefined,turmaDisciplinaId:pendencia?.turma_disciplina_id??undefined,trimestre:term},
     });
     // Do not stack focus-trapping dialogs. Restore the pending details only
     // after the canonical grade grid has flushed its outstanding mutations.
