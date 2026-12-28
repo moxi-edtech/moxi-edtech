@@ -14,13 +14,14 @@ DECLARE s uuid:='00000000-0000-4000-8000-000000000001'; y uuid:='00000000-0000-4
  intent uuid:='00000000-0000-4000-8000-000000000272'; paid_payment uuid:=gen_random_uuid(); legacy_payment uuid:=gen_random_uuid(); race_payment uuid:=gen_random_uuid();
  yr int:=extract(year from statement_timestamp()); due date:=(statement_timestamp() AT TIME ZONE 'Africa/Luanda')::date;
 BEGIN
+ IF to_regclass('internal.academic_class_membership_events_v1') IS NOT NULL OR to_regclass('internal.academic_exam_identity_events_v1') IS NOT NULL OR to_regclass('internal.academic_different_class_grade_reviews_v1') IS NOT NULL THEN RAISE EXCEPTION 'Standalone fixture unexpectedly loaded historical candidates'; END IF;
  INSERT INTO public.anos_letivos VALUES(y,s,yr,true,NULL);
  INSERT INTO public.classes(id,escola_id,numero) VALUES(cl,s,11);
  INSERT INTO klasse_presence_private.institutional_staff_rollout(school_id,enabled,pedagogical_students_enabled,pedagogical_class_organization_enabled) VALUES(s,true,true,true);
  INSERT INTO public.turmas(id,escola_id,session_id,ano_letivo_id,ano_letivo,status_validacao,status_fecho,classe_id,curso_id)
  VALUES(src,s,y,y,yr,'ativo','ABERTO',cl,course),(dst,s,y,y,yr,'ativo','ABERTO',cl,course);
- INSERT INTO public.matriculas(id,escola_id,aluno_id,turma_id,session_id,ano_letivo)
- VALUES(m1,s,a1,src,y,yr),(m2,s,a2,src,y,yr),(m3,s,a3,src,y,yr),(m4,s,a4,src,y,yr);
+ INSERT INTO public.matriculas(id,escola_id,aluno_id,turma_id,session_id,ano_letivo,ativo,status)
+ VALUES(m1,s,a1,src,y,yr,true,'ativo'),(m2,s,a2,src,y,yr,true,'ativo'),(m3,s,a3,src,y,yr,true,'ativo'),(m4,s,a4,src,y,yr,true,'ativo');
  INSERT INTO public.financeiro_tabelas VALUES(price,s,yr,course,cl,y,80);
  INSERT INTO public.fiscal_escola_bindings VALUES(gen_random_uuid(),s,company);
  INSERT INTO public.fiscal_documentos VALUES(fiscal_inv,company,1,'FT','emitido',80,'{"fixture":"invoice"}'),(fiscal_receipt,company,2,'RC','emitido',30,'{"fixture":"receipt"}');
