@@ -55,3 +55,27 @@ export function crmEmailContent(side: CrmEmailSide, kinds: CrmEmailKind[], reque
     omitAction: side === "school",
   };
 }
+
+// Explicit opt-in for the production Cloudflare runtime. The new marker is
+// intentionally not set by build/deploy; existing legacy flags cannot enable it.
+const CRM_PRODUCTION_DB = "https://wjtifcpxxxotsbmvbgoq.supabase.co";
+type CrmEmailRuntimeEnv = Record<string, string | undefined>;
+export function crmEmailDispatchConfig(env: CrmEmailRuntimeEnv, now = Date.now()) {
+  if (env.CRM_EMAIL_RUNTIME !== "cloudflare-production" || env.CRM_EMAIL_NOTIFICATIONS_ENABLED !== "true") return null;
+  const effectiveUrl = (env.SUPABASE_URL ?? env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim().replace(/\/$/, "");
+  const publicUrl = env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/, "");
+  const start = env.CRM_EMAIL_ACTIVATED_AT ?? "";
+  const activatedAt = Date.parse(start);
+  const internalEmail = crmRecipient(env.CRM_NOTIFICATIONS_EMAIL);
+  if (env.VERCEL_ENV || effectiveUrl !== CRM_PRODUCTION_DB || (publicUrl && publicUrl !== CRM_PRODUCTION_DB) || !internalEmail?.endsWith("@klasse.ao") || !env.RESEND_API_KEY?.trim() || !env.SUPABASE_SERVICE_ROLE_KEY?.trim() || !Number.isFinite(activatedAt) || activatedAt > now || new Date(activatedAt).toISOString() !== start) {
+    throw new Error("CRM_EMAIL_CONFIGURATION_REQUIRED");
+  }
+  return { internalEmail, activatedAt };
+}
+
+export function crmEmailWithinDispatchWindow(createdAt: string, activatedAt: number, now = Date.now()) {
+  const created = Date.parse(createdAt);
+  if (!Number.isFinite(created) || created < activatedAt || created > now) return "CRM_EMAIL_BEFORE_ACTIVATION";
+  if (now - created > 20 * 60 * 60 * 1000) return "CRM_EMAIL_RETRY_WINDOW_EXPIRED";
+  return null;
+}
