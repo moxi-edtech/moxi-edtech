@@ -63,7 +63,9 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
   if(pdf.length<800)throw new Error("DOCUMENT_BATCH_ARTIFACT_INVALID")
   const {error}=await supabase.storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path,pdf,{upsert:false,contentType:"application/pdf"})
   if(error)throw error
-  const done=await publication(snapshot?.metadata.pendingStudents?"confirm_partial":"confirm",token)
+  const done=snapshot?.metadata.pendingStudents
+    ? await publication("confirm_partial",token)
+    : await publication("confirm",token)
   if(done.status!=="SUCCESS"||done.pdf_path!==claim.pdf_path)throw new Error("DOCUMENT_BATCH_CONFIRMATION_INVALID")
   return {pdf,path:done.pdf_path}
  }catch(error){
