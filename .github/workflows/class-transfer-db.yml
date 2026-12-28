@@ -87,10 +87,12 @@ jobs:
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_fixture.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f /tmp/temporal-attendance-ledger.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f /tmp/temporal-attendance-lookup.sql
-          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_baseline.sql
+          # Seed the explicitly historic corrupt rows before ALL evidence fences
+          # are installed in this isolated database; no trigger is disabled.
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_seed.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_period_baseline.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_period_seed.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_baseline.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_occurrence_v1.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_period_v1.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_period_assertions.sql
