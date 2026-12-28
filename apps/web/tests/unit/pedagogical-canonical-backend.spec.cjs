@@ -1182,7 +1182,7 @@ test('academic organization requires exact live role and capability, confirmed r
   if(name==='klasse_class_organization_ready_v1')return {data:ready,error:null};
   if(name==='klasse_class_organization_preview_v1')return {data:{ok:true,allow:true,revision:'a'.repeat(32),total:1},error:null};
   if(name==='klasse_class_organization_history_v1')return {data:{ok:true,has_more:false,items:[{id:source,created_at:'2026-12-28T00:00:00Z',source_name:'Origem',target_name:'Destino',note_count:1,notes:[{discipline:'História',component:'NPT',term:1,value:15,exempt:false,mapping:{private:true}}],result:{financeiro:5}}],financeiro:[5]},error:null};
-  if(name==='klasse_class_organization_apply_v1')return stale?{data:null,error:{code:'40001'}}:{data:{transferred:1,target_turma_id:target,matricula_id:actor},error:null};
+  if(name==='klasse_class_organization_apply_v1')return stale?{data:null,error:{code:'PT409'}}:{data:{transferred:1,target_turma_id:target,matricula_id:actor},error:null};
   throw Error('unexpected writer');
  };
  const route=api(c,'app/api/escolas/[id]/academico/organizacao-turmas/route.ts',{'@/lib/supabaseServer':{supabaseServer:async()=>c}});

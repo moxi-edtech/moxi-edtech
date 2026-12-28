@@ -231,7 +231,9 @@ denied(rpc(apply,token,apply_data(p["revision"],confirm=False)))
 member = sql(f"SELECT id FROM public.matriculas WHERE turma_id='{source}' ORDER BY id LIMIT 1;")
 denied(rpc("reconcile_course_transfer_v1",token,{"p_escola_id":school,"p_matricula_id":member,
     "p_turma_destino_id":dest,"p_revision":"0"*32,"p_motivo":"QA chamada sem nonce de confirmação"}),expected_code="42501")
-denied(rpc(apply,token,apply_data("0"*32)),codes=(400,409,500),expected_code="40001")
+stale_started = time.monotonic()
+denied(rpc(apply,token,apply_data("0"*32)),codes=(409,),expected_code="PT409")
+print(f"PASS stale review returns HTTP 409 in {time.monotonic()-stale_started:.3f}s, no retry")
 assert roster_before == snapshot("public.matriculas")
 assert notes_before == snapshot("public.notas","avaliacao_id")
 assert sql(f"SELECT count(*) FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id WHERE td.turma_id='{dest}';") == "0"

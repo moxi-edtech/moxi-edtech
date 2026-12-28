@@ -95,7 +95,7 @@ BEGIN
  BEGIN
    SET LOCAL ROLE authenticated;
    PERFORM public.klasse_class_organization_apply_v1(school,yearid,NULL,source,dest,'batch',repeat('0',32),'QA revisão desactualizada',true);
- EXCEPTION WHEN SQLSTATE '40001' THEN refusal:=true; END;
+ EXCEPTION WHEN SQLSTATE 'PT409' THEN refusal:=true; END;
  RESET ROLE;
  IF NOT refusal THEN RAISE EXCEPTION 'Stale apply succeeded'; END IF;
  PERFORM set_config('qa.fail_enrollment',failed_id::text,true);

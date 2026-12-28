@@ -893,7 +893,7 @@ BEGIN
   AND (p_kind='batch' OR e.aluno_id=p_student) ORDER BY e.id FOR UPDATE;
  plan:=public.klasse_class_organization_preview_v1(p_school,p_year,p_student,CASE WHEN p_kind='batch' THEN p_source ELSE NULL END,p_target,p_kind);
  IF plan->>'turma_atual_id' IS DISTINCT FROM p_source::text OR plan->>'revision' IS DISTINCT FROM p_revision
- THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='A turma ou matrícula mudou. Reveja a transferência.'; END IF;
+ THEN RAISE EXCEPTION USING ERRCODE='PT409',MESSAGE='A turma ou matrícula mudou. Reveja a transferência.'; END IF;
  IF plan->>'allow' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='A operação não é elegível. Reveja a prévia.'; END IF;
  INSERT INTO klasse_private.class_organization_nonce_v1(tx,actor,school,source,target,kind)
  VALUES(txid_current(),auth.uid(),p_school,p_source,p_target,p_kind);

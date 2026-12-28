@@ -272,11 +272,11 @@ BEGIN
     -- underlying writer's financial result on a direct replay.
     IF EXISTS(SELECT 1 FROM public.turmas a JOIN public.turmas b ON b.escola_id=a.escola_id AND b.id=prev.target_turma_id
       WHERE a.escola_id=p_escola_id AND a.id=prev.source_turma_id AND a.curso_id=b.curso_id AND a.classe_id=b.classe_id)
-    THEN RAISE EXCEPTION 'Revisão de organização já utilizada' USING ERRCODE='40001'; END IF;
+    THEN RAISE EXCEPTION 'Revisão de organização já utilizada' USING ERRCODE='PT409'; END IF;
     IF prev.target_turma_id IS DISTINCT FROM p_turma_destino_id OR m.turma_id IS DISTINCT FROM p_turma_destino_id
        OR prev.result IS NULL OR NOT coalesce(cc_security.allowed_turma(p_escola_id,prev.source_turma_id,m.ano_letivo),false)
        OR NOT coalesce(cc_security.allowed_turma(p_escola_id,prev.target_turma_id,m.ano_letivo),false)
-    THEN RAISE EXCEPTION 'Revisão já utilizada ou turma não autorizada' USING ERRCODE='40001'; END IF;
+    THEN RAISE EXCEPTION 'Revisão já utilizada ou turma não autorizada' USING ERRCODE=CASE WHEN organization_move THEN 'PT409' ELSE '40001' END; END IF;
     RETURN prev.result || jsonb_build_object('replayed',true);
   END IF;
   IF s_id IS NULL OR s_id=p_turma_destino_id
@@ -291,7 +291,7 @@ BEGIN
   IF n_rows<>2 THEN RAISE EXCEPTION 'Turmas não encontradas' USING ERRCODE='23514'; END IF;
   SELECT * INTO m FROM public.matriculas WHERE escola_id=p_escola_id AND id=p_matricula_id
     AND turma_id=s_id FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'Matrícula alterada; actualize a prévia' USING ERRCODE='40001'; END IF;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Matrícula alterada; actualize a prévia' USING ERRCODE=CASE WHEN organization_move THEN 'PT409' ELSE '40001' END; END IF;
 
   -- Lock only relevant active-year curriculum and assessment references.
   PERFORM 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm
@@ -306,7 +306,7 @@ BEGIN
     AND a.ano_letivo=m.ano_letivo ORDER BY a.id FOR SHARE OF a,pl NOWAIT;
   PERFORM 1 FROM public.notas WHERE escola_id=p_escola_id AND matricula_id=m.id ORDER BY id FOR UPDATE;
   IF NOT pg_try_advisory_xact_lock(hashtextextended('financeiro:student:'||p_escola_id::text||':'||m.aluno_id::text,0))
-  THEN RAISE EXCEPTION 'Pagamento em processamento; tente novamente' USING ERRCODE='40001'; END IF;
+  THEN RAISE EXCEPTION 'Pagamento em processamento; tente novamente' USING ERRCODE=CASE WHEN organization_move THEN 'PT409' ELSE '40001' END; END IF;
   PERFORM 1 FROM public.mensalidades WHERE escola_id=p_escola_id AND matricula_id=m.id ORDER BY id FOR UPDATE;
   -- Acquire every canonical completion key for both classes (including
   -- offerings not yet concluded), so a new conclusion cannot race the roster.
@@ -317,7 +317,7 @@ BEGIN
     ORDER BY td.id,pl.id
   LOOP
     IF NOT pg_try_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||rec.turma_disciplina_id::text||':'||rec.periodo_letivo_id::text,0))
-    THEN RAISE EXCEPTION 'Pauta em conclusão; tente novamente' USING ERRCODE='40001'; END IF;
+    THEN RAISE EXCEPTION 'Pauta em conclusão; tente novamente' USING ERRCODE=CASE WHEN organization_move THEN 'PT409' ELSE '40001' END; END IF;
   END LOOP;
   -- A completion writer takes its advisory lock before the class: fail rather
   -- than waiting in reverse order. Never touch conclusões of another term/year.
@@ -328,7 +328,7 @@ BEGIN
     ORDER BY pc.turma_disciplina_id,pc.periodo_letivo_id FOR UPDATE OF pc NOWAIT
   LOOP
     IF NOT pg_try_advisory_xact_lock(hashtextextended(p_escola_id::text||':'||rec.turma_disciplina_id::text||':'||rec.periodo_letivo_id::text,0))
-    THEN RAISE EXCEPTION 'Pauta em conclusão; tente novamente' USING ERRCODE='40001'; END IF;
+    THEN RAISE EXCEPTION 'Pauta em conclusão; tente novamente' USING ERRCODE=CASE WHEN organization_move THEN 'PT409' ELSE '40001' END; END IF;
     IF NOT EXISTS(SELECT 1 FROM public.periodos_letivos p WHERE p.id=rec.periodo_letivo_id AND p.escola_id=p_escola_id
        AND public.academic_grade_window_state(p.data_inicio,p.data_fim,p.trava_notas_em,now())='current')
     THEN RAISE EXCEPTION 'Conclusão em período fechado; solicite reabertura oficial' USING ERRCODE='23514'; END IF;
@@ -341,7 +341,7 @@ BEGIN
     plan:=internal.course_transfer_plan_v1(p_escola_id,m.id,p_turma_destino_id);
   END IF;
   IF plan->>'revision' IS DISTINCT FROM p_revision
-  THEN RAISE EXCEPTION 'Dados alterados; actualize e confirme novamente' USING ERRCODE='40001'; END IF;
+  THEN RAISE EXCEPTION 'Dados alterados; actualize e confirme novamente' USING ERRCODE=CASE WHEN organization_move THEN 'PT409' ELSE '40001' END; END IF;
   IF organization_move AND coalesce(jsonb_array_length(plan->'missing_assessments'),0)<>0 THEN RAISE EXCEPTION 'Avaliações de destino ainda não preparadas' USING ERRCODE='23514'; END IF;
   IF plan->'blockers' IS DISTINCT FROM '[]'::jsonb
   THEN RAISE EXCEPTION 'Reconciliação bloqueada; revise a prévia' USING ERRCODE='23514'; END IF;
@@ -382,7 +382,7 @@ BEGIN
   UPDATE public.matriculas SET turma_id=p_turma_destino_id,updated_at=now(),updated_by=actor
     WHERE escola_id=p_escola_id AND id=m.id AND turma_id=s_id;
   GET DIAGNOSTICS n_rows=ROW_COUNT;
-  IF n_rows<>1 THEN RAISE EXCEPTION 'Matrícula não alterada' USING ERRCODE='40001'; END IF;
+  IF n_rows<>1 THEN RAISE EXCEPTION 'Matrícula não alterada' USING ERRCODE=CASE WHEN organization_move THEN 'PT409' ELSE '40001' END; END IF;
   DELETE FROM public.balcao_pauta_turma_correction_nonce WHERE escola_id=p_escola_id AND matricula_id=m.id
     AND actor_id=actor AND turma_origem_id=s_id AND turma_destino_id=p_turma_destino_id;
 
@@ -409,7 +409,7 @@ BEGIN
       GET DIAGNOSTICS n_rows=ROW_COUNT;
       n_hist:=n_hist+1;
     ELSE RAISE EXCEPTION 'Equivalência não decidida' USING ERRCODE='23514'; END IF;
-    IF n_rows<>1 THEN RAISE EXCEPTION 'Nota alterada durante reconciliação' USING ERRCODE='40001'; END IF;
+    IF n_rows<>1 THEN RAISE EXCEPTION 'Nota alterada durante reconciliação' USING ERRCODE=CASE WHEN organization_move THEN 'PT409' ELSE '40001' END; END IF;
   END LOOP;
   END IF;
   SELECT count(*) INTO note_count FROM public.notas WHERE escola_id=p_escola_id AND matricula_id=m.id;
@@ -432,7 +432,7 @@ BEGIN
     DELETE FROM public.pauta_conclusoes WHERE escola_id=p_escola_id AND id=(entry->>'id')::uuid
       AND turma_disciplina_id=(entry->>'turma_disciplina_id')::uuid AND periodo_letivo_id=(entry->>'periodo_letivo_id')::uuid;
     GET DIAGNOSTICS n_rows=ROW_COUNT;
-    IF n_rows<>1 THEN RAISE EXCEPTION 'Conclusão alterada durante reconciliação' USING ERRCODE='40001'; END IF;
+    IF n_rows<>1 THEN RAISE EXCEPTION 'Conclusão alterada durante reconciliação' USING ERRCODE=CASE WHEN organization_move THEN 'PT409' ELSE '40001' END; END IF;
     BEGIN
       result_pauta:=public.concluir_pauta_trimestral(p_escola_id,(entry->>'turma_disciplina_id')::uuid,(entry->>'periodo_letivo_id')::uuid);
       IF result_pauta->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Revalidação de pauta falhou'; END IF;
@@ -605,6 +605,8 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.klasse_class_organization_apply_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text,p_revision text,p_reason text,p_confirm boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET statement_timeout TO '25s' SET lock_timeout TO '3s' AS $$
+-- A stale review or occupied business lock is an HTTP conflict, not a
+-- PostgreSQL serialization failure that may be automatically retried.
 DECLARE plan jsonb; n integer; ret uuid; expected uuid; result jsonb; member record; member_plan jsonb; prepared jsonb; moved int:=0;
 BEGIN
  IF p_kind IS NULL OR p_kind NOT IN ('individual','class','batch') OR p_target IS NULL OR p_target=p_source
@@ -629,13 +631,13 @@ BEGIN
    PERFORM 1 FROM public.notas n JOIN public.matriculas e ON e.id=n.matricula_id AND e.escola_id=p_school
      WHERE n.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' AND (p_kind='batch' OR e.aluno_id=p_student) ORDER BY n.id FOR UPDATE OF n NOWAIT;
    FOR member IN SELECT e.aluno_id FROM public.matriculas e WHERE e.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' AND (p_kind='batch' OR e.aluno_id=p_student) ORDER BY e.aluno_id LOOP
-     IF NOT pg_try_advisory_xact_lock(hashtextextended('financeiro:student:'||p_school::text||':'||member.aluno_id::text,0)) THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='Pagamento em processamento.'; END IF;
+     IF NOT pg_try_advisory_xact_lock(hashtextextended('financeiro:student:'||p_school::text||':'||member.aluno_id::text,0)) THEN RAISE EXCEPTION USING ERRCODE='PT409',MESSAGE='Pagamento em processamento.'; END IF;
    END LOOP;
    PERFORM 1 FROM public.mensalidades mn JOIN public.matriculas e ON e.id=mn.matricula_id AND e.escola_id=p_school
      WHERE mn.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' AND (p_kind='batch' OR e.aluno_id=p_student) ORDER BY mn.id FOR UPDATE OF mn NOWAIT;
    FOR member IN SELECT td.id turma_disciplina_id,pl.id periodo_letivo_id FROM public.turma_disciplinas td JOIN public.periodos_letivos pl ON pl.escola_id=p_school AND pl.ano_letivo_id=p_year AND pl.tipo::text='TRIMESTRE' AND pl.offering_id IS NULL
      WHERE td.escola_id=p_school AND td.turma_id IN(p_source,p_target) ORDER BY td.id,pl.id LOOP
-     IF NOT pg_try_advisory_xact_lock(hashtextextended(p_school::text||':'||member.turma_disciplina_id::text||':'||member.periodo_letivo_id::text,0)) THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='Pauta em conclusão.'; END IF;
+     IF NOT pg_try_advisory_xact_lock(hashtextextended(p_school::text||':'||member.turma_disciplina_id::text||':'||member.periodo_letivo_id::text,0)) THEN RAISE EXCEPTION USING ERRCODE='PT409',MESSAGE='Pauta em conclusão.'; END IF;
    END LOOP;
    PERFORM 1 FROM public.pauta_conclusoes pc JOIN public.turma_disciplinas td ON td.id=pc.turma_disciplina_id AND td.escola_id=p_school
      JOIN public.periodos_letivos pl ON pl.id=pc.periodo_letivo_id AND pl.escola_id=p_school WHERE pc.escola_id=p_school AND td.turma_id IN(p_source,p_target) AND pl.ano_letivo_id=p_year
@@ -643,7 +645,7 @@ BEGIN
  END IF;
  plan:=klasse_private.class_organization_preview_plan_v1(p_school,p_year,p_student,CASE WHEN p_kind='batch' THEN p_source ELSE NULL END,p_target,p_kind);
  IF plan->>'turma_atual_id' IS DISTINCT FROM p_source::text OR plan->>'revision' IS DISTINCT FROM p_revision
- THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='A turma ou matrícula mudou. Reveja a transferência.'; END IF;
+ THEN RAISE EXCEPTION USING ERRCODE='PT409',MESSAGE='A turma ou matrícula mudou. Reveja a transferência.'; END IF;
  IF plan->>'allow' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='A operação não é elegível. Reveja a prévia.'; END IF;
  IF plan->>'requer_confirmacao_historico'='true' AND p_confirm IS DISTINCT FROM true THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='Confirme o tratamento do histórico.'; END IF;
  -- After confirmed, locked preview only. Insert solely the canonical missing
@@ -661,7 +663,7 @@ BEGIN
         x->>'component',x->>'component',1,(x->>'scale')::numeric FROM jsonb_array_elements(prepared) x;
      GET DIAGNOSTICS n=ROW_COUNT;
      IF n<>jsonb_array_length(prepared) THEN RAISE EXCEPTION 'Preparação de avaliações incompleta.' USING ERRCODE='23514'; END IF;
-   EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'Avaliações alteradas. Reveja a transferência.' USING ERRCODE='40001'; END;
+   EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'Avaliações alteradas. Reveja a transferência.' USING ERRCODE='PT409'; END;
    plan:=klasse_private.class_organization_preview_plan_v1(p_school,p_year,p_student,CASE WHEN p_kind='batch' THEN p_source ELSE NULL END,p_target,p_kind);
    IF plan->>'allow' IS DISTINCT FROM 'true' OR jsonb_array_length(coalesce(plan->'assessment_preparation','[]'::jsonb))<>0
       OR plan->>'reconciliation_revision' IS NULL

@@ -19,7 +19,7 @@ const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"
 function failure(error:RpcError){
  const code=error.code??"UNAVAILABLE";
  if(code==="42501")return reply({ok:false,error:"Sem permissão para esta operação académica.",code},403);
- if(code==="40001"||code==="55P03")return reply({ok:false,error:"Os dados mudaram ou estão em processamento. Actualize a prévia e tente novamente.",code},409);
+ if(code==="PT409"||code==="40001"||code==="55P03")return reply({ok:false,error:"Os dados mudaram ou estão em processamento. Actualize a prévia e tente novamente.",code},409);
  if(code==="57014")return reply({ok:false,error:"A operação excedeu o tempo disponível. Actualize a lista e confirme o estado antes de repetir.",code},409);
  if(code==="P1050")return reply({ok:false,error:"Há histórico académico por conciliar. Nenhuma matrícula foi alterada.",code},409);
  if(code==="P1064")return reply({ok:false,error:"Há um pagamento em processamento. Aguarde a conciliação.",code},409);
