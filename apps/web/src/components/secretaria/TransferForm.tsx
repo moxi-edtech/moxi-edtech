@@ -14,6 +14,7 @@ interface TransferFormProps {
   anoLetivoId?: string | null;
   onSuccess: (result?: { transferred?: number }) => void;
   onCancel?: () => void;
+  onSubmittingChange?: (busy:boolean)=>void;
   academicScope?: { schoolId: string; studentId?: string; batch?: boolean };
   onResolveAcademic?: () => void;
 }
@@ -53,7 +54,7 @@ interface ImpactoTransferencia {
   };
 }
 
-export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, anoLetivoId, onSuccess, onCancel, academicScope, onResolveAcademic, canRectifyClass = true, defaultRectifyClass = false }: TransferFormProps) {
+export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, anoLetivoId, onSuccess, onCancel, onSubmittingChange, academicScope, onResolveAcademic, canRectifyClass = true, defaultRectifyClass = false }: TransferFormProps) {
   const academicSchool=academicScope?.schoolId;
   const academicStudent=academicScope?.studentId;
   const batch=academicScope?.batch===true;
@@ -170,6 +171,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
     if (motivo.trim().length < 10 || motivo.trim().length > 300 || !turmaId || loading || checking || (academicEndpoint && !impacto?.revision) || !impacto?.allow || (impacto.requer_confirmacao_historico && !confirmarHistorico)) return;
     if (!confirming) { setConfirming(true); return; }
     setLoading(true);
+    onSubmittingChange?.(true);
     setError(null);
     try {
       const res = await fetch(academicEndpoint ?? `/api/secretaria/admissoes/matriculas/${matriculaId}/${retificarClasse ? "rectify-class" : "transfer"}`, {
@@ -189,6 +191,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
+      onSubmittingChange?.(false);
     }
   };
 
