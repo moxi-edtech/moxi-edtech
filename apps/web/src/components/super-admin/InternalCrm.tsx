@@ -7,6 +7,8 @@ import type {IntakeSummary} from "@/lib/crm/intake-summary";
 import SchoolPortalLinks from "./SchoolPortalLinks";
 import { angolaDateTimeInput,parseAngolaDateTimeInput } from "@/lib/crm/school-implementation";
 import { SCHOOL_APPLICATION_URL } from "@/lib/crm/school-links";
+import WhatsappLink from "./WhatsappLink";
+import LeadStageControl from "./LeadStageControl";
 import LeadFiltersBar from "./LeadFiltersBar";
 import { originText,qualificationText,type LeadFilters,type LeadQualification } from "@/lib/crm/lead-filters";
 import CommercialLeadFiche from "./CommercialLeadFiche";
@@ -103,7 +105,15 @@ export default function InternalCrm() {
   const canEdit = data?.access.editLeads === true;
   const canViewSchools = !data || manageTeam || ["comercial","implementacao"].includes(data.access.area);
   const ownerName = (id: string | null) => owners.find(m => m.user_id === id)?.nome ?? "Sem responsável";
+  const moveStage = (l: Lead, etapa: Lead["etapa"]) => {
+    if (etapa === l.etapa) return;
+    // O motivo é obrigatório quando a escola não avança.
+    if (etapa === "perdido") { open({ kind: "edit", lead: { ...l, etapa } }); return; }
+    void execute({ action: "edit", id: l.id, updated_at: l.updated_at, internal_owner_id: l.internal_owner_id, etapa, motivo_perda: "", proxima_acao: l.proxima_acao ?? "", proxima_acao_data: l.proxima_acao_data }, false);
+  };
+  const stageControl = (l: Lead) => canEdit && !l.archived_at && !l.converted_at && l.etapa !== "ganho" && <LeadStageControl school={l.nome_escola} stage={l.etapa} disabled={busy} onMove={etapa => moveStage(l, etapa)}/>;
   const leadAction = (l: Lead) => <div className="flex flex-wrap gap-2">
+    {!l.archived_at && <WhatsappLink phone={l.telefone}/>}
     {manageTeam ? <><button className={secondary} onClick={()=>openFiche(l.id)}><Eye size={16}/>Abrir ficha</button><button className={secondary+(l.archived_at?"":" text-red-600")} disabled={busy} onClick={()=>open({kind:"archive",lead:l})}>{l.archived_at?<ArchiveRestore size={16}/>:<Trash2 size={16}/>} {l.archived_at?"Restaurar":"Apagar lead"}</button></> : l.converted_at||l.etapa==="ganho"?<span>Em activação</span>:canEdit?<button className={secondary} onClick={()=>open({kind:"edit",lead:l})}><Pencil size={16}/>Editar</button>:<span>Consulta</span>}
   </div>;
   const qualification=(l:Lead)=><>{[qualificationText(l),originText(l)].filter(Boolean).map(text=><p key={text} className="break-words text-xs font-normal text-muted-foreground">{text}</p>)}</>;
@@ -141,10 +151,11 @@ export default function InternalCrm() {
         <div className="flex flex-wrap gap-2">{intakeBadge(l)}{documentBadge(l)}{messageBadge(l)}</div>
         <p className="text-xs text-muted-foreground">Responsável: {ownerName(l.internal_owner_id)}</p>
         <div className="flex gap-2 rounded-xl border border-border bg-muted/30 p-2"><Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"/><div className="min-w-0"><p className="break-words text-xs font-medium">{l.proxima_acao || "Sem próximo passo definido"}</p>{l.proxima_acao_data && <p className="text-xs text-muted-foreground">{new Date(l.proxima_acao_data).toLocaleString("pt-AO",{timeZone:"Africa/Luanda"})}</p>}</div></div>
+        {stageControl(l)}
         {leadAction(l)}
       </article>}/> : <div className="overflow-x-auto rounded-xl border border-border bg-card" role="region" tabIndex={0} aria-label="Escolas interessadas">
         <table className="w-full text-left"><thead className="bg-muted text-muted-foreground"><tr>{["Escola", "Etapa", "Responsável", "Próximo passo", "Acções"].map(x => <th key={x} scope="col" className="p-3 font-medium">{x}</th>)}</tr></thead>
-          <tbody>{data.leads.map(l => <tr key={l.id} className="border-t border-border"><td className="p-3 font-medium">{l.nome_escola}<div className="text-xs text-muted-foreground">{l.nome_contacto} {l.telefone}</div>{qualification(l)}<div className="flex flex-wrap gap-2">{intakeBadge(l)}{documentBadge(l)}{messageBadge(l)}</div></td><td className="p-3">{commercialStatusLabel(l.etapa)}</td><td className="p-3">{ownerName(l.internal_owner_id)}</td><td className="p-3">{l.proxima_acao ?? "—"}{l.proxima_acao_data && <div className="text-xs text-muted-foreground">{new Date(l.proxima_acao_data).toLocaleString("pt-AO",{timeZone:"Africa/Luanda"})}</div>}</td><td className="p-3">{leadAction(l)}</td></tr>)}</tbody></table>
+          <tbody>{data.leads.map(l => <tr key={l.id} className="border-t border-border"><td className="p-3 font-medium">{l.nome_escola}<div className="text-xs text-muted-foreground">{l.nome_contacto} {l.telefone}</div>{qualification(l)}<div className="flex flex-wrap gap-2">{intakeBadge(l)}{documentBadge(l)}{messageBadge(l)}</div></td><td className="p-3">{stageControl(l) || commercialStatusLabel(l.etapa)}</td><td className="p-3">{ownerName(l.internal_owner_id)}</td><td className="p-3">{l.proxima_acao ?? "—"}{l.proxima_acao_data && <div className="text-xs text-muted-foreground">{new Date(l.proxima_acao_data).toLocaleString("pt-AO",{timeZone:"Africa/Luanda"})}</div>}</td><td className="p-3">{leadAction(l)}</td></tr>)}</tbody></table>
         {!data.leads.length && !filtered && <p className="p-5 text-muted-foreground">Ainda não há escolas interessadas.</p>}
       </div>}
       <div className="flex items-center justify-between"><span>{data.total} {data.total === 1 ? "escola" : "escolas"} {filtered ? "com estes filtros" : "no total"} · página {page+1}</span><div className="flex gap-2"><button className={secondary} disabled={page===0} onClick={() => setPage(p=>p-1)}><ChevronLeft className="h-4 w-4" />Anterior</button><button className={secondary} disabled={(page+1)*50>=data.total} onClick={()=>setPage(p=>p+1)}>Seguinte<ChevronRight className="h-4 w-4" /></button></div></div>

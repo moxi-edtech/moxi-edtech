@@ -8,6 +8,7 @@ import SchoolIntakeReview from "./SchoolIntakeReview";
 import SchoolPortalLinks from "./SchoolPortalLinks";
 import CommercialDocuments from "./CommercialDocuments";
 import { angolaDateTimeInput,parseAngolaDateTimeInput,type SchoolImplementation } from "@/lib/crm/school-implementation";
+import WhatsappLink from "./WhatsappLink";
 import SchoolMessages from "./SchoolMessages";
 import LeadRequestSummary from "./LeadRequestSummary";
 import type { LeadRequest,RelatedLead } from "@/lib/crm/lead-request";
@@ -27,7 +28,7 @@ type Lead={
 type Proposal={id:string;source:string;created_at:string;has_attachment:boolean;snapshot:{status?:string;plano_estimado?:string;mensalidade_kz?:number|null;taxa_ativacao?:number|null;proposal_file_name?:string|null}};
 type Owner={user_id:string;nome:string;ativo:boolean};
 type Event={id:number;created_at:string|null;acao:string;actor:string;notes:string|null;file_name:string|null;stage:string|null;commercial_status:string|null};
-const labels:Record<string,string>={CRM_LEAD_INTAKE_PREPARED:"Portal de acompanhamento criado",CRM_COMMERCIAL_PAYMENT_CONFIRMED:"Pagamento comercial confirmado",CRM_COMMERCIAL_PAYMENT_VOIDED:"Registo de pagamento anulado",CRM_LEAD_FOLLOW_UP_UPDATED:"Acompanhamento actualizado",CRM_LEAD_ARCHIVED:"Lead arquivado",CRM_LEAD_RESTORED:"Lead restaurado",CRM_INTERNAL_INTERACTION:"Interacção registada",CRM_LEAD_COMMERCIAL_UPDATED:"Condições comerciais actualizadas",CRM_LEAD_PROPOSAL_UPLOADED:"Proposta anexada",CRM_LEAD_CONVERTED_TO_ONBOARDING:"Activação iniciada",CRM_LEAD_STAGE_MOVE:"Etapa alterada",CRM_LEAD_CREATED:"Oportunidade criada",CRM_INTERNAL_INSERT:"Oportunidade registada",CRM_INTERNAL_UPDATE:"Acompanhamento actualizado",CRM_INTERNAL_STAFF_EDIT:"Acompanhamento actualizado",CRM_INTERNAL_STAFF_CREATE:"Oportunidade registada"};
+const labels:Record<string,string>={CRM_LEAD_INTAKE_PREPARED:"Portal de acompanhamento criado",CRM_COMMERCIAL_PAYMENT_CONFIRMED:"Pagamento comercial confirmado",CRM_COMMERCIAL_PAYMENT_VOIDED:"Registo de pagamento anulado",CRM_LEAD_FOLLOW_UP_UPDATED:"Acompanhamento actualizado",CRM_ONBOARDING_STEP_COMPLETED:"Etapa concluída",CRM_ONBOARDING_STEP_REOPENED:"Etapa reaberta",CRM_LEAD_ARCHIVED:"Lead arquivado",CRM_LEAD_RESTORED:"Lead restaurado",CRM_INTERNAL_INTERACTION:"Interacção registada",CRM_LEAD_COMMERCIAL_UPDATED:"Condições comerciais actualizadas",CRM_LEAD_PROPOSAL_UPLOADED:"Proposta anexada",CRM_LEAD_CONVERTED_TO_ONBOARDING:"Activação iniciada",CRM_LEAD_STAGE_MOVE:"Etapa alterada",CRM_LEAD_CREATED:"Oportunidade criada",CRM_INTERNAL_INSERT:"Oportunidade registada",CRM_INTERNAL_UPDATE:"Acompanhamento actualizado",CRM_INTERNAL_STAFF_EDIT:"Acompanhamento actualizado",CRM_INTERNAL_STAFF_CREATE:"Oportunidade registada"};
 const field="block w-full rounded-xl border border-border bg-background px-3 py-2 text-sm focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20";
 const secondary="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium disabled:opacity-50";
 const primary="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
@@ -132,6 +133,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
        <div className="min-w-0"><p className="text-xs font-medium text-muted-foreground">Próximo passo</p><p className="break-words font-semibold text-foreground">{lead.proxima_acao || "Por definir"}</p>
        <p className="text-muted-foreground">{owners.find(o=>o.user_id===lead.internal_owner_id)?.nome??"Sem responsável"}</p>
        {lead.proxima_acao_data && <p className="text-muted-foreground">{new Date(lead.proxima_acao_data).toLocaleString("pt-AO", { timeZone: "Africa/Luanda" })}</p>}</div>
+       {!lead.archived_at && <WhatsappLink phone={lead.telefone}/>}
        {!lead.archived_at && !followUp && <button type="button" disabled={dirty||busy||documentBusy||documentDirty||!!file||!!note.trim()} className={secondary} onClick={() => { setError(""); setFollowUp(true); }}>Editar próximo passo</button>}
      </div>
      {followUp && <form key={lead.updated_at ?? lead.id} onSubmit={saveFollowUp} className="space-y-2">
@@ -176,7 +178,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
     </fieldset>
     {contactRoles.map(([key,label])=><fieldset key={key} disabled={busy||readonly} className="grid gap-3 sm:grid-cols-3"><legend className="mb-2 font-semibold text-klasse-green">{label}</legend>{input(key+"_nome","Nome",lead[key]?.nome??"")}{input(key+"_email","E-mail",lead[key]?.email??"","email")}{input(key+"_telefone","Telefone",lead[key]?.telefone??"","tel")}</fieldset>)}
     {!readonly&&<div className="flex flex-wrap justify-end gap-2"><button type="button" className={secondary} disabled={busy||!dirty} onClick={()=>void load()}>Descartar</button><button className={primary} disabled={busy||!dirty}><Save className="h-4 w-4"/>Guardar ficha</button></div>}
-    {!readonly&&<section className="rounded-xl border border-border bg-card p-4"><h3 className="font-semibold">Activação da escola</h3><p className="mt-1 text-muted-foreground">Confirma a adesão comercial. O provisionamento continua manual.</p><button type="button" className={primary+" mt-3"} disabled={busy||dirty||!ready||lead.etapa!=="ganho"||!["aceite_comercial","aguardando_contrato_klasse"].includes(lead.commercial_status)} onClick={()=>void post("convert",{},()=>{setTab("implementacao");})}>Iniciar activação<ArrowRight className="h-4 w-4"/></button></section>}
+    {!readonly&&<section className="rounded-xl border border-border bg-card p-4"><h3 className="font-semibold">Activação da escola</h3><p className="mt-1 text-muted-foreground">Confirma a adesão comercial. A escola é preparada a seguir, em Implementação.</p><button type="button" className={primary+" mt-3"} disabled={busy||dirty||!ready||lead.etapa!=="ganho"||!["aceite_comercial","aguardando_contrato_klasse"].includes(lead.commercial_status)} onClick={()=>void post("convert",{},()=>{setTab("implementacao");})}>Iniciar activação<ArrowRight className="h-4 w-4"/></button></section>}
    </form>}
    {!followUp&&tab==="propostas"&&<section className="space-y-4 text-sm">
     {ready&&<a className={secondary} href={`/crm/proposta/preview?id=${lead.id}`} target="_blank" rel="noopener noreferrer"><FileText className="h-4 w-4"/>Pré-visualizar proposta / PDF</a>}
@@ -193,7 +195,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
    </section>}
    {!followUp&&tab==="documentos"&&lead.onboarding_request_id&&<CommercialDocuments key={lead.id+":"+lead.onboarding_request_id} leadId={lead.id} onEditing={setDocumentDirty} onBusy={setDocumentBusy} onChanged={()=>{onChanged();void load(undefined,true);}}/>}
    {!followUp&&tab==="pagamentos"&&<CommercialPayments payments={payments} busy={busy} archived={!!lead.archived_at} post={post}/>}
-   {!followUp&&tab==="implementacao"&&<CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} archived={!!lead.archived_at} onChanged={saved=>{setImplementation(current=>current?{...current,...saved}:current);onChanged();}} onReload={()=>{void load();onChanged();}} onViewCommercial={()=>setTab("ficha")} onViewDocuments={()=>setTab("documentos")}/>}
+   {!followUp&&tab==="implementacao"&&<CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} archived={!!lead.archived_at} onChanged={saved=>{setImplementation(current=>current?{...current,...saved}:current);onChanged();}} onReload={()=>{void load();onChanged();}} onViewCommercial={()=>setTab("ficha")} onViewDocuments={()=>setTab("documentos")} onBusy={setDocumentBusy} onEditing={setDocumentDirty}/>}
    {!followUp&&tab==="mensagens"&&implementation&&<SchoolMessages key={implementation.id} id={implementation.id} onRead={onChanged}/>}
   </>}
  </ModalShell>;
