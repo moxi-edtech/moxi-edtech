@@ -140,6 +140,9 @@ try:
  assert len(profile)==1 and profile[0]['current_escola_id']==school and len(memberships)==1 and memberships[0]['papel']=='diretor_pedagogico' and memberships[0]['escola_id']==school, 'canonical middleware own identity prerequisites'
  years=json_result(request_app("/api/secretaria/school-sessions?escolaId="+school,cookie),200)
  assert any(y["id"]==year for y in years["data"]), "real school-sessions reader"
+ assert sql("select count(*) from klasse_identity.membership_state")=="0", "fixture must be a non-rollout school"
+ legacy=json_result(supa("/rest/v1/rpc/user_has_role_in_school",{"p_escola_id":school,"p_roles":["admin","admin_escola","secretaria","diretor"]},token,anon),200)
+ assert legacy is False, "DP must not inherit generic role"
  periods=json_result(request_app("/api/escola/"+school+"/admin/periodos-letivos?ano_letivo_id="+year,cookie),200)
  assert any(p["id"]==period for p in periods["periodos"]), "real period reader"
  class_list=json_result(request_app("/api/secretaria/documentos-oficiais/turmas?escola_id="+school+"&ano_letivo_id="+year+"&trimestre=1",cookie),200)
