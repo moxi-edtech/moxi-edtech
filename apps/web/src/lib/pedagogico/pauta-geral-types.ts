@@ -7,6 +7,7 @@ export type PautaGeralDisciplina = {
    * coluna MT. Ausente em payloads legados: MAC/NPT.
    */
   componentes?: string[]
+  avaliadaNoTrimestre?: boolean
 }
 
 export type PautaGeralDisciplinaNotas = {
@@ -14,6 +15,8 @@ export type PautaGeralDisciplinaNotas = {
   npp?: number | "-" | "NF"
   npt: number | "-" | "NF"
   mt: number | "-" | "NF"
+  /** Explicit exemptions, separate from null and NF. */
+  isentoComponents?: string[]
   /** Valor por código de componente do modelo da disciplina. */
   componentes?: Record<string, number | "-" | "NF">
 }
@@ -30,6 +33,8 @@ export type PautaGeralAlunoRow = {
 
 export type PautaGeralMetadata = {
   documentMode?: "conference" | "model"
+  /** Number of pupils with one or more missing applicable components in an official snapshot. */
+  pendingStudents?: number
   provincia: string
   municipio?: string
   provinciaCodigo?: string | null
