@@ -307,7 +307,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
           curso_matriz (
             id,
             disciplina_id,
-            disciplinas_catalogo ( id, nome )
+            disciplinas_catalogo!curso_matriz_disciplina_id_fkey( id, nome )
           )
         `)
         .eq('turma_id', turmaId)
@@ -334,7 +334,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (!disciplinasData || disciplinasData.length === 0) {
       let matrizQuery = disciplinaClient
         .from('curso_matriz')
-        .select('id, disciplina_id, periodos_ativos, disciplinas_catalogo ( id, nome )')
+        .select('id, disciplina_id, periodos_ativos, disciplinas_catalogo!curso_matriz_disciplina_id_fkey( id, nome )')
         .eq('escola_id', escolaId)
         .eq('classe_id', turmaResult.classes?.id || '')
         .order('ordem', { ascending: true });

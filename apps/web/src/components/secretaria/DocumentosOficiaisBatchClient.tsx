@@ -6,11 +6,11 @@ import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   AlertCircle,
-  Check,
   CheckCircle2,
   Download,
   FileText,
-  Filter,
+  Search,
+  X,
   RefreshCw,
   Archive,
   ExternalLink,
@@ -63,11 +63,27 @@ type JobItem = {
   itens?: Array<{ turma_id: string; status: string }>;
 };
 
+type TurmaFilter = "todas" | "pendentes" | "prontas" | "sem_alunos";
+const TURMA_FILTER_LABELS: Record<TurmaFilter, string> = {
+  todas: "Todas",
+  pendentes: "Faltam notas",
+  prontas: "Prontas",
+  sem_alunos: "Sem alunos",
+};
+const matchesTurmaFilter = (turma: TurmaItem, filter: TurmaFilter) =>
+  filter === "todas" ? true
+    : filter === "sem_alunos" ? turma.alunos === 0
+    : filter === "pendentes" ? turma.alunos > 0 && turma.pendencias > 0
+    : turma.alunos > 0 && turma.pendencias === 0;
+const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+const JOB_STATUS_LABELS: Record<string, string> = { SUCCESS: "Concluído", FAILED: "Falhou", PROCESSING: "A processar" };
+
 type ToastState = { message: string; type: "success" | "error" } | null;
 
 import { PendenciaItem } from "~types/pendencia";
 
-function Toast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void }) {
+function Toast({ toast, raised, onDismiss }: { toast: ToastState; raised: boolean; onDismiss: () => void }) {
   useEffect(() => {
     if (!toast || toast.type==="error") return;
     const t = setTimeout(onDismiss, 4000);
@@ -77,13 +93,13 @@ function Toast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void 
   if (!toast) return null;
   return (
     <div role={toast.type==="error"?"alert":"status"}
-      className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold shadow-xl ${
+      className={`fixed right-4 z-50 max-w-[calc(100vw-2rem)] sm:right-6 ${raised ? "bottom-32 sm:bottom-28" : "bottom-6"} flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold shadow-xl ${
         toast.type === "success" ? "bg-klasse-green text-white" : "bg-rose-600 text-white"
       }`}
     >
       {toast.message}
-      <button onClick={onDismiss} className="opacity-70 hover:opacity-100">
-        <Check size={14} />
+      <button type="button" aria-label="Fechar aviso" onClick={onDismiss} className="-m-1 p-1 opacity-80 hover:opacity-100">
+        <X size={16} />
       </button>
     </div>
   );
@@ -116,10 +132,13 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   const needsPeriod = tipo === "trimestral" || tipo === "boletim_trimestral";
   const historicalGenerationBlocked = !canIssue || (isHistoricalYear && tipo !== "certificado");
   const allowPendingQuarterly = tipo === "trimestral" && !isHistoricalYear;
-  const [hidePendencias, setHidePendencias] = useState(declarationsOnly);
+  const [turmaFilter, setTurmaFilter] = useState<TurmaFilter>(declarationsOnly ? "prontas" : "todas");
+  const [search, setSearch] = useState("");
   const quarterlyRequest = useRef<{scope:string,id:string}|null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  // Refresh after a modal keeps the rows mounted, so scroll and context survive.
+  const [refreshing, setRefreshing] = useState(false);
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [turmasError, setTurmasError] = useState<string | null>(null);
   const [jobsError, setJobsError] = useState<string | null>(null);
@@ -161,8 +180,16 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   }, [pendencias]);
 
   const filteredTurmas = useMemo(() => {
-    return isHistoricalYear || !hidePendencias ? turmas : turmas.filter((t) => t.pendencias === 0);
-  }, [hidePendencias, isHistoricalYear, turmas]);
+    const term = normalizeSearch(search);
+    return turmas.filter((t) =>
+      (isHistoricalYear || matchesTurmaFilter(t, turmaFilter)) &&
+      (!term || normalizeSearch(`${t.turma_codigo ?? ""} ${t.nome} ${t.curso ?? ""}`).includes(term)));
+  }, [isHistoricalYear, search, turmaFilter, turmas]);
+
+  const filterCounts = useMemo(() => {
+    const count = (filter: TurmaFilter) => turmas.filter((t) => matchesTurmaFilter(t, filter)).length;
+    return { todas: count("todas"), pendentes: count("pendentes"), prontas: count("prontas"), sem_alunos: count("sem_alunos") };
+  }, [turmas]);
 
   const selectableTurmas = useMemo(() => {
     if (historicalGenerationBlocked) return [];
@@ -183,12 +210,24 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   };
 
   const toggleAll = () => {
-    if (allSelected) {
-      setSelected(new Set());
-      return;
-    }
-    setSelected(new Set(selectableTurmas.map((t) => t.id)));
+    // Only touch visible rows: a filter must not silently drop earlier choices.
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const turma of selectableTurmas) {
+        if (allSelected) next.delete(turma.id);
+        else next.add(turma.id);
+      }
+      return next;
+    });
   };
+  const selectedOutsideFilter = useMemo(() => {
+    const visible = new Set(filteredTurmas.map((t) => t.id));
+    return Array.from(selected).filter((id) => !visible.has(id)).length;
+  }, [filteredTurmas, selected]);
+  const selectedPending = useMemo(
+    () => isHistoricalYear ? 0 : turmas.filter((t) => selected.has(t.id) && t.pendencias > 0).length,
+    [isHistoricalYear, selected, turmas],
+  );
 
   useEffect(() => {
     if (!escolaId || downloadsOnly) return;
@@ -236,14 +275,16 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     ? periodos.find((periodo) => periodo.id === periodoId)?.numero ?? null
     : null;
 
-  const loadTurmas = useCallback(async () => {
+  const loadTurmas = useCallback(async ({ background = false }: { background?: boolean } = {}) => {
     const version = ++turmasFetchVersion.current;
-    if (!academicYearId || !escolaId) { setTurmas([]); setLoading(false); return; }
-    setLoading(true);
+    if (!academicYearId || !escolaId) { setTurmas([]); setLoading(false); setRefreshing(false); return; }
+    if (background) setRefreshing(true);
+    else setLoading(true);
     setTurmasError(null);
     // Never display an all-term preview while the effective trimester is loading.
     if (needsPeriod && !trimestreSelecionado) {
       setTurmas([]);
+      setRefreshing(false);
       if (periodScope === currentPeriodScope) {
         setLoading(false);
         setTurmasError("Não foi possível identificar o trimestre deste ano lectivo.");
@@ -264,9 +305,14 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         throw new Error(json?.error || "Não foi possível confirmar o ano das turmas.");
       }
     } catch (e: any) {
-      if (version === turmasFetchVersion.current) { setTurmas([]); setTurmasError(e?.message || "Falha ao carregar turmas"); }
+      if (version === turmasFetchVersion.current) {
+        if (!background) setTurmas([]);
+        setTurmasError(e?.message || "Falha ao carregar turmas");
+        // The banner may be off-screen because the scroll position is kept.
+        if (background) setToast({ message: "Não foi possível actualizar as pendências. Os valores apresentados podem estar desactualizados.", type: "error" });
+      }
     } finally {
-      if (version === turmasFetchVersion.current) setLoading(false);
+      if (version === turmasFetchVersion.current) { setLoading(false); setRefreshing(false); }
     }
   }, [academicYearId, escolaId, trimestreSelecionado, needsPeriod, periodScope, currentPeriodScope]);
 
@@ -410,7 +456,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       setToast({ message: "O documento operacional exige ano ativo. Para históricos, utilize certificados ou declarações individuais.", type: "error" });
       return;
     }
-    if (!academicYearId || yearsLoading || loading) {
+    if (!academicYearId || yearsLoading || loading || refreshing) {
       setToast({ message: "Confirme o ano letivo e aguarde o carregamento das turmas.", type: "error" });
       return;
     }
@@ -556,8 +602,14 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     const launch=gradeLaunch;
     setGradeLaunch(null);
     if(!launch||launch.schoolId!==escolaId||launch.scope.yearId!==academicYearId)return;
-    void loadTurmas();
+    void loadTurmas({ background: true });
     if(launch.returnToPendencias)void handleOpenPendencias(launch.turma);
+  };
+
+  const handleRefresh = () => {
+    if (needsPeriod && !trimestreSelecionado) { setPeriodScope(null); void loadPeriodos(); }
+    else void loadTurmas({ background: turmas.length > 0 });
+    setManualRefresh(true);
   };
 
   const handleOpenNotas = (turma: TurmaItem, pendencia?: PendenciaItem | null) => {
@@ -630,31 +682,44 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
               {yearOptions.map((year) => <option key={year.id} value={year.id}>{year.nome}{year.status === "ativa" ? " · atual" : " · histórico"}</option>)}
             </select>
           </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Documento
           <select
             disabled={declarationsOnly}
             value={tipo}
             onChange={(e) => setTipo(e.target.value as "trimestral" | "anual" | "boletim_trimestral" | "certificado")}
-            className="bg-card border border-border rounded-xl px-4 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-klasse-green/20"
+            className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20"
           >
             <option value="trimestral">Pauta Trimestral</option>
             <option value="anual">Pauta Anual</option>
             <option value="boletim_trimestral">Declaração com Notas</option>
             <option value="certificado">Certificado</option>
           </select>
-          <button
-            className="flex items-center gap-2 bg-card border border-border px-4 py-2 rounded-xl text-sm font-medium text-muted-foreground hover:bg-muted transition-colors"
-            type="button"
-          >
-            <Filter className="w-4 h-4" /> Filtros
-          </button>
+          </label>
+          {needsPeriod && <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Trimestre
+            <select
+              value={periodoId}
+              onChange={(e) => setPeriodoId(e.target.value)}
+              disabled={periodos.length === 0}
+              className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20 disabled:opacity-50"
+            >
+              {periodos.length === 0 && <option value="">Indisponível</option>}
+              {periodos.map((p) => (
+                <option key={p.id} value={p.id}>{`${p.numero}.º trimestre`}</option>
+              ))}
+            </select>
+          </label>}
         </div>
       </div>
 
       {isHistoricalYear && <p role="status" className="rounded-xl border border-border bg-muted px-4 py-3 text-sm text-foreground">Ano histórico: consulte documentos existentes e emita certificados das turmas autorizadas. A geração de pautas permanece reservada ao ano activo.</p>}
 
       {(yearsError || turmasError || jobsError) && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {yearsError || turmasError || jobsError}
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <span>{yearsError || turmasError || jobsError}</span>
+          {!yearsError && <button type="button" onClick={handleRefresh} disabled={loading || refreshing}
+            className="rounded-lg border border-rose-200 bg-card px-3 py-1.5 text-xs font-semibold text-rose-700 disabled:opacity-60">Tentar novamente</button>}
         </div>
       )}
 
@@ -686,7 +751,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                   ? labels.processing
                   : effectiveStatus === "DONE"
                   ? labels.success
-                  : `Falha ao gerar ${tipo}.`}
+                  : "Não foi possível concluir o lote."}
               </h3>
               <p className="text-xs mt-0.5 opacity-80">
                 {effectiveStatus === "RUNNING"
@@ -718,70 +783,80 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        {!isHistoricalYear && <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={hidePendencias}
-            onChange={(e) => setHidePendencias(e.target.checked)}
-          />
-          Mostrar apenas turmas sem pendências
-        </label>}
-        <select
-          value={periodoId}
-          onChange={(e) => setPeriodoId(e.target.value)}
-          disabled={!needsPeriod}
-          className="rounded-lg border border-border px-3 py-1.5 text-xs text-foreground disabled:opacity-50"
-        >
-          {periodos.map((p) => (
-            <option key={p.id} value={p.id}>{`Trimestre ${p.numero}`}</option>
-          ))}
-        </select>
-        <span className="text-[11px] text-muted-foreground">{allowPendingQuarterly?"Pode emitir a pauta oficial com pendências assinaladas, sem fechar as notas em falta.":academicOnly?"Conferência disponível mesmo com notas pendentes. A emissão definitiva exige turmas prontas.":"Boletins e certificados disponíveis em lote."}</span>
-        <button
-          type="button"
-          onClick={() => {
-            setManualRefresh(true);
-            if (needsPeriod && !trimestreSelecionado) { setPeriodScope(null); void loadPeriodos(); }
-            else void loadTurmas();
-          }}
-          className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
-        >
-          Atualizar status
-        </button>
-        {!historicalGenerationBlocked && <button
-          type="button"
-          onClick={() => setSelected(new Set(selectableTurmas.map((t) => t.id)))}
-          className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
-        >
-          {isHistoricalYear ? declarationsOnly ? "Turmas do ano seleccionado" : "Selecionar turmas para certificados" : allowPendingQuarterly ? "Selecionar turmas" : "Selecionar turmas prontas"}
-        </button>}
+      <div className="space-y-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="relative w-full lg:max-w-xs">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Pesquisar turma ou curso"
+              placeholder="Pesquisar turma ou curso"
+              className="w-full rounded-xl border border-border bg-card py-2 pl-9 pr-3 text-sm text-foreground focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20"
+            />
+          </div>
+          {!isHistoricalYear && <div role="group" aria-label="Filtrar turmas por estado" className="flex flex-wrap gap-2">
+            {(Object.keys(TURMA_FILTER_LABELS) as TurmaFilter[]).map((filter) => (
+              <button
+                key={filter}
+                type="button"
+                aria-pressed={turmaFilter === filter}
+                onClick={() => setTurmaFilter(filter)}
+                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${turmaFilter === filter ? "border-klasse-green bg-klasse-green text-white" : "border-border bg-card text-foreground hover:bg-muted"}`}
+              >
+                {TURMA_FILTER_LABELS[filter]}{loading ? "" : ` (${filterCounts[filter]})`}
+              </button>
+            ))}
+          </div>}
+          <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+            {!historicalGenerationBlocked && <button
+              type="button"
+              onClick={toggleAll}
+              disabled={loading || selectableTurmas.length === 0}
+              className="rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+            >
+              {allSelected ? "Desmarcar turmas" : allowPendingQuarterly || isHistoricalYear ? `Selecionar turmas (${selectableTurmas.length})` : `Selecionar prontas (${selectableTurmas.length})`}
+            </button>}
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={loading || refreshing}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-60"
+            >
+              <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              <span aria-live="polite">{refreshing ? "A actualizar…" : "Actualizar"}</span>
+            </button>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">{allowPendingQuarterly?"Pode emitir a pauta oficial com pendências assinaladas, sem fechar as notas em falta.":academicOnly?"Conferência disponível mesmo com notas pendentes. A emissão definitiva exige turmas prontas.":"Boletins e certificados disponíveis em lote."}</p>
       </div>
 
       <div className="bg-card border border-border rounded-xl shadow-sm overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left text-sm">
-          <thead className="bg-muted border-b border-border">
+        <table className="block w-full text-left text-sm lg:table">
+          <thead className="hidden bg-muted border-b border-border lg:table-header-group">
             <tr>
-              <th className="px-6 py-4 w-12">
+              <th className="px-4 py-4 w-12">
                 <input
                   type="checkbox"
                   checked={allSelected}
                   disabled={historicalGenerationBlocked}
+                  aria-label="Selecionar todas as turmas disponíveis na lista"
                   onChange={toggleAll}
                   className="rounded text-klasse-green dark:text-klasse-green-300 focus:ring-klasse-green"
                 />
               </th>
-              <th className="px-6 py-4 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Turma & Curso</th>
-              <th className="px-6 py-4 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Alunos</th>
-              <th className="px-6 py-4 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Status Pedagógico</th>
-              <th className="px-6 py-4 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Pendências</th>
-              <th className="px-6 py-4 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Ações</th>
+              <th className="px-4 py-4 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Turma & Curso</th>
+              <th className="px-4 py-4 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Alunos</th>
+              <th className="px-4 py-4 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Status Pedagógico</th>
+              <th className="px-4 py-4 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Pendências</th>
+              <th className="px-4 py-4 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Ações</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody className="block divide-y divide-border lg:table-row-group" aria-busy={loading || refreshing}>
             {loading && (
               <tr>
-                <td colSpan={6} className="px-6 py-6 text-sm text-muted-foreground">
+                <td colSpan={6} role="status" className="px-6 py-6 text-sm text-muted-foreground">
                   <RefreshCw className="inline-block h-4 w-4 animate-spin mr-2" /> A carregar turmas…
                 </td>
               </tr>
@@ -790,22 +865,24 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
               const hasPendencias = turma.pendencias > 0
               const isChecked = selected.has(turma.id)
               return (
-                <tr key={turma.id} className={`transition-colors ${isChecked ? "bg-muted" : "hover:bg-muted"}`}>
-                  <td className="px-6 py-4">
+                <tr key={turma.id} className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-4 transition-colors lg:table-row lg:p-0 ${isChecked ? "bg-muted" : "hover:bg-muted"}`}>
+                  <td className="lg:table-cell lg:px-4 lg:py-4 lg:align-middle">
                     <input
                       type="checkbox"
                       checked={isChecked}
                       disabled={historicalGenerationBlocked || turma.alunos===0 || (hasPendencias && !isHistoricalYear && !allowPendingQuarterly) || !Number.isSafeInteger(turma.pendencias) || turma.pendencias<0}
+                      aria-label={`Selecionar ${turma.turma_codigo || turma.nome}`}
+                      title={turma.alunos===0 ? "Sem alunos matriculados" : hasPendencias && !isHistoricalYear && !allowPendingQuarterly ? "Resolva as notas em falta para seleccionar" : undefined}
                       onChange={() => toggleTurma(turma.id)}
                       className="rounded text-klasse-green dark:text-klasse-green-300 focus:ring-klasse-green disabled:opacity-50 cursor-pointer"
                     />
                   </td>
-                  <td className="px-6 py-4">
+                  <td className="lg:table-cell lg:px-4 lg:py-4 lg:align-middle">
                     <p className="font-bold text-foreground">{turma.turma_codigo || turma.nome}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">{turma.curso} • {turma.ano_letivo ?? "—"}</p>
                   </td>
-                  <td className="px-6 py-4 font-mono text-muted-foreground">{turma.alunos ?? "—"}</td>
-                  <td className="px-6 py-4">
+                  <td className="col-start-2 lg:table-cell lg:px-4 lg:py-4 lg:align-middle text-muted-foreground"><span className="tabular-nums">{turma.alunos ?? "—"}</span><span className="lg:hidden"> aluno(s)</span></td>
+                  <td className="col-start-2 lg:table-cell lg:px-4 lg:py-4 lg:align-middle">
                     {isHistoricalYear ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
                         <Archive className="h-3.5 w-3.5" /> Arquivo
@@ -822,10 +899,19 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                       </span>
                     )}
                   </td>
-                  <td className="px-6 py-4 text-xs text-muted-foreground">
-                    {isHistoricalYear ? "Consulta" : hasPendencias ? `${turma.pendencias} pendência(s)` : "—"}
+                  <td className="col-start-2 lg:table-cell lg:px-4 lg:py-4 lg:align-middle text-xs text-muted-foreground">
+                    {isHistoricalYear ? "Consulta" : hasPendencias ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPendencias(turma)}
+                        aria-label={`Ver pendências de ${turma.turma_codigo || turma.nome}`}
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg py-1.5 text-xs font-semibold text-rose-700 underline-offset-4 hover:underline dark:text-rose-300"
+                      >
+                        <Eye aria-hidden="true" className="h-3.5 w-3.5" /> {turma.pendencias === 1 ? "Ver 1 pendência" : `Ver ${turma.pendencias} pendências`}
+                      </button>
+                    ) : <span className="hidden lg:inline">—</span>}
                   </td>
-                  <td className="px-6 py-4">
+                  <td className="col-start-2 lg:table-cell lg:px-4 lg:py-4 lg:align-middle">
                     <div className="flex flex-wrap items-center gap-2">
                       {isHistoricalYear && academicOnly ? <span>Consulta</span> : isHistoricalYear ? (
                         <>
@@ -839,41 +925,32 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                           </Link>
                         </>
                       ) : <>
-                      {hasPendencias && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenPendencias(turma)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2 py-1 text-[11px] font-semibold text-rose-700"
-                        >
-                          <Eye className="h-3 w-3" /> Pendências
-                        </button>
-                      )}
                       {academicOnly && canWriteGrades && turma.alunos>0 && (pedagogicalGradeEntry
-                        ? <button type="button" onClick={()=>handleOpenPedagogicalGrades(turma)} disabled={needsPeriod&&!trimestreSelecionado} className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-foreground disabled:opacity-50"><NotebookPen className="h-3 w-3" /> Lançar notas</button>
-                        : <Link href={gradeHref(turma.id,null,periodoNumero)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-foreground"><NotebookPen className="h-3 w-3" /> Lançar notas</Link>)}
+                        ? <button type="button" onClick={()=>handleOpenPedagogicalGrades(turma)} disabled={needsPeriod&&!trimestreSelecionado} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 py-2 text-xs hover:bg-muted disabled:opacity-50 font-semibold text-foreground"><NotebookPen className="h-3.5 w-3.5" /> Lançar notas</button>
+                        : <Link href={gradeHref(turma.id,null,periodoNumero)} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 py-2 text-xs hover:bg-muted disabled:opacity-50 font-semibold text-foreground"><NotebookPen className="h-3.5 w-3.5" /> Lançar notas</Link>)}
                       {!academicOnly && <button
                         type="button"
                         disabled={academicOnly} onClick={() => handleOpenNotas(turma)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 py-2 text-xs hover:bg-muted disabled:opacity-50 font-semibold text-foreground"
                       >
-                        <NotebookPen className="h-3 w-3" /> Lançar notas
+                        <NotebookPen className="h-3.5 w-3.5" /> Lançar notas
                       </button>}
                       {tipo!=="boletim_trimestral" && tipo!=="certificado" && <><button
                         type="button"
                         onClick={() => handleDownloadRascunho(turma.id)}
                         disabled={downloading!==null || turma.alunos===0}
                         title={turma.alunos===0?"Sem alunos; utilize o modelo em branco.":undefined}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 py-2 text-xs hover:bg-muted disabled:opacity-50 font-semibold text-foreground"
                       >
-                        <FileText className="h-3 w-3" /> {downloading===turma.id+":conference"?"A preparar…":"Conferência"}
+                        <FileText className="h-3.5 w-3.5" /> {downloading===turma.id+":conference"?"A preparar…":"Conferência"}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDownloadModelo(turma.id)}
                         disabled={downloading!==null}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-card px-3 py-2 text-xs hover:bg-muted disabled:opacity-50 font-semibold text-foreground"
                       >
-                        <ExternalLink className="h-3 w-3" /> {downloading===turma.id+":model"?"A preparar…":"Modelo"}
+                        <ExternalLink className="h-3.5 w-3.5" /> {downloading===turma.id+":model"?"A preparar…":"Modelo"}
                       </button></>}
                       </>}
                     </div>
@@ -883,7 +960,12 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
             })}
             {!loading && !turmasError && filteredTurmas.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-6 py-6 text-sm text-muted-foreground">Nenhuma turma encontrada.</td>
+                <td colSpan={6} className="px-6 py-6 text-sm text-muted-foreground">
+                  {turmas.length === 0 ? "Nenhuma turma encontrada neste ano lectivo." : <>
+                    Nenhuma turma corresponde à pesquisa ou ao filtro.{" "}
+                    <button type="button" onClick={() => { setSearch(""); setTurmaFilter("todas"); }} className="font-semibold text-foreground underline">Limpar filtros</button>
+                  </>}
+                </td>
               </tr>
             )}
           </tbody>
@@ -911,7 +993,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                   job.status === "FAILED" ? "bg-rose-50 text-rose-700" :
                   "bg-amber-50 text-amber-700"
                 }`}>
-                  {job.status === "FAILED" && job.cancel_requested_at ? "Cancelado" : job.status === "PROCESSING" && job.cancel_requested_at ? "Cancelamento solicitado" : job.status}
+                  {job.status === "FAILED" && job.cancel_requested_at ? "Cancelado" : job.status === "PROCESSING" && job.cancel_requested_at ? "Cancelamento solicitado" : JOB_STATUS_LABELS[job.status] ?? job.status}
                 </span>
                 {job.download_url && (
                   <a
@@ -973,7 +1055,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         </div>
       </div>
 
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
+      <Toast toast={toast} raised={canIssue && selected.size > 0 && effectiveStatus !== "RUNNING"} onDismiss={() => setToast(null)} />
 
       <ModalShell
         open={pendenciasModalOpen}
@@ -1118,18 +1200,24 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       />}
 
       {canIssue && selected.size > 0 && effectiveStatus !== "RUNNING" && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-klasse-dark p-3 pr-4 rounded-full shadow-2xl flex items-center gap-6 animate-in slide-in-from-bottom-8">
-          <div className="flex items-center gap-3 pl-4">
-            <span className="flex items-center justify-center w-6 h-6 rounded-full bg-klasse-gold text-klasse-gold-900 text-xs font-bold">
-              {selected.size}
-            </span>
-            <span className="text-sm font-medium text-muted-foreground">Turmas selecionadas</span>
+        <>
+        {/* Keeps the last rows and the history reachable above the fixed bar. */}
+        <div aria-hidden="true" className="h-24" />
+        <div role="region" aria-label="Turmas selecionadas" className="fixed inset-x-4 bottom-4 z-40 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-klasse-dark p-3 shadow-2xl sm:inset-x-auto sm:bottom-8 sm:left-1/2 sm:w-max sm:max-w-[calc(100vw-2rem)] sm:-translate-x-1/2 sm:gap-6">
+          <div className="pl-2 text-white">
+            <p className="text-sm font-semibold" aria-live="polite">{selected.size === 1 ? "1 turma selecionada" : `${selected.size} turmas selecionadas`}</p>
+            {(selectedPending > 0 || selectedOutsideFilter > 0) && <p className="text-xs text-white/80">
+              {[selectedPending > 0 ? `${selectedPending} com notas em falta` : "", selectedOutsideFilter > 0 ? `${selectedOutsideFilter} fora do filtro` : ""].filter(Boolean).join(" · ")}
+            </p>}
           </div>
 
+          <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setSelected(new Set())} disabled={submitting}
+            className="rounded-full px-3 py-2.5 text-sm font-medium text-white hover:bg-muted hover:text-foreground disabled:opacity-60">Limpar</button>
           <button
             onClick={handleGenerate}
-            disabled={submitting || !academicYearId || loading || Boolean(turmasError) || historicalGenerationBlocked}
-            className="flex items-center gap-2 bg-klasse-gold text-foreground px-6 py-2.5 rounded-full text-sm font-bold hover:brightness-105 transition-all disabled:opacity-70"
+            disabled={submitting || !academicYearId || loading || refreshing || Boolean(turmasError) || historicalGenerationBlocked}
+            className="flex items-center gap-2 bg-klasse-gold text-klasse-gold-900 px-5 py-2.5 rounded-full text-sm font-bold hover:brightness-105 transition-all disabled:opacity-70"
           >
             {submitting ? (
               <><RefreshCw className="w-4 h-4 animate-spin" /> A iniciar...</>
@@ -1137,7 +1225,9 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
               <><FileText className="w-4 h-4" /> {labels.action}</>
             )}
           </button>
+          </div>
         </div>
+        </>
       )}
     </div>
   );

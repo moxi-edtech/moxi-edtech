@@ -73,7 +73,7 @@ test("document launch reuses the guarded contextual grade workspace with explici
  assert.match(batch,/scope:\{yearId:academicYearId,turmaId:turma.id/);
  assert.match(batch,/turmaDisciplinaId:pendencia\?\.turma_disciplina_id/);
  assert.match(grid,/disc\.id===classScope\.turmaDisciplinaId/);
- assert.match(batch,/void loadTurmas\(\);[\s\S]*launch.returnToPendencias.*handleOpenPendencias\(launch.turma\)/);
+ assert.match(batch,/void loadTurmas\(\{ background: true \}\);[\s\S]*launch.returnToPendencias.*handleOpenPendencias\(launch.turma\)/);
  assert.match(modal,/classScope=\{classScope\} embedded beforeCloseRef=\{flush\}/);
  assert.match(modal,/await flush.current\?\.\(\);onClose\(\);/);
  assert.match(grid,/individual\?\.yearId \?\? classScope\?\.yearId \?\? searchParams/);
