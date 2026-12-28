@@ -5,6 +5,8 @@
 import assert from "node:assert/strict";
 
 export async function checkContextualGrades(page,row,{app,school,year,period,turma,href}){
+ const startingUrl=page.url();
+ assert.equal(new URL(startingUrl).pathname,new URL(href).pathname);
  const pendingPath="/api/secretaria/documentos-oficiais/turmas/"+turma+"/pendencias";
  const query=new URLSearchParams({ano_letivo_id:year,trimestre:"1"});
  const pendingResponse=await page.request.get(app+pendingPath+"?"+query);
@@ -55,7 +57,7 @@ export async function checkContextualGrades(page,row,{app,school,year,period,tur
   await subjectRow.getByRole("button",{name:"Lançar notas",exact:true}).click();
   const grid=page.getByRole("dialog",{name:/Lançar notas ·/});
   await grid.waitFor({timeout:60000});
-  assert.equal(page.url(),href,"opening grades must preserve the document route");
+  assert.equal(page.url(),startingUrl,"opening grades must preserve the document route");
   await grid.getByText("Aluno QA Alfa",{exact:true}).filter({visible:true}).first().waitFor({timeout:60000});
   assert.equal(await grid.getByLabel("Disciplina",{exact:true}).inputValue(),subject);
   assert(await grid.getByLabel("Disciplina",{exact:true}).isDisabled(),"specific pending discipline stays scoped");
@@ -72,7 +74,7 @@ export async function checkContextualGrades(page,row,{app,school,year,period,tur
   await grid.getByRole("button",{name:"Voltar à pauta"}).click();
   await Promise.all([reloadedPending,reloadedClasses]);
   await details.waitFor({state:"visible",timeout:60000});
-  assert.equal(page.url(),href);
+  assert.equal(page.url(),startingUrl);
   assert.equal(await grid.count(),0);
   assert.equal(saved.valor,16);assert(posts.length>=2);
   assert(reads.includes("subjects")&&reads.includes("roster"));
@@ -86,7 +88,7 @@ export async function checkContextualGrades(page,row,{app,school,year,period,tur
   await grid.waitFor({timeout:60000});
   await grid.getByLabel("Disciplina",{exact:true}).selectOption(subject);
   await grid.getByText("Aluno QA Alfa",{exact:true}).filter({visible:true}).first().waitFor({timeout:60000});
-  assert.equal(page.url(),href);
+  assert.equal(page.url(),startingUrl);
   assert.equal(await grid.getByLabel("Trimestre",{exact:true}).inputValue(),"1");
   assert.equal(await grid.getByPlaceholder("Em falta",{exact:true}).filter({visible:true}).count(),0);
   await grid.getByText(/Período em consulta/).waitFor();
