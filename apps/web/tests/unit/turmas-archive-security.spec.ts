@@ -56,3 +56,19 @@ test('interface labels the operation as archiving, not permanent deletion', () =
   assert.match(marketplace, /Arquivar selecionadas/)
   assert.match(marketplace, /arquivada\(s\)/)
 })
+
+
+test('additive pedagogical generation is explicit and preserves the installed generator body', () => {
+  const generateRoute=readFileSync(new URL('../../src/app/api/escola/[id]/admin/turmas/generate/route.ts',import.meta.url),'utf8')
+  assert.match(generateRoute,/pedagogical \? \{ appendNew: true \} : \{\}/)
+  const patch=candidate.slice(candidate.indexOf('DO $generation$'))
+  assert.match(patch,/pg_get_functiondef\('public\.gerar_turmas_from_curriculo/)
+  assert.match(patch,/CLASS_GENERATION_BASELINE_CHANGED/)
+  assert.match(patch,/1acdf45d0677252bc8461ccf1e979703/)
+  assert.match(patch,/be8216a9b789be915ac54d301fba9ad6/)
+  assert.match(patch,/IF v_dp AND p_generation_params->>'appendNew'='true'/)
+  assert.match(patch,/unnest\(letters\) WITH ORDINALITY/)
+  assert.match(patch,/t\.turma_codigo=v_course_code/)
+  assert.match(patch,/t\.turma_code=v_course_code/)
+  assert.match(patch,/EXECUTE v_sql/)
+})
