@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { summarizeIntake,type IntakeLinkedRequest } from "@/lib/crm/intake-summary";
 import { requireCrmRoute } from "@/lib/auth/requireCrmRoute";
+import { leadFilterColumns, parseLeadFilters, type LeadFilters } from "@/lib/crm/lead-filters";
 
 export const dynamic = "force-dynamic";
 const area = z.enum(["comercial", "implementacao", "suporte", "financeiro", "tecnologia"]);
@@ -15,7 +16,7 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("member_status"), user_id: uuid, ativo: z.boolean() }),
   z.object({ action: z.literal("member_area"), user_id: uuid, area }),
 ]);
-const fields = "id,nome_escola,nome_contacto,telefone,etapa,motivo_perda,proxima_acao,proxima_acao_data,internal_owner_id,onboarding_request_id,converted_at,updated_at,archived_at";
+const fields = "id,nome_escola,nome_contacto,telefone,etapa,motivo_perda,proxima_acao,proxima_acao_data,internal_owner_id,onboarding_request_id,converted_at,updated_at,archived_at,segmento,provincia,contacto_cargo,alunos_faixa,origem_canal,origem_campanha";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function GET(request: Request) {
@@ -26,13 +27,16 @@ export async function GET(request: Request) {
   const archived = params.get("archived") === "true";
   const page = Number(params.get("page") ?? 0);
   if (!Number.isSafeInteger(page) || page < 0 || page > 100000) return json({ error: "Página inválida." }, 400);
+  const filters = parseLeadFilters(params);
+  if (!filters) return json({ error: "Filtro inválido. Limpe os filtros e tente novamente." }, 400);
   if (auth.area !== "admin") {
     if (archived) return json({error:"Sem permissão."},403);
-    const {data, error} = await db.rpc("crm_internal_staff_list", {p_page:page});
+    const {data, error} = await db.rpc("crm_internal_staff_list", {p_page:page,p_filters:filters});
     if (error) return json({error:"Não foi possível carregar as suas escolas."},error.code === "42501" ? 403 : 500);
     return json(data);
   }
-  const all = db.from("crm_leads").select(fields, { count: "exact" });
+  let all = db.from("crm_leads").select(fields, { count: "exact" });
+  for (const key of Object.keys(filters) as Array<keyof LeadFilters>) all = all.eq(leadFilterColumns[key], filters[key]);
   const [leads, members] = await Promise.all([
     (archived ? all.not("archived_at","is",null) : all.is("archived_at",null)).order("updated_at", { ascending: false, nullsFirst: false }).order("id").range(page * 50, page * 50 + 49),
     db.from("crm_internal_members").select("user_id,nome,area,ativo").order("nome").order("user_id"),
