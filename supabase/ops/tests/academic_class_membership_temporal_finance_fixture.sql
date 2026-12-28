@@ -129,7 +129,7 @@ BEGIN
  IF NOT v_same_class AND EXISTS (
    SELECT 1 FROM public.mensalidades mn WHERE mn.escola_id=NEW.escola_id
    AND mn.matricula_id=NEW.id AND mn.aluno_id=NEW.aluno_id
-   AND mn.ano_letivo=NEW.ano_letivo::text AND mn.status IN ('pendente','atrasado','pago_parcial','pago_parcial')
+   AND mn.ano_letivo=NEW.ano_letivo::text AND mn.status IN ('pendente','atrasado','parcial','pago_parcial')
  ) THEN
    -- Same precedence as the previous rectification RPC; reject ambiguous ties.
    SELECT array_agg(f.id) INTO v_price_ids
@@ -146,7 +146,7 @@ BEGIN
    WHERE mn.escola_id=NEW.escola_id AND mn.aluno_id=NEW.aluno_id AND mn.matricula_id=NEW.id
      AND mn.ano_letivo=NEW.ano_letivo::text
      AND mn.turma_id IS DISTINCT FROM NEW.turma_id
-     AND mn.status IN ('pendente','atrasado','pago_parcial','pago_parcial')
+     AND mn.status IN ('pendente','atrasado','parcial','pago_parcial')
    ORDER BY mn.id
  LOOP
    v_total := v_total+1;
