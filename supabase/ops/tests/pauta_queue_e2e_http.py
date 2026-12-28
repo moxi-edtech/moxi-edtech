@@ -128,6 +128,14 @@ try:
  suffix=row.split("Aluno QA Alfa" if "Aluno QA Alfa" in row else "Alfa",1)[-1]
  marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
  assert marks[-5:]==[12,18,15,12,6] and "-" in suffix,("partial conference must not invent MT",marks)
+
+ # Exercise the actual DirectorPage and download buttons against the same
+ # disposable DB and real signed DP session, while a component is missing.
+ label=sql(f"SELECT coalesce(nullif(turma_codigo,''),nome) FROM public.turmas WHERE escola_id='{school}' AND id='{classes[0]}'")
+ assert label
+ subprocess.run(["node",os.path.join(os.environ["GITHUB_WORKSPACE"],"supabase/ops/tests/pauta_queue_e2e_browser.mjs")],
+  input=json.dumps({"app":app,"school":school,"year":year,"period":period,"turma":classes[0],"label":label,"cookie":cookie}),
+  text=True,check=True)
 finally:
  escaped=removed.replace("'","''")
  sql("INSERT INTO public.notas SELECT * FROM jsonb_populate_record(NULL::public.notas,'"+escaped+"'::jsonb)")

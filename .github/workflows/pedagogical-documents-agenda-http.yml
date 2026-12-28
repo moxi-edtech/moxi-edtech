@@ -96,6 +96,10 @@ jobs:
         run: |
           python3 "$GITHUB_WORKSPACE/supabase/ops/tests/prepare_pedagogical_http.py"
           python3 "$GITHUB_WORKSPACE/supabase/ops/tests/prepare_pauta_queue_e2e.py"
+      - name: Install pinned browser for disposable real portal test
+        run: |
+          npm --prefix "$RUNNER_TEMP/pauta-browser" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/pauta-browser/node_modules/.bin/playwright" install --with-deps chromium
       - name: Start local Inngest and exercise actual KLASSE HTTP endpoints
         run: |
           set -euo pipefail
