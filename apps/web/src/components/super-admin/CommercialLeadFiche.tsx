@@ -101,7 +101,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
   const form=ficheForm.current;
   if(!form||!lead)return;
   form.reset();
-  for(const node of form.querySelectorAll<HTMLSelectElement>("select[name]")){
+  for(const node of Array.from(form.querySelectorAll<HTMLSelectElement>("select[name]"))){
    if(!Object.prototype.hasOwnProperty.call(lead,node.name))continue;
    const value=lead[node.name as keyof Lead];
    if(typeof value==="string"||value==null)node.value=typeof value==="string"?value:"";
