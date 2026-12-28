@@ -74,6 +74,16 @@ BEGIN
  IF p->>'allow' IS DISTINCT FROM 'true' OR (p->>'assessments_to_prepare')::int<>18 OR (p->'academic_reconciliation'->>'equivalent_count')::int<>1116 OR p ? 'assessment_preparation' OR p ? 'member_revisions' THEN
  RAISE EXCEPTION 'QA batch preview %',p; END IF;
  SELECT m.id INTO failed_id FROM public.matriculas m WHERE m.escola_id=school ORDER BY m.id OFFSET 1 LIMIT 1;
+ -- A blocked operation must identify the legitimate obstacle, not only a
+ -- generic historical-support message; underlying evidence stays untouched.
+ SELECT m.aluno_id INTO selected_student FROM public.matriculas m WHERE m.id=failed_id;
+ INSERT INTO public.frequencias VALUES(school,failed_id);
+ SET LOCAL ROLE authenticated;
+ r:=public.klasse_class_organization_preview_v1(school,yearid,selected_student,NULL,dest,'individual');
+ RESET ROLE;
+ IF r->>'allow' IS DISTINCT FROM 'false' OR NOT (r->'blockers' ? 'Há frequência, exames ou outros registos académicos que precisam de ser preservados antes da transferência.')
+ OR jsonb_array_length(r->'blockers')<>1 THEN RAISE EXCEPTION 'Expected precise historical blocker: %',r; END IF;
+ DELETE FROM public.frequencias WHERE escola_id=school AND matricula_id=failed_id;
  refusal:=false;
  BEGIN
    SET LOCAL ROLE authenticated;

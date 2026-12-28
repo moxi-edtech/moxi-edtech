@@ -110,6 +110,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   const [turmas, setTurmas] = useState<TurmaItem[]>([]);
   const [periodos, setPeriodos] = useState<PeriodoItem[]>([]);
   const [periodoId, setPeriodoId] = useState<string>("");
+  const [periodScope, setPeriodScope] = useState<string|null>(null);
+  const currentPeriodScope = JSON.stringify([escolaId,academicYearId]);
   const [tipo, setTipo] = useState<"trimestral" | "anual" | "boletim_trimestral" | "certificado">(declarationsOnly ? "boletim_trimestral" : "trimestral");
   const needsPeriod = tipo === "trimestral" || tipo === "boletim_trimestral";
   const historicalGenerationBlocked = !canIssue || (isHistoricalYear && tipo !== "certificado");
@@ -230,7 +232,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
 
   // Pendências contam apenas o trimestre seleccionado: lacunas de
   // trimestres futuros não bloqueiam a emissão trimestral actual.
-  const trimestreSelecionado = needsPeriod
+  const trimestreSelecionado = needsPeriod && periodScope === currentPeriodScope
     ? periodos.find((periodo) => periodo.id === periodoId)?.numero ?? null
     : null;
 
@@ -239,6 +241,15 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     if (!academicYearId || !escolaId) { setTurmas([]); setLoading(false); return; }
     setLoading(true);
     setTurmasError(null);
+    // Never display an all-term preview while the effective trimester is loading.
+    if (needsPeriod && !trimestreSelecionado) {
+      setTurmas([]);
+      if (periodScope === currentPeriodScope) {
+        setLoading(false);
+        setTurmasError("Não foi possível identificar o trimestre deste ano lectivo.");
+      }
+      return;
+    }
     try {
       const params = new URLSearchParams({ ano_letivo_id: academicYearId, escola_id: escolaId });
       if (trimestreSelecionado) params.set("trimestre", String(trimestreSelecionado));
@@ -253,17 +264,17 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         throw new Error(json?.error || "Não foi possível confirmar o ano das turmas.");
       }
     } catch (e: any) {
-      if (version === turmasFetchVersion.current) setTurmasError(e?.message || "Falha ao carregar turmas");
+      if (version === turmasFetchVersion.current) { setTurmas([]); setTurmasError(e?.message || "Falha ao carregar turmas"); }
     } finally {
       if (version === turmasFetchVersion.current) setLoading(false);
     }
-  }, [academicYearId, escolaId, trimestreSelecionado]);
+  }, [academicYearId, escolaId, trimestreSelecionado, needsPeriod, periodScope, currentPeriodScope]);
 
   useEffect(() => { setSelected(new Set()); }, [trimestreSelecionado, tipo]);
 
   const loadPeriodos = useCallback(async () => {
     const version = ++periodsFetchVersion.current;
-    if (!escolaParam || !academicYearId) { setPeriodos([]); setPeriodoId(""); return; }
+    if (!escolaParam || !academicYearId) { setPeriodos([]); setPeriodoId(""); setPeriodScope(null); return; }
     const params = new URLSearchParams({ ano_letivo_id: academicYearId });
     try {
       const res = await fetch(`/api/escola/${encodeURIComponent(escolaParam)}/admin/periodos-letivos?${params}`, { cache: "no-store" });
@@ -276,8 +287,10 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       } else { setPeriodos([]); setPeriodoId(""); }
     } catch {
       if (version === periodsFetchVersion.current) { setPeriodos([]); setPeriodoId(""); }
+    } finally {
+      if (version === periodsFetchVersion.current) setPeriodScope(currentPeriodScope);
     }
-  }, [escolaParam, academicYearId]);
+  }, [escolaParam, academicYearId, currentPeriodScope]);
 
   const loadJobs = useCallback(async () => {
     setJobsError(null);
@@ -298,13 +311,9 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     }
   }, [escolaId,academicOnly,declarationsOnly]);
 
-  useEffect(() => {
-    if (!downloadsOnly) {
-      loadTurmas();
-      loadPeriodos();
-    }
-    loadJobs();
-  }, [downloadsOnly, loadTurmas, loadPeriodos, loadJobs]);
+  useEffect(() => { if (!downloadsOnly) void loadPeriodos(); }, [downloadsOnly, loadPeriodos]);
+  useEffect(() => { if (!downloadsOnly) void loadTurmas(); }, [downloadsOnly, loadTurmas]);
+  useEffect(() => { void loadJobs(); }, [loadJobs]);
 
   const latestJob = jobs[0] ?? null;
   const effectiveStatus = optimisticJob ?? (latestJob?.status === "PROCESSING" ? "RUNNING" : latestJob?.status === "SUCCESS" ? "DONE" : latestJob?.status === "FAILED" ? "FAILED" : "IDLE");
@@ -614,6 +623,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                 setTurmas([]);
                 setPeriodos([]);
                 setPeriodoId("");
+                setPeriodScope(null);
               }}
               className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">
               {yearOptions.length === 0 && <option value="">Indisponível</option>}
@@ -730,7 +740,11 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         <span className="text-[11px] text-muted-foreground">{allowPendingQuarterly?"Pode emitir a pauta oficial com pendências assinaladas, sem fechar as notas em falta.":academicOnly?"Conferência disponível mesmo com notas pendentes. A emissão definitiva exige turmas prontas.":"Boletins e certificados disponíveis em lote."}</span>
         <button
           type="button"
-          onClick={() => setManualRefresh(true)}
+          onClick={() => {
+            setManualRefresh(true);
+            if (needsPeriod && !trimestreSelecionado) { setPeriodScope(null); void loadPeriodos(); }
+            else void loadTurmas();
+          }}
           className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted"
         >
           Atualizar status

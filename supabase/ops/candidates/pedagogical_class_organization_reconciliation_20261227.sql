@@ -477,7 +477,7 @@ END $function$
 CREATE FUNCTION klasse_private.class_organization_preview_plan_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE y public.anos_letivos%ROWTYPE; src public.turmas%ROWTYPE; dst public.turmas%ROWTYPE; m public.matriculas%ROWTYPE;
- v_items jsonb; academic_plan jsonb; member_plan jsonb; member record; batch_revisions jsonb:='[]'; planned_assessments jsonb:='[]'; notes_total integer:=0; v_revision text; v_n integer; v_count integer; v_occupied integer; v_evidence boolean:=false; v_blockers text[]:='{}'; v_year uuid:=p_year;
+ v_items jsonb; academic_plan jsonb; member_plan jsonb; member record; batch_revisions jsonb:='[]'; planned_assessments jsonb:='[]'; notes_total integer:=0; v_revision text; v_n integer; v_count integer; v_occupied integer; v_evidence boolean:=false; v_blockers text[]:='{}'; v_year uuid:=p_year; v_plan_blockers jsonb:='[]'::jsonb;
 BEGIN
  IF NOT klasse_private.class_organization_allowed(p_school) THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Operação académica indisponível.'; END IF;
  IF p_kind IS NULL OR p_kind NOT IN ('individual','class','batch') OR (p_student IS NULL)=(p_source IS NULL)
@@ -542,11 +542,12 @@ BEGIN
      planned_assessments:=planned_assessments||coalesce(member_plan->'missing_assessments','[]'::jsonb);
      notes_total:=notes_total+(member_plan->>'equivalent_count')::int;
      IF v_count>80 OR notes_total>1600 THEN
-       v_blockers:=array_append(v_blockers,'O lote excede o volume homologado. Contacte a equipa para transferência integral assistida.');
+       v_blockers:=array_append(v_blockers,'Este lote excede o limite de 80 alunos ou 1.600 notas. Pode transferir alunos individualmente e voltar a rever o lote.');
        EXIT;
      END IF;
      IF member_plan->'blockers' IS DISTINCT FROM '[]'::jsonb THEN
-       v_blockers:=array_append(v_blockers,'Há alunos com dependências académicas ou financeiras sem conciliação segura.');
+       v_plan_blockers:=member_plan->'blockers';
+       v_blockers:=array_append(v_blockers,'Pelo menos um aluno exige revisão antes da transferência integral.');
        EXIT;
      END IF;
    END LOOP;
@@ -560,12 +561,31 @@ BEGIN
    academic_plan:=internal.course_transfer_plan_v1(p_school,m.id,dst.id,true);
    v_revision:=md5(v_revision||(academic_plan->>'revision')||':'||v_occupied::text);
    IF academic_plan->'blockers'='[]'::jsonb THEN v_evidence:=false;
-   ELSE v_blockers:=array_append(v_blockers,'Há dependências académicas ou financeiras sem conciliação segura.'); END IF;
+   ELSE v_plan_blockers:=academic_plan->'blockers'; END IF;
  END IF;
- IF v_evidence THEN v_blockers:=array_append(v_blockers,'Há notas, exames, frequência ou pautas a conciliar antes da alteração.'); END IF;
+ IF jsonb_array_length(v_plan_blockers)>0 THEN
+   v_blockers:=v_blockers||ARRAY(SELECT DISTINCT CASE x
+      WHEN 'matriz_destino_nao_publicada' THEN 'Publique a matriz curricular da turma de destino.'
+      WHEN 'destino_sem_vagas' THEN 'A turma de destino não tem vagas suficientes.'
+      WHEN 'historico_adicional_requer_revisao' THEN 'Há frequência, exames ou outros registos académicos que precisam de ser preservados antes da transferência.'
+      WHEN 'pauta_definitiva_ou_lote_em_processamento_ou_nao_atestado' THEN 'Existe uma pauta definitiva, uma emissão em curso ou um documento por confirmar numa das turmas.'
+      WHEN 'matriz_origem_nao_reconciliada' THEN 'Os vínculos curriculares das notas de origem precisam de revisão.'
+      WHEN 'equivalencias_ambiguas' THEN 'Existem avaliações sem correspondência inequívoca na turma de destino.'
+      WHEN 'notas_sem_vinculo_ou_sem_evidencia' THEN 'Não foi possível validar a origem de todas as notas.'
+      WHEN 'periodo_fechado_ou_invalido' THEN 'O período de avaliação está fechado ou não é válido.'
+      WHEN 'avaliacoes_destino_sem_equivalencia' THEN 'As avaliações da turma de destino não correspondem às notas existentes.'
+      WHEN 'conclusao_periodo_fechado' THEN 'Existe uma mini-pauta concluída num período fechado.'
+      WHEN 'revisao_financeira_necessaria' THEN 'Há mensalidades protegidas ou em regularização. Reveja a situação financeira sem alterar os pagamentos existentes.'
+      ELSE 'A transferência exige revisão dos registos existentes.'
+   END FROM jsonb_array_elements_text(v_plan_blockers) x);
+ END IF;
+ IF v_evidence AND cardinality(v_blockers)=0 THEN
+   v_blockers:=array_append(v_blockers,'Há notas, exames, frequência ou pautas a conciliar antes da alteração de classe.');
+ END IF;
  IF p_kind='batch' AND v_count=0 THEN v_blockers:=array_append(v_blockers,'Não há matrículas activas a transferir.'); END IF;
  IF dst.capacidade_maxima IS NULL OR dst.capacidade_maxima<=0 OR v_occupied+(CASE WHEN p_kind='batch' THEN v_count ELSE 1 END)>dst.capacidade_maxima
  THEN v_blockers:=array_append(v_blockers,'A turma de destino não tem vagas suficientes.'); END IF;
+ SELECT ARRAY(SELECT DISTINCT x FROM unnest(v_blockers) x ORDER BY x) INTO v_blockers;
  RETURN jsonb_build_object('ok',true,'allow',cardinality(v_blockers)=0,'blockers',to_jsonb(v_blockers),
    'requer_conciliacao_academica',v_evidence,'lotada',coalesce(dst.capacidade_maxima,0)<v_occupied+(CASE WHEN p_kind='batch' THEN v_count ELSE 1 END),
    'vagas_restantes',greatest(0,coalesce(dst.capacidade_maxima,0)-v_occupied),'mudanca_turno',src.turno IS DISTINCT FROM dst.turno,

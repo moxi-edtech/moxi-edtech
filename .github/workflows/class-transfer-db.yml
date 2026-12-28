@@ -98,3 +98,4 @@ jobs:
           done
           psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON FUNCTION public.klasse_class_organization_preview_v1(uuid,uuid,uuid,uuid,uuid,text), public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean), public.reconcile_course_transfer_v1(uuid,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.klasse_class_organization_preview_v1(uuid,uuid,uuid,uuid,uuid,text), public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean), public.reconcile_course_transfer_v1(uuid,uuid,uuid,text,text) TO authenticated'
           psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_writer_regression.sql
+          WRITER_PGURL="$WRITER_PGURL" bash supabase/ops/tests/class_organization_writer_concurrency.sh

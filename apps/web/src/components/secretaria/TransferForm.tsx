@@ -306,10 +306,10 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
       <div>
         <label htmlFor="motivo-transferencia" className="block text-sm font-medium text-foreground">Motivo da correcção ou transferência</label>
         <textarea id="motivo-transferencia" value={motivo} onChange={(e) => { setMotivo(e.target.value); setConfirming(false); }} minLength={10} maxLength={300} required placeholder="Explique o motivo (mínimo 10 caracteres)" className="mt-1 w-full rounded-xl border border-border p-3 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20" rows={3} />
-        <p className="mt-1 text-xs text-muted-foreground">A matrícula e os pagamentos mantêm os identificadores. Se existirem notas, exames ou frequência, a operação será bloqueada até à conciliação académica.</p>
+        <p className="mt-1 text-xs text-muted-foreground">A matrícula e os pagamentos mantêm os identificadores. A prévia informa como as notas serão preservadas e se existem registos que exigem revisão.</p>
       </div>
       {!anoLetivoId && <p className="text-sm text-amber-700">Não foi possível identificar o ano letivo académico. Selecione o ano letivo antes de continuar.</p>}
-      {((impacto?.requer_conciliacao_academica && !impacto.course_reconciliation) || academicConflict) && (
+      {((impacto?.requer_conciliacao_academica && !impacto.course_reconciliation) || academicConflict) && !impacto?.blockers?.length && (
         <div role="status" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
           <p className="font-semibold">Histórico académico por conciliar</p>
           <p>Existem notas, exames ou frequência vinculados à turma de origem. Pode rever o processo no Balcão, mas a transferência exige conciliação formal do histórico; não basta confirmar a pendência. Nenhuma matrícula foi modificada.</p>
