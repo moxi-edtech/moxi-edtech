@@ -24,6 +24,7 @@ import { formatTurmaDisplayName } from "@/utils/formatters";
 
 import StatusForm from "./StatusForm";
 import TransferForm from "./TransferForm";
+import {useEscolaId} from "@/hooks/useEscolaId";
 
 // --- TIPOS ---
 type Item = {
@@ -134,6 +135,7 @@ function StatusBadge({ status }: { status: string }) {
 
 // --- COMPONENTE PRINCIPAL ---
 export default function MatriculasListClient() {
+  const { escolaId } = useEscolaId();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -959,6 +961,7 @@ export default function MatriculasListClient() {
 
             <TransferForm
               matriculaId={selectedMatricula.id}
+              legacyAcademicScope={escolaId?{schoolId:escolaId,studentId:selectedMatricula.aluno_id}:undefined}
               currentTurmaId={selectedMatricula.turma_id}
               anoLetivo={anoLetivoAtivo}
               anoLetivoId={sessions.find((s) => s.ano_resolvido === anoLetivoAtivo)?.id ?? null}
