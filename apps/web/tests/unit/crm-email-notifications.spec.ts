@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { crmEmailClaim, crmEmailContent, crmEmailKey, crmRecipient, crmRecipientHash, crmEmailDispatchConfig, crmEmailWithinDispatchWindow } from "../../src/lib/crm/email-notification";
+import { crmEmailClaim, crmEmailContent, crmEmailKey, crmRecipient, crmRecipientHash, crmEmailDispatchConfig, crmEmailWithinDispatchWindow, crmCommercialEmailContent } from "../../src/lib/crm/email-notification";
 import { buildOutboxTransition } from "../../src/lib/server/outbox-transition";
 
 const id = "10000000-0000-4000-8000-000000000001";
@@ -78,4 +78,33 @@ test("CRM dispatch skips all pre-activation, invalid, future or stale events wit
   assert.equal(crmEmailWithinDispatchWindow("invalid", cutoff, now), "CRM_EMAIL_BEFORE_ACTIVATION");
   assert.equal(crmEmailWithinDispatchWindow("2026-12-29T13:00:00.000Z", cutoff, now), "CRM_EMAIL_BEFORE_ACTIVATION");
   assert.equal(crmEmailWithinDispatchWindow(activation, cutoff, cutoff + 20 * 3600000 + 1), "CRM_EMAIL_RETRY_WINDOW_EXPIRED");
+});
+
+
+test("commercial claim cannot mix a lead with an onboarding or different event types", () => {
+  const lead = {
+    id, onboarding_id: null, marketing_lead_id: id, recipient_side: "school",
+    kinds: ["lead_received"], locked_by: id, recipient_hash: "a".repeat(64),
+    attempts: 1, max_attempts: 5, created_at: activation,
+  };
+  assert.ok(crmEmailClaim.safeParse(lead).success);
+  for (const patch of [
+    { onboarding_id: id }, { marketing_lead_id: undefined }, { marketing_lead_id: null },
+    { kinds: ["message"] }, { kinds: ["lead_received", "document"] },
+    { kinds: ["lead_received", "lead_received"] },
+  ]) assert.equal(crmEmailClaim.safeParse({ ...lead, ...patch }).success, false);
+});
+test("real commercial confirmation email includes existing branding and no private links or tracking identifiers", async () => {
+  const { buildLifecycleReminderEmail } = await import("../../src/lib/mailer");
+  const school = await buildLifecycleReminderEmail(crmCommercialEmailContent("school"));
+  assert.match(school.subject, /Recebemos o seu pedido/);
+  assert.match(school.text, /Recebemos o seu pedido/);
+  assert.ok(school.html.includes("KLASSE"));
+  assert.ok(!school.html.includes("#acesso="));
+  assert.ok(!school.html.includes("/login"));
+  assert.ok(!school.html.includes(id));
+  const internal = await buildLifecycleReminderEmail(crmCommercialEmailContent("klasse"));
+  assert.match(internal.subject, /Novo pedido comercial/);
+  assert.ok(internal.html.includes("/super-admin/analise/comercial"));
+  assert.ok(!internal.html.includes("#acesso="));
 });
