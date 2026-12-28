@@ -12,8 +12,8 @@ const secondary = "inline-flex min-h-10 items-center gap-2 rounded-xl border bor
 const primary = "inline-flex min-h-10 items-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-white disabled:opacity-50";
 
 /** Da última etapa à escola criada, sem sair da ficha. */
-export default function SchoolActivation({ value, disabled, onReload, onBusy, onEditing }: {
-  value: SchoolImplementation; disabled: boolean; onReload: () => void;
+export default function SchoolActivation({ value, disabled, onReload, onDismiss, onBusy, onEditing }: {
+  value: SchoolImplementation; disabled: boolean; onReload: () => void; onDismiss: () => void;
   onBusy: (busy: boolean) => void; onEditing: (editing: boolean) => void;
 }) {
   const [preparing, setPreparing] = useState(false);
@@ -39,7 +39,7 @@ export default function SchoolActivation({ value, disabled, onReload, onBusy, on
     finally { setConfirming(false); onBusy(false); }
   }
 
-  if (preparing) return <ProvisionSchool request={value} embedded onBusy={onBusy} onClose={() => { prepare(false); onReload(); }} onDone={() => { prepare(false); onReload(); }} />;
+  if (preparing) return <ProvisionSchool request={value} embedded onBusy={onBusy} onClose={() => { prepare(false); onDismiss(); }} onDone={() => { prepare(false); onReload(); }} />;
   return <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-label="Activação da escola">
     <h3 className="font-semibold text-foreground">Etapas da activação</h3>
     <ActivationSteps requestId={value.id} steps={value.steps} editable={open && !disabled} onChanged={onReload} onBusy={onBusy} />

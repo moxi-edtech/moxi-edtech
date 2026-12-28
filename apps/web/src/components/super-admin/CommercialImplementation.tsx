@@ -25,10 +25,11 @@ const action = "inline-flex min-h-10 items-center gap-2 rounded-xl border border
 const block = "space-y-3 rounded-xl border border-border bg-card p-4";
 type Changes = Pick<SchoolImplementation, "financeiro" | "condicoes_publicadas" | "updated_at">;
 
-export function CommercialImplementation({ leadId, value, unavailable, archived, onChanged, onReload, onViewCommercial, onViewDocuments, onBusy, onEditing }: {
+export function CommercialImplementation({ leadId, value, unavailable, archived, onChanged, onReload, onPassiveReload, onViewCommercial, onViewDocuments, onBusy, onEditing }: {
   leadId: string; value: SchoolImplementation | null; unavailable: boolean; archived: boolean;
   onChanged: (saved: Changes) => void;
   onReload: () => void;
+  onPassiveReload: () => void;
   onViewCommercial: () => void;
   onViewDocuments: () => void;
   onBusy: (busy: boolean) => void;
@@ -37,7 +38,7 @@ export function CommercialImplementation({ leadId, value, unavailable, archived,
   if (unavailable) return (
     <section className={block}>
       <p role="status" className="text-sm text-muted-foreground">Não foi possível carregar a implementação.</p>
-      <button type="button" className={action} onClick={onReload}>Actualizar</button>
+      <button type="button" className={action} onClick={onPassiveReload}>Actualizar</button>
     </section>
   );
   if (!value) return (
@@ -69,7 +70,7 @@ export function CommercialImplementation({ leadId, value, unavailable, archived,
         {next?.title && value.status !== "cancelado" && <p className="text-sm text-foreground"><strong>Próxima etapa:</strong> {next.title}</p>}
         {value.public_url ? <SchoolPortalLinks url={value.public_url}/> : <p className="text-sm text-muted-foreground">Link indisponível.</p>}
       </section>
-      {!value.crm_intake_only && value.status !== "cancelado" && <SchoolActivation value={value} disabled={archived} onReload={onReload} onBusy={onBusy} onEditing={onEditing}/>}
+      {!value.crm_intake_only && value.status !== "cancelado" && <SchoolActivation value={value} disabled={archived} onReload={onReload} onDismiss={onPassiveReload} onBusy={onBusy} onEditing={onEditing}/>}
       <details className={block}>
         <summary className="cursor-pointer text-sm font-semibold text-foreground">Estrutura da escola</summary>
         <p className="text-sm text-muted-foreground">{value.estrutura_conferida_em ? "Estrutura conferida" : "Estrutura por conferir"}{value.ano_letivo ? ` · ${value.ano_letivo}` : ""}</p>
@@ -93,11 +94,11 @@ export function CommercialImplementation({ leadId, value, unavailable, archived,
           </li>
         ))}</ul> : <p className="text-sm text-muted-foreground">Ainda não há ficheiros enviados.</p>}
       </details>
-      {value.contactos !== undefined && <SchoolContactsCard key={value.id+":"+value.updated_at} id={value.id}
+      {value.contactos !== undefined && <SchoolContactsCard key={value.id} id={value.id}
         utilizadores={{contactos_primeiro_acesso:value.contactos}} updatedAt={value.updated_at}
         disabled={archived || value.status === "cancelado"} onSaved={onReload}/>}
       <SchoolIntakeReview key={value.id} id={value.id} disabled={archived} onReviewed={onReload}/>
-      {!value.crm_intake_only && <OnboardingCommercialTermsCard key={`${leadId}:${value.id}:${value.updated_at ?? ""}`}
+      {!value.crm_intake_only && <OnboardingCommercialTermsCard key={`${leadId}:${value.id}`}
         id={value.id} updatedAt={value.updated_at} financeiro={value.financeiro}
         publication={value.condicoes_publicadas} disabled={archived || value.status === "cancelado"} onSaved={onChanged} />}
     </div>
