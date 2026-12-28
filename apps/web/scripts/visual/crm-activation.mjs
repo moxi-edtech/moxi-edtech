@@ -33,8 +33,10 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  // Etapa num clique, sem abrir a ficha nem preencher condições.
  assert.match(await page.getByRole("link",{name:"WhatsApp"}).getAttribute("href"),/^https:\/\/wa\.me\/244923000000\?/);
  if(shots)await page.screenshot({path:`${shots}/quadro-${viewport.width}.png`});
+ await page.getByRole("heading",{name:"Negociações comerciais"}).evaluate(el=>el.setAttribute("data-mounted-before","true"));
  await page.getByRole("button",{name:"Em contacto",exact:true}).click();
  await page.getByRole("button",{name:"Apresentação do sistema",exact:true}).waitFor();
+ assert.equal(await page.getByRole("heading",{name:"Negociações comerciais"}).getAttribute("data-mounted-before"),"true");
  assert.equal(moves.length,1);assert.equal(moves[0].etapa,"contacto");assert.equal(moves[0].updated_at,stamp);
  // "Não avançou" pede o motivo antes de gravar.
  await page.getByLabel("Etapa de Escola QA").selectOption("perdido");
@@ -51,10 +53,16 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
  await dialog.getByRole("button",{name:"Implementação",exact:true}).click();
  const prepare=dialog.getByRole("button",{name:"Preparar escola",exact:true});
  await prepare.waitFor();assert.equal(await prepare.isDisabled(),true);
+ await dialog.getByRole("button",{name:"Implementação",exact:true}).evaluate(el=>el.setAttribute("data-mounted-before","true"));
+ await prepare.evaluate(el=>el.setAttribute("data-mounted-before","true"));
+ await dialog.locator("[data-modal-scroll]").evaluate(el=>el.setAttribute("data-mounted-before","true"));
  if(shots)await page.screenshot({path:`${shots}/etapas-${viewport.width}.png`});
  await dialog.getByRole("button",{name:"Concluir: Configuração"}).click();
  await dialog.getByText("O pedido mudou.",{exact:true}).waitFor();
  for(const title of ["Configuração","Treinamento","Go-live"]){await dialog.getByRole("button",{name:"Concluir: "+title}).click();await dialog.getByRole("button",{name:"Reabrir: "+title}).waitFor();}
+ assert.equal(await dialog.getByRole("button",{name:"Implementação",exact:true}).getAttribute("data-mounted-before"),"true");
+ assert.equal(await prepare.getAttribute("data-mounted-before"),"true");
+ assert.equal(await dialog.locator("[data-modal-scroll]").getAttribute("data-mounted-before"),"true");
  assert.deepEqual(stepCalls.map(s=>s.step_code),["config","config","treinamento","live"]);
  assert.equal(await prepare.isDisabled(),true);
  await dialog.getByRole("button",{name:"Confirmar estrutura"}).click();

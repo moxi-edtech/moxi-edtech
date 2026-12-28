@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback,useEffect,useRef,useState,type FormEvent } from "react";
+import {useCrmReadRequest} from "./useCrmReadRequest";
+import { useCallback,useEffect,useLayoutEffect,useRef,useState,type FormEvent } from "react";
 import { FileText,Download,ArrowRight,Save,Plus } from "lucide-react";
 import CommercialPayments,{type CommercialPayment} from "./CommercialPayments";
 import { CommercialImplementation } from "./CommercialImplementation";
@@ -36,16 +37,19 @@ const contactRoles=[["contacto_secretaria","Secretaria"],["contacto_financeiro",
 function ActivationFeeField({value,original,paid}:{value:number|null;original:number|null;paid:boolean}){
  const [waived,setWaived]=useState(original!==null);
  const [amount,setAmount]=useState(String(original??value??""));
+ useEffect(()=>{setWaived(original!==null);setAmount(String(original??value??""));},[value,original]);
  const validOriginal=Number.isInteger(Number(amount))&&Number(amount)>0&&Number(amount)<=100000000;
  return <div className="space-y-2"><label className="block space-y-1">Taxa de activação (Kz)<input className={field} type="number" min={0} max={100000000} step={1} required disabled={waived} value={waived?"0":amount} onChange={e=>setAmount(e.target.value)}/></label><input type="hidden" name="taxa_ativacao" value={waived?"0":amount}/><input type="hidden" name="taxa_ativacao_original" value={waived?amount:""}/><label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-klasse-green" checked={waived} disabled={!waived&&(!validOriginal||paid)} onChange={e=>setWaived(e.target.checked)}/>Isentar taxa de activação</label>{waived&&<p className="text-xs text-muted-foreground">Valor original: {Number(amount).toLocaleString("pt-AO")} Kz</p>}{paid&&!waived&&<p className="text-xs text-muted-foreground">Já existe um pagamento de activação confirmado.</p>}</div>;
 }
 function TrialField({value}:{value:number|null}){
  const [enabled,setEnabled]=useState((value??0)>0);
  const [days,setDays]=useState(String(value&&value>0?value:15));
+ useEffect(()=>{setEnabled((value??0)>0);setDays(String(value&&value>0?value:15));},[value]);
  return <div className="space-y-2"><label className="block space-y-1">Conceder período de teste?<select className={field} value={enabled?"sim":"nao"} onChange={e=>setEnabled(e.target.value==="sim")}><option value="nao">Não</option><option value="sim">Sim</option></select></label>{enabled?<label className="block space-y-1">Dias de teste<input name="trial_days" className={field} type="number" min={1} max={30} step={1} required value={days} onChange={e=>setDays(e.target.value)}/></label>:<input type="hidden" name="trial_days" value="0"/>}</div>;
 }
 function MonthlyField({value,payments,onDirty}:{value:number|null;payments:CommercialPayment[];onDirty:()=>void}){
  const [amount,setAmount]=useState(value===null?"":String(value));
+ useEffect(()=>setAmount(value===null?"":String(value)),[value]);
  const candidates=payments.filter(p=>p.kind==="mensalidade"&&!p.voided_at&&p.amount_kz>0);
  return <div className="space-y-2"><label className="block space-y-1">Mensalidade (Kz)<input name="mensalidade_kz" className={field} type="number" min={0} max={100000000} step={1} value={amount} onChange={e=>setAmount(e.target.value)}/></label>{(value===null||value===0)&&candidates.length>0&&<label className="block space-y-1 text-xs text-muted-foreground">Usar pagamento como mensalidade acordada<select className={field} value="" onChange={e=>{const p=candidates.find(item=>item.id===e.target.value);if(p&&window.confirm("Confirma que este pagamento corresponde a uma mensalidade integral acordada, e não a um pagamento parcial ou adiantamento?")){setAmount(String(p.amount_kz));onDirty();}}}><option value="">Seleccionar pagamento</option>{candidates.map(p=><option key={p.id} value={p.id}>{Number(p.amount_kz).toLocaleString("pt-AO")} Kz · {p.paid_on} · {p.reference}</option>)}</select></label>}</div>;
 }
@@ -67,32 +71,51 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
  const [tab,setTab]=useState<"ficha"|"propostas"|"historico"|"mensagens"|"implementacao"|"pagamentos"|"documentos">(initialTab);
  const [documentBusy,setDocumentBusy]=useState(false),[documentDirty,setDocumentDirty]=useState(false);
  const lock=useRef(false);
- const generation=useRef(0);
+ const activeRead=useCrmReadRequest();
+ const ficheForm=useRef<HTMLFormElement>(null);
+ const [refreshRequired,setRefreshRequired]=useState(false);
  const hasDraft=useRef(false);
  hasDraft.current=dirty||followUp||!!file||!!note.trim();
  useWorkspaceGuard("commercial-fiche",busy||documentBusy,dirty||documentDirty||followUp||!!file||!!note.trim());
  const endpoint=`/api/super-admin/crm/leads/${encodeURIComponent(id)}`;
- const load=useCallback(async(signal?:AbortSignal,silent=false)=>{
-   const g=++generation.current;
-   const current=()=>!signal?.aborted&&g===generation.current;
+ const load=useCallback(async(silent=false,committed=false)=>{
+   if(silent&&!committed&&(hasDraft.current||lock.current))return false;
+   activeRead.current?.abort();
+   const controller=new AbortController();activeRead.current=controller;
+   const current=()=>!controller.signal.aborted&&activeRead.current===controller;
    if(!silent)setLoading(true);
    try{
-    const r=await fetch(endpoint,{cache:"no-store",signal});const p=await r.json();
-    if(!current())return;
-    if(!r.ok){if(!silent||r.status===401||r.status===403||r.status===404)setLead(null);setError(p.error||"Não foi possível carregar.");return;}
-    if(silent&&(hasDraft.current||lock.current))return;
-    setError("");setLead(p.lead);setHistory(p.history);setPayments(p.payments??[]);setProposals(p.proposals??[]);setImplementation(p.implementation??null);setOrigin({request:p.leadRequest??null,related:p.relatedLeads??[],unavailable:p.leadRequestUnavailable===true});setImplementationUnavailable(p.implementationUnavailable===true);setDirty(false);
-   }catch{if(current()){if(!silent)setLead(null);setError("Não foi possível carregar a ficha.");}}
+    const r=await fetch(endpoint,{cache:"no-store",signal:controller.signal});const p=await r.json();
+    if(!current())return false;
+    if(!r.ok){if(!silent||r.status===401||r.status===403||r.status===404)setLead(null);setError(p.error||"Não foi possível carregar.");return false;}
+    if(silent&&!committed&&(hasDraft.current||lock.current))return false;
+    if(p.lead?.id!==id){setError("Não foi possível confirmar os dados actuais da ficha.");return false;}
+    setError("");setLead(p.lead);setHistory(p.history);setPayments(p.payments??[]);setProposals(p.proposals??[]);setImplementation(p.implementation??null);setOrigin({request:p.leadRequest??null,related:p.relatedLeads??[],unavailable:p.leadRequestUnavailable===true});setImplementationUnavailable(p.implementationUnavailable===true);setDirty(false);setRefreshRequired(false);
+    return true;
+   }catch{if(current()){if(!silent)setLead(null);setError("Não foi possível carregar a ficha.");}return false;}
    finally{if(current()&&!silent)setLoading(false);}
- },[endpoint]);
- useEffect(()=>{const ctrl=new AbortController();void load(ctrl.signal);return()=>ctrl.abort();},[load]);
+ },[endpoint,id,activeRead]);
+ useEffect(()=>{void load();return()=>activeRead.current?.abort();},[load,activeRead]);
+ // Reconcile uncontrolled fields to the confirmed snapshot without replacing their DOM.
+ useLayoutEffect(()=>{
+  const form=ficheForm.current;
+  if(!form||!lead)return;
+  form.reset();
+  for(const node of form.querySelectorAll<HTMLSelectElement>("select[name]")){
+   if(!Object.prototype.hasOwnProperty.call(lead,node.name))continue;
+   const value=lead[node.name as keyof Lead];
+   if(typeof value==="string"||value==null)node.value=typeof value==="string"?value:"";
+  }
+ },[lead]);
  const run=async(url:string,options:RequestInit,after?:(p:{id?:string})=>void)=>{
-  if(lock.current)return;
-  lock.current=true;++generation.current;setBusy(true);setError("");
+  if(lock.current||refreshRequired)return;
+  lock.current=true;activeRead.current?.abort();setBusy(true);setError("");
   try{
    const r=await fetch(url,{...options,cache:"no-store"});const p=await r.json();
    if(!r.ok){if(r.status===401||r.status===403)setLead(null);setError(p.error||"Não foi possível concluir.");return;}
-   setDirty(false);await load();onChanged();after?.(p);
+   const refreshed=await load(true,true);onChanged();
+   if(!refreshed){setRefreshRequired(true);setError("Operação guardada. Actualize a ficha para confirmar os dados antes de continuar.");return;}
+   after?.(p);
   }catch{setError("Não foi possível concluir a operação.");}
   finally{lock.current=false;setBusy(false);}
  };
@@ -127,6 +150,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
  const select=(name:string,label:string,value:string|null,options:Record<string,string>)=><label className="space-y-1">{label}<select className={field} name={name} defaultValue={value??""} required><option value="" disabled>Seleccionar</option>{Object.entries(options).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>;
  return <ModalShell open title={lead?.nome_escola||"Ficha comercial"} onClose={close} size="wide" mobileFullscreen>
   {error&&<p role="alert" className="mb-3 rounded-xl border border-red-300 p-3 text-sm text-red-600">{error}</p>}
+  {refreshRequired&&<button type="button" className={secondary} onClick={()=>void load(true,true)}>Actualizar ficha</button>}
   {loading?<p role="status">A carregar ficha…</p>:!lead?<button className={secondary} onClick={()=>void load()}>Actualizar</button>:<>
    <section className="mb-4 space-y-3 rounded-xl border border-border bg-muted/30 p-3 text-sm">
      <div className="flex flex-wrap items-center justify-between gap-3">
@@ -136,7 +160,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
        {!lead.archived_at && <WhatsappLink phone={lead.telefone}/>}
        {!lead.archived_at && !followUp && <button type="button" disabled={dirty||busy||documentBusy||documentDirty||!!file||!!note.trim()} className={secondary} onClick={() => { setError(""); setFollowUp(true); }}>Editar próximo passo</button>}
      </div>
-     {followUp && <form key={lead.updated_at ?? lead.id} onSubmit={saveFollowUp} className="space-y-2">
+     {followUp && <form onSubmit={saveFollowUp} className="space-y-2">
        <label className="block space-y-1">Próximo passo<textarea name="proxima_acao" maxLength={255} rows={2} className={field} defaultValue={lead.proxima_acao ?? ""} disabled={busy} /></label>
        <label className="block space-y-1">Data (horário de Angola)<input name="proxima_acao_data" type="datetime-local" className={field} defaultValue={angolaDateTimeInput(lead.proxima_acao_data)} disabled={busy} /></label>
        <label className="block space-y-1">Responsável<select name="owner" className={field} defaultValue={lead.internal_owner_id??""} disabled={busy}><option value="">Sem responsável</option>{owners.filter(o=>o.ativo||o.user_id===lead.internal_owner_id).map(o=><option key={o.user_id} value={o.user_id}>{o.nome}{o.ativo?"":" (inactivo)"}</option>)}</select></label>
@@ -151,9 +175,9 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
    <nav className="mb-4 flex flex-wrap gap-2" aria-label="Ficha comercial">{([["ficha","Dados e condições"],["propostas","Propostas"],["pagamentos","Pagamentos"],["documentos",pendingDocuments>0?"Documentos ("+pendingDocuments+")":"Documentos"],["implementacao","Implementação"],["historico","Histórico"],["mensagens",unreadMessages>0?"Mensagens ("+unreadMessages+")":"Mensagens"]] as const).filter(([k])=>(k!=="mensagens"||!!implementation)&&(k!=="documentos"||!!lead.onboarding_request_id)).map(([k,v])=><button key={k} className={secondary} aria-pressed={tab===k} disabled={busy||dirty||followUp||documentBusy||documentDirty} onClick={()=>{setError("");setTab(k);}}>{v}</button>)}</nav>
    {lead.archived_at&&<p className="mb-3 text-sm text-muted-foreground">Lead arquivado — restaure na lista para editar.</p>}
    {!followUp&&tab==="ficha"&&<LeadRequestSummary {...origin}/>}
-   {!followUp&&tab==="ficha"&&implementation&&<div className="mb-4"><SchoolIntakeReview key={implementation.id} id={implementation.id} expanded disabled={!!lead.archived_at||dirty||busy||!!file||!!note.trim()} onReviewed={()=>{if(!lock.current&&!hasDraft.current)void load(undefined,true);onChanged();}}/></div>}
+   {!followUp&&tab==="ficha"&&implementation&&<div className="mb-4"><SchoolIntakeReview key={implementation.id} id={implementation.id} expanded disabled={!!lead.archived_at||dirty||busy||!!file||!!note.trim()} onReviewed={()=>{if(!lock.current&&!hasDraft.current)void load(true);onChanged();}}/></div>}
    {!followUp&&tab==="ficha"&&implementationUnavailable&&<p role="status" className="mb-3 text-sm text-muted-foreground">Não foi possível carregar as informações da escola. <button type="button" className={secondary} disabled={dirty||busy} onClick={()=>void load()}>Actualizar</button></p>}
-   {!followUp&&tab==="ficha"&&<form key={lead.updated_at??lead.id} onChange={()=>{hasDraft.current=true;setDirty(true);}} onSubmit={save} className="space-y-5 text-sm">
+   {!followUp&&tab==="ficha"&&<form ref={ficheForm} onChange={()=>{hasDraft.current=true;setDirty(true);}} onSubmit={save} className="space-y-5 text-sm">
     <fieldset disabled={busy||readonly} className="grid gap-3 sm:grid-cols-2">
      <legend className="mb-2 font-semibold text-klasse-green">Dados comerciais registados</legend>
      {input("nome_escola","Escola",lead.nome_escola,"text",true)}{input("nome_contacto","Responsável",lead.nome_contacto)}
@@ -193,9 +217,9 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
      {!history.length&&<p className="text-muted-foreground">Sem interacções registadas.</p>}
      {history.map(h=><article key={h.id} className="rounded-xl border border-border bg-card p-3"><div className="flex flex-wrap justify-between gap-2"><strong>{labels[h.acao]||"Actividade comercial"}</strong><span className="text-xs text-muted-foreground">{h.created_at?new Date(h.created_at).toLocaleString("pt-AO"):""}</span></div><p className="text-xs text-muted-foreground">{h.actor}</p>{h.notes&&<p className="mt-2 whitespace-pre-wrap break-words">{h.notes}</p>}{h.file_name&&<p className="mt-2 break-all">{h.file_name}</p>}{h.stage&&<p>{commercialStatusLabel(h.stage)}</p>}{h.commercial_status&&<p>{proposalStatuses[h.commercial_status as keyof typeof proposalStatuses]||"Condições actualizadas"}</p>}</article>)}
    </section>}
-   {!followUp&&tab==="documentos"&&lead.onboarding_request_id&&<CommercialDocuments key={lead.id+":"+lead.onboarding_request_id} leadId={lead.id} onEditing={setDocumentDirty} onBusy={setDocumentBusy} onChanged={()=>{onChanged();void load(undefined,true);}}/>}
+   {!followUp&&tab==="documentos"&&lead.onboarding_request_id&&<CommercialDocuments key={lead.id+":"+lead.onboarding_request_id} leadId={lead.id} onEditing={setDocumentDirty} onBusy={setDocumentBusy} onChanged={()=>{onChanged();void load(true);}}/>}
    {!followUp&&tab==="pagamentos"&&<CommercialPayments payments={payments} busy={busy} archived={!!lead.archived_at} post={post}/>}
-   {!followUp&&tab==="implementacao"&&<CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} archived={!!lead.archived_at} onChanged={saved=>{setImplementation(current=>current?{...current,...saved}:current);onChanged();}} onReload={()=>{void load();onChanged();}} onViewCommercial={()=>setTab("ficha")} onViewDocuments={()=>setTab("documentos")} onBusy={setDocumentBusy} onEditing={setDocumentDirty}/>}
+   {!followUp&&tab==="implementacao"&&<CommercialImplementation leadId={lead.id} value={implementation} unavailable={implementationUnavailable} archived={!!lead.archived_at} onChanged={saved=>{setImplementation(current=>current?{...current,...saved}:current);onChanged();}} onReload={()=>{void load(true);onChanged();}} onViewCommercial={()=>setTab("ficha")} onViewDocuments={()=>setTab("documentos")} onBusy={setDocumentBusy} onEditing={setDocumentDirty}/>}
    {!followUp&&tab==="mensagens"&&implementation&&<SchoolMessages key={implementation.id} id={implementation.id} onRead={onChanged}/>}
   </>}
  </ModalShell>;

@@ -93,11 +93,11 @@ export function CommercialImplementation({ leadId, value, unavailable, archived,
           </li>
         ))}</ul> : <p className="text-sm text-muted-foreground">Ainda não há ficheiros enviados.</p>}
       </details>
-      {value.contactos !== undefined && <SchoolContactsCard key={value.id+":"+value.updated_at} id={value.id}
+      {value.contactos !== undefined && <SchoolContactsCard key={value.id} id={value.id}
         utilizadores={{contactos_primeiro_acesso:value.contactos}} updatedAt={value.updated_at}
         disabled={archived || value.status === "cancelado"} onSaved={onReload}/>}
       <SchoolIntakeReview key={value.id} id={value.id} disabled={archived} onReviewed={onReload}/>
-      {!value.crm_intake_only && <OnboardingCommercialTermsCard key={`${leadId}:${value.id}:${value.updated_at ?? ""}`}
+      {!value.crm_intake_only && <OnboardingCommercialTermsCard key={`${leadId}:${value.id}`}
         id={value.id} updatedAt={value.updated_at} financeiro={value.financeiro}
         publication={value.condicoes_publicadas} disabled={archived || value.status === "cancelado"} onSaved={onChanged} />}
     </div>

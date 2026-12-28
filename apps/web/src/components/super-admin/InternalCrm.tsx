@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Plus, Pencil, UsersRound, ChevronLeft, ChevronRight, RefreshCw, LayoutGrid, List, Clock, Eye, Trash2, ArchiveRestore, Archive, Inbox } from "lucide-react";
+import {useCrmReadRequest} from "./useCrmReadRequest";
 import {useCrmVisibleRefresh} from "./useCrmVisibleRefresh";
 import type {IntakeSummary} from "@/lib/crm/intake-summary";
 import SchoolPortalLinks from "./SchoolPortalLinks";
@@ -46,45 +47,44 @@ export default function InternalCrm() {
   const workspace = useSuperAdminWorkspace();
   useWorkspaceGuard("internal-crm", busy, !!modal);
 
-  const requestVersion = useRef(0);
   const root=useRef<HTMLElement>(null);
-  const refreshController=useRef<AbortController|null>(null);
-  const load = useCallback(async (signal?: AbortSignal, silent = false) => {
-    const version = ++requestVersion.current;
-    const current = () => !signal?.aborted && version === requestVersion.current;
+  const activeRead=useCrmReadRequest();
+  const writeLock=useRef(false);
+  const load = useCallback(async (silent = false) => {
+    activeRead.current?.abort();
+    const controller=new AbortController();
+    activeRead.current=controller;
+    const current = () => !controller.signal.aborted && activeRead.current===controller;
     if (!silent) setLoading(true);
     setError("");
     try {
-      const res = await fetch(endpoint + "?" + new URLSearchParams({page:String(page),archived:String(archived),...Object.fromEntries(Object.entries(filters).filter(([,v])=>v))}), { cache: "no-store", signal });
+      const res = await fetch(endpoint + "?" + new URLSearchParams({page:String(page),archived:String(archived),...Object.fromEntries(Object.entries(filters).filter(([,v])=>v))}), { cache: "no-store", signal:controller.signal });
       const payload = await res.json();
-      if (!res.ok) { if (current()) { if(!silent||res.status===401||res.status===403){setData(null);setModal(null);} setError(payload.error ?? "Não foi possível carregar. Tente novamente."); } return; }
+      if (!res.ok) { if (current()) { if(!silent||res.status===401||res.status===403){setData(null);setModal(null);setFicheId(null);} setError(payload.error ?? "Não foi possível carregar. Tente novamente."); } return; }
       if (current()) setData(payload);
     } catch { if (current()) { if(!silent){setData(null);setModal(null);} setError("Não foi possível carregar. Tente novamente."); } }
     finally { if (current()) setLoading(false); }
-  }, [page,archived,filters]);
-  useEffect(() => { const ctrl = new AbortController(); void load(ctrl.signal); return () => ctrl.abort(); }, [load]);
-  useEffect(()=>()=>refreshController.current?.abort(),[load]);
+  }, [page,archived,filters,activeRead]);
+  const latestLoad=useRef(load);
+  latestLoad.current=load;
+  useEffect(() => { void load(); return () => activeRead.current?.abort(); }, [load,activeRead]);
   useCrmVisibleRefresh(root,()=>{
-    if(!data||busy||modal||loading||tab!=="leads")return;
-    // A later visibility event may observe newer messages than an outstanding GET.
-    // Supersede that request, rather than silently losing the refresh.
-    refreshController.current?.abort();
-    const ctrl=new AbortController();
-    refreshController.current=ctrl;
-    void load(ctrl.signal,true).finally(()=>{if(refreshController.current===ctrl)refreshController.current=null;});
+    if(!data||busy||modal||ficheId||loading||tab!=="leads"||writeLock.current)return;
+    void load(true);
   }, data?.access.manageTeam?30_000:60_000);
 
   async function execute(body: Record<string, unknown>, fromModal: boolean) {
-    if (busy) return;
-    ++requestVersion.current;
+    if (writeLock.current) return;
+    writeLock.current=true;
+    activeRead.current?.abort();
     setBusy(true); setError(""); setFormError("");
     try {
       const res = await fetch(endpoint, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const payload = await res.json();
       if (!res.ok) { if (res.status === 401 || res.status === 403) { setData(null); setModal(null); setError(payload.error ?? "Não tem acesso à equipa."); } else (fromModal ? setFormError : setError)(payload.error ?? "Não foi possível guardar. Tente novamente."); return; }
-      setModal(null); workspace?.markChanged(); if(body.action==="create"&&payload.id&&data?.access.manageTeam){setArchived(false);setFilters({});setPage(0);setFicheId(payload.id);} if(body.action==="archive"&&data?.leads.length===1&&page>0){setPage(p=>p-1);} else await load();
+      setModal(null); workspace?.markChanged(); if(body.action==="create"&&payload.id&&data?.access.manageTeam){setArchived(false);setFilters({});setPage(0);setFicheId(payload.id);} if(body.action==="archive"&&data?.leads.length===1&&page>0){setPage(p=>p-1);} else await latestLoad.current(true);
     } catch { (fromModal ? setFormError : setError)("Não foi possível guardar. Tente novamente."); }
-    finally { setBusy(false); }
+    finally { writeLock.current=false;setBusy(false); }
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -126,7 +126,7 @@ export default function InternalCrm() {
       {(canEdit || manageTeam) && <button className={primary} onClick={() => open({ kind: tab === "team" ? "member" : "new" })} disabled={busy}><Plus className="h-4 w-4" />{tab === "team" ? "Adicionar colaborador" : "Nova escola interessada"}</button>}
     </header>
     <nav className="flex flex-wrap gap-2" aria-label="Gestão comercial">
-      <button className={secondary} aria-pressed={tab === "leads"} onClick={() => {setTab("leads");if(tab!=="leads")void load(undefined,true);}}>{manageTeam ? "Escolas interessadas" : "Minhas escolas"}</button>
+      <button className={secondary} aria-pressed={tab === "leads"} onClick={() => {setTab("leads");if(tab!=="leads")void latestLoad.current(true);}}>{manageTeam ? "Escolas interessadas" : "Minhas escolas"}</button>
       {manageTeam && <><button className={secondary} aria-pressed={tab === "team"} onClick={() => setTab("team")}><UsersRound className="h-4 w-4" />Minha equipa</button>
       <WorkspaceLink className={secondary} href="/super-admin/onboarding">Activação de escolas</WorkspaceLink>
       <WorkspaceLink className={secondary} href="/super-admin/analise/comercial">Resultados</WorkspaceLink>
@@ -134,7 +134,7 @@ export default function InternalCrm() {
       <WorkspaceLink className={secondary} href="/super-admin/comissoes">Comissões</WorkspaceLink></>}
     </nav>
     {manageTeam&&tab==="leads"&&<SchoolPortalLinks url={SCHOOL_APPLICATION_URL} label="candidatura"/>}
-    {error && <div role="alert" className="rounded-xl border border-red-300 p-3 text-red-600">{error} <button onClick={() => void load()} className={secondary}><RefreshCw className="h-4 w-4" />Actualizar</button></div>}
+    {error && <div role="alert" className="rounded-xl border border-red-300 p-3 text-red-600">{error} <button onClick={() => void load(!!data)} className={secondary}><RefreshCw className="h-4 w-4" />Actualizar</button></div>}
     {data?.intakeUnavailable&&<p role="status" className="text-sm text-muted-foreground">Não foi possível actualizar o estado das informações recebidas.</p>}
     {data?.messagesUnavailable&&<p role="status" className="text-sm text-muted-foreground">Não foi possível actualizar o estado das mensagens.</p>}
     {data?.documentsUnavailable&&<p role="status" className="text-sm text-muted-foreground">Não foi possível actualizar o estado dos documentos recebidos.</p>}
@@ -160,7 +160,7 @@ export default function InternalCrm() {
       </div>}
       <div className="flex items-center justify-between"><span>{data.total} {data.total === 1 ? "escola" : "escolas"} {filtered ? "com estes filtros" : "no total"} · página {page+1}</span><div className="flex gap-2"><button className={secondary} disabled={page===0} onClick={() => setPage(p=>p-1)}><ChevronLeft className="h-4 w-4" />Anterior</button><button className={secondary} disabled={(page+1)*50>=data.total} onClick={()=>setPage(p=>p+1)}>Seguinte<ChevronRight className="h-4 w-4" /></button></div></div>
     </> : <div className="grid gap-3 sm:grid-cols-2">{owners.map(m => <article key={m.user_id} className="rounded-xl border border-border bg-card p-4 space-y-2"><div className="flex justify-between gap-2"><strong>{m.nome}</strong><span className="rounded-full bg-muted px-2 py-1 text-xs">{m.ativo ? "Activo" : "Inactivo"}</span></div><p className="text-muted-foreground">{areas[m.area]}</p><button className={secondary} disabled={busy} onClick={()=>open({kind:"member-area",member:m})}><Pencil className="h-4 w-4"/>Alterar área</button>{" "}<button className={secondary} disabled={busy} onClick={()=>void execute({action:"member_status",user_id:m.user_id,ativo:!m.ativo},false)}>{m.ativo ? "Desactivar" : "Reactivar"}</button></article>)}{!owners.length && <p className="text-muted-foreground">Ainda não há colaboradores na equipa.</p>}</div>)}
-    {ficheId&&manageTeam&&<CommercialLeadFiche owners={owners} key={ficheId} id={ficheId} initialTab={ficheInitialTab} pendingDocuments={data?.leads.find(l=>l.id===ficheId)?.pending_documents??0} unreadMessages={data?.leads.find(l=>l.id===ficheId)?.unread_messages??0} onClose={()=>{setFicheId(null);setFicheInitialTab("ficha");void load(undefined,true);}} onChanged={()=>{workspace?.markChanged();void load(undefined,true);}}/>}
+    {ficheId&&manageTeam&&<CommercialLeadFiche owners={owners} key={ficheId} id={ficheId} initialTab={ficheInitialTab} pendingDocuments={data?.leads.find(l=>l.id===ficheId)?.pending_documents??0} unreadMessages={data?.leads.find(l=>l.id===ficheId)?.unread_messages??0} onClose={()=>{setFicheId(null);setFicheInitialTab("ficha");}} onChanged={()=>{workspace?.markChanged();void latestLoad.current(true);}}/>}
     <ModalShell open={!!modal} title={modal?.kind === "archive" ? (modal.lead.archived_at?"Restaurar lead":"Apagar lead") : modal?.kind === "member-area" ? "Alterar área de trabalho" : modal?.kind === "member" ? "Adicionar colaborador" : modal?.kind === "edit" ? "Editar acompanhamento" : "Nova escola interessada"} onClose={()=>{if(!busy)setModal(null);}} mobileFullscreen>
       {modal && <form className="space-y-3" onSubmit={submit}>
         {modal.kind === "archive" ? <p className="text-sm">{modal.lead.archived_at?"Restaurar":"Arquivar"} <strong>{modal.lead.nome_escola}</strong>? O histórico e os vínculos com a escola serão preservados.</p> : modal.kind === "member-area" ? <><p className="font-semibold">{modal.member.nome}</p><label className="block">Área de trabalho<select className={field} name="area" defaultValue={modal.member.area}>{Object.entries(areas).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></> : modal.kind === "member" ? <><label className="block">E-mail do colaborador (conta existente)<input className={field} name="email" type="email" required /></label><label className="block">Área de trabalho<select className={field} name="area">{Object.entries(areas).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></> : <>
