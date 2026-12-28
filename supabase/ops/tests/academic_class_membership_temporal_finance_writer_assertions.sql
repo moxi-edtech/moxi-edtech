@@ -66,7 +66,7 @@ BEGIN
  artifact_before:=internal.academic_protected_finance_snapshot_v1(school,enrollment,student,source,dest);
  -- Exact authenticated apply/reconcile writer and actual finance trigger.
  SET LOCAL ROLE authenticated;
- r:=public.klasse_class_organization_apply_v1(school,yearid,student,NULL,dest,'individual',p->>'revision','QA transferência com mensalidade parcialmente paga',true);
+ r:=public.klasse_class_organization_apply_v1(school,yearid,student,source,dest,'individual',p->>'revision','QA transferência com mensalidade parcialmente paga',true);
  RESET ROLE;
  artifact_after:=internal.academic_protected_finance_snapshot_v1(school,enrollment,student,source,dest);
  IF r->>'transferred'<>'1' OR NOT EXISTS(SELECT 1 FROM public.matriculas WHERE id=enrollment AND turma_id=dest)
@@ -90,7 +90,7 @@ BEGIN
  denied:=false;
  BEGIN
  SET LOCAL ROLE authenticated;
- PERFORM public.klasse_class_organization_apply_v1(school,yearid,student2,NULL,dest,'individual',p->>'revision','QA recusa referência externa activa',true);
+ PERFORM public.klasse_class_organization_apply_v1(school,yearid,student2,source,dest,'individual',p->>'revision','QA recusa referência externa activa',true);
  EXCEPTION WHEN SQLSTATE 'PT409' OR SQLSTATE 'P1064' THEN denied:=true; END;
  RESET ROLE;
  IF NOT denied OR NOT EXISTS(SELECT 1 FROM public.matriculas WHERE id=enrollment2 AND turma_id=source)
