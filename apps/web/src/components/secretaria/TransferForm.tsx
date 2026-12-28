@@ -321,7 +321,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         <button
           type="submit"
           disabled={!!disableConfirm}
-          className="inline-flex justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-medium text-white hover:brightness-95 focus:outline-none focus:ring-4 focus:ring-klasse-gold/20 disabled:opacity-50"
+          className="inline-flex justify-center rounded-xl bg-klasse-gold px-4 py-2 text-sm font-medium text-klasse-gold-900 hover:brightness-95 focus:outline-none focus:ring-4 focus:ring-klasse-gold/20 disabled:opacity-50"
         >
           {loading ? "A guardar…" : impacto?.course_reconciliation ? (confirming ? "Confirmar mudança de curso" : "Rever mudança de curso") : confirming ? retificarClasse ? "Confirmar retificação" : "Aplicar transferência" : retificarClasse ? "Rever retificação" : "Rever transferência"}
         </button>
