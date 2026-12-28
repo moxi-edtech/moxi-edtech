@@ -150,6 +150,18 @@ try:
  assert next(t for t in class_list["items"] if t["id"]==classes[0])["pendencias"]==1, "pending NPT must be visible in real V2 class list"
  pending=json_result(request_app("/api/secretaria/documentos-oficiais/turmas/"+classes[0]+"/pendencias?ano_letivo_id="+year+"&trimestre=1",cookie),200)
  assert len(pending["items"])==1 and pending["items"][0]["tipo"]=="NPT" and pending["items"][0]["pendentes"]==1, "real pending subject scope"
+ # The document fixture uses an older complete-profile body, before grades.write
+ # was introduced. Only for this synthetic actor, simulate the released UI
+ # capability. This is NOT a grade RPC or permission/RLS change in production;
+ # the browser helper intercepts grade transport and tests its canonical shape,
+ # while the independent period-writer workflow tests actual guarded SQL.
+ sql(f"""DO $ui$ DECLARE body text; BEGIN
+  SELECT pg_get_functiondef('klasse_private.institutional_membership_authority(uuid)'::regprocedure) INTO body;
+  IF strpos(body,'END CASE;')=0 THEN RAISE EXCEPTION 'Unknown authority fixture'; END IF;
+  EXECUTE replace(body,'END CASE;', 'END CASE; IF v_role=''diretor_pedagogico'' AND p_school=''{school}''::uuid AND v_uid=''{actor}''::uuid THEN v_caps:=v_caps||ARRAY[''grades.write'']; END IF;');
+ END $ui$;""")
+ ui_authority=json_result(supa("/rest/v1/rpc/klasse_institutional_membership_authority",{"p_school":school},token,anon),200)
+ assert ui_authority["membership_role"]=="diretor_pedagogico" and "grades.write" in ui_authority["capabilities"]
  subprocess.run(["node",os.path.join(os.environ["GITHUB_WORKSPACE"],"supabase/ops/tests/pauta_queue_e2e_browser.mjs")],
   input=json.dumps({"app":app,"school":school,"slug":scope[0]["slug"],"year":year,"period":period,"turma":classes[0],"label":label,"cookie":cookie}),
   text=True,check=True)

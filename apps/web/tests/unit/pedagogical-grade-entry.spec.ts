@@ -62,3 +62,23 @@ test("grade picker prefers the full canonical course name and shows the shift on
  assert.equal(label,"Análises Clínicas — 10ª Classe — Turma A (Manhã)");
  assert.equal(formatTurmaDisplayName({nome:"ESG-7-M-A",turno:"M",curso_nome:"Ensino Geral"}),"7ª Classe — Turma A (Manhã)");
 });
+
+test("document launch reuses the guarded contextual grade workspace with explicit scope",()=>{
+ const batch=readFileSync(new URL("../../src/components/secretaria/DocumentosOficiaisBatchClient.tsx",import.meta.url),"utf8");
+ const modal=readFileSync(new URL("../../src/components/academico/PedagogicalGradeEntryModal.tsx",import.meta.url),"utf8");
+ const grid=readFileSync(new URL("../../src/components/academico/GradeEntryWorkspace.tsx",import.meta.url),"utf8");
+ const page=readFileSync(new URL("../../src/app/escola/[id]/direccao/page.tsx",import.meta.url),"utf8");
+ assert.match(page,/pedagogicalGradeEntry=\{exactPedagogical\}/);
+ assert.match(batch,/!academicOnly\|\|!pedagogicalGradeEntry\|\|!canWriteGrades\|\|isHistoricalYear/);
+ assert.match(batch,/scope:\{yearId:academicYearId,turmaId:turma.id/);
+ assert.match(batch,/turmaDisciplinaId:pendencia\?\.turma_disciplina_id/);
+ assert.match(grid,/disc\.id===classScope\.turmaDisciplinaId/);
+ assert.match(batch,/void loadTurmas\(\);[\s\S]*launch.returnToPendencias.*handleOpenPendencias\(launch.turma\)/);
+ assert.match(modal,/classScope=\{classScope\} embedded beforeCloseRef=\{flush\}/);
+ assert.match(modal,/await flush.current\?\.\(\);onClose\(\);/);
+ assert.match(grid,/individual\?\.yearId \?\? classScope\?\.yearId \?\? searchParams/);
+ assert.match(grid,/individual\?\.turmaId \?\? classScope\?\.turmaId \?\? searchParams/);
+ assert.match(grid,/classScope \? classScope\.disciplinaId \?\? ""/);
+ assert.match(grid,/classScope \? classScope\.trimestre \?\? 0/);
+ assert.match(grid,/await savePedagogicalGrades\(/);
+});

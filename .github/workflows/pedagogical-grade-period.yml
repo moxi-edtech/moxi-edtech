@@ -2,6 +2,9 @@ name: Pedagogical grade period writer
 on:
   pull_request:
     paths:
+      - 'apps/web/src/components/academico/GradeEntryWorkspace.tsx'
+      - 'apps/web/src/components/academico/PedagogicalGradeEntryModal.tsx'
+      - 'apps/web/tests/unit/pedagogical-grade-entry.spec.ts'
       - 'supabase/ops/candidates/pedagogical_grade_entry.sql'
       - 'supabase/ops/candidates/pedagogical_individual_grade_entry_v1.sql'
       - 'supabase/ops/candidates/pedagogical_grade_roster_alphabetic_v1.sql'
