@@ -206,6 +206,7 @@ export function planGradeDeadlineSchool(
         kind: "email",
         idempotencyKey: plan.idempotencyKey,
         legacyIdempotencyKey: plan.legacyIdempotencyKey ?? plan.idempotencyKey,
+        previousDeadline: plan.previousDeadline,
         to: director.email.trim(),
         recipientUserId: director.userId,
         subject: plan.subject,
