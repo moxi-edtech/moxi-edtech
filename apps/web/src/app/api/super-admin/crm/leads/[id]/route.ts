@@ -5,6 +5,7 @@ import { schoolTrackingUrl } from "@/lib/crm/school-links";
 import { createSchoolIntakeAccess } from "@/lib/crm/school-intake-access";
 import { readSchoolContacts } from "@/lib/crm/school-contacts";
 import { crmCommercialSchema } from "@/lib/crm/commercial-fiche";
+import { mergeRelatedLeads, phoneKey, readLeadRequest } from "@/lib/crm/lead-request";
 
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});
@@ -37,6 +38,18 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
   if(history.error) return json({error:"Não foi possível carregar o histórico."},500);
   if(payments.error) return json({error:"Não foi possível carregar os pagamentos."},500);
   if(proposals.error) return json({error:"Não foi possível carregar as propostas."},500);
+  // Contexto do pedido: uma falha aqui não impede abrir a ficha, mas é assinalada.
+  const phone=phoneKey(lead.data.telefone);
+  const none={data:[],error:null};
+  const relatedFields="id,nome_escola,created_at,archived_at";
+  const [request,samePhone,sameEmail]=await Promise.all([
+    db.from("marketing_leads").select("created_at,origem,metadata_json").eq("crm_lead_id",id).order("created_at",{ascending:false}).limit(1),
+    phone?db.from("crm_leads").select(relatedFields).like("telefone","%"+phone).neq("id",id).order("created_at",{ascending:false}).limit(5):none,
+    lead.data.email?db.from("crm_leads").select(relatedFields).eq("email",lead.data.email).neq("id",id).order("created_at",{ascending:false}).limit(5):none,
+  ]);
+  const leadRequest=readLeadRequest(request.data?.[0]);
+  const relatedLeads=mergeRelatedLeads(samePhone.data??[],sameEmail.data??[]);
+  const leadRequestUnavailable=!!(request.error||samePhone.error||sameEmail.error);
   let implementation=null;
   let implementationUnavailable=false;
   if(lead.data.onboarding_request_id){
@@ -61,7 +74,7 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
   }
   // The attachment path never crosses the browser boundary.
   const versions=(proposals.data??[]).map((v:any)=>{const {proposal_file_path,...snapshot}=v.snapshot??{};return {...v,snapshot,has_attachment:typeof proposal_file_path==="string"};});
-  return json({lead:lead.data,history:history.data,proposals:versions,payments:payments.data??[],implementation,implementationUnavailable});
+  return json({lead:lead.data,history:history.data,proposals:versions,payments:payments.data??[],implementation,implementationUnavailable,leadRequest,relatedLeads,leadRequestUnavailable});
 }
 export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
   const auth=await requireCrmRoute();

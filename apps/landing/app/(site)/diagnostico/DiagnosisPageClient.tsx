@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { campaignFromQuery, clearCommercialSubmission, commercialSubmissionId } from '../../lib/commercial-attribution'
 import { confirmationPath } from '../../lib/lead-confirmation'
+import { STUDENT_BANDS } from '../../lib/lead-profile'
 import { QUESTIONS, priority, type Answers } from './questions'
 import s from './Diagnosis.module.css'
 
@@ -128,10 +129,7 @@ export function DiagnosisPageClient() {
               <label>Alunos
                 <select name="alunos" required defaultValue={contact.current.alunos ?? ''}>
                   <option value="" disabled>Seleccione</option>
-                  <option value="100">Até 100</option>
-                  <option value="300">101 a 500</option>
-                  <option value="800">501 a 1000</option>
-                  <option value="1500">Mais de 1000</option>
+                  {STUDENT_BANDS.map((band) => <option key={band.value} value={band.value}>{band.label}</option>)}
                 </select>
               </label>
               <label>WhatsApp<input name="whatsapp" defaultValue={contact.current.whatsapp} type="tel" autoComplete="tel" placeholder="9XXXXXXXX" required maxLength={25} /></label>

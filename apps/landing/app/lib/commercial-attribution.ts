@@ -13,6 +13,18 @@ export function commercialHref(path:'/demonstracao'|'/diagnostico', search:strin
   if(afiliado && /^[A-Za-z0-9_-]{1,50}$/.test(afiliado)) out.set('afiliado',afiliado)
   return out.size ? path+'?'+out.toString() : path
 }
+/** Devolve o link interno com a campanha do URL actual, ou null se não houver nada a acrescentar. */
+export function campaignHref(href:string, current:string):string|null {
+  const from=new URL(current)
+  let to:URL
+  try{to=new URL(href,from)}catch{return null}
+  if(to.origin!==from.origin||href.startsWith('#')||to.pathname.startsWith('/api/')||/\.[a-z0-9]+$/i.test(to.pathname))return null
+  if(to.pathname===from.pathname&&to.hash)return null
+  const carried=new URLSearchParams(commercialHref('/demonstracao',from.search).split('?')[1]??'')
+  let changed=false
+  carried.forEach((value,key)=>{if(!to.searchParams.has(key)){to.searchParams.set(key,value);changed=true}})
+  return changed?to.pathname+to.search+to.hash:null
+}
 function newRequestId(){
   if(typeof crypto.randomUUID==='function')return crypto.randomUUID()
   const b=crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128

@@ -7,12 +7,12 @@ test('demo and diagnosis call the atomic CRM writer; no proof from error, orphan
  const secret='test-secret-012345678901234567890123456789'
  process.env.SUPABASE_URL='https://example.invalid';process.env.SUPABASE_SERVICE_ROLE_KEY='fake';process.env.KLASSE_LEAD_CONFIRMATION_SECRET=secret
  const id='00000000-0000-4000-8000-000000000101',crm='00000000-0000-4000-8000-000000000201',submissionId='00000000-0000-4000-8000-000000000301'
- const base={nome:'QA fictício',escola:'QA escola',whatsapp:'900000000',email:'qa@example.invalid',submissionId,utm:{utm_source:'google',gclid:'synthetic',email:'not-allowed'},alunos:120}
+ const base={nome:'QA fictício',escola:'QA escola',whatsapp:'900000000',email:'qa@example.invalid',submissionId,utm:{utm_source:'google',gclid:'synthetic',email:'not-allowed'},alunos:'300',segmento:'privada',provincia:'Luanda',cargo:'<valor desconhecido>'}
  let calls=0, ip=0,intent='demonstracao',score=0
  const request=(payload:object)=>new Request('https://klasse.ao/api/leads',{method:'POST',headers:{'Content-Type':'application/json','cf-connecting-ip':'192.0.2.'+(++ip)},body:JSON.stringify(payload)})
  const success=()=>new Response(JSON.stringify({ok:true,id,crm_lead_id:crm,created:true}),{status:200})
  try{
-  globalThis.fetch=async(url,init)=>{calls++;assert.match(String(url),/rpc\/klasse_landing_commercial_lead_v1$/);const b=JSON.parse(String(init?.body));assert.equal(b.p_submission_id,submissionId);assert.equal(b.p_intent,intent);assert.equal(b.p_score,score);assert.deepEqual(b.p_metadata.utm,{utm_source:'google',gclid:'synthetic'});return success()}
+  globalThis.fetch=async(url,init)=>{calls++;assert.match(String(url),/rpc\/klasse_landing_commercial_lead_v1$/);const b=JSON.parse(String(init?.body));assert.equal(b.p_submission_id,submissionId);assert.equal(b.p_intent,intent);assert.equal(b.p_score,score);assert.deepEqual(b.p_metadata.utm,{utm_source:'google',gclid:'synthetic'});assert.deepEqual(b.p_metadata.perfil,{segmento:'privada',provincia:'Luanda',alunos_faixa:'101 a 500'});return success()}
   assert.equal((await POST(request({...base,intent,email:''}))).status,400);assert.equal(calls,0)
   const demo=await POST(request({...base,intent}));assert.equal(demo.status,200)
   assert.equal((await demo.json()).confirmationUrl,confirmationPath('demonstracao'))

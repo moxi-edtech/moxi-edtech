@@ -9,7 +9,7 @@ export default function NotasEscolaresPage() {
       scene="professor"
       title="Notas, pautas e boletins escolares no mesmo sistema"
       lead="O professor lança as notas no telemóvel. A secretaria confere e prepara a pauta, sem voltar a digitar."
-      actions={<><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      actions={<><a className="btn-p" href="/demonstracao">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
       rowsTitle="Do professor à pauta"
       rows={[
         { title: 'Lançamento por turma e disciplina', text: 'O professor regista as avaliações e vê quantos alunos ainda faltam.' },

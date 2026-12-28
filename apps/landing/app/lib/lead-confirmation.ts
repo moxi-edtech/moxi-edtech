@@ -25,7 +25,7 @@ export async function readConfirmation(token: string | undefined, secret: string
   const bytes = Uint8Array.from(sig.match(/../g)!, part => parseInt(part, 16))
   return await crypto.subtle.verify('HMAC', await key(secret), bytes, enc.encode(kind + '.' + id + '.' + expiry)) ? id : null
 }
-export const campaignKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id', 'gclid', 'gbraid', 'wbraid'] as const
+export const campaignKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id', 'gclid', 'gbraid', 'wbraid', 'gad_campaignid', 'gad_source'] as const
 export function campaignMetadata(input: unknown): Record<string, string> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return {}
   const result: Record<string, string> = {}

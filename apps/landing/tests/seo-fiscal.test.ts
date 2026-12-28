@@ -76,10 +76,10 @@ test('fiscal interest URL is a contact, not checkout or fiscal activation', () =
   assert.match(annual.searchParams.get('text')!, /Premium \(1750 alunos\).*1\.730\.000 Kz\/ano/)
 })
 
-test('commercial SEO pages use working onboarding target and app URL', () => {
+test('commercial SEO pages use the canonical demo form and app URL', () => {
   for (const path of ['/sistema-de-gestao-escolar','/gestao-de-propinas','/matriculas-escolares','/notas-escolares','/presencas-escolares','/secretaria-escolar','/financeiro-escolar']) {
     const source = readFileSync(new URL('../app/(site)' + path + '/page.tsx', import.meta.url), 'utf8')
-    assert.ok(source.includes('href="/#onboarding"'), path)
+    assert.ok(source.includes('href="/demonstracao"'), path)
     assert.ok(!source.includes('href="/#contacto"'), path)
     assert.ok(!source.includes('href="/login"'), path)
     assert.ok(!source.includes('Intenção de pesquisa'), path)

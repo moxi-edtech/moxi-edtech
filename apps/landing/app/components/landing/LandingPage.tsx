@@ -29,8 +29,8 @@ export function LandingPage() {
     process.env.NEXT_PUBLIC_SCHEDULE_URL ?? 'https://wa.me/244933349106?text=Quero%20saber%20mais%20sobre%20o%20KLASSE'
 
   const heroPrimaryCta = { label: hero.primaryCta, href: demoHref }
-  const navPrimaryCta = { label: 'Começar', href: '#onboarding' }
-  const mobilePrimaryCta = { label: 'Começar agora', href: '#onboarding' }
+  const navPrimaryCta = { label: 'Começar', href: demoHref }
+  const mobilePrimaryCta = { label: 'Começar agora', href: demoHref }
 
   return (
     <>
@@ -75,7 +75,7 @@ export function LandingPage() {
           <PricingSection intro={pricingIntro} note={pricingNote} appUrl={appUrl} />
         </div>
         <div className="panel panel--onboarding">
-          <OnboardingLeadSection scheduleUrl={scheduleUrl} />
+          <OnboardingLeadSection scheduleUrl={scheduleUrl} demoHref={demoHref} />
           <div className="panel-footer">
             <FooterSection links={footerLinks} />
           </div>

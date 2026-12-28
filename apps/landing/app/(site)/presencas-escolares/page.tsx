@@ -9,7 +9,7 @@ export default function PresencasEscolaresPage() {
       scene="aluno"
       title="Presenças e faltas dos alunos no mesmo lugar"
       lead="O professor regista a falta. A direcção acompanha e o encarregado consulta no portal."
-      actions={<><a className="btn-p" href="/#onboarding">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      actions={<><a className="btn-p" href="/demonstracao">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
       rowsTitle="Da sala de aula à família"
       rows={[
         { title: 'Registo pelo professor', text: 'As presenças e as faltas ficam registadas por turma, sem folhas soltas.' },

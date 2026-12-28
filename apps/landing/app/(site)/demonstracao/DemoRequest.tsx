@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { campaignFromQuery, commercialHref, commercialSubmissionId, clearCommercialSubmission } from '../../lib/commercial-attribution'
 import { confirmationPath } from '../../lib/lead-confirmation'
+import { CONTACT_ROLES, PROVINCES, SCHOOL_TYPES, STUDENT_BANDS } from '../../lib/lead-profile'
 
 export function DemoRequest(){
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[done,setDone]=useState(false),[diagnostic,setDiagnostic]=useState('/diagnostico')
@@ -38,9 +39,14 @@ export function DemoRequest(){
       <h2 className="text-2xl font-bold text-slate-900">Solicitar demonstração</h2>
       <label className="block space-y-1 text-sm font-semibold">Nome<input className={input} name="nome" autoComplete="name" required minLength={2} maxLength={120}/></label>
       <label className="block space-y-1 text-sm font-semibold">Escola ou colégio<input className={input} name="escola" autoComplete="organization" required minLength={2} maxLength={160}/></label>
+      <div className="grid gap-4 sm:grid-cols-2">
+       <label className="block space-y-1 text-sm font-semibold">Tipo de escola<select className={input} name="segmento" required defaultValue=""><option value="" disabled>Seleccione</option>{SCHOOL_TYPES.map(t=><option key={t.value} value={t.value}>{t.label}</option>)}</select></label>
+       <label className="block space-y-1 text-sm font-semibold">Número de alunos<select className={input} name="alunos" required defaultValue=""><option value="" disabled>Seleccione</option>{STUDENT_BANDS.map(b=><option key={b.value} value={b.value}>{b.label}</option>)}</select></label>
+       <label className="block space-y-1 text-sm font-semibold">Província<select className={input} name="provincia" required defaultValue=""><option value="" disabled>Seleccione</option>{PROVINCES.map(p=><option key={p}>{p}</option>)}</select></label>
+       <label className="block space-y-1 text-sm font-semibold">A sua função (opcional)<select className={input} name="cargo" defaultValue=""><option value="">Seleccione</option>{CONTACT_ROLES.map(c=><option key={c}>{c}</option>)}</select></label>
+      </div>
       <label className="block space-y-1 text-sm font-semibold">WhatsApp<input className={input} name="whatsapp" type="tel" autoComplete="tel" placeholder="9XXXXXXXX" required maxLength={25}/></label>
       <label className="block space-y-1 text-sm font-semibold">E-mail<input className={input} name="email" type="email" autoComplete="email" required maxLength={254}/></label>
-      <label className="block space-y-1 text-sm font-semibold">Número de alunos (opcional)<input className={input} name="alunos" type="number" min={0} max={100000} inputMode="numeric"/></label>
       <input className="hidden" tabIndex={-1} autoComplete="off" name="website" aria-hidden="true"/>
       {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
       <button className="btn-p w-full justify-center py-4" disabled={busy}>{busy?'A guardar...':'Solicitar demonstração'}</button>
