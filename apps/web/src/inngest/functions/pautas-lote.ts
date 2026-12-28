@@ -385,10 +385,20 @@ export const pautasLote = inngest.createFunction(
             .select("turma_id,pdf_path").eq("escola_id",escola_id).eq("tipo",tipo)
             .eq("periodo_letivo_id",pautaPeriodoLetivoId).eq("status","SUCCESS")
             .in("turma_id",group.map(item=>item.turmaId))
-          if(error||data?.length!==group.length) throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
+          if(error||!data) throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
           for(const row of data) officialPaths.set(row.turma_id,row.pdf_path)
         }
-        if(successItems.some(item=>!item.pdfPath.startsWith(escola_id+"/")||officialPaths.get(item.turmaId)!==item.pdfPath))
+        const unmatched=successItems.filter(item=>officialPaths.get(item.turmaId)!==item.pdfPath)
+        const partialPaths=new Map<string,string>()
+        if(tipo==="trimestral"&&unmatched.length){
+          const {data,error}=await (supabase as any).rpc("pauta_lote_partial_paths_v1",{p_school:escola_id,p_job:job_id})
+          if(error||!Array.isArray(data)||data.length>successItems.length)throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
+          for(const row of data){
+            if(partialPaths.has(row.turma_id))throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
+            partialPaths.set(row.turma_id,row.pdf_path)
+          }
+        }
+        if(successItems.some(item=>!item.pdfPath.startsWith(escola_id+"/")||(officialPaths.get(item.turmaId)!==item.pdfPath&&partialPaths.get(item.turmaId)!==item.pdfPath)))
           throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
       }
 

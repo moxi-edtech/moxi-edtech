@@ -24,6 +24,7 @@ export const fetchCache = "force-no-store"
 
 const Body = z.object({
   escola_id: z.string().uuid().optional(),
+  quarterly_request_id: z.string().uuid().optional(),
   turma_ids: z.array(z.string().uuid()).min(1).refine(uniqueTurmaIds, "Turmas duplicadas não são permitidas"),
   tipo: z.enum(["trimestral", "anual", "boletim_trimestral", "certificado", "lista_nominal", "attendance"]),
   periodo_letivo_id: z.string().uuid().optional(),
@@ -261,11 +262,17 @@ export async function POST(req: Request) {
     }
 
     const sortedTurmas = [...parsed.data.turma_ids].sort()
+    const quarterlyRequest = parsed.data.tipo === "trimestral" ? parsed.data.quarterly_request_id : undefined
+    if (quarterlyRequest) {
+      const { curricularSelectionEnabled } = await import("@/lib/academico/matricula-curricular")
+      if (!curricularSelectionEnabled()) return NextResponse.json({ok:false,error:"A emissão trimestral actualizável ainda não está disponível neste ambiente."},{status:409})
+    }
     if(operation.pedagogical){
       if(!["trimestral","anual","boletim_trimestral","certificado"].includes(parsed.data.tipo)||parsed.data.is_album||parsed.data.include_all_status)
         return NextResponse.json({ok:false,error:"Opções não autorizadas para a emissão académica."},{status:403})
-      const {data,error}=await (supabase as any).rpc("klasse_pedagogical_document_job_v1",{
+      const {data,error}=await (supabase as any).rpc(quarterlyRequest ? "klasse_pedagogical_quarterly_job_v1" : "klasse_pedagogical_document_job_v1",{
         p_school:escolaId,p_year:academicContext.anoLetivoId,p_tipo:parsed.data.tipo,p_period:effectivePeriodoLetivoId,p_turmas:sortedTurmas,
+        ...(quarterlyRequest ? {p_request:quarterlyRequest} : {}),
       })
       if(error)documentRpcError(error)
       const job=await dispatchPedagogicalDocuments(supabase,escolaId,user.id,data)
@@ -283,7 +290,7 @@ export async function POST(req: Request) {
           isAlbum: parsed.data.is_album ?? false,
           includeAllStatus: parsed.data.include_all_status ?? false,
         }, sortedTurmas)
-      : `${user.id}:${documentoTipo}:${effectivePeriodoLetivoId ?? "none"}:${parsed.data.month ?? "any"}:${parsed.data.is_album ? "album" : "standard"}:${parsed.data.mode ?? "auto"}:${parsed.data.include_all_status ? "todos" : "padrao"}:${academicContext.anoLetivoId}:${sortedTurmas.join(",")}`
+      : `${user.id}:${documentoTipo}:${effectivePeriodoLetivoId ?? "none"}:${parsed.data.month ?? "any"}:${parsed.data.is_album ? "album" : "standard"}:${parsed.data.mode ?? "auto"}:${parsed.data.include_all_status ? "todos" : "padrao"}:${academicContext.anoLetivoId}:${sortedTurmas.join(",")}${quarterlyRequest ? ":quarterly:" + quarterlyRequest : ""}`
 
     const { data: existingByKey } = await supabase
       .from("pautas_lote_jobs")

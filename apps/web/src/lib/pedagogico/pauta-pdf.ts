@@ -2,6 +2,7 @@ import { degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { createInstitutionalPdf } from "../pdf/documentTemplate";
 import { CABECALHO_GEOMETRIA } from "../pdf/cabecalhoDocumento";
 import type { PautaGeralPayload } from "./pauta-geral-types";
+import { alunoPautaPendente,pautaComponentState,pautaComponentValue } from "./pauta-pendencias";
 import type { PautaAnualPayload } from "./pauta-anual-types";
 
 /**
@@ -22,6 +23,7 @@ export const PAUTA_ROWS_PER_PAGE = 18;
 
 const BORDA = rgb(0.122, 0.161, 0.216); // #1f2937 dos templates
 const FUNDO_CABECALHO = rgb(0.973, 0.98, 0.988); // #f8fafc
+const PENDENCIA = rgb(0.98,0.92,0.76);
 const TEXTO = rgb(0.067, 0.094, 0.153); // #111827
 
 /**
@@ -70,7 +72,7 @@ function quebrar(texto: string, font: PDFFont, size: number, maxWidth: number, m
   return linhas.slice(0, maxLinhas);
 }
 
-type CelulaNota = { texto: string; negrito?: boolean };
+type CelulaNota = { texto: string; negrito?: boolean; pendente?: boolean };
 
 type PautaDesenho<Aluno> = {
   titulo: string;
@@ -98,6 +100,9 @@ type PautaDesenho<Aluno> = {
   /** Anual: nomes das disciplinas rodados, como no template. */
   disciplinasRodadas: boolean;
   temNF: boolean;
+  pendente?: (aluno:Aluno)=>boolean;
+  temPendencias?: boolean;
+  temIsencoes?: boolean;
 };
 
 async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Array> {
@@ -225,6 +230,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
           centrado(p, String(cfg.numero(aluno)).padStart(2, "0"), cx, colNum, yTexto, 7, font);
           cx += colNum;
           caixa(p, cx, y, cfg.larguraNome, cfg.alturaLinha);
+          if (cfg.pendente?.(aluno)) p.drawRectangle({x:cx+1,y:y-cfg.alturaLinha+1,width:cfg.larguraNome-2,height:cfg.alturaLinha-2,color:PENDENCIA});
           p.drawText(truncar(cfg.nome(aluno), font, 7, cfg.larguraNome - 8), {
             x: cx + 4, y: yTexto, size: 7, font, color: TEXTO,
           });
@@ -246,6 +252,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
                   thickness: 0.7, color: BORDA,
                 });
               }
+              if (nota.pendente) p.drawRectangle({x:nx+1,y:y-cfg.alturaLinha+1,width:Math.max(0,colNota-2),height:cfg.alturaLinha-2,color:PENDENCIA});
               centrado(p, nota.texto, nx, colNota, yTexto, 7, nota.negrito ? boldFont : font);
             });
             cx += colDisciplina;
@@ -265,8 +272,9 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
         // Legenda NF, local/data e assinaturas em cada página,
         // como nos templates ministeriais.
         let fy = y - 16;
-        if (cfg.temNF) {
-          p.drawText("NF — Não frequenta", { x: lateral, y: fy, size: 7, font, color: TEXTO });
+        const legend = [cfg.temNF?"NF — Não frequenta":null,cfg.temIsencoes?"IS — Isento":null,cfg.temPendencias?"P — Nota pendente; MT por apurar. Pauta com pendências: não encerra avaliações.":null].filter(Boolean).join("   |   ");
+        if (legend) {
+          p.drawText(legend, { x: lateral, y: fy, size: 7, font, color: TEXTO });
           fy -= 12;
         }
         p.drawText(
@@ -304,8 +312,10 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
 
 export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Array> {
   const { metadata, disciplinas, alunos } = payload;
+  const partial=Boolean(metadata.pendingStudents);
+  const officialSnapshot=metadata.pendingStudents!==undefined && !metadata.documentMode;
   return desenharPauta({
-    titulo: metadata.documentMode==="conference" ? `Pauta de Conferência - ${metadata.trimestre}º Trimestre` : metadata.documentMode==="model" ? `Modelo de Pauta - ${metadata.trimestre}º Trimestre` : `Pauta de Classificação do ${metadata.trimestre}º Trimestre`,
+    titulo: metadata.documentMode==="conference" ? `Pauta de Conferência - ${metadata.trimestre}º Trimestre` : metadata.documentMode==="model" ? `Modelo de Pauta - ${metadata.trimestre}º Trimestre` : partial ? `Pauta Oficial com Pendências - ${metadata.trimestre}º Trimestre` : `Pauta de Classificação do ${metadata.trimestre}º Trimestre`,
     natureza: metadata.documentMode ? "conferencia" : "oficial",
     escola: metadata.escola,
     provincia: metadata.provincia,
@@ -321,6 +331,7 @@ export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Ar
       { rotulo: "Turma", valor: metadata.turma },
       { rotulo: "Turno", valor: metadata.turno },
       { rotulo: "Trimestre", valor: `${metadata.trimestre}º` },
+      ...(partial?[{rotulo:"Alunos com pendências",valor:`${metadata.pendingStudents}/${alunos.length}`}]:[]),
     ],
     disciplinas: disciplinas.map((disciplina) => ({
       ...disciplina,
@@ -336,15 +347,22 @@ export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Ar
         notas.componentes?.[codigo] ??
         (codigo === "MAC" ? notas.mac : codigo === "NPP" ? notas.npp ?? "-" : codigo === "NPT" ? notas.npt : "-");
       return [
-        ...componentes.map((codigo) => ({ texto: String(valor(codigo)) })),
-        { texto: String(notas.mt), negrito: true },
+        ...componentes.map((codigo) => {
+          const state=pautaComponentState(notas,codigo);
+          if(officialSnapshot&&disciplina?.avaliadaNoTrimestre===false)return {texto:"-"};
+          return {texto:officialSnapshot&&state==="exempt"?"IS":partial&&state==="pending"?"P":String(valor(codigo)),pendente:partial&&state==="pending"};
+        }),
+        { texto: String(officialSnapshot&&disciplina?.avaliadaNoTrimestre===false?"-":partial&&componentes.some(c=>pautaComponentState(notas,c)==="pending")?"-":notas.mt), negrito: true },
       ];
     },
     numero: (aluno) => aluno.numero,
     nome: (aluno) => aluno.nome,
     idade: (aluno) => String(aluno.idade),
     sexo: (aluno) => aluno.sexo,
-    ultimaColuna: { rotulo: "Obs.", largura: 58, valor: (aluno) => aluno.obs || "-" },
+    ultimaColuna: { rotulo: "Obs.", largura: 58, valor: (aluno) => partial&&alunoPautaPendente(aluno,disciplinas)?"PENDENTE":aluno.obs || "-" },
+    pendente:aluno=>partial&&alunoPautaPendente(aluno,disciplinas),
+    temPendencias:partial,
+    temIsencoes:officialSnapshot&&alunos.some(a=>Object.values(a.disciplinas).some(n=>n.isentoComponents?.length)),
     larguraNome: 205,
     alturaLinha: 24,
     disciplinasRodadas: false,

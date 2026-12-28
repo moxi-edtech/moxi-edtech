@@ -153,6 +153,45 @@ try:
  subprocess.run(["node",os.path.join(os.environ["GITHUB_WORKSPACE"],"supabase/ops/tests/pauta_queue_e2e_browser.mjs")],
   input=json.dumps({"app":app,"school":school,"slug":scope[0]["slug"],"year":year,"period":period,"turma":classes[0],"label":label,"cookie":cookie}),
   text=True,check=True)
+ # Issue a real official pending snapshot, then verify that the missing
+ # pupil is visible, no fabricated MT and no definitive publication.
+ snapshot_body={**body,"turma_ids":[classes[0]],"quarterly_request_id":str(uuid.uuid4())}
+ snapshot=json_result(request_app(route,cookie,"POST",snapshot_body),202)
+ snapshot_id=str(uuid.UUID(snapshot["job_id"]))
+ deadline=time.monotonic()+240
+ while time.monotonic()<deadline:
+  page=json_result(request_app(route+"?escola_id="+school,cookie),200)
+  rec=next(x for x in page["items"] if x["id"]==snapshot_id)
+  if rec["status"] in ("SUCCESS","FAILED"):break
+  time.sleep(4)
+ else:raise AssertionError("partial worker did not reach terminal state")
+ assert rec["status"]=="SUCCESS" and rec["success_count"]==1,rec
+ assert sql(f"SELECT status FROM public.pautas_oficiais WHERE escola_id='{school}' AND turma_id='{classes[0]}' AND periodo_letivo_id='{period}'")=="PENDING"
+ assert sql(f"SELECT count(*) FROM public.balcao_academic_operacoes WHERE escola_id='{school}' AND resultado->>'partial'='true' AND resultado->>'status'='SUCCESS'")=="1"
+ snap_dl=route+"/"+snapshot_id+"/download"
+ status,headers,snap_zip=request_app(snap_dl,cookie)
+ assert status==200 and hashlib.sha256(snap_zip).hexdigest()==headers["X-Artifact-Checksum"]
+ with zipfile.ZipFile(io.BytesIO(snap_zip)) as bundle:
+  manifest=json.loads(bundle.read("manifest.json"))
+  assert len(manifest["files"])==1
+  artifact=manifest["files"][0]
+  partial_path=artifact["pdf_path"]
+  pf=bundle.read("_".join(partial_path.split("/")[-2:]))
+  assert hashlib.sha256(pf).hexdigest()==artifact["checksum_sha256"]
+  pdftext=subprocess.check_output(["pdftotext","-layout","-","-"],input=pf).decode()
+  assert "Pauta Oficial com Pendências" in " ".join(pdftext.split()) and "MODO CONFERÊNCIA" not in pdftext
+  row=next(line for line in pdftext.splitlines() if "Aluno QA Alfa" in " ".join(line.split()))
+  marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",row.split("Aluno QA Alfa",1)[-1])]
+  assert marks[-5:]==[12,18,15,12,6] and "PENDENTE" in row and "Aluno QA Beta" not in pdftext, row
+  status,headers,reprint=request_app(snap_dl+"?turma_id="+classes[0],cookie)
+  assert status==200 and reprint==pf, ("partial reprint",status)
+  denied(request_app(snap_dl+"?turma_id="+classes[0],foreign_cookie))
+  denied(request_app(snap_dl+"?turma_id="+outside,cookie))
+ same=json_result(request_app(route,cookie,"POST",snapshot_body),202)
+ assert same["job_id"]==snapshot_id and same["reused"] is True
+ pending=json_result(request_app("/api/secretaria/documentos-oficiais/turmas/"+classes[0]+"/pendencias?ano_letivo_id="+year+"&trimestre=1",cookie),200)
+ assert len(pending["items"])==1 and pending["items"][0]["pendentes"]==1,"partial publication must not erase live gaps"
+ print("PASS real official pending PDF/ZIP/reprint; no definitive publication, live gap preserved, retry stable",flush=True)
 finally:
  escaped=removed.replace("'","''")
  sql("INSERT INTO public.notas SELECT * FROM jsonb_populate_record(NULL::public.notas,'"+escaped+"'::jsonb)")
@@ -160,9 +199,11 @@ print("PASS conference with incomplete component, no partial MT; fixture restore
 denied(request_app(preview_path(classes[0]),""))
 denied(request_app(preview_path(classes[0]),foreign_cookie))
 denied(request_app(preview_path(outside),cookie))
-assert sql("SELECT count(*) FROM public.pautas_lote_jobs")==sql("SELECT count(*) FROM public.pautas_oficiais")=="0"
+assert sql("SELECT count(*) FROM public.pautas_lote_jobs")=="1"
+assert sql("SELECT count(*) FROM public.pautas_oficiais WHERE status='SUCCESS'")=="0"
 print("PASS signed DP real HTTP conference/model PDF, no official writes, foreign tenant/polo denied",flush=True)
 
+body={**body,"quarterly_request_id":str(uuid.uuid4())}
 started=json_result(request_app(route,cookie,"POST",body),202)
 job=str(uuid.UUID(started["job_id"]))
 assert started["ok"] is True
@@ -216,7 +257,9 @@ with zipfile.ZipFile(io.BytesIO(content)) as bundle:
 print("PASS real KLASSE download: two class-isolated PDFs, NPP, manifest and hashes",flush=True)
 again=json_result(request_app(route,cookie,"POST",body),202)
 assert again["job_id"]==job and again["reused"] is True
-assert sql(f"SELECT count(*) FROM public.pautas_lote_jobs WHERE escola_id='{school}'")=="1"
+assert sql(f"SELECT count(*) FROM public.pautas_lote_jobs WHERE escola_id='{school}'")=="2"
+assert sql(f"SELECT pdf_path FROM public.pautas_oficiais WHERE escola_id='{school}' AND turma_id='{classes[0]}' AND periodo_letivo_id='{period}'")!=partial_path
+assert request_app(snap_dl+"?turma_id="+classes[0],cookie)[2]==pf,"prior partial artifact must stay immutable after final publication"
 denied(request_app(download,foreign_cookie))
 sql(f"DELETE FROM auth.sessions WHERE user_id='{actor}'")
 denied(request_app(download,cookie))
