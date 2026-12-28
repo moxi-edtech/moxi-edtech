@@ -339,9 +339,9 @@ function client(role = 'admin_financeiro', extras = []) {
         const dp = state.role === 'diretor_pedagogico';
         return { error: null, data: state.revoked ? null : {
           user_id: actor, school_id: state.wrongSchool ? 'other' : school, membership_role: state.role,
-          portal: 'operacoes', approved_route_templates: [], capabilities: dp
+          portal: state.portal ?? 'operacoes', approved_route_templates: [], capabilities: state.caps ?? (dp
             ? ['dashboard.read','academic.summary','curriculum.read','curriculum.manage', ...extras]
-            : ['dashboard.read','academic.summary','finance.summary','staff.summary','operations.summary'],
+            : ['dashboard.read','academic.summary','finance.summary','staff.summary','operations.summary']),
         } };
       }
       if (name === 'klasse_auth_session_live') return { data: state.live };
@@ -1170,3 +1170,54 @@ test('Secretaria tuition page shares the operational portfolio with historical w
  assert.match(dossier,/escolaId: id, searchParams/);
  assert.match(get('components/aluno/DossierTabs.tsx'),/requestedTab === "notas" && slotNotas/);
 });
+
+test('academic organization requires exact live role and capability, confirmed revision and scoped writer',()=>portalEnabled(async()=>{
+ const c=client('diretor_pedagogico',[...oldPedagogicalCaps,'students.read']);
+ const target='20000000-0000-4000-8000-000000000001', source='30000000-0000-4000-8000-000000000001';
+ const original=c.rpc;
+ let ready=true,stale=false;
+ c.rpc=async(name,args)=>{
+  if(!name.startsWith('klasse_class_organization_'))return original(name,args);
+  c.calls.push([name,args]);
+  if(name==='klasse_class_organization_ready_v1')return {data:ready,error:null};
+  if(name==='klasse_class_organization_preview_v1')return {data:{ok:true,allow:true,revision:'a'.repeat(32),total:1},error:null};
+  if(name==='klasse_class_organization_history_v1')return {data:{ok:true,has_more:false,items:[{id:source,created_at:'2026-12-28T00:00:00Z',source_name:'Origem',target_name:'Destino',note_count:1,notes:[{discipline:'História',component:'NPT',term:1,value:15,exempt:false,mapping:{private:true}}],result:{financeiro:5}}],financeiro:[5]},error:null};
+  if(name==='klasse_class_organization_apply_v1')return stale?{data:null,error:{code:'PT409'}}:{data:{transferred:1,target_turma_id:target,matricula_id:actor},error:null};
+  throw Error('unexpected writer');
+ };
+ const route=api(c,'app/api/escolas/[id]/academico/organizacao-turmas/route.ts',{'@/lib/supabaseServer':{supabaseServer:async()=>c}});
+ const options={params:Promise.resolve({id:school})};
+ const url='https://example.invalid/api/academic?kind=individual&year='+school+'&student='+actor+'&target='+target;
+ const read=()=>route.GET(new Request(url),options);
+ const history=()=>route.GET(new Request('https://example.invalid/api/academic?history=1&year='+school+'&student='+actor),options);
+ const body={action:'transfer',year:school,student:actor,source,target,kind:'individual',revision:'a'.repeat(32),reason:'Correcção da turma',confirm:false};
+ const write=(x=body)=>route.POST(new Request(url,{method:'POST',body:JSON.stringify(x)}),options);
+ assert.equal((await read()).status,200);
+ const archive=await history();assert.equal(archive.status,200);
+ assert.equal(archive.body.items[0].notes[0].value,15);
+ assert.equal(archive.body.items[0].notes[0].mapping,undefined);
+ assert.equal(archive.body.items[0].result,undefined);assert.equal(archive.body.financeiro,undefined);
+ const hargs=c.calls.find(x=>x[0]==='klasse_class_organization_history_v1')[1];
+ assert.equal(hargs.p_school,school);assert.equal(hargs.p_student,actor);assert.equal(hargs.p_year,school);
+ assert.equal((await write({...body,revision:'bad'})).status,400);
+ assert.equal(c.calls.filter(x=>x[0]==='klasse_class_organization_apply_v1').length,0);
+ let response=await write();assert.equal(response.status,200);assert.equal(response.body.transferred,1);
+ const args=c.calls.find(x=>x[0]==='klasse_class_organization_apply_v1')[1];
+ assert.equal(args.p_school,school);assert.equal(args.p_source,source);assert.equal(args.p_target,target);assert.equal(args.p_revision,body.revision);
+ stale=true;assert.equal((await write()).status,409);
+ ready=false;assert.equal((await write()).status,503);
+ c.state.revoked=true;assert.equal((await read()).status,403);
+ c.state.revoked=false;stale=false;ready=true;
+ c.state.role='admin_financeiro';c.state.portal='operacoes';assert.equal((await write()).status,200);
+ c.state.portal='financeiro';assert.equal((await write()).status,403);
+ c.state.role='secretaria';c.state.portal='secretaria';assert.equal((await write()).status,200);assert.equal((await history()).status,200);
+ c.state.role='admin';c.state.portal='admin';assert.equal((await write()).status,200);
+ c.state.role='diretor';c.state.portal='admin';c.state.caps=['dashboard.read','academic.summary','curriculum.read','curriculum.manage','classes.read','teachers.read','teachers.assign','classes.create','classes.edit'];
+ assert.equal((await write()).status,200);
+ c.state.caps=['dashboard.read','academic.summary','curriculum.read','curriculum.manage'];assert.equal((await write()).status,403);
+ c.state.caps=undefined;
+ c.state.role='financeiro';c.state.portal='financeiro';assert.equal((await write()).status,403);
+ c.state.role='professor';assert.equal((await write()).status,403);assert.equal((await history()).status,403);
+ c.state.role='secretaria';c.state.portal='secretaria';c.state.wrongSchool=true;assert.equal((await write()).status,403);
+ assert.ok(!c.calls.some(x=>x[0]==='from'));
+}));

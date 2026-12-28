@@ -6,6 +6,7 @@ import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 
 import { DossierAcademicResults } from "@/components/aluno/DossierAcademicResults";
 import { DossierAcademicAttendance } from "@/components/aluno/DossierAcademicAttendance";
+import AcademicClassOrganization from "@/components/institutional-access/AcademicClassOrganization";
 import { DossierTabs } from "@/components/aluno/DossierTabs";
 import { BolsaIntegralCard } from "@/components/aluno/BolsaIntegralCard";
 import { CurrentYearEnrollmentPanel } from "@/components/aluno/CurrentYearEnrollmentPanel";
@@ -38,12 +39,14 @@ export function CommandCenterStudentDossier({
   academicOnly = false,
   academicYearId,
   onAcademicStudent,
+  onAcademicEnrollmentChanged,
 }: {
   escolaId: string;
   alunoId: string;
   refreshKey?: number;
   academicOnly?: boolean;
   academicYearId?: string;
+  onAcademicEnrollmentChanged?:()=>void;
   onAcademicStudent?: (student:{id:string;label:string;subtitle?:string|null})=>void;
 }) {
   const [data, setData] = useState<{
@@ -142,7 +145,7 @@ export function CommandCenterStudentDossier({
     key={alunoId+":"+(academicYearId??"active")} workspace pedagogical privateProjection aluno={aluno}
     slotPerfil={<DossierPerfilSection aluno={aluno} pedagogical privateProjection showComplementary={false}/>}
     slotHistorico={<DossierHistoricoSection aluno={aluno} alunoId={alunoId} role="admin" escolaId={escolaId} privateProjection/>}
-    slotMatricula={null} slotFinanceiro={null} slotHistoricoTransitado={null} slotDocumentos={null}
+    slotMatricula={<AcademicClassOrganization schoolId={escolaId} studentId={alunoId} academicYearId={academicYearId} onChanged={()=>{setRetry(v=>v+1);onAcademicEnrollmentChanged?.();}}/>} slotFinanceiro={null} slotHistoricoTransitado={null} slotDocumentos={null}
     slotNotas={data.canReadGrades?<DossierAcademicResults key={aluno.id+":"+(academicYearId??"active")} aluno={aluno} escolaId={escolaId} academicYearId={academicYearId}/>:null}
     slotFrequencia={data.canReadAttendance?<DossierAcademicAttendance key={aluno.id+":"+(academicYearId??"active")} aluno={aluno} escolaId={escolaId}/>:null}
   />;
