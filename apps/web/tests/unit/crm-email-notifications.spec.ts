@@ -56,16 +56,23 @@ const now = Date.parse("2026-12-28T15:30:00.000Z");
 const enabledEnv = {
   CRM_EMAIL_RUNTIME: "cloudflare-production", CRM_EMAIL_NOTIFICATIONS_ENABLED: "true",
   CRM_EMAIL_ACTIVATED_AT: activation, CRM_NOTIFICATIONS_EMAIL: "crm@klasse.ao",
-  SUPABASE_URL: "https://wjtifcpxxxotsbmvbgoq.supabase.co",
+  CRM_EMAIL_PRODUCTION_DB_URL: "https://abcdefghijklmnopqrst.supabase.co",
+  NEXT_PUBLIC_APP_URL: "https://app.klasse.ao",
+  SUPABASE_URL: "https://abcdefghijklmnopqrst.supabase.co",
   RESEND_API_KEY: "synthetic-test-key", SUPABASE_SERVICE_ROLE_KEY: "synthetic-test-role",
 };
-test("Cloudflare production requires explicit runtime opt-in, exact DB and activation cutoff; legacy flags do not send", () => {
+test("Cloudflare production requires explicit runtime opt-in, independent exact DB binding, canonical app and activation cutoff; legacy flags do not send", () => {
   assert.deepEqual(crmEmailDispatchConfig(enabledEnv, now), { internalEmail: "crm@klasse.ao", activatedAt: Date.parse(activation) });
   assert.equal(crmEmailDispatchConfig({ ...enabledEnv, CRM_EMAIL_RUNTIME: undefined, VERCEL_ENV: "production" }, now), null);
   assert.equal(crmEmailDispatchConfig({ ...enabledEnv, CRM_EMAIL_NOTIFICATIONS_ENABLED: "false" }, now), null);
   for (const patch of [
     { VERCEL_ENV: "production" }, { SUPABASE_URL: "https://hjmcxqchhqrjxdwrootk.supabase.co" },
-    { SUPABASE_URL: "https://wjtifcpxxxotsbmvbgoq.supabase.co.evil.invalid" },
+    { SUPABASE_URL: "https://abcdefghijklmnopqrst.supabase.co.evil.invalid" },
+    { CRM_EMAIL_PRODUCTION_DB_URL: undefined },
+    { CRM_EMAIL_PRODUCTION_DB_URL: "https://abcdefghijklmnopqrst.supabase.co.evil.invalid" },
+    { CRM_EMAIL_PRODUCTION_DB_URL: "https://hjmcxqchhqrjxdwrootk.supabase.co" },
+    { NEXT_PUBLIC_APP_URL: undefined }, { NEXT_PUBLIC_APP_URL: "https://klasse-app-homologacao.example.invalid" },
+    { CRM_EMAIL_PRODUCTION_DB_URL: "https://hjmcxqchhqrjxdwrootk.supabase.co", SUPABASE_URL: "https://hjmcxqchhqrjxdwrootk.supabase.co", NEXT_PUBLIC_APP_URL: "https://klasse-app-homologacao.example.invalid" },
     { NEXT_PUBLIC_SUPABASE_URL: "https://hjmcxqchhqrjxdwrootk.supabase.co" },
     { CRM_EMAIL_ACTIVATED_AT: undefined }, { CRM_EMAIL_ACTIVATED_AT: "2030-01-01T00:00:00.000Z" },
     { CRM_NOTIFICATIONS_EMAIL: "someone@example.test" }, { RESEND_API_KEY: "" }, { SUPABASE_SERVICE_ROLE_KEY: "" },
