@@ -46,8 +46,10 @@ const env = {
   CRM_COMMERCIAL_EMAIL_ENABLED:"true",
   CRM_EMAIL_ACTIVATED_AT:date(-3600000),
   CRM_NOTIFICATIONS_EMAIL:"crm@klasse.ao",
-  SUPABASE_URL:"https://wjtifcpxxxotsbmvbgoq.supabase.co",
-  NEXT_PUBLIC_SUPABASE_URL:"https://wjtifcpxxxotsbmvbgoq.supabase.co",
+  CRM_EMAIL_PRODUCTION_DB_URL:"https://abcdefghijklmnopqrst.supabase.co",
+  NEXT_PUBLIC_APP_URL:"https://app.klasse.ao",
+  SUPABASE_URL:"https://abcdefghijklmnopqrst.supabase.co",
+  NEXT_PUBLIC_SUPABASE_URL:"https://abcdefghijklmnopqrst.supabase.co",
   SUPABASE_SERVICE_ROLE_KEY:"synthetic-test-role",
   RESEND_API_KEY:"synthetic-test-key",
 };
@@ -99,6 +101,12 @@ test("real CRM dispatcher remains disabled without approval; only valid fresh cl
     process.env.SUPABASE_URL="https://hjmcxqchhqrjxdwrootk.supabase.co";
     await assert.rejects(run,/CRM_EMAIL_CONFIGURATION_REQUIRED/);assert.equal(f.counts.clients,0);
     process.env.SUPABASE_URL=env.SUPABASE_URL;
+    delete process.env.CRM_EMAIL_PRODUCTION_DB_URL;
+    await assert.rejects(run,/CRM_EMAIL_CONFIGURATION_REQUIRED/);assert.equal(f.counts.clients,0);
+    process.env.CRM_EMAIL_PRODUCTION_DB_URL=env.CRM_EMAIL_PRODUCTION_DB_URL;
+    process.env.NEXT_PUBLIC_APP_URL="https://klasse-app-homologacao.example.invalid";
+    await assert.rejects(run,/CRM_EMAIL_CONFIGURATION_REQUIRED/);assert.equal(f.counts.clients,0);
+    process.env.NEXT_PUBLIC_APP_URL=env.NEXT_PUBLIC_APP_URL;
     assert.equal((await run()).sent,1);
     assert.equal(f.attempts.length,1);assert.equal(f.attempts[0].to,"school@example.invalid");
     assert.equal(f.attempts[0].idempotencyKey,"crm-notification:"+uid(1));
