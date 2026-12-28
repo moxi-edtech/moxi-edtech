@@ -28,14 +28,15 @@ test("internal school list pagination does not change the dashboard URL", () => 
 test("billing details and onboarding provision forms render inline inside the workspace", () => {
   const billing = read("components/super-admin/cobrancas/CobrancasListClient.tsx");
   assert.match(billing, /if \(workspace && selectedId\) return <AssinaturaDetailsSlideover/);
-  assert.match(read("app/super-admin/onboarding/page.tsx"), /<ProvisionSurface embedded=\{Boolean\(workspace\)\}/);
+  assert.match(read("app/super-admin/onboarding/page.tsx"), /<ProvisionSchool[\s\S]*?embedded=\{Boolean\(workspace\)\}/);
+  assert.match(read("components/super-admin/ProvisionSchool.tsx"), /<ProvisionSurface embedded=\{embedded\}/);
   for (const path of ["ConfirmActionModal.tsx", "SchoolBillingModal.tsx"]) {
     assert.match(read("components/super-admin/" + path), /role=\{workspace \? "region" : "dialog"\}/);
   }
 });
 
 test("creation forms and critical edits register guards before closing", () => {
-  for (const path of ["app/super-admin/escolas/nova/page.tsx", "app/super-admin/usuarios/novo/page.tsx", "app/super-admin/onboarding/page.tsx", "components/super-admin/cobrancas/AssinaturaDetailsSlideover.tsx"]) {
+  for (const path of ["app/super-admin/escolas/nova/page.tsx", "app/super-admin/usuarios/novo/page.tsx", "components/super-admin/ProvisionSchool.tsx", "components/super-admin/cobrancas/AssinaturaDetailsSlideover.tsx"]) {
     assert.match(read(path), /useWorkspaceGuard\(/, path);
   }
   assert.match(host, /states.includes\("busy"\)/);

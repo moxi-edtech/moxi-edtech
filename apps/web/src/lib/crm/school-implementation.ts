@@ -10,6 +10,11 @@ export type SchoolImplementation = {
   updated_at: string | null;
   ano_letivo: string | null;
   estrutura_conferida_em: string | null;
+  estrutura_revisao_obrigatoria?: boolean;
+  escola_id?: string | null;
+  escola_nome?: string | null;
+  escola_nif?: string | null;
+  escola_provincia?: string | null;
   public_url: string | null;
   financeiro: unknown;
   condicoes_publicadas: unknown;
