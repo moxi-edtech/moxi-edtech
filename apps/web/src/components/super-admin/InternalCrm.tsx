@@ -171,7 +171,7 @@ export default function InternalCrm() {
             <label className="block">Próximo passo<input className={field} name="proxima_acao" defaultValue={lead?.proxima_acao ?? ""} maxLength={255}/></label>
             <label className="block">Prazo (horário de Angola)<input className={field} name="date" type="datetime-local" defaultValue={angolaDateTimeInput(lead?.proxima_acao_data??null)}/></label>
           </>}
-          {manageTeam && <label className="block">Responsável<select className={field} name="owner" defaultValue={lead?.internal_owner_id ?? ""}><option value="">Sem responsável</option>{owners.filter(m=>m.ativo || m.user_id===lead?.internal_owner_id).map(m=><option key={m.user_id} value={m.user_id}>{m.nome}{m.ativo?"":" (inactivo)"}</option>)}</select></label>}
+          {manageTeam && <label className="block">Responsável<select aria-label="Responsável" className={field} name="owner" defaultValue={lead?.internal_owner_id ?? ""}><option value="">Sem responsável</option>{owners.filter(m=>m.ativo || m.user_id===lead?.internal_owner_id).map(m=><option key={m.user_id} value={m.user_id}>{m.nome}{m.ativo?"":" (inactivo)"}</option>)}</select></label>}
         </>}
         {formError && <p role="alert" className="text-red-600">{formError}</p>}
         <div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={()=>setModal(null)}>Cancelar</button><button className={modal.kind==="archive"&&!modal.lead.archived_at?"rounded-xl bg-red-600 px-4 py-2 font-semibold text-white disabled:opacity-50":primary} disabled={busy} type="submit">{busy?"A guardar…":modal.kind==="archive"?(modal.lead.archived_at?"Restaurar":"Apagar lead"):"Guardar"}</button></div>

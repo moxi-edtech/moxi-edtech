@@ -171,7 +171,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
      {followUp && <form onSubmit={saveFollowUp} className="space-y-2">
        <label className="block space-y-1">Próximo passo<textarea name="proxima_acao" maxLength={255} rows={2} className={field} defaultValue={lead.proxima_acao ?? ""} disabled={busy} /></label>
        <label className="block space-y-1">Data (horário de Angola)<input name="proxima_acao_data" type="datetime-local" className={field} defaultValue={angolaDateTimeInput(lead.proxima_acao_data)} disabled={busy} /></label>
-       <label className="block space-y-1">Responsável<select name="owner" className={field} defaultValue={lead.internal_owner_id??""} disabled={busy}><option value="">Sem responsável</option>{owners.filter(o=>o.ativo||o.user_id===lead.internal_owner_id).map(o=><option key={o.user_id} value={o.user_id}>{o.nome}{o.ativo?"":" (inactivo)"}</option>)}</select></label>
+       <label className="block space-y-1">Responsável<select aria-label="Responsável" name="owner" className={field} defaultValue={lead.internal_owner_id??""} disabled={busy}><option value="">Sem responsável</option>{owners.filter(o=>o.ativo||o.user_id===lead.internal_owner_id).map(o=><option key={o.user_id} value={o.user_id}>{o.nome}{o.ativo?"":" (inactivo)"}</option>)}</select></label>
        <div className="flex flex-wrap gap-2">
          <button type="submit" className={primary} disabled={busy}>Guardar próximo passo</button>
          <button type="button" className={secondary} disabled={busy} onClick={() => { setError(""); setFollowUp(false); }}>Cancelar</button>
