@@ -47,7 +47,7 @@ CREATE TRIGGER different_class_grade_review_immutable_truncate BEFORE TRUNCATE O
 -- is only a candidate; it is never a certified regulatory equivalence.
 CREATE FUNCTION internal.academic_different_class_grade_plan_v1(p_school uuid,p_enrollment uuid,p_target uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $plan$
-DECLARE m public.matriculas%ROWTYPE; s public.turmas%ROWTYPE; d public.turmas%ROWTYPE; entries jsonb; evidence jsonb; revision text; n int;
+DECLARE m public.matriculas%ROWTYPE; s public.turmas%ROWTYPE; d public.turmas%ROWTYPE; entries jsonb; evidence jsonb; revision text; v_count int;
 BEGIN
  SELECT * INTO m FROM public.matriculas WHERE id=p_enrollment AND escola_id=p_school;
  IF NOT FOUND OR m.turma_id IS NULL OR m.session_id IS NULL OR auth.uid() IS NULL
@@ -104,10 +104,10 @@ BEGIN
  AND da.peso IS NOT DISTINCT FROM sr.peso AND da.nota_max IS NOT DISTINCT FROM sr.nota_max
  AND sr.nota_max IS NOT NULL AND sr.avaliacao_modelo_snapshot IS NOT NULL AND dt.avaliacao_modelo_snapshot=sr.avaliacao_modelo_snapshot
  ) x;
- SELECT count(*) INTO n FROM public.notas WHERE escola_id=p_school AND matricula_id=m.id;
- IF n<>jsonb_array_length(entries) THEN RAISE EXCEPTION 'DIFFERENT_CLASS_REVIEW_SOURCE_COUNT_CHANGED'; END IF;
+ SELECT count(*) INTO v_count FROM public.notas WHERE escola_id=p_school AND matricula_id=m.id;
+ IF v_count<>jsonb_array_length(entries) THEN RAISE EXCEPTION 'DIFFERENT_CLASS_REVIEW_SOURCE_COUNT_CHANGED'; END IF;
  evidence:=jsonb_build_object('school_id',p_school,'enrollment',to_jsonb(m),'source',to_jsonb(s),'destination',to_jsonb(d),
- 'notes',entries,'source_count',n,'application_ready',false);
+ 'notes',entries,'source_count',v_count,'application_ready',false);
  revision:=encode(sha256(convert_to(evidence::text,'UTF8')),'hex');
  RETURN evidence||jsonb_build_object('revision',revision);
 END $plan$;
