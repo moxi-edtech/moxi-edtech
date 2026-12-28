@@ -40,10 +40,16 @@ REVOKE ALL ON internal.academic_temporal_eligibility_events_v1 FROM PUBLIC,anon,
 REVOKE ALL ON SEQUENCE internal.academic_temporal_eligibility_events_v1_id_seq FROM PUBLIC,anon,authenticated,service_role;
 CREATE INDEX academic_temporal_eligibility_enrollment_v1 ON internal.academic_temporal_eligibility_events_v1(school_id,enrollment_id,observed_at DESC,id DESC);
 CREATE INDEX academic_temporal_eligibility_invalidation_v1 ON internal.academic_temporal_eligibility_events_v1(school_id,observed_at,id) WHERE kind='invalidated';
+CREATE FUNCTION internal.academic_temporal_eligibility_immutable_v1()
+RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $immutable$
+BEGIN
+ RAISE EXCEPTION 'TEMPORAL_ELIGIBILITY_APPEND_ONLY' USING ERRCODE='23514';
+END $immutable$;
+REVOKE ALL ON FUNCTION internal.academic_temporal_eligibility_immutable_v1() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER academic_temporal_eligibility_immutable_rows BEFORE UPDATE OR DELETE ON internal.academic_temporal_eligibility_events_v1
- FOR EACH ROW EXECUTE FUNCTION internal.academic_class_membership_immutable_v1();
+ FOR EACH ROW EXECUTE FUNCTION internal.academic_temporal_eligibility_immutable_v1();
 CREATE TRIGGER academic_temporal_eligibility_immutable_truncate BEFORE TRUNCATE ON internal.academic_temporal_eligibility_events_v1
- FOR EACH STATEMENT EXECUTE FUNCTION internal.academic_class_membership_immutable_v1();
+ FOR EACH STATEMENT EXECUTE FUNCTION internal.academic_temporal_eligibility_immutable_v1();
 
 CREATE FUNCTION internal.academic_temporal_eligibility_school_lock_v1(p_school uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $lock$
@@ -148,26 +154,26 @@ CREATE TRIGGER temporal_eligibility_curriculum_truncate BEFORE TRUNCATE ON publi
 -- invalidates forward evidence without erasing prior confirmed observations.
 CREATE FUNCTION internal.academic_temporal_attendance_eligibility_at_v1(p_school uuid,p_enrollment uuid,p_aula uuid,p_day date,p_period uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $at$
-DECLARE ctx jsonb; occ_at timestamptz; class_id uuid; year_id uuid; offering_id uuid; e internal.academic_temporal_eligibility_events_v1%ROWTYPE; offer jsonb;
+DECLARE ctx jsonb; occ_at timestamptz; v_class uuid; v_year uuid; v_offering uuid; e internal.academic_temporal_eligibility_events_v1%ROWTYPE; offer jsonb;
 BEGIN
  ctx:=internal.academic_attendance_occurrence_v1(p_school,p_enrollment,p_aula,p_day,p_period,NULL);
  SELECT a.inicio_real INTO occ_at FROM public.aulas a WHERE a.id=p_aula AND a.escola_id=p_school AND a.data=p_day;
  IF ctx->>'state' IS DISTINCT FROM 'known_class' OR occ_at IS NULL OR occ_at>statement_timestamp() THEN
  RETURN jsonb_build_object('state','unavailable','reason','occurrence_or_membership_unproved'); END IF;
- class_id:=(ctx->>'class_id')::uuid; year_id:=(ctx->>'year_id')::uuid; offering_id:=(ctx->>'offering_id')::uuid;
+ v_class:=(ctx->>'class_id')::uuid; v_year:=(ctx->>'year_id')::uuid; v_offering:=(ctx->>'offering_id')::uuid;
  SELECT x.* INTO e FROM internal.academic_temporal_eligibility_events_v1 x
  WHERE x.school_id=p_school AND x.enrollment_id=p_enrollment AND x.kind IN ('observed','unavailable') AND x.observed_at<=occ_at
  ORDER BY x.observed_at DESC,x.id DESC LIMIT 1;
- IF NOT FOUND OR e.kind<>'observed' OR (e.class_id,e.year_id) IS DISTINCT FROM (class_id,year_id)
+ IF NOT FOUND OR e.kind<>'observed' OR (e.class_id,e.year_id) IS DISTINCT FROM (v_class,v_year)
  THEN RETURN jsonb_build_object('state','unavailable','reason','eligibility_not_observed'); END IF;
  IF EXISTS(SELECT 1 FROM internal.academic_temporal_eligibility_events_v1 x WHERE x.school_id=p_school AND x.kind='invalidated'
- AND (x.enrollment_id IS NULL OR x.enrollment_id=p_enrollment) AND (x.class_id IS NULL OR x.class_id=class_id)
+ AND (x.enrollment_id IS NULL OR x.enrollment_id=p_enrollment) AND (x.class_id IS NULL OR x.class_id=v_class)
  AND (x.observed_at,x.id)>(e.observed_at,e.id) AND x.observed_at<=occ_at)
  THEN RETURN jsonb_build_object('state','unavailable','reason','eligibility_context_changed'); END IF;
- offer:=e.offers->offering_id::text;
+ offer:=e.offers->v_offering::text;
  IF offer IS NULL THEN RETURN jsonb_build_object('state','unavailable','reason','offering_not_observed'); END IF;
  RETURN jsonb_build_object('state','known','active',e.active_value AND e.status_value IN ('ativo','ativa','active'),
- 'eligible',(offer->>'eligible')::boolean,'offering_id',offering_id,'observed_at',e.observed_at);
+ 'eligible',(offer->>'eligible')::boolean,'offering_id',v_offering,'matrix_id',offer->'matrix_id','discipline_id',offer->'discipline_id','observed_at',e.observed_at);
 END $at$;
 REVOKE ALL ON FUNCTION internal.academic_temporal_attendance_eligibility_at_v1(uuid,uuid,uuid,date,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
