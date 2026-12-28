@@ -67,7 +67,7 @@ export default function AcademicClassOrganization({schoolId,studentId,academicYe
   {notice&&<p role="status" className="text-sm font-medium text-klasse-green">{notice}</p>}
   {kind&&<ModalShell open title={title} onClose={close} closeDisabled={busy} size="wide">
    {kind==="archive"?<form className="space-y-4" onSubmit={e=>{e.preventDefault();void archive();}}>
-    <p className="text-sm">Desactivar <strong>{source?.name}</strong>? A turma deixa de receber matrículas. O histórico é preservado e a turma só pode ser desactivada sem matrículas activas.</p>
+    <p className="text-sm">Desactivar <strong>{source?.name}</strong>? A turma deixa de receber matrículas. O histórico é preservado e a turma só pode ser desactivada sem matrículas vinculadas, incluindo históricas.</p>
     <label className="block text-sm font-medium">Motivo<textarea required minLength={10} maxLength={300} value={reason} onChange={e=>setReason(e.target.value)} className="mt-1 block w-full rounded-xl border border-slate-200 p-3 focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"/></label>
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     <div className="flex justify-end gap-2"><button type="button" disabled={busy} className={secondary} onClick={close}>Cancelar</button><button type="submit" disabled={busy||reason.trim().length<10} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy?"A desactivar…":"Confirmar desactivação"}</button></div>
