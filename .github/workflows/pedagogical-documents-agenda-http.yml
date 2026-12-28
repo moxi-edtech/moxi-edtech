@@ -39,7 +39,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Test conference PDF and download response handling
-        run: pnpm exec tsx --test apps/web/tests/unit/pauta-conference-download.spec.ts
+        run: pnpm exec tsx --test apps/web/tests/unit/pauta-conference-download.spec.ts apps/web/tests/unit/pauta-official-pending.spec.ts
       - uses: supabase/setup-cli@v1
         with:
           version: 2.99.0

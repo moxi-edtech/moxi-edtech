@@ -86,7 +86,8 @@ test("Staff notification links to the real grade page and its academic context",
   assert.match(secretariaPage, /import GradeEntryWorkspace from "@\/components\/academico\/GradeEntryWorkspace"/);
   assert.match(secretariaPage, /<GradeEntryWorkspace\s*\/>/);
   const workspace = web("components/academico/GradeEntryWorkspace.tsx");
-  assert.match(workspace, /requestedTrimestre = Number\(searchParams\?\.get\("trimestre"\)\)/);
+  // A contextual modal must use its explicit term, while the notification link still resolves the URL term.
+  assert.match(workspace, /requestedTrimestre = classScope \? classScope\.trimestre \?\? 0 : Number\(searchParams\?\.get\("trimestre"\)\)/);
   assert.match(workspace, /periodo\.numero === requestedTrimestre/);
   assert.match(workspace, /setPeriodoNumero\(/);
 });

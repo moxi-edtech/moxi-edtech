@@ -1,6 +1,8 @@
 // @kf2 allow-scan
 import { NextResponse } from "next/server"
 import { z } from "zod"
+import { createHash } from "node:crypto"
+import { supabaseServerRole } from "@/lib/supabaseServerRole"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
 import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
@@ -28,6 +30,26 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     }
 
     const { id: jobId } = await ctx.params
+    const requestedTurma=new URL(req.url).searchParams.get("turma_id")
+    if(requestedTurma!==null){
+      if(!z.string().uuid().safeParse(jobId).success||!z.string().uuid().safeParse(requestedTurma).success)
+        return NextResponse.json({ok:false,error:"Lote ou turma inválidos"},{status:400})
+      // Only a new authenticated, tenant/polo-bound reader can authorize an
+      // official pending reprint. The service key reads those exact attested
+      // bytes; it never trusts a caller-supplied path.
+      const {data:partial,error:partialError}=await supabase.rpc("pauta_lote_pdf_read_v1",{p_school:escolaId,p_job:jobId,p_turma:requestedTurma})
+      if(partialError&&partialError.code!=="PGRST202")return NextResponse.json({ok:false,error:"Não foi possível autorizar a pauta."},{status:403})
+      if(partial){
+        if(typeof partial.pdf_path!=="string"||!partial.pdf_path.startsWith(escolaId+"/"+requestedTurma+"/")||!(/^[0-9a-f]{64}$/).test(partial.checksum))
+          return NextResponse.json({ok:false,error:"Artefacto inválido"},{status:403})
+        const {data:pdf,error}=await supabaseServerRole().storage.from("pautas_oficiais_fechadas").download(partial.pdf_path)
+        if(error||!pdf)return NextResponse.json({ok:false,error:"Documento indisponível"},{status:404})
+        const bytes=Buffer.from(await pdf.arrayBuffer())
+        if(createHash("sha256").update(bytes).digest("hex")!==partial.checksum)return NextResponse.json({ok:false,error:"Documento inválido"},{status:409})
+        return new Response(new Uint8Array(bytes),{headers:{"Content-Type":"application/pdf","Content-Disposition":'inline; filename="pauta_oficial.pdf"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'","Referrer-Policy":"no-referrer"}})
+      }
+      if(operation.pedagogical && !partialError)return NextResponse.json({ok:false,error:"Pauta indisponível para esta turma."},{status:404})
+    }
     if(operation.pedagogical){
       if(!/^[0-9a-f-]{36}$/i.test(jobId))return NextResponse.json({ok:false,error:"Lote inválido"},{status:400})
       if(new URL(req.url).searchParams.get("format")==="json"){
