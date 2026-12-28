@@ -135,6 +135,9 @@ try:
  assert label
  scope=json_result(supa('/rest/v1/escolas?select=id,slug&id=eq.'+school,token=token,key=anon,method='GET'),200)
  assert len(scope)==1 and scope[0]['id']==school and scope[0]['slug'].startswith('pauta-qa-'), 'real actor must be able to resolve school slug'
+ profile=json_result(supa('/rest/v1/profiles?select=current_escola_id,created_at&user_id=eq.'+actor+'&order=created_at.desc&limit=1',token=token,key=anon,method='GET'),200)
+ memberships=json_result(supa('/rest/v1/escola_users?select=escola_id,papel,tenant_type,created_at,escola:escolas(tenant_type)&user_id=eq.'+actor+'&order=created_at.desc',token=token,key=anon,method='GET'),200)
+ assert len(profile)==1 and profile[0]['current_escola_id']==school and len(memberships)==1 and memberships[0]['papel']=='diretor_pedagogico' and memberships[0]['escola_id']==school, 'canonical middleware own identity prerequisites'
  subprocess.run(["node",os.path.join(os.environ["GITHUB_WORKSPACE"],"supabase/ops/tests/pauta_queue_e2e_browser.mjs")],
   input=json.dumps({"app":app,"school":school,"slug":scope[0]["slug"],"year":year,"period":period,"turma":classes[0],"label":label,"cookie":cookie}),
   text=True,check=True)

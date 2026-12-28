@@ -6,6 +6,18 @@ BEGIN;
 ALTER TABLE public.escolas ADD COLUMN IF NOT EXISTS slug text;
 UPDATE public.escolas SET slug='pauta-qa-'||right(id::text,12) WHERE slug IS NULL;
 ALTER TABLE public.profiles ADD COLUMN current_escola_id uuid, ADD COLUMN created_at timestamptz DEFAULT now();
+-- The middleware queries the actor's self profile and FK-embedded membership.
+-- Mirror the actual schema, limiting the disposable fixture to live own rows.
+ALTER TABLE public.escola_users ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();
+ALTER TABLE public.escola_users ADD FOREIGN KEY(escola_id) REFERENCES public.escolas(id);
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.escola_users ENABLE ROW LEVEL SECURITY;
+GRANT SELECT (user_id,current_escola_id,created_at) ON public.profiles TO authenticated;
+CREATE POLICY fixture_portal_self_profile ON public.profiles FOR SELECT TO authenticated
+ USING (user_id=auth.uid() AND public.klasse_auth_session_live());
+CREATE POLICY fixture_portal_self_membership ON public.escola_users FOR SELECT TO authenticated
+ USING (user_id=auth.uid() AND public.klasse_auth_session_live());
+
 ALTER TABLE public.turmas ADD COLUMN diretor_turma_id uuid;
 ALTER TABLE public.turmas ADD FOREIGN KEY(curso_id) REFERENCES public.cursos(id), ADD FOREIGN KEY(classe_id) REFERENCES public.classes(id);
 ALTER TABLE public.curso_matriz ADD COLUMN avaliacao_mode text, ADD COLUMN avaliacao_modelo_id uuid, ADD COLUMN avaliacao_disciplina_id uuid, ADD COLUMN obrigatoria boolean DEFAULT true, ADD COLUMN grupo_opcao_turma text;
