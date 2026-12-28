@@ -25,7 +25,7 @@ function failure(error:RpcError){
  if(code==="23514"||code==="22023"||code==="P1052"||code==="P1051"||code==="P0001")return reply({ok:false,error:"A operação não pode ser concluída no estado actual. Reveja a turma, o ano, as vagas e o histórico.",code},409);
  return reply({ok:false,error:"Operação académica temporariamente indisponível.",code:"UNAVAILABLE"},503);
 }
-async function context(school:string){
+async function context(school:string):Promise<{response:NextResponse}|{db:RpcClient;ready:boolean}>{
  const supabase=await supabaseServer();
  const {data:{user},error}=await supabase.auth.getUser();
  if(error||!user)return {response:reply({ok:false,error:"Sessão expirada."},401)} as const;
