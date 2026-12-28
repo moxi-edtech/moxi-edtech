@@ -10,6 +10,8 @@ const provinces = {
   Namibe: "do Namibe", "Uíge": "do Uíge", Zaire: "do Zaire",
 } as const;
 
+export const PROVINCE_NAMES: string[] = Object.keys(provinces);
+
 const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().replace(/\s+/g, " ").toLowerCase();
 const provinceNames = new Map(Object.entries(provinces).map(([name, label]) => [normalize(name), label]));
 // Grafias do anexo da Lei 8/25 sem hífen resolvem para a mesma província.
