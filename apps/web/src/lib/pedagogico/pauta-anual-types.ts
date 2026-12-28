@@ -28,6 +28,9 @@ export type PautaAnualMetadata = {
   provinciaCodigo?: string | null
   municipioCodigo?: string | null
   escola: string
+  /** Canonical school branding; server renderer validates tenant storage path. */
+  escolaId?: string
+  logoUrl?: string | null
   anoLectivo: string
   turma: string
   curso: string

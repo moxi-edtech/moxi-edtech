@@ -1,5 +1,6 @@
 import { degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { createInstitutionalPdf } from "../pdf/documentTemplate";
+import { loadProvaLogo } from "../provas/loadLogo";
 import { CABECALHO_GEOMETRIA } from "../pdf/cabecalhoDocumento";
 import type { PautaGeralPayload } from "./pauta-geral-types";
 import { alunoPautaPendente,pautaComponentState } from "./pauta-pendencias";
@@ -78,6 +79,8 @@ type PautaDesenho<Aluno> = {
   titulo: string;
   natureza?: "oficial" | "conferencia";
   escola: string;
+  escolaId?: string;
+  logoUrl?: string | null;
   provincia?: string | null;
   municipio?: string | null;
   provinciaCodigo?: string | null;
@@ -112,11 +115,18 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
   }
   if (paginas.length === 0) paginas.push([]);
 
+  // Only the current school's canonical public storage object, with bounded
+  // fetch, verified raster dimensions and no redirects or credentials.
+  // An unavailable logo never changes marks or the official document status.
+  const logoData = cfg.escolaId && cfg.logoUrl
+    ? await loadProvaLogo(cfg.logoUrl, cfg.escolaId, undefined, undefined,
+      reason => console.warn("[pauta] institutional logo unavailable", { escolaId: cfg.escolaId, reason }))
+    : null;
   return createInstitutionalPdf({
     title: textoSeguro(cfg.titulo),
     orientation: "landscape",
     pageSize: "A3",
-    school: { name: textoSeguro(cfg.escola) },
+    school: { name: textoSeguro(cfg.escola), logoData },
     cabecalho: {
       tutela: "ministerio",
       provincia: cfg.provincia ?? null,
@@ -318,6 +328,8 @@ export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Ar
     titulo: metadata.documentMode==="conference" ? `Pauta de Conferência - ${metadata.trimestre}º Trimestre` : metadata.documentMode==="model" ? `Modelo de Pauta - ${metadata.trimestre}º Trimestre` : partial ? `Pauta Oficial com Pendências - ${metadata.trimestre}º Trimestre` : `Pauta de Classificação do ${metadata.trimestre}º Trimestre`,
     natureza: metadata.documentMode ? "conferencia" : "oficial",
     escola: metadata.escola,
+    escolaId: metadata.escolaId,
+    logoUrl: metadata.logoUrl,
     provincia: metadata.provincia,
     municipio: metadata.municipio,
     provinciaCodigo: metadata.provinciaCodigo,
@@ -381,6 +393,8 @@ export function renderPautaAnualPdf(payload: PautaAnualPayload): Promise<Uint8Ar
     titulo: metadata.documentMode==="conference" ? "Pauta Anual de Conferência" : metadata.documentMode==="model" ? "Modelo de Pauta Anual" : "Pauta Final de Classificação",
     natureza: metadata.documentMode ? "conferencia" : "oficial",
     escola: metadata.escola,
+    escolaId: metadata.escolaId,
+    logoUrl: metadata.logoUrl,
     provincia: metadata.provincia,
     municipio: metadata.municipio,
     provinciaCodigo: metadata.provinciaCodigo,
