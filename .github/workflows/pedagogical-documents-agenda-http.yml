@@ -3,6 +3,11 @@ on:
   pull_request:
     paths:
       - 'apps/web/tests/qa/pauta-trimestral-lote.ts'
+      - 'apps/web/tests/unit/pauta-conference-download.spec.ts'
+      - 'apps/web/src/lib/pedagogico/pauta-preview*'
+      - 'apps/web/src/lib/documentos/downloadPautaPdf.ts'
+      - 'apps/web/src/app/api/secretaria/turmas/**/pauta-*/**'
+      - 'apps/web/src/components/secretaria/DocumentosOficiaisBatchClient.tsx'
       - 'apps/web/src/lib/pedagogico/pauta-pdf.ts'
       - 'supabase/ops/candidates/pedagogical_*'
       - 'supabase/ops/tests/pedagogical_*'
@@ -33,6 +38,8 @@ jobs:
           node-version: 24.21.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Test conference PDF and download response handling
+        run: pnpm exec tsx --test apps/web/tests/unit/pauta-conference-download.spec.ts
       - uses: supabase/setup-cli@v1
         with:
           version: 2.99.0
@@ -59,7 +66,8 @@ jobs:
         run: supabase stop --no-backup
 
   real-pauta-queue:
-    runs-on: ubuntu-latest
+    # Chromium 1.57 is supported on the same Ubuntu 24.04 runner as hosted QA.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -89,6 +97,10 @@ jobs:
         run: |
           python3 "$GITHUB_WORKSPACE/supabase/ops/tests/prepare_pedagogical_http.py"
           python3 "$GITHUB_WORKSPACE/supabase/ops/tests/prepare_pauta_queue_e2e.py"
+      - name: Install pinned browser for disposable real portal test
+        run: |
+          npm --prefix "$RUNNER_TEMP/pauta-browser" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/pauta-browser/node_modules/.bin/playwright" install --with-deps chromium
       - name: Start local Inngest and exercise actual KLASSE HTTP endpoints
         run: |
           set -euo pipefail
@@ -138,7 +150,7 @@ jobs:
               for line in p.read_text(errors="replace").splitlines()[-200:]:
                   if "code:" in line and ("UNCLASSIFIED" in line or "DOCUMENT_BATCH" in line or re.search(r"code: '[A-Z0-9]{5}'",line)):
                       print(line.strip())
-                  for pattern in (r"Module not found: Can't resolve '[^']+'",r"Error: [A-Z_]{5,100}",r"HTTP [0-9]{3}",r" (?:GET|POST|PUT) /api/[a-zA-Z0-9_./-]+ [0-9]{3}",r"\[documents-batch\] item generation failed"):
+                  for pattern in (r"Module not found: Can't resolve '[^']+'",r"Error: [A-Z_]{5,100}",r"HTTP [0-9]{3}",r" (?:GET|POST|PUT) /(?:api|escola)/[a-zA-Z0-9_./-]+(?:\?[^ ]+)? [0-9]{3}",r"\[documents-batch\] item generation failed"):
                       match=re.search(pattern,line)
                       if match: print(match.group(0))
           PY

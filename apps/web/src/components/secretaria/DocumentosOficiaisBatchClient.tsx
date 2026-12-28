@@ -24,6 +24,7 @@ import { PautaRapidaModal } from "@/components/secretaria/PautaRapidaModal";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 import { documentPendingGroups } from "@/lib/documentos/pending-groups";
 import { reviewDocumentSelection } from "@/lib/academico/operational-preflight";
+import { downloadPautaPdf } from "@/lib/documentos/downloadPautaPdf";
 
 type TurmaItem = {
   id: string;
@@ -65,14 +66,14 @@ import { PendenciaItem } from "~types/pendencia";
 
 function Toast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void }) {
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || toast.type==="error") return;
     const t = setTimeout(onDismiss, 4000);
     return () => clearTimeout(t);
   }, [toast, onDismiss]);
 
   if (!toast) return null;
   return (
-    <div
+    <div role={toast.type==="error"?"alert":"status"}
       className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold shadow-xl ${
         toast.type === "success" ? "bg-klasse-green text-white" : "bg-rose-600 text-white"
       }`}
@@ -85,7 +86,7 @@ function Toast({ toast, onDismiss }: { toast: ToastState; onDismiss: () => void 
   );
 }
 
-export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=false,canIssue=true,embedded=false,downloadsOnly=false,declarationsOnly=false}:{downloadsOnly?:boolean;declarationsOnly?:boolean;schoolId?:string;academicOnly?:boolean;canIssue?:boolean;embedded?:boolean}={}) {
+export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=false,canIssue=true,canWriteGrades=false,embedded=false,downloadsOnly=false,declarationsOnly=false}:{downloadsOnly?:boolean;declarationsOnly?:boolean;schoolId?:string;academicOnly?:boolean;canIssue?:boolean;canWriteGrades?:boolean;embedded?:boolean}={}) {
   const searchParams = useSearchParams();
   const pathname = usePathname() ?? "";
   const requestedAcademicYearId = searchParams?.get(ACADEMIC_YEAR_PARAM) ?? null;
@@ -109,7 +110,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   const [tipo, setTipo] = useState<"trimestral" | "anual" | "boletim_trimestral" | "certificado">(declarationsOnly ? "boletim_trimestral" : "trimestral");
   const needsPeriod = tipo === "trimestral" || tipo === "boletim_trimestral";
   const historicalGenerationBlocked = !canIssue || (isHistoricalYear && tipo !== "certificado");
-  const [hidePendencias, setHidePendencias] = useState(true);
+  const [hidePendencias, setHidePendencias] = useState(!academicOnly);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [jobs, setJobs] = useState<JobItem[]>([]);
@@ -119,6 +120,10 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
   const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
+  const [downloading,setDownloading]=useState<string|null>(null);
+  const downloadRef=useRef<AbortController|null>(null);
+  useEffect(()=>{setDownloading(null);return ()=>{downloadRef.current?.abort();downloadRef.current=null;};},[escolaId,academicYearId,periodoId,tipo]);
+  const gradeHref=(turma:string,subject?:string|null,term?:number|null)=>`/escola/${encodeURIComponent(escolaId??"")}/operacoes/notas/lancamento?`+new URLSearchParams({ano_letivo_id:academicYearId,turmaId:turma,...(subject?{disciplinaId:subject}:{}),...(term?{trimestre:String(term)}:{})}).toString();
   const [optimisticJob, setOptimisticJob] = useState<"RUNNING" | null>(null);
   const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestJobStatusRef = useRef<string | null>(null);
@@ -152,8 +157,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   const selectableTurmas = useMemo(() => {
     if (historicalGenerationBlocked) return [];
     // O histórico fechado da turma é a fonte de emissão, não as notas operacionais.
-    if (isHistoricalYear && tipo === "certificado") return filteredTurmas;
-    return filteredTurmas.filter((t) => t.pendencias === 0);
+    if (isHistoricalYear && tipo === "certificado") return filteredTurmas.filter(t=>t.alunos>0);
+    return filteredTurmas.filter((t) => t.alunos>0 && t.pendencias === 0);
   }, [filteredTurmas, historicalGenerationBlocked, isHistoricalYear, tipo]);
 
   const allSelected = selectableTurmas.length > 0 && selectableTurmas.every((t) => selected.has(t.id));
@@ -397,6 +402,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       return;
     }
 
+    if([...selected].some(id=>turmas.find(t=>t.id===id)?.alunos===0)){setToast({message:"Retire as turmas sem alunos. Pode baixar o modelo em branco.",type:"error"});return;}
     const preflight=reviewDocumentSelection(selected,turmas,{historicalCertificate:isHistoricalYear&&tipo==="certificado",unavailable:Boolean(turmasError)});
     if(!preflight.ok){setToast({message:preflight.message,type:"error"});return;}
     setSubmitting(true);
@@ -507,32 +513,25 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     setNotasModalOpen(true);
   };
 
-  const handleDownloadRascunho = (turmaId: string) => {
-    if (tipo === "trimestral") {
-      if (!periodoId) {
-        setToast({ message: "Selecione o trimestre.", type: "error" });
-        return;
-      }
-      const params = new URLSearchParams({ periodoLetivoId: periodoId, ano_letivo_id: academicYearId });
-      window.open(`/api/secretaria/turmas/${turmaId}/pauta-geral?${params.toString()}`, "_blank");
-      return;
-    }
-    window.open(`/api/secretaria/turmas/${turmaId}/pauta-anual?ano_letivo_id=${encodeURIComponent(academicYearId)}`, "_blank");
+  const handleDownloadPauta=async(turmaId:string,mode:"conference"|"model")=>{
+    if(downloadRef.current)return;
+    if(!academicYearId||!escolaId){setToast({message:"Seleccione o ano lectivo.",type:"error"});return;}
+    if(tipo!=="trimestral"&&tipo!=="anual")return;
+    const isTrimestral=tipo==="trimestral";
+    const term=isTrimestral?periodos.find(p=>p.id===periodoId)?.numero:undefined;
+    if(isTrimestral&&!term){setToast({message:"Seleccione o trimestre.",type:"error"});return;}
+    const params=new URLSearchParams({ano_letivo_id:academicYearId,escola_id:escolaId});
+    if(isTrimestral){params.set("periodoLetivoId",periodoId);params.set("periodoNumero",String(term));}
+    const path=`/api/secretaria/turmas/${encodeURIComponent(turmaId)}/${isTrimestral?"pauta-geral":"pauta-anual"}${mode==="model"?"/modelo":""}?${params}`;
+    const controller=new AbortController();downloadRef.current=controller;setDownloading(turmaId+":"+mode);setToast(null);
+    try{
+      await downloadPautaPdf(path,mode==="model"?"Modelo_Pauta.pdf":"Pauta_Conferencia.pdf",controller.signal);
+      if(!controller.signal.aborted)setToast({message:"PDF preparado para download.",type:"success"});
+    }catch(error){if(!controller.signal.aborted)setToast({message:error instanceof Error?error.message:"Não foi possível baixar a pauta. Tente novamente.",type:"error"});}
+    finally{if(downloadRef.current===controller){downloadRef.current=null;setDownloading(null);}}
   };
-
-  const handleDownloadModelo = (turmaId: string) => {
-    if (tipo === "trimestral") {
-      if (!periodoId) {
-        setToast({ message: "Selecione o trimestre.", type: "error" });
-        return;
-      }
-      const periodo = periodos.find((p) => p.id === periodoId)?.numero ?? 1;
-      const params = new URLSearchParams({ periodoNumero: String(periodo) });
-      window.open(`/api/secretaria/turmas/${turmaId}/pauta-geral/modelo?${params.toString()}`, "_blank");
-      return;
-    }
-    window.open(`/api/secretaria/turmas/${turmaId}/pauta-anual/modelo`, "_blank");
-  };
+  const handleDownloadRascunho=(turmaId:string)=>void handleDownloadPauta(turmaId,"conference");
+  const handleDownloadModelo=(turmaId:string)=>void handleDownloadPauta(turmaId,"model");
 
   const periodoNumero = useMemo(() => {
     return periodos.find((p) => p.id === periodoId)?.numero ?? 1;
@@ -671,7 +670,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
             checked={hidePendencias}
             onChange={(e) => setHidePendencias(e.target.checked)}
           />
-          Ocultar turmas com pendências de notas
+          Mostrar apenas turmas sem pendências
         </label>}
         <select
           value={periodoId}
@@ -683,7 +682,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
             <option key={p.id} value={p.id}>{`Trimestre ${p.numero}`}</option>
           ))}
         </select>
-        <span className="text-[11px] text-muted-foreground">{academicOnly?"Pautas e declarações com notas disponíveis em lote.":"Boletins e certificados disponíveis em lote."}</span>
+        <span className="text-[11px] text-muted-foreground">{academicOnly?"Conferência disponível mesmo com notas pendentes. O lote oficial requer turmas prontas.":"Boletins e certificados disponíveis em lote."}</span>
         <button
           type="button"
           onClick={() => setManualRefresh(true)}
@@ -737,7 +736,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                     <input
                       type="checkbox"
                       checked={isChecked}
-                      disabled={historicalGenerationBlocked || (hasPendencias && !isHistoricalYear)}
+                      disabled={historicalGenerationBlocked || turma.alunos===0 || (hasPendencias && !isHistoricalYear)}
                       onChange={() => toggleTurma(turma.id)}
                       className="rounded text-klasse-green dark:text-klasse-green-300 focus:ring-klasse-green disabled:opacity-50 cursor-pointer"
                     />
@@ -752,6 +751,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
                         <Archive className="h-3.5 w-3.5" /> Arquivo
                       </span>
+                    ) : turma.alunos===0 ? (
+                      <span className="text-xs text-muted-foreground">Sem alunos</span>
                     ) : hasPendencias ? (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-50 text-red-600 text-xs font-bold border border-red-100">
                         <AlertCircle className="w-3.5 h-3.5" /> Faltam Notas
@@ -788,6 +789,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                           <Eye className="h-3 w-3" /> Pendências
                         </button>
                       )}
+                      {academicOnly && canWriteGrades && turma.alunos>0 && <Link href={gradeHref(turma.id,null,periodoNumero)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-foreground"><NotebookPen className="h-3 w-3" /> Lançar notas</Link>}
                       {!academicOnly && <button
                         type="button"
                         disabled={academicOnly} onClick={() => handleOpenNotas(turma)}
@@ -798,16 +800,19 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                       {tipo!=="boletim_trimestral" && tipo!=="certificado" && <><button
                         type="button"
                         onClick={() => handleDownloadRascunho(turma.id)}
+                        disabled={downloading!==null || turma.alunos===0}
+                        title={turma.alunos===0?"Sem alunos; utilize o modelo em branco.":undefined}
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
                       >
-                        <FileText className="h-3 w-3" /> Rascunho
+                        <FileText className="h-3 w-3" /> {downloading===turma.id+":conference"?"A preparar…":"Conferência"}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDownloadModelo(turma.id)}
+                        disabled={downloading!==null}
                         className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground"
                       >
-                        <ExternalLink className="h-3 w-3" /> Modelo
+                        <ExternalLink className="h-3 w-3" /> {downloading===turma.id+":model"?"A preparar…":"Modelo"}
                       </button></>}
                       </>}
                     </div>
@@ -928,6 +933,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
               Atualizar pendências
             </button>
             <div className="flex flex-wrap items-center gap-2">
+              {academicOnly && canWriteGrades && activeTurma && <Link href={gradeHref(activeTurma.id,null,periodoNumero)} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground">Lançar notas</Link>}
               {!academicOnly && <button
                 type="button"
                 onClick={() => {
@@ -942,16 +948,18 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
               {tipo!=="boletim_trimestral" && tipo!=="certificado" && <><button
                 type="button"
                 onClick={() => activeTurma && handleDownloadRascunho(activeTurma.id)}
+                disabled={downloading!==null || !activeTurma || activeTurma.alunos===0}
                 className="rounded-xl bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95"
               >
-                Baixar rascunho
+                {downloading===activeTurma?.id+":conference"?"A preparar…":"Baixar conferência"}
               </button>
               <button
                 type="button"
                 onClick={() => activeTurma && handleDownloadModelo(activeTurma.id)}
+                disabled={downloading!==null}
                 className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
               >
-                Baixar modelo
+                {downloading===activeTurma?.id+":model"?"A preparar…":"Baixar modelo"}
               </button></>}
             </div>
           </div>
@@ -981,6 +989,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                             </p>
                           </div>
                           <div className="flex flex-col items-end gap-2">
+                            {academicOnly && canWriteGrades && activeTurma && pendenciaTipo.status !== "MODELO_PENDENTE" && pendenciaItem.disciplina_id && <Link href={gradeHref(activeTurma.id,pendenciaItem.disciplina_id,pendenciaItem.trimestre)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground"><NotebookPen className="h-3 w-3" /> Lançar notas</Link>}
                             {!academicOnly && pendenciaTipo.status !== "MODELO_PENDENTE" && <button
                               type="button"
                               onClick={() => {

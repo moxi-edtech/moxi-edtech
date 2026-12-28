@@ -49,5 +49,28 @@ install_storage_fixture_owner(activation[activation.index("CREATE OR REPLACE FUN
 install(read("supabase/migrations/20261128069000_add_pautas_lote_increment_rpc.sql"))
 install("REVOKE EXECUTE ON FUNCTION public.increment_pautas_lote_job(uuid,boolean,boolean) FROM PUBLIC,anon,authenticated; GRANT EXECUTE ON FUNCTION public.increment_pautas_lote_job(uuid,boolean,boolean) TO service_role;")
 install(read("supabase/migrations/20280129063700_pautas_lote_cancel_fence.sql"))
+# The preview candidate reads exact assessment provenance, unlike the earlier
+# reduced queue fixture. In the disposable DB fill those schema prerequisites.
+install("""ALTER TABLE public.avaliacoes ADD COLUMN IF NOT EXISTS escola_id uuid,
+ ADD COLUMN IF NOT EXISTS periodo_letivo_id uuid, ADD COLUMN IF NOT EXISTS nome text,
+ ADD COLUMN IF NOT EXISTS peso numeric;
+ UPDATE public.avaliacoes a SET escola_id=td.escola_id,periodo_letivo_id=p.id,nome=coalesce(a.nome,a.tipo),peso=coalesce(a.peso,1)
+ FROM public.turma_disciplinas td JOIN public.turmas t ON t.id=td.turma_id
+ JOIN public.periodos_letivos p ON p.ano_letivo_id=t.session_id AND p.escola_id=td.escola_id
+ WHERE a.turma_disciplina_id=td.id AND p.numero=a.trimestre AND p.tipo='TRIMESTRE' AND p.offering_id IS NULL;
+ GRANT SELECT ON public.disciplinas_catalogo TO authenticated;""")
+# The portal uses V2 paginated live cells, not the V1 reader in the
+# earlier disposable fixture. The V2 scoped read definitions are already
+# installed in production. Install only those exact read sections, without
+# replaying the writer migrations or substituting their digest guards.
+raa=read("supabase/migration_candidates/raa_general_period_contract_v1.sql")
+start=raa.index("CREATE FUNCTION internal.raa_general_period_components_v1")
+end=raa.index("REVOKE ALL ON FUNCTION internal.raa_general_period_components_v1",start)
+install(raa[start:end])
+install("REVOKE ALL ON FUNCTION internal.raa_general_period_components_v1(jsonb,integer) FROM PUBLIC,anon,authenticated,service_role;")
+v2=read("supabase/ops/candidates/pedagogical_pauta_revalidation_v2.sql")
+install(v2[v2.index("CREATE FUNCTION klasse_private.pauta_components_v2"):v2.index("CREATE OR REPLACE FUNCTION public.concluir_pauta_trimestral")])
+install(v2[v2.index("CREATE OR REPLACE FUNCTION public.klasse_pedagogical_document_classes_v2"):v2.index("-- HTTP adapters share the same live cells.")])
+install(read("supabase/ops/candidates/pedagogical_pauta_preview_v1.sql"))
 install("NOTIFY pgrst,'reload schema';")
 print("Real batch worker fixture prepared; publication-source and MED-readiness doubles remain explicit")
