@@ -1,7 +1,11 @@
 -- Isolated PG17: exact phase-1 ledger/lookup and actual production functions,
 -- policies/triggers installed separately. Auth, polo and curricular flag
 -- reduced doubles; no hosted data or privileged bypass in actor assertions.
-CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+DO $roles$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF;
+END $roles$;
 CREATE SCHEMA auth; CREATE SCHEMA internal; CREATE SCHEMA klasse_private; CREATE SCHEMA klasse_presence_private; CREATE SCHEMA cc_security;
 CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano integer,ativo boolean,arquivado_em timestamptz);
 CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,session_id uuid,ano_letivo_id uuid,ano_letivo integer,status_validacao text,status_fecho text);
