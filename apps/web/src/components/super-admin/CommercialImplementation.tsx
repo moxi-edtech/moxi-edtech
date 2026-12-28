@@ -4,6 +4,8 @@ import { Paperclip } from "lucide-react";
 import { OnboardingCommercialTermsCard } from "./OnboardingCommercialTermsCard";
 import SchoolIntakeReview from "./SchoolIntakeReview";
 import { SchoolContactsCard } from "./SchoolContactsCard";
+import SchoolActivation from "./SchoolActivation";
+import { sortSteps } from "@/lib/crm/activation-steps";
 import SchoolPortalLinks from "./SchoolPortalLinks";
 import { onboardingAdminPath } from "@/lib/crm/school-links";
 import { WorkspaceLink } from "./workspace-navigation";
@@ -23,12 +25,14 @@ const action = "inline-flex min-h-10 items-center gap-2 rounded-xl border border
 const block = "space-y-3 rounded-xl border border-border bg-card p-4";
 type Changes = Pick<SchoolImplementation, "financeiro" | "condicoes_publicadas" | "updated_at">;
 
-export function CommercialImplementation({ leadId, value, unavailable, archived, onChanged, onReload, onViewCommercial, onViewDocuments }: {
+export function CommercialImplementation({ leadId, value, unavailable, archived, onChanged, onReload, onViewCommercial, onViewDocuments, onBusy, onEditing }: {
   leadId: string; value: SchoolImplementation | null; unavailable: boolean; archived: boolean;
   onChanged: (saved: Changes) => void;
   onReload: () => void;
   onViewCommercial: () => void;
   onViewDocuments: () => void;
+  onBusy: (busy: boolean) => void;
+  onEditing: (editing: boolean) => void;
 }) {
   if (unavailable) return (
     <section className={block}>
@@ -46,8 +50,7 @@ export function CommercialImplementation({ leadId, value, unavailable, archived,
   const parsed = onboardingCoursesSchema.safeParse(value.cursos_curriculares ?? []);
   const custom = readMissingCourse(value.curso_personalizado);
   const courses: OnboardingCourse[] = parsed.success && parsed.data.length ? parsed.data : custom ? [{ ...custom, preset_id: null }] : [];
-  const stepOrder=["diagnostico","planilhas","validacao","config","treinamento","live"];
-  const steps=[...value.steps].sort((a,b)=>{const order=(code:string)=>{const i=stepOrder.indexOf(code);return i<0?99:i;};return order(a.step_code)-order(b.step_code);});
+  const steps = sortSteps(value.steps);
   const completed = steps.filter(step => step.status === "concluido").length;
   const next = steps.find(step => step.status !== "concluido");
 
@@ -66,12 +69,7 @@ export function CommercialImplementation({ leadId, value, unavailable, archived,
         {next?.title && value.status !== "cancelado" && <p className="text-sm text-foreground"><strong>Próxima etapa:</strong> {next.title}</p>}
         {value.public_url ? <SchoolPortalLinks url={value.public_url}/> : <p className="text-sm text-muted-foreground">Link indisponível.</p>}
       </section>
-      {value.steps.length > 0 && <details className={block}>
-        <summary className="cursor-pointer text-sm font-semibold text-foreground">Etapas</summary>
-        <ul className="divide-y divide-border text-sm">{steps.map(step => <li key={step.id} className="flex items-center justify-between gap-2 py-2">
-          <span className="text-foreground">{step.title}</span><span className="text-muted-foreground">{statusLabel[step.status] ?? step.status}</span>
-        </li>)}</ul>
-      </details>}
+      {!value.crm_intake_only && value.status !== "cancelado" && <SchoolActivation value={value} disabled={archived} onReload={onReload} onBusy={onBusy} onEditing={onEditing}/>}
       <details className={block}>
         <summary className="cursor-pointer text-sm font-semibold text-foreground">Estrutura da escola</summary>
         <p className="text-sm text-muted-foreground">{value.estrutura_conferida_em ? "Estrutura conferida" : "Estrutura por conferir"}{value.ano_letivo ? ` · ${value.ano_letivo}` : ""}</p>

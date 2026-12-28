@@ -322,7 +322,7 @@ async function buildPautaAnualBase({
 
   const { data: escola } = await supabase
     .from("escolas")
-    .select("nome")
+    .select("nome,logo_url")
     .eq("id", escolaId)
     .maybeSingle()
 
@@ -389,6 +389,8 @@ async function buildPautaAnualBase({
     metadata: {
       provincia: "—",
       escola: escola?.nome ?? "Escola",
+      escolaId,
+      logoUrl: escola?.logo_url ?? null,
       anoLectivo: turma.ano_letivo ? String(turma.ano_letivo) : "—",
       turma: turma.nome ?? "Turma",
       curso: cursoNome,

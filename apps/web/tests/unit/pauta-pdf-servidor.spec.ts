@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDict, PDFDocument, PDFName } from 'pdf-lib'
 import { PAUTA_ROWS_PER_PAGE, renderPautaAnualPdf, renderPautaGeralPdf } from '../../src/lib/pedagogico/pauta-pdf'
 import type { PautaGeralPayload } from '../../src/lib/pedagogico/pauta-geral-types'
 import type { PautaAnualPayload } from '../../src/lib/pedagogico/pauta-anual-types'
@@ -115,6 +115,59 @@ describe('pautas no servidor com pdf-lib', () => {
   it('sem alunos continua a gerar uma página', async () => {
     await verificarA3(await renderPautaGeralPdf(payloadGeral(0)), 1)
     await verificarA3(await renderPautaAnualPdf(payloadAnual(0)), 1)
+  })
+
+  it('inclui o logótipo canónico da escola na pauta trimestral, conferência, modelo e anual', async (t) => {
+    const schoolId = '11111111-1111-4111-8111-111111111111'
+    const origin = 'https://storage.example.test'
+    const logoUrl = origin + '/storage/v1/object/public/school-branding/escolas/' + schoolId + '/logo/brand.png'
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAIAAAAUMWhjAAAAJklEQVR4nGOUz7ZmoCVgoqnpoxaMWjBqwagFoxaMWjBqwagFVAMA4ZMA9cqAG1EAAAAASUVORK5CYII=', 'base64')
+    const priorPublic = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const priorServer = process.env.SUPABASE_URL
+    process.env.NEXT_PUBLIC_SUPABASE_URL = origin
+    process.env.SUPABASE_URL = origin
+    let calls = 0
+    t.mock.method(globalThis, 'fetch', async (input: URL | RequestInfo, options?: RequestInit) => {
+      calls++
+      assert.equal(String(input), logoUrl)
+      assert.equal(options?.redirect, 'manual')
+      assert.equal(options?.credentials, 'omit')
+      return new Response(png, { headers: { 'content-type': 'image/png' } })
+    })
+    const checkLogo = async (bytes: Uint8Array, pages: number) => {
+      const doc = await PDFDocument.load(bytes)
+      assert.equal(doc.getPageCount(), pages)
+      for (const page of doc.getPages()) {
+        const objects = page.node.Resources()?.lookupMaybe(PDFName.of('XObject'), PDFDict)
+        assert.ok(objects?.keys().length, 'logótipo embutido em todas as páginas')
+      }
+    }
+    try {
+      const geral = payloadGeral(60)
+      geral.metadata = { ...geral.metadata, escolaId: schoolId, logoUrl }
+      await checkLogo(await renderPautaGeralPdf(geral), 4)
+      for (const documentMode of ['conference', 'model'] as const) {
+        const payload = payloadGeral(documentMode === 'model' ? 0 : 19)
+        payload.metadata = { ...payload.metadata, escolaId: schoolId, logoUrl, documentMode }
+        await checkLogo(await renderPautaGeralPdf(payload), documentMode === 'model' ? 1 : 2)
+      }
+      const anual = payloadAnual(60)
+      anual.metadata = { ...anual.metadata, escolaId: schoolId, logoUrl }
+      await checkLogo(await renderPautaAnualPdf(anual), 4)
+      assert.equal(calls, 4, 'um único pedido de imagem por documento, não por página')
+
+      // A URL adulterada nunca pode fazer o Worker pedir o logo de outra escola.
+      geral.metadata.logoUrl = logoUrl.replace(schoolId, '22222222-2222-4222-8222-222222222222')
+      const doc = await PDFDocument.load(await renderPautaGeralPdf(geral))
+      assert.equal(calls, 4)
+      assert.equal(doc.getPageCount(), 4)
+      assert.equal(doc.getPage(0).node.Resources()?.lookupMaybe(PDFName.of('XObject'), PDFDict)?.keys().length ?? 0, 0)
+    } finally {
+      if (priorPublic === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL
+      else process.env.NEXT_PUBLIC_SUPABASE_URL = priorPublic
+      if (priorServer === undefined) delete process.env.SUPABASE_URL
+      else process.env.SUPABASE_URL = priorServer
+    }
   })
 
   it('servidor das pautas sem React-PDF nem processador nativo', () => {

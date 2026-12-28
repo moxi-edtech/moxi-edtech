@@ -60,6 +60,12 @@ on:
       - 'apps/web/src/components/institutional-access/**'
       - 'apps/web/scripts/visual/institutional-access.mjs'
       - 'apps/web/scripts/visual/crm-super-admin.mjs'
+      - 'apps/web/scripts/visual/crm-activation.mjs'
+      - 'apps/web/src/components/super-admin/ActivationSteps.tsx'
+      - 'apps/web/src/components/super-admin/SchoolActivation.tsx'
+      - 'apps/web/src/components/super-admin/ProvisionSchool.tsx'
+      - 'apps/web/src/components/super-admin/LeadStageControl.tsx'
+      - 'apps/web/src/components/super-admin/WhatsappLink.tsx'
       - 'apps/web/scripts/visual/crm-school-intake.mjs'
       - 'apps/web/src/components/onboarding/SchoolIntakeForm.tsx'
       - 'apps/web/src/components/super-admin/SchoolIntakeReview.tsx'
@@ -138,6 +144,11 @@ jobs:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
           CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
         run: node apps/web/scripts/visual/crm-super-admin.mjs
+      - name: CRM stage, manual steps and school preparation inside the fiche (synthetic)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+          CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
+        run: node apps/web/scripts/visual/crm-activation.mjs
       - name: School portal structured intake and admin review (synthetic)
         env:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs

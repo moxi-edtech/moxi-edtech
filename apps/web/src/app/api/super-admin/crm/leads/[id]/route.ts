@@ -55,7 +55,7 @@ export async function GET(_req: Request,{params}:{params:Promise<{id:string}>}) 
   if(lead.data.onboarding_request_id){
     const requestId=lead.data.onboarding_request_id;
     // Validate the reciprocal binding before reading any request-scoped data.
-    const link=await db.from("onboarding_requests").select("id,status,crm_intake_only,updated_at,ano_letivo,estrutura_conferida_em,tracking_token,financeiro,condicoes_publicadas,cursos_curriculares,curso_personalizado,crm_lead_id,utilizadores").eq("id",requestId).eq("crm_lead_id",id).maybeSingle();
+    const link=await db.from("onboarding_requests").select("id,status,crm_intake_only,updated_at,ano_letivo,estrutura_conferida_em,estrutura_revisao_obrigatoria,escola_id,escola_nome,escola_nif,escola_provincia,tracking_token,financeiro,condicoes_publicadas,cursos_curriculares,curso_personalizado,crm_lead_id,utilizadores").eq("id",requestId).eq("crm_lead_id",id).maybeSingle();
     if(link.error||!link.data) implementationUnavailable=true;
     else {
       const [steps,documents]=await Promise.all([

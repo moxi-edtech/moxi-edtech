@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
+import { safeLogoData } from "../provas/branding";
 import {
   RODAPE_GEOMETRIA,
   linhasRodapeDocumento,
@@ -23,6 +24,8 @@ export type InstitutionalPdfOptions = {
     address?: string | null;
     contacts?: string | null;
     logoUrl?: string | null;
+    /** Already validated, bounded raster from the institutional storage reader. */
+    logoData?: string | null;
     fallbackLogoUrl?: string | null;
     validationBaseUrl?: string | null;
   };
@@ -109,6 +112,19 @@ async function embedSchoolLogo(
   pdfDoc: PDFDocument,
   school: InstitutionalPdfOptions["school"]
 ) {
+  const data = safeLogoData(school.logoData);
+  if (data) {
+    try {
+      const image = data.startsWith("data:image/png;")
+        ? await pdfDoc.embedPng(data)
+        : data.startsWith("data:image/jpeg;")
+          ? await pdfDoc.embedJpg(data)
+          : null;
+      if (image) return { image, sourceUrl: null };
+    } catch {
+      console.warn("[pdf] validated institutional raster could not be embedded");
+    }
+  }
   const candidates = [school.logoUrl, school.fallbackLogoUrl]
     .map((value) => value?.trim() || null)
     .filter((value, index, list): value is string => Boolean(value) && list.indexOf(value) === index);
@@ -178,11 +194,11 @@ export async function createInstitutionalPdf({
   const centrado = (p: any, texto: string, y: number, size: number, fonte: any, color: any) =>
     p.drawText(texto, { x: (width - fonte.widthOfTextAtSize(texto, size)) / 2, y, size, font: fonte, color });
 
+  const embeddedLogo = await embedSchoolLogo(pdfDoc, school);
   const drawHeader = async (p: any) => {
-    const embeddedLogo = await embedSchoolLogo(pdfDoc, school);
     let headerY = height - margin - 8;
     if (embeddedLogo) {
-      const scale = 42 / embeddedLogo.image.height;
+      const scale = Math.min(42 / embeddedLogo.image.height, 130 / embeddedLogo.image.width);
       const logoDims = embeddedLogo.image.scale(scale);
       headerY -= logoDims.height - 8;
       p.drawImage(embeddedLogo.image, {
@@ -231,7 +247,14 @@ export async function createInstitutionalPdf({
     const topY = height - CABECALHO_GEOMETRIA.top;
     const natureza = cabecalhoLinhas.natureza.toUpperCase();
     let continuacao = `${[escolaCanonica, title].filter(Boolean).join(" • ")} (continuação)`;
-    const maxContinuacao = right - left;
+    const compactLogo = school.logoData && embeddedLogo;
+    const maxContinuacao = right - left - (compactLogo ? 68 : 0);
+    if (compactLogo) {
+      const dims = compactLogo.image.scale(Math.min(20 / compactLogo.image.height, 28 / compactLogo.image.width));
+      p.drawImage(compactLogo.image, {
+        x: left, y: topY - 22, width: dims.width, height: dims.height,
+      });
+    }
     while (continuacao.length > 1 && boldFont.widthOfTextAtSize(continuacao, 7.5) > maxContinuacao) {
       continuacao = continuacao.slice(0, -2).trimEnd() + "…";
     }
@@ -254,8 +277,8 @@ export async function createInstitutionalPdf({
       });
     }
     p.drawLine({
-      start: { x: left, y: topY - 25 },
-      end: { x: right, y: topY - 25 },
+      start: { x: left, y: topY - (cabecalhoLinhas.contexto ? 34 : 25) },
+      end: { x: right, y: topY - (cabecalhoLinhas.contexto ? 34 : 25) },
       thickness: 0.5,
       color: rgb(0.796, 0.835, 0.882),
     });
