@@ -5,17 +5,27 @@ import { onboardingAdminPath } from "./school-links";
 export const crmEmailKinds = ["message", "intake", "intake_correction", "document", "document_approved", "document_correction"] as const;
 export type CrmEmailKind = typeof crmEmailKinds[number];
 export type CrmEmailSide = "school" | "klasse";
-export const crmEmailClaim = z.object({
+const commonClaim = z.object({
   id: z.string().uuid(),
-  onboarding_id: z.string().uuid(),
   recipient_side: z.enum(["school", "klasse"]),
-  kinds: z.array(z.enum(crmEmailKinds)).min(1).max(6),
   locked_by: z.string().uuid(),
   recipient_hash: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   attempts: z.number().int().min(1).max(5),
   max_attempts: z.number().int().min(1).max(5),
   created_at: z.string(),
 });
+export const crmEmailClaim = z.union([
+  commonClaim.extend({
+    onboarding_id: z.string().uuid(),
+    marketing_lead_id: z.null().optional(),
+    kinds: z.array(z.enum(crmEmailKinds)).min(1).max(6),
+  }),
+  commonClaim.extend({
+    onboarding_id: z.null(),
+    marketing_lead_id: z.string().uuid(),
+    kinds: z.tuple([z.literal("lead_received")]),
+  }),
+]);
 export function crmRecipient(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const email = value.trim().toLowerCase();
@@ -78,4 +88,20 @@ export function crmEmailWithinDispatchWindow(createdAt: string, activatedAt: num
   if (!Number.isFinite(created) || created < activatedAt || created > now) return "CRM_EMAIL_BEFORE_ACTIVATION";
   if (now - created > 20 * 60 * 60 * 1000) return "CRM_EMAIL_RETRY_WINDOW_EXPIRED";
   return null;
+}
+
+export function crmCommercialEmailContent(side: CrmEmailSide): ReturnType<typeof crmEmailContent> {
+  const school = side === "school";
+  const title = school ? "Recebemos o seu pedido" : "Novo pedido comercial";
+  return {
+    subject: "KLASSE · " + title,
+    title, previewText: title, centroNome: "",
+    logoUrl: "https://klasse.ao/static/klasse-logo.png",
+    message: school
+      ? "Obrigado pelo seu interesse no KLASSE. Recebemos o seu pedido. A nossa equipa entrará em contacto para dar seguimento."
+      : "Foi recebido um novo pedido de demonstração ou diagnóstico no CRM. Consulte a ficha comercial para dar seguimento.",
+    actionUrl: school ? null : "https://app.klasse.ao/super-admin/analise/comercial",
+    actionLabel: "Consultar CRM",
+    omitAction: school,
+  };
 }
