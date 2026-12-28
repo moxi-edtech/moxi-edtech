@@ -37,8 +37,8 @@ export function DemoRequest(){
    {done?<div className="rounded-2xl border border-emerald-200 bg-white p-6 shadow-sm"><h2 className="text-2xl font-bold">Pedido recebido.</h2><p className="mt-2">A nossa equipa entrará em contacto para combinar a demonstração.</p><a className="btn-p mt-5" href="https://wa.me/244933349106?text=Ol%C3%A1%21%20J%C3%A1%20solicitei%20uma%20demonstra%C3%A7%C3%A3o%20do%20KLASSE">Continuar no WhatsApp</a></div>:
     <form onSubmit={submit} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
       <h2 className="text-2xl font-bold text-slate-900">Solicitar demonstração</h2>
-      <label className="block space-y-1 text-sm font-semibold">Nome<input className={input} name="nome" autoComplete="name" required minLength={2} maxLength={120}/></label>
-      <label className="block space-y-1 text-sm font-semibold">Escola ou colégio<input className={input} name="escola" autoComplete="organization" required minLength={2} maxLength={160}/></label>
+      <label className="block space-y-1 text-sm font-semibold">O seu nome<input className={input} name="nome" autoComplete="name" required minLength={2} maxLength={120}/></label>
+      <label className="block space-y-1 text-sm font-semibold">Nome da escola ou colégio<input className={input} name="escola" placeholder="Ex.: Colégio Horizonte" autoComplete="organization" required minLength={2} maxLength={160}/></label>
       <div className="grid gap-4 sm:grid-cols-2">
        <label className="block space-y-1 text-sm font-semibold">Tipo de escola<select className={input} name="segmento" required defaultValue=""><option value="" disabled>Seleccione</option>{SCHOOL_TYPES.map(t=><option key={t.value} value={t.value}>{t.label}</option>)}</select></label>
        <label className="block space-y-1 text-sm font-semibold">Número de alunos<select className={input} name="alunos" required defaultValue=""><option value="" disabled>Seleccione</option>{STUDENT_BANDS.map(b=><option key={b.value} value={b.value}>{b.label}</option>)}</select></label>

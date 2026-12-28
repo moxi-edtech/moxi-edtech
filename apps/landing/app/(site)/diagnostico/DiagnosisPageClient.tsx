@@ -124,9 +124,9 @@ export function DiagnosisPageClient() {
             <form className={s.form} onSubmit={submit} onChange={(e) => { const field = e.target as unknown as HTMLInputElement; contact.current[field.name] = field.value }}>
               <h2>Quer ver isto com a nossa equipa?</h2>
               <p>Recebemos as suas respostas e ligamos já a saber por onde começar.</p>
-              <label>Nome<input name="nome" defaultValue={contact.current.nome} autoComplete="name" required minLength={2} maxLength={120} /></label>
-              <label>Escola ou colégio<input name="escola" defaultValue={contact.current.escola} autoComplete="organization" required minLength={2} maxLength={160} /></label>
-              <label>Alunos
+              <label>O seu nome<input name="nome" defaultValue={contact.current.nome} autoComplete="name" required minLength={2} maxLength={120} /></label>
+              <label>Nome da escola ou colégio<input name="escola" placeholder="Ex.: Colégio Horizonte" defaultValue={contact.current.escola} autoComplete="organization" required minLength={2} maxLength={160} /></label>
+              <label>Número de alunos
                 <select name="alunos" required defaultValue={contact.current.alunos ?? ''}>
                   <option value="" disabled>Seleccione</option>
                   {STUDENT_BANDS.map((band) => <option key={band.value} value={band.value}>{band.label}</option>)}

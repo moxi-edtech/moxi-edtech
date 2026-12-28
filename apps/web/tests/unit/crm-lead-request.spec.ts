@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mergeRelatedLeads, phoneKey, readLeadRequest } from "../../src/lib/crm/lead-request";
 
 test("Google click and qualification are shown; unknown or absent values stay unknown", () => {
-  const full = readLeadRequest({ origem: "demonstracao", created_at: "2026-12-28T10:00:00Z", metadata_json: { utm: { gclid: "x", gad_campaignid: "7" }, perfil: { segmento: "privada", provincia: "Luanda", alunos_faixa: "101 a 500" } } });
+  const full = readLeadRequest({ origem: "demonstracao", created_at: "2026-12-28T10:00:00Z", metadata_json: { utm: { gclid: "x", gad_campaignid: "7" }, perfil: { segmento: "privada", provincia: "Luanda", alunos_faixa: "601 a 1500" } } });
   assert.equal(full?.canal, "Google Ads");
   assert.equal(full?.campanha, "7");
   assert.equal(full?.segmento_label, "Privada");

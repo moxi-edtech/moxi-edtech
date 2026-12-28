@@ -1,10 +1,10 @@
 // Perguntas de qualificação dos pedidos comerciais. Partilhado pelo formulário e pela API.
-// O valor numérico é a estimativa gravada em crm_leads.alunos_estimados; a faixa segue no perfil.
+// Faixas iguais à capacidade dos planos em data/landing.ts (Essencial, Profissional, Premium).
+// O valor é o limite da faixa, gravado em crm_leads.alunos_estimados; a faixa escolhida segue no perfil.
 export const STUDENT_BANDS = [
-  { value: 100, label: 'Até 100' },
-  { value: 300, label: '101 a 500' },
-  { value: 800, label: '501 a 1000' },
-  { value: 1500, label: 'Mais de 1000' },
+  { value: 600, label: 'Até 600' },
+  { value: 1500, label: '601 a 1500' },
+  { value: 1501, label: 'Mais de 1500' },
 ] as const
 export const SCHOOL_TYPES = [
   { value: 'privada', label: 'Privada' },

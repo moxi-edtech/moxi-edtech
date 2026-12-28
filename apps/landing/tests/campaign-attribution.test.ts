@@ -20,6 +20,6 @@ test('campaign follows internal links only, and never overrides or adds personal
 })
 test('campaign ID from Google is stored', () => assert.deepEqual(campaignMetadata({ gad_campaignid: '7', gad_source: '5' }), { gad_campaignid: '7', gad_source: '5' }))
 test('profile keeps known answers only and never rejects the lead', () => {
-  assert.deepEqual(leadProfile({ segmento: 'publica', cargo: 'Direcção', provincia: 'Moxico Leste', alunos: '1500' }), { segmento: 'publica', cargo: 'Direcção', provincia: 'Moxico Leste', alunos_faixa: 'Mais de 1000' })
+  assert.deepEqual(leadProfile({ segmento: 'publica', cargo: 'Direcção', provincia: 'Moxico Leste', alunos: '1501' }), { segmento: 'publica', cargo: 'Direcção', provincia: 'Moxico Leste', alunos_faixa: 'Mais de 1500' })
   assert.deepEqual(leadProfile({ segmento: 'x', cargo: '', provincia: 3, alunos: 120 }), {})
 })
