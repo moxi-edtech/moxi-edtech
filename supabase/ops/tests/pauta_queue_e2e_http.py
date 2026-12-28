@@ -147,6 +147,9 @@ try:
  assert any(p["id"]==period for p in periods["periodos"]), "real period reader"
  class_list=json_result(request_app("/api/secretaria/documentos-oficiais/turmas?escola_id="+school+"&ano_letivo_id="+year+"&trimestre=1",cookie),200)
  assert classes[0] in {t["id"] for t in class_list["items"]} and outside not in {t["id"] for t in class_list["items"]}, "real scoped class list"
+ assert next(t for t in class_list["items"] if t["id"]==classes[0])["pendencias"]==1, "pending NPT must be visible in real V2 class list"
+ pending=json_result(request_app("/api/secretaria/documentos-oficiais/turmas/"+classes[0]+"/pendencias?ano_letivo_id="+year+"&trimestre=1",cookie),200)
+ assert len(pending["items"])==1 and pending["items"][0]["tipo"]=="NPT" and pending["items"][0]["pendentes"]==1, "real pending subject scope"
  subprocess.run(["node",os.path.join(os.environ["GITHUB_WORKSPACE"],"supabase/ops/tests/pauta_queue_e2e_browser.mjs")],
   input=json.dumps({"app":app,"school":school,"slug":scope[0]["slug"],"year":year,"period":period,"turma":classes[0],"label":label,"cookie":cookie}),
   text=True,check=True)
