@@ -20,11 +20,22 @@ Homologação, escola sintética Alfa, duas turmas #840 CEJ vazias e notas sint�
 
 Reprodução: `node scripts/qa/pedagogical-class-organization-notes.mjs --parity-sql=/path/to/reviewed-946-live-defs.sql` gera SQL de rollback para homologação, com #948 ainda não instalada. Confirmar escola sintética e ausência de dados antes de executar.
 
+## Extensão: lote com notas e títulos liquidados (28/12)
+
+- Prévia de todos os membros com revisão agregada; detalhe das revisões é privado. Locks de turmas, matrículas, avaliações, títulos e conclusões tomados antes de confirmar. O escritor canónico executa os membros num único RPC, não em pedidos separados; qualquer recusa reverte todos.
+- Revalidação de conclusões uma vez, depois da última transferência. Notas no mesmo curso/classe actualizadas em conjunto por matrícula; verificação de IDs/valores e archive permanece obrigatória. A chamada directa de replay da organização não devolve informação financeira.
+- Títulos com status pago/isento/cancelado mantêm toda a linha original (incluindo turma histórica); pendentes não podem mudar o preço/tabela no mesmo curso/classe. Obrigações abertas protegidas ou parcialmente pagas continuam bloqueadas. Teste de título sintético pago preservou a linha inteira e as oito notas, com rollback.
+- QA de 8 alunos/64 notas: 1,422 s, 4 mini-pautas de destino revalidadas para 9 alunos; falha sintética no segundo aluno reverteu o primeiro e todos os restantes.
+- QA de 40 alunos/320 notas: 6,575 s antes da optimização, 5,221 s depois.
+- QA de 62 alunos/1116 notas (maior turma activa observada em produção: 62; maior volume de notas observado: 1100): 10,450 s, nove mini-pautas do destino para 63 alunos, nove conclusões da origem removidas do conjunto actual, todos os IDs/valores preservados. Recusa injectada no segundo aluno provou atomicidade. Nenhum efeito persistente.
+- Authenticator/authenticated têm statement_timeout=8s. Excepção candidata exclusiva ao RPC de execução: 25s, lock_timeout 3s, limite de 80 alunos/1600 notas para revisão assistida. Não houve alteração de timeout global. Precisa prova HTTP PostgREST/Cloudflare com a configuração instalada; SQL rollback não comprova comportamento do gateway.
+- Reproduzir com `scripts/qa/pedagogical-class-organization-batch-notes.mjs` e `scripts/qa/pedagogical-class-organization-paid-notes.mjs`. Homologação utiliza definições instaladas em produção de #946 e pauta_components_v2 somente durante a transação de teste.
+
 ## Bloqueadores de encerramento (P0)
 1. Transferência com frequência/exames/outras evidências: modelar vigência da matrícula e preservar evento por turma e data; reconciliar leitores de histórico e totais. Não mover as presenças históricas artificialmente.
-2. Lote com notas: prévia por aluno, locks determinísticos, atomicidade integral, revalidação de conclusões uma vez por turma/período; homologar turma inteira com volume real e testar reverter todos em caso de falha.
+2. Lote com notas: prova SQL de volume real e atomicidade concluída; falta HTTP/browser e concorrência real em duas sessões.
 3. Retificação de classe com histórico: distinguir correção administrativa de progressão; historicizar as evidências sem transferir notas automaticamente entre classes; simular financeiro e demonstrar paridade.
-4. Títulos protegidos/pagos e pautas oficiais: preservar artefactos emitidos e obrigações, não cancelar nem alterar por conveniência; estabelecer fluxo de revisão. A extensão continua a bloquear estes casos.
+4. Títulos liquidados simples: provados por SQL; títulos abertos protegidos, pagamentos em processamento, frequência e pautas oficiais continuam bloqueados. Preservar artefactos emitidos, sem cancelar ou alterar por conveniência.
 5. Destino sem avaliações equivalentes: resolver materialização canónica da avaliação (não fabricar equivalência); testar indisponibilidade e concorrência.
 6. QA autenticado de interface, três perfis, evidências antes/depois dos leitores (ficha, lista, pauta, portal docente/aluno), isolamento entre escolas, carga e CI do HEAD.
 Não fechar #948 nem ativar em produção como se os seis critérios tivessem passado.

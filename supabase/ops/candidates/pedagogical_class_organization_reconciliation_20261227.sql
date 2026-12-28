@@ -1,5 +1,5 @@
 -- Candidate: deploy only after #946 and #948, with exact predecessor checks.
--- Same-class individual note reconciliation; other historical domains stay guarded.
+-- Same-class individual and atomic whole-class note reconciliation; other historical domains stay guarded.
 BEGIN;
 DO $preflight$ BEGIN
  IF md5(pg_get_functiondef('internal.course_transfer_plan_v1(uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM '5f4b3dfe0448c81493a992fc26fe256c'
@@ -65,7 +65,7 @@ BEGIN
   SELECT count(*) INTO expected FROM public.notas WHERE escola_id=p_school AND matricula_id=m.id;
   SELECT coalesce(jsonb_agg(to_jsonb(g) ORDER BY g.note_id),'[]'::jsonb) INTO grades
     FROM internal.course_transfer_grade_map_v1(p_school,m.id,d.id) g;
-  IF jsonb_array_length(grades)<>expected OR expected=0
+  IF jsonb_array_length(grades)<>expected
     THEN blockers:=array_append(blockers,'notas_sem_vinculo_ou_sem_evidencia'); END IF;
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(grades) g WHERE g->>'disposition' NOT IN ('history_only','equivalent'))
     OR EXISTS(SELECT 1 FROM jsonb_array_elements(grades) g WHERE g->>'target_assessment' IS NOT NULL
@@ -88,8 +88,9 @@ BEGIN
     THEN blockers:=array_append(blockers,'conclusao_periodo_fechado'); END IF;
   IF EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds WHERE escola_id=p_school AND matricula_id=m.id)
     OR EXISTS(SELECT 1 FROM public.mensalidades WHERE escola_id=p_school AND matricula_id=m.id
-       AND (status NOT IN('pendente','atrasado') OR valor_pago_total IS DISTINCT FROM 0
-         OR fiscal_documento_id IS NOT NULL OR turma_id IS DISTINCT FROM s.id))
+       AND (status IS NULL OR status NOT IN('pendente','atrasado','pago','isento','cancelado')
+         OR (status IN('pendente','atrasado') AND (valor_pago_total IS DISTINCT FROM 0
+           OR fiscal_documento_id IS NOT NULL OR turma_id IS DISTINCT FROM s.id))))
     THEN blockers:=array_append(blockers,'revisao_financeira_necessaria'); END IF;
   SELECT count(*) INTO finance_count FROM public.mensalidades WHERE escola_id=p_school AND matricula_id=m.id;
   -- Fingerprint is a revision, not a credential; all data re-read by writer under locks.
@@ -105,7 +106,7 @@ BEGIN
            JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=p_school
            JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_school
          WHERE a.escola_id=p_school AND td.turma_id IN(s.id,d.id) AND a.ano_letivo=m.ano_letivo),
-       'conclusions',completions,'occupancy',dest_count,'fees',(SELECT jsonb_agg(to_jsonb(mn) ORDER BY mn.id) FROM public.mensalidades mn WHERE mn.escola_id=p_school AND mn.matricula_id=m.id))::text));
+       'conclusions',completions,'fees',(SELECT jsonb_agg(to_jsonb(mn) ORDER BY mn.id) FROM public.mensalidades mn WHERE mn.escola_id=p_school AND mn.matricula_id=m.id))::text));
 END $function$
 ;
 REVOKE ALL ON FUNCTION internal.course_transfer_plan_v1(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
@@ -121,7 +122,7 @@ DECLARE
   archive_id uuid; old_notes jsonb; old_fees jsonb; new_fees jsonb;
   finance_evidence jsonb; v_result jsonb; receipts jsonb:='[]'; note_count int;
   n_equiv int:=0; n_hist int:=0; n_rows int; result_pauta jsonb; errmsg text;
-  organization_move boolean:=false;
+  organization_move boolean:=false; organization_batch boolean:=false;
   reason text:=nullif(btrim(p_motivo),''); course_before uuid; class_before uuid;
 BEGIN
   IF NOT coalesce(internal.course_transfer_actor_v1(p_escola_id),false)
@@ -131,11 +132,17 @@ BEGIN
   SELECT * INTO m FROM public.matriculas WHERE escola_id=p_escola_id AND id=p_matricula_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'Matrícula não encontrada' USING ERRCODE='P0002'; END IF;
   s_id:=m.turma_id;
-  organization_move:=EXISTS(SELECT 1 FROM klasse_private.class_organization_nonce_v1 n WHERE n.tx=txid_current() AND n.actor=auth.uid() AND n.school=p_escola_id AND n.source=s_id AND n.target=p_turma_destino_id AND n.kind='individual');
+  organization_move:=EXISTS(SELECT 1 FROM klasse_private.class_organization_nonce_v1 n WHERE n.tx=txid_current() AND n.actor=auth.uid() AND n.school=p_escola_id AND n.source=s_id AND n.target=p_turma_destino_id AND n.kind IN ('individual','batch'));
+  organization_batch:=organization_move AND EXISTS(SELECT 1 FROM klasse_private.class_organization_nonce_v1 n WHERE n.tx=txid_current() AND n.actor=auth.uid() AND n.school=p_escola_id AND n.source=s_id AND n.target=p_turma_destino_id AND n.kind='batch');
   IF organization_move THEN PERFORM klasse_private.class_organization_assert_scope(p_escola_id,s_id,p_turma_destino_id,m.session_id,m.aluno_id); END IF;
   SELECT * INTO prev FROM internal.course_transfer_reviews_v1
     WHERE escola_id=p_escola_id AND matricula_id=p_matricula_id AND revision=p_revision;
   IF FOUND THEN
+    -- Class organization returns only its academic projection, never the
+    -- underlying writer's financial result on a direct replay.
+    IF EXISTS(SELECT 1 FROM public.turmas a JOIN public.turmas b ON b.escola_id=a.escola_id AND b.id=prev.target_turma_id
+      WHERE a.escola_id=p_escola_id AND a.id=prev.source_turma_id AND a.curso_id=b.curso_id AND a.classe_id=b.classe_id)
+    THEN RAISE EXCEPTION 'Revisão de organização já utilizada' USING ERRCODE='40001'; END IF;
     IF prev.target_turma_id IS DISTINCT FROM p_turma_destino_id OR m.turma_id IS DISTINCT FROM p_turma_destino_id
        OR prev.result IS NULL OR NOT coalesce(cc_security.allowed_turma(p_escola_id,prev.source_turma_id,m.ano_letivo),false)
        OR NOT coalesce(cc_security.allowed_turma(p_escola_id,prev.target_turma_id,m.ano_letivo),false)
@@ -213,10 +220,14 @@ BEGIN
   -- a separately reviewed financial plan, not a false academic success.
   IF EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds WHERE escola_id=p_escola_id AND matricula_id=m.id)
     OR EXISTS(SELECT 1 FROM public.mensalidades WHERE escola_id=p_escola_id AND matricula_id=m.id
-       AND (status NOT IN('pendente','atrasado') OR valor_pago_total IS DISTINCT FROM 0
-         OR fiscal_documento_id IS NOT NULL OR turma_id IS DISTINCT FROM s_id))
+       AND (CASE WHEN organization_move THEN
+          status IS NULL OR status NOT IN('pendente','atrasado','pago','isento','cancelado')
+          OR (status IN('pendente','atrasado') AND (valor_pago_total IS DISTINCT FROM 0
+            OR fiscal_documento_id IS NOT NULL OR turma_id IS DISTINCT FROM s_id))
+        ELSE status NOT IN('pendente','atrasado') OR valor_pago_total IS DISTINCT FROM 0
+          OR fiscal_documento_id IS NOT NULL OR turma_id IS DISTINCT FROM s_id END))
   THEN RAISE EXCEPTION 'Existem títulos protegidos; concilie o financeiro primeiro' USING ERRCODE='23514'; END IF;
-  SELECT coalesce(jsonb_agg(to_jsonb(mn)-ARRAY['turma_id','tabela_id','updated_at','updated_by'] ORDER BY mn.id),'[]') INTO old_fees
+  SELECT coalesce(jsonb_agg(CASE WHEN organization_move AND mn.status IN('pago','isento','cancelado') THEN to_jsonb(mn) WHEN organization_move THEN to_jsonb(mn)-ARRAY['turma_id','updated_at','updated_by'] ELSE to_jsonb(mn)-ARRAY['turma_id','tabela_id','updated_at','updated_by'] END ORDER BY mn.id),'[]') INTO old_fees
     FROM public.mensalidades mn WHERE escola_id=p_escola_id AND matricula_id=m.id;
 
   -- All originals and their academic references are captured before any
@@ -245,6 +256,13 @@ BEGIN
     AND actor_id=actor AND turma_origem_id=s_id AND turma_destino_id=p_turma_destino_id;
 
   -- Modify only canonical assessment reference, never the grade's value.
+  IF organization_move THEN
+    UPDATE public.notas n SET avaliacao_id=(g.value->>'target_assessment')::uuid
+      FROM jsonb_array_elements(plan->'grades') g(value)
+      WHERE n.escola_id=p_escola_id AND n.matricula_id=m.id AND n.id=(g.value->>'note_id')::uuid
+        AND n.avaliacao_id=(g.value->>'source_assessment')::uuid AND g.value->>'disposition'='equivalent';
+    GET DIAGNOSTICS n_equiv=ROW_COUNT;
+  ELSE
   FOR entry IN SELECT value FROM jsonb_array_elements(plan->'grades') ORDER BY value->>'note_id' LOOP
     IF entry->>'disposition'='equivalent' THEN
       UPDATE public.notas SET avaliacao_id=(entry->>'target_assessment')::uuid
@@ -262,6 +280,7 @@ BEGIN
     ELSE RAISE EXCEPTION 'Equivalência não decidida' USING ERRCODE='23514'; END IF;
     IF n_rows<>1 THEN RAISE EXCEPTION 'Nota alterada durante reconciliação' USING ERRCODE='40001'; END IF;
   END LOOP;
+  END IF;
   SELECT count(*) INTO note_count FROM public.notas WHERE escola_id=p_escola_id AND matricula_id=m.id;
   IF note_count<>n_equiv OR n_equiv<>(plan->>'equivalent_count')::int OR n_hist<>(plan->>'history_only_count')::int
     OR EXISTS(SELECT 1 FROM jsonb_array_elements(old_notes) e
@@ -275,6 +294,9 @@ BEGIN
   -- Reuse the canonical completion writer and recompute from the current
   -- eligible roster and required components. Old receipts remain archived;
   -- if genuinely incomplete, leave the current receipt absent, not stale.
+  -- In a reviewed whole-class transaction, keep original receipts unchanged
+  -- until the last roster mutation; the last call revalidates once, atomically.
+  IF NOT organization_batch OR NOT EXISTS(SELECT 1 FROM public.matriculas e WHERE e.escola_id=p_escola_id AND e.turma_id=s_id AND e.session_id=m.session_id AND e.ativo AND e.status='ativo') THEN
   FOR entry IN SELECT value FROM jsonb_array_elements(plan->'conclusions') ORDER BY value->>'id' LOOP
     DELETE FROM public.pauta_conclusoes WHERE escola_id=p_escola_id AND id=(entry->>'id')::uuid
       AND turma_disciplina_id=(entry->>'turma_disciplina_id')::uuid AND periodo_letivo_id=(entry->>'periodo_letivo_id')::uuid;
@@ -291,13 +313,14 @@ BEGIN
       receipts:=receipts||jsonb_build_array(jsonb_build_object('previous_id',entry->>'id','status','pendente','reason',errmsg));
     END;
   END LOOP;
+  END IF;
 
   SELECT * INTO after_m FROM public.matriculas WHERE escola_id=p_escola_id AND id=m.id;
   IF after_m.turma_id IS DISTINCT FROM p_turma_destino_id
     OR (to_jsonb(after_m)-ARRAY['turma_id','numero_chamada','updated_at','updated_by']) IS DISTINCT FROM
        (to_jsonb(m)-ARRAY['turma_id','numero_chamada','updated_at','updated_by'])
   THEN RAISE EXCEPTION 'Identidade ou contexto financeiro da matrícula alterado' USING ERRCODE='23514'; END IF;
-  SELECT coalesce(jsonb_agg(to_jsonb(mn)-ARRAY['turma_id','tabela_id','updated_at','updated_by'] ORDER BY mn.id),'[]') INTO new_fees
+  SELECT coalesce(jsonb_agg(CASE WHEN organization_move AND mn.status IN('pago','isento','cancelado') THEN to_jsonb(mn) WHEN organization_move THEN to_jsonb(mn)-ARRAY['turma_id','updated_at','updated_by'] ELSE to_jsonb(mn)-ARRAY['turma_id','tabela_id','updated_at','updated_by'] END ORDER BY mn.id),'[]') INTO new_fees
     FROM public.mensalidades mn WHERE escola_id=p_escola_id AND matricula_id=m.id;
   SELECT details INTO finance_evidence FROM public.audit_logs WHERE escola_id=p_escola_id AND entity_id=m.id::text
     AND action='MATRICULA_FINANCEIRO_SINCRONIZADO' AND details->>'txid'=txid_current()::text
@@ -306,7 +329,7 @@ BEGIN
   IF old_fees IS DISTINCT FROM new_fees OR finance_evidence IS NULL
     OR coalesce((finance_evidence->>'pendentes_protegidas')::int,-1)<>0
     OR coalesce((finance_evidence->>'ajuste_total')::numeric,1)<>0
-    OR EXISTS(SELECT 1 FROM public.mensalidades WHERE escola_id=p_escola_id AND matricula_id=m.id AND turma_id IS DISTINCT FROM p_turma_destino_id)
+    OR EXISTS(SELECT 1 FROM public.mensalidades WHERE escola_id=p_escola_id AND matricula_id=m.id AND turma_id IS DISTINCT FROM p_turma_destino_id AND (NOT organization_move OR status NOT IN('pago','isento','cancelado')))
   THEN RAISE EXCEPTION 'Financeiro não preservado; operação revertida' USING ERRCODE='23514'; END IF;
   v_result:=jsonb_build_object('ok',true,'id',archive_id,'matricula_id',m.id,'turma_destino_id',p_turma_destino_id,
     'equivalent_count',n_equiv,'history_only_count',n_hist,'original_count',jsonb_array_length(old_notes),
@@ -320,10 +343,10 @@ BEGIN
   RETURN v_result;
 END $function$
 ;
-CREATE OR REPLACE FUNCTION public.klasse_class_organization_preview_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text)
+CREATE FUNCTION klasse_private.class_organization_preview_plan_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $$
 DECLARE y public.anos_letivos%ROWTYPE; src public.turmas%ROWTYPE; dst public.turmas%ROWTYPE; m public.matriculas%ROWTYPE;
- v_items jsonb; academic_plan jsonb; v_revision text; v_n integer; v_count integer; v_occupied integer; v_evidence boolean:=false; v_blockers text[]:='{}'; v_year uuid:=p_year;
+ v_items jsonb; academic_plan jsonb; member_plan jsonb; member record; batch_revisions jsonb:='[]'; notes_total integer:=0; v_revision text; v_n integer; v_count integer; v_occupied integer; v_evidence boolean:=false; v_blockers text[]:='{}'; v_year uuid:=p_year;
 BEGIN
  IF NOT klasse_private.class_organization_allowed(p_school) THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='Operação académica indisponível.'; END IF;
  IF p_kind IS NULL OR p_kind NOT IN ('individual','class','batch') OR (p_student IS NULL)=(p_source IS NULL)
@@ -374,9 +397,29 @@ BEGIN
      AND coalesce((public.turma_transfer_academic_evidence_v1(e.id)->>'has_evidence')::boolean,true)) INTO v_evidence;
  ELSE v_evidence:=coalesce((public.turma_transfer_academic_evidence_v1(m.id)->>'has_evidence')::boolean,true);
  END IF;
+ IF v_evidence AND p_kind='batch' THEN
+   FOR member IN SELECT e.id FROM public.matriculas e WHERE e.escola_id=p_school AND e.session_id=y.id AND e.turma_id=src.id AND e.ativo AND e.status='ativo' ORDER BY e.id LOOP
+     member_plan:=internal.course_transfer_plan_v1(p_school,member.id,dst.id,true);
+     batch_revisions:=batch_revisions||jsonb_build_array(jsonb_build_object('id',member.id,'revision',member_plan->>'revision'));
+     notes_total:=notes_total+(member_plan->>'equivalent_count')::int;
+     IF v_count>80 OR notes_total>1600 THEN
+       v_blockers:=array_append(v_blockers,'O lote excede o volume homologado. Contacte a equipa para transferência integral assistida.');
+       EXIT;
+     END IF;
+     IF member_plan->'blockers' IS DISTINCT FROM '[]'::jsonb THEN
+       v_blockers:=array_append(v_blockers,'Há alunos com dependências académicas ou financeiras sem conciliação segura.');
+       EXIT;
+     END IF;
+   END LOOP;
+   IF jsonb_array_length(batch_revisions)=v_count AND cardinality(v_blockers)=0 THEN
+     academic_plan:=jsonb_build_object('revision',md5(batch_revisions::text),'equivalent_count',notes_total,'conclusions',member_plan->'conclusions');
+     v_revision:=md5(v_revision||(academic_plan->>'revision')||':'||v_occupied::text);
+     v_evidence:=false;
+   END IF;
+ END IF;
  IF v_evidence AND p_kind='individual' AND EXISTS(SELECT 1 FROM public.notas n WHERE n.escola_id=p_school AND n.matricula_id=m.id) THEN
    academic_plan:=internal.course_transfer_plan_v1(p_school,m.id,dst.id,true);
-   v_revision:=md5(v_revision||(academic_plan->>'revision'));
+   v_revision:=md5(v_revision||(academic_plan->>'revision')||':'||v_occupied::text);
    IF academic_plan->'blockers'='[]'::jsonb THEN v_evidence:=false;
    ELSE v_blockers:=array_append(v_blockers,'Há dependências académicas ou financeiras sem conciliação segura.'); END IF;
  END IF;
@@ -389,13 +432,20 @@ BEGIN
    'vagas_restantes',greatest(0,coalesce(dst.capacidade_maxima,0)-v_occupied),'mudanca_turno',src.turno IS DISTINCT FROM dst.turno,
    'academic_reconciliation',CASE WHEN academic_plan IS NOT NULL AND NOT v_evidence THEN jsonb_build_object('equivalent_count',(academic_plan->>'equivalent_count')::int,'conclusions_count',jsonb_array_length(academic_plan->'conclusions')) ELSE NULL END,
    'reconciliation_revision',CASE WHEN academic_plan IS NOT NULL AND NOT v_evidence THEN academic_plan->>'revision' ELSE NULL END,
+   'member_revisions',batch_revisions,
    'requer_confirmacao_historico',p_kind='class' OR (academic_plan IS NOT NULL AND NOT v_evidence),'avisos',CASE WHEN academic_plan IS NOT NULL AND NOT v_evidence THEN jsonb_build_array('As notas equivalentes serão mantidas, com revalidação das mini-pautas e preservação do histórico.') WHEN p_kind='class' THEN jsonb_build_array('A correcção preserva os registos anteriores; a sincronização de propinas segue as regras existentes.') ELSE '[]'::jsonb END,
    'revision',v_revision,'total',CASE WHEN p_kind='batch' THEN v_count ELSE 1 END,'matricula_id',m.id,'turma_atual_id',src.id,'ano_letivo_id',y.id,'ano_letivo',y.ano);
 END $$;
 
+REVOKE ALL ON FUNCTION klasse_private.class_organization_preview_plan_v1(uuid,uuid,uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION public.klasse_class_organization_preview_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $$
+ SELECT klasse_private.class_organization_preview_plan_v1(p_school,p_year,p_student,p_source,p_target,p_kind)-'member_revisions'
+$$;
+
 CREATE OR REPLACE FUNCTION public.klasse_class_organization_apply_v1(p_school uuid,p_year uuid,p_student uuid,p_source uuid,p_target uuid,p_kind text,p_revision text,p_reason text,p_confirm boolean)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $$
-DECLARE plan jsonb; n integer; ret uuid; expected uuid; result jsonb;
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET statement_timeout TO '25s' SET lock_timeout TO '3s' AS $$
+DECLARE plan jsonb; n integer; ret uuid; expected uuid; result jsonb; member record; member_plan jsonb; moved int:=0;
 BEGIN
  IF p_kind IS NULL OR p_kind NOT IN ('individual','class','batch') OR p_target IS NULL OR p_target=p_source
  OR p_revision IS NULL OR p_revision !~ '^[0-9a-f]{32}$' OR length(coalesce(btrim(p_reason),'')) NOT BETWEEN 10 AND 300
@@ -407,7 +457,31 @@ BEGIN
  IF n<>2 THEN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='Turmas indisponíveis.'; END IF;
  PERFORM 1 FROM public.matriculas e WHERE e.escola_id=p_school AND e.session_id=p_year AND e.turma_id=p_source AND e.ativo AND e.status='ativo'
   AND (p_kind='batch' OR e.aluno_id=p_student) ORDER BY e.id FOR UPDATE;
- plan:=public.klasse_class_organization_preview_v1(p_school,p_year,p_student,CASE WHEN p_kind='batch' THEN p_source ELSE NULL END,p_target,p_kind);
+ -- Batch confirmation fingerprints each member under the same locks used by
+ -- the canonical writer; no silent refresh of external modifications.
+ IF p_kind='batch' THEN
+   PERFORM 1 FROM public.turma_disciplinas td JOIN public.curso_matriz cm ON cm.id=td.curso_matriz_id AND cm.escola_id=p_school
+     JOIN public.curso_curriculos cc ON cc.id=cm.curso_curriculo_id AND cc.escola_id=p_school
+     WHERE td.escola_id=p_school AND td.turma_id IN(p_source,p_target) ORDER BY td.id FOR SHARE OF td,cm,cc NOWAIT;
+   PERFORM 1 FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id AND td.escola_id=p_school
+     JOIN public.periodos_letivos pl ON pl.id=a.periodo_letivo_id AND pl.escola_id=p_school WHERE a.escola_id=p_school AND td.turma_id IN(p_source,p_target)
+     AND pl.ano_letivo_id=p_year ORDER BY a.id FOR SHARE OF a,pl NOWAIT;
+   PERFORM 1 FROM public.notas n JOIN public.matriculas e ON e.id=n.matricula_id AND e.escola_id=p_school
+     WHERE n.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' ORDER BY n.id FOR UPDATE OF n NOWAIT;
+   FOR member IN SELECT e.aluno_id FROM public.matriculas e WHERE e.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' ORDER BY e.aluno_id LOOP
+     IF NOT pg_try_advisory_xact_lock(hashtextextended('financeiro:student:'||p_school::text||':'||member.aluno_id::text,0)) THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='Pagamento em processamento.'; END IF;
+   END LOOP;
+   PERFORM 1 FROM public.mensalidades mn JOIN public.matriculas e ON e.id=mn.matricula_id AND e.escola_id=p_school
+     WHERE mn.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo' ORDER BY mn.id FOR UPDATE OF mn NOWAIT;
+   FOR member IN SELECT td.id turma_disciplina_id,pl.id periodo_letivo_id FROM public.turma_disciplinas td JOIN public.periodos_letivos pl ON pl.escola_id=p_school AND pl.ano_letivo_id=p_year AND pl.tipo::text='TRIMESTRE' AND pl.offering_id IS NULL
+     WHERE td.escola_id=p_school AND td.turma_id IN(p_source,p_target) ORDER BY td.id,pl.id LOOP
+     IF NOT pg_try_advisory_xact_lock(hashtextextended(p_school::text||':'||member.turma_disciplina_id::text||':'||member.periodo_letivo_id::text,0)) THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='Pauta em conclusão.'; END IF;
+   END LOOP;
+   PERFORM 1 FROM public.pauta_conclusoes pc JOIN public.turma_disciplinas td ON td.id=pc.turma_disciplina_id AND td.escola_id=p_school
+     JOIN public.periodos_letivos pl ON pl.id=pc.periodo_letivo_id AND pl.escola_id=p_school WHERE pc.escola_id=p_school AND td.turma_id IN(p_source,p_target) AND pl.ano_letivo_id=p_year
+     ORDER BY pc.turma_disciplina_id,pc.periodo_letivo_id FOR UPDATE OF pc NOWAIT;
+ END IF;
+ plan:=klasse_private.class_organization_preview_plan_v1(p_school,p_year,p_student,CASE WHEN p_kind='batch' THEN p_source ELSE NULL END,p_target,p_kind);
  IF plan->>'turma_atual_id' IS DISTINCT FROM p_source::text OR plan->>'revision' IS DISTINCT FROM p_revision
  THEN RAISE EXCEPTION USING ERRCODE='40001',MESSAGE='A turma ou matrícula mudou. Reveja a transferência.'; END IF;
  IF plan->>'allow' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='A operação não é elegível. Reveja a prévia.'; END IF;
@@ -415,7 +489,20 @@ BEGIN
  INSERT INTO klasse_private.class_organization_nonce_v1(tx,actor,school,source,target,kind)
  VALUES(txid_current(),auth.uid(),p_school,p_source,p_target,p_kind);
  IF p_kind='batch' THEN
-   result:=public.transferir_turma_em_lote(p_source,p_target,p_year,p_reason);
+   IF plan->>'reconciliation_revision' IS NOT NULL THEN
+     FOR member IN SELECT e.id FROM public.matriculas e WHERE e.escola_id=p_school AND e.session_id=p_year AND e.turma_id=p_source AND e.ativo AND e.status='ativo' ORDER BY e.id LOOP
+       -- Occupancy changes only through our own preceding writes; all other
+       -- confirmed inputs stay locked. A failure aborts the entire transaction.
+       SELECT value INTO STRICT member_plan FROM jsonb_array_elements(plan->'member_revisions') WHERE value->>'id'=member.id::text;
+       result:=public.reconcile_course_transfer_v1(p_school,member.id,p_target,member_plan->>'revision',p_reason);
+       IF result->>'ok' IS DISTINCT FROM 'true' OR result->>'matricula_id' IS DISTINCT FROM member.id::text OR result->>'turma_destino_id' IS DISTINCT FROM p_target::text THEN RAISE EXCEPTION 'CLASS_ORGANIZATION_INVALID_BATCH_RECONCILIATION'; END IF;
+       moved:=moved+1;
+     END LOOP;
+     IF moved<>(plan->>'total')::int OR EXISTS(SELECT 1 FROM public.matriculas e WHERE e.escola_id=p_school AND e.turma_id=p_source AND e.session_id=p_year AND e.ativo AND e.status='ativo') THEN RAISE EXCEPTION 'CLASS_ORGANIZATION_INCOMPLETE_BATCH'; END IF;
+     result:=jsonb_build_object('transferred',moved,'target_turma_id',p_target);
+   ELSE
+     result:=public.transferir_turma_em_lote(p_source,p_target,p_year,p_reason);
+   END IF;
  ELSE
    expected:=(plan->>'matricula_id')::uuid;
    IF plan->>'reconciliation_revision' IS NOT NULL THEN

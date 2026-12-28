@@ -20,6 +20,7 @@ function failure(error:RpcError){
  const code=error.code??"UNAVAILABLE";
  if(code==="42501")return reply({ok:false,error:"Sem permissão para esta operação académica.",code},403);
  if(code==="40001"||code==="55P03")return reply({ok:false,error:"Os dados mudaram ou estão em processamento. Actualize a prévia e tente novamente.",code},409);
+ if(code==="57014")return reply({ok:false,error:"A operação excedeu o tempo disponível. Actualize a lista e confirme o estado antes de repetir.",code},409);
  if(code==="P1050")return reply({ok:false,error:"Há histórico académico por conciliar. Nenhuma matrícula foi alterada.",code},409);
  if(code==="P1064")return reply({ok:false,error:"Há um pagamento em processamento. Aguarde a conciliação.",code},409);
  if(code==="23514"||code==="22023"||code==="P1052"||code==="P1051"||code==="P0001")return reply({ok:false,error:"A operação não pode ser concluída no estado actual. Reveja a turma, o ano, as vagas e o histórico.",code},409);
