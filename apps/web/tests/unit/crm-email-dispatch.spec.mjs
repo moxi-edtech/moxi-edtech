@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
+import {createHash} from "node:crypto";
 
 // Exercise the real worker, recipient parser, payload and retry transitions.
 // Only the privileged database and email-provider boundaries are replaced.
@@ -42,6 +43,7 @@ const date = offset => new Date(now + offset).toISOString();
 const env = {
   CRM_EMAIL_RUNTIME:"cloudflare-production",
   CRM_EMAIL_NOTIFICATIONS_ENABLED:"true",
+  CRM_COMMERCIAL_EMAIL_ENABLED:"true",
   CRM_EMAIL_ACTIVATED_AT:date(-3600000),
   CRM_NOTIFICATIONS_EMAIL:"crm@klasse.ao",
   SUPABASE_URL:"https://wjtifcpxxxotsbmvbgoq.supabase.co",
@@ -52,7 +54,8 @@ const env = {
 function fixture(changes={}) {
   const job = {id:uid(1),onboarding_id:uid(2),recipient_side:"school",kinds:["message"],locked_by:uid(3),recipient_hash:null,attempts:1,max_attempts:5,created_at:date(-10000),status:"processing",...changes.job};
   const request = {id:uid(2),crm_lead_id:uid(4),status:"pendente",escola_email:"school@example.invalid",...changes.request};
-  const lead = {id:uid(4),onboarding_request_id:uid(2),archived_at:null,...changes.lead};
+  const lead = {id:uid(4),onboarding_request_id:uid(2),archived_at:null,email:"school@example.invalid",etapa:"prospeccao",...changes.lead};
+  const marketing = {id:uid(5),submission_id:uid(6),crm_lead_id:uid(4),email:"school@example.invalid",origem:"demonstracao",converted_at:date(-10000),metadata_json:{crm_link_source:"landing_commercial"},...changes.marketing};
   const counts = {clients:0,claims:0};
   const attempts=[],writes=[];
   return {
@@ -75,6 +78,7 @@ function fixture(changes={}) {
               }
               if(table==="onboarding_requests") return {data:request};
               if(table==="crm_leads") return {data:lead};
+              if(table==="marketing_leads") return {data:marketing};
               throw Error("unexpected table "+table);
             }
           };return q;
@@ -116,6 +120,26 @@ test("real CRM dispatcher remains disabled without approval; only valid fresh cl
     const firstKey=f.attempts[0].idempotencyKey;
     const retry=globalThis.__qaCrmEmail=fixture({job:{recipient_hash:f.job.recipient_hash,attempts:2}});
     assert.equal((await run()).sent,1);assert.equal(retry.attempts[0].idempotencyKey,firstKey);
+    const commercialJob={onboarding_id:null,marketing_lead_id:uid(5),kinds:["lead_received"],recipient_hash:createHash("sha256").update("school@example.invalid").digest("hex")};
+    f=globalThis.__qaCrmEmail=fixture({job:commercialJob});
+    assert.equal((await run()).sent,1);assert.equal(f.attempts[0].to,"school@example.invalid");
+    assert.match(f.attempts[0].subject,/Recebemos o seu pedido/);
+    f=globalThis.__qaCrmEmail=fixture({job:{...commercialJob,recipient_side:"klasse",recipient_hash:null}});
+    assert.equal((await run()).sent,1);assert.equal(f.attempts[0].to,"crm@klasse.ao");
+    assert.match(f.attempts[0].subject,/Novo pedido comercial/);
+    for(const changes of [
+      {job:{...commercialJob,recipient_hash:null}},
+      {job:commercialJob,lead:{email:"changed@example.invalid"}},
+      {job:commercialJob,lead:{etapa:"perdido"}},
+      {job:commercialJob,marketing:{metadata_json:{}}},
+    ]) {
+      f=globalThis.__qaCrmEmail=fixture(changes);
+      assert.equal((await run()).skipped,1);assert.equal(f.attempts.length,0);
+    }
+    process.env.CRM_COMMERCIAL_EMAIL_ENABLED="false";
+    f=globalThis.__qaCrmEmail=fixture({job:commercialJob});
+    assert.equal((await run()).skipped,1);assert.equal(f.attempts.length,0);
+    assert.equal(f.job.last_error,"CRM_COMMERCIAL_EMAIL_DISABLED");
   }finally{
     for(const [key,value] of Object.entries(old)) if(value===undefined)delete process.env[key]; else process.env[key]=value;
     delete globalThis.__qaCrmEmail;
