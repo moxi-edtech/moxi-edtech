@@ -27,3 +27,10 @@ Referências oficiais: https://support.google.com/google-ads/answer/6386790 e ht
 - **Ordem obrigatória:** aplicar o SQL antes do deploy do apps/web; sem as colunas, a lista do CRM não carrega. A versão actual do apps/web continua a funcionar depois do SQL.
 - Contrato: `supabase/ops/tests/crm_lead_qualification_contract.sql` (reverte no fim). Validado em PostgreSQL 16 descartável com tabelas reduzidas.
 - **Homologação (28/12):** aplicado em `hjmcxqchhqrjxdwrootk`, depois de `landing_commercial_leads_v1.sql`, que lá faltava. Aprovados com os gatilhos e RLS reais, em transacção anulada: gravação, repetição, valores inválidos, preenchimento de pedidos antigos, arquivados, filtros, âmbito por responsável e recusa a suporte/anónimos. Por testar: ecrã do CRM com sessão iniciada.
+
+## Formulários de leads do Google Ads — webhook (não activado)
+- Endereço: `https://klasse.ao/api/google-lead`. Usa o escritor canónico `klasse_landing_commercial_lead_v1` com intent `demonstracao`; sem SQL novo. No CRM aparece com canal Google Ads e o ID da campanha.
+- **Activação:** criar `KLASSE_GOOGLE_LEAD_KEY` (aleatória, 24 caracteres ou mais) como segredo no Worker da landing e colocar o mesmo valor em "Chave" no formulário do Google Ads. Sem segredo, responde 503 e nada é gravado. Nunca pôr a chave no repositório nem em logs.
+- **Perguntas obrigatórias no formulário:** nome, telefone e e-mail; o CRM recusa pedidos sem eles (422, o Google não repete e o pedido fica só no Google Ads). Pedir também o nome da empresa (ou a pergunta "Nome da escola"); sem ele grava "Escola por confirmar".
+- Repetições do mesmo `lead_id` não duplicam. "Enviar dados de teste" valida endereço e chave e responde 200, sem criar contacto.
+- Referência: https://developers.google.com/google-ads/webhook/docs/implementation
