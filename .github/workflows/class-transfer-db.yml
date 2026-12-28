@@ -11,6 +11,7 @@ on:
       - 'supabase/ops/candidates/academic_transfer_temporal_membership_v1.sql'
       - 'supabase/ops/candidates/academic_transfer_attendance_occurrence_v1.sql'
       - 'supabase/ops/candidates/academic_transfer_attendance_period_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_attendance_closure_v1.sql'
       - 'supabase/ops/tests/class_organization_browser_page.tsx'
       - 'supabase/ops/candidates/pedagogical_class_organization_20261227.sql'
       - 'supabase/ops/candidates/course_transfer_equivalence_plan_v1.sql'
@@ -96,6 +97,13 @@ jobs:
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_occurrence_v1.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_period_v1.sql
           psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_period_assertions.sql
+      - name: Temporal attendance — scoped official closure cannot certify unproven roster
+        run: |
+          set -euo pipefail
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_closure_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_closure_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_closure_assertions.sql
 
       - name: Class organization — only canonical missing destination assessments
         run: |
