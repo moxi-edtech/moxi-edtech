@@ -11,6 +11,7 @@ import CommercialDocuments from "./CommercialDocuments";
 import { angolaDateTimeInput,parseAngolaDateTimeInput,type SchoolImplementation } from "@/lib/crm/school-implementation";
 import WhatsappLink from "./WhatsappLink";
 import SchoolMessages from "./SchoolMessages";
+import CrmEmailHistory from "./CrmEmailHistory";
 import LeadRequestSummary from "./LeadRequestSummary";
 import type { LeadRequest,RelatedLead } from "@/lib/crm/lead-request";
 import { ModalShell } from "@/components/ui/ModalShell";
@@ -221,6 +222,7 @@ export default function CommercialLeadFiche({id,onClose,onChanged,owners,initial
    </section>}
    {!followUp&&tab==="historico"&&<section className="space-y-4 text-sm">
      {!lead.archived_at&&<form onSubmit={e=>{e.preventDefault();void post("note",{notes:note},()=>setNote(""));}} className="space-y-2"><label>Registar contacto ou interacção<textarea className={field} value={note} onChange={e=>setNote(e.target.value)} maxLength={4000} required disabled={busy}/></label><button className={primary} disabled={busy||!note.trim()}><Plus className="h-4 w-4"/>Registar</button></form>}
+     <CrmEmailHistory id={lead.id} scope="lead"/>
      <h3 className="font-semibold text-klasse-green">Últimas interacções</h3>
      {!history.length&&<p className="text-muted-foreground">Sem interacções registadas.</p>}
      {history.map(h=><article key={h.id} className="rounded-xl border border-border bg-card p-3"><div className="flex flex-wrap justify-between gap-2"><strong>{labels[h.acao]||"Actividade comercial"}</strong><span className="text-xs text-muted-foreground">{h.created_at?new Date(h.created_at).toLocaleString("pt-AO"):""}</span></div><p className="text-xs text-muted-foreground">{h.actor}</p>{h.notes&&<p className="mt-2 whitespace-pre-wrap break-words">{h.notes}</p>}{h.file_name&&<p className="mt-2 break-all">{h.file_name}</p>}{h.stage&&<p>{commercialStatusLabel(h.stage)}</p>}{h.commercial_status&&<p>{proposalStatuses[h.commercial_status as keyof typeof proposalStatuses]||"Condições actualizadas"}</p>}</article>)}
