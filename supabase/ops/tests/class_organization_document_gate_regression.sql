@@ -10,7 +10,7 @@ DECLARE
  item uuid:='50000000-0000-4000-8000-000000000001';
  period uuid:='60000000-0000-4000-8000-000000000001';
  token uuid:='70000000-0000-4000-8000-000000000001';
- classes uuid[]:=ARRAY[source_class,dest_class]; path text;
+ classes uuid[]:=ARRAY[source_class,dest_class]; path text; archive_before jsonb; original_rows jsonb;
 BEGIN
  path:=school::text||'/'||source_class::text||'/'||period::text||'/balcao/'||item::text||'/'||token::text||'.pdf';
  IF internal.class_organization_document_blocked_v1(school,classes) IS DISTINCT FROM false THEN RAISE EXCEPTION 'empty classes blocked'; END IF;
@@ -36,6 +36,29 @@ BEGIN
   jsonb_build_object('job_id',job,'turma_id',source_class,'periodo_id',period,'tipo','trimestral'),
   jsonb_build_object('status','SUCCESS','partial',true,'pdf_path',path,'token',token));
  IF internal.class_organization_document_blocked_v1(school,classes) IS DISTINCT FROM false THEN RAISE EXCEPTION 'attested historical partial blocked'; END IF;
+ -- The exact #952 reader returns the immutable path for the surviving ledger.
+ PERFORM set_config('request.jwt.claim.role','service_role',true);
+ SELECT jsonb_agg(to_jsonb(a) ORDER BY a.turma_id) INTO archive_before
+   FROM public.pauta_lote_partial_paths_v1(school,job) a;
+ IF archive_before IS DISTINCT FROM jsonb_build_array(jsonb_build_object('turma_id',source_class,'pdf_path',path))
+ THEN RAISE EXCEPTION 'partial snapshot path not readable by exact #952 archive helper'; END IF;
+ original_rows:=jsonb_build_object('ledger',(SELECT jsonb_agg(to_jsonb(o)) FROM public.balcao_academic_operacoes o),
+  'items',(SELECT jsonb_agg(to_jsonb(i)) FROM public.pautas_lote_itens i),
+  'official',(SELECT jsonb_agg(to_jsonb(p)) FROM public.pautas_oficiais p));
+ PERFORM internal.class_organization_document_blocked_v1(school,classes);
+ IF (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.turma_id) FROM public.pauta_lote_partial_paths_v1(school,job) a) IS DISTINCT FROM archive_before
+ OR jsonb_build_object('ledger',(SELECT jsonb_agg(to_jsonb(o)) FROM public.balcao_academic_operacoes o),
+  'items',(SELECT jsonb_agg(to_jsonb(i)) FROM public.pautas_lote_itens i),
+  'official',(SELECT jsonb_agg(to_jsonb(p)) FROM public.pautas_oficiais p)) IS DISTINCT FROM original_rows
+ THEN RAISE EXCEPTION 'document gate changed the archive or publication state'; END IF;
+ IF EXISTS(SELECT 1 FROM public.pauta_lote_partial_paths_v1(other_school,job)) THEN RAISE EXCEPTION 'archive path visible across tenant'; END IF;
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
+ IF EXISTS(SELECT 1 FROM public.pauta_lote_partial_paths_v1(school,job)) THEN RAISE EXCEPTION 'archive helper accepted non-service JWT'; END IF;
+ IF has_function_privilege('authenticated','public.pauta_lote_partial_paths_v1(uuid,uuid)','EXECUTE')
+ OR has_function_privilege('anon','public.pauta_lote_partial_paths_v1(uuid,uuid)','EXECUTE')
+ OR NOT has_function_privilege('service_role','public.pauta_lote_partial_paths_v1(uuid,uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'archive helper grants drifted'; END IF;
+
  UPDATE public.balcao_academic_operacoes SET actor_id=other_school;
  IF NOT internal.class_organization_document_blocked_v1(school,classes) THEN RAISE EXCEPTION 'wrong actor accepted'; END IF;
  UPDATE public.balcao_academic_operacoes SET actor_id=actor;

@@ -6,6 +6,7 @@ on:
       - 'supabase/ops/tests/class_transfer_*'
       - 'supabase/ops/tests/class_organization_document_gate_*'
       - 'supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql'
+      - 'supabase/ops/candidates/pauta_official_pending_v1.sql'
       - '.github/workflows/class-transfer-db.yml'
 permissions:
   contents: read
@@ -45,4 +46,8 @@ jobs:
           sed -n '/^-- Begin exact isolated-test helper\.$/,/^-- End exact isolated-test helper\.$/p' supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql > /tmp/class-organization-document-gate.sql
           test -s /tmp/class-organization-document-gate.sql
           psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f /tmp/class-organization-document-gate.sql
+          # Exercise the exact #952 archive path reader, not a duplicate implementation.
+          sed -n '/^CREATE FUNCTION public.pauta_lote_partial_paths_v1(/,/^GRANT EXECUTE ON FUNCTION public.pauta_lote_partial_paths_v1/p' supabase/ops/candidates/pauta_official_pending_v1.sql > /tmp/class-organization-archive-reader.sql
+          test -s /tmp/class-organization-archive-reader.sql
+          psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f /tmp/class-organization-archive-reader.sql
           psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_document_gate_regression.sql
