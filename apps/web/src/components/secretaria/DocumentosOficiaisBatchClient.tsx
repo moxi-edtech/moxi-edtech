@@ -28,6 +28,7 @@ import { documentPendingGroups } from "@/lib/documentos/pending-groups";
 import { createUuid } from "@/lib/browser-compat";
 import { reviewDocumentSelection } from "@/lib/academico/operational-preflight";
 import { downloadPautaPdf } from "@/lib/documentos/downloadPautaPdf";
+import { formatTurmaNomeHumano } from "@/utils/formatters";
 
 type TurmaItem = {
   id: string;
@@ -42,6 +43,16 @@ type TurmaItem = {
   pendencias: number;
   alunos: number;
 };
+
+// The document projection already carries the authoritative class metadata.
+// Keep the technical code searchable, but never use it as the primary label.
+const documentTurmaName = (turma: TurmaItem) => formatTurmaNomeHumano({
+  nome: turma.nome,
+  turma_codigo: turma.turma_codigo,
+  curso_nome: turma.curso === "—" ? null : turma.curso,
+  classe_nome: turma.classe === "—" ? null : turma.classe,
+  turno: turma.turno === "—" ? null : turma.turno,
+});
 
 type PeriodoItem = { id: string; numero: number; tipo: string };
 type YearOption = { id: string; nome: string; ano_letivo: number; status: string; data_inicio?: string | null };
@@ -183,7 +194,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     const term = normalizeSearch(search);
     return turmas.filter((t) =>
       (isHistoricalYear || matchesTurmaFilter(t, turmaFilter)) &&
-      (!term || normalizeSearch(`${t.turma_codigo ?? ""} ${t.nome} ${t.curso ?? ""}`).includes(term)));
+      (!term || normalizeSearch(`${documentTurmaName(t)} ${t.turma_codigo ?? ""} ${t.nome} ${t.curso ?? ""}`).includes(term)));
   }, [isHistoricalYear, search, turmaFilter, turmas]);
 
   const filterCounts = useMemo(() => {
@@ -565,7 +576,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       const json = await res.json().catch(() => null);
       if(version!==pendenciasFetchVersion.current)return;
       if (res.ok && json?.ok) {
-        setPendencias(documentPendingGroups(json.items,turma.id,turma.nome));
+        setPendencias(documentPendingGroups(json.items,turma.id,documentTurmaName(turma)));
       } else {
         setPendencias([]);
         setPendenciasError(json?.error || "Falha ao carregar pendências");
@@ -588,7 +599,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       schoolId:escolaId,
       turma,
       returnToPendencias:pendenciasModalOpen,
-      scope:{yearId:academicYearId,turmaId:turma.id,turmaLabel:turma.turma_codigo||turma.nome,disciplinaId:pendencia?.disciplina_id??undefined,turmaDisciplinaId:pendencia?.turma_disciplina_id??undefined,trimestre:term},
+      scope:{yearId:academicYearId,turmaId:turma.id,turmaLabel:documentTurmaName(turma),disciplinaId:pendencia?.disciplina_id??undefined,turmaDisciplinaId:pendencia?.turma_disciplina_id??undefined,trimestre:term},
     });
     // Do not stack focus-trapping dialogs. Restore the pending details only
     // after the canonical grade grid has flushed its outstanding mutations.
@@ -864,6 +875,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
             {!loading && filteredTurmas.map((turma) => {
               const hasPendencias = turma.pendencias > 0
               const isChecked = selected.has(turma.id)
+              const displayName = documentTurmaName(turma)
               return (
                 <tr key={turma.id} className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 py-4 transition-colors lg:table-row lg:p-0 ${isChecked ? "bg-muted" : "hover:bg-muted"}`}>
                   <td className="lg:table-cell lg:px-4 lg:py-4 lg:align-middle">
@@ -871,15 +883,15 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                       type="checkbox"
                       checked={isChecked}
                       disabled={historicalGenerationBlocked || turma.alunos===0 || (hasPendencias && !isHistoricalYear && !allowPendingQuarterly) || !Number.isSafeInteger(turma.pendencias) || turma.pendencias<0}
-                      aria-label={`Selecionar ${turma.turma_codigo || turma.nome}`}
+                      aria-label={`Selecionar ${displayName}`}
                       title={turma.alunos===0 ? "Sem alunos matriculados" : hasPendencias && !isHistoricalYear && !allowPendingQuarterly ? "Resolva as notas em falta para seleccionar" : undefined}
                       onChange={() => toggleTurma(turma.id)}
                       className="rounded text-klasse-green dark:text-klasse-green-300 focus:ring-klasse-green disabled:opacity-50 cursor-pointer"
                     />
                   </td>
                   <td className="lg:table-cell lg:px-4 lg:py-4 lg:align-middle">
-                    <p className="font-bold text-foreground">{turma.turma_codigo || turma.nome}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">{turma.curso} • {turma.ano_letivo ?? "—"}</p>
+                    <p className="font-bold text-foreground whitespace-normal [overflow-wrap:anywhere]">{displayName}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5 [overflow-wrap:anywhere]">{[turma.turma_codigo && turma.turma_codigo !== displayName ? turma.turma_codigo : null, turma.ano_letivo ?? "—"].filter(Boolean).join(" • ")}</p>
                   </td>
                   <td className="col-start-2 lg:table-cell lg:px-4 lg:py-4 lg:align-middle text-muted-foreground"><span className="tabular-nums">{turma.alunos ?? "—"}</span><span className="lg:hidden"> aluno(s)</span></td>
                   <td className="col-start-2 lg:table-cell lg:px-4 lg:py-4 lg:align-middle">
@@ -904,7 +916,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                       <button
                         type="button"
                         onClick={() => handleOpenPendencias(turma)}
-                        aria-label={`Ver pendências de ${turma.turma_codigo || turma.nome}`}
+                        aria-label={`Ver pendências de ${displayName}`}
                         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg py-1.5 text-xs font-semibold text-rose-700 underline-offset-4 hover:underline dark:text-rose-300"
                       >
                         <Eye aria-hidden="true" className="h-3.5 w-3.5" /> {turma.pendencias === 1 ? "Ver 1 pendência" : `Ver ${turma.pendencias} pendências`}
@@ -1010,13 +1022,14 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                       <Printer className="h-4 w-4" /> Imprimir pautas
                     </summary>
                     <div className="mt-2 flex flex-col gap-2">
-                      {(job.itens ?? []).filter(item => item.status === "SUCCESS").map((item, index) => (
-                        <a key={item.turma_id} target="_blank" rel="noopener noreferrer"
+                      {(job.itens ?? []).filter(item => item.status === "SUCCESS").map((item, index) => {
+                        const turma = turmas.find(t => t.id === item.turma_id);
+                        return <a key={item.turma_id} target="_blank" rel="noopener noreferrer"
                           href={`/api/secretaria/documentos-oficiais/lote/${encodeURIComponent(job.id)}/download?turma_id=${encodeURIComponent(item.turma_id)}`}
                           className="inline-flex items-center gap-2 text-foreground underline">
-                          <Printer className="h-4 w-4" /> {turmas.find(t => t.id === item.turma_id)?.nome ?? `Pauta ${index + 1}`}
-                        </a>
-                      ))}
+                          <Printer className="h-4 w-4" /> {turma ? documentTurmaName(turma) : `Pauta ${index + 1}`}
+                        </a>;
+                      })}
                     </div>
                   </details>
                 )}
@@ -1059,7 +1072,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
 
       <ModalShell
         open={pendenciasModalOpen}
-        title={activeTurma ? `Pendências da ${activeTurma.nome}` : "Pendências"}
+        title={activeTurma ? `Pendências da ${documentTurmaName(activeTurma)}` : "Pendências"}
         description={allowPendingQuarterly ? "A pauta oficial identifica os alunos com notas em falta e pode ser actualizada depois." : "Resolva avaliações e notas pendentes antes de emitir o oficial."}
         onClose={() => {
           pendenciasFetchVersion.current++;
@@ -1173,7 +1186,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
 
       <ModalShell
         open={notasModalOpen}
-        title={activeTurma ? `Lançar notas · ${activeTurma.nome}` : "Lançar notas"}
+        title={activeTurma ? `Lançar notas · ${documentTurmaName(activeTurma)}` : "Lançar notas"}
         description="Registre as notas e retorne para emitir os documentos oficiais."
         onClose={() => {
           setNotasModalOpen(false);
@@ -1184,7 +1197,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
           initialTurmaId={activeTurma?.id}
           initialPeriodoNumero={selectedPendencia?.trimestre ?? defaultPeriodoNumero}
           initialDisciplinaId={selectedPendencia?.disciplina_id ?? undefined}
-          initialTurmaLabel={activeTurma?.turma_codigo || activeTurma?.nome || "Turma"}
+          initialTurmaLabel={activeTurma ? documentTurmaName(activeTurma) : "Turma"}
           lockTurma
           showPeriodoTabs={tipo === "anual"}
           pendingPeriodoNumeros={pendingPeriodoNumeros}
