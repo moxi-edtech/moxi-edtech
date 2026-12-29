@@ -255,6 +255,32 @@ try{
      assert.equal(await page.getByRole("button",{name:"Gerir atribuições docentes",exact:true}).count(),0);
      assert.equal(await assignment.getByRole("button",{name:"Fechar",exact:true}).count(),0);
     }
+    // Official-document register: actual names are primary on both viewports;
+    // internal code is only the secondary reference and remains searchable.
+    await page.goto(base+"/?module=documentos&role="+role,{waitUntil:"domcontentloaded"});
+    const fullClassName="Comunicação Social — 13ª Classe — Turma B (Tarde)";
+    const legacyRow=page.getByRole("row").filter({has:page.getByRole("checkbox",{name:"Selecionar "+fullClassName,exact:true})});
+    await legacyRow.getByText(fullClassName,{exact:true}).waitFor({timeout:15000});
+    assert.equal(await legacyRow.locator("p.font-bold").innerText(),fullClassName,"legacy code must not be the main class title");
+    assert.match(await legacyRow.locator("p.text-xs").innerText(),/COMS-13-T-B/);
+    const customRow=page.getByRole("row").filter({has:page.getByRole("checkbox",{name:"Selecionar Turma Girassol",exact:true})});
+    await customRow.getByText("Turma Girassol",{exact:true}).waitFor();
+    assert.equal(await customRow.locator("p.font-bold").innerText(),"Turma Girassol");
+    const documentSearch=page.getByRole("searchbox",{name:"Pesquisar turma ou curso"});
+    await documentSearch.fill("COMS-13-T-B");
+    assert.equal(await customRow.count(),0,"technical code remains searchable");
+    await documentSearch.fill("Turma B");
+    await legacyRow.getByText(fullClassName,{exact:true}).waitFor();
+    assert.equal(await customRow.count(),0,"human label is searchable");
+    await legacyRow.getByRole("button",{name:"Ver pendências de "+fullClassName,exact:true}).click();
+    const documentDetails=page.getByRole("dialog",{name:"Pendências da "+fullClassName});
+    await documentDetails.getByText("Nenhuma pendência encontrada para esta turma.",{exact:true}).waitFor();
+    await page.keyboard.press("Escape");
+    await documentDetails.waitFor({state:"hidden"});
+    await page.getByText("Imprimir pautas",{exact:true}).click();
+    await page.getByRole("link",{name:fullClassName,exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,"official documents horizontal overflow");
+    row.documentClassNames={legacy:fullClassName,custom:"Turma Girassol",details:true,printLabel:true};
     if(role==="academic"&&width===1440){
      await page.goto(base+"/?module=discipline-inventory&role=academic",{waitUntil:"domcontentloaded"});
      const list=page.locator("[data-discipline-list]");
