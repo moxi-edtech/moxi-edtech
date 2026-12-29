@@ -15,7 +15,8 @@ import { format } from "date-fns";
 import { pt } from "date-fns/locale";
 import { PLAN_NAMES, type PlanTier } from "@/config/plans";
 import AssinaturaDetailsSlideover from "./AssinaturaDetailsSlideover";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Plus } from "lucide-react";
+import LegacyBillingActivation, { type UnconfiguredSchool } from "./LegacyBillingActivation";
 import type { BillingSummary } from "@/lib/super-admin/billing-summary";
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -97,6 +98,9 @@ export default function CobrancasListClient() {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [unconfigured, setUnconfigured] = useState<UnconfiguredSchool[]>([]);
+  const [unconfiguredError, setUnconfiguredError] = useState(false);
+  const [activation, setActivation] = useState<UnconfiguredSchool | null>(null);
   useWorkspaceGuard("billing-list", syncing || Boolean(confirmingId));
   const [syncReport, setSyncReport] = useState<{ total_escolas_sync: number; assinaturas_criadas: number; escolas_criadas: Array<{ escola_id: string; escola_nome: string; plano: PlanTier; ciclo: "mensal" | "anual"; valor_kz: number; }>; pendentes_parametrizacao: number; escolas_pendentes_parametrizacao: Array<{ escola_id: string; escola_nome: string; plano: PlanTier; ciclo: "mensal" | "anual"; motivo: string; }>; } | null>(null);
 
@@ -124,6 +128,9 @@ export default function CobrancasListClient() {
       setLoading(true);
       setErro(null);
       setSummary(null);
+      const missingRequest = (supabase as any).rpc("saas_billing_unconfigured_schools").then((r: any) => {
+        setUnconfiguredError(Boolean(r.error)); setUnconfigured(r.error ? [] : r.data ?? []);
+      }, () => { setUnconfiguredError(true); setUnconfigured([]); });
       const summaryRequest = fetch("/api/super-admin/billing/summary", { cache: "no-store" }).then(async res => {
         const body = await res.json();
         return res.ok && body.ok ? body.summary as BillingSummary : null;
@@ -177,6 +184,7 @@ export default function CobrancasListClient() {
 
       setItems(normalized);
       setSummary(await summaryRequest);
+      await missingRequest;
       if (count == null || count !== normalized.length) setErro("Lista parcial. Consulte a instituição antes de efectuar alterações.");
     } catch {
       setItems([]);
@@ -222,6 +230,8 @@ export default function CobrancasListClient() {
     () => items.filter((item) => item.status === "pendente" && item.valor_kz <= 0),
     [items],
   );
+
+  if (activation) return <LegacyBillingActivation key={activation.escola_id} school={activation} onClose={() => setActivation(null)} onUpdated={() => { setActivation(null); workspace?.markChanged(); void loadData(); }} />;
 
   if (workspace && selectedId) return <AssinaturaDetailsSlideover assinaturaId={selectedId} onClose={() => setSelectedId(null)} onUpdated={() => { workspace.markChanged(); void loadData(); }} />;
 
@@ -320,6 +330,14 @@ export default function CobrancasListClient() {
         </div>
       </div>
 
+      {!loading && unconfiguredError && <p role="alert" className="mb-4 text-sm text-destructive">Não foi possível consultar escolas sem assinatura. <button type="button" className="underline" onClick={loadData}>Tentar novamente</button></p>}
+      {!loading && unconfigured.length > 0 && <div className="mb-4 rounded-xl border border-border bg-card p-4 space-y-3">
+        <h2 className="font-semibold text-foreground">Escolas sem assinatura</h2>
+        {unconfigured.map(s => <div key={s.escola_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <div><p className="font-medium">{s.nome}</p><p className="text-xs text-muted-foreground">{PLAN_NAMES[s.plano]}</p></div>
+          <button type="button" onClick={()=>setActivation(s)} className="inline-flex items-center gap-2 rounded-xl bg-klasse-gold px-3 py-2 text-sm font-medium text-klasse-gold-900 hover:brightness-95"><Plus className="h-4 w-4"/>Iniciar cobrança</button>
+        </div>)}
+      </div>}
       {/* ── Tabela Principal ── */}
       <div className="rounded-xl bg-card border border-border shadow-sm overflow-hidden">
         <div className="border-b border-border px-6 py-4 flex items-center justify-between bg-muted/50">
@@ -339,7 +357,7 @@ export default function CobrancasListClient() {
               disabled={syncing}
               className="px-3 py-1.5 rounded-xl bg-amber/10 border border-amber/20 text-amber text-xs font-medium hover:bg-accent transition-all disabled:opacity-50"
             >
-              {syncing ? 'Sincronizando...' : 'Inicializar Assinaturas'}
+              {syncing ? 'Sincronizando...' : 'Inicializar centros de formação'}
             </button>
             <button 
               onClick={loadData} 
