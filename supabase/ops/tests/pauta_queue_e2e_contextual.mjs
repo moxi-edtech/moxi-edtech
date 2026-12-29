@@ -4,7 +4,7 @@
 // is exercised independently by pedagogical-grade-period.yml.
 import assert from "node:assert/strict";
 
-export async function checkContextualGrades(page,row,{app,school,year,period,turma,href}){
+export async function checkContextualGrades(page,row,{app,school,year,period,turma,href,label}){
  const startingUrl=page.url();
  assert.equal(new URL(startingUrl).pathname,new URL(href).pathname);
  const pendingPath="/api/secretaria/documentos-oficiais/turmas/"+turma+"/pendencias";
@@ -56,16 +56,17 @@ export async function checkContextualGrades(page,row,{app,school,year,period,tur
  const pattern=u=>u.origin===app&&u.pathname==="/api/secretaria/notas";
  await page.route(pattern,handler);
  try{
-  await row.getByRole("button",{name:/Ver pendências de/}).click();
-  const details=page.getByRole("dialog",{name:/Pendências da/});
+  await row.getByRole("button",{name:"Ver pendências de "+label,exact:true}).click();
+  const details=page.getByRole("dialog",{name:"Pendências da "+label,exact:true});
   await details.waitFor();
   const subjectRow=details.locator("div.rounded-xl.border").filter({hasText:title}).filter({hasText:/NPT • Trimestre 1/});
   await subjectRow.waitFor({state:"visible"});
   assert.equal(await subjectRow.count(),1,"one pending subject row");
   await subjectRow.getByRole("button",{name:"Lançar notas",exact:true}).click();
-  const grid=page.getByRole("dialog",{name:/Lançar notas ·/});
+  const grid=page.getByRole("dialog",{name:"Lançar notas · "+label,exact:true});
   await grid.waitFor({timeout:60000});
   assert.equal(page.url(),startingUrl,"opening grades must preserve the document route");
+  assert.equal(await grid.getByLabel("Turma da pauta",{exact:true}).innerText(),label);
   await grid.getByText("Aluno QA Alfa",{exact:true}).filter({visible:true}).first().waitFor({timeout:60000});
   assert.equal(await grid.getByLabel("Disciplina",{exact:true}).inputValue(),subject);
   assert(await grid.getByLabel("Disciplina",{exact:true}).isDisabled(),"specific pending discipline stays scoped");
