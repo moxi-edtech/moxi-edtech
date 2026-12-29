@@ -12,7 +12,7 @@ import { supabaseServer } from '@/lib/supabaseServer';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { resolveRegimeAcademico } from '@/lib/academico/regime-academico';
 import { describeActivityPautaGrade, formatActivityPautaMark, parseActivityPautaScope, type ActivityPautaSearch } from '@/lib/academico/activity-pauta-preview';
-import { formatTurmaDisplayName } from '@/utils/formatters';
+import { formatTurmaNomeHumano } from '@/utils/formatters';
 
 const pageSize = 50;
 
@@ -71,7 +71,7 @@ export default async function ActivityPautaPreview({ escolaParam, search, portal
   const { turmaId, avaliacaoId, trimestre, page } = scope;
   const offset = (page - 1) * pageSize;
   const { data: turma, error: turmaError } = await supabase
-    .from('turmas').select('id,nome,turno,session_id,ano_letivo')
+    .from('turmas').select('id,nome,turno,session_id,ano_letivo,turma_codigo,turma_code,curso:cursos!turmas_curso_id_fkey(nome),classe:classes!turmas_classe_id_fkey(nome)')
     .eq('escola_id', escolaId).eq('id', turmaId).maybeSingle();
   if (turmaError) return unavailable('Não foi possível carregar a pauta agora.');
   if (!turma) return unavailable('A turma da actividade não está disponível.');
@@ -108,7 +108,10 @@ export default async function ActivityPautaPreview({ escolaParam, search, portal
   ]);
   const namesByMatriz = new Map((matrixResult.data ?? []).map(row => [row.id, row.disciplinas_catalogo?.nome]));
   const disciplines = new Map(assignments.map(row => [row.id, namesByMatriz.get(row.curso_matriz_id)]));
-  const turmaName = formatTurmaDisplayName(turma);
+  const turmaName = formatTurmaNomeHumano({
+    ...turma, turma_codigo: turma.turma_codigo ?? turma.turma_code,
+    curso_nome: turma.curso?.nome, classe_nome: turma.classe?.nome,
+  });
   const subject = selected ? disciplines.get(selected.turma_disciplina_id) : null;
   const term = selected?.trimestre ?? trimestre;
   const context = [
