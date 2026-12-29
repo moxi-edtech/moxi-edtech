@@ -891,7 +891,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                   </td>
                   <td className="lg:table-cell lg:px-4 lg:py-4 lg:align-middle">
                     <p className="font-bold text-foreground whitespace-normal [overflow-wrap:anywhere]">{displayName}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5 [overflow-wrap:anywhere]">{[turma.turma_codigo && turma.turma_codigo !== displayName ? turma.turma_codigo : null, turma.ano_letivo ?? "—"].filter(Boolean).join(" • ")}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5 [overflow-wrap:anywhere]">{[turma.turma_codigo && turma.turma_codigo !== displayName ? turma.turma_codigo : null, turma.curso && turma.curso !== "—" && !normalizeSearch(displayName).includes(normalizeSearch(turma.curso)) ? turma.curso : null, turma.ano_letivo ?? "—"].filter(Boolean).join(" • ")}</p>
                   </td>
                   <td className="col-start-2 lg:table-cell lg:px-4 lg:py-4 lg:align-middle text-muted-foreground"><span className="tabular-nums">{turma.alunos ?? "—"}</span><span className="lg:hidden"> aluno(s)</span></td>
                   <td className="col-start-2 lg:table-cell lg:px-4 lg:py-4 lg:align-middle">
