@@ -43,6 +43,8 @@ try{
   await periodSelect.selectOption(period);
   await row.waitFor({state:"visible",timeout:90000});
   assert.equal(await row.count(),1,"own class exactly once for the selected trimester");
+  assert.equal(await row.locator("p.font-bold").innerText(),label,"official register must use the human class name as the primary title");
+  assert.equal(await row.getByRole("checkbox",{name:"Selecionar "+label,exact:true}).count(),1);
   await row.getByRole("button",{name:"Conferência",exact:true}).waitFor({state:"visible",timeout:60000});
   assert.equal(await page.getByRole("group",{name:"Filtrar turmas por estado"}).getByRole("button",{name:/Todas/}).getAttribute("aria-pressed"),"true");
   const search=page.getByRole("searchbox",{name:"Pesquisar turma ou curso"});
@@ -76,7 +78,7 @@ try{
   assert.equal(popup,0,"the download should not open a popup");
   assert.equal(new URL(page.url()).pathname,new URL(href).pathname,"the director stays in the document screen");
   console.log("PASS browser download keeps context with no popup");
-  await checkContextualGrades(page,row,{app,school,year,period,turma,href});
+  await checkContextualGrades(page,row,{app,school,year,period,turma,href,label});
   assert.equal(popup,0,"launching or saving contextual grades must not open a popup");
  }catch(error){
   // Only paths/status and generic UI evidence from synthetic data.
