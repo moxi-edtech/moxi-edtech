@@ -25,6 +25,7 @@ type DispatchParams = {
   actorId?: string | null;
   actorRole?: string | null;
   agrupamentoTTLHoras?: number;
+  assignmentTurmaIds?: string[];
 };
 
 const PROFESSOR_ROLES = ["professor"];
@@ -50,11 +51,32 @@ export async function dispatchProfessorNotificacao({
   actorId = null,
   actorRole = null,
   agrupamentoTTLHoras = 24,
+  assignmentTurmaIds,
 }: DispatchParams) {
   const client = supabase ?? await supabaseServerTyped<Database>().catch(() => null);
   if (!client || (!supabase && !(await client.auth.getUser()).data.user)) {
     console.warn("[dispatchProfessorNotificacao] Supabase client indisponível.");
     return { ok: false, reason: "client_unavailable" };
+  }
+
+  // Assignment notifications have a dedicated, database-validated contract.
+  // Do not fall back to direct inserts or privilege escalation on rejection.
+  if (key === "TURMA_ATRIBUIDA") {
+    if (recipientIds?.length !== 1 || !assignmentTurmaIds?.length) {
+      return { ok: false, reason: "assignment_scope_required" };
+    }
+    const { data: eventoId, error } = await (client as SupabaseClient<any>).rpc(
+      "notify_teacher_assignment_v1", {
+        p_school: escolaId, p_recipient: recipientIds[0], p_turmas: assignmentTurmaIds,
+      }
+    );
+    if (error) {
+      console.error("[dispatchProfessorNotificacao] assignment notification failed", { code: error.code });
+      return { ok: false, reason: "assignment_notification_error" };
+    }
+    if (typeof eventoId !== "string") return { ok: true, notified: 0 };
+    await signalCommittedPushNotifications({ escolaId, eventoId });
+    return { ok: true, notified: 1 };
   }
 
   const payload = buildProfessorNotificacao(key, params);
