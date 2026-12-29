@@ -131,8 +131,10 @@ try:
 
  # Exercise the actual DirectorPage and download buttons against the same
  # disposable DB and real signed DP session, while a component is missing.
- label=sql(f"SELECT coalesce(nullif(turma_codigo,''),nome) FROM public.turmas WHERE escola_id='{school}' AND id='{classes[0]}'")
- assert label
+ # The fixture's stored legacy name is a code, not the intended UI title.
+ raw_label=sql(f"SELECT nome FROM public.turmas WHERE escola_id='{school}' AND id='{classes[0]}'")
+ assert raw_label=="ESG-8ª Classe-M-Z", "fixture legacy name changed"
+ label="8ª — Turma Z (Manhã)"
  scope=json_result(supa('/rest/v1/escolas?select=id,slug&id=eq.'+school,token=token,key=anon,method='GET'),200)
  assert len(scope)==1 and scope[0]['id']==school and scope[0]['slug'].startswith('pauta-qa-'), 'real actor must be able to resolve school slug'
  profile=json_result(supa('/rest/v1/profiles?select=current_escola_id,created_at&user_id=eq.'+actor+'&order=created_at.desc&limit=1',token=token,key=anon,method='GET'),200)
