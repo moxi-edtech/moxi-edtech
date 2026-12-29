@@ -6,7 +6,7 @@ import { createSchoolRoleGuard } from '@/lib/authz';
 import { K12_ADMIN_GESTAO_ROLE_GROUP } from '@/lib/roles';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
-import { formatTurmaDisplayName } from '@/utils/formatters';
+import { formatTurmaNomeHumano } from '@/utils/formatters';
 import { officialPautaState, parseOfficialPautaScope, type OfficialPautaSearch } from '@/lib/academico/official-trimester-pauta';
 
 const action = 'inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -53,12 +53,15 @@ export default async function OfficialTrimesterPauta({ escolaParam, search, port
 
   const scope = parseOfficialPautaScope(search);
   if (!scope) return render('Não foi possível identificar a turma e o trimestre desta actividade.');
-  const { data: turma, error: turmaError } = await db.from('turmas').select('id,nome,turno,ano_letivo,session_id')
+  const { data: turma, error: turmaError } = await db.from('turmas').select('id,nome,turno,ano_letivo,session_id,turma_codigo,turma_code,curso:cursos!turmas_curso_id_fkey(nome),classe:classes!turmas_classe_id_fkey(nome)')
     .eq('escola_id', escola).eq('id', scope.turmaId).maybeSingle();
   if (turmaError) return render('Não foi possível consultar a turma agora.');
   if (!turma?.session_id) return render('Não foi possível identificar o ano lectivo da turma.');
 
-  const context = { name: formatTurmaDisplayName(turma), turma: turma.id, year: turma.ano_letivo };
+  const context = { name: formatTurmaNomeHumano({
+    ...turma, turma_codigo: turma.turma_codigo ?? turma.turma_code,
+    curso_nome: turma.curso?.nome, classe_nome: turma.classe?.nome,
+  }), turma: turma.id, year: turma.ano_letivo };
   let term = scope.trimestre;
   if (scope.avaliacaoId) {
     let query = db.from('avaliacoes').select('trimestre,turma_disciplinas!inner(turma_id,escola_id)')
