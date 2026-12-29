@@ -1,0 +1,31 @@
+name: Mapa de Aproveitamento - PostgreSQL 17
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/mapa_aproveitamento_resumo_v1.sql'
+      - 'supabase/ops/tests/mapa_aproveitamento_resumo_fixture.sql'
+      - 'apps/web/src/app/api/secretaria/relatorios/mapa-aproveitamento/route.ts'
+      - '.github/workflows/mapa-aproveitamento-resumo.yml'
+permissions:
+  contents: read
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: mapa_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mapa_fixture"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise exact candidate with synthetic annual and quarterly records
+        env:
+          PGPASSWORD: local-fixture-only
+        run: psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d mapa_fixture -f 'supabase/ops/tests/mapa_aproveitamento_resumo_fixture.sql'
