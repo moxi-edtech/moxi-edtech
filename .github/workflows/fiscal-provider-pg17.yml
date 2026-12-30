@@ -16,7 +16,7 @@ on:
       - 'supabase/ops/candidates/fiscal_module_*_sandbox.sql'
       - 'supabase/ops/tests/fiscal_module_pg17_*'
       - 'supabase/ops/candidates/financeiro_venda_itens.sql'
-      - 'supabase/ops/candidates/financeiro_ledger_estornos.sql'
+      - 'apps/web/tests/fixtures/financeiro-ledger-producao.sql'
       - 'supabase/ops/reconcile_ledger_estornos.sql'
       - 'supabase/ops/tests/financeiro_ledger_estornos_assert.sql'
       - 'apps/web/src/app/api/financeiro/itens/**'

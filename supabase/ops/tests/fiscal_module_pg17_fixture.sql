@@ -102,7 +102,8 @@ CREATE TRIGGER fixture_materialize AFTER INSERT OR UPDATE ON public.pagamento_in
 -- The student's ledger: charges against payments.
 \ir ../../migrations/20260510000000_financeiro_ledger_foundation.sql
 \ir ../../migrations/20260510000011_fix_ledger_trigger_signature.sql
-ALTER FUNCTION public.fn_sync_financeiro_ledger() SECURITY DEFINER SET search_path=public;
+ALTER TABLE public.pagamentos ADD COLUMN referencia text;
+\ir ../../../apps/web/tests/fixtures/financeiro-ledger-producao.sql
 
 \ir ../candidates/20280326000100_fiscal_provider_persistence_sandbox.sql
 \ir ../candidates/20280326000200_fiscal_provider_worker_leases_sandbox.sql
@@ -111,7 +112,6 @@ ALTER FUNCTION public.fn_sync_financeiro_ledger() SECURITY DEFINER SET search_pa
 \ir ../candidates/fiscal_acquirer_selection_sandbox.sql
 \ir ../candidates/fiscal_acquirer_checkout_sandbox.sql
 \ir ../candidates/fiscal_provider_admin_sandbox.sql
-\ir ../candidates/financeiro_ledger_estornos.sql
 \ir ../candidates/financeiro_venda_itens.sql
 \ir ../candidates/fiscal_module_authority_sandbox.sql
 \ir ../candidates/fiscal_module_lifecycle_sandbox.sql

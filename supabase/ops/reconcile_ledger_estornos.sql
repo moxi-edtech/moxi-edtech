@@ -1,5 +1,5 @@
--- Acerto único dos estornos anteriores a candidates/financeiro_ledger_estornos.sql.
--- Correr com psql, DEPOIS desse candidato e só com autorização: a dívida destes alunos reabre.
+-- Acerto único dos estornos feitos antes de o livro-razão reconhecer 'voided' (corrigido em produção
+-- depois de 2026-08-04). Correr com psql e só com autorização: a dívida destes alunos reabre.
 --
 -- 1. Pré-visualização (não grava):
 --      psql -X -v ON_ERROR_STOP=1 -f supabase/ops/reconcile_ledger_estornos.sql
@@ -18,8 +18,8 @@ SET LOCAL lock_timeout = '5s';
 
 CREATE TEMP TABLE estornos_em_falta ON COMMIT DROP AS
 SELECT c.escola_id, c.aluno_id, p.id AS pagamento_id, p.status, c.valor, c.data_competencia, p.metodo, p.reference,
-  COALESCE((p.meta #>> '{reversao,reversed_at}')::timestamptz, p.updated_at, p.created_at) AS estornado_em,
-  (p.meta #>> '{reversao,reversed_at}') IS NOT NULL AS data_certa,
+  COALESCE((p.meta #>> '{reversao,reversed_at}')::timestamptz, (p.meta ->> 'voided_at')::timestamptz, p.updated_at, p.created_at) AS estornado_em,
+  COALESCE(p.meta #>> '{reversao,reversed_at}', p.meta ->> 'voided_at') IS NOT NULL AS data_certa,
   c.valor IS DISTINCT FROM p.valor_pago AS valor_corrigido_depois
 FROM public.pagamentos p
 JOIN public.financeiro_ledger c ON c.event_key = 'pagamentos:' || p.id::text || ':liquidado:v1'

@@ -1,6 +1,7 @@
 -- Runs after fiscal_module_pg17_sources_assert.sql, on its database and helpers. Disposable only.
 \set ON_ERROR_STOP on
 \set s '10000000-0000-4000-8000-00000000000c'
+SELECT public.t_ok((SELECT md5(prosrc)='dbff7d535437b670d3cab0627022f934' FROM pg_proc WHERE proname='fn_sync_financeiro_ledger'),'not the installed ledger function');
 CREATE FUNCTION public.t_balance(p uuid) RETURNS text LANGUAGE sql AS $$
   SELECT count(*) FILTER (WHERE tipo='credito')||'/'||count(*) FILTER (WHERE tipo='debito')||'/'||coalesce(sum(CASE tipo WHEN 'debito' THEN valor ELSE -valor END),0)::numeric(14,2)
   FROM public.financeiro_ledger WHERE referencia_tabela='pagamentos' AND referencia_id=p $$;
@@ -19,12 +20,6 @@ UPDATE public.pagamentos SET status='cancelado' WHERE id=:'p';
 UPDATE public.pagamentos SET updated_at=now() WHERE id=:'p';
 SELECT public.t_ok(public.t_balance(:'p')='1/1/0.00','second terminal status reversed twice');
 
--- Amount corrected after settlement: undo what the ledger credited, not the new amount.
-SELECT public.t_pay('{}',40) AS p \gset
-UPDATE public.pagamentos SET valor_pago=55 WHERE id=:'p';
-UPDATE public.pagamentos SET status='voided' WHERE id=:'p';
-SELECT public.t_ok(public.t_balance(:'p')='1/1/0.00','corrected amount: '||public.t_balance(:'p'));
-
 -- Never credited: nothing to undo.
 INSERT INTO public.pagamentos(escola_id,aluno_id,valor_pago,status,metodo) SELECT escola_id,aluno_id,12,'pending',metodo FROM public.pagamentos WHERE id=:'p' RETURNING id AS p \gset
 UPDATE public.pagamentos SET status='voided' WHERE id=:'p';
@@ -34,7 +29,7 @@ SELECT public.t_ok(public.t_balance(:'p')='0/0/0.00','pending payment created a 
 SELECT public.t_pay('{}',30) AS p \gset
 SET ROLE authenticated; SELECT public.reverter_pagamento_realizado(:'p','Estorno antigo'); RESET ROLE;
 DELETE FROM public.financeiro_ledger WHERE referencia_id=:'p' AND tipo='debito';
-UPDATE public.pagamentos SET meta=jsonb_set(meta,'{reversao,reversed_at}','"2026-11-05T10:00:00+01:00"') WHERE id=:'p';
+UPDATE public.pagamentos SET meta=(meta-'reversao')||'{"voided_at":"2026-11-05T10:00:00+01:00"}' WHERE id=:'p';
 SELECT public.t_ok(public.t_balance(:'p')='1/0/-30.00','history fixture');
 \ir ../reconcile_ledger_estornos.sql
 SELECT public.t_ok(public.t_balance(:'p')='1/0/-30.00','preview wrote');

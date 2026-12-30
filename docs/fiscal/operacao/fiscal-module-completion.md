@@ -43,11 +43,11 @@ Uma linha que não se resolve nunca herda o pedido partilhado do carrinho: fica 
 
 ## Estornos no livro-razão
 
-`supabase/ops/candidates/financeiro_ledger_estornos.sql` corrige `fn_sync_financeiro_ledger`: o estorno grava `voided`, estado que a função não reconhecia. Agora cada estorno lança um débito igual ao que o livro creditou, uma só vez. É independente do módulo fiscal e não altera dados. Pára com `LEDGER_ESTORNOS_BASELINE_CHANGED` se a função instalada for diferente da publicada.
+A função instalada em produção já reabre a dívida nos estornos novos (`voided`). O repositório não a tem: veio das migrações remotas `20260927153607` e `20261223153014`. Os testes usam a cópia `apps/web/tests/fixtures/financeiro-ledger-producao.sql`; **não reaplicar a versão de `20260510000011`**, que é anterior e perderia essa correcção.
 
-- **Efeitos:** a dívida reabre, a saída aparece no fluxo de caixa, o «Total pago» do portal desconta o estorno e a virada de ano volta a tratar o aluno como devedor.
-- **Estornos antigos:** `supabase/ops/reconcile_ledger_estornos.sql`, a correr depois e em separado. Sem parâmetros só mostra os totais por escola; para gravar exige o número de linhas e o total revistos. Muda o fluxo de caixa dos meses em que os estornos foram feitos.
-- A vista `vw_financeiro_reconciliacao_ledger`, sem utilizadores na aplicação, compara totais brutos e continua a assinalar pagamentos estornados, embora o saldo coincida.
+- **Estornos antigos:** consulta de leitura em 2026-12-30: 11 pagamentos, 4 alunos, uma escola, 39 000 Kz ainda creditados. `supabase/ops/reconcile_ledger_estornos.sql` corrige-os. Sem parâmetros só mostra os totais; para gravar exige as linhas e o total revistos. Muda o fluxo de caixa dos meses dos estornos.
+- O «Total pago» do portal passa a descontar pagamentos estornados.
+- Se `valor_pago` for corrigido depois de liquidado (reclassificação de turma), o livro não é ajustado e um estorno posterior reverte o valor novo. Sem casos nos 11 acima.
 
 ## Peças
 
