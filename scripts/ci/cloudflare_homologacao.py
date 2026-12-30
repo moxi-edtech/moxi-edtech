@@ -189,7 +189,7 @@ def verify_config(app, tree, generated=False):
             "limits", "manifest", "name", "observability", "previewUrls", "workersDev"},
             "Unexpected infrastructure config")
     require(cfg.get("name") == WORKERS[app] and not cfg.get("domains")
-            and cfg.get("workersDev") is False and cfg.get("previewUrls") is False
+            and cfg.get("workersDev") is (not generated) and cfg.get("previewUrls") is False
             and cfg.get("compatibilityDate")=="2026-11-23" and cfg.get("compatibilityFlags")==["nodejs_compat"], "Worker target or exposure mismatch")
     require(cfg.get("limits", {}).get("cpuMs", 1000) <= 1000 and
             cfg.get("limits", {}).get("subrequests", 100) <= 100, "Unauthorized resource increase")
@@ -235,7 +235,11 @@ def pack(candidate_root, archive):
                 dest.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(path,dest)
                 require(digest(path)==digest(dest),"Artifact copy mismatch")
-            # Version upload does not change triggers or the existing Access-protected hostname.
+            # Generated output remains non-exposed. The trusted packer reconciles
+            # the version-only upload config with the *existing* Access-protected
+            # workers.dev address; deploy checks that address and Access before
+            # and after activation. No route/subdomain update is performed.
+            cfg["workersDev"]=True
             if app=="web":
                 cfg["env"]["KLASSE_AUTH_URL"]={"type":"text","value":AUTH+"/login"}
             (out/WORKER/"worker.config.json").write_text(json.dumps(cfg,indent=2))
