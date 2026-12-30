@@ -190,3 +190,39 @@ test("versioned M21 snapshot is bound to persisted company and cannot downgrade 
     assert.deepEqual(await provider.reconcile({ empresaId, connectionId, environment: "sandbox" }, bad), { status: "not_found" });
   }
 });
+
+test("identified M21 stores the immutable acquirer snapshot and rejects a changed buyer on replay", { skip }, async () => {
+  const sourceId = randomUUID();
+  const snapshot = {
+    contractVersion: "school-m21-v2", empresaId,
+    eligibility: { legalBasis: "CIVA_ART12_1_L", recognitionReference: "synthetic-recognition", verified: true },
+    event: "service_performed_and_fully_paid", previouslyInvoiced: false,
+    issueDate: "2027-01-05", currency: "AOA",
+    customer: { name: "Responsavel QA", nif: "123456789LA123", country: "AO",
+      personReference: "adult-1", identityVerificationReference: "verification-1", role: "responsible_person" },
+    lines: [{ serviceKind: "tuition", serviceReference: "service-jan", classificationReference: "synthetic-rule",
+      description: "Propina Janeiro", quantity: "1", unitPrice: "5000.00",
+      studentPersonReference: "student-1", acquirerPersonReference: "adult-1", responsibilityReference: "responsibility-1" }],
+    expectedTotal: "5000.00", payment: { reference: "test-payment", amount: "5000.00" },
+  };
+  async function admit(body: typeof snapshot) {
+    const [row] = await sql<{ id: string }[]>`
+      select public.fiscal_provider_enqueue_sandbox(${empresaId}::uuid, ${connectionId}::uuid, 'payment',
+        ${sourceId}::uuid, 'FR', 'it-m21-v2', ${sql.json(body)}) as id`;
+    return row.id;
+  }
+  const operationId = await admit(snapshot);
+  assert.equal(await admit(snapshot), operationId);
+  await assert.rejects(admit({ ...snapshot, customer: { ...snapshot.customer, nif: "1234567890" } }), /FISCAL_IDEMPOTENCY_CONFLICT/);
+  const [persisted] = await sql<{ request_payload: typeof snapshot }[]>`
+    select request_payload from public.fiscal_operations where id = ${operationId}::uuid`;
+  assert.deepEqual(persisted.request_payload, snapshot);
+  const store = createPostgresFiscalWorkStore(sql);
+  const provider = new MockFiscalProvider();
+  const registry = new FiscalProviderRegistry([provider]);
+  const summary = await processFiscalSandboxBatch({ store, registry, workerId: "it-worker" });
+  assert.equal(summary.outcomes.issued, 1);
+  assert.equal((await state(operationId)).status, "succeeded");
+  assert.equal(await admit(snapshot), operationId);
+  assert.equal((await processFiscalSandboxBatch({ store, registry, workerId: "it-worker" })).claimed, 0);
+});
