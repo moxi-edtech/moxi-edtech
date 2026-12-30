@@ -1,7 +1,7 @@
 CREATE FUNCTION public.qa_aluno_status(expected text, token text DEFAULT '55555555-5555-4555-8555-555555555555') RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE d jsonb;
 BEGIN
- d:=public.pauta_aluno_consulta_v1('66666666-6666-4666-8666-666666666666', public.qa_aluno_proof(token));
+ d:=public.pauta_aluno_consulta_v1('oficial','66666666-6666-4666-8666-666666666666', public.qa_aluno_proof(token));
  IF d->>'status' IS DISTINCT FROM expected THEN RAISE EXCEPTION 'unexpected student result % expected %',d,expected; END IF;
  IF d::text ~ '(aluno_id|matricula_id|pdf_path|checksum|10000000-|30000000-)' THEN RAISE EXCEPTION 'private metadata leaked'; END IF;
  RETURN d;
