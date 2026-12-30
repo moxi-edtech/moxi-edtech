@@ -60,6 +60,15 @@ export function resolveTenantReturnTarget(raw: string | null | undefined, base: 
     const target = new URL(raw, origin);
     if (target.origin !== origin || target.username || target.password) return null;
     if (["/login", "/redirect", "/logout"].includes(target.pathname.replace(/\/$/, ""))) return null;
+    if (target.pathname.startsWith("/documentos/pauta/")) {
+      // A public document reference contains no tenant/student id. It is only
+      // a navigation hint; the authenticated consultation proves ownership.
+      const validPath=/^\/documentos\/pauta\/o-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/notas$/.test(target.pathname);
+      const values=target.searchParams.getAll("v");
+      if (tenant.tenantType!=="k12" || tenant.role!=="aluno" || !validPath || target.hash ||
+          values.length!==1 || Array.from(target.searchParams.keys()).length!==1 || !/^[0-9a-f]{64}$/.test(values[0])) return null;
+      return target.toString();
+    }
     if (tenant.tenantType === "k12") {
       const canonical = resolveTenantRoute(tenant).path.split("/").filter(Boolean);
       const requested = target.pathname.split("/").filter(Boolean);

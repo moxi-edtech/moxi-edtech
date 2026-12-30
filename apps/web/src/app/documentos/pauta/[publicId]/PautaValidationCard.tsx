@@ -1,7 +1,7 @@
 import type { PublicPautaResult } from "@/lib/pedagogico/public-pauta-validation";
 import PautaDigestCheck from "./PautaDigestCheck";
 
-export default function PautaValidationCard({result}: {result: PublicPautaResult}) {
+export default function PautaValidationCard({result,consultationUrl}: {result: PublicPautaResult; consultationUrl?: string | null}) {
   const pauta = result.status === "valid" ? result.pauta : null;
   return (
     <main className="min-h-screen bg-background flex items-center justify-center p-4">
@@ -30,7 +30,8 @@ export default function PautaValidationCard({result}: {result: PublicPautaResult
           </p>
         )}
         <div className="mt-6 border-t border-border pt-4">
-          <p className="text-sm text-foreground">As notas dos alunos são privadas. Esta página confirma a autenticidade do documento, não permite consultar classificações individuais.</p>
+          <p className="text-sm text-foreground">As notas dos alunos são privadas. Esta página confirma a autenticidade do documento, não permite consultar classificações individuais sem autenticação.</p>
+          {pauta && consultationUrl ? <a href={consultationUrl} className="mt-3 block rounded-md bg-primary px-4 py-3 text-center text-sm font-medium text-primary-foreground">Consultar as minhas notas</a>:null}
         </div>
       </section>
     </main>

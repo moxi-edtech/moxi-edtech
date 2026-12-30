@@ -5,6 +5,7 @@ import type { Database } from "~types/supabase"
 import { curricularSelectionEnabled, curricularSelectionSchema, type CurricularSelection } from "@/lib/academico/matricula-curricular"
 import { officialQuarterlySnapshot } from "./pauta-pendencias"
 import { buildPautaVerification, pautaVerificationMetadata } from "./pauta-validation"
+import { prepareStudentPautaSnapshot } from "./pauta-aluno-snapshot"
 import { buildPautaGeralPayload, renderPautaGeralBuffer } from "./pauta-geral"
 import { buildPautaAnualPayload, renderPautaAnualBuffer } from "./pauta-anual"
 
@@ -65,6 +66,7 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
   if(pdf.length<800)throw new Error("DOCUMENT_BATCH_ARTIFACT_INVALID")
   const {error}=await supabase.storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path,pdf,{upsert:false,contentType:"application/pdf",...pautaVerificationMetadata(verification,pdf)})
   if(error)throw error
+  await prepareStudentPautaSnapshot(supabase,{publicationId:claim.id,token,pdfPath:claim.pdf_path,pdf,verification,payload:snapshot});
   const done=snapshot?.metadata.pendingStudents
     ? await publication("confirm_partial",token)
     : await publication("confirm",token)

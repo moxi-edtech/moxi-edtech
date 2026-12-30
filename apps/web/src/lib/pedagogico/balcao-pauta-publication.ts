@@ -4,6 +4,8 @@ import { supabaseServerRole } from "@/lib/supabaseServerRole";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { buildPautaVerification, pautaVerificationMetadata } from "./pauta-validation";
+import { prepareStudentPautaSnapshot } from "./pauta-aluno-snapshot";
+import type { PautaGeralPayload } from "./pauta-geral-types";
 import { alunoPautaPendente } from "./pauta-pendencias";
 import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -76,6 +78,7 @@ export async function publishReservedPauta({db,escolaId,source,key,periodId,peri
         || claim.pdf_path !== [escolaId,source.turma_id,periodId,"balcao",key,claim.token+".pdf"].join("/"))
         throw publicationError("Reserva documental inválida.");
       let verification = buildPautaVerification({publicationId:claim.id,token:claim.token,pdfPath:claim.pdf_path,partial:false});
+      let studentSnapshot:PautaGeralPayload|null=null;
       const pdf = type === "anual" ? await (async () => {
         const { buildPautaAnualPayload, renderPautaAnualBuffer } = await import("./pauta-anual");
         const payload = await buildPautaAnualPayload({ supabase: db, escolaId, turmaId: source.turma_id });
@@ -89,11 +92,13 @@ export async function publishReservedPauta({db,escolaId,source,key,periodId,peri
         // the batch writer is the authority for official partial snapshots.
         if (payload.metadata.documentMode || !payload.alunos.length || !payload.disciplinas.length ||
             payload.alunos.some(aluno => alunoPautaPendente(aluno,payload.disciplinas))) verification = null;
+        if(verification)studentSnapshot=payload;
         return renderPautaGeralBuffer(payload, verification);
       })();
       if (pdf.length < 800) throw new Error("O documento gerado é inválido.");
       const { error: uploadError } = await supabaseServerRole().storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path, Buffer.from(pdf), { upsert: false, contentType: "application/pdf", ...pautaVerificationMetadata(verification,pdf) });
       if (uploadError) throw uploadError;
+      await prepareStudentPautaSnapshot(supabaseServerRole(),{publicationId:claim.id,token:claim.token,pdfPath:claim.pdf_path,pdf,verification,payload:studentSnapshot});
       const { data: completion, error: completionError } = await db.rpc("balcao_concluir_publicacao", {
         p_escola_id: escolaId, p_matricula_id: source.id, p_chave: key, p_token: claim.token, p_sucesso: true,
       });

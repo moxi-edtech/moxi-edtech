@@ -72,3 +72,12 @@ test("legacy composite secretary lands on the existing operations portal", () =>
   const t = {tenantId:"school-a",tenantSlug:"colegio-a",tenantName:"A",tenantType:"k12" as const,role:"admin_secretaria"};
   assert.equal(resolveTenantRoute(t).path,"/escola/colegio-a/operacoes/dashboard");
 });
+
+test("QR return is only exact same-origin student consultation, never an authorization grant",()=>{
+ const t={tenantId:"school-a",tenantName:"A",tenantType:"k12" as const,role:"aluno"};
+ const base="https://app.klasse.ao", path="/documentos/pauta/o-11111111-1111-4111-8111-111111111111/notas?v="+"a".repeat(64);
+ assert.equal(resolveTenantReturnTarget(path,base,t),base+path);
+ for(const role of ["encarregado","diretor","professor","admin","admin_financeiro"])assert.equal(resolveTenantReturnTarget(path,base,{...t,role}),null);
+ for(const bad of [path.replace("o-","p-"),path.replace("/notas","/notas/extra"),path+"&studentId=x",path+"&v="+"b".repeat(64),path+"#foo",path.slice(0,-1),path.replace("/notas","/notas%2F"),"//evil.test"+path,"https://evil.test"+path,"https://user@app.klasse.ao"+path])assert.equal(resolveTenantReturnTarget(bad,base,t),null,bad);
+ assert.equal(resolveTenantReturnTarget(path,base,{...t,tenantType:"formacao",role:"formando"}),null);
+});

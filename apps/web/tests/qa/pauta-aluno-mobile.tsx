@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
+import {createRequire} from "node:module";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+import {renderToStaticMarkup} from "react-dom/server";
+import postcss from "postcss";
+import tailwind from "@tailwindcss/postcss";
+import StudentPautaCard from "../../src/app/documentos/pauta/[publicId]/notas/StudentPautaCard";
+import PautaValidationCard from "../../src/app/documentos/pauta/[publicId]/PautaValidationCard";
+import type {StudentPautaResult} from "../../src/lib/pedagogico/pauta-aluno-snapshot";
+import type {PublicPautaSummary} from "../../src/lib/pedagogico/pauta-validation";
+
+async function main(){
+ const out=process.argv[2],module=process.env.QR_PLAYWRIGHT_MODULE;
+ assert.ok(out&&module);mkdirSync(out,{recursive:true});
+ const css=await postcss([tailwind({base:process.cwd()})]).process(readFileSync("src/app/globals.css","utf8"),{from:"src/app/globals.css",to:join(out,"mobile.css")});
+ writeFileSync(join(out,"mobile.css"),css.css);
+ const pauta:PublicPautaSummary={tipo:"trimestral",estado:"oficial",escola:"ESCOLA DE DEMONSTRAÇÃO - QA",turma:"10.º A",ano:"2026/2027",trimestre:1,emitido_em:"2026-12-30T12:00:00Z",checksum_sha256:"a".repeat(64)};
+ const href="/documentos/pauta/o-11111111-1111-4111-8111-111111111111/notas?v="+"a".repeat(64);
+ const cases:Record<string,StudentPautaResult>={
+  available:{status:"available",disciplinas:[{nome:"Matemática - "+"D".repeat(80),componentes:[{codigo:"MAC",valor:0},{codigo:"NPT",valor:14},{codigo:"MT",valor:7}]},{nome:"Física",componentes:[{codigo:"MAC",valor:12},{codigo:"NPP",valor:13},{codigo:"NPT",valor:14},{codigo:"MT",valor:13}]}]},
+  absent:{status:"absent"},unknown:{status:"unknown"},denied:{status:"denied"},unavailable:{status:"unavailable"},
+ };
+ const {chromium}=createRequire(import.meta.url)(module);
+ const browser=await chromium.launch({headless:true});
+ try {
+   const targets=Object.entries(cases).map(([state,result])=>[state,renderToStaticMarkup(<StudentPautaCard result={result} pauta={pauta} backHref={null}/>)] as const);
+   targets.push(["cta",renderToStaticMarkup(<PautaValidationCard result={{status:"valid",pauta}} consultationUrl={href}/>)] as const);
+   for(const [state,html] of targets){
+     const path=join(out,state+".html");
+     writeFileSync(path,'<!doctype html><html lang="pt"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="mobile.css"></head><body>'+html+'</body></html>');
+     for(const width of [320,390]){
+       const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+       await page.route("https://**/*",(route:any)=>route.abort());await page.route("http://**/*",(route:any)=>route.abort());
+       await page.goto(pathToFileURL(path).href);
+       const measured=await page.evaluate(()=>({width:window.innerWidth,doc:document.documentElement.scrollWidth,body:document.body.scrollWidth,padding:getComputedStyle(document.querySelector("section")!).padding}));
+       assert.equal(measured.width,width);assert.ok(measured.doc<=width&&measured.body<=width,JSON.stringify({state,width,measured}));
+       assert.equal(await page.locator("table,nav").count(),0);
+       if(state==="cta")assert.equal(await page.getByRole("link",{name:"Consultar as minhas notas"}).getAttribute("href"),href);
+       else {
+        assert.ok(await page.getByRole("heading",{name:"As minhas notas"}).count());
+        assert.equal(await page.locator("article").count(),state==="available"?2:0);
+        if(state==="available"){assert.equal(await page.getByText("NPP",{exact:true}).count(),1);assert.equal(await page.getByText("0",{exact:true}).count(),1);}
+        assert.equal(await page.getByText(/pagamento|propina|finança/i).count(),0);
+       }
+       console.log(state,width,JSON.stringify(measured));
+       if(width===390)await page.screenshot({path:join(out,state+"-390.png"),fullPage:true});
+       await page.close();
+     }
+   }
+ }finally{await browser.close();}
+}
+main().catch(e=>{console.error(e);process.exit(1)});

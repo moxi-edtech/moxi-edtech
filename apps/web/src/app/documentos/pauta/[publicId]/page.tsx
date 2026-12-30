@@ -16,5 +16,7 @@ export default async function PublicPautaPage({params, searchParams}: {
   const {publicId} = await params;
   const {v} = await searchParams;
   const result = await verifyPublicPauta(publicId, typeof v === "string" ? v : null);
-  return <PautaValidationCard result={result}/>;
+  const consultationUrl=result.status==="valid" && result.pauta.tipo==="trimestral" && result.pauta.estado==="oficial" && typeof v==="string"
+    ? "/documentos/pauta/"+encodeURIComponent(publicId)+"/notas?v="+encodeURIComponent(v) : null;
+  return <PautaValidationCard result={result} consultationUrl={consultationUrl}/>;
 }
