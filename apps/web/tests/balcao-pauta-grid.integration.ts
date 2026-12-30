@@ -6,8 +6,8 @@ test("inline pupil pauta preserves existing zero, validates scale and retries on
   const modulePath = process.env.TEST_JSDOM_MODULE;
   assert.ok(modulePath, "Use the existing pinned temporary DOM fixture");
   const { JSDOM } = await import(pathToFileURL(modulePath).href);
-  const dom = new JSDOM("<div id='root'></div>", { url: "https://fixture.invalid" });
-  for (const key of ["window", "document", "HTMLElement", "HTMLInputElement", "Event", "MouseEvent", "MutationObserver"])
+  const dom = new JSDOM("<div id='root'></div>", { url: "https://fixture.invalid", pretendToBeVisual: true });
+  for (const key of ["window", "document", "HTMLElement", "HTMLInputElement", "Event", "MouseEvent", "MutationObserver", "requestAnimationFrame", "cancelAnimationFrame"])
     Object.defineProperty(globalThis, key, { value: dom.window[key], configurable: true, writable: true });
   Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -47,6 +47,7 @@ test("inline pupil pauta preserves existing zero, validates scale and retries on
     return Response.json({ ok: true, items: [{ aluno_id: "pupil", componentes: url.includes("td1") ? { MAC: 0, NPT: 7 } : {} }],
       meta: { nota_maxima: maximum, entrada_numerica_permitida: maximum !== null, componentes_ativos: ["MAC", "NPP", "NPT"] } });
   }) as typeof fetch;
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
   const root = createRoot(document.getElementById("root")!);
   const tick = async () => { await new Promise(resolve => setTimeout(resolve, 10)); };
   const button = (text: string) => [...document.querySelectorAll("button")].find(b => b.textContent === text)!;
@@ -101,6 +102,11 @@ test("inline pupil pauta preserves existing zero, validates scale and retries on
     assert.equal(input("Português · MAC · 1.º trimestre").value, "", "draft is retained on returning to cached trimester");
     periodState = "past"; active = false;
     await React.act(async () => { button("Atualizar pauta").click(); await tick(); });
+    await React.act(async () => { button("Continuar aqui").click(); await tick(); });
+    assert.equal(input("Português · MAC · 1.º trimestre").value, "", "declining keeps the draft");
+    await React.act(async () => { button("Atualizar pauta").click(); await tick(); });
+    await React.act(async () => { button("Descartar notas").click(); await tick(); });
+    assert.equal(confirmations, 0, "the question is drawn in the page");
     await React.act(tick);
     assert.equal(document.querySelectorAll("input:not(:disabled)").length, 0, "inactive discipline periods remain blocked");
     active = true; maximum = null;

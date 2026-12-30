@@ -28,6 +28,7 @@ import AiChatWidget from "../src/components/ai/AiChatWidget";
 import { createRoot } from "react-dom/client";
 import { BalcaoWorkspace } from "../src/components/secretaria/BalcaoWorkspace";
 import { RetainedActionPanels } from "../src/components/secretaria/command-center/RetainedActionPanels";
+import { usePerguntaDeSaida } from "../src/components/secretaria/command-center/usePerguntaDeSaida";
 import { CommandCenterActionBar } from "../src/components/secretaria/command-center/CommandCenterActionBar";
 import { CommandCenterStudentDossier } from "../src/components/secretaria/command-center/CommandCenterStudentDossier";
 import { useBalcaoKeyboardShortcuts } from "../src/components/secretaria/command-center/useBalcaoKeyboardShortcuts";
@@ -141,10 +142,11 @@ function BalcaoRetentionFixture() {
   const [revision, setRevision] = React.useState(0);
   const [unsaved, setUnsaved] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
+  const { podeSair, pergunta } = usePerguntaDeSaida(submitting);
   const scope = [actor, school, polo, student].join(":");
-  const switchContext = (update: () => void) => {
+  const switchContext = async (update: () => void) => {
     if (submitting) return;
-    if (unsaved && !window.confirm("Descartar rascunhos pendentes?")) return;
+    if (unsaved && !await podeSair("Trocar sem guardar")) return;
     update(); setAction("payment");
   };
   return <main className="mx-auto max-w-2xl space-y-4 p-6">
@@ -165,7 +167,8 @@ function BalcaoRetentionFixture() {
       <button type="button" data-testid="server-confirmed-save" onClick={() => document.querySelector<HTMLButtonElement>(`[data-testid="save-${action}"]`)?.click()}>Guardar no servidor</button>
       <button type="button" data-testid="server-confirmed-mutation" onClick={() => setRevision(v=>v+1)}>Revalidar sem guardar</button>
     </div>
-    <RetainedActionPanels key={scope} activeAction={action} contextSignature={scope+":"+revision}
+    {pergunta}
+    <RetainedActionPanels key={scope} podeSair={podeSair} activeAction={action} contextSignature={scope+":"+revision}
       onUnsavedChange={setUnsaved} onSubmittingChange={setSubmitting}
       renderAction={panel => <SyntheticDraftFields action={panel} student={student} />}
     />
@@ -186,6 +189,7 @@ function BalcaoRouteFixture() {
   const [statusByTab,setStatusByTab] = React.useState<Readonly<Partial<Record<BalcaoActionId,BalcaoDraftSummary>>>>({});
   const [searchOpened,setSearchOpened] = React.useState(0);
   const requestId = React.useRef(0);
+  const { podeSair, pergunta } = usePerguntaDeSaida(submitting);
   const actionFromLocation = () => {
     const params=read();
     const value=params.get("action");
@@ -209,8 +213,8 @@ function BalcaoRouteFixture() {
     window.history.pushState(window.history.state,"","?"+next);
     setCurrentAction(action);
   };
-  const select = (id:string, delayMs:number) => {
-    if (submitting || (dirty && !window.confirm("Alterações pendentes. Trocar de aluno?"))) return;
+  const select = async (id:string, delayMs:number) => {
+    if (submitting || (dirty && !await podeSair("Trocar sem guardar"))) return;
     const generation=++requestId.current;
     window.setTimeout(()=>{
       if(generation!==requestId.current)return;
@@ -244,7 +248,8 @@ function BalcaoRouteFixture() {
       <button type="button" data-testid="route-select-slow-a" onClick={()=>select("student-a",450)}>Selecionar A, atraso</button>
       <button type="button" data-testid="route-select-fast-b" onClick={()=>select("student-b",15)}>Selecionar B, rápido</button>
     </nav>
-    <RetainedActionPanels key={"secretaria-fixture:escola-a:polo-a:"+studentId} activeAction={currentAction}
+    {pergunta}
+    <RetainedActionPanels key={"secretaria-fixture:escola-a:polo-a:"+studentId} podeSair={podeSair} activeAction={currentAction}
       contextSignature={"secretaria-fixture:escola-a:polo-a:"+studentId}
       onUnsavedChange={setDirty} onSubmittingChange={setSubmitting}
       onActionStatusesChange={setStatusByTab}
