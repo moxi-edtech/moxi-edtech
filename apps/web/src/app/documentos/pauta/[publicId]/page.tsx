@@ -29,14 +29,14 @@ export default async function PublicPautaPage({params, searchParams}: {
               <p className="mt-1 text-sm">{pauta.estado === "parcial" ? "Documento emitido com avaliações por concluir. Não certifica o fecho do trimestre." : "Esta referência corresponde à edição oficial actualmente registada pela escola. Não substitui a consulta da situação individual dos alunos."}</p>
             </div>
             <dl className="mt-5 space-y-2 text-sm text-slate-700">
-              <div><dt className="font-medium">Escola</dt><dd>{pauta.escola}</dd></div>
-              <div><dt className="font-medium">Turma</dt><dd>{pauta.turma}</dd></div>
+              <div><dt className="font-medium">Escola (cadastro actual)</dt><dd>{pauta.escola}</dd></div>
+              <div><dt className="font-medium">Turma (cadastro actual)</dt><dd>{pauta.turma}</dd></div>
               <div><dt className="font-medium">Ano lectivo</dt><dd>{pauta.ano}</dd></div>
               <div><dt className="font-medium">Período</dt><dd>{pauta.tipo === "anual" ? "Pauta anual" : pauta.trimestre + ".º trimestre"}</dd></div>
               <div><dt className="font-medium">Emissão registada</dt><dd>{new Date(pauta.emitido_em).toLocaleString("pt-PT", { timeZone: "Africa/Luanda" })} (Angola)</dd></div>
             </dl>
             <PautaDigestCheck checksum={pauta.checksum_sha256}/>
-            <p className="mt-4 text-xs text-slate-500">O QR confirma o registo; para provar que um ficheiro PDF não foi alterado, compare-o acima. Os nomes institucionais reflectem o cadastro actual.</p>
+            <p className="mt-4 text-xs text-slate-500">O QR confirma o registo; para provar que um ficheiro PDF não foi alterado, compare-o acima. Os nomes institucionais reflectem o cadastro actual e podem diferir dos impressos numa edição antiga. O SHA-256 identifica o PDF original.</p>
           </>
         ) : (
           <p className="mt-4 rounded-lg bg-slate-100 p-4 text-sm text-slate-800">

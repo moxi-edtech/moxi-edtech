@@ -78,14 +78,16 @@ export async function publishReservedPauta({db,escolaId,source,key,periodId,peri
       let verification = buildPautaVerification({publicationId:claim.id,token:claim.token,pdfPath:claim.pdf_path,partial:false});
       const pdf = type === "anual" ? await (async () => {
         const { buildPautaAnualPayload, renderPautaAnualBuffer } = await import("./pauta-anual");
-        return renderPautaAnualBuffer(await buildPautaAnualPayload({ supabase: db, escolaId, turmaId: source.turma_id }), verification);
+        const payload = await buildPautaAnualPayload({ supabase: db, escolaId, turmaId: source.turma_id });
+        if (payload.metadata.documentMode || !payload.alunos.length || !payload.disciplinas.length) verification = null;
+        return renderPautaAnualBuffer(payload, verification);
       })() : await (async () => {
         const { buildPautaGeralPayload, renderPautaGeralBuffer } = await import("./pauta-geral");
         const payload = await buildPautaGeralPayload({ supabase: db, escolaId, turmaId: source.turma_id, periodoNumero: periodNumber });
         // The direct Balcão RPC does not implement confirm_partial. Never issue
         // a public definitive proof of that incomplete legacy/direct flow;
         // the batch writer is the authority for official partial snapshots.
-        if (!payload.alunos.length || !payload.disciplinas.length ||
+        if (payload.metadata.documentMode || !payload.alunos.length || !payload.disciplinas.length ||
             payload.alunos.some(aluno => alunoPautaPendente(aluno,payload.disciplinas))) verification = null;
         return renderPautaGeralBuffer(payload, verification);
       })();

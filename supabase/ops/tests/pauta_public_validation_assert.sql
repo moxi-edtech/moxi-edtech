@@ -17,7 +17,7 @@ END $$;
 SET ROLE anon;
 DO $$ BEGIN
  IF has_table_privilege(current_user,'public.pautas_oficiais','SELECT') OR has_table_privilege(current_user,'public.balcao_academic_operacoes','SELECT')
-    OR has_table_privilege(current_user,'storage.objects','SELECT') THEN RAISE EXCEPTION 'unexpected raw grants'; END IF;
+    OR has_table_privilege(current_user,(SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='storage' AND c.relname='objects'),'SELECT') THEN RAISE EXCEPTION 'unexpected raw grants'; END IF;
 END $$;
 -- Uploaded but not yet confirmed, even an otherwise valid proof is invalid.
 SELECT public.qa_expect('oficial','66666666-6666-4666-8666-666666666666','55555555-5555-4555-8555-555555555555',false);
@@ -44,7 +44,24 @@ UPDATE public.pautas_oficiais SET hash='new-attempt-token';
 SET ROLE anon;
 SELECT public.qa_expect('oficial','66666666-6666-4666-8666-666666666666','55555555-5555-4555-8555-555555555555',true);
 RESET ROLE;
--- Revocation / replacement / missing bytes / legacy metadata.
+-- A replacement invalidates the older proof, even though its bytes remain.
+INSERT INTO storage.objects(bucket_id,name,metadata,user_metadata)
+ SELECT bucket_id,replace(name,'55555555-5555-4555-8555-555555555555.pdf','dddddddd-dddd-4ddd-8ddd-dddddddddddd.pdf'),metadata,user_metadata
+ FROM storage.objects WHERE user_metadata->>'klasse_pauta_kind'='oficial';
+UPDATE public.pautas_oficiais SET pdf_path=replace(pdf_path,'55555555-5555-4555-8555-555555555555.pdf','dddddddd-dddd-4ddd-8ddd-dddddddddddd.pdf');
+SET ROLE anon;
+SELECT public.qa_expect('oficial','66666666-6666-4666-8666-666666666666','55555555-5555-4555-8555-555555555555',false);
+SELECT public.qa_expect('oficial','66666666-6666-4666-8666-666666666666','dddddddd-dddd-4ddd-8ddd-dddddddddddd',true);
+RESET ROLE;
+UPDATE public.pautas_oficiais SET pdf_path=replace(pdf_path,'dddddddd-dddd-4ddd-8ddd-dddddddddddd.pdf','55555555-5555-4555-8555-555555555555.pdf');
+-- A mismatched tenant on the current turma cannot validate either variant.
+UPDATE public.turmas SET escola_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+SET ROLE anon;
+SELECT public.qa_expect('oficial','66666666-6666-4666-8666-666666666666','55555555-5555-4555-8555-555555555555',false);
+SELECT public.qa_expect('parcial','44444444-4444-4444-8444-444444444444','cccccccc-cccc-4ccc-8ccc-cccccccccccc',false);
+RESET ROLE;
+UPDATE public.turmas SET escola_id='11111111-1111-4111-8111-111111111111';
+-- Revocation / missing bytes / legacy metadata.
 UPDATE public.pautas_oficiais SET status='FAILED';
 SET ROLE anon;
 SELECT public.qa_expect('oficial','66666666-6666-4666-8666-666666666666','55555555-5555-4555-8555-555555555555',false);

@@ -4,6 +4,7 @@ import { z } from "zod";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PROOF = /^[0-9a-f]{64}$/;
 const DOMAIN = "klasse:pauta-verificacao:v1:";
+let originWarningEmitted = false;
 export type PautaVerificationKind = "oficial" | "parcial";
 export type PautaVerification = Readonly<{ url: string; kind: PautaVerificationKind }>;
 
@@ -30,12 +31,30 @@ export function buildPautaVerification(input: {
     throw new Error("DOCUMENT_BATCH_VERIFICATION_RESERVATION_INVALID");
   // Trusted deploy configuration only; never derive a QR from request headers
   // or a school's free-form URL. Missing config preserves existing exports.
-  const configured = input.baseUrl ?? process.env.NEXT_PUBLIC_VALIDATION_BASE_URL ??
-    process.env.NEXT_PUBLIC_APP_URL;
-  if (!configured) return null;
-  let base: URL;
-  try { base = new URL(configured); } catch { return null; }
-  if (base.protocol !== "https:" || base.username || base.password || base.pathname !== "/" || base.search || base.hash) return null;
+  const candidates = input.baseUrl === undefined
+    ? [process.env.NEXT_PUBLIC_VALIDATION_BASE_URL, process.env.NEXT_PUBLIC_APP_URL]
+    : [input.baseUrl];
+  let base: URL | null = null;
+  for (const configured of candidates) {
+    if (!configured) continue;
+    try {
+      const url = new URL(configured);
+      // Some existing documents configure the base as /documentos. A pauta
+      // route is rooted at the deployment origin either way.
+      if (url.protocol === "https:" && !url.username && !url.password &&
+          ["/", "/documentos", "/documentos/"].includes(url.pathname) && !url.search && !url.hash) {
+        base = new URL(url.origin);
+        break;
+      }
+    } catch { /* try the configured app origin */ }
+  }
+  if (!base) {
+    if (!originWarningEmitted) {
+      originWarningEmitted = true;
+      console.warn("[pauta] QR de validação omitido: origem HTTPS não configurada.");
+    }
+    return null;
+  }
   const kind = partial ? "parcial" : "oficial";
   const id = partial ? parts[4] : publicationId;
   const proof = createHash("sha256").update(DOMAIN + kind + ":" + id + ":" + token).digest("hex");

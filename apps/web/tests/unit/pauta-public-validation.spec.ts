@@ -33,6 +33,8 @@ test("prova pública independente do token de escrita e da edição", () => {
   assert.throws(()=>buildPautaVerification({publicationId,token,pdfPath:pdfPath.replace(token,item),partial:false}));
   assert.equal(buildPautaVerification({publicationId,token,pdfPath,partial:false,baseUrl:"https://app.klasse.ao/other"}),null);
   assert.equal(buildPautaVerification({publicationId,token,pdfPath,partial:false,baseUrl:"http://app.klasse.ao"}),null);
+  assert.equal(buildPautaVerification({publicationId,token,pdfPath,partial:false,baseUrl:""}),null);
+  assert.equal(buildPautaVerification({publicationId,token,pdfPath,partial:false,baseUrl:"https://app.klasse.ao/documentos/"} )?.url,official.url);
 });
 
 test("contrato público estrito: nega payload, PII, notas, caminhos, estado impossível", () => {
