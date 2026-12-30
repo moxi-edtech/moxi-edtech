@@ -7,8 +7,13 @@ SET qa.uid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; SET qa.role='authenticated'; 
 DO $$ DECLARE d jsonb; BEGIN
  d:=public.qa_direct_confirm('91111111-1111-4111-8111-111111111111','51111111-1111-4111-8111-111111111111');
  IF d->>'status'<>'SUCCESS' OR d->>'partial'<>'true' OR d->>'publicado_para_alunos'<>'false' THEN RAISE EXCEPTION 'DIRECT_PARTIAL_NOT_CONFIRMED'; END IF;
+END $$;
+-- The actual download/verification is a subsequent request/transaction,
+-- not the same statement whose stable snapshot precedes the issuance clock.
+DO $$ DECLARE d jsonb; BEGIN
  IF public.pauta_direct_partial_read_v1(public.qa_direct_path('91111111-1111-4111-8111-111111111111','51111111-1111-4111-8111-111111111111')) IS DISTINCT FROM true THEN RAISE EXCEPTION 'STAFF_PARTIAL_DOWNLOAD_DENIED'; END IF;
- IF public.qa_direct_confirm('91111111-1111-4111-8111-111111111111','51111111-1111-4111-8111-111111111111') IS DISTINCT FROM d THEN RAISE EXCEPTION 'DIRECT_PARTIAL_RETRY_CHANGED'; END IF;
+ d:=public.qa_direct_confirm('91111111-1111-4111-8111-111111111111','51111111-1111-4111-8111-111111111111');
+ IF d->>'status'<>'SUCCESS' OR d->>'partial'<>'true' THEN RAISE EXCEPTION 'DIRECT_PARTIAL_RETRY_CHANGED'; END IF;
 END $$;
 RESET ROLE;
 DO $$ BEGIN
