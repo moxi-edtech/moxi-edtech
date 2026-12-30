@@ -39,3 +39,39 @@ test("student ficha modal uses the same verified revision and disables stale con
   assert.match(transferForm,/course_transfer_revision:impacto\.course_reconciliation\.revision/);
   assert.match(transferForm,/impacto\.requer_confirmacao_historico && !confirmarHistorico/);
 });
+
+test("institutional history reader includes only already authorised cross-course archive rows",()=>{
+  const candidate=readFileSync(new URL("supabase/ops/candidates/pedagogical_course_history_read_v1.sql",root),"utf8");
+  assert.match(candidate,/COURSE_HISTORY_CONTRACT_CHANGED/);
+  assert.match(candidate,/klasse_private\.class_organization_allowed\(p_school\)/);
+  assert.match(candidate,/cc_security\.allowed_aluno\(p_school,p_student\)/);
+  assert.match(candidate,/s\.curso_id=d\.curso_id AND s\.classe_id=d\.classe_id/);
+  assert.match(candidate,/s\.curso_id<>d\.curso_id AND s\.classe_num IS NOT NULL AND s\.classe_num=d\.classe_num\s+AND internal\.course_transfer_actor_v1\(p_school\)/);
+  assert.match(candidate,/cc_security\.allowed_turma\(p_school,s\.id,m\.ano_letivo\) AND cc_security\.allowed_turma\(p_school,d\.id,m\.ano_letivo\)/);
+  assert.match(candidate,/LIMIT 51/);
+  assert.doesNotMatch(candidate,/GRANT |REVOKE |ALTER (?:TABLE|POLICY)|UPDATE public\.|INSERT INTO public\.|DELETE FROM public\./);
+});
+
+test("cross-course preview accounts for additional live dependencies and complete curricular links",()=>{
+ const guard=readFileSync(new URL("supabase/ops/candidates/pedagogical_course_dependency_guard_v1.sql",root),"utf8");
+ assert.match(guard,/COURSE_DEPENDENCY_CONTRACT_CHANGED/);
+ for(const table of ["matriculas_cursos","exame_sessoes","raa_eja_avaliacoes_oficiais","raa_eja_frequencias_oficiais","atividade_entregas","assessment_decisions","academic_transition_cohort_members","matricula_desistencia_sinalizacoes","intervencoes_pedagogicas","candidaturas","fechamento_academico_jobs","import_financeiro_pendencias","servico_pedidos","documentos_emitidos"]) assert.match(guard,new RegExp("public\\."+table));
+ assert.match(guard,/obrigatoria AND cm\.grupo_opcao_turma IS NULL/);
+ assert.match(guard,/GROUP BY td\.turma_id,td\.curso_matriz_id HAVING count\(\*\)>1/);
+ assert.match(guard,/blockers',to_jsonb\(blockers\),'fees'/);
+ assert.match(guard,/status NOT IN\('matriculado','arquivada','rejeitada'\)/);
+ assert.match(guard,/e\.revoked_at IS NULL/);
+ assert.doesNotMatch(guard,/GRANT |REVOKE |ALTER (?:TABLE|POLICY)|UPDATE public\.|INSERT INTO public\.|DELETE FROM public\./);
+});
+
+
+test("empty grade history is valid and protected financial obligations stop at preview",()=>{
+ const guard=readFileSync(new URL("supabase/ops/candidates/pedagogical_course_dependency_guard_v1.sql",root),"utf8");
+ assert.match(guard,/IF jsonb_array_length\(grades\)<>expected\s+THEN/);
+ assert.doesNotMatch(guard,/expected=0/);
+ for(const reference of ["financeiro_pagamento_alocacoes","financeiro_cobrancas","pagamento_intents","mensalidade_transfer_holds"]) assert.match(guard,new RegExp(reference));
+ assert.match(guard,/historico_financeiro_protegido/);
+ assert.match(route,/historico_financeiro_protegido:/);
+ assert.match(transferForm,/!impacto\?\.course_reconciliation && \(impacto\?\.requer_conciliacao_academica \|\| academicConflict\)/);
+ assert.match(transferForm,/course \? formatTurmaNomeHumano\(turma\)/);
+});

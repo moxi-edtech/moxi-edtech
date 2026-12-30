@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
+import { formatTurmaDisplayName, formatTurmaNomeHumano, formatTurnoDisplay } from "@/utils/formatters";
 import { useClassOrganizationReady } from "@/hooks/useClassOrganizationReady";
 import { isAllowedClassCorrectionTarget } from "@/lib/secretaria/class-rectification-target";
 
@@ -16,18 +16,20 @@ interface TransferFormProps {
   onSuccess: (result?: { transferred?: number }) => void;
   onCancel?: () => void;
   onSubmittingChange?: (busy:boolean)=>void;
-  academicScope?: { schoolId: string; studentId?: string; batch?: boolean };
+  academicScope?: { schoolId: string; studentId?: string; batch?: boolean; course?: boolean };
   legacyAcademicScope?: { schoolId: string; studentId: string };
+  initialCourseItems?: Turma[];
   onResolveAcademic?: () => void;
 }
 
-interface Turma {
+export interface Turma {
   id: string;
   nome?: string;
   turma_nome?: string;
   classe_nome?: string;
   turno?: string;
   curso_id?: string | null;
+  curso_nome?: string | null;
   classe_id?: string | null;
   classe_num?: number | null;
   nivel_ensino?: string | null;
@@ -57,8 +59,10 @@ interface ImpactoTransferencia {
   };
 }
 
-export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, anoLetivoId, onSuccess, onCancel, onSubmittingChange, academicScope, legacyAcademicScope, onResolveAcademic, canRectifyClass = true, defaultRectifyClass = false }: TransferFormProps) {
+export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, anoLetivoId, onSuccess, onCancel, onSubmittingChange, academicScope, legacyAcademicScope, initialCourseItems, onResolveAcademic, canRectifyClass = true, defaultRectifyClass = false }: TransferFormProps) {
   const batch=academicScope?.batch===true;
+  const course=academicScope?.course===true;
+  const classDisplay=(turma:Turma)=>course ? formatTurmaNomeHumano(turma) : formatTurmaDisplayName(turma);
   const sharedReady=useClassOrganizationReady(legacyAcademicScope?.schoolId);
   const [turmaId, setTurmaId] = useState("");
   const [loading, setLoading] = useState(false);
@@ -102,10 +106,11 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
     setAcademicConflict(false);
     setError(null);
     if (!anoLetivo || !anoLetivoId || sharedPending) return () => controller.abort();
+    if(course&&initialCourseItems){setTurmas(initialCourseItems);return () => controller.abort();}
     const params = new URLSearchParams({ ano: String(anoLetivo), session_id: anoLetivoId });
     // Correção: lista vinculada à matrícula e aos papéis autorizados da própria RPC.
     // O endpoint genérico pode bloquear a secretaria e não é o contrato da retificação.
-    const scopeParams=new URLSearchParams({year:anoLetivoId,kind:batch?"batch":retificarClasse?"class":"individual"});
+    const scopeParams=new URLSearchParams({year:anoLetivoId,kind:batch?"batch":course?"course":retificarClasse?"class":"individual"});
     if(batch)scopeParams.set("source",currentTurmaId);else if(academicStudent)scopeParams.set("student",academicStudent);
     const url = academicEndpoint ? academicEndpoint+"?"+scopeParams.toString() : retificarClasse
       ? `/api/secretaria/matriculas/${encodeURIComponent(matriculaId)}/rectify-class`
@@ -126,7 +131,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
       .then((items) => { if (!controller.signal.aborted) setTurmas(items); })
       .catch(() => { if (!controller.signal.aborted) setError("Não foi possível carregar as turmas. Volte a tentar."); });
     return () => controller.abort();
-  }, [anoLetivo, anoLetivoId, matriculaId, currentTurmaId, retificarClasse, academicEndpoint, academicStudent, batch, sharedPending]);
+  }, [anoLetivo, anoLetivoId, matriculaId, currentTurmaId, retificarClasse, academicEndpoint, academicStudent, batch, course, sharedPending, initialCourseItems]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -140,7 +145,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
     }
     setChecking(true);
     setError(null);
-    const scopeParams=new URLSearchParams({year:anoLetivoId??"",kind:batch?"batch":retificarClasse?"class":"individual",target:turmaId});
+    const scopeParams=new URLSearchParams({year:anoLetivoId??"",kind:batch?"batch":course?"course":retificarClasse?"class":"individual",target:turmaId});
     if(batch)scopeParams.set("source",currentTurmaId);else if(academicStudent)scopeParams.set("student",academicStudent);
     const targetUrl = academicEndpoint ? academicEndpoint+"?"+scopeParams.toString() : `/api/secretaria/admissoes/matriculas/${encodeURIComponent(matriculaId)}/${retificarClasse ? "rectify-class" : "check-transfer"}?target_turma_id=${encodeURIComponent(turmaId)}`;
     void fetch(targetUrl, {
@@ -150,6 +155,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
       .then(async ({ ok, body }) => {
         if (controller.signal.aborted) return;
         if (!ok || typeof body.allow !== "boolean") throw new Error(body?.error || "Não foi possível verificar esta transferência.");
+        if(course && (body.target_turma_id!==turmaId||body.course_reconciliation?.session_id!==anoLetivoId||body.course_reconciliation?.revision!==body.revision))throw new Error("A prévia da mudança de curso não corresponde à matrícula.");
         if(academicEndpoint && (body.turma_atual_id!==currentTurmaId||body.ano_letivo_id!==anoLetivoId||(!batch&&body.matricula_id!==matriculaId)||typeof body.revision!=="string"))throw new Error("O contexto mudou. Actualize antes de continuar.");
         const target = turmas.find(t=>t.id===turmaId);
         if(!academicEndpoint && retificarClasse && body.requer_conciliacao_academica===true && turmaAtual?.curso_id && target?.curso_id &&
@@ -173,11 +179,11 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
       })
       .finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
-  }, [turmaId, matriculaId, retificarClasse, anoLetivoId, turmas, currentTurmaId, academicEndpoint, academicStudent, batch, sharedPending]);
+  }, [turmaId, matriculaId, retificarClasse, anoLetivoId, turmas, currentTurmaId, academicEndpoint, academicStudent, batch, course, sharedPending]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sharedPending || motivo.trim().length < 10 || motivo.trim().length > 300 || !turmaId || loading || checking || (academicEndpoint && !impacto?.revision) || !impacto?.allow || (impacto.requer_confirmacao_historico && !confirmarHistorico)) return;
+    if (sharedPending || motivo.trim().length < 10 || motivo.trim().length > 300 || !turmaId || loading || checking || (academicEndpoint && !impacto?.revision) || (course && !impacto?.course_reconciliation) || !impacto?.allow || (impacto.requer_confirmacao_historico && !confirmarHistorico)) return;
     if (!confirming) { setConfirming(true); return; }
     setLoading(true);
     onSubmittingChange?.(true);
@@ -186,7 +192,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
       const res = await fetch(academicEndpoint ?? `/api/secretaria/admissoes/matriculas/${matriculaId}/${retificarClasse ? "rectify-class" : "transfer"}`, {
         method: academicEndpoint ? "POST" : "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(academicEndpoint ? {action:"transfer",year:anoLetivoId,student:academicStudent??null,source:currentTurmaId,target:turmaId,kind:batch?"batch":retificarClasse?"class":"individual",revision:impacto.revision,reason:motivo.trim(),confirm:confirmarHistorico} : { turma_id: turmaId, ano_letivo_id: anoLetivoId, motivo: motivo.trim(), confirmar_historico: retificarClasse && confirmarHistorico, ...(impacto.course_reconciliation ? {course_transfer_revision:impacto.course_reconciliation.revision}: {}) }),
+        body: JSON.stringify(academicEndpoint ? {action:"transfer",year:anoLetivoId,student:academicStudent??null,source:currentTurmaId,target:turmaId,kind:batch?"batch":course?"course":retificarClasse?"class":"individual",revision:impacto.revision,reason:motivo.trim(),confirm:confirmarHistorico} : { turma_id: turmaId, ano_letivo_id: anoLetivoId, motivo: motivo.trim(), confirmar_historico: retificarClasse && confirmarHistorico, ...(impacto.course_reconciliation ? {course_transfer_revision:impacto.course_reconciliation.revision}: {}) }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
@@ -208,7 +214,8 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {!batch && <fieldset className="flex flex-wrap gap-4 rounded-xl bg-muted p-3 text-sm"><legend className="sr-only">Tipo de alteração</legend><label><input type="radio" checked={!retificarClasse} onChange={() => { setRetificarClasse(false); setTurmaId(""); setImpacto(null); setConfirming(false); setConfirmarHistorico(false); }} /> Trocar turma</label>{canRectifyClass && <label><input type="radio" checked={retificarClasse} onChange={() => { setRetificarClasse(true); setTurmaId(""); setImpacto(null); setConfirming(false); setConfirmarHistorico(false); }} /> Corrigir classe</label>}</fieldset>}
+      {!batch && !course && <fieldset className="flex flex-wrap gap-4 rounded-xl bg-muted p-3 text-sm"><legend className="sr-only">Tipo de alteração</legend><label><input type="radio" checked={!retificarClasse} onChange={() => { setRetificarClasse(false); setTurmaId(""); setImpacto(null); setConfirming(false); setConfirmarHistorico(false); }} /> Trocar turma</label>{canRectifyClass && <label><input type="radio" checked={retificarClasse} onChange={() => { setRetificarClasse(true); setTurmaId(""); setImpacto(null); setConfirming(false); setConfirmarHistorico(false); }} /> Corrigir classe</label>}</fieldset>}
+      {course && <p className="text-sm text-muted-foreground">Escolha uma turma de outro curso na mesma classe. A prévia indica as notas aproveitadas e as que ficam no histórico.</p>}
       {batch && <p className="text-sm text-muted-foreground">Transferir todas as matrículas activas para outra turma do mesmo curso e classe.</p>}
       {sharedPending && <p role="status" className="text-sm text-muted-foreground">{sharedReady.state==="error"
         ? <>Não foi possível verificar a organização de turmas. <button type="button" className="underline" onClick={sharedReady.retry}>Tentar novamente</button></>
@@ -229,8 +236,8 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         >
           <option value="">Selecione uma turma</option>
           {turmasCompativeis.map((turma) => {
-            const displayName = formatTurmaDisplayName(turma);
-            const details = [formatTurnoDisplay(turma.turno), turma.classe_nome].filter(Boolean).join(" • ");
+            const displayName = classDisplay(turma);
+            const details = [course && turma.curso_nome && !displayName.toLocaleLowerCase("pt").includes(turma.curso_nome.toLocaleLowerCase("pt")) ? turma.curso_nome : "", formatTurnoDisplay(turma.turno), turma.classe_nome].filter(part=>part && !displayName.toLocaleLowerCase("pt").includes(part.toLocaleLowerCase("pt"))).join(" • ");
             return (
               <option key={turma.id} value={turma.id}>
                 {details ? `${displayName} (${details})` : displayName}
@@ -264,11 +271,11 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         </p>
       )}
 
-      {impacto?.requer_confirmacao_historico && impacto?.avisos?.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>Histórico existente</strong>{impacto.avisos.map(item=><p key={item} className="mt-1">{item}</p>)}<label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={confirmarHistorico} onChange={e=>{setConfirmarHistorico(e.target.checked);setConfirming(false);}} className="mt-1"/><span>{impacto.course_reconciliation ? "Confirmo aproveitar as notas equivalentes, preservar as restantes no histórico e manter as mensalidades." : impacto.academic_reconciliation ? "Confirmo transferir as notas equivalentes, preservar os originais e revalidar as mini-pautas." : "Compreendo que o histórico será preservado e confirmo a retificação da classe."}</span></label></div> : null}
+      {impacto?.requer_confirmacao_historico && impacto?.avisos?.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>{impacto.course_reconciliation ? "Preservação dos registos" : "Histórico existente"}</strong>{impacto.avisos.map(item=><p key={item} className="mt-1">{item}</p>)}<label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={confirmarHistorico} onChange={e=>{setConfirmarHistorico(e.target.checked);setConfirming(false);}} className="mt-1"/><span>{impacto.course_reconciliation ? "Confirmo aproveitar as notas equivalentes, preservar as restantes no histórico e manter as mensalidades." : impacto.academic_reconciliation ? "Confirmo transferir as notas equivalentes, preservar os originais e revalidar as mini-pautas." : "Compreendo que o histórico será preservado e confirmo a retificação da classe."}</span></label></div> : null}
       {impacto?.academic_reconciliation && <p className="rounded-xl bg-muted p-3 text-sm">{impacto.academic_reconciliation.equivalent_count} notas a manter · {impacto.academic_reconciliation.conclusions_count} mini-pautas a revalidar</p>}
       {impacto?.course_reconciliation && (
         <section className="space-y-2 rounded-xl border border-border bg-card p-3 text-sm">
-          <p className="font-semibold">Mudança de curso com avaliações</p>
+          <p className="font-semibold">Mudança de curso</p>
           <p>{impacto.course_reconciliation.equivalent_count} avaliações aproveitadas · {impacto.course_reconciliation.history_only_count} preservadas no histórico</p>
           <p>{impacto.course_reconciliation.finance_count} mensalidades · {impacto.course_reconciliation.conclusions_count} mini-pautas a rever</p>
           <ul className="text-xs space-y-1">{Array.from(new Map(impacto.course_reconciliation.grades.map(g=>[g.discipline_name+" "+g.disposition,g])).values()).map(g=>
@@ -309,7 +316,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         <p className="mt-1 text-xs text-muted-foreground">A matrícula e os pagamentos mantêm os identificadores. A prévia informa como as notas serão preservadas e se existem registos que exigem revisão.</p>
       </div>
       {!anoLetivoId && <p className="text-sm text-amber-700">Não foi possível identificar o ano letivo académico. Selecione o ano letivo antes de continuar.</p>}
-      {((impacto?.requer_conciliacao_academica && !impacto.course_reconciliation) || academicConflict) && !impacto?.blockers?.length && (
+      {!impacto?.course_reconciliation && (impacto?.requer_conciliacao_academica || academicConflict) && !impacto?.blockers?.length && (
         <div role="status" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
           <p className="font-semibold">Histórico académico por conciliar</p>
           <p>Existem notas, exames ou frequência vinculados à turma de origem. Pode rever o processo no Balcão, mas a transferência exige conciliação formal do histórico; não basta confirmar a pendência. Nenhuma matrícula foi modificada.</p>
@@ -322,7 +329,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         </div>
       )}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      {confirming && <section role="status" aria-live="polite" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm"><strong>Reveja antes de aplicar</strong>{batch ? <p>{impacto?.total??0} matrículas activas</p> : !academicEndpoint && <p>Matrícula: {matriculaId}</p>}<p>Turma atual: {turmaAtual ? formatTurmaDisplayName(turmaAtual) : currentTurmaId}</p><p>Nova turma: {turmas.find(t => t.id === turmaId) ? formatTurmaDisplayName(turmas.find(t => t.id === turmaId)!) : turmaId}</p><p>Motivo: {motivo.trim()}</p></section>}
+      {confirming && <section role="status" aria-live="polite" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm"><strong>Reveja antes de aplicar</strong>{batch ? <p>{impacto?.total??0} matrículas activas</p> : !academicEndpoint && <p>Matrícula: {matriculaId}</p>}<p>Turma atual: {turmaAtual ? classDisplay(turmaAtual) : course ? 'Nome não definido' : currentTurmaId}</p><p>Nova turma: {turmas.find(t => t.id === turmaId) ? classDisplay(turmas.find(t => t.id === turmaId)!) : course ? 'Nome não definido' : turmaId}</p><p>Motivo: {motivo.trim()}</p></section>}
 
       <div className="flex justify-end gap-4 pt-2">
         <button
