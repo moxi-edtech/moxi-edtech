@@ -159,6 +159,10 @@ jobs:
           PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
           CRM_FIXTURE_ORIGIN: http://127.0.0.1:6006
         run: node apps/web/scripts/visual/institutional-access.mjs
+      - name: Pedagogical course change (synthetic browser)
+        env:
+          PLAYWRIGHT_MODULE: /tmp/klasse-visual/node_modules/playwright/index.mjs
+        run: node apps/web/scripts/visual/institutional-course-organization.mjs
       - name: Compare Director-Geral and Director Pedagógico dashboard dialogs (synthetic)
         timeout-minutes: 5
         env:

@@ -39,3 +39,15 @@ test("student ficha modal uses the same verified revision and disables stale con
   assert.match(transferForm,/course_transfer_revision:impacto\.course_reconciliation\.revision/);
   assert.match(transferForm,/impacto\.requer_confirmacao_historico && !confirmarHistorico/);
 });
+
+test("institutional history reader includes only already authorised cross-course archive rows",()=>{
+  const candidate=readFileSync(new URL("supabase/ops/candidates/pedagogical_course_history_read_v1.sql",root),"utf8");
+  assert.match(candidate,/COURSE_HISTORY_CONTRACT_CHANGED/);
+  assert.match(candidate,/klasse_private\.class_organization_allowed\(p_school\)/);
+  assert.match(candidate,/cc_security\.allowed_aluno\(p_school,p_student\)/);
+  assert.match(candidate,/s\.curso_id=d\.curso_id AND s\.classe_id=d\.classe_id/);
+  assert.match(candidate,/s\.curso_id<>d\.curso_id AND s\.classe_num IS NOT NULL AND s\.classe_num=d\.classe_num\s+AND internal\.course_transfer_actor_v1\(p_school\)/);
+  assert.match(candidate,/cc_security\.allowed_turma\(p_school,s\.id,m\.ano_letivo\) AND cc_security\.allowed_turma\(p_school,d\.id,m\.ano_letivo\)/);
+  assert.match(candidate,/LIMIT 51/);
+  assert.doesNotMatch(candidate,/GRANT |REVOKE |ALTER (?:TABLE|POLICY)|UPDATE public\.|INSERT INTO public\.|DELETE FROM public\./);
+});
