@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'supabase/ops/candidates/pauta_aluno_snapshot_v1.sql'
+      - 'supabase/ops/candidates/pauta_direct_partial_v1.sql'
+      - 'supabase/ops/tests/pauta_direct_partial_*.sql'
       - 'supabase/ops/tests/pauta_aluno_snapshot_*'
       - 'apps/web/src/lib/pedagogico/pauta-aluno-snapshot.ts'
       - 'apps/web/src/app/documentos/pauta/**'
@@ -42,6 +44,9 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_aluno_snapshot_submit_fixture.sql
           python3 supabase/ops/tests/pauta_aluno_snapshot_concurrency.py
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_aluno_snapshot_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_direct_partial_authority_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pauta_direct_partial_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_direct_partial_assert.sql
   student-mobile:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

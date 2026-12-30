@@ -8,9 +8,9 @@ BEGIN
 END $$;
 -- Only service role prepare; no raw table grants even for authenticated or service role.
 DO $$ BEGIN
- IF has_function_privilege('anon','public.pauta_aluno_consulta_v1(uuid,text)','EXECUTE')
+ IF has_function_privilege('anon','public.pauta_aluno_consulta_v1(text,uuid,text)','EXECUTE')
  OR has_function_privilege('authenticated','public.pauta_aluno_snapshot_prepare_v1(uuid,uuid,text,text,jsonb)','EXECUTE')
- OR has_function_privilege('service_role','public.pauta_aluno_consulta_v1(uuid,text)','EXECUTE')
+ OR has_function_privilege('service_role','public.pauta_aluno_consulta_v1(text,uuid,text)','EXECUTE')
  OR has_table_privilege('anon','internal.pauta_aluno_notas_v1','SELECT')
  OR has_table_privilege('authenticated','internal.pauta_aluno_notas_v1','SELECT')
  OR has_table_privilege('service_role','internal.pauta_aluno_notas_v1','SELECT')
@@ -77,6 +77,6 @@ RESET ROLE;
 UPDATE public.pautas_lote_jobs SET status='SUCCESS';
 SET ROLE authenticated;
 DO $$ BEGIN
- IF public.pauta_aluno_consulta_v1('44444444-4444-4444-8444-444444444444',repeat('a',64))->>'status'<>'unavailable' THEN RAISE EXCEPTION 'partial leaked'; END IF;
+ IF public.pauta_aluno_consulta_v1('parcial','44444444-4444-4444-8444-444444444444',repeat('a',64))->>'status'<>'unavailable' THEN RAISE EXCEPTION 'partial leaked'; END IF;
 END $$;
 RESET ROLE;

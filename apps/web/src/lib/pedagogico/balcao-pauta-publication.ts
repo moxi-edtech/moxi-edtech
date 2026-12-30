@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { buildPautaVerification, pautaVerificationMetadata } from "./pauta-validation";
 import { prepareStudentPautaSnapshot } from "./pauta-aluno-snapshot";
 import type { PautaGeralPayload } from "./pauta-geral-types";
-import { alunoPautaPendente } from "./pauta-pendencias";
+import { officialQuarterlySnapshot } from "./pauta-pendencias";
 import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireFeature } from "@/lib/plan/requireFeature";
@@ -67,10 +67,11 @@ type ReservedInput={
 export async function publishReservedPauta({db,escolaId,source,key,periodId,periodNumber,type,reason,reuseExisting}:ReservedInput) {
   const { data: claim, error: claimError } = await db.rpc("balcao_resolver_academico", {
     p_escola_id: escolaId, p_matricula_id: source.id, p_acao: "preparar_publicacao", p_chave: key,
-    p_payload: { motivo: reason, periodo_id: periodId, tipo: type, ...(reuseExisting ? {reuse_existing:true,expected_turma_id:source.turma_id,expected_session_id:source.session_id}: {}) },
+    p_payload: { motivo: reason, periodo_id: periodId, tipo: type, ...(!reuseExisting ? {publicar_alunos:true}:{}), ...(reuseExisting ? {reuse_existing:true,expected_turma_id:source.turma_id,expected_session_id:source.session_id}: {}) },
   });
   if (claimError || !claim?.id) throw publicationError("Existe uma publicação em curso ou o contexto mudou. Aguarde e tente novamente.");
   if (claim.busy) throw publicationError("A pauta está em processamento. Aguarde e confirme novamente.", "PAUTA_PROCESSING");
+  let finalized = claim;
   if (claim.status !== "SUCCESS") {
     try {
       if (curricularSelectionEnabled() && typeof claim.source_version !== "string") throw publicationError("Versão da fonte académica indisponível.");
@@ -82,33 +83,39 @@ export async function publishReservedPauta({db,escolaId,source,key,periodId,peri
       const pdf = type === "anual" ? await (async () => {
         const { buildPautaAnualPayload, renderPautaAnualBuffer } = await import("./pauta-anual");
         const payload = await buildPautaAnualPayload({ supabase: db, escolaId, turmaId: source.turma_id });
-        if (payload.metadata.documentMode || !payload.alunos.length || !payload.disciplinas.length) verification = null;
+        if (payload.metadata.documentMode || !payload.alunos.length || !payload.disciplinas.length || !verification) throw publicationError("Pauta oficial inválida ou verificação indisponível.");
         return renderPautaAnualBuffer(payload, verification);
       })() : await (async () => {
         const { buildPautaGeralPayload, renderPautaGeralBuffer } = await import("./pauta-geral");
-        const payload = await buildPautaGeralPayload({ supabase: db, escolaId, turmaId: source.turma_id, periodoNumero: periodNumber });
-        // The direct Balcão RPC does not implement confirm_partial. Never issue
-        // a public definitive proof of that incomplete legacy/direct flow;
-        // the batch writer is the authority for official partial snapshots.
-        if (payload.metadata.documentMode || !payload.alunos.length || !payload.disciplinas.length ||
-            payload.alunos.some(aluno => alunoPautaPendente(aluno,payload.disciplinas))) verification = null;
-        if(verification)studentSnapshot=payload;
+        const payload = officialQuarterlySnapshot(await buildPautaGeralPayload({ supabase: db, escolaId, turmaId: source.turma_id, periodoNumero: periodNumber }));
+        const partial=Boolean(payload.metadata.pendingStudents);
+        verification=buildPautaVerification({publicationId:claim.id,token:claim.token,pdfPath:claim.pdf_path,partial});
+        if(!verification)throw publicationError("Verificação da pauta indisponível.");
+        if(!partial || !reuseExisting)studentSnapshot=payload;
         return renderPautaGeralBuffer(payload, verification);
       })();
       if (pdf.length < 800) throw new Error("O documento gerado é inválido.");
       const { error: uploadError } = await supabaseServerRole().storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path, Buffer.from(pdf), { upsert: false, contentType: "application/pdf", ...pautaVerificationMetadata(verification,pdf) });
       if (uploadError) throw uploadError;
-      await prepareStudentPautaSnapshot(supabaseServerRole(),{publicationId:claim.id,token:claim.token,pdfPath:claim.pdf_path,pdf,verification,payload:studentSnapshot});
+      await prepareStudentPautaSnapshot(supabaseServerRole(),{publicationId:claim.id,token:claim.token,pdfPath:claim.pdf_path,pdf,verification,payload:studentSnapshot,publishPartial:!reuseExisting});
       const { data: completion, error: completionError } = await db.rpc("balcao_concluir_publicacao", {
         p_escola_id: escolaId, p_matricula_id: source.id, p_chave: key, p_token: claim.token, p_sucesso: true,
       });
       if (completionError || completion?.status !== "SUCCESS") throw new Error("O PDF foi enviado, mas a publicação ainda não foi confirmada. Repita a confirmação.");
+      finalized=completion;
     } catch (error) {
       // Failure does not erase an earlier official PDF. The claimed path is
       // unique to this attempt; a retry receives a new ownership token.
       await db.rpc("balcao_concluir_publicacao", { p_escola_id: escolaId, p_matricula_id: source.id, p_chave: key, p_token: claim.token, p_sucesso: false });
       throw publicationError(error instanceof Error ? error.message : "A pauta não foi publicada.");
     }
+  }
+  if(finalized.partial===true) {
+    // A successful partial official edition is not the definitive class
+    // publication. Its audited operation and Storage RLS authorize download.
+    const {data:readable,error:readError}=await db.rpc("pauta_direct_partial_read_v1",{p_path:finalized.pdf_path});
+    if(readError||readable!==true)throw publicationError("A edição parcial ainda não está disponível.");
+    return {ok:true,status:"SUCCESS",partial:true,id:finalized.id,download_url:schoolDocumentUrl("pautas_oficiais_fechadas",finalized.pdf_path)};
   }
   const { data: persisted, error } = await db.from("pautas_oficiais")
     .select("id,status,pdf_path,generated_at,updated_at").eq("escola_id", escolaId).eq("id", claim.id).maybeSingle();

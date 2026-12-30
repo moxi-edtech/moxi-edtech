@@ -1,6 +1,6 @@
 -- Run after the QR disposable fixture and public proof candidate.
 CREATE SCHEMA auth;
-CREATE SCHEMA internal;
+CREATE SCHEMA IF NOT EXISTS internal;
 ALTER TABLE public.periodos_letivos ADD COLUMN tipo text DEFAULT 'TRIMESTRE';
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('qa.uid',true),'')::uuid$$;
 CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('qa.role',true),'')$$;

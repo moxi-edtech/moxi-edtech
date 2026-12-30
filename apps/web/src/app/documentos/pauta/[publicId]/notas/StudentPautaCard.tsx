@@ -21,6 +21,7 @@ export default function StudentPautaCard({result,pauta,backHref}:{
        <p>{pauta.turma} (nome actual)</p>
        <p className="inline-flex rounded-full bg-klasse-green-50 px-2.5 py-1 text-xs font-medium text-klasse-green-700">{pauta.trimestre}.º trimestre · {pauta.ano}</p>
        <p>Pauta de {new Date(pauta.emitido_em).toLocaleDateString("pt-PT",{timeZone:"Africa/Luanda"})}.</p>
+       {pauta.estado==="parcial"?<p className="font-medium text-klasse-gold-800 dark:text-klasse-gold-300">Pauta com pendências</p>:null}
      </div>:null}
      {result.status==="available"?
        <div className="mt-5">

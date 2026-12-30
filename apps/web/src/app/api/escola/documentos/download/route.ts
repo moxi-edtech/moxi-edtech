@@ -20,7 +20,11 @@ export async function GET(req: Request) {
   // Do not expose an unpublished artifact merely because a storage path is known.
   if(bucket==="pautas_oficiais_fechadas"){
     const {data:publication,error}=await db.from("pautas_oficiais").select("id").eq("escola_id",school).eq("pdf_path",path).eq("status","SUCCESS").limit(1).maybeSingle();
-    if(error||!publication)return deny(404);
+    if(error)return deny(404);
+    if(!publication){
+      const {data:partial,error:partialError}=await db.rpc("pauta_direct_partial_read_v1",{p_path:path});
+      if(partialError||partial!==true)return deny(404);
+    }
   }
   if(bucket==="fichas-inscricao"){
     const {data:application,error}=await db.from("candidaturas").select("id").eq("escola_id",school).eq("ficha_pdf_path",path).limit(1).maybeSingle();

@@ -24,7 +24,7 @@ test("portal do aluno mostra bolsa SSOT e nunca transforma isento em pendente", 
 });
 
 test("isenções são créditos, não pagamentos e não criam recibos artificiais", () => {
-  assert.match(apiAluno, /m\.referencia_tabela === "pagamentos"/);
+  assert.match(apiAluno, /totalPagoReal = totalPagoNoLivro\(ledgerMovimentos\)/);
   assert.match(apiAluno, /total_pago: totalPagoReal/);
   assert.match(portal, /Sem novo recibo de pagamento/);
   assert.match(portal, /item\.recibo_id/);

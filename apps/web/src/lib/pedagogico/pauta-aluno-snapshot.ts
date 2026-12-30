@@ -21,9 +21,10 @@ const componentCodes=new Set(["MAC","NPP","NPT"]);
 /** Project exactly the same immutable final PDF payload. No names, contacts,
  * other periods, inferred averages, new calculation or financial information.
  * The private roster includes only the pupils in the rendered edition. */
-export function projectStudentPautaRoster(payload:PautaGeralPayload) {
-  if(payload.metadata.documentMode || payload.metadata.pendingStudents || !payload.alunos.length ||
-     !payload.disciplinas.length || payload.alunos.some(a=>alunoPautaPendente(a,payload.disciplinas))) {
+export function projectStudentPautaRoster(payload:PautaGeralPayload, allowPartial=false) {
+  const pending=payload.alunos.some(a=>alunoPautaPendente(a,payload.disciplinas));
+  if(payload.metadata.documentMode || !payload.alunos.length || !payload.disciplinas.length ||
+     (!allowPartial&&(payload.metadata.pendingStudents||pending)) || (allowPartial&&(!payload.metadata.pendingStudents||!pending))) {
     throw new Error("PAUTA_ALUNO_NON_DEFINITIVE");
   }
   const annotated=payload.metadata.pendingStudents!==undefined;
@@ -37,7 +38,7 @@ export function projectStudentPautaRoster(payload:PautaGeralPayload) {
         const state=pautaComponentState(notas,codigo);
         return {codigo,valor:annotated&&state==="exempt"?"IS":finite(pautaComponentValue(notas,codigo))};
       });
-      componentes.push({codigo:"MT",valor:finite(notas?.mt)});
+      componentes.push({codigo:"MT",valor:allowPartial&&codes.some(code=>pautaComponentState(notas,code)==="pending")?null:finite(notas?.mt)});
       return [{nome:d.nome,componentes}];
     });
     return {aluno_id:a.aluno_id,disciplinas};
@@ -55,13 +56,13 @@ type SnapshotRpc={rpc(name:"pauta_aluno_snapshot_prepare_v1",args:{
  * publication confirms the exact PDF, path and checksum. Retries never rewrite. */
 export async function prepareStudentPautaSnapshot(writer:unknown, input:{
   publicationId:string;token:string;pdfPath:string;pdf:Uint8Array;
-  verification:PautaVerification|null;payload:PautaGeralPayload|null;
+  verification:PautaVerification|null;payload:PautaGeralPayload|null;publishPartial?:boolean;
 }) {
-  if(!input.verification || input.verification.kind!=="oficial" || !input.payload)return;
+  if(!input.verification || !input.payload || (input.verification.kind==="parcial"&&!input.publishPartial))return;
   const {data,error}=await (writer as SnapshotRpc).rpc("pauta_aluno_snapshot_prepare_v1",{
     p_publication_id:input.publicationId,p_token:input.token,p_path:input.pdfPath,
     p_checksum:createHash("sha256").update(input.pdf).digest("hex"),
-    p_roster:projectStudentPautaRoster(input.payload),
+    p_roster:projectStudentPautaRoster(input.payload,input.verification.kind==='parcial'),
   });
   if(error || data!==true)throw new Error("PAUTA_ALUNO_SNAPSHOT_PREPARATION_FAILED");
 }

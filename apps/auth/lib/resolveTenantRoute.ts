@@ -54,7 +54,7 @@ export function resolveTenantRoute(tenant: UserTenant): { product: ProductContex
 /** Syntax only. Use for the contextual heading as well as the tenant return
  * allowlist, never as evidence of identity or authorization. */
 export function isPautaNotesTarget(target: URL): boolean {
-  const validPath=/^\/documentos\/pauta\/o-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/notas$/.test(target.pathname);
+  const validPath=/^\/documentos\/pauta\/[op]-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/notas$/.test(target.pathname);
   const values=target.searchParams.getAll("v");
   return validPath && !target.hash && values.length===1 &&
     Array.from(target.searchParams.keys()).length===1 && /^[0-9a-f]{64}$/.test(values[0]);

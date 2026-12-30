@@ -82,9 +82,11 @@ const PublicSummary = z.object({
   trimestre: z.number().int().nullable(),
   emitido_em: z.string().datetime({ offset: true }),
   checksum_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  publicado_para_alunos: z.boolean(),
 }).strict().refine(value => value.tipo === "anual"
-  ? value.trimestre === null && value.estado === "oficial"
-  : typeof value.trimestre === "number" && value.trimestre >= 1 && value.trimestre <= 3);
+  ? value.trimestre === null && value.estado === "oficial" && !value.publicado_para_alunos
+  : typeof value.trimestre === "number" && value.trimestre >= 1 && value.trimestre <= 3 &&
+    (value.estado === "parcial" || value.publicado_para_alunos));
 export type PublicPautaSummary = z.infer<typeof PublicSummary>;
 
 export function parsePublicPautaSummary(data: unknown, kind: PautaVerificationKind): PublicPautaSummary | null {

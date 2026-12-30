@@ -25,7 +25,7 @@ test("projecta só os componentes da própria edição, sem nome ou outros trime
  assert.throws(()=>projectStudentPautaRoster({...payload,metadata:{...metadata,documentMode:"conference"}}));
  assert.throws(()=>projectStudentPautaRoster({...payload,alunos:[payload.alunos[0],payload.alunos[0]]}));
 });
-test("receipt uses exact final PDF checksum, partial/annual never prepare",async()=>{
+test("receipt uses exact final PDF checksum, unpublicised partial/annual never prepare",async()=>{
  const pdf=Buffer.from("synthetic PDF bytes");let calls=0;
  const writer={rpc:async(name:string,args:any)=>{
    assert.equal(name,"pauta_aluno_snapshot_prepare_v1");
@@ -65,3 +65,15 @@ test("snapshot only after immutable upload and before definitive confirmation; r
  assert.match(card,/Não constas nesta pauta/);
  assert.match(card,/Não foi possível confirmar a tua inclusão nesta pauta/);
 });
+
+ test("published partial projects exact printed pending values and suppresses provisional MT",async()=>{
+  const partial={...payload,metadata:{...payload.metadata,pendingStudents:1},alunos:[{...payload.alunos[0],disciplinas:{...payload.alunos[0].disciplinas,g:{mac:0,npt:"-" as const,mt:19}}}]};
+  assert.throws(()=>projectStudentPautaRoster(partial));
+  const roster=projectStudentPautaRoster(partial,true);
+  assert.deepEqual(roster[0].disciplinas[0].componentes,[{codigo:"MAC",valor:0},{codigo:"NPT",valor:null},{codigo:"MT",valor:null}]);
+  let calls=0;
+  const writer={rpc:async(_name:string,args:any)=>{calls++;assert.deepEqual(args.p_roster,roster);return {data:true,error:null}}};
+  const input={publicationId:"p",token:"t",pdfPath:"path",pdf:Buffer.from("PDF"),payload:partial,verification:{url:"https://example.test",kind:"parcial" as const}};
+  await prepareStudentPautaSnapshot(writer,input);assert.equal(calls,0);
+  await prepareStudentPautaSnapshot(writer,{...input,publishPartial:true});assert.equal(calls,1);
+ });

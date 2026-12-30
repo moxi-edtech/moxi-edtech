@@ -37,7 +37,7 @@ REVOKE ALL ON internal.pauta_aluno_edicoes_v1,internal.pauta_aluno_notas_v1 FROM
 CREATE FUNCTION public.pauta_aluno_snapshot_prepare_v1(p_publication_id uuid,p_token uuid,p_path text,p_checksum text,p_roster jsonb)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $prepare$
 DECLARE p public.pautas_oficiais%ROWTYPE; op public.balcao_academic_operacoes%ROWTYPE;
- v_period uuid; v_year uuid; v_count int; v_digest text; existing_receipt internal.pauta_aluno_edicoes_v1%ROWTYPE;
+ v_period uuid; v_year uuid; v_count int; v_digest text; v_kind text; existing_receipt internal.pauta_aluno_edicoes_v1%ROWTYPE;
 BEGIN
  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'PAUTA_ALUNO_WRITER_DENIED' USING ERRCODE='42501'; END IF;
  IF p_publication_id IS NULL OR p_token IS NULL OR p_path IS NULL OR p_checksum IS NULL OR p_checksum !~ '^[0-9a-f]{64}$'
@@ -71,9 +71,11 @@ BEGIN
  SELECT pe.id,pe.ano_letivo_id INTO STRICT v_period,v_year FROM public.periodos_letivos pe
  JOIN public.turmas t ON t.id=p.turma_id AND t.escola_id=p.escola_id AND t.session_id=pe.ano_letivo_id
  WHERE pe.id=p.periodo_letivo_id AND pe.escola_id=p.escola_id AND pe.tipo='TRIMESTRE' AND pe.numero BETWEEN 1 AND 3;
+ SELECT o.user_metadata->>'klasse_pauta_kind' INTO v_kind FROM storage.objects o WHERE o.bucket_id='pautas_oficiais_fechadas' AND o.name=p_path;
+ IF v_kind IS NULL OR v_kind NOT IN('oficial','parcial') OR (v_kind='parcial' AND (op.payload?'job_id' OR op.payload->>'publicar_alunos' IS DISTINCT FROM 'true')) THEN RAISE EXCEPTION 'PAUTA_ALUNO_NOT_PUBLISHED' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM storage.objects o WHERE o.bucket_id='pautas_oficiais_fechadas' AND o.name=p_path AND o.archived_at IS NULL
  AND NOT coalesce(o.is_delete_marker,false) AND o.metadata->>'mimetype'='application/pdf' AND coalesce((o.metadata->>'size')::bigint,0)>=800
- AND o.user_metadata->>'klasse_pauta_verificacao'='v1' AND o.user_metadata->>'klasse_pauta_kind'='oficial'
+ AND o.user_metadata->>'klasse_pauta_verificacao'='v1' AND o.user_metadata->>'klasse_pauta_kind'=v_kind
  AND o.user_metadata->>'klasse_pauta_sha256'=p_checksum)
  THEN RAISE EXCEPTION 'PAUTA_ALUNO_PDF_MISMATCH' USING ERRCODE='23514'; END IF;
  -- Validate the shape and prove the roster equals the active exact class/year
@@ -121,26 +123,45 @@ END $prepare$;
 REVOKE ALL ON FUNCTION public.pauta_aluno_snapshot_prepare_v1(uuid,uuid,text,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.pauta_aluno_snapshot_prepare_v1(uuid,uuid,text,text,jsonb) TO service_role;
 
+-- A direct authenticated actor may confirm only after the trusted renderer
+-- has sealed the receipt for an official QR or an explicit partial publication.
+CREATE FUNCTION internal.pauta_aluno_receipt_ready_v1(p_path text,p_publication_id uuid,p_checksum text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $ready$
+ SELECT EXISTS(SELECT 1 FROM internal.pauta_aluno_edicoes_v1 r WHERE r.pdf_path=p_path
+ AND r.publication_id=p_publication_id AND r.checksum_sha256=p_checksum
+ AND r.roster_count=(SELECT count(*) FROM internal.pauta_aluno_notas_v1 n WHERE n.pdf_path=r.pdf_path))
+$ready$;
+REVOKE ALL ON FUNCTION internal.pauta_aluno_receipt_ready_v1(text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
 -- Dedicated information-only policy: no fee or payment look-up. The existing
 -- RLS, portal and document-download/boletim authorizations remain unchanged.
 -- Scope by the sealed edition roster, NOT the pupil's current class.
-CREATE FUNCTION public.pauta_aluno_consulta_v1(p_public_id uuid,p_proof text)
+CREATE FUNCTION public.pauta_aluno_consulta_v1(p_kind text,p_public_id uuid,p_proof text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $read$
 DECLARE public_result jsonb; p public.pautas_oficiais%ROWTYPE;
- receipt internal.pauta_aluno_edicoes_v1%ROWTYPE; result jsonb; n int;
+ receipt internal.pauta_aluno_edicoes_v1%ROWTYPE; result jsonb; n int; v_path text; v_publication_id uuid;
 BEGIN
  IF auth.role() IS DISTINCT FROM 'authenticated' OR auth.uid() IS NULL
  OR public.klasse_auth_session_live() IS DISTINCT FROM true
  THEN RETURN jsonb_build_object('status','denied'); END IF;
- public_result:=public.pauta_validacao_publica_v1('oficial',p_public_id,p_proof);
- IF public_result IS NULL OR public_result->>'tipo'<>'trimestral'
+ public_result:=public.pauta_validacao_publica_v1(p_kind,p_public_id,p_proof);
+ IF public_result IS NULL OR public_result->>'tipo'<>'trimestral' OR public_result->>'publicado_para_alunos' IS DISTINCT FROM 'true'
  THEN RETURN jsonb_build_object('status','unavailable'); END IF;
- SELECT * INTO p FROM public.pautas_oficiais WHERE id=p_public_id AND tipo='trimestral' AND status='SUCCESS';
+ IF p_kind='oficial' THEN
+   SELECT id,pdf_path INTO v_publication_id,v_path FROM public.pautas_oficiais WHERE id=p_public_id AND tipo='trimestral' AND status='SUCCESS';
+ ELSIF p_kind='parcial' THEN
+   SELECT d.publication_id,d.pdf_path INTO v_publication_id,v_path
+     FROM internal.pauta_direct_partial_edition_v1(p_public_id) d
+     WHERE d.publicado_para_alunos AND d.checksum=public_result->>'checksum_sha256'
+       AND encode(sha256(convert_to('klasse:pauta-verificacao:v1:parcial:'||p_public_id::text||':'||left(split_part(d.pdf_path,'/',6),-4),'UTF8')),'hex')=p_proof;
+ ELSE RETURN jsonb_build_object('status','unavailable'); END IF;
+ IF v_publication_id IS NULL OR v_path IS NULL THEN RETURN jsonb_build_object('status','unavailable'); END IF;
+ SELECT * INTO p FROM public.pautas_oficiais WHERE id=v_publication_id AND tipo='trimestral';
  IF NOT FOUND OR p.escola_id IS DISTINCT FROM public.current_tenant_escola_id()
  OR NOT EXISTS(SELECT 1 FROM public.escola_users eu WHERE eu.user_id=auth.uid() AND eu.escola_id=p.escola_id AND eu.papel::text='aluno')
  OR (SELECT count(*) FROM public.alunos a WHERE a.escola_id=p.escola_id AND (a.profile_id=auth.uid() OR a.usuario_auth_id=auth.uid()))<>1
  THEN RETURN jsonb_build_object('status','denied'); END IF;
- SELECT * INTO receipt FROM internal.pauta_aluno_edicoes_v1 e WHERE e.pdf_path=p.pdf_path AND e.publication_id=p.id
+ SELECT * INTO receipt FROM internal.pauta_aluno_edicoes_v1 e WHERE e.pdf_path=v_path AND e.publication_id=p.id
  AND e.escola_id=p.escola_id AND e.turma_id=p.turma_id AND e.periodo_id=p.periodo_letivo_id
  AND e.checksum_sha256=public_result->>'checksum_sha256';
  IF NOT FOUND OR (SELECT count(*) FROM internal.pauta_aluno_notas_v1 r WHERE r.pdf_path=receipt.pdf_path)<>receipt.roster_count
@@ -152,6 +173,6 @@ BEGIN
  IF n<>1 THEN RETURN jsonb_build_object('status','unknown'); END IF;
  RETURN jsonb_build_object('status','available','disciplinas',result);
 END $read$;
-REVOKE ALL ON FUNCTION public.pauta_aluno_consulta_v1(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.pauta_aluno_consulta_v1(uuid,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.pauta_aluno_consulta_v1(text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.pauta_aluno_consulta_v1(text,uuid,text) TO authenticated;
 COMMIT;

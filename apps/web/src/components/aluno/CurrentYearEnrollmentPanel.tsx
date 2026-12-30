@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { CheckCircle2, Loader2, RefreshCw, ShieldAlert } from "lucide-react";
 import { ClassOrganizationHistory } from "@/components/aluno/ClassOrganizationHistory";
+import { CorrigirMatriculaAction } from "@/components/aluno/CorrigirMatricula";
 import { RetificarMatriculaAction } from "@/components/aluno/RetificarMatriculaAction";
+import { useClassOrganizationReady } from "@/hooks/useClassOrganizationReady";
 import { DesistenciaMatriculaAction } from "@/components/matriculas/DesistenciaMatriculaAction";
 import { buildBalcaoActionHref } from "@/lib/balcao/action-registry";
 
@@ -69,11 +72,14 @@ export function CurrentYearEnrollmentPanel({
   const [review, setReview] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  const keepVisible = useRef(false);
+  const router = useRouter();
+  const organization = useClassOrganizationReady(state?.matricula ? escolaId : null);
 
   useEffect(() => {
     const controller = new AbortController();
-    setState(null);
-    setLoading(true);
+    if (!keepVisible.current) { setState(null); setLoading(true); }
+    keepVisible.current = false;
     setError(null);
     setReview(false);
     void fetch("/api/secretaria/alunos/" + encodeURIComponent(alunoId) + "/matricula-corrente?escolaId=" + encodeURIComponent(escolaId), {
@@ -96,6 +102,13 @@ export function CurrentYearEnrollmentPanel({
     setReview(false);
     setRevision((current) => current + 1);
     onChanged?.();
+  };
+
+  // A corrected enrollment updates in place, without clearing the panel.
+  const corrected = () => {
+    keepVisible.current = true;
+    refresh();
+    if (!onChanged) router.refresh();
   };
 
   async function confirmCurrentEnrollment() {
@@ -188,7 +201,7 @@ export function CurrentYearEnrollmentPanel({
             <strong>Classe:</strong> {state.matricula.classeNome ?? "Não indicada"}
             {" · "}<strong>Turma:</strong> {state.matricula.turmaNome}
           </p>
-          <ClassOrganizationHistory schoolId={escolaId} studentId={alunoId} yearId={state.matricula.anoLetivoId} refreshKey={revision}/>
+          <ClassOrganizationHistory schoolId={escolaId} studentId={alunoId} yearId={state.matricula.anoLetivoId} refreshKey={revision} ready={organization.state === "ready"}/>
           {canManageDesistencia && (
             <div className="border-t border-border pt-3">
               <DesistenciaMatriculaAction
@@ -206,18 +219,19 @@ export function CurrentYearEnrollmentPanel({
           {state.canRectifyClass && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
               <p className="max-w-md text-xs text-muted-foreground">
-                Classe incorreta? Corrija a matrícula deste ano sem criar aprovações ou novas cobranças.
+                Turma, classe ou curso errado?
               </p>
-              <RetificarMatriculaAction
-                legacyAcademicScope={{schoolId:escolaId,studentId:alunoId}}
-                matriculaId={state.matricula.id}
-                turmaId={state.matricula.turmaId}
-                anoLetivo={state.matricula.ano}
-                anoLetivoId={state.matricula.anoLetivoId}
-                canRectifyClass
-                onChanged={refresh}
-                refreshPage={!onChanged}
-              />
+              <CorrigirMatriculaAction organization={organization} schoolId={escolaId} studentId={alunoId} yearId={state.matricula.anoLetivoId} onChanged={corrected} fallback={
+                <RetificarMatriculaAction
+                  legacyAcademicScope={{schoolId:escolaId,studentId:alunoId}}
+                  matriculaId={state.matricula.id}
+                  turmaId={state.matricula.turmaId}
+                  anoLetivo={state.matricula.ano}
+                  anoLetivoId={state.matricula.anoLetivoId}
+                  canRectifyClass
+                  onChanged={refresh}
+                  refreshPage={!onChanged}
+                />}/>
             </div>
           )}
         </div>

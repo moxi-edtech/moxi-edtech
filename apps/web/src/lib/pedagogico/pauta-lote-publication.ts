@@ -61,6 +61,7 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
   }
   const snapshot=tipo==="trimestral" ? officialQuarterlySnapshot(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:authorityClient??markedDocumentClient??null,markedDocumentBatchScope:authorityClient?{jobId,periodId,actorId,token}:undefined})) : null
   const verification = buildPautaVerification({publicationId:claim.id,token,pdfPath:claim.pdf_path,partial:Boolean(snapshot?.metadata.pendingStudents)})
+  if(!verification)throw new Error("DOCUMENT_BATCH_QR_UNAVAILABLE")
   const pdf=snapshot ? await renderPautaGeralBuffer(snapshot,verification)
     : await renderPautaAnualBuffer(await buildPautaAnualPayload({supabase,escolaId,turmaId,loadSelections}),verification)
   if(pdf.length<800)throw new Error("DOCUMENT_BATCH_ARTIFACT_INVALID")

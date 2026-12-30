@@ -11,12 +11,13 @@ import os
 import re
 import secrets
 import subprocess
+import tempfile
 import time
 import uuid
 import zipfile
 from pathlib import Path
 from urllib import error,request
-from urllib.parse import urlparse
+from urllib.parse import parse_qs,urlparse
 
 state=json.loads(subprocess.check_output(["supabase","status","-o","json"],text=True))
 base,db=state["API_URL"],state["DB_URL"]
@@ -46,17 +47,22 @@ def json_result(result,expected):
  return json.loads(raw)
 def supa(path,body=None,token=service,key=service,method="POST"):
  return call(base,path,method,body,{"Authorization":"Bearer "+token,"apikey":key})
-def fixture_actor(s):
+def fixture_actor(s,role='diretor_pedagogico',student_id=None):
+ assert role in ('diretor_pedagogico','aluno') and (student_id is None)==(role=='diretor_pedagogico')
  email="pauta-ci-"+uuid.uuid4().hex+"@example.invalid"
  password=secrets.token_urlsafe(32)+"Aa!1"
  status,_,raw=supa("/auth/v1/admin/users",{"email":email,"password":password,"email_confirm":True,"app_metadata":{"escola_id":s}})
  assert status in (200,201),status
  result=json.loads(raw)
  actor=str(uuid.UUID((result.get("user") or result)["id"]))
- sql(f"""INSERT INTO public.profiles(user_id,role,escola_id,current_escola_id,email) VALUES('{actor}','diretor_pedagogico','{s}','{s}','{email}');
- INSERT INTO public.escola_users(escola_id,user_id,tenant_type,papel) VALUES('{s}','{actor}','k12','diretor_pedagogico');
- INSERT INTO klasse_presence_private.institutional_staff_rollout(school_id,enabled) VALUES('{s}',true);
- """)
+ sql(f"""INSERT INTO public.profiles(user_id,role,escola_id,current_escola_id,email) VALUES('{actor}','{role}','{s}','{s}','{email}');
+ INSERT INTO public.escola_users(escola_id,user_id,tenant_type,papel) VALUES('{s}','{actor}','k12','{role}');""")
+ if role=="diretor_pedagogico":
+  sql(f"INSERT INTO klasse_presence_private.institutional_staff_rollout(school_id,enabled) VALUES('{s}',true)")
+ else:
+  assert str(uuid.UUID(student_id))==student_id
+  linked=sql(f"WITH x AS (UPDATE public.alunos SET profile_id='{actor}' WHERE id='{student_id}' AND escola_id='{s}' AND profile_id IS NULL RETURNING id) SELECT count(*) FROM x")
+  assert linked=="1","synthetic student profile linkage"
  login=json_result(supa("/auth/v1/token?grant_type=password",{"email":email,"password":password},anon,anon),200)
  assert login["user"]["id"]==actor and len(login["access_token"].split("."))==3
  encoded="base64-"+base64.urlsafe_b64encode(json.dumps(login,separators=(",",":")).encode()).decode().rstrip("=")
@@ -69,8 +75,62 @@ def request_app(path,cookie,method="GET",body=None):
 def denied(result):
  status,_,_=result
  assert status in (400,401,403,404,409),("unexpected denial",status)
+
+def verify_qr(pdf,artifact,partial):
+ # Decode the real renderer output (all pages), not a generated expected QR.
+ # The QR points only at the synthetic HTTPS origin. Never navigate there.
+ with tempfile.TemporaryDirectory() as tmp:
+  p=Path(tmp)/"sheet.pdf"; p.write_bytes(pdf)
+  pages=len([x for x in subprocess.check_output(["pdftotext","-layout",str(p),"-"],text=True).split("\f") if x.strip()])
+  assert pages>0
+  urls=set()
+  for i in range(1,pages+1):
+   raster=Path(tmp)/"raster"
+   subprocess.run(["pdftoppm","-f",str(i),"-l",str(i),"-singlefile","-r","150","-gray",str(p),str(raster)],check=True)
+   urls.add(subprocess.check_output(["zbarimg","--quiet","--raw",str(raster.with_suffix(".pgm"))],text=True,stderr=subprocess.DEVNULL).strip())
+ assert len(urls)==1,"all sheets must carry the same QR"
+ qr=urlparse(urls.pop())
+ assert qr.scheme=="https" and qr.netloc=="example.test" and not qr.fragment
+ public_id=qr.path.rsplit("/",1)[1]; kind="parcial" if partial else "oficial"; prefix="p-" if partial else "o-"
+ assert qr.path=="/documentos/pauta/"+public_id and public_id.startswith(prefix)
+ proof=parse_qs(qr.query); assert set(proof)=={"v"} and len(proof["v"])==1
+ path=artifact["pdf_path"]; parts=path.split("/")
+ assert len(parts)==6 and parts[3]=="balcao"
+ for x in parts[:3]+[parts[4],parts[5].removesuffix(".pdf")]:
+  assert str(uuid.UUID(x))==x
+ reservation=parts[5].removesuffix(".pdf")
+ expected_id=parts[4] if partial else sql(f"SELECT id FROM public.pautas_oficiais WHERE pdf_path='{path}' AND status='SUCCESS'")
+ assert str(uuid.UUID(expected_id))==expected_id
+ assert public_id==prefix+expected_id
+ assert proof["v"][0]==hashlib.sha256(f"klasse:pauta-verificacao:v1:{kind}:{expected_id}:{reservation}".encode()).hexdigest()
+ public=json_result(request_app("/api/public"+qr.path+"?"+qr.query,""),200)
+ checksum=hashlib.sha256(pdf).hexdigest()
+ assert public["valid"] is True and public["pauta"]["estado"]==kind and public["pauta"]["checksum_sha256"]==checksum
+ assert set(public["pauta"])=={"tipo","estado","escola","turma","ano","trimestre","emitido_em","checksum_sha256","publicado_para_alunos"}
+ assert public["pauta"]["publicado_para_alunos"] is (not partial),"batch partial must not publish to students"
+ json_result(request_app("/api/public"+qr.path+"?v="+"0"*64,""),404)
+ status,_,html=request_app(qr.path+"?"+qr.query,"")
+ assert status==200
+ assert (b"Consultar as minhas notas" in html) is (not partial),"only explicitly published edition gets student CTA"
+ if not partial:
+  receipt=sql(f"SELECT checksum_sha256||':'||roster_count FROM internal.pauta_aluno_edicoes_v1 WHERE pdf_path='{path}'")
+  assert receipt==checksum+":1","exact sealed one-student roster and receipt"
+  assert sql(f"SELECT count(*) FROM internal.pauta_aluno_notas_v1 WHERE pdf_path='{path}'")=="1"
+ return kind,expected_id,proof["v"][0]
+
+def consult(qr,jwt):
+ kind,public_id,proof=qr
+ return json_result(supa("/rest/v1/rpc/pauta_aluno_consulta_v1",{"p_kind":kind,"p_public_id":public_id,"p_proof":proof},jwt,anon),200)
+
+def notes_page(qr,session):
+ kind,public_id,proof=qr
+ prefix="p-" if kind=="parcial" else "o-"
+ return request_app("/documentos/pauta/"+prefix+public_id+"/notas?v="+proof,session)
+
 actor,token,cookie=fixture_actor(school)
 foreign_actor,foreign_token,foreign_cookie=fixture_actor(other)
+student_a,student_a_token,student_a_cookie=fixture_actor(school,"aluno","a0000000-0000-4000-8000-000000000001")
+student_b,student_b_token,student_b_cookie=fixture_actor(school,"aluno","a0000000-0000-4000-8000-000000000046")
 sql(f"""INSERT INTO cc_security.enforced_schools VALUES('{school}',true);
  INSERT INTO public.escola_polos VALUES('a1000000-0000-4000-8000-000000000001','{school}',true),('a1000000-0000-4000-8000-000000000002','{school}',true);
  INSERT INTO public.escola_user_polos VALUES('{school}','{actor}','a1000000-0000-4000-8000-000000000001');
@@ -106,7 +166,7 @@ for t,expected,forbidden in [(classes[0],"Aluno QA Alfa","Aluno QA Beta"),(class
  status,headers,pdf=request_app(preview_path(t),cookie)
  assert status==200 and headers.get("Content-Type","").startswith("application/pdf") and pdf.startswith(b"%PDF-"),("conference HTTP",status,pdf.decode(errors="replace")[:400] if status!=200 else "")
  flat=" ".join(subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode().split())
- assert expected in flat and forbidden not in flat and "NPP" in flat and "NÃO OFICIAL" in flat,("conference scope",t)
+ assert expected in flat and forbidden not in flat and "NPP" in flat and "NÃO OFICIAL" in flat and "Validar pauta" not in flat,("conference scope",t)
  row=next(line for line in subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode().splitlines() if expected in " ".join(line.split()))
  suffix=row.split(expected if expected in row else expected.split()[-1],1)[-1]
  marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
@@ -114,7 +174,7 @@ for t,expected,forbidden in [(classes[0],"Aluno QA Alfa","Aluno QA Beta"),(class
  status,headers,model_pdf=request_app(preview_path(t,True),cookie)
  assert status==200 and model_pdf.startswith(b"%PDF-"),("model HTTP",status,model_pdf.decode(errors="replace")[:400] if status!=200 else "")
  text=" ".join(subprocess.check_output(["pdftotext","-layout","-","-"],input=model_pdf).decode().split())
- assert expected not in text and forbidden not in text and "NÃO OFICIAL" in text and "MODELO" in text
+ assert expected not in text and forbidden not in text and "NÃO OFICIAL" in text and "MODELO" in text and "Validar pauta" not in text
 
 # A missing real component must not stop conference or produce a partial MT.
 removed=sql(f"""WITH removed AS (DELETE FROM public.notas n USING public.avaliacoes a,public.turma_disciplinas td
@@ -198,6 +258,10 @@ try:
   row=next(line for line in pdftext.splitlines() if "Aluno QA Alfa" in " ".join(line.split()))
   marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",row.split("Aluno QA Alfa",1)[-1])]
   assert marks[-5:]==[12,18,15,12,6] and "PENDENTE" in row and "Aluno QA Beta" not in pdftext, row
+  partial_qr=verify_qr(pf,artifact,True)
+  assert consult(partial_qr,student_a_token)=={"status":"unavailable"}
+  status,_,private_partial=notes_page(partial_qr,student_a_cookie)
+  assert status==200 and b'aria-label="Notas por disciplina"' not in private_partial
   status,headers,reprint=request_app(snap_dl+"?turma_id="+classes[0],cookie)
   assert status==200 and reprint==pf, ("partial reprint",status)
   denied(request_app(snap_dl+"?turma_id="+classes[0],foreign_cookie))
@@ -262,6 +326,7 @@ download=route+"/"+job+"/download"
 status,headers,content=request_app(download,cookie)
 assert status==200 and headers.get("Content-Type","").startswith("application/zip")
 assert hashlib.sha256(content).hexdigest()==headers["X-Artifact-Checksum"]
+final_qr={}
 with zipfile.ZipFile(io.BytesIO(content)) as bundle:
  assert bundle.testzip() is None
  manifest=json.loads(bundle.read("manifest.json"))
@@ -289,6 +354,34 @@ with zipfile.ZipFile(io.BytesIO(content)) as bundle:
   # Age/chamada may precede marks; the final seven numeric marks are
   # two-component plus three-component offers, both with actual MT.
   assert marks[-7:]==[12,18,15,12,6,18,12],("quarterly marks/MT incorrect",f["turma_id"],marks)
+  final_qr[f["turma_id"]]=verify_qr(pdf,f,False)
+# Genuine independent student sessions: no service-role reads of grade receipt.
+# This reduced queue fixture has no payment entitlement/ledger; actual debt
+# validation remains in the dedicated contract/hosted QA, not inferred here.
+for cls,own_jwt,own_cookie,other_jwt,other_cookie in (
+ (classes[0],student_a_token,student_a_cookie,student_b_token,student_b_cookie),
+ (classes[1],student_b_token,student_b_cookie,student_a_token,student_a_cookie),
+):
+ qr=final_qr[cls]
+ result=consult(qr,own_jwt)
+ assert result["status"]=="available" and len(result["disciplinas"])==2
+ grades=[{c["codigo"]:c["valor"] for c in d["componentes"]} for d in result["disciplinas"]]
+ assert {"MAC":12,"NPT":18,"MT":15} in grades and {"MAC":12,"NPP":6,"NPT":18,"MT":12} in grades
+ assert consult(qr,other_jwt)=={"status":"absent"}
+ assert consult(qr,token)=={"status":"denied"} and consult(qr,foreign_token)=={"status":"denied"}
+ kind,public_id,proof=qr
+ denied(supa("/rest/v1/rpc/pauta_aluno_consulta_v1",{"p_kind":kind,"p_public_id":public_id,"p_proof":proof},anon,anon))
+ status,headers,html=notes_page(qr,own_cookie)
+ assert status==200 and b'aria-label="Notas por disciplina"' in html,"real own pupil page"
+ status,headers,html=notes_page(qr,other_cookie)
+ assert status==200 and b'aria-label="Notas por disciplina"' not in html and "Não constas nesta pauta.".encode() in html,"other pupil not in emitted roster"
+print("PASS real QR metadata, sealed receipts, own pupil page and cross-pupil/tenant/staff/anonymous denial",flush=True)
+sql(f"DELETE FROM auth.sessions WHERE user_id='{student_a}'")
+revoked=supa("/rest/v1/rpc/pauta_aluno_consulta_v1",{"p_kind":final_qr[classes[0]][0],"p_public_id":final_qr[classes[0]][1],"p_proof":final_qr[classes[0]][2]},student_a_token,anon)
+assert revoked[0] in (401,403) or json_result(revoked,200)=={"status":"denied"}
+status,_,html=notes_page(final_qr[classes[0]],student_a_cookie)
+assert b'aria-label="Notas por disciplina"' not in html
+print("PASS genuine revoked pupil session cannot read snapshot",flush=True)
 print("PASS real KLASSE download: two class-isolated PDFs, NPP, manifest and hashes",flush=True)
 again=json_result(request_app(route,cookie,"POST",body),202)
 assert again["job_id"]==job and again["reused"] is True
@@ -343,6 +436,8 @@ with zipfile.ZipFile(io.BytesIO(content)) as bundle:
   text=subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode()
   assert expected in " ".join(text.split()) and forbidden not in " ".join(text.split())
   assert "PAUTA OFICIAL COM PENDÊNCIAS" in " ".join(text.upper().split()), "period 2 missing notes must remain explicit"
+  direct_partial_qr=verify_qr(pdf,f,True)
+  assert consult(direct_partial_qr,student_b_token)=={"status":"unavailable"}
 # A fresh period cannot silently reuse prior immutable PDFs.
 assert sql(f"SELECT count(*) FROM public.pautas_oficiais WHERE escola_id='{school}' AND periodo_letivo_id='{direct_period}' AND status='PENDING'")=="2"
 assert json_result(request_app(direct_endpoint,cookie,"POST",direct_input),200)["terminal"]
