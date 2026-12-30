@@ -21,7 +21,7 @@ on:
       - 'supabase/ops/reconcile_ledger_servicos_setembro.sql'
       - 'supabase/ops/tests/reconcile_ledger_servicos_setembro_assert.sql'
       - 'supabase/ops/tests/financeiro_ledger_estornos_assert.sql'
-      - 'supabase/ops/candidates/financeiro_ledger_cobranca_servico.sql'
+      - 'supabase/migrations/20261230173728_financeiro_ledger_cobranca_servico.sql'
       - 'supabase/ops/tests/financeiro_ledger_cobranca_servico_assert.sql'
       - 'apps/web/src/app/api/financeiro/itens/**'
       - 'apps/web/src/lib/financeiro/venda-item.ts'

@@ -112,7 +112,7 @@ ALTER TABLE public.pagamentos ADD COLUMN referencia text;
 \ir ../candidates/fiscal_acquirer_selection_sandbox.sql
 \ir ../candidates/fiscal_acquirer_checkout_sandbox.sql
 \ir ../candidates/fiscal_provider_admin_sandbox.sql
-\ir ../candidates/financeiro_ledger_cobranca_servico.sql
+\ir ../../migrations/20261230173728_financeiro_ledger_cobranca_servico.sql
 \ir ../candidates/financeiro_venda_itens.sql
 \ir ../candidates/fiscal_module_authority_sandbox.sql
 \ir ../candidates/fiscal_module_lifecycle_sandbox.sql

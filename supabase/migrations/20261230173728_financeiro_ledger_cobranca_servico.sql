@@ -1,4 +1,4 @@
--- Candidato: não aplicado em nenhum ambiente remoto.
+-- Aplicada em produção em 2026-12-30 com esta versão.
 --
 -- O livro-razão credita todos os pagamentos liquidados, mas só as mensalidades (e as vendas de
 -- artigos) têm cobrança. Um serviço pago (matrícula, rematrícula, documento) entrava só como
@@ -9,7 +9,6 @@
 -- lêem 'pagamentos'. Um pagamento sem serviço identificado continua só a crédito (pode ser um
 -- adiantamento). Não altera dados antigos.
 -- Reversão: DROP TRIGGER trg_ledger_cobranca_servico ON public.pagamentos; DROP das duas funções.
-BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 -- Regra única: descrição do serviço que o pagamento liquida, ou NULL se não for um serviço.
@@ -78,4 +77,3 @@ REVOKE ALL ON FUNCTION public.fn_ledger_cobranca_servico(), public.fn_ledger_ser
 
 CREATE TRIGGER trg_ledger_cobranca_servico AFTER INSERT OR UPDATE ON public.pagamentos
   FOR EACH ROW WHEN (NEW.mensalidade_id IS NULL) EXECUTE FUNCTION public.fn_ledger_cobranca_servico();
-COMMIT;
