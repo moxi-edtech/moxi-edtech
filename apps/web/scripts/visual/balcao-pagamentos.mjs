@@ -125,6 +125,29 @@ function servidor(opcoes = {}) {
         { id: uuid(12), nome: curso ? "7.ª C" : "7.ª B", classe_nome: "7.ª Classe", curso_id: curso ? "c2" : "c1", ano_letivo: 2026 },
       ] });
     }
+    if (p.startsWith("/api/secretaria/admissoes/")) {
+      estado.candidatos ??= [["Ana Teste", "submetida"], ["Beto Teste", "submetida"]].map(([nome_candidato, status], i) => ({ id: uuid(601 + i), escola_id: escola, nome_candidato, status, created_at: "2026-12-20T10:00:00Z", updated_at: "2026-12-20T10:00:00Z", dados_candidato: {}, pendencias_historico: [] }));
+      estado.rascunhos ??= [{ id: uuid(701), nome_candidato: "Rascunho Um", status: "rascunho" }, { id: uuid(702), nome_candidato: "Rascunho Dois", status: "rascunho" }];
+      estado.decisoes ??= [];
+      const accao = p.split("/").at(-1);
+      if (accao === "radar") return json({ ok: true, counts: {}, items: estado.candidatos, meta: {} });
+      if (accao === "lead") return json({ ok: true, item: estado.candidatos.find((c) => c.id === url.searchParams.get("id")) });
+      const novo = { archive: "arquivada", reject: "rejeitada", approve: "aprovada" }[accao];
+      if (novo) {
+        const body = req.postDataJSON();
+        estado.decisoes.push({ accao, ...body });
+        estado.candidatos.find((c) => c.id === body.candidatura_id).status = novo;
+        return json({ ok: true, status: novo });
+      }
+      if (accao === "rascunhos") {
+        if (req.method() === "DELETE") {
+          const body = req.postDataJSON();
+          estado.decisoes.push({ accao, ...body });
+          estado.rascunhos = body.all ? [] : estado.rascunhos.filter((r) => r.id !== body.id);
+        }
+        return json({ ok: true, items: estado.rascunhos });
+      }
+    }
     if (p === "/api/academic-context") return json({ ok: true, context: { anoLetivoId: ano } });
     if (p === "/api/secretaria/balcao/rematriculas/status") return json({ ok: true, status: vencidas().length ? "DEBT_BLOCKED" : "TARGET_YEAR_NOT_CONFIGURED", service: null, debt: null, pedido: null, comprovante: null, ano_letivo: null });
     if (p === `/api/secretaria/alunos/${aluno}`) return json({ ok: true, item: { id: aluno, nome: "Aluno Sintético", numero_processo: "2026/0001" } });
@@ -478,6 +501,95 @@ const cenarios = {
     // O separador Pagar, retido, também passa a mostrar a dívida reposta.
     await ui.page.getByRole("button", { name: /^Pagar/ }).click();
     await ui.page.getByText(/1 mensalidade[^s].*10\s?000/).first().waitFor();
+    await ui.fechar();
+  },
+
+  async "admissões: decisões confirmadas no lugar"(v) {
+    const ui = await abrir("admissoes", v);
+    const { page, srv } = ui;
+    const escolher = async (nome) => {
+      const voltar = page.getByRole("button", { name: "← Voltar às candidaturas" });
+      if (await voltar.isVisible()) await voltar.click();
+      await page.getByText(nome).first().click();
+      await page.getByText("Mais ações").waitFor();
+    };
+    const mais = async (nome) => { await page.getByText("Mais ações").click(); await page.getByRole("button", { name: nome }).click(); };
+    const pergunta = (nome) => page.getByRole("form", { name: nome });
+    await escolher("Ana Teste");
+
+    // Cancelar e Escape não gravam nem fecham o balcão.
+    await mais("Arquivar candidatura");
+    await semJanelas(ui, 1);
+    await aVista(ui, pergunta(/Arquivar/).getByRole("button", { name: "Arquivar candidatura" }));
+    await ui.foto("14-admissoes-arquivar");
+    await pergunta(/Arquivar/).getByRole("button", { name: "Cancelar" }).click();
+    await mais("Rejeitar candidatura");
+    await page.keyboard.press("Escape");
+    await pergunta(/Rejeitar/).waitFor({ state: "detached" });
+    assert.notEqual(await page.title(), "balcão fechado", "Escape só fecha a pergunta");
+    assert.deepEqual(srv.decisoes, []);
+
+    // A pergunta de um candidato não passa para o seguinte.
+    await mais("Rejeitar candidatura");
+    await escolher("Beto Teste");
+    assert.equal(await page.getByRole("form", { name: /Rejeitar/ }).count(), 0);
+    assert.deepEqual(srv.decisoes, []);
+
+    await mais("Rejeitar candidatura");
+    const rejeitar = pergunta(/Beto Teste/);
+    const botao = rejeitar.getByRole("button", { name: "Rejeitar candidatura" });
+    assert.ok(await botao.isDisabled(), "sem motivo não rejeita");
+    await rejeitar.getByLabel("Motivo").fill("  Vaga ocupada ");
+    await ui.foto("15-admissoes-rejeitar");
+    await botao.dblclick();
+    await page.getByText("Candidatura rejeitada").first().waitFor();
+    assert.deepEqual(srv.decisoes, [{ accao: "reject", candidatura_id: uuid(602), motivo: "Vaga ocupada" }]);
+
+    // O motivo do arquivo é opcional.
+    await escolher("Ana Teste");
+    await mais("Arquivar candidatura");
+    await pergunta(/Arquivar/).getByRole("button", { name: "Arquivar candidatura" }).click();
+    await page.getByText("Candidatura arquivada").first().waitFor();
+    assert.deepEqual(srv.decisoes[1], { accao: "archive", candidatura_id: uuid(601) });
+    await semJanelas(ui, 1);
+    await ui.fechar();
+  },
+
+  async "admissões: aprovar no lugar"(v) {
+    const ui = await abrir("admissoes", v);
+    const { page, srv } = ui;
+    await page.getByText("Ana Teste").first().click();
+    await page.getByRole("tab", { name: "Documentos" }).click();
+    await page.getByRole("button", { name: /^Aprovar/ }).click();
+    const form = page.getByRole("form", { name: /Aprovar a candidatura de Ana Teste/ });
+    await semJanelas(ui, 1);
+    await ui.foto("16-admissoes-aprovar");
+    assert.deepEqual(srv.decisoes, []);
+    await form.getByRole("button", { name: "Aprovar candidatura" }).click();
+    await page.getByText("Candidatura aprovada").first().waitFor();
+    assert.equal(srv.decisoes.length, 1);
+    await ui.fechar();
+  },
+
+  async "nova matrícula: apagar rascunho na própria linha"(v) {
+    const ui = await abrir("nova-matricula", v);
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: "Retomar rascunho" }).click();
+    await page.getByRole("button", { name: "Limpar", exact: true }).first().click();
+    const form = page.getByRole("form", { name: "Apagar o rascunho de Rascunho Um?" });
+    await semJanelas(ui, 1);
+    await ui.foto("17-rascunho");
+    await page.keyboard.press("Escape");
+    await form.waitFor({ state: "detached" });
+    assert.notEqual(await page.title(), "balcão fechado");
+    assert.deepEqual(srv.decisoes, []);
+    await page.getByRole("button", { name: "Limpar", exact: true }).first().click();
+    await form.getByRole("button", { name: "Apagar", exact: true }).click();
+    await page.getByText("Rascunho Um").first().waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Limpar tudo" }).click();
+    await page.getByRole("form", { name: "Apagar todos os rascunhos?" }).getByRole("button", { name: "Apagar todos" }).click();
+    await page.getByText("Nenhum rascunho encontrado.").waitFor();
+    assert.deepEqual(srv.decisoes, [{ accao: "rascunhos", id: uuid(701) }, { accao: "rascunhos", all: true }]);
     await ui.fechar();
   },
 
