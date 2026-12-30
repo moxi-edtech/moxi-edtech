@@ -62,6 +62,9 @@ jobs:
         env:
           PAUTA_QR_PREVIEW_DIR: ${{ runner.temp }}/pauta-qr-demo
         run: pnpm exec tsx --test apps/web/tests/unit/pauta-public-validation.spec.ts apps/web/tests/unit/pauta-pdf-servidor.spec.ts apps/web/tests/unit/pauta-official-pending.spec.ts
+      - name: Real middleware with synthetic blocked session
+        working-directory: apps/web
+        run: pnpm exec tsx --tsconfig tests/qa/tsconfig.pauta-qr-mobile.json --test tests/unit/pauta-qr-session.spec.ts
       - name: Compare actual 300dpi QR modules, repeated headers and footer on each sheet
         run: |
           command -v pdftoppm && command -v zbarimg || (sudo apt-get update && sudo apt-get install -y poppler-utils zbar-tools)

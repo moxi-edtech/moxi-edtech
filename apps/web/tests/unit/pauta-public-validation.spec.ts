@@ -5,6 +5,7 @@ import { join } from "node:path";
 import qrCode from "qr.js";
 import { test } from "node:test";
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
+import {isPublicPautaVerificationPage,isPublicPautaVerificationRequest} from "../../src/lib/pedagogico/pauta-verification-path";
 import { buildPautaVerification, parsePautaVerification, parsePublicPautaSummary, pautaVerificationMetadata } from "../../src/lib/pedagogico/pauta-validation";
 import { renderPautaGeralPdf, renderPautaAnualPdf } from "../../src/lib/pedagogico/pauta-pdf";
 import type { PautaGeralPayload } from "../../src/lib/pedagogico/pauta-geral-types";
@@ -172,4 +173,27 @@ test("QR da pauta trimestral lê RAA com a reserva e o actor originais antes de 
   assert.match(source,/partial:Boolean\(snapshot\?\.metadata\.pendingStudents\)/);
   const builder=readFileSync(new URL("../../src/lib/pedagogico/pauta-geral.ts",import.meta.url),"utf8");
   assert.match(builder,/loadMarkedDocumentRows\(markedDocumentClient === undefined \? supabase : markedDocumentClient, escolaId, turmaId, \[\.\.\.marked\], matriculaIds, markedDocumentBatchScope\)/);
+});
+
+test("QR público não depende de sessão bloqueada/expirada; consulta privada continua protegida",()=>{
+ const publicPath="/documentos/pauta/o-"+publicationId,apiPath="/api/public/documentos/pauta/o-"+publicationId;
+ assert.equal(isPublicPautaVerificationPage(publicPath),true);
+ for(const method of ["GET","HEAD"])for(const path of [publicPath,apiPath])assert.equal(isPublicPautaVerificationRequest(path,method),true);
+ for(const path of [publicPath+"/notas",publicPath+"/print",publicPath+"/extra",apiPath+"/notas","/documentos/pauta/invalid","/documentos/pauta/z-"+publicationId]) {
+   assert.equal(isPublicPautaVerificationPage(path),false);assert.equal(isPublicPautaVerificationRequest(path,"GET"),false);
+ }
+ for(const method of ["POST","PATCH","DELETE","OPTIONS"])assert.equal(isPublicPautaVerificationRequest(publicPath,method),false);
+ const read=(path:string)=>readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
+ const middleware=read("middleware.ts");
+ const publicBranch=middleware.indexOf("if (isPublicPautaVerificationRequest(pathname, request.method))");
+ const sessionGuard=middleware.indexOf("const hasCookie = hasLikelySupabaseSessionCookie(request)");
+ assert.ok(publicBranch>=0&&publicBranch<sessionGuard);
+ const branch=middleware.slice(publicBranch,sessionGuard);
+ assert.match(branch,/isRateLimited\(ip, 'PUBLIC', scope\)/);
+ assert.match(branch,/passThroughToHandler\(request, response, scope, null\)/);
+ assert.doesNotMatch(branch,/resolveFreshAuthContext|checkPasswordRotationRequest\(/);
+ const provider=read("components/providers/AppRouteProviders.tsx");
+ assert.match(provider,/const pautaPublic = isPublicPautaVerificationPage/);
+ assert.match(provider,/if \(pautaPublic\) return <ThemeProvider>\{children\}<\/ThemeProvider>/);
+ assert.match(provider,/<SessionLockProvider>\{children\}<\/SessionLockProvider>/);
 });
