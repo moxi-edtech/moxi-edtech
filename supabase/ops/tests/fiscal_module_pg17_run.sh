@@ -29,4 +29,5 @@ psql -qX -v ON_ERROR_STOP=1 -o /dev/null -v portal_auth_sql="$tmp/portal_auth.sq
 [[ "${1:-}" == --prepare-only ]] && exit 0
 psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f supabase/ops/tests/fiscal_module_pg17_assert.sql
 psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f supabase/ops/tests/fiscal_module_pg17_sources_assert.sql
+psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f supabase/ops/tests/financeiro_ledger_estornos_assert.sql
 echo "PASS: fiscal module on PostgreSQL $(psql -XAtc 'show server_version')"

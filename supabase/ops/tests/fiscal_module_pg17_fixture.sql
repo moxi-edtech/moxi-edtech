@@ -111,6 +111,7 @@ ALTER FUNCTION public.fn_sync_financeiro_ledger() SECURITY DEFINER SET search_pa
 \ir ../candidates/fiscal_acquirer_selection_sandbox.sql
 \ir ../candidates/fiscal_acquirer_checkout_sandbox.sql
 \ir ../candidates/fiscal_provider_admin_sandbox.sql
+\ir ../candidates/financeiro_ledger_estornos.sql
 \ir ../candidates/financeiro_venda_itens.sql
 \ir ../candidates/fiscal_module_authority_sandbox.sql
 \ir ../candidates/fiscal_module_lifecycle_sandbox.sql

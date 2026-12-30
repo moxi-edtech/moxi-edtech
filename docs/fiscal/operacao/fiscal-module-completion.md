@@ -41,6 +41,14 @@ Uma linha que não se resolve nunca herda o pedido partilhado do carrinho: fica 
 - **Ordem obrigatória:** aplicar este SQL e publicar a rota em conjunto. A assinatura anterior deixa de existir e não há caminho alternativo. Reversão: repor a função de `20260718124000`; as três colunas novas podem ficar.
 - O ecrã continua fora da navegação: `/financeiro/vendas` redirecciona para o financeiro desde `0ad30f31d`. Voltar a mostrá-lo é decisão de produto e só depois do SQL.
 
+## Estornos no livro-razão
+
+`supabase/ops/candidates/financeiro_ledger_estornos.sql` corrige `fn_sync_financeiro_ledger`: o estorno grava `voided`, estado que a função não reconhecia. Agora cada estorno lança um débito igual ao que o livro creditou, uma só vez. É independente do módulo fiscal e não altera dados. Pára com `LEDGER_ESTORNOS_BASELINE_CHANGED` se a função instalada for diferente da publicada.
+
+- **Efeitos:** a dívida reabre, a saída aparece no fluxo de caixa, o «Total pago» do portal desconta o estorno e a virada de ano volta a tratar o aluno como devedor.
+- **Estornos antigos:** `supabase/ops/reconcile_ledger_estornos.sql`, a correr depois e em separado. Sem parâmetros só mostra os totais por escola; para gravar exige o número de linhas e o total revistos. Muda o fluxo de caixa dos meses em que os estornos foram feitos.
+- A vista `vw_financeiro_reconciliacao_ledger`, sem utilizadores na aplicação, compara totais brutos e continua a assinalar pagamentos estornados, embora o saldo coincida.
+
 ## Peças
 
 - `supabase/ops/candidates/fiscal_module_authority_sandbox.sql`: subscrição por escola, regras de imposto versionadas por empresa e serviço, pagamentos retidos, decisões append-only e emissor exclusivo (o motor nativo recusa emitir enquanto existir ligação externa activa).
@@ -88,7 +96,7 @@ Não ligar nenhuma sem os candidatos instalados nesse ambiente. As flags não au
 | Adaptador real, credenciais, webhook, PDF oficial | Escolha e contrato de um fornecedor certificado |
 | Comunicação e aceitação AGT; autorização de séries | Fornecedor e protocolo oficial |
 | Trigger `financeiro_materialize_intent_payment` e coluna `pagamentos.pagamento_intent_id` | Existem em produção, mas a sua criação não está nas migrações do repositório. Os testes usam a cópia de leitura já guardada. |
-| Estornos no livro-razão do aluno | `fn_sync_financeiro_ledger` não trata o estado `voided`: a dívida não reabre. Falha anterior, comum a todos os pagamentos |
+| `mensalidades/estornar` (`estornar_mensalidade`) | Rota antiga, sem ecrã que a mostre: reabre a mensalidade sem anular o pagamento, por isso o livro-razão não muda. O estorno a usar é `pagamentos/[id]/reverter` |
 | Taxas, códigos de isenção e bases legais reais | Validação por especialista fiscal. As regras dos testes são fictícias. |
 | Nota de crédito parcial, nota de débito | O ledger actual só anula o pagamento inteiro |
 | Regras por escola em empresa partilhada | Decisão de produto e fiscal; hoje fica bloqueado |

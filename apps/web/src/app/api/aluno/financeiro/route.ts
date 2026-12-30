@@ -1,4 +1,5 @@
 // @kf2 allow-scan
+import { totalPagoNoLivro } from "@/lib/aluno/total-pago-livro";
 import { NextResponse } from "next/server";
 import { loadLegacyCompetencies } from "@/lib/financeiro/legacy-competencies";
 import { angolaDate } from "@/lib/financeiro/payment-priority";
@@ -177,11 +178,9 @@ export async function GET(request: Request) {
     const ledgerMovimentos = (movimentos ?? []) as FinanceiroLedgerMovimento[];
     const totalDebitos = ledgerMovimentos.filter((m) => m.tipo === "debito").reduce((a, b) => a + Number(b.valor), 0) || 0;
     const totalCreditos = ledgerMovimentos.filter((m) => m.tipo === "credito").reduce((a, b) => a + Number(b.valor), 0) || 0;
-    // Créditos de isenção não são dinheiro recebido. Apenas lançamentos
-    // liquidados e referenciados na tabela pagamentos contam como "Total pago".
-    const totalPagoReal = ledgerMovimentos
-      .filter((m) => m.tipo === "credito" && m.referencia_tabela === "pagamentos" && m.tipo_evento === "liquidado")
-      .reduce((total, m) => total + Number(m.valor), 0);
+    // Créditos de isenção não são dinheiro recebido. Apenas pagamentos
+    // liquidados contam como "Total pago", descontados os que foram estornados.
+    const totalPagoReal = totalPagoNoLivro(ledgerMovimentos);
     const saldoConsolidado = totalDebitos - totalCreditos;
 
     // Sandbox only. The function authorizes the student again and never returns the purchaser's identity.

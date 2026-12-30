@@ -128,6 +128,7 @@ SELECT x->>'pagamento_id' IS NULL AS unpaid,x->>'lancamento_id' AS owed FROM (SE
 RESET ROLE;
 SELECT public.t_ok((SELECT status='voided' FROM public.pagamentos WHERE id=:'card') AND NOT EXISTS(SELECT 1 FROM public.fiscal_operations o JOIN public.fiscal_operation_processing pr ON pr.operation_id=o.id
   WHERE o.source_id=:'card' AND pr.status IN ('queued','retry')),'reversed sale still going to the provider');
+SELECT public.t_ok(public.t_debt()=114,'reversed sale (57) plus unpaid sale (57) must both be owed');
 -- Delivered, not paid: a debt, no payment, no document.
 SELECT public.t_ok(:'unpaid' AND public.t_stock()=1 AND (SELECT status='pendente' FROM public.financeiro_lancamentos WHERE id=:'owed')
   AND NOT EXISTS(SELECT 1 FROM public.pagamentos WHERE meta->>'lancamento_id'=:'owed'),'sale on credit');
