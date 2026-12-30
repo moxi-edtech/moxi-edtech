@@ -1,4 +1,4 @@
--- Acerto único do livro-razão. NÃO CORRIDO em produção. Só acrescenta linhas; o livro não as deixa apagar.
+-- Acerto único do livro-razão. Gravado em produção em 2026-12-30; repetir não duplica. Só acrescenta linhas; o livro não as deixa apagar.
 --   A. Serviços pagos antes de 20261230173728_financeiro_ledger_cobranca_servico.sql: cobrança em falta.
 --   B. Propinas de Setembro de 2026 de Curtume, confirmadas em lote pela direcção, sem pagamento.
 -- Os dois juntos, para cada família ver o saldo mudar uma só vez. Essa migração já está em produção.
