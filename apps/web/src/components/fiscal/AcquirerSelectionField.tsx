@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { normalizeAcquirerDeclaration, type AcquirerDeclaration, type AcquirerRole, type AcquirerSelection, type SavedAcquirer } from "@/lib/fiscal/providers/acquirer-selection";
 
-const inputClass = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20";
+const inputClass = "w-full rounded-xl border border-border bg-card px-3 py-2 text-sm focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20";
 
 type Props = {
   // Parent must supply only authorized, school-scoped records. Use a key
@@ -34,7 +34,7 @@ export function AcquirerSelectionField({ saved, disabled, onChange }: Props) {
   const manual = source === "person" || source === "organization";
   const organization = source === "organization" || saved.find(item => item.id === source)?.kind === "organization";
   return (
-    <fieldset disabled={disabled} className="space-y-3 rounded-xl border border-slate-200 p-3 text-sm">
+    <fieldset disabled={disabled} className="space-y-3 rounded-xl border border-border p-3 text-sm">
       <legend className="px-1 font-semibold text-klasse-green">Emitir factura em nome de</legend>
       <label className="block space-y-1">
         <span>Adquirente fiscal</span>

@@ -26,7 +26,7 @@ Status: versioned proposal; no production application, no scheduler, no external
 - `fiscal_provider_pg17_concurrency.sql` K1–K4 (two real sessions, blocking proven): concurrent claims receive distinct work without waiting; a stale holder waits for the reclaim and is fenced; the current holder completing after expiry beats a reclaimer; claim waits for an in-flight disable and claims nothing.
 - `fiscal-provider-worker.spec.ts` (decisions) and `fiscal-provider-worker-pg.spec.ts` (real lifecycle against PG17, including crash before and after the provider issued: the second recovers the same document, no second issuance).
 
-## Manual resolution of dead operations (migration 20280326000300)
+## Manual resolution of dead operations (candidate 20280326000300)
 
 - Authority: only an active Super Admin session. `fiscal_provider_resolve_dead_sandbox` is SECURITY DEFINER, derives the actor from `auth.uid()` and re-checks `public.is_super_admin()`; `service_role` cannot execute it and cannot leave `dead` by updating the row (guard: a status change out of `dead` must point to the resolution taken for that exact fencing token and attempt count, so older decisions cannot be replayed).
 - Decisions (reason 10–1000 characters, idempotency key mandatory): `requeue_reconcile` → reconcile; `confirm_not_issued` (evidence reference) → retry in issue mode; `confirm_issued` (evidence plus provider document id and number) → succeeded; `abandon` → failed with `MANUAL_ABANDONED`. Each decision is an append-only `fiscal_operation_resolutions` row (actor, role, company, reason, evidence, before/after status, previous error, token, attempts) plus a `resolved` event, in one transaction.
@@ -35,14 +35,14 @@ Status: versioned proposal; no production application, no scheduler, no external
 - Super Admin API (caller session, `no-store`, no service role): `GET /api/super-admin/fiscal/operacoes-mortas` (keyset page ≤ 50) and `POST /api/super-admin/fiscal/operacoes-mortas/{operationId}/resolucao`. Screen: Super Admin → Saúde da rede → separador Fiscal (queue, reason, evidence and document fields per decision; one idempotency key per opened form, so a retried submit is never a second decision). School users cannot read the resolutions ledger.
 - Evidence: `fiscal_provider_pg17_resolution_assert.sql` D1–D9, races K5–K6 in `fiscal_provider_pg17_concurrency.sql`, `fiscal-provider-dead-resolution.spec.ts`, and the PG17 integration case "Super Admin confirms non-issuance, the worker issues once". The PG17 fixture models `auth.uid()`, `profiles` and `is_super_admin()` with the same body as main; the real Supabase auth path , the HTTP routes and the rendered screen are not exercised in CI (the screen logic and wiring are covered by `fiscal-provider-dead-resolution-ui.spec.ts`).
 
-## Atomic payment → fiscal outbox (migration 20280326000400)
+## Atomic payment → fiscal outbox (candidate 20280326000400)
 
 - Approved approach (2026-12-20): a trigger on `pagamentos`, so every settlement writer (balcão, Kwik/webhooks, comprovativos) is covered without changing any writer, column or existing trigger. Two `AFTER` triggers with `WHEN` clauses fire only when a row is inserted as `settled` or its status changes to `settled`; every other write costs nothing.
 - The SECURITY DEFINER function resolves the school's primary active binding (`fiscal_escola_bindings`: `is_primary`, `effective_to IS NULL`, `effective_from <= today`) and share-locks its active sandbox mock connection. No binding or connection: no-op (all schools today). Otherwise it calls `fiscal_provider_enqueue_sandbox` in the same transaction: source `payment`/payment id, `FR`, key `payment:<id>:FR`. Rolling back the payment rolls back the request.
 - One FR per payment: re-settlement after a void finds the existing request and does nothing (reversals and credit notes are a separate gate). Zero or negative amounts are skipped. Amounts with more than two decimals are never rounded: for a connected school the settlement fails with `FISCAL_PAYMENT_AMOUNT_INVALID`.
 - Snapshot: issue date = payment date, else the settlement date in Luanda, else `day_key`; AOA; one line with the exact amount. Placeholders until partner homologation: tax rate 0 without exemption code, customer "Consumidor final" / 999999999 (same fallback as the native adapter).
 - The native adapter still emits after commit, as today. A school with an active sandbox Plug therefore gets a native document and a simulated one; choosing one issuer per school is the activation gate. Existing settled payments are not backfilled.
-- Cost: one primary-key/indexed lookup on `fiscal_escola_bindings` per settlement; nothing on other writes. Applying the migration takes a brief lock on `pagamentos` to create the triggers.
+- Cost: one primary-key/indexed lookup on `fiscal_escola_bindings` per settlement; nothing on other writes. Applying the reviewed SQL candidate would take a brief lock on `pagamentos` to create the triggers.
 - Evidence: `fiscal_provider_pg17_payment_assert.sql` P1–P7 (exact snapshot, atomic rollback, only the transition to settled, no duplicates on re-settlement, schools without Plug or with ended/future bindings untouched, disabled connection, no rounding), races K7–K8 (settlement vs disable both ways, blocking proven), and the PG17 integration case where a settled payment is issued by the worker. The fixture models only the `pagamentos` columns the trigger reads; the real table's other triggers are not exercised.
 
 ## Not covered (separate gates)
@@ -198,3 +198,9 @@ homologação do esquema instalado e aprovação explícita. O perfil financeiro
 a busca de patrocinador por NIF ainda não ligados; selector de habitual ou
 manual está ligado ao balcão. Os outros pontos de cobrança, retenção de
 identidade, reconciliação de reabertura e certificação continuam gates.
+
+## CI reconciliation — 2026-12-30
+
+PR #469 at `146827e7`: the merge-ref CI identified duplicate versions 20280326000100–20280326000400 between four fiscal sandbox SQL files and unrelated financial migrations already on main (Migration Ledger Guard, Connect provisioning and Connect migration/full-schema contract). The fiscal files do not exist on main; move all four byte-for-byte to `supabase/ops/candidates/` and apply them explicitly, in the same order, in both disposable PG17 jobs. They are **not deployable migrations**. The published financial migrations, historical replay and guards remain untouched. Do not assign deployment versions until reviewed against the installed ledger and authorized. Theme Switcher Guard reported three fixed-neutral classes in the fiscal selector; replace them with semantic `bg-card` and `border-border` without changing behavior or gold focus.
+
+The unrelated full replay also fails at `20261128020002_fix_tenant_profiles_by_ids_role_cast.sql` (42P13, changed OUT row type); this file is byte-identical on main and the PR HEAD. It precedes all fiscal SQL and is not a reason to skip or weaken replay checks. Revalidate after reconciliation; evidence in the PR timeline.

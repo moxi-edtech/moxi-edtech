@@ -2,10 +2,10 @@ name: Fiscal Provider · PostgreSQL 17 sandbox
 on:
   pull_request:
     paths:
-      - 'supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql'
-      - 'supabase/migrations/20280326000200_fiscal_provider_worker_leases_sandbox.sql'
-      - 'supabase/migrations/20280326000300_fiscal_provider_dead_resolution_sandbox.sql'
-      - 'supabase/migrations/20280326000400_fiscal_provider_payment_outbox_sandbox.sql'
+      - 'supabase/ops/candidates/20280326000100_fiscal_provider_persistence_sandbox.sql'
+      - 'supabase/ops/candidates/20280326000200_fiscal_provider_worker_leases_sandbox.sql'
+      - 'supabase/ops/candidates/20280326000300_fiscal_provider_dead_resolution_sandbox.sql'
+      - 'supabase/ops/candidates/20280326000400_fiscal_provider_payment_outbox_sandbox.sql'
       - 'apps/web/src/app/api/super-admin/fiscal/**'
       - 'apps/web/src/components/super-admin/health/FiscalDeadOperationsTab.tsx'
       - 'apps/web/src/app/super-admin/health/page.tsx'
@@ -48,14 +48,14 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: Apply exact migrations and test in disposable database
+      - name: Apply exact fiscal SQL candidates and test in disposable database
         run: |
           set -euo pipefail
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_fixture.sql
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000200_fiscal_provider_worker_leases_sandbox.sql
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000300_fiscal_provider_dead_resolution_sandbox.sql
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000400_fiscal_provider_payment_outbox_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000100_fiscal_provider_persistence_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000200_fiscal_provider_worker_leases_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000300_fiscal_provider_dead_resolution_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000400_fiscal_provider_payment_outbox_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_worker_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_resolution_assert.sql
@@ -106,10 +106,10 @@ jobs:
         run: |
           set -euo pipefail
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_fixture.sql
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000100_fiscal_provider_persistence_sandbox.sql
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000200_fiscal_provider_worker_leases_sandbox.sql
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000300_fiscal_provider_dead_resolution_sandbox.sql
-          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000400_fiscal_provider_payment_outbox_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000100_fiscal_provider_persistence_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000200_fiscal_provider_worker_leases_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000300_fiscal_provider_dead_resolution_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000400_fiscal_provider_payment_outbox_sandbox.sql
       - name: Provider contract, worker decisions and real lifecycle against PG17
         env:
           FISCAL_PROVIDER_PG_URL: postgres://postgres:postgres@localhost:5432/fiscal_provider_test
