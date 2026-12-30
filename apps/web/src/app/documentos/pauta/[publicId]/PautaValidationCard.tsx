@@ -1,5 +1,4 @@
 import type { PublicPautaResult } from "@/lib/pedagogico/public-pauta-validation";
-import PautaDigestCheck from "./PautaDigestCheck";
 
 export default function PautaValidationCard({result}: {result: PublicPautaResult}) {
   const pauta = result.status === "valid" ? result.pauta : null;
@@ -23,7 +22,6 @@ export default function PautaValidationCard({result}: {result: PublicPautaResult
               </div>
               <div><dt className="text-xs text-muted-foreground">Emitida em</dt><dd className="font-medium">{new Date(pauta.emitido_em).toLocaleDateString("pt-PT", { timeZone: "Africa/Luanda" })}</dd></div>
             </dl>
-            <PautaDigestCheck checksum={pauta.checksum_sha256}/>
           </>
         ) : (
           <p role="status" className="mt-4 rounded-lg bg-muted p-4 text-sm text-foreground">

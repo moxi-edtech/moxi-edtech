@@ -157,7 +157,7 @@ test("entrada pública separada e consulta individual continua autenticada", () 
   assert.match(route,/verifyPublicPauta\(publicId/);
   assert.match(page,/Pauta válida/);
   assert.match(page,/Pauta com pendências/);
-  assert.doesNotMatch(page,/SHA-256|As notas dos alunos são privadas|cadastro actual/);
+  assert.doesNotMatch(page,/SHA-256|As notas dos alunos são privadas|cadastro actual|PautaDigestCheck|checksum_sha256|Escolher PDF/);
   assert.match(page,/text-klasse-green-500/);
   assert.match(page,/min-w-0 break-words/);
   assert.doesNotMatch(page,/href="\/aluno|href="\/login/);
