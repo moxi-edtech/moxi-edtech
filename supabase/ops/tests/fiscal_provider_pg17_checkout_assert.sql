@@ -79,3 +79,73 @@ BEGIN
  IF n<>3 THEN RAISE EXCEPTION 'expected 3 atomic identified mock outboxes, got %',n; END IF;
  IF EXISTS(SELECT 1 FROM public.fiscal_acquirer_intents_sandbox WHERE checkout_key='70000000-0000-4000-8000-000000000003') THEN RAISE EXCEPTION 'orphan fiscal reservation'; END IF;
 END $$;
+
+-- Two real transactions contend for the same checkout key, for each writer.
+-- The first is held open until pg_blocking_pids proves the second is waiting.
+CREATE EXTENSION IF NOT EXISTS dblink;
+\getenv dbhost PGHOST
+\getenv dbport PGPORT
+\getenv dbuser PGUSER
+\getenv dbpass PGPASSWORD
+SELECT set_config('fixture.checkout_conn',format('host=%s port=%s dbname=%s user=%s password=%s',:'dbhost',:'dbport',current_database(),:'dbuser',:'dbpass'),false);
+DO $$
+DECLARE
+ s uuid:='10000000-0000-4000-8000-000000000001'; a uuid:='20000000-0000-4000-8000-000000000001';
+ buyer jsonb:='{"role":"sponsor","kind":"organization","name":"Race QA","nif":"1234567895","save_default":false}';
+ items jsonb:='[{"id":"60000000-0000-4000-8000-000000000001","tipo":"mensalidade","preco":50},{"id":"60000000-0000-4000-8000-000000000002","tipo":"mensalidade","preco":60}]';
+ mode text; changed boolean; k uuid; q1 text; q2 text; v1 jsonb; v2 jsonb; pid int; deadline timestamptz; n int; expected int;
+BEGIN
+ FOREACH mode IN ARRAY ARRAY['single','batch'] LOOP
+  FOREACH changed IN ARRAY ARRAY[false,true] LOOP
+   k:=gen_random_uuid();
+   IF mode='single' THEN
+    q1:=format('SELECT to_jsonb(p.id) FROM public.financeiro_registrar_pagamento_fiscal_sandbox(%L,%L,NULL,100,''cash'',%L,%L,%L) p',s,a,k,buyer,k);
+    expected:=1;
+   ELSE
+    q1:=format('SELECT public.financeiro_registrar_pagamentos_fiscal_batch_sandbox(%L,%L,%L,''cash'',%L,%L,%L)->''pagamentos''',s,a,items,k,k,buyer);
+    expected:=2;
+   END IF;
+   q2:=CASE WHEN changed THEN replace(q1,'1234567895','1234567896') ELSE q1 END;
+   PERFORM dblink_connect('checkout_a',current_setting('fixture.checkout_conn'));
+   PERFORM dblink_connect('checkout_b',current_setting('fixture.checkout_conn'));
+   PERFORM dblink_exec('checkout_a','SET ROLE authenticated');
+   PERFORM dblink_exec('checkout_b','SET ROLE authenticated');
+   PERFORM dblink_exec('checkout_a','SET request.jwt.claim.sub = ''00000000-0000-4000-8000-0000000000b1''');
+   PERFORM dblink_exec('checkout_b','SET request.jwt.claim.sub = ''00000000-0000-4000-8000-0000000000b1''');
+   PERFORM dblink_exec('checkout_b','SET statement_timeout = ''15s''');
+   SELECT x.pid INTO pid FROM dblink('checkout_b','SELECT pg_backend_pid()') AS x(pid int);
+   PERFORM dblink_exec('checkout_a','BEGIN');
+   SELECT x.value INTO v1 FROM dblink('checkout_a',q1) AS x(value jsonb);
+   IF v1 IS NULL THEN RAISE EXCEPTION 'first checkout failed: %',mode; END IF;
+   IF dblink_send_query('checkout_b',q2)<>1 THEN RAISE EXCEPTION 'could not start contender'; END IF;
+   deadline:=clock_timestamp()+interval '5 seconds';
+   LOOP
+    EXIT WHEN cardinality(pg_blocking_pids(pid))>0;
+    IF clock_timestamp()>deadline THEN RAISE EXCEPTION 'contender did not block: %, %',mode,changed; END IF;
+    PERFORM pg_sleep(0.025);
+   END LOOP;
+   PERFORM dblink_exec('checkout_a','COMMIT');
+   SELECT x.value INTO v2 FROM dblink_get_result('checkout_b',NOT changed) AS x(value jsonb);
+   IF changed THEN
+    IF v2 IS NOT NULL OR dblink_error_message('checkout_b') NOT ILIKE '%REPLAY%CONFLICT%' THEN
+      RAISE EXCEPTION 'conflicting concurrent declaration was not rejected: %, %',mode,dblink_error_message('checkout_b');
+    END IF;
+   ELSE
+    IF mode='single' AND v2 IS DISTINCT FROM v1 THEN RAISE EXCEPTION 'single concurrent replay differs'; END IF;
+    IF mode='batch' AND (v2 IS NULL OR (SELECT array_agg(x->>'id' ORDER BY x->>'id') FROM jsonb_array_elements(v2) x)
+         IS DISTINCT FROM (SELECT array_agg(x->>'id' ORDER BY x->>'id') FROM jsonb_array_elements(v1) x)) THEN
+      RAISE EXCEPTION 'batch concurrent replay differs';
+    END IF;
+   END IF;
+   PERFORM dblink_disconnect('checkout_a');
+   PERFORM dblink_disconnect('checkout_b');
+   SELECT count(*) INTO n FROM public.fiscal_acquirer_intents_sandbox i
+    JOIN public.fiscal_payment_acquirer_sandbox l ON l.intent_id=i.id
+    JOIN public.fiscal_operations o ON o.source_id=l.payment_id
+    WHERE i.checkout_key=k AND o.source_kind='payment' AND o.request_payload->'customer'->>'nif'='1234567895';
+   IF n<>expected THEN RAISE EXCEPTION 'concurrent checkout linkage/outbox mismatch: %, %',mode,n; END IF;
+   SELECT count(*) INTO n FROM public.pagamentos WHERE escola_id=s AND (idempotency_key=k::text OR idempotency_key LIKE k::text||':%');
+   IF n<>expected THEN RAISE EXCEPTION 'duplicate payment in concurrent checkout: %, %',mode,n; END IF;
+  END LOOP;
+ END LOOP;
+END $$;
