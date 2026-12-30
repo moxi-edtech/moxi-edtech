@@ -218,6 +218,26 @@ assert sql("SELECT count(*) FROM public.pautas_lote_jobs")=="1"
 assert sql("SELECT count(*) FROM public.pautas_oficiais WHERE status='SUCCESS'")=="0"
 print("PASS signed DP real HTTP conference/model PDF, no official writes, foreign tenant/polo denied",flush=True)
 
+# Reproduce the production failure before the complete official run: the
+# same DP JWT cannot read the raw roster, even when marked rows are valid.
+# Mark the general subject only; the technical three-component offer remains
+# unchanged, and the expected PDF scores below stay identical.
+sql(f"""UPDATE public.turma_disciplinas SET avaliacao_modelo_snapshot=avaliacao_modelo_snapshot
+ ||jsonb_build_object('regras',jsonb_build_object('raa_profile','transition'),
+  'formula',jsonb_build_object('raa_106_26_periods',jsonb_build_object('1',avaliacao_modelo_snapshot->'componentes','2',avaliacao_modelo_snapshot->'componentes','3',avaliacao_modelo_snapshot->'componentes')))
+ WHERE turma_id IN ('{classes[0]}','{classes[1]}') AND curso_matriz_id='70000000-0000-4000-8000-000000000001'""")
+marked_offer=sql(f"SELECT id FROM public.turma_disciplinas WHERE turma_id='{classes[0]}' AND avaliacao_modelo_snapshot->'formula' ? 'raa_106_26_periods'")
+marked_enrollment=sql(f"SELECT id FROM public.matriculas WHERE turma_id='{classes[0]}' AND ativo")
+assert str(uuid.UUID(marked_offer))==marked_offer and str(uuid.UUID(marked_enrollment))==marked_enrollment
+raw_scope=supa("/rest/v1/matriculas?select=id&id=eq."+marked_enrollment,token=token,key=anon,method="GET")
+assert raw_scope[0]==403 or (raw_scope[0]==200 and json.loads(raw_scope[2])==[]), "raw RLS must remain closed"
+old=supa("/rest/v1/rpc/raa_document_period_rows_v1",{"p_escola_id":school,"p_turma_id":classes[0],"p_offerings":[marked_offer],"p_matriculas":[marked_enrollment]},token,anon)
+assert old[0]==403 and json.loads(old[2])["code"]=="42501",("unscoped marked DP read must remain denied",old[0])
+scope_args={"p_job":snapshot_id,"p_school":school,"p_turma":classes[0],"p_period":period,"p_actor":actor,"p_token":str(uuid.uuid4()),"p_offerings":[marked_offer],"p_matriculas":[marked_enrollment]}
+for candidate_token,candidate_key,overrides in [(token,anon,{}),(foreign_token,anon,{}),(anon,anon,{}),(service,service,{})]:
+ denied(supa("/rest/v1/rpc/pauta_lote_raa_rows_v1",{**scope_args,**overrides},candidate_token,candidate_key))
+print("PASS marked RAA reproduces direct invoker denial; raw roster closed; completed-job, foreign, anonymous and service scopes denied",flush=True)
+
 body={**body,"quarterly_request_id":str(uuid.uuid4())}
 started=json_result(request_app(route,cookie,"POST",body),202)
 job=str(uuid.UUID(started["job_id"]))
@@ -237,7 +257,7 @@ assert record["status"]=="SUCCESS" and record["processed"]==2 and record["succes
 assert {x["turma_id"] for x in record["itens"] if x["status"]=="SUCCESS"}==set(classes),record
 assert sql(f"SELECT count(*) FROM public.pautas_lote_itens WHERE job_id='{job}' AND worker_claim_id IS NOT NULL AND status='SUCCESS'")=="2"
 assert sql(f"SELECT count(*) FROM public.pautas_oficiais WHERE escola_id='{school}' AND periodo_letivo_id='{period}' AND status='SUCCESS'")=="2"
-print("PASS real Inngest worker claimed and committed two official PDFs",flush=True)
+print("PASS real Inngest worker claimed and committed two official PDFs with marked general and unchanged technical subjects",flush=True)
 download=route+"/"+job+"/download"
 status,headers,content=request_app(download,cookie)
 assert status==200 and headers.get("Content-Type","").startswith("application/zip")
@@ -287,7 +307,9 @@ while time.monotonic()<deadline:
  if status==200:break
  time.sleep(1)
 else:raise AssertionError("direct contract not visible")
-direct_body={**body,"quarterly_request_id":str(uuid.uuid4())}
+direct_period=sql(f"SELECT id FROM public.periodos_letivos WHERE escola_id='{school}' AND ano_letivo_id='{year}' AND numero=2 AND offering_id IS NULL")
+assert str(uuid.UUID(direct_period))==direct_period and direct_period!=period
+direct_body={**body,"periodo_letivo_id":direct_period,"quarterly_request_id":str(uuid.uuid4())}
 direct_start=json_result(request_app(route,cookie,"POST",direct_body),202)
 assert direct_start["direct_process"] is True,direct_start
 direct_job=str(uuid.UUID(direct_start["job_id"]))
