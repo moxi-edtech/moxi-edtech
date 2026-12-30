@@ -40,6 +40,7 @@ export function CommandCenterStudentDossier({
   academicYearId,
   onAcademicStudent,
   onAcademicEnrollmentChanged,
+  onPagar,
 }: {
   escolaId: string;
   alunoId: string;
@@ -47,6 +48,7 @@ export function CommandCenterStudentDossier({
   academicOnly?: boolean;
   academicYearId?: string;
   onAcademicEnrollmentChanged?:()=>void;
+  onPagar?: () => void;
   onAcademicStudent?: (student:{id:string;label:string;subtitle?:string|null})=>void;
 }) {
   const [data, setData] = useState<{
@@ -197,7 +199,7 @@ export function CommandCenterStudentDossier({
         slotFinanceiro={(
           <div className="space-y-4">
             {data.canManageBolsa && <BolsaIntegralCard alunoId={alunoId} escolaId={escolaId} />}
-            <DossierFinanceiroSection aluno={aluno} role="secretaria" escolaId={escolaId} servicos={servicos} />
+            <DossierFinanceiroSection aluno={aluno} role="secretaria" escolaId={escolaId} servicos={servicos} onPagar={onPagar} recibosRevision={lastConfirmedAt?.getTime()} />
           </div>
         )}
         slotHistorico={<DossierHistoricoSection aluno={aluno} alunoId={alunoId} role="secretaria" escolaId={escolaId} />}
