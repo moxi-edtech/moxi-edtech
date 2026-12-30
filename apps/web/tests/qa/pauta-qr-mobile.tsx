@@ -42,8 +42,8 @@ async function main() {
         assert.equal(measured.width,width);
         assert.ok(measured.doc<=width && measured.body<=width,JSON.stringify({state,width,measured}));
         assert.equal(measured.padding,"24px","actual Tailwind CSS must be applied");
-        assert.equal(await page.locator("input[type=file]").count(),result.status==="valid"?1:0);
-        if(result.status==="valid") assert.ok(await page.getByText("Escolher PDF",{exact:true}).isVisible());
+        assert.equal(await page.locator("input[type=file]").count(),0);
+        assert.equal(await page.getByText(/Escolher PDF|Conferir PDF/i).count(),0);
         assert.ok(await page.getByRole("heading",{name:"Validar pauta"}).count());
         assert.equal(await page.getByText(/SHA-256|As notas dos alunos são privadas|cadastro actual/i).count(),0);
         assert.equal(await page.getByText("KLASSE",{exact:true}).evaluate(el=>getComputedStyle(el).color),"rgb(31, 107, 59)");

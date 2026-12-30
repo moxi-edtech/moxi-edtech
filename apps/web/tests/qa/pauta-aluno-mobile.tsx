@@ -21,7 +21,8 @@ async function main(){
  const pauta:PublicPautaSummary={tipo:"trimestral",estado:"oficial",escola:"ESCOLA DE DEMONSTRAÇÃO - QA",turma:"10.º A",ano:"2026/2027",trimestre:1,emitido_em:"2026-12-30T12:00:00Z",checksum_sha256:"a".repeat(64)};
  const href="/documentos/pauta/o-11111111-1111-4111-8111-111111111111/notas?v="+"a".repeat(64);
  const cases:Record<string,StudentPautaResult>={
-  available:{status:"available",disciplinas:[{nome:"Matemática - "+"D".repeat(80),componentes:[{codigo:"MAC",valor:0},{codigo:"NPT",valor:14},{codigo:"MT",valor:7}]},{nome:"Física",componentes:[{codigo:"MAC",valor:12},{codigo:"NPP",valor:13},{codigo:"NPT",valor:14},{codigo:"MT",valor:13}]}]},
+  available:{status:"available",disciplinas:[{nome:"Matemática",componentes:[{codigo:"MAC",valor:0},{codigo:"NPT",valor:14},{codigo:"MT",valor:7}]},{nome:"Física",componentes:[{codigo:"MAC",valor:12},{codigo:"NPP",valor:13},{codigo:"NPT",valor:14},{codigo:"MT",valor:13}]},{nome:"Língua Portuguesa",componentes:[{codigo:"MAC",valor:15},{codigo:"NPT",valor:16},{codigo:"MT",valor:16}]},{nome:"História",componentes:[{codigo:"MAC",valor:14},{codigo:"NPT",valor:15},{codigo:"MT",valor:15}]},{nome:"Educação Física",componentes:[{codigo:"MAC",valor:18},{codigo:"NPT",valor:17},{codigo:"MT",valor:18}]}]},
+  stress:{status:"available",disciplinas:[{nome:"Disciplina com nome muito comprido "+"D".repeat(80),componentes:[{codigo:"MAC",valor:0},{codigo:"NPT",valor:14},{codigo:"MT",valor:7}]}]},
   absent:{status:"absent"},unknown:{status:"unknown"},denied:{status:"denied"},unavailable:{status:"unavailable"},
  };
  const {chromium}=createRequire(import.meta.url)(module);
@@ -39,7 +40,8 @@ async function main(){
        const measured=await page.evaluate(()=>({width:window.innerWidth,doc:document.documentElement.scrollWidth,body:document.body.scrollWidth,padding:getComputedStyle(document.querySelector("section")!).padding}));
        assert.equal(measured.width,width);assert.ok(measured.doc<=width&&measured.body<=width,JSON.stringify({state,width,measured}));
        assert.equal(measured.padding,state==="cta"?"24px":"16px","actual Tailwind CSS must apply");
-       assert.equal(await page.locator("table,nav").count(),0);
+       assert.equal(await page.locator("nav").count(),0);
+       assert.equal(await page.locator("input[type=file]").count(),0);
        assert.equal(await page.getByText("KLASSE",{exact:true}).evaluate(el=>getComputedStyle(el).color),"rgb(31, 107, 59)");
        assert.equal(await page.getByText(/SHA-256|As notas dos alunos são privadas|cadastro actual/i).count(),0);
        if(state==="cta"){
@@ -50,8 +52,14 @@ async function main(){
        }
        else {
         assert.ok(await page.getByRole("heading",{name:"As minhas notas"}).count());
-        assert.equal(await page.locator("article").count(),state==="available"?2:0);
-        if(state==="available"){assert.equal(await page.getByText("NPP",{exact:true}).count(),1);assert.equal(await page.getByText("0",{exact:true}).count(),1);}
+        assert.equal(await page.locator("tbody tr").count(),state==="available"?5:state==="stress"?1:0);
+        assert.equal(await page.locator("table").count(),state==="available"||state==="stress"?1:0);
+        if(state==="available"||state==="stress"){
+          assert.equal(await page.getByRole("columnheader",{name:"Disciplina"}).count(),1);
+          assert.equal(await page.getByRole("columnheader",{name:"NPP"}).count(),state==="available"?1:0);
+          assert.equal(await page.getByRole("cell",{name:"0",exact:true}).count(),1);
+          assert.equal(await page.getByRole("columnheader",{name:"MT",exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(236, 245, 239)");
+        }
         assert.equal(await page.getByText(/pagamento|propina|finança/i).count(),0);
        }
        console.log(state,width,JSON.stringify(measured));

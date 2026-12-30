@@ -60,7 +60,8 @@ test("snapshot only after immutable upload and before definitive confirmation; r
  assert.match(page,/pauta_aluno_consulta_v1/);assert.match(page,/fetchCache="force-no-store"/);
  assert.doesNotMatch(page,/supabaseServerRole|checkBoletimAccess|\.from\(|studentId|matriculaId|ano_letivo_id/);
  const card=file("app/documentos/pauta/[publicId]/notas/StudentPautaCard.tsx");
- assert.doesNotMatch(card,/<table|pagamento|propina|finan[cç]/i);
+ assert.doesNotMatch(card,/pagamento|propina|finan[cç]/i);
+ assert.match(card,/<table/);assert.match(card,/scope="row"/);assert.match(card,/scope="col"/);
  assert.match(card,/Não constas nesta pauta/);
  assert.match(card,/Não foi possível confirmar a tua inclusão nesta pauta/);
 });

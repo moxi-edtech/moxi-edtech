@@ -11,6 +11,7 @@ const messages:Record<Exclude<StudentPautaResult["status"],"available">,string>=
 export default function StudentPautaCard({result,pauta,backHref}:{
   result:StudentPautaResult;pauta:PublicPautaSummary|null;backHref:string|null;
 }) {
+ const columns=(["MAC","NPP","NPT","MT"] as const).filter(code=>result.status==="available" && result.disciplinas.some(d=>d.componentes.some(c=>c.codigo===code)));
  return <main className="min-h-screen bg-background p-3 sm:p-5">
    <section className="mx-auto w-full min-w-0 max-w-lg break-words rounded-xl border border-border bg-card p-4 sm:p-6">
      <p className="text-sm font-bold tracking-wide text-klasse-green-500 dark:text-klasse-green-300">KLASSE</p>
@@ -21,18 +22,26 @@ export default function StudentPautaCard({result,pauta,backHref}:{
        <p>Pauta de {new Date(pauta.emitido_em).toLocaleDateString("pt-PT",{timeZone:"Africa/Luanda"})}.</p>
      </div>:null}
      {result.status==="available"?
-       <div className="mt-5 space-y-3">
-         {result.disciplinas.length===0?<p className="rounded-lg bg-muted p-3 text-sm text-foreground">Ainda não há notas nesta pauta.</p>:result.disciplinas.map((disciplina,index)=>
-          <article key={index} className="min-w-0 rounded-lg border border-border p-3">
-            <h2 className="text-base font-medium text-foreground">{disciplina.nome}</h2>
-            <dl className="mt-3 grid grid-cols-2 gap-2">
-             {disciplina.componentes.map(c=><div key={c.codigo} className={`min-w-0 rounded-md px-2 py-2 ${c.codigo==="MT"?"bg-klasse-green-50 text-klasse-green-700":"bg-muted text-foreground"}`}>
-               <dt className={c.codigo==="MT"?"text-xs font-medium text-klasse-green-700":"text-xs text-muted-foreground"}>{c.codigo}</dt>
-               <dd className="mt-1 text-lg font-semibold">{c.valor===null?"—":c.valor==="IS"?"Isento":String(c.valor)}</dd>
-             </div>)}
-            </dl>
-          </article>
-         )}
+       <div className="mt-5">
+         {result.disciplinas.length===0?<p className="rounded-lg bg-muted p-3 text-sm text-foreground">Ainda não há notas nesta pauta.</p>:
+          <table className="w-full table-fixed border-collapse text-left text-sm text-foreground" aria-label="Notas por disciplina">
+            <colgroup><col/>{columns.map(code=><col key={code} className="w-9 sm:w-14"/>)}</colgroup>
+            <thead>
+              <tr className="border-b border-border text-xs text-muted-foreground">
+                <th scope="col" className="py-2 pr-1 font-medium">Disciplina</th>
+                {columns.map(code=><th key={code} scope="col" className={`py-2 text-center font-medium ${code==="MT"?"bg-klasse-green-50 text-klasse-green-700":""}`}>{code}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {result.disciplinas.map((disciplina,index)=><tr key={index} className="border-b border-border">
+                <th scope="row" className="break-words py-3 pr-1 text-[13px] font-medium">{disciplina.nome}</th>
+                {columns.map(code=>{
+                  const valor=disciplina.componentes.find(c=>c.codigo===code)?.valor;
+                  return <td key={code} className={`py-3 text-center tabular-nums ${code==="MT"?"bg-klasse-green-50 font-semibold text-klasse-green-700":""}`}>{valor==null?"—":valor==="IS"?<abbr title="Isento" className="no-underline">IS</abbr>:String(valor)}</td>;
+                })}
+              </tr>)}
+            </tbody>
+          </table>}
        </div>
        :<p role="status" className="mt-5 rounded-lg bg-muted p-4 text-sm text-foreground">{messages[result.status]}</p>}
      {backHref?<a className="mt-5 inline-block text-sm font-medium text-klasse-green-500 dark:text-klasse-green-300 underline" href={backHref}>Verificar pauta</a>:null}
