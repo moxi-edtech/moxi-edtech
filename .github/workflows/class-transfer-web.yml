@@ -5,6 +5,10 @@ on:
       - 'apps/web/src/components/secretaria/TransferForm.tsx'
       - 'apps/web/src/components/secretaria/MatriculasListClient.tsx'
       - 'apps/web/src/app/api/secretaria/**/transfer/route.ts'
+      - 'apps/web/src/components/aluno/CorrigirMatricula.tsx'
+      - 'apps/web/src/lib/institutional-access/class-correction.ts'
+      - 'apps/web/tests/unit/class-correction-api.spec.ts'
+      - 'supabase/ops/candidates/class_correction_archive_v1.sql'
       - '.github/workflows/class-transfer-web.yml'
 permissions:
   contents: read
@@ -28,8 +32,10 @@ jobs:
           # Keep this budget on the typecheck step (runner has ~7 GiB RAM).
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm -C apps/web typecheck
+      - name: Class correction API contract
+        run: node --test --import tsx apps/web/tests/unit/class-correction-api.spec.ts
       - name: Lint transfer files
-        run: pnpm -C apps/web exec eslint src/components/secretaria/TransferForm.tsx src/components/secretaria/MatriculasListClient.tsx 'src/app/api/secretaria/matriculas/[matriculaId]/transfer/route.ts' 'src/app/api/secretaria/turmas/[id]/transferir/route.ts'
+        run: pnpm -C apps/web exec eslint src/components/aluno/CorrigirMatricula.tsx src/lib/institutional-access/class-correction.ts src/components/secretaria/TransferForm.tsx src/components/secretaria/MatriculasListClient.tsx 'src/app/api/secretaria/matriculas/[matriculaId]/transfer/route.ts' 'src/app/api/secretaria/turmas/[id]/transferir/route.ts'
       - name: Web build
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
