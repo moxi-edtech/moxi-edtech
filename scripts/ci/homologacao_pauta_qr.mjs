@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { APP, AUTH, DB, SCHOOLS, validateContext, requestDecision, safeHeaders, landingMatches } from './homologacao_qa.mjs';
 import { MATRIX_FIXTURES, SCENARIOS } from './homologacao_joint_write.mjs';
-export const HEAD='45a59b6ab4a0bd32be727fa35279b8040f919546';
+const sha=/^[a-f0-9]{40}$/;
 const SCHOOL=SCHOOLS.alfa.school_id, YEAR=SCENARIOS.alfa.year, TERM='a0f42ccc-d22a-47c6-b2ef-d639ddea1867', COURSE=SCENARIOS.alfa.anchor.course, GRADE=SCENARIOS.alfa.anchor.grade;
 const STAFF={admin_escola:SCENARIOS.alfa.admin,secretaria:'ec39e800-a3e8-4b1c-8a87-03e3ef6277fa'};
 const BASE='/api/escolas/'+SCHOOL, BALCAO='/api/secretaria/balcao/raa/operacoes', CALENDAR='/api/escola/'+SCHOOL+'/admin/calendario/ajustes', NOTES='/api/secretaria/notas';
@@ -20,7 +20,7 @@ const exact=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const only=(rows,c)=>{need(Array.isArray(rows)&&rows.length===1,c);return rows[0];};
 const jwt=s=>{try{return JSON.parse(Buffer.from(s.split('.')[1],'base64url'));}catch{throw new Stop('INVALID_STAGE_TOKEN');}};
 export const SPECS=Object.freeze(['R','P'].map(letter=>Object.freeze({letter,name:'[QA QR] 11ª Classe — Turma '+letter,pupil:'[QA QR] Aluno '+letter,email:'qa.alfa.pauta-qr.'+letter.toLowerCase()+'@classe.invalid'})));
-export function validate(e){const base=validateContext(e);need(e.CONFIRM_QR==='true'&&e.ALLOW_TEMPORARY_QA_DEADLINE==='true'&&e.STAGE_PR==='982'&&e.STAGE_HEAD===HEAD,'WRONG_QR_CANDIDATE');
+export function validate(e){const base=validateContext(e);need(e.CONFIRM_QR==='true'&&e.ALLOW_TEMPORARY_QA_DEADLINE==='true'&&e.STAGE_PR==='982'&&sha.test(e.STAGE_HEAD??'')&&isId(e.STAGE_ACTIVE_APP_VERSION)&&e.STAGE_ACTIVE_APP_VERSION!==e.STAGE_AUTH_VERSION&&e.STAGE_APP_VERSION!==e.STAGE_AUTH_VERSION&&e.CONFIRM_ACTIVE_SAME_CODE==='true','WRONG_QR_CANDIDATE');
  need(!e.KLASSE_HOMOLOGACAO_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY&&!e.DEBUG&&!e.PWDEBUG,'PRIVILEGED_OR_DEBUG_CONTEXT');
  const c=jwt(e.QA_PUBLIC_SUPABASE_KEY);need(c.role==='anon'&&c.ref==='hjmcxqchhqrjxdwrootk'&&c.exp>Date.now()/1000,'STAGE_ANON_REQUIRED');return {base,key:e.QA_PUBLIC_SUPABASE_KEY};}
 export function classBody(s){need(SPECS.includes(s),'CLASS_SCOPE');return {nome:s.name,turno:'M',sala:null,ano_letivo_id:YEAR,ano_letivo:2026,capacidade_maxima:30,curso_id:COURSE,classe_id:GRADE,letra:s.letter,classe_num:11,opcoes_curriculares_turma:{}};}
