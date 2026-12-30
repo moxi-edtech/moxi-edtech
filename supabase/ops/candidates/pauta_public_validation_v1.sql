@@ -3,6 +3,42 @@
 -- immutable artifact edition. No grades, student identity, authority token,
 -- storage path, URL or operational record leaves this SECURITY DEFINER.
 BEGIN;
+SET LOCAL lock_timeout='5s';
+-- Selective indexes contain only confirmed partial direct editions.
+CREATE INDEX pauta_direct_partial_key_v1_idx ON public.balcao_academic_operacoes(chave) WHERE resultado->>'direct_partial_v1'='true' AND resultado->>'status'='SUCCESS';
+CREATE INDEX pauta_direct_partial_publication_v1_idx ON public.balcao_academic_operacoes(escola_id,(resultado->>'id')) WHERE resultado->>'direct_partial_v1'='true' AND resultado->>'status'='SUCCESS';
+-- A direct partial edition is the immutable operation's confirmed PDF, not
+-- a definitive canonical publication. The scope is sealed by the same actor
+-- reservation and confirmation; current enrolment is deliberately irrelevant.
+CREATE FUNCTION internal.pauta_direct_partial_edition_v1(p_key uuid)
+RETURNS TABLE(escola_id uuid,turma_id uuid,periodo_id uuid,pdf_path text,issued_at timestamptz,checksum text,publicado_para_alunos boolean,publication_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $scope$
+ SELECT p.escola_id,p.turma_id,p.periodo_letivo_id,o.resultado->>'pdf_path',(o.resultado->>'issued_at')::timestamptz,
+  o.resultado->>'checksum_sha256',coalesce(o.resultado->>'publicado_para_alunos'='true',false),p.id
+ FROM public.balcao_academic_operacoes o
+ JOIN public.pautas_oficiais p ON p.id::text=o.resultado->>'id' AND p.escola_id=o.escola_id
+ JOIN storage.objects b ON b.bucket_id='pautas_oficiais_fechadas' AND b.name=o.resultado->>'pdf_path'
+ WHERE o.chave=p_key AND o.acao='preparar_publicacao' AND NOT (o.payload?'job_id') AND o.payload->>'tipo'='trimestral'
+ AND p.tipo='trimestral' AND p.periodo_letivo_id::text=o.payload->>'periodo_id'
+ AND nullif(p.pdf_path,'') IS NULL
+ AND o.resultado->>'status'='SUCCESS' AND o.resultado->>'partial'='true' AND o.resultado->>'direct_partial_v1'='true'
+ AND o.resultado->>'pdf_path'=p.escola_id::text||'/'||p.turma_id::text||'/'||p.periodo_letivo_id::text||'/balcao/'||o.chave::text||'/'||(o.resultado->>'token')||'.pdf'
+ AND o.resultado->>'token' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+ AND o.resultado->>'checksum_sha256' ~ '^[0-9a-f]{64}$'
+ AND b.user_metadata->>'klasse_pauta_verificacao'='v1' AND b.user_metadata->>'klasse_pauta_kind'='parcial'
+ AND b.user_metadata->>'klasse_pauta_sha256'=o.resultado->>'checksum_sha256'
+ AND b.archived_at IS NULL AND NOT coalesce(b.is_delete_marker,false)
+ AND b.metadata->>'mimetype'='application/pdf' AND coalesce((b.metadata->>'size')::bigint,0)>=800
+ AND (o.resultado->>'issued_at')::timestamptz<=now()
+ AND NOT EXISTS (
+   SELECT 1 FROM public.balcao_academic_operacoes n
+   WHERE o.resultado->>'publicado_para_alunos'='true' AND n.id<>o.id AND n.escola_id=o.escola_id
+    AND n.resultado->>'id'=o.resultado->>'id' AND n.resultado->>'direct_partial_v1'='true'
+    AND n.resultado->>'status'='SUCCESS' AND n.resultado->>'publicado_para_alunos'='true'
+    AND (n.resultado->>'issued_at')::timestamptz>(o.resultado->>'issued_at')::timestamptz
+ );
+$scope$;
+REVOKE ALL ON FUNCTION internal.pauta_direct_partial_edition_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION public.pauta_validacao_publica_v1(p_kind text,p_public_id uuid,p_proof text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $verify$
  WITH candidatos AS (
@@ -10,7 +46,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $verify
    -- failed republication may replace p.hash but keep the previous path;
    -- therefore derive the edition from the actual immutable filename.
    SELECT p.escola_id,p.turma_id,p.periodo_letivo_id,p.tipo,p.pdf_path,
-     p.generated_at AS emitido_em,NULL::text AS item_checksum
+     p.generated_at AS emitido_em,NULL::text AS item_checksum,(p.tipo='trimestral') AS publicado_para_alunos
    FROM public.pautas_oficiais p
    WHERE p_kind='oficial' AND p.id=p_public_id AND p.status='SUCCESS'
      AND p.tipo IN('trimestral','anual') AND p.generated_at IS NOT NULL
@@ -20,7 +56,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $verify
    -- verifiable only by the exact completed non-cancelled batch item,
    -- with the same server-attested operation, school, year and path.
    SELECT j.escola_id,i.turma_id,j.periodo_letivo_id,'trimestral',i.pdf_path,
-     NULL::timestamptz,i.checksum_sha256
+     NULL::timestamptz,i.checksum_sha256,false
    FROM public.pautas_lote_itens i
    JOIN public.pautas_lote_jobs j ON j.id=i.job_id
    JOIN public.balcao_academic_operacoes b ON b.chave=i.id AND b.actor_id=j.created_by
@@ -34,6 +70,10 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $verify
      AND b.resultado->>'status'='SUCCESS' AND b.resultado->>'partial'='true'
      AND b.resultado->>'pdf_path'=i.pdf_path
      AND i.pdf_path=j.escola_id::text||'/'||i.turma_id::text||'/'||j.periodo_letivo_id::text||'/balcao/'||i.id::text||'/'||(b.resultado->>'token')||'.pdf'
+     AND NOT EXISTS (SELECT 1 FROM public.pautas_oficiais p WHERE p.escola_id=j.escola_id AND p.turma_id=i.turma_id AND p.periodo_letivo_id=j.periodo_letivo_id AND p.tipo='trimestral' AND nullif(p.pdf_path,'') IS NOT NULL)
+   UNION ALL
+   SELECT d.escola_id,d.turma_id,d.periodo_id,'trimestral',d.pdf_path,d.issued_at,d.checksum,d.publicado_para_alunos
+   FROM internal.pauta_direct_partial_edition_v1(p_public_id) d WHERE p_kind='parcial'
  ), provado AS (
    SELECT c.*,o.created_at AS object_created_at,o.user_metadata->>'klasse_pauta_sha256' AS checksum,
      e.nome AS escola,t.nome AS turma,y.ano::text AS ano,pe.numero AS trimestre
@@ -63,7 +103,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $verify
  SELECT CASE WHEN count(*)=1 THEN (jsonb_agg(jsonb_build_object(
    'tipo',tipo,'estado',p_kind,'escola',escola,'turma',turma,
    'ano',ano,'trimestre',CASE WHEN tipo='trimestral' THEN trimestre ELSE NULL END,
-   'emitido_em',coalesce(emitido_em, object_created_at), 'checksum_sha256',checksum
+   'emitido_em',coalesce(emitido_em, object_created_at), 'checksum_sha256',checksum,'publicado_para_alunos',publicado_para_alunos
  ))->0) END FROM provado
 $verify$;
 REVOKE ALL ON FUNCTION public.pauta_validacao_publica_v1(text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;

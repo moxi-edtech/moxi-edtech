@@ -42,8 +42,15 @@ test("prova pública independente do token de escrita e da edição", () => {
 
 test("contrato público estrito: nega payload, PII, notas, caminhos, estado impossível", () => {
   const summary={tipo:"trimestral",estado:"parcial",escola:"Escola fictícia",turma:"10 A",ano:"2026",trimestre:1,
-    emitido_em:"2026-12-30T13:00:00+01:00",checksum_sha256:"a".repeat(64)};
+    emitido_em:"2026-12-30T13:00:00+01:00",checksum_sha256:"a".repeat(64),publicado_para_alunos:false};
   assert.deepEqual(parsePublicPautaSummary(summary,"parcial"),summary);
+  const directPartial={...summary,publicado_para_alunos:true};
+  assert.deepEqual(parsePublicPautaSummary(directPartial,"parcial"),directPartial);
+  const definitive={...summary,estado:"oficial",publicado_para_alunos:true};
+  assert.deepEqual(parsePublicPautaSummary(definitive,"oficial"),definitive);
+  assert.equal(parsePublicPautaSummary({...definitive,publicado_para_alunos:false},"oficial"),null);
+  assert.equal(parsePublicPautaSummary({...definitive,tipo:"anual",trimestre:null},"oficial"),null);
+  assert.equal(parsePublicPautaSummary({...summary,publicado_para_alunos:"false"},"parcial"),null);
   for(const extra of [{aluno:"X"},{notas:[18]},{payload:{}},{pdf_path:"x"},{url:"https://storage"}]) {
     assert.equal(parsePublicPautaSummary({...summary,...extra},"parcial"),null);
   }
@@ -199,4 +206,19 @@ test("QR público não depende de sessão bloqueada/expirada; consulta privada c
  assert.match(provider,/const pautaPublic = isPublicPautaVerificationPage/);
  assert.match(provider,/if \(pautaPublic\) return <ThemeProvider>\{children\}<\/ThemeProvider>/);
  assert.match(provider,/<SessionLockProvider>\{children\}<\/SessionLockProvider>/);
+});
+
+test("direct partial uses the official pending snapshot, never a definitive QR or canonical SUCCESS cache",()=> {
+ const read=(path:string)=>readFileSync(new URL("../../src/"+path,import.meta.url),"utf8");
+ const direct=read("lib/pedagogico/balcao-pauta-publication.ts");
+ assert.match(direct,/officialQuarterlySnapshot\(await buildPautaGeralPayload/);
+ assert.match(direct,/partial=Boolean\(payload.metadata.pendingStudents\)/);
+ assert.match(direct,/\.\.\.\(!reuseExisting \? \{publicar_alunos:true\}:\{\}\)/);
+ assert.match(direct,/pauta_direct_partial_read_v1/);
+ assert.ok(direct.indexOf("if(finalized.partial===true)")<direct.indexOf("const { data: persisted, error }"));
+ assert.doesNotMatch(direct,/verification = null/);
+ const dl=read("app/api/escola/documentos/download/route.ts");
+ assert.match(dl,/pauta_direct_partial_read_v1/);
+ assert.match(dl,/storage\.from\(bucket\)\.download\(path\)/);
+ assert.doesNotMatch(dl,/supabaseServerRole|createSignedUrl/);
 });

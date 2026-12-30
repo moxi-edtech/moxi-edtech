@@ -23,8 +23,8 @@ async function main() {
   const css=await postcss([tailwind({base:process.cwd()})]).process(readFileSync("src/app/globals.css","utf8"),{from:"src/app/globals.css",to:join(out,"mobile.css")});
   writeFileSync(join(out,"mobile.css"),css.css);
   const responses:Record<string,PublicPautaResult>={
-    valid:{status:"valid",pauta:{tipo:"trimestral",estado:"parcial",escola:"ESCOLA DE DEMONSTRAÇÃO - QA "+"A".repeat(90),turma:"10.º A - "+"T".repeat(70),ano:"2026/2027",trimestre:1,emitido_em:"2026-12-30T12:00:00Z",checksum_sha256:"a".repeat(64)}},
-    official:{status:"valid",pauta:{tipo:"trimestral",estado:"oficial",escola:"Escola de Demonstração",turma:"10.º A",ano:"2026/2027",trimestre:1,emitido_em:"2026-12-30T12:00:00Z",checksum_sha256:"a".repeat(64)}},
+    valid:{status:"valid",pauta:{tipo:"trimestral",estado:"parcial",escola:"ESCOLA DE DEMONSTRAÇÃO - QA "+"A".repeat(90),turma:"10.º A - "+"T".repeat(70),ano:"2026/2027",trimestre:1,emitido_em:"2026-12-30T12:00:00Z",checksum_sha256:"a".repeat(64),publicado_para_alunos:false}},
+    official:{status:"valid",pauta:{tipo:"trimestral",estado:"oficial",escola:"Escola de Demonstração",turma:"10.º A",ano:"2026/2027",trimestre:1,emitido_em:"2026-12-30T12:00:00Z",checksum_sha256:"a".repeat(64),publicado_para_alunos:true}},
     invalid:{status:"invalid"},unavailable:{status:"unavailable"},
   };
   const {chromium}=createRequire(import.meta.url)(playwrightModule);

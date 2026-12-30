@@ -8,8 +8,8 @@ BEGIN
  data:=public.pauta_validacao_publica_v1(kind,id,public.qa_proof(kind,id,token));
  IF (data IS NOT NULL) IS DISTINCT FROM expected THEN RAISE EXCEPTION 'unexpected verification % %: %',kind,id,data; END IF;
  IF data IS NOT NULL AND
-   ((SELECT count(*) FROM jsonb_object_keys(data))<>8 OR data->>'estado'<>kind OR data->>'escola'<>'Escola fictícia'
-    OR data->>'turma'<>'10 A' OR data->>'ano'<>'2026' OR data::text LIKE '%private_payload%' OR data::text LIKE '%nota 20%'
+   ((SELECT count(*) FROM jsonb_object_keys(data))<>9 OR data->>'estado'<>kind OR data->>'escola'<>'Escola fictícia'
+    OR data->>'turma'<>CASE WHEN kind='parcial' THEN '10 B' ELSE '10 A' END OR (data->>'publicado_para_alunos')::boolean IS DISTINCT FROM (kind='oficial') OR data->>'ano'<>'2026' OR data::text LIKE '%private_payload%' OR data::text LIKE '%nota 20%'
     OR data::text LIKE '%pdf_path%' OR data::text LIKE '%cccccccc%')
  THEN RAISE EXCEPTION 'unexpected public shape %',data; END IF;
 END $$;
@@ -91,5 +91,17 @@ RESET ROLE;
 UPDATE public.pautas_lote_jobs SET cancel_requested_at=NULL;
 UPDATE public.balcao_academic_operacoes SET escola_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 SET ROLE authenticated;
+SELECT public.qa_expect('parcial','44444444-4444-4444-8444-444444444444','cccccccc-cccc-4ccc-8ccc-cccccccccccc',false);
+RESET ROLE;
+
+-- A complete canonical edition supersedes the earlier partial QR, while its
+-- bytes and original item remain available in the authorized archive.
+UPDATE public.balcao_academic_operacoes SET escola_id='11111111-1111-4111-8111-111111111111';
+SET ROLE anon;
+SELECT public.qa_expect('parcial','44444444-4444-4444-8444-444444444444','cccccccc-cccc-4ccc-8ccc-cccccccccccc',true);
+RESET ROLE;
+INSERT INTO public.pautas_oficiais VALUES
+ ('66666666-6666-4666-8666-666666666667','11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222224','33333333-3333-4333-8333-333333333333','trimestral','canonical-replacement.pdf','SUCCESS',now(),'x');
+SET ROLE anon;
 SELECT public.qa_expect('parcial','44444444-4444-4444-8444-444444444444','cccccccc-cccc-4ccc-8ccc-cccccccccccc',false);
 RESET ROLE;
