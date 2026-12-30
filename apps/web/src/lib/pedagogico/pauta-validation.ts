@@ -8,7 +8,7 @@ let originWarningEmitted = false;
 export type PautaVerificationKind = "oficial" | "parcial";
 export type PautaVerification = Readonly<{ url: string; kind: PautaVerificationKind }>;
 
-export function parsePautaVerification(publicId: string, proof: string | null | undefined) {
+export function parsePautaVerification(publicId: string, proof: string | null | undefined): { id: string; proof: string; kind: PautaVerificationKind } | null {
   const [prefix, ...pieces] = publicId.split("-");
   const id = pieces.join("-");
   if (!UUID.test(id) || !proof || !PROOF.test(proof)) return null;
