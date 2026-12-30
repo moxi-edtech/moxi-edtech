@@ -1,3 +1,4 @@
+import { supabaseRestHeaders } from '../../lib/supabase-rest-headers'
 const RATE_WINDOW_MS = 60_000
 const RATE_MAX = 5
 const rateStore = new Map<string, number[]>()
@@ -38,8 +39,7 @@ export async function POST(request: Request) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      apikey: supabaseKey,
-      Authorization: `Bearer ${supabaseKey}`,
+      ...supabaseRestHeaders(supabaseKey),
       Prefer: 'return=minimal',
     },
     body: JSON.stringify({

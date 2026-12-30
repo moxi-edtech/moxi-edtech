@@ -1,3 +1,4 @@
+import { supabaseRestHeaders } from './supabase-rest-headers'
 import { UUID, type LeadIntent } from './lead-confirmation'
 
 /** Escritor único dos pedidos comerciais: grava CRM e marketing numa só transacção. Só servidor. */
@@ -13,7 +14,7 @@ export async function saveCommercialLead(lead: CommercialLead): Promise<Commerci
   if (!url || !key) return { ok: false, error: 'missing_config', status: 500 }
   try {
     const response = await fetch(url + '/rest/v1/rpc/klasse_landing_commercial_lead_v1', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: key, Authorization: 'Bearer ' + key },
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...supabaseRestHeaders(key) },
       body: JSON.stringify({ p_submission_id: lead.submissionId, p_intent: lead.intent, p_nome: lead.nome, p_escola: lead.escola, p_phone: lead.phone, p_email: lead.email, p_alunos: lead.alunos, p_score: lead.score, p_answers: lead.answers, p_afiliado: lead.afiliado, p_metadata: lead.metadata }),
     })
     if (!response.ok) return { ok: false, error: 'upstream_error', status: 502 }

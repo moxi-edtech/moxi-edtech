@@ -241,7 +241,8 @@ async function supabaseRequest(path, options = {}) {
     signal: AbortSignal.timeout(requestTimeoutMs),
     headers: {
       apikey: supabaseServiceKey,
-      Authorization: "Bearer " + supabaseServiceKey,
+      ...(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(supabaseServiceKey)
+        ? { Authorization: "Bearer " + supabaseServiceKey } : {}),
       Accept: "application/json",
       "Content-Type": "application/json",
       ...(options.headers || {}),
