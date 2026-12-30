@@ -129,3 +129,36 @@ O NIF de nacionais corresponde ao BI; a AGT também atribui números sequenciais
 3. P1: portal e exportação anual de documentos fiscais efectivamente validados, com
    autorização individual do adquirente, não apenas a relação com o aluno.
 4. Não aplicar migrações nem activar pagamentos/scheduler/fornecedor em produção.
+
+## Adquirente avulso e habitual — candidato de implementação (sandbox)
+
+Mapa canónico: `BalcaoAtendimento.useCheckout` → `/api/secretaria/pagamentos/processar`
+→ `/api/secretaria/balcao/pagamentos` (uma linha) ou
+`financeiro_registrar_pagamentos_secretaria_batch` (lote). A chave do checkout em lote
+não inclui p_meta (migration 20261007193000, v_fingerprint) e o RPC individual pode
+devolver um pagamento existente pela chave (20261007113531). Logo não basta adicionar
+NIF à metadata nem incluir terceiro apenas na interface.
+
+- V3 preserva V1/V2, admite pessoa ou organização patrocinadora, mapeia M21 apenas
+  para propina previamente classificada; não declara a elegibilidade IRPS da empresa.
+- O componente reutilizável AcquirerSelectionField permite escolher uma pessoa já
+  registada, outra pessoa ou empresa, incluindo o próprio aluno, e guardar como habitual
+  opcionalmente. Não foi ligado ao balcão/perfil para não introduzir um campo que
+  pareça emitir documentos ou guardar dados sem uma operação segura.
+- Candidato SQL fora de migrations: catálogo por escola/NIF, preferência por aluno,
+  declaração imutável por chave de checkout/actor. Avulso não cria entrada no catálogo;
+  guardar explicitamente cria/reutiliza o contribuinte. Nenhuma relação académica
+  é alterada. RLS habilitada, grants de tabela revogados, RPCs com sessão e papel
+  escolar, aluno na escola e mock activo; procura por NIF exacto. Identidade e
+  responsabilidade declaradas ainda NÃO são prova cadastral ou autorização fiscal.
+- A transacção do pagamento ainda não consome esta declaração. Próximo gate é
+  ligar o ID da declaração ao escritor canónico individual/lote atomicamente,
+  incluir o adquirente no fingerprint e provar replay/rollback/escopo em PG17
+  real e homologação. Sem guardar NIF em meta de pagamento ou chamar fornecedor.
+  A preferência também necessita ecrã do perfil financeiro e política de retenção,
+  correcção e revogação; antes de usar dados reais, rever privilégios e o helper
+  de papéis com o schema instalado. O candidato não é aprovado para aplicar.
+- Verificação: 27 testes locais de foundation/worker/acquirer com Node 24 (imports
+  adaptados só na cópia temporária). Caso SQL candidato incluído no job PG17
+  descartável, não executado localmente; componente não renderizado/testado localmente.
+  Sem mudança de pagamento, sem nova dependência, sem scheduler, sem produção.
