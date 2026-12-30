@@ -236,7 +236,7 @@ export default function ReciboPagamentoCompacto({
         ) : null}
 
         {notaFiscal ? (
-          <p className={`line-clamp-2 break-words border-b border-slate-200 px-4 py-2 text-[10px] font-medium text-slate-700 ${isUltraDensePrint ? "print:px-2.5 print:py-0.5 print:text-[7px]" : "print:px-3 print:py-1 print:text-[8px]"}`} title={notaFiscal}>
+          <p className={`line-clamp-2 break-words border-b border-inherit px-4 py-2 text-[10px] font-medium ${isUltraDensePrint ? "print:px-2.5 print:py-0.5 print:text-[7px]" : "print:px-3 print:py-1 print:text-[8px]"}`} title={notaFiscal}>
             {notaFiscal}
           </p>
         ) : null}
