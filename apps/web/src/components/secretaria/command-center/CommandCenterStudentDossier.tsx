@@ -55,6 +55,7 @@ export function CommandCenterStudentDossier({
     aluno: AlunoNormalizado;
     servicos: AlunoServicoFinanceiro[];
     schoolScope: string;
+    yearScope: string | null;
     academicOnly: boolean;
     canReadAttendance: boolean;
     canReadGrades: boolean;
@@ -72,7 +73,8 @@ export function CommandCenterStudentDossier({
     setError(null);
     // Preserve the current student's snapshot while revalidating; never display
     // a different student's cached values after a context switch.
-    setData(current => !academicOnly && current?.aluno.id === alunoId && current.schoolScope === escolaId && !current.academicOnly ? current : null);
+    setData(current => current?.aluno.id === alunoId && current.schoolScope === escolaId
+      && current.academicOnly === academicOnly && current.yearScope === (academicYearId ?? null) ? current : null);
     const params = new URLSearchParams({escola_id:escolaId});
     if(academicOnly){params.set("context","academic");if(academicYearId)params.set("ano_letivo_id",academicYearId);}
     void fetch("/api/secretaria/alunos/" + encodeURIComponent(alunoId) + "/dossier?" + params.toString(), {
@@ -90,6 +92,7 @@ export function CommandCenterStudentDossier({
         }
         setData({
           schoolScope: escolaId,
+          yearScope: academicYearId ?? null,
           academicOnly,
           canReadAttendance:academicOnly&&body.canReadAttendance===true,
           canReadGrades:body.canReadGrades===true,
@@ -143,14 +146,16 @@ export function CommandCenterStudentDossier({
   const notConfirmed = loading || Boolean(error);
   // A restricted session never renders the operational slots, even if a
   // caller supplies a legacy action or a forged query-string tab.
-  if(academicOnly) return <DossierTabs
+  // Enquanto relê, a ficha académica fica visível mas suspensa: mudar de turma
+  // não fecha o separador nem apaga a confirmação. Uma recusa limpa-a.
+  if(academicOnly) return <div aria-busy={loading} inert={loading}><DossierTabs
     key={alunoId+":"+(academicYearId??"active")} workspace pedagogical privateProjection aluno={aluno}
     slotPerfil={<DossierPerfilSection aluno={aluno} pedagogical privateProjection showComplementary={false}/>}
     slotHistorico={<DossierHistoricoSection aluno={aluno} alunoId={alunoId} role="admin" escolaId={escolaId} privateProjection/>}
     slotMatricula={<AcademicClassOrganization schoolId={escolaId} studentId={alunoId} academicYearId={academicYearId} onChanged={()=>{setRetry(v=>v+1);onAcademicEnrollmentChanged?.();}}/>} slotFinanceiro={null} slotHistoricoTransitado={null} slotDocumentos={null}
     slotNotas={data.canReadGrades?<DossierAcademicResults key={aluno.id+":"+(academicYearId??"active")} aluno={aluno} escolaId={escolaId} academicYearId={academicYearId}/>:null}
     slotFrequencia={data.canReadAttendance?<DossierAcademicAttendance key={aluno.id+":"+(academicYearId??"active")} aluno={aluno} escolaId={escolaId}/>:null}
-  />;
+  /></div>;
   return (
     <div className="space-y-3" aria-busy={loading}>
       {(loading || error) && (

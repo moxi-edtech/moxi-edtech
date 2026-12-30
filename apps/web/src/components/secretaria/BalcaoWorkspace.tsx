@@ -220,6 +220,7 @@ function ScopedBalcaoWorkspace({
           key={`${userScope}:${escolaId}:${poloScope}:${selectedStudent.id}`}
           activeAction={activeAction}
           contextSignature={`${userScope}:${escolaId}:${poloScope}:${selectedStudent.id}:${currentStudent?.turmaId ?? "-"}:${academicYearId ?? "-"}:${refreshRevision}`}
+          leituraRevision={refreshRevision}
           onUnsavedChange={handleUnsavedChange}
           onSubmittingChange={handleSubmittingChange}
           onActionStatusesChange={handleActionDraftStatuses}

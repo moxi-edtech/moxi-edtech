@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import React, { useState, useMemo, useCallback, useContext, useEffect, useRef } from "react";
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 import {
   ShoppingCart,
@@ -47,6 +47,7 @@ import { isTipoDocumentoEmitivel } from "@/lib/documentos/printUrl";
 import { abrirParaImpressao } from "@/lib/documentos/emissaoClient";
 import { kwanza } from "@/lib/formatters";
 import { isOverdueRematriculaDebt } from "@/lib/rematricula/debt";
+import { BalcaoLeituraContext, guardarPartilhada, lerPartilhada } from "@/components/secretaria/command-center/BalcaoLeituraPartilhada";
 import { resolveCheckoutPaymentState } from "@/lib/financeiro/checkout-payment-state";
 import { getBalcaoReceiptPaymentId, resolveBalcaoReceipt, type BalcaoReceiptStatus } from "@/lib/financeiro/balcao-receipt-status";
 import { findIssuedOperationalReceiptByPayment } from "@/lib/financeiro/recover-receipt-after-payment";
@@ -281,10 +282,32 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
   const lastLoadedStudentRef = useRef<string | null>(null);
   // A result from another student or an older revalidation can never win.
   const requestGeneration = useRef(0);
+  // O número de um ano lectivo não muda durante o atendimento: evita uma ida
+  // extra ao servidor em cada releitura do saldo.
+  const anoNumericoRef = useRef<{ id: string; ano: number } | null>(null);
+  const partilhada = useContext(BalcaoLeituraContext);
+  const partilhadaRef = useRef(partilhada);
+  partilhadaRef.current = partilhada;
 
   const load = useCallback(
-    async (alunoId: string): Promise<boolean> => {
+    async (alunoId: string, { reutilizar = false } = {}): Promise<boolean> => {
       const generation = ++requestGeneration.current;
+      // Só ao abrir um separador. Confirmar um saldo vai sempre ao servidor.
+      const leitura = partilhadaRef.current;
+      const chave = `dossier:${escolaId}:${alunoId}:${academicYearId ?? "-"}`;
+      const recente = reutilizar
+        ? lerPartilhada<{ aluno: AlunoDossier; mensalidades: Mensalidade[]; em: Date }>(leitura, chave)
+        : null;
+      if (recente) {
+        setAluno(recente.aluno);
+        setMensalidades(recente.mensalidades);
+        setLastVerifiedAt(recente.em);
+        setLoadError(false);
+        setLoading(false);
+        lastLoadedStudentRef.current = alunoId;
+        return true;
+      }
+      if (!reutilizar) leitura?.delete(chave);
       if (lastLoadedStudentRef.current !== alunoId) {
         setAluno(null);
         setMensalidades([]);
@@ -304,14 +327,18 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         // The contextual RPC expects the numeric academic year, while the UI
         // carries the academic-year UUID in `ano_letivo_id`.
         if (academicYearId) {
-          const { data: year } = await supabase
-            .from("anos_letivos")
-            .select("ano")
-            .eq("escola_id", escolaId)
-            .eq("id", academicYearId)
-            .maybeSingle();
-          const numericYear = Number(year?.ano);
+          let numericYear = anoNumericoRef.current?.id === academicYearId ? anoNumericoRef.current.ano : NaN;
+          if (!Number.isInteger(numericYear)) {
+            const { data: year } = await supabase
+              .from("anos_letivos")
+              .select("ano")
+              .eq("escola_id", escolaId)
+              .eq("id", academicYearId)
+              .maybeSingle();
+            numericYear = year ? Number(year.ano) : NaN;
+          }
           if (Number.isInteger(numericYear)) {
+            anoNumericoRef.current = { id: academicYearId, ano: numericYear };
             targetAcademicYear = numericYear;
             dossierRpc = "get_aluno_dossier_contextual";
             dossierArgs = { ...dossierArgs, p_ano_letivo: numericYear };
@@ -319,10 +346,22 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         }
 
         const baseDossierArgs = { p_escola_id: escolaId, p_aluno_id: alunoId };
-        const [contextResult, financialResult] = await Promise.all([
+        const [contextResult, financialResult, previousResult] = await Promise.all([
           (supabase as any).rpc(dossierRpc, dossierArgs),
           dossierRpc === "get_aluno_dossier_contextual"
             ? (supabase as any).rpc("get_aluno_dossier", baseDossierArgs)
+            : Promise.resolve(null),
+          targetAcademicYear !== null
+            ? supabase
+                .from("matriculas")
+                .select("id, ano_letivo, status, turma_id")
+                .eq("escola_id", escolaId)
+                .eq("aluno_id", alunoId)
+                .lt("ano_letivo", targetAcademicYear)
+                .in("status", ["ativo", "ativa", "active", "pendente", "aprovado", "aprovada", "transferido", "concluido", "concluida"])
+                .order("ano_letivo", { ascending: false })
+                .limit(1)
+                .maybeSingle()
             : Promise.resolve(null),
         ]);
 
@@ -339,19 +378,7 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         let matriculaOrigem = historico
           .filter((item: any) => targetAcademicYear !== null && Number(item.ano_letivo) < targetAcademicYear)
           .sort((a: any, b: any) => Number(b.ano_letivo ?? 0) - Number(a.ano_letivo ?? 0))[0] ?? null;
-        if (targetAcademicYear !== null) {
-          const { data: previousMatricula } = await supabase
-            .from("matriculas")
-            .select("id, ano_letivo, status, turma_id")
-            .eq("escola_id", escolaId)
-            .eq("aluno_id", alunoId)
-            .lt("ano_letivo", targetAcademicYear)
-            .in("status", ["ativo", "ativa", "active", "pendente", "aprovado", "aprovada", "transferido", "concluido", "concluida"])
-            .order("ano_letivo", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          matriculaOrigem = previousMatricula ?? matriculaOrigem;
-        }
+        matriculaOrigem = previousResult?.data ?? matriculaOrigem;
 
         // The dossier header must describe the active/current registration.
         // The previous matrícula is kept separately for the rematricula
@@ -372,7 +399,7 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         }
 
         if (generation !== requestGeneration.current) return false;
-        setAluno({
+        const proximoAluno: AlunoDossier = {
           id: String(raw.aluno?.id ?? alunoId),
           nome: String(perfil.nome_completo ?? perfil.nome ?? raw.aluno?.nome ?? "Aluno"),
           foto_url: perfil.foto_url ? String(perfil.foto_url) : null,
@@ -390,7 +417,8 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
           matricula_id: matriculaOrigem?.id
             ? String(matriculaOrigem.id)
             : null,
-        });
+        };
+        setAluno(proximoAluno);
 
         const rawMensalidades = (financeiro.mensalidades ?? raw.mensalidades ?? []) as Array<Record<string, unknown>>;
         const mensalidadeIds = rawMensalidades
@@ -447,8 +475,10 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         if (generation !== requestGeneration.current) return false;
         setMensalidades(ms);
         lastLoadedStudentRef.current = alunoId;
-        setLastVerifiedAt(new Date());
+        const em = new Date();
+        setLastVerifiedAt(em);
         setLoadError(false);
+        guardarPartilhada(leitura, chave, { aluno: proximoAluno, mensalidades: ms, em });
         return true;
       } catch {
         if (generation === requestGeneration.current) {
@@ -483,10 +513,17 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
 
 function useServicos(escolaId: string) {
   const { error } = useToast();
+  const partilhada = useContext(BalcaoLeituraContext);
   const [servicos, setServicos] = useState<Servico[]>([]);
 
   useEffect(() => {
     let alive = true;
+    const chave = `servicos:${escolaId}`;
+    const recentes = lerPartilhada<Servico[]>(partilhada, chave);
+    if (recentes) {
+      setServicos(recentes);
+      return;
+    }
 
     async function fetchServicos() {
       try {
@@ -504,14 +541,16 @@ function useServicos(escolaId: string) {
           return;
         }
 
-        setServicos((data ?? []).map((service) => ({
+        const proximos = (data ?? []).map((service) => ({
           id: service.id,
           codigo: service.codigo,
           nome: service.nome,
           descricao: service.descricao,
           preco: Number(service.valor_base ?? 0),
           tipo: "servico" as const,
-        })));
+        }));
+        setServicos(proximos);
+        guardarPartilhada(partilhada, chave, proximos);
       } catch {
         if (alive) {
           setServicos([]);
@@ -656,6 +695,11 @@ function useAuditTrail() {
     await carregar({ alunoId, matriculaId }, scope);
   }, [carregar, scope]);
 
+  /** Relê só se o histórico estiver à vista; fechado, é lido quando se abre. */
+  const actualizar = useCallback(async (alunoId?: string, matriculaId?: string | null) => {
+    if (open) await fetch(alunoId, matriculaId);
+  }, [fetch, open]);
+
   /** Alterna o âmbito E relê. Antes só mudava o rótulo, deixando a lista com os
    *  registos do âmbito anterior. */
   const alternarScope = useCallback(async () => {
@@ -664,7 +708,7 @@ function useAuditTrail() {
     await carregar(alvoRef.current, novo);
   }, [carregar, scope]);
 
-  return { open, setOpen, scope, setScope, alternarScope, entries, loading, fetch };
+  return { open, setOpen, scope, setScope, alternarScope, entries, loading, fetch, actualizar };
 }
 
 function useCheckout({
@@ -2806,7 +2850,7 @@ export default function BalcaoAtendimento({
     if (!dossier.aluno?.id) return false;
     const verified = await dossier.load(dossier.aluno.id);
     if (!verified) return false;
-    void audit.fetch(dossier.aluno.id, dossier.aluno.matricula_id);
+    void audit.actualizar(dossier.aluno.id, dossier.aluno.matricula_id);
     avisarPagamentoConfirmado();
     return true;
   }, [dossier, audit, avisarPagamentoConfirmado]);
@@ -2906,7 +2950,7 @@ export default function BalcaoAtendimento({
       return;
     }
     search.clear();
-    void dossier.load(selectedAlunoId);
+    void dossier.load(selectedAlunoId, { reutilizar: true });
   }, [selectedAlunoId, effectiveAcademicYearId]);
 
   // Abre a cobrança na área visível. O botão de Situação académica não deve
@@ -2936,7 +2980,7 @@ export default function BalcaoAtendimento({
   }, [raaDocumentsOpen, view]);
 
   useEffect(() => {
-    if (dossier.aluno?.id) void audit.fetch(dossier.aluno.id, dossier.aluno.matricula_id);
+    if (dossier.aluno?.id) void audit.actualizar(dossier.aluno.id, dossier.aluno.matricula_id);
     else audit.setOpen(false);
   }, [dossier.aluno?.id]);
 
@@ -3099,7 +3143,7 @@ export default function BalcaoAtendimento({
         if (verified) avisarPagamentoConfirmado();
         void rematricula.refresh();
         void situacaoAcademica.refresh();
-        void audit.fetch(alunoId, matriculaId);
+        void audit.actualizar(alunoId, matriculaId);
         return verified;
       }}
       onFullyPaid={() => setShowReturnPrompt(true)}
@@ -3403,7 +3447,8 @@ export default function BalcaoAtendimento({
             {(view === "payment" || view === "document" || view === "all" || (view === "reenrollment" && raaDocumentsOpen && selectedItemKeys.size > 0)) && (
               <div className={view === "payment" ? "min-w-0 lg:col-span-5" : "lg:col-span-4"}>
                 {view === "payment" ? painelDivida : null}
-                {regularizando ? null : <CarrinhoPanel
+                {/* Fica montado: regularizar e voltar não o reconstrói. */}
+                <div className={regularizando ? "hidden" : "contents"}><CarrinhoPanel
                   carrinho={carrinho}
                   checkout={checkout}
                   audit={audit}
@@ -3421,7 +3466,7 @@ export default function BalcaoAtendimento({
                     !postAction &&
                     !checkout.billingWindowIssue
                   }
-                />}
+                /></div>
               </div>
             )}
           </div>

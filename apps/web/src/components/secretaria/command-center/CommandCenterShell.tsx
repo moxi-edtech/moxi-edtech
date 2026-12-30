@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeftRight, Keyboard, X } from "lucide-react";
 
+import { CAMADA_SOBRE_BALCAO, OverlayLayerContext } from "@/components/ui/overlay-layer";
 import { CommandCenterActionBar } from "@/components/secretaria/command-center/CommandCenterActionBar";
 import { type BalcaoActionId } from "@/lib/balcao/action-registry";
 
@@ -143,6 +144,7 @@ export function CommandCenterShell({
 
   if (variant === "modal") {
     return (
+      <OverlayLayerContext.Provider value={CAMADA_SOBRE_BALCAO}>
       <div
         className="fixed inset-0 z-[70] flex items-center justify-center bg-klasse-dark/45 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:p-5"
         role="dialog"
@@ -175,6 +177,7 @@ export function CommandCenterShell({
           </div>
         </div>
       </div>
+      </OverlayLayerContext.Provider>
     );
   }
 

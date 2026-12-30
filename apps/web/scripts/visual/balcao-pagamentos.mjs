@@ -103,6 +103,22 @@ function servidor(opcoes = {}) {
         financeiro: academicOnly ? { total_em_atraso: 0, total_pago: 0, situacao: "em_dia", mensalidades: [], mensalidades_pendentes: [], mensalidades_atrasadas: [] }
           : { ...f, situacao: f.total_em_atraso > 0 ? "inadimplente" : "em_dia", mensalidades, mensalidades_pendentes: mensalidades.filter((m) => m.saldo > 0), mensalidades_atrasadas: mensalidades.filter((m) => m.atrasada) } } });
     }
+    if (p.endsWith("/academico/organizacao-turmas")) {
+      const q = url.searchParams;
+      if (q.get("ready")) return json({ ok: true, ready: true, course_ready: true });
+      if (req.method() === "POST") {
+        estado.transferencias = (estado.transferencias ?? 0) + 1;
+        return json({ ok: true, transferred: 1 });
+      }
+      if (q.has("history") || !q.has("kind")) return json({ ok: true, items: [] });
+      const curso = q.get("kind") === "course";
+      const contexto = { ok: true, matricula_id: matricula, turma_atual_id: uuid(11), ano_letivo_id: ano, ano_letivo: 2026 };
+      if (q.get("target")) return json({ ...contexto, allow: true, revision: "r1", lotada: false, vagas_restantes: 5, mudanca_turno: false });
+      return json({ ...contexto, items: [
+        { id: uuid(11), nome: "7.ª A", classe_nome: "7.ª Classe", curso_id: "c1", ano_letivo: 2026 },
+        { id: uuid(12), nome: curso ? "7.ª C" : "7.ª B", classe_nome: "7.ª Classe", curso_id: curso ? "c2" : "c1", ano_letivo: 2026 },
+      ] });
+    }
     if (p === "/api/academic-context") return json({ ok: true, context: { anoLetivoId: ano } });
     if (p === "/api/secretaria/balcao/rematriculas/status") return json({ ok: true, status: vencidas().length ? "DEBT_BLOCKED" : "TARGET_YEAR_NOT_CONFIGURED", service: null, debt: null, pedido: null, comprovante: null, ano_letivo: null });
     if (p === `/api/secretaria/alunos/${aluno}`) return json({ ok: true, item: { id: aluno, nome: "Aluno Sintético", numero_processo: "2026/0001" } });
@@ -373,6 +389,70 @@ const cenarios = {
     const largura = await ui.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(largura <= 0, "sem deslize horizontal");
     await ui.foto("8-ficha-actualizada");
+    await ui.fechar();
+  },
+
+  async "Matrícula no Pedagógico: operações à frente e ficha no lugar"(v) {
+    for (const superficie of ["pedagogico", "direccao"]) {
+      const ui = await abrir(superficie, v);
+      await ui.page.getByRole("button", { name: "Matrícula", exact: true }).click();
+      for (const nome of ["Alterar turma", "Corrigir classe", "Mudar curso"]) {
+        await ui.page.getByRole("button", { name: nome }).click();
+        const dialogo = ui.page.getByRole("dialog", { name: nome, exact: true });
+        await dialogo.getByLabel("Nova Turma").waitFor();
+        await aVista(ui, dialogo.getByRole("heading", { name: nome }));
+        await ui.foto(`10-${superficie}-${nome.toLowerCase().replaceAll(" ", "-")}`);
+        await ui.page.keyboard.press("Escape");
+        await dialogo.waitFor({ state: "detached" });
+        assert.ok(await ui.page.getByRole("button", { name: nome }).isVisible(), "Escape fecha só a operação");
+      }
+      await ui.page.getByRole("button", { name: "Alterar turma" }).evaluate((n) => { n.__marca = true; });
+      await ui.page.getByRole("button", { name: "Alterar turma" }).click();
+      await ui.page.getByLabel("Nova Turma").selectOption({ index: 1 });
+      await ui.page.getByLabel(/Motivo/).fill("Troca pedida pelo encarregado");
+      await ui.page.getByRole("button", { name: "Rever transferência" }).click();
+      await ui.page.getByRole("button", { name: "Aplicar transferência" }).click();
+      await ui.page.getByText("Matrícula actualizada.").waitFor();
+      await ui.page.waitForTimeout(500);
+      assert.ok(await ui.page.getByText("Matrícula actualizada.").isVisible(), "a confirmação não desaparece");
+      assert.ok(await ui.page.getByRole("button", { name: "Alterar turma" }).evaluate((n) => n.__marca === true), "a ficha não remonta");
+      assert.equal(ui.srv.transferencias, 1);
+      await ui.foto(`11-${superficie}-actualizada`);
+      await ui.fechar();
+    }
+  },
+
+  async "fluidez: sem remontar nem recarregar o que já está aberto"(v) {
+    const ui = await abrir("secretaria-modal", v, { bloquearPopups: true });
+    await ui.pronto();
+    await ui.page.waitForTimeout(500);
+    const desde = () => { const n = ui.srv.pedidos.length; return () => ui.srv.pedidos.slice(n).filter((p) => !p.startsWith("OPTIONS")); };
+    assert.ok(!ui.srv.pedidos.some((p) => p.includes("audit_logs")), "histórico fechado não é carregado");
+    const painel = ui.page.locator("#payment-checkout");
+    await painel.evaluate((n) => { n.__marca = true; });
+    const alternar = desde();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.page.locator("#payment-debt").getByRole("button", { name: /Voltar/ }).first().click();
+    assert.ok(await painel.evaluate((n) => n.__marca === true), "o painel de pagamento não é reconstruído");
+    await ui.page.getByRole("button", { name: /^Visão geral/ }).click();
+    await ui.page.getByRole("button", { name: /^Pagar/ }).click();
+    await ui.page.waitForTimeout(400);
+    const visaoGeral = alternar().filter((p) => /anos_letivos|get_aluno_dossier|servicos_escola/.test(p));
+    assert.deepEqual(visaoGeral, [], "abrir outro separador do mesmo aluno não carrega tudo de novo");
+    const pagar = desde();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.pagarDivida().click();
+    await ui.page.locator("#payment-debt").getByText("Sem mensalidades em atraso.").waitFor();
+    await ui.page.waitForTimeout(500);
+    const pedidos = pagar();
+    for (const [nome, maximo] of [["processar", 1], ["get_aluno_dossier_contextual", 1], ["anos_letivos", 0], ["servicos_escola", 0], ["audit_logs", 0], ["/dossier", 0]]) {
+      assert.ok(pedidos.filter((p) => p.endsWith(nome)).length <= maximo, `${nome}: no máximo ${maximo} depois de pagar`);
+    }
+    // Um pagamento anula a leitura partilhada: um separador novo vai ao servidor.
+    const situacao = desde();
+    await ui.page.getByRole("button", { name: /^Situação académica/ }).click();
+    await ui.page.waitForTimeout(600);
+    assert.ok(situacao().some((p) => p.endsWith("get_aluno_dossier_contextual")), "saldo relido depois de pagar");
     await ui.fechar();
   },
 
