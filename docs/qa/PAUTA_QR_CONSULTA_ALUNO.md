@@ -20,3 +20,6 @@
 - Implantação: aplicar SQL candidato com aprovação antes do app (evita quebrar novas emissões). Não aplicar SQL/merge/deploy neste trabalho. Rollback web não apaga receipts nem função pública de verificação; se não houver emissões da consulta, retirada do candidato precisa autorização própria.
 
 A acção de consulta aparece antes da comparação opcional de ficheiro PDF, na área imediatamente visível no telemóvel. A CI da PR empilhada executa typecheck web/auth explicitamente, porque o workflow de publicação dirigido à main não corre em PRs com base de feature.
+
+### UI compacta
+Consulta e CTA com as cores oficiais KLASSE, média trimestral destacada. Login contextual só para URL exacta de consulta: título As minhas notas, número de aluno/e-mail e senha; formulário e autorização central intactos. Os restantes logins conservam a experiência normal. Testes browser 320/390px, sem texto técnico, e contrato de destino exacto.

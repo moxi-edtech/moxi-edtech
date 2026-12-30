@@ -51,6 +51,15 @@ export function resolveTenantRoute(tenant: UserTenant): { product: ProductContex
   return { product: "k12", path: resolveK12Path(tenant) };
 }
 
+/** Syntax only. Use for the contextual heading as well as the tenant return
+ * allowlist, never as evidence of identity or authorization. */
+export function isPautaNotesTarget(target: URL): boolean {
+  const validPath=/^\/documentos\/pauta\/o-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/notas$/.test(target.pathname);
+  const values=target.searchParams.getAll("v");
+  return validPath && !target.hash && values.length===1 &&
+    Array.from(target.searchParams.keys()).length===1 && /^[0-9a-f]{64}$/.test(values[0]);
+}
+
 /** A previous browser account may leave a return URL for a different school
  * or portal. It is a navigation hint, never an authorization grant. */
 export function resolveTenantReturnTarget(raw: string | null | undefined, base: string, tenant: UserTenant): string | null {
@@ -63,10 +72,7 @@ export function resolveTenantReturnTarget(raw: string | null | undefined, base: 
     if (target.pathname.startsWith("/documentos/pauta/")) {
       // A public document reference contains no tenant/student id. It is only
       // a navigation hint; the authenticated consultation proves ownership.
-      const validPath=/^\/documentos\/pauta\/o-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/notas$/.test(target.pathname);
-      const values=target.searchParams.getAll("v");
-      if (tenant.tenantType!=="k12" || tenant.role!=="aluno" || !validPath || target.hash ||
-          values.length!==1 || Array.from(target.searchParams.keys()).length!==1 || !/^[0-9a-f]{64}$/.test(values[0])) return null;
+      if (tenant.tenantType!=="k12" || tenant.role!=="aluno" || !isPautaNotesTarget(target)) return null;
       return target.toString();
     }
     if (tenant.tenantType === "k12") {

@@ -47,3 +47,6 @@ A verificação mobile usa o componente real de apresentação e o CSS real do K
 A página de autenticidade e o GET/HEAD público exacto deixam de depender de cookies, bloqueio do portal ou rotação da palavra-passe: o middleware mantém CORS, rate limit PUBLIC e cabeçalhos e ignora a sessão nessa fronteira. A isenção não abrange `/notas`, subrotas ou métodos de escrita. A UI pública usa somente ThemeProvider; rotas privadas mantêm SessionLockProvider e validação da sessão. Teste de contrato cobre a precedência e escopo exacto; homologar a navegação real com browser bloqueado/expirado na página pública e bloqueio intacto na consulta autenticada (PR separada).
 
 Prova adicional local executou o middleware real com RPC de rotação de sessão bloqueada simulado: GET público HTTP 200, zero chamadas à sessão, nenhum redirect ou identidade injectada; GET `/notas` HTTP 303 para a rotação, uma leitura da sessão. Teste repetido no CI. Não usou contas/dados reais.
+
+### UI compacta
+Cores do design system KLASSE (`klasse.green`, `klasse.gold`), verde para pauta válida e dourado apenas se há avaliações pendentes. Identificação actual da escola/turma, período e data. Comparação opcional do PDF local, sem terminologia técnica. Teste browser verifica os tokens e 320/360/390px.

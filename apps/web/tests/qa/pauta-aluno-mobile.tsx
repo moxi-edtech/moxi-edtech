@@ -40,9 +40,12 @@ async function main(){
        assert.equal(measured.width,width);assert.ok(measured.doc<=width&&measured.body<=width,JSON.stringify({state,width,measured}));
        assert.equal(measured.padding,state==="cta"?"24px":"16px","actual Tailwind CSS must apply");
        assert.equal(await page.locator("table,nav").count(),0);
+       assert.equal(await page.getByText("KLASSE",{exact:true}).evaluate(el=>getComputedStyle(el).color),"rgb(31, 107, 59)");
+       assert.equal(await page.getByText(/SHA-256|As notas dos alunos são privadas|cadastro actual/i).count(),0);
        if(state==="cta"){
          const cta=page.getByRole("link",{name:"Consultar as minhas notas"});
          assert.equal(await cta.getAttribute("href"),href);
+         assert.equal(await cta.evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(31, 107, 59)");
          assert.ok((await cta.boundingBox())!.y<844,"CTA visible before scrolling");
        }
        else {
@@ -52,7 +55,7 @@ async function main(){
         assert.equal(await page.getByText(/pagamento|propina|finança/i).count(),0);
        }
        console.log(state,width,JSON.stringify(measured));
-       if(width===390)await page.screenshot({path:join(out,state+"-390.png"),fullPage:true});
+       await page.screenshot({path:join(out,state+"-"+width+".png"),fullPage:true});
        await page.close();
      }
    }
