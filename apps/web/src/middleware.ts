@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName } from '@/lib/auth/recovery-fragment';
 import { isPublicSchoolPageRequest, isPublicAdmissionApiRequest } from '@/lib/auth/public-school-routes';
+import { isPublicPautaVerificationRequest } from '@/lib/pedagogico/pauta-verification-path';
 import type { NextRequest } from 'next/server';
 import { isEscolaUuid } from '@/lib/tenant/escolaSlug';
 import { resolveEscolaParam } from '@/lib/tenant/resolveEscolaParam';
@@ -987,6 +988,22 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
   if (isPublicSchoolPageRequest(pathname, request.method)) {
     applySecurityHeaders(request, response);
     return response;
+  }
+
+  // Exact public QR verification never consumes even a locked/stale portal
+  // session. Retain the public throttle, CORS and security headers.
+  // The private /notas route does NOT match this exception.
+  if (isPublicPautaVerificationRequest(pathname, request.method)) {
+    const origin = request.headers.get('origin');
+    const cors = resolveAllowedOrigin(request, origin);
+    if (pathname.startsWith('/api/') && origin && !cors) {
+      return finalizeResponse(request, NextResponse.json({ error: 'Origin not allowed' }, { status: 403 }), null);
+    }
+    const ip = request.headers.get('x-forwarded-for')?.split(',')[0] ?? '127.0.0.1';
+    if (await isRateLimited(ip, 'PUBLIC', scope)) {
+      return finalizeResponse(request, NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 }), cors);
+    }
+    return finalizeResponse(request, await passThroughToHandler(request, response, scope, null), cors);
   }
 
   // Before any signed tenant-cookie fast path or service-backed handler.
