@@ -45,7 +45,8 @@ Uma linha que não se resolve nunca herda o pedido partilhado do carrinho: fica 
 
 A função instalada em produção já reabre a dívida nos estornos novos (`voided`). O repositório não a tem: veio das migrações remotas `20260927153607` e `20261223153014`. Os testes usam a cópia `apps/web/tests/fixtures/financeiro-ledger-producao.sql`; **não reaplicar a versão de `20260510000011`**, que é anterior e perderia essa correcção.
 
-- **Estornos antigos:** consulta de leitura em 2026-12-30: 11 pagamentos, 4 alunos, uma escola, 39 000 Kz ainda creditados. `supabase/ops/reconcile_ledger_estornos.sql` corrige-os. Sem parâmetros só mostra os totais; para gravar exige as linhas e o total revistos. Muda o fluxo de caixa dos meses dos estornos.
+- **Estornos antigos: acerto feito em produção em 2026-12-30**, com autorização: 11 lançamentos, 4 alunos, uma escola, 39 000 Kz (`metadata.acerto_historico`). Verificado depois: nenhum estorno por corrigir. `supabase/ops/reconcile_ledger_estornos.sql` fica como registo e para outros ambientes; sem parâmetros só mostra os totais.
+- **Por resolver:** pagamentos de serviços sem mensalidade (por exemplo, taxa de rematrícula) entram como crédito sem a cobrança correspondente, e por isso abatem na dívida de propinas do livro-razão. Visto em 3 destes 4 alunos.
 - O «Total pago» do portal passa a descontar pagamentos estornados.
 - Se `valor_pago` for corrigido depois de liquidado (reclassificação de turma), o livro não é ajustado e um estorno posterior reverte o valor novo. Sem casos nos 11 acima.
 
