@@ -7,6 +7,7 @@ DECLARE school uuid:=gen_random_uuid(); yearid uuid:=gen_random_uuid(); course u
  component text; assess uuid; i integer; j integer; role_name text; p jsonb; r jsonb; note_before jsonb; fee_before jsonb;
  job uuid:=gen_random_uuid(); item uuid:=gen_random_uuid(); token uuid:=gen_random_uuid(); pdf text; ledger_before jsonb;
  refusal boolean; failed_id uuid; blocker text; original_count int; dest2 uuid; selected_student uuid; selected_enrollment uuid; started timestamptz; hist jsonb;
+ temporal boolean:=to_regclass('internal.academic_class_membership_events_v1') IS NOT NULL;
  model jsonb:='{"tipo":"trimestral","estado":"resolvido","version":1,"formula":{"componentes":[{"code":"MAC"},{"code":"NPP"},{"code":"NPT"}]}}';
 BEGIN
  INSERT INTO public.anos_letivos VALUES(yearid,school,2026,true,NULL);
@@ -17,6 +18,9 @@ BEGIN
  INSERT INTO public.periodos_letivos VALUES(pr,school,yearid,'TRIMESTRE',1,NULL,current_date-30,current_date+30,now()+interval '1 day');
  INSERT INTO internal.qa_med VALUES(dest,pr,gen_random_uuid()),(source,pr,gen_random_uuid());
  INSERT INTO klasse_presence_private.institutional_staff_rollout(school_id,enabled,pedagogical_students_enabled,pedagogical_class_organization_enabled) VALUES(school,true,true,true);
+ IF temporal THEN
+   UPDATE klasse_presence_private.institutional_staff_rollout SET academic_temporal_membership_enabled=true WHERE school_id=school;
+ END IF;
  INSERT INTO public.escola_users VALUES(school,actor,'secretaria');
  PERFORM set_config('qa.actor',actor::text,true); PERFORM set_config('qa.school',school::text,true); PERFORM set_config('qa.live','true',true);
  -- 6 offerings x 3 canonical assessments x 62 enrolments = 1116 notes;
@@ -113,6 +117,11 @@ BEGIN
  OR EXISTS(SELECT 1 FROM klasse_private.class_organization_nonce_v1)
  OR EXISTS(SELECT 1 FROM public.balcao_pauta_turma_correction_nonce) THEN RAISE EXCEPTION 'Preparation, transfer, archive or nonce leaked after rollback'; END IF;
  IF (SELECT jsonb_agg(to_jsonb(n)-'avaliacao_id' ORDER BY n.id) FROM public.notas n WHERE n.escola_id=school) IS DISTINCT FROM note_before THEN RAISE EXCEPTION 'Rollback changed notes'; END IF;
+ IF temporal THEN
+   IF (SELECT count(*) FROM internal.academic_class_membership_events_v1 e WHERE e.school_id=school AND e.event_kind='observed')<>62
+   OR EXISTS(SELECT 1 FROM internal.academic_class_membership_events_v1 e WHERE e.school_id=school AND e.event_kind<>'observed')
+   THEN RAISE EXCEPTION 'Rejected batch leaked temporal movement'; END IF;
+ END IF;
  PERFORM set_config('qa.fail_enrollment','',true);
  -- Direct reconciliation RPC must not give a secretary the legacy course path.
  refusal:=false;
@@ -127,6 +136,13 @@ BEGIN
  r:=public.klasse_class_organization_apply_v1(school,yearid,NULL,source,dest,'batch',p->>'revision','QA transferência integral confirmada',true);
  RESET ROLE;
  RAISE NOTICE 'QA full 62/1116/18 batch apply elapsed milliseconds: %',round(extract(epoch FROM clock_timestamp()-started)*1000);
+ IF temporal THEN
+   IF (SELECT count(*) FROM internal.academic_class_membership_events_v1 e WHERE e.school_id=school AND e.event_kind='batch'
+       AND e.source_class_id=source AND e.target_class_id=dest AND e.confirmed_revision=p->>'revision' AND e.actor_id=actor)<>62
+   OR (SELECT count(DISTINCT e.effective_at) FROM internal.academic_class_membership_events_v1 e WHERE e.school_id=school AND e.event_kind='batch')<>1
+   THEN RAISE EXCEPTION 'Temporal batch evidence not identical to confirmed revision'; END IF;
+ END IF;
+
  IF r->>'transferred' IS DISTINCT FROM '62' OR (SELECT count(*) FROM public.matriculas m WHERE m.escola_id=school AND m.turma_id=dest)<>62
  OR (SELECT count(*) FROM public.avaliacoes a JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id WHERE a.escola_id=school AND td.turma_id=dest)<>18
  OR (SELECT count(*) FROM public.notas n JOIN public.avaliacoes a ON a.id=n.avaliacao_id JOIN public.turma_disciplinas td ON td.id=a.turma_disciplina_id WHERE n.escola_id=school AND td.turma_id=dest)<>1116
@@ -206,5 +222,10 @@ BEGIN
  OR (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id) FROM public.mensalidades f WHERE f.escola_id=school) IS DISTINCT FROM fee_before
  OR (SELECT count(*) FROM internal.course_transfer_reviews_v1 x WHERE x.escola_id=school)<>66
  THEN RAISE EXCEPTION 'Post-individual parity failed'; END IF;
+ IF temporal THEN
+   IF (SELECT count(*) FROM internal.academic_class_membership_events_v1 e WHERE e.school_id=school)<>128
+   OR (SELECT count(*) FROM internal.academic_class_membership_events_v1 e WHERE e.school_id=school AND e.event_kind='individual')<>4
+   THEN RAISE EXCEPTION 'Temporal individual movement count differs'; END IF;
+ END IF;
 END $test$;
 SELECT 'CLASS_ORGANIZATION_WRITER_FIXTURE_OK_62_1116_18' AS result;

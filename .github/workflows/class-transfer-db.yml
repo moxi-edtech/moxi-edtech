@@ -7,6 +7,18 @@ on:
       - 'supabase/ops/tests/class_organization_document_gate_*'
       - 'supabase/ops/tests/class_organization_assessment_gate_*'
       - 'supabase/ops/tests/class_organization_writer_*'
+      - 'supabase/ops/tests/academic_class_membership_temporal_*'
+      - 'supabase/ops/candidates/academic_transfer_temporal_membership_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_attendance_occurrence_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_attendance_period_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_attendance_closure_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_regulatory_guard_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_eligibility_evidence_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_attendance_snapshot_observation_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_exam_identity_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_different_class_grade_review_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_protected_finance_proof_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_protected_finance_operation_v1.sql'
       - 'supabase/ops/tests/class_organization_browser_page.tsx'
       - 'supabase/ops/tests/class_correction_*'
       - 'supabase/ops/candidates/class_correction_archive_v1*.sql'
@@ -63,6 +75,89 @@ jobs:
           psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f /tmp/class-organization-archive-reader.sql
           psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_document_gate_regression.sql
 
+      - name: Temporal attendance — exact RLS and occurrence closure, separate locks
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE temporal_attendance'
+          ATTN_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance
+          psql "$ATTN_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_fixture.sql
+          sed -n '/^CREATE TABLE internal.academic_class_membership_events_v1 (/,/^REVOKE ALL ON internal.academic_class_membership_events_v1/p' supabase/ops/candidates/academic_transfer_temporal_membership_v1.sql > /tmp/temporal-attendance-ledger.sql
+          sed -n '/^CREATE FUNCTION internal.academic_class_membership_at_v1(/,/^REVOKE ALL ON FUNCTION internal.academic_class_membership_at_v1/p' supabase/ops/candidates/academic_transfer_temporal_membership_v1.sql > /tmp/temporal-attendance-lookup.sql
+          psql "$ATTN_PGURL" -v ON_ERROR_STOP=1 -f /tmp/temporal-attendance-ledger.sql
+          psql "$ATTN_PGURL" -v ON_ERROR_STOP=1 -f /tmp/temporal-attendance-lookup.sql
+          psql "$ATTN_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_baseline.sql
+          psql "$ATTN_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_seed.sql
+          psql "$ATTN_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_occurrence_v1.sql
+          psql "$ATTN_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_assertions.sql
+          bash supabase/ops/tests/academic_class_membership_temporal_attendance_race.sh "$ATTN_PGURL"
+
+      - name: Temporal attendance — recorded period denominator and unresolved evidence
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE temporal_attendance_period'
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f /tmp/temporal-attendance-ledger.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f /tmp/temporal-attendance-lookup.sql
+          # Seed the explicitly historic corrupt rows before ALL evidence fences
+          # are installed in this isolated database; no trigger is disabled.
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_seed.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_period_baseline.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_period_seed.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_attendance_baseline.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_occurrence_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_period_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_period_assertions.sql
+      - name: Temporal attendance — scoped official closure cannot certify unproven roster
+        run: |
+          set -euo pipefail
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_closure_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_closure_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_closure_assertions.sql
+      - name: Temporal attendance — scoped regulatory recomputation refusal
+        run: |
+          set -euo pipefail
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_regulatory_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_regulatory_guard_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_regulatory_assertions.sql
+      - name: Temporal attendance — prospective active and curricular evidence
+        run: |
+          set -euo pipefail
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_eligibility_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_eligibility_evidence_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_eligibility_assertions.sql
+          bash supabase/ops/tests/academic_class_membership_temporal_eligibility_race.sh "$PERIOD_PGURL"
+      - name: Temporal attendance — actual authenticated prospective snapshot observation
+        run: |
+          set -euo pipefail
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_snapshot_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_attendance_snapshot_observation_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_snapshot_assertions.sql
+      - name: Temporal academic exam — exact historical identity
+        run: |
+          set -euo pipefail
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_exam_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_exam_identity_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_exam_assertions.sql
+      - name: Academic different-class — reviewed grade manifest and authenticated operation
+        run: |
+          set -euo pipefail
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_grade_review_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_different_class_grade_review_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_grade_review_assertions.sql
+      - name: Academic same-class — exact protected financial titles and checkout fence
+        run: |
+          set -euo pipefail
+          PERIOD_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/temporal_attendance_period
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_finance_fixture.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_protected_finance_proof_v1.sql
+          psql "$PERIOD_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_finance_assertions.sql
+          bash supabase/ops/tests/academic_class_membership_temporal_finance_race.sh "$PERIOD_PGURL"
+
       - name: Class organization — only canonical missing destination assessments
         run: |
           psql "$PGURL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE class_organization_assessments'
@@ -100,8 +195,27 @@ jobs:
             psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f "$file"
           done
           psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON FUNCTION public.klasse_class_organization_preview_v1(uuid,uuid,uuid,uuid,uuid,text), public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean), public.reconcile_course_transfer_v1(uuid,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.klasse_class_organization_preview_v1(uuid,uuid,uuid,uuid,uuid,text), public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean), public.reconcile_course_transfer_v1(uuid,uuid,uuid,text,text) TO authenticated'
+          # The full installation preflight is for actual production contracts.
+          # Execute the exact unchanged core on the explicitly reduced fixture.
+          sed -n '/^-- Begin exact temporal membership core/,/^-- End exact temporal membership core/p' supabase/ops/candidates/academic_transfer_temporal_membership_v1.sql > /tmp/academic-temporal-core.sql
+          test -s /tmp/academic-temporal-core.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f /tmp/academic-temporal-core.sql
           psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_writer_regression.sql
           WRITER_PGURL="$WRITER_PGURL" bash supabase/ops/tests/class_organization_writer_concurrency.sh
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_regression.sql
+      - name: Class organization — actual protected partial-title operation
+        run: |
+          set -euo pipefail
+          WRITER_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/class_organization_writer
+          # Replace the prior explicitly simulated finance trigger ONLY in
+          # this disposable writer DB. Full finance installation preflight
+          # already passed in the independent temporal attendance database.
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_finance_writer_fixture.sql
+          sed -n '/^ALTER TABLE klasse_presence_private.institutional_staff_rollout ADD COLUMN academic_protected_title_transfer_enabled/,/^COMMIT;/p' supabase/ops/candidates/academic_transfer_protected_finance_proof_v1.sql | sed '$d' > /tmp/protected-finance-core.sql
+          test -s /tmp/protected-finance-core.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f /tmp/protected-finance-core.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_protected_finance_operation_v1.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_class_membership_temporal_finance_writer_assertions.sql
 
       - name: Class correction — archive grades, move, reopen reports, undo script
         run: |
