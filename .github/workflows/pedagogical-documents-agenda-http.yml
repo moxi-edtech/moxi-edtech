@@ -9,6 +9,7 @@ on:
       - 'apps/web/src/lib/pedagogico/pauta-lote-publication.ts'
       - 'apps/web/tests/unit/raa-document-contract.spec.ts'
       - 'apps/web/tests/unit/pauta-cancel-contract.spec.ts'
+      - 'apps/web/tests/unit/pauta-cancel-metadata.spec.ts'
       - 'supabase/ops/candidates/pedagogical_pauta_lote_raa_rows_v1.sql'
       - 'apps/web/src/lib/documentos/downloadPautaPdf.ts'
       - 'apps/web/src/app/api/secretaria/turmas/**/pauta-*/**'
@@ -44,7 +45,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Test conference PDF, scoped RAA readers and cancellation
-        run: pnpm exec tsx --test apps/web/tests/unit/pauta-conference-download.spec.ts apps/web/tests/unit/pauta-official-pending.spec.ts apps/web/tests/unit/raa-document-contract.spec.ts apps/web/tests/unit/pauta-cancel-contract.spec.ts
+        run: pnpm exec tsx --test apps/web/tests/unit/pauta-conference-download.spec.ts apps/web/tests/unit/pauta-official-pending.spec.ts apps/web/tests/unit/raa-document-contract.spec.ts apps/web/tests/unit/pauta-cancel-contract.spec.ts apps/web/tests/unit/pauta-cancel-metadata.spec.ts
       - uses: supabase/setup-cli@v1
         with:
           version: 2.99.0

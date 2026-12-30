@@ -361,6 +361,8 @@ assert acl=="t|t|t|t|f|f",("service audit ACL must match production; human raw I
 print("PASS disposable service audit ACL parity, anonymous and authenticated audit writes remain denied",flush=True)
 cancel_candidate=Path(__file__).resolve().parents[1]/"candidates"/"pedagogical_document_cancel_idempotent_v1.sql"
 subprocess.check_call(["psql",db,"-X","-v","ON_ERROR_STOP=1","-f",str(cancel_candidate)])
+metadata_candidate=cancel_candidate.with_name("pedagogical_document_cancel_metadata_v1.sql")
+subprocess.check_call(["psql",db,"-X","-v","ON_ERROR_STOP=1","-f",str(metadata_candidate)])
 sql("NOTIFY pgrst,'reload schema'")
 cancel_endpoint=route+"/cancel"
 def new_cancel_test_job():
@@ -371,18 +373,42 @@ def cancel_request(j,identity=cookie):
  return request_app(cancel_endpoint,identity,"POST",{"job_id":j})
 def saved_cancel(j):
  return sql(f"SELECT jsonb_build_object('status',status,'requested',cancel_requested_at,'processed',processed,'success',success_count,'failed',failed_count)::text FROM public.pautas_lote_jobs WHERE id='{j}'")
+def visible_job(j,expected):
+ # Real authenticated list and detail API must retain the authoritative
+ # cancellation field even though the storage status remains FAILED.
+ listed=json_result(request_app(route+"?escola_id="+school,cookie),200)
+ rec=next(x for x in listed["items"] if x["id"]==j)
+ detail=json_result(supa("/rest/v1/rpc/klasse_pedagogical_job_metadata_v1",{"p_school":school,"p_job":j,"p_offset":0},token,anon),200)["job"]
+ assert rec["status"]==detail["status"]==expected
+ assert "cancel_requested_at" in rec and rec["cancel_requested_at"]==detail["cancel_requested_at"]
+ return rec
+def browser_cancel(j,state):
+ subprocess.run(["node",os.path.join(os.environ["GITHUB_WORKSPACE"],"supabase/ops/tests/pauta_queue_e2e_cancelled_ui.mjs")],
+  input=json.dumps({"app":app,"school":school,"slug":scope[0]["slug"],"year":year,"job":j,"state":state,"cookie":cookie}),
+  text=True,check=True)
 denied(cancel_request(job)) # no cancellation of a genuinely successful export
 cancel_job=new_cancel_test_job()
+assert visible_job(cancel_job,"PROCESSING")["cancel_requested_at"] is None
 denied(cancel_request(cancel_job,""))
 denied(cancel_request(cancel_job,foreign_cookie))
 assert json_result(cancel_request(cancel_job),200)["status"]=="CANCELLED"
 saved=saved_cancel(cancel_job)
 assert json.loads(saved)["status"]=="FAILED" and json.loads(saved)["requested"]
+first_cancel=visible_job(cancel_job,"FAILED")
+assert first_cancel["cancel_requested_at"]==json.loads(saved)["requested"] and first_cancel["download_url"] is None
+denied(supa("/rest/v1/rpc/klasse_pedagogical_job_metadata_v1",{"p_school":school,"p_job":cancel_job,"p_offset":0},foreign_token,anon))
 assert json_result(cancel_request(cancel_job),200)["status"]=="CANCELLED" and saved_cancel(cancel_job)==saved
+assert visible_job(cancel_job,"FAILED")["cancel_requested_at"]==first_cancel["cancel_requested_at"]
 assert json_result(request_app(direct_endpoint,cookie,"POST",{"job_id":cancel_job,"escola_id":school}),200)=={"ok":True,"terminal":True,"status":"CANCELLED"}
 assert sql(f"SELECT count(*) FROM public.audit_logs WHERE entity_id='{cancel_job}' AND action='DOCUMENT_BATCH_CANCEL_REQUESTED'")=="1"
 assert sql(f"SELECT count(*) FROM public.audit_logs WHERE entity_id='{cancel_job}' AND action='DOCUMENT_BATCH_CANCELLED'")=="1"
-denied(request_app(route+"/reprocess",cookie,"POST",{"job_id":cancel_job}))
+retry=json_result(request_app(route+"/reprocess",cookie,"POST",{"job_id":cancel_job}),409)
+assert "Lote cancelado" in retry["error"]
+# The underlying RPC must also refuse to reopen a cancelled job.
+denied(supa("/rest/v1/rpc/klasse_pedagogical_document_job_action_v1",{"p_school":school,"p_job":cancel_job,"p_action":"reprocess"},token,anon))
+assert saved_cancel(cancel_job)==saved
+assert sql(f"SELECT count(*) FROM public.pautas_lote_itens WHERE job_id='{cancel_job}' AND status='FAILED'")==str(json.loads(saved)["failed"])
+browser_cancel(cancel_job,"CANCELLED")
 print("PASS queued DP cancellation finalizes once, returns CANCELLED on retry and process replay, preserves counters",flush=True)
 
 # Exercise the real claim/finish RPCs on a separate synthetic job. The cancel
@@ -395,6 +421,9 @@ assert json_result(supa("/rest/v1/rpc/pautas_lote_claim_item_v1",claim_args),200
 assert json_result(cancel_request(active_job),202)["status"]=="CANCEL_REQUESTED"
 pending=saved_cancel(active_job)
 assert json.loads(pending)["status"]=="PROCESSING" and json.loads(pending)["requested"]
+assert visible_job(active_job,"PROCESSING")["cancel_requested_at"]==json.loads(pending)["requested"]
+assert "Lote cancelado" in json_result(request_app(route+"/reprocess",cookie,"POST",{"job_id":active_job}),409)["error"]
+browser_cancel(active_job,"CANCEL_REQUESTED")
 assert json_result(cancel_request(active_job),202)["status"]=="CANCEL_REQUESTED" and saved_cancel(active_job)==pending
 assert sql(f"SELECT status||':'||worker_claim_id FROM public.pautas_lote_itens WHERE job_id='{active_job}' AND turma_id='{classes[0]}'")=="PROCESSING:"+run
 assert json_result(supa("/rest/v1/rpc/pautas_lote_claim_item_v1",{**claim_args,"p_turma_id":classes[1]}),200)["status"]=="SKIPPED"
@@ -403,6 +432,8 @@ assert json_result(request_app(direct_endpoint,cookie,"POST",{"job_id":active_jo
 assert json_result(cancel_request(active_job),200)["status"]=="CANCELLED"
 closed=json.loads(saved_cancel(active_job))
 assert closed["requested"]==json.loads(pending)["requested"] and closed["processed"]==2 and closed["failed"]==2
+assert visible_job(active_job,"FAILED")["cancel_requested_at"]==closed["requested"]
+assert "Lote cancelado" in json_result(request_app(route+"/reprocess",cookie,"POST",{"job_id":active_job}),409)["error"]
 assert sql(f"SELECT count(*) FROM public.audit_logs WHERE entity_id='{active_job}' AND action='DOCUMENT_BATCH_CANCEL_REQUESTED'")=="1"
 assert sql(f"SELECT count(*) FROM public.audit_logs WHERE entity_id='{active_job}' AND action='DOCUMENT_BATCH_CANCELLED'")=="1"
 assert json_result(supa("/rest/v1/rpc/pautas_lote_http_release_v1",{"p_job":active_job,"p_school":school,"p_lease":lease}),200) is True

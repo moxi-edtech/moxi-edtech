@@ -57,6 +57,7 @@ export async function POST(req: Request) {
       const original=await supabase.rpc("klasse_pedagogical_job_metadata_v1",{p_school:escolaId,p_job:parsed.data.job_id,p_offset:0})
       if(original.error)documentRpcError(original.error)
       if(!original.data?.job)return NextResponse.json({ok:false,error:"Lote não encontrado"},{status:404})
+      if(original.data.job.cancel_requested_at)return NextResponse.json({ok:false,error:"Lote cancelado ou com cancelamento solicitado. Não é possível reprocessá-lo."},{status:409})
       if(original.data.job.tipo==="certificado")await requireFeature("doc_qr_code",{requestedEscolaId:escolaId})
       await checkDirectRetry(escolaId,parsed.data.job_id,user.id,original.data.job.tipo);
       const {data,error}=await supabase.rpc("klasse_pedagogical_document_job_action_v1",{p_school:escolaId,p_job:parsed.data.job_id,p_action:"reprocess"})
