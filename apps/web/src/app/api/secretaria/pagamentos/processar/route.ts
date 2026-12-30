@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperationalReceiptSnapshot";
 import { resolveCheckoutOriginMatricula } from "@/lib/financeiro/checkout-origin";
 import { z } from "zod";
+import { fiscalCheckoutSchema, fiscalCheckoutRpc, fiscalCheckoutErrorStatus } from "@/lib/fiscal/providers/acquirer-checkout-schema";
 import { POST as processarPagamentoBalcao } from "../../balcao/pagamentos/route";
 import { requireRoleInSchool } from "@/lib/authz";
 import { recordAuditServer } from "@/lib/audit";
@@ -35,6 +36,7 @@ const legacyPayloadSchema = z.object({
     gateway_ref: z.string().nullable().optional(),
   }).optional(),
   itens: z.array(paymentItemSchema).min(1),
+  fiscal_checkout: fiscalCheckoutSchema.optional(),
 });
 
 type PaymentItem = z.infer<typeof paymentItemSchema>;
@@ -197,6 +199,11 @@ export async function POST(request: Request) {
   const itensPagamento = parsed.data.itens;
   const detalhes = parsed.data.detalhes ?? {};
   const requestId = request.headers.get("Idempotency-Key") ?? crypto.randomUUID();
+  const fiscal = parsed.data.fiscal_checkout;
+  const fiscalArgs = fiscal ? fiscalCheckoutRpc(fiscal) : null;
+  if (fiscal && (!fiscalArgs || process.env.FISCAL_ACQUIRER_SANDBOX !== "1" || requestId !== fiscal.checkoutKey)) {
+    return NextResponse.json({ ok: false, error: "Selecção fiscal indisponível ou inválida." }, { status: 400 });
+  }
   const metodo = parsed.data.metodo_pagamento === "kiwk" ? "kwik" : parsed.data.metodo_pagamento;
 
   // Preserve the canonical single-item route exactly. The batch RPC is only
@@ -216,6 +223,7 @@ export async function POST(request: Request) {
       headers: delegatedHeaders,
       body: JSON.stringify({
         aluno_id: parsed.data.aluno_id,
+        ...(fiscal ? { fiscal_checkout: fiscal } : {}),
         mensalidade_id: item.tipo === "mensalidade" ? item.id : undefined,
         valor: item.preco,
         metodo,
@@ -295,7 +303,7 @@ export async function POST(request: Request) {
   };
 
   const { data: batchData, error: batchError } = await (supabase as any).rpc(
-    "financeiro_registrar_pagamentos_secretaria_batch",
+    fiscalArgs ? "financeiro_registrar_pagamentos_fiscal_batch_sandbox" : "financeiro_registrar_pagamentos_secretaria_batch",
     {
       p_escola_id: escolaId,
       p_aluno_id: parsed.data.aluno_id,
@@ -306,10 +314,14 @@ export async function POST(request: Request) {
       p_evidence_url: emptyStringToNull(detalhes.evidencia_url),
       p_gateway_ref: emptyStringToNull(detalhes.gateway_ref),
       p_meta: baseMeta,
+      ...(fiscalArgs ?? {}),
     },
   );
 
   if (batchError) {
+    const fiscalStatus = fiscalCheckoutErrorStatus(batchError);
+    if (fiscalStatus) return NextResponse.json({ ok: false, code: "FISCAL_CHECKOUT_CONFLICT",
+      error: "Não foi possível confirmar a selecção fiscal. Retome o checkout original." }, { status: fiscalStatus });
     const conflict=archivedStudentConflictResponse(batchError,escolaId,"balcao.payment.batch");
     if(conflict)return conflict;
     console.error("[SECRETARIA-PAGAMENTOS-BATCH][RPC_ERROR]", {
@@ -342,6 +354,9 @@ export async function POST(request: Request) {
   }
 
   const pagamentos = Array.isArray(batch.pagamentos) ? batch.pagamentos : [];
+  if (!fiscal && pagamentos.some((row: unknown) => asRecord(asRecord(row).meta).fiscal_acquirer_intent_id)) {
+    return NextResponse.json({ ok: false, code: "IDEMPOTENCY_KEY_CONFLICT", error: "Retome o checkout fiscal original." }, { status: 409 });
+  }
   const ultimoPagamento = asRecord(batch.data);
   const idempotent = batch.idempotent === true;
 
