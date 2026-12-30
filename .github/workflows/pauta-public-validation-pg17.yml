@@ -79,7 +79,7 @@ jobs:
         working-directory: apps/web
         env:
           QR_PLAYWRIGHT_MODULE: ${{ runner.temp }}/qr-browser/node_modules/playwright
-        run: pnpm exec tsx tests/qa/pauta-qr-mobile.tsx "${{ runner.temp }}/pauta-qr-mobile"
+        run: pnpm exec tsx --tsconfig tests/qa/tsconfig.pauta-qr-mobile.json tests/qa/pauta-qr-mobile.tsx "${{ runner.temp }}/pauta-qr-mobile"
       - uses: actions/upload-artifact@v4
         with:
           name: pauta-qr-mobile-synthetic
