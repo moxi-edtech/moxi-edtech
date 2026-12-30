@@ -3,7 +3,8 @@ import type { FiscalDocument, FiscalDocumentReference, FiscalIssueRequest, Fisca
 
 /** In-memory sandbox fixture only. No network, real numbering, PDF or durable ledger. */
 export class MockFiscalProvider implements FiscalProvider {
-  readonly code = "mock" as const;
+  readonly code = "mock";
+  readonly displayName = "Simulador KLASSE";
   readonly environments = ["sandbox"] as const;
   readonly capabilities = ["issue", "lookup", "reconcile", "creditNote"] as const;
   private readonly operations = new Map<string, { fingerprint: string; operationId: string; document: FiscalDocument }>();

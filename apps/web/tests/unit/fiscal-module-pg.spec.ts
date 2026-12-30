@@ -3,8 +3,10 @@ import { after, before, test } from "node:test";
 import postgres from "postgres";
 import { MockFiscalProvider } from "../../src/lib/fiscal/providers/mock.adapter";
 import { createPostgresFiscalWorkStore } from "../../src/lib/fiscal/providers/postgres-work-store";
+import { createInstalledFiscalPlugs } from "../../src/lib/fiscal/providers/plugs";
 import { FiscalProviderRegistry } from "../../src/lib/fiscal/providers/registry";
 import { processFiscalSandboxBatch } from "../../src/lib/fiscal/providers/worker";
+import { createExamplePlug } from "./support/example-fiscal-plug";
 
 // Disposable PostgreSQL prepared by fiscal_module_pg17_run.sh --prepare-only. Never a hosted database.
 const url = process.env.FISCAL_MODULE_PG_URL;
@@ -87,4 +89,31 @@ test("a provider that repeats a document number does not stop the batch", { skip
   assert.equal((await documents(first)).length + (await documents(second)).length, 1);
   const [row] = await sql<{ code: string }[]>`select last_error_code as code from public.fiscal_operation_processing where status='reconcile'`;
   assert.equal(row.code, "PROVIDER_DOCUMENT_DUPLICATE");
+});
+
+test("installed adapters and the approved catalogue agree", { skip }, async () => {
+  const rows = await sql<{ code: string; display_name: string; capabilities: string[] }[]>`
+    select code, display_name, capabilities from public.fiscal_provider_plugs where state='sandbox' order by code`;
+  const installed = createInstalledFiscalPlugs();
+  assert.deepEqual(rows.map(r => r.code), installed.map(p => p.code).sort());
+  for (const row of rows) {
+    const plug = installed.find(p => p.code === row.code)!;
+    assert.equal(row.display_name, plug.displayName);
+    assert.deepEqual(row.capabilities.filter(c => !(plug.capabilities as readonly string[]).includes(c)), []);
+  }
+});
+
+test("another provider works with one adapter and one catalogue row", { skip }, async () => {
+  await sql`insert into public.fiscal_provider_plugs values('exemplo','Fornecedor Exemplo','sandbox','{issue,lookup,reconcile,pdf}')`;
+  await sql`update public.fiscal_provider_connections set status='disabled' where empresa_id=${empresa}::uuid`;
+  await sql`insert into public.fiscal_provider_connections(empresa_id,provider_code,environment,status) values(${empresa}::uuid,'exemplo','sandbox','active')`;
+  const payment = await pay(75);
+  const summary = await processFiscalSandboxBatch({
+    store: createPostgresFiscalWorkStore(worker, { creditNotes: true }), workerId: "module-it",
+    registry: new FiscalProviderRegistry([...createInstalledFiscalPlugs(), createExamplePlug()]),
+  });
+  assert.equal(summary.outcomes.issued, 1);
+  const [row] = await sql<{ provider_name: string; simulated: boolean }[]>`
+    select provider_name, simulated from public.fiscal_external_documents_sandbox where payment_id=${payment}::uuid`;
+  assert.deepEqual({ ...row }, { provider_name: "Fornecedor Exemplo", simulated: true });
 });

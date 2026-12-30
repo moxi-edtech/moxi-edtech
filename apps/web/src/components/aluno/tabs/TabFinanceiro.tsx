@@ -473,7 +473,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
         </section>
       </div>
 
-      {!loading && documentosFiscais !== undefined && <FiscalDocumentsSection documents={documentosFiscais} />}
+      {!loading && documentosFiscais !== undefined && <FiscalDocumentsSection documents={documentosFiscais} studentId={studentId} />}
 
       <section className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4">
         <div className="mb-4 flex items-center justify-between">

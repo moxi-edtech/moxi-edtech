@@ -144,7 +144,7 @@ BEGIN
     WHERE b.escola_id=p_payment.escola_id AND b.is_primary AND b.effective_to IS NULL AND b.effective_from<=current_date;
   IF NOT FOUND THEN RETURN 'not_applicable'; END IF;
   SELECT c.id INTO v_connection FROM public.fiscal_provider_connections c
-    WHERE c.empresa_id=v_empresa AND c.environment='sandbox' AND c.provider_code='mock' AND c.status='active'
+    WHERE c.empresa_id=v_empresa AND c.environment='sandbox' AND public.fiscal_provider_plug_ready(c.provider_code) AND c.status='active'
     FOR SHARE;
   IF NOT FOUND THEN RETURN 'not_applicable'; END IF;
   IF NOT public.fiscal_school_entitled_sandbox(p_payment.escola_id,(now() AT TIME ZONE 'Africa/Luanda')::date) THEN RETURN 'not_entitled'; END IF;

@@ -8,7 +8,7 @@ The KLASSE financial ledger remains authoritative for payments, tuition, balance
 
 ## Foundation
 
-Contract and explicit registry under apps/web/src/lib/fiscal/providers. No default provider, fallback, environment override or production activation. Mock is deterministic, in-memory and clearly simulated; its idempotency is only a fixture, not a durable guarantee or fiscal calculation. Unknown provider codes have no adapter. Optional lifecycle operations require declared and implemented capabilities. Monetary fields are decimal strings; authoritative precision, tax and rounding validation belongs to a later orchestrator. FT/FR/RC/NC/ND are proposed contract types, not a statement of legal applicability. Health is not certification.
+To connect a provider, follow [the plug guide](fiscal-plug-guide.md). Contract and explicit registry under apps/web/src/lib/fiscal/providers. No default provider, fallback, environment override or production activation. Mock is deterministic, in-memory and clearly simulated; its idempotency is only a fixture, not a durable guarantee or fiscal calculation. Unknown provider codes have no adapter. Optional lifecycle operations require declared and implemented capabilities. Monetary fields are decimal strings; authoritative precision, tax and rounding validation belongs to a later orchestrator. FT/FR/RC/NC/ND are proposed contract types, not a statement of legal applicability. Health is not certification.
 
 Run from apps/web: node --test --import tsx tests/unit/fiscal-provider-foundation.spec.ts
 

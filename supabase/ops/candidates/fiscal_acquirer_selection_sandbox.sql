@@ -1,5 +1,5 @@
 -- REVIEW CANDIDATE only. Not a migration. No payment or fiscal issuance is performed.
--- Requires an active mock connection and the same school role authority as payment.
+-- Requires an active connection on a ready plug and the same school role authority as payment.
 BEGIN;
 CREATE TABLE public.fiscal_acquirer_catalog_sandbox (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -53,7 +53,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.fiscal_escola_bindings b
     JOIN public.fiscal_provider_connections c ON c.empresa_id=b.empresa_id
     WHERE b.escola_id=p_escola AND b.is_primary AND b.effective_to IS NULL
-      AND b.effective_from<=current_date AND c.environment='sandbox' AND c.provider_code='mock' AND c.status='active'
+      AND b.effective_from<=current_date AND c.environment='sandbox' AND public.fiscal_provider_plug_ready(c.provider_code) AND c.status='active'
     FOR SHARE OF b,c)
   THEN RAISE EXCEPTION 'FISCAL_ACQUIRER_SANDBOX_DISABLED' USING ERRCODE='42501'; END IF;
   RETURN v_actor;

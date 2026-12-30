@@ -24,6 +24,8 @@ export type ReciboPagamentoCompactoProps = {
   titularConta?: string | null;
   iban?: string | null;
   kwikChave?: string | null;
+  /** Fiscal document of this payment. The receipt itself stays operational. */
+  notaFiscal?: string | null;
 };
 
 type CompactFieldProps = {
@@ -100,6 +102,7 @@ export default function ReciboPagamentoCompacto({
   titularConta = null,
   iban = null,
   kwikChave = null,
+  notaFiscal = null,
 }: ReciboPagamentoCompactoProps) {
   const classeCurso = `${classeNome}${cursoNome ? ` - ${cursoNome}` : ""}`;
   const emissao = emitidoEm || "—";
@@ -230,6 +233,12 @@ export default function ReciboPagamentoCompacto({
             <CompactField label="IBAN" value={iban || "—"} clamp="two" />
             <CompactField label="KWIK" value={kwikChave || "—"} />
           </div>
+        ) : null}
+
+        {notaFiscal ? (
+          <p className={`line-clamp-2 break-words border-b border-slate-200 px-4 py-2 text-[10px] font-medium text-slate-700 ${isUltraDensePrint ? "print:px-2.5 print:py-0.5 print:text-[7px]" : "print:px-3 print:py-1 print:text-[8px]"}`} title={notaFiscal}>
+            {notaFiscal}
+          </p>
         ) : null}
 
         <div className={`mt-auto grid grid-cols-2 gap-5 px-4 py-4 ${isUltraDensePrint ? "print:gap-3 print:px-2.5 print:py-1.5" : isPrintCompact ? "print:gap-3 print:px-3 print:py-1.5" : "print:px-3 print:py-2"}`}>

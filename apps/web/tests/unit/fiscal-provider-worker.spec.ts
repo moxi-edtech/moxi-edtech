@@ -9,7 +9,7 @@ import {
 } from "../../src/lib/fiscal/providers/worker";
 
 const connection: FiscalConnection = {
-  empresaId: "company-a", connectionId: "connection-a", providerCode: "mock", environment: "sandbox", status: "active",
+  empresaId: "company-a", connectionId: "connection-a", providerCode: "mock", environment: "sandbox", status: "active", approvedCapabilities: ["issue", "lookup", "reconcile", "creditNote"],
 };
 const payload = {
   issueDate: "2026-12-20", currency: "AOA", customer: { name: "Encarregado", nif: null },
@@ -50,7 +50,7 @@ function only(store: MemoryStore): FiscalCompletion {
 function failingProvider(behaviour: "throw" | "hang", calls: { issue: number; reconcile: number }): FiscalProvider {
   const fail = () => behaviour === "throw" ? Promise.reject(new Error("socket hang up")) : new Promise<never>(() => {});
   return {
-    code: "mock", environments: ["sandbox"], capabilities: ["issue", "lookup", "reconcile"],
+    code: "mock", displayName: "Teste", environments: ["sandbox"], capabilities: ["issue", "lookup", "reconcile"],
     async healthCheck() { return { available: true }; },
     issue() { calls.issue += 1; return fail(); },
     async getDocument() { return null; },
@@ -252,7 +252,7 @@ test("mismatched provider document is always unknown, in issue and reconcile mod
   for (const mode of ["issue", "reconcile"] as const) {
     for (const variant of variants) {
       const provider: FiscalProvider = {
-        code: "mock", environments: ["sandbox"], capabilities: ["issue", "reconcile"],
+        code: "mock", displayName: "Teste", environments: ["sandbox"], capabilities: ["issue", "lookup", "reconcile"],
         async healthCheck() { return { available: true }; },
         async issue() { return { status: "issued", document: variant }; },
         async reconcile() { return { status: "issued", document: variant }; },

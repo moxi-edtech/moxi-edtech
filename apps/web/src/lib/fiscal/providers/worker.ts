@@ -168,8 +168,8 @@ function fromIssueResult(
   switch (result.status) {
     case "issued": {
       const doc = result.document;
-      // Only the sandbox mock is supported by this worker. A mismatched response
-      // may still imply issuance: reconcile rather than marking failed or retrying.
+      // This worker only runs in sandbox, where no document of any plug has fiscal value: one that
+      // claims otherwise is not accepted. A mismatched response may still imply issuance: reconcile, never retry.
       if (!request || !doc || doc.simulated !== true ||
           !text(doc.externalDocumentId, 200) || !text(doc.documentNumber, 200) ||
           doc.documentType !== request.documentType || doc.currency !== request.currency ||

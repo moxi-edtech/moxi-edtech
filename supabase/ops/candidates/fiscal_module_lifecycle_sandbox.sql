@@ -13,6 +13,9 @@ CREATE TABLE public.fiscal_external_documents_sandbox (
   operation_id uuid PRIMARY KEY REFERENCES public.fiscal_operations(id) ON DELETE RESTRICT,
   empresa_id uuid NOT NULL,
   connection_id uuid NOT NULL,
+  -- Who issued it, as named on that day. What can still be done with it is asked of the plug.
+  provider_code text NOT NULL REFERENCES public.fiscal_provider_plugs(code) ON DELETE RESTRICT,
+  provider_name text NOT NULL,
   payment_id uuid REFERENCES public.pagamentos(id) ON DELETE RESTRICT,
   original_operation_id uuid REFERENCES public.fiscal_external_documents_sandbox(operation_id) ON DELETE RESTRICT,
   document_type text NOT NULL CHECK (document_type IN ('FT','FR','RC','NC','ND')),
@@ -48,7 +51,7 @@ CREATE TABLE public.fiscal_credit_notes_sandbox (
   payment_id uuid NOT NULL REFERENCES public.pagamentos(id) ON DELETE RESTRICT,
   reason text NOT NULL,
   state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','enqueued','not_required')),
-  blocked_code text CHECK (blocked_code IN ('ORIGINAL_UNRESOLVED','ORIGINAL_CONNECTION_INACTIVE')),
+  blocked_code text CHECK (blocked_code IN ('ORIGINAL_UNRESOLVED','ORIGINAL_CONNECTION_INACTIVE','PLUG_WITHOUT_CREDIT_NOTE')),
   credit_operation_id uuid UNIQUE REFERENCES public.fiscal_operations(id) ON DELETE RESTRICT,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -65,10 +68,11 @@ REVOKE ALL ON public.fiscal_external_documents_sandbox,public.fiscal_credit_note
 -- Recorded in the same transaction that marks the operation as succeeded.
 CREATE FUNCTION public.fiscal_external_document_record_sandbox() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE o public.fiscal_operations%ROWTYPE; v_provider text; v_total numeric; v_net numeric; v_payment uuid; v_original uuid;
+DECLARE o public.fiscal_operations%ROWTYPE; c record; v_total numeric; v_net numeric; v_payment uuid; v_original uuid;
 BEGIN
   SELECT * INTO STRICT o FROM public.fiscal_operations WHERE id=NEW.operation_id;
-  SELECT c.provider_code INTO STRICT v_provider FROM public.fiscal_provider_connections c WHERE c.id=NEW.connection_id;
+  SELECT x.provider_code,x.environment,g.display_name INTO STRICT c FROM public.fiscal_provider_connections x
+    JOIN public.fiscal_provider_plugs g ON g.code=x.provider_code WHERE x.id=NEW.connection_id;
   v_total:=(o.request_payload->>'expectedTotal')::numeric;
   -- Legacy simulated snapshots carry no tax split and were always zero-rated.
   v_net:=coalesce((o.request_payload->>'expectedNet')::numeric,v_total);
@@ -80,11 +84,13 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.fiscal_external_documents_sandbox d WHERE d.connection_id=NEW.connection_id
       AND (d.external_document_id=NEW.external_document_id OR (d.document_type=o.document_type AND d.document_number=NEW.document_number)))
   THEN RAISE EXCEPTION 'FISCAL_DOCUMENT_DUPLICATE' USING ERRCODE='23505'; END IF;
-  INSERT INTO public.fiscal_external_documents_sandbox(operation_id,empresa_id,connection_id,payment_id,original_operation_id,
+  INSERT INTO public.fiscal_external_documents_sandbox(operation_id,empresa_id,connection_id,provider_code,provider_name,payment_id,original_operation_id,
       document_type,document_number,external_document_id,issue_date,net_amount,tax_amount,total_amount,customer_name,customer_nif,lines,simulated)
-    VALUES(o.id,o.empresa_id,o.connection_id,v_payment,v_original,o.document_type,NEW.document_number,NEW.external_document_id,
+    VALUES(o.id,o.empresa_id,o.connection_id,c.provider_code,c.display_name,v_payment,v_original,o.document_type,NEW.document_number,NEW.external_document_id,
       (o.request_payload->>'issueDate')::date,v_net,v_total-v_net,v_total,
-      o.request_payload->'customer'->>'name',o.request_payload->'customer'->>'nif',o.request_payload->'lines',v_provider='mock');
+      o.request_payload->'customer'->>'name',o.request_payload->'customer'->>'nif',o.request_payload->'lines',
+      -- Decided by the environment, not by the plug: a partner's own sandbox has no fiscal value either.
+      c.environment<>'production');
   RETURN NULL;
 END $$;
 CREATE TRIGGER fiscal_external_document_record AFTER UPDATE OF status ON public.fiscal_operation_processing
@@ -96,11 +102,12 @@ CREATE TRIGGER fiscal_external_document_record AFTER UPDATE OF status ON public.
 --   original never reached the provider -> cancel it, no credit note is due;
 --   original failed                    -> nothing was issued, no credit note is due;
 --   original issued                    -> enqueue the NC on the SAME connection;
---   outcome unknown / connection off   -> stay pending with a visible reason.
+--   outcome unknown / connection off   -> stay pending with a visible reason;
+--   plug cannot issue credit notes     -> the same: a person must credit it at the provider.
 CREATE FUNCTION public.fiscal_credit_note_advance_one_sandbox(p_credit uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE n public.fiscal_credit_notes_sandbox%ROWTYPE; p public.fiscal_operation_processing%ROWTYPE;
-  o public.fiscal_operations%ROWTYPE; v_block text; v_op uuid;
+  o public.fiscal_operations%ROWTYPE; v_block text; v_op uuid; v_code text;
 BEGIN
   SELECT * INTO n FROM public.fiscal_credit_notes_sandbox WHERE id=p_credit FOR UPDATE;
   IF NOT FOUND OR n.state<>'pending' THEN RETURN n.state; END IF;
@@ -118,8 +125,10 @@ BEGIN
     RETURN 'not_required';
   ELSIF p.status<>'succeeded' THEN v_block:='ORIGINAL_UNRESOLVED';
   ELSE
-    PERFORM 1 FROM public.fiscal_provider_connections c WHERE c.id=o.connection_id AND c.status='active' FOR SHARE;
-    IF NOT FOUND THEN v_block:='ORIGINAL_CONNECTION_INACTIVE'; END IF;
+    SELECT c.provider_code INTO v_code FROM public.fiscal_provider_connections c
+      WHERE c.id=o.connection_id AND c.status='active' AND public.fiscal_provider_plug_ready(c.provider_code) FOR SHARE;
+    IF NOT FOUND THEN v_block:='ORIGINAL_CONNECTION_INACTIVE';
+    ELSIF NOT EXISTS (SELECT 1 FROM public.fiscal_provider_plugs g WHERE g.code=v_code AND 'creditNote'=ANY(g.capabilities)) THEN v_block:='PLUG_WITHOUT_CREDIT_NOTE'; END IF;
   END IF;
   IF v_block IS NOT NULL THEN
     UPDATE public.fiscal_credit_notes_sandbox SET blocked_code=v_block,updated_at=clock_timestamp() WHERE id=n.id;
@@ -211,11 +220,11 @@ BEGIN
       FROM (SELECT * FROM placed WHERE bucket NOT IN ('documented','pending') ORDER BY d,id LIMIT 50) x),'[]'::jsonb)) INTO report;
 
   -- Company documents are limited to the ones that came from this school's payments.
-  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.document_type,x.simulated),'[]'::jsonb) INTO docs FROM (
-    SELECT d.document_type,d.simulated,d.agt_status,count(*) AS count,to_char(sum(d.net_amount),'FM999999999999990.00') AS net,
+  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.provider_name,x.document_type,x.simulated),'[]'::jsonb) INTO docs FROM (
+    SELECT d.provider_name,d.document_type,d.simulated,d.agt_status,count(*) AS count,to_char(sum(d.net_amount),'FM999999999999990.00') AS net,
       to_char(sum(d.tax_amount),'FM999999999999990.00') AS tax,to_char(sum(d.total_amount),'FM999999999999990.00') AS total
     FROM public.fiscal_external_documents_sandbox d JOIN public.pagamentos p ON p.id=d.payment_id AND p.escola_id=p_escola
-    WHERE d.issue_date BETWEEN p_from AND p_to GROUP BY 1,2,3) x;
+    WHERE d.issue_date BETWEEN p_from AND p_to GROUP BY 1,2,3,4) x;
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at,x.id),'[]'::jsonb) INTO credits FROM (
     SELECT n.id,n.payment_id,n.blocked_code,n.created_at FROM public.fiscal_credit_notes_sandbox n
     JOIN public.pagamentos p ON p.id=n.payment_id AND p.escola_id=p_escola
@@ -223,9 +232,21 @@ BEGIN
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.action_id),'[]'::jsonb) INTO hist FROM (
     SELECT action_id,actor_id,created_at,request FROM public.fiscal_module_decisions_sandbox
     WHERE escola_id=p_escola ORDER BY created_at DESC,action_id LIMIT 20) x;
-  RETURN jsonb_build_object('empresa_id',e,'shared',shared,'entitlement',ent,'rules',rules,'report',report,
+  RETURN jsonb_build_object('empresa_id',e,'fiscal_active',public.fiscal_school_active_sandbox(p_escola),'shared',shared,'entitlement',ent,'rules',rules,'report',report,
     'documents',docs,'pending_credits',credits,'history',hist);
 END $$;
+
+-- The one answer to "does this school have fiscal active today": subscribed, bound to a company
+-- and connected to an approved plug. Same conditions as fiscal_payment_admit_sandbox. Shown to
+-- Super Admin only: schools and families just get the right document, with no mention of the
+-- module or of the provider behind it.
+CREATE FUNCTION public.fiscal_school_active_sandbox(p_escola uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  SELECT public.fiscal_school_entitled_sandbox(p_escola,(now() AT TIME ZONE 'Africa/Luanda')::date) AND EXISTS (
+    SELECT 1 FROM public.fiscal_escola_bindings b JOIN public.fiscal_provider_connections c ON c.empresa_id=b.empresa_id
+    WHERE b.escola_id=p_escola AND b.is_primary AND b.effective_to IS NULL AND b.effective_from<=current_date
+      AND c.environment='sandbox' AND c.status='active' AND public.fiscal_provider_plug_ready(c.provider_code))
+$$;
 
 -- Portal: same authority as individual documents. The purchaser may be a third party, so its
 -- name and NIF are never returned here, only whether the document has an identified purchaser.
@@ -236,24 +257,83 @@ BEGIN
   RETURN coalesce((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.issue_date DESC,x.id) FROM (
     SELECT d.operation_id AS id,d.payment_id,d.document_type,d.document_number,d.issue_date,
       to_char(d.total_amount,'FM999999999999990.00') AS total,d.simulated,d.agt_status,
+      'pdf'=ANY(g.capabilities) AS pdf_available,
       d.customer_nif IS NOT NULL AND d.customer_nif<>'999999999' AS identified_purchaser,
       EXISTS (SELECT 1 FROM public.fiscal_external_documents_sandbox nc WHERE nc.original_operation_id=d.operation_id) AS credited
     FROM public.fiscal_external_documents_sandbox d
+    JOIN public.fiscal_provider_plugs g ON g.code=d.provider_code
     JOIN public.pagamentos p ON p.id=d.payment_id AND p.escola_id=p_escola AND p.aluno_id=p_aluno
     ORDER BY d.issue_date DESC,d.operation_id LIMIT 50) x),'[]'::jsonb);
 END $$;
 
--- Official (non-simulated) external documents a native-only SAF-T would leave out.
-CREATE FUNCTION public.fiscal_saft_external_count_sandbox(p_empresa uuid,p_from date,p_to date) RETURNS bigint
+-- Where the official file of one document lives. It stays with the plug that issued the document,
+-- even after the school moved to another one. KLASSE never draws a replacement.
+CREATE FUNCTION public.fiscal_portal_document_source_sandbox(p_escola uuid,p_aluno uuid,p_document uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE r jsonb;
+BEGIN
+  PERFORM public._aluno_documento_autorizar(p_escola,p_aluno);
+  SELECT jsonb_build_object('empresa_id',c.empresa_id,'connection_id',c.id,'provider_code',c.provider_code,'environment',c.environment,
+      'status',c.status,'capabilities',g.capabilities,'external_document_id',d.external_document_id) INTO r
+    FROM public.fiscal_external_documents_sandbox d
+    JOIN public.fiscal_provider_connections c ON c.id=d.connection_id
+    JOIN public.fiscal_provider_plugs g ON g.code=c.provider_code
+    JOIN public.pagamentos p ON p.id=d.payment_id AND p.escola_id=p_escola AND p.aluno_id=p_aluno
+    WHERE d.operation_id=p_document;
+  IF r IS NULL THEN RAISE EXCEPTION 'FISCAL_DOCUMENT_NOT_FOUND' USING ERRCODE='P0002'; END IF;
+  RETURN r;
+END $$;
+
+-- What an operational receipt may say about its payments: which fiscal document exists or
+-- is still due. The receipt itself never becomes a fiscal document. Limited to 50 lines.
+CREATE FUNCTION public.fiscal_receipt_documents_sandbox(p_receipt uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE r record; ids text[];
+BEGIN
+  SELECT d.escola_id,d.aluno_id,d.mensalidade_id,d.dados_snapshot AS s INTO r FROM public.documentos_emitidos d WHERE d.id=p_receipt AND d.tipo::text='recibo';
+  IF NOT FOUND OR auth.uid() IS NULL THEN RAISE EXCEPTION 'FISCAL_RECEIPT_FORBIDDEN' USING ERRCODE='42501'; END IF;
+  IF public.user_has_role_in_school(r.escola_id,ARRAY['secretaria','financeiro','secretaria_financeiro','admin_financeiro',
+      'admin_secretaria','admin','admin_escola','staff_admin','diretor']) IS DISTINCT FROM true
+  THEN PERFORM public._aluno_documento_autorizar(r.escola_id,r.aluno_id); END IF;
+  -- One receipt can cover several payments; older ones only name the monthly fee.
+  SELECT array_agg(DISTINCT x) FILTER (WHERE x IS NOT NULL) INTO ids FROM (
+    SELECT r.s->>'pagamento_id' AS x
+    UNION ALL SELECT i->>'pagamento_id' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.s->'itens_pagamento')='array' THEN r.s->'itens_pagamento' ELSE '[]'::jsonb END) i) y;
+  RETURN coalesce((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.payment_id) FROM (
+      SELECT p.id AS payment_id,'FR' AS document_type,d.document_number,
+        coalesce(d.simulated,c.environment<>'production',true) AS simulated,
+        CASE WHEN d.operation_id IS NOT NULL THEN 'issued' WHEN w.status IN ('failed','dead') THEN 'not_issued' ELSE 'pending' END AS state,
+        EXISTS (SELECT 1 FROM public.fiscal_external_documents_sandbox nc WHERE nc.original_operation_id=o.id) AS credited
+      FROM public.pagamentos p
+      LEFT JOIN LATERAL (SELECT q.id,q.connection_id FROM public.fiscal_operations q WHERE q.source_id=p.id AND q.source_kind='payment'
+        AND q.document_type='FR' ORDER BY q.created_at DESC,q.id LIMIT 1) o ON true
+      LEFT JOIN public.fiscal_operation_processing w ON w.operation_id=o.id
+      LEFT JOIN public.fiscal_provider_connections c ON c.id=o.connection_id
+      LEFT JOIN public.fiscal_external_documents_sandbox d ON d.operation_id=o.id
+      WHERE p.escola_id=r.escola_id AND p.aluno_id=r.aluno_id
+        AND CASE WHEN ids IS NULL THEN p.mensalidade_id=r.mensalidade_id ELSE p.id::text=ANY(ids) END
+        -- A held payment is due a document too. One without any request simply has none to mention.
+        AND (o.id IS NOT NULL OR EXISTS (SELECT 1 FROM public.fiscal_held_payments_sandbox h WHERE h.payment_id=p.id AND h.closed_at IS NULL))
+      ORDER BY p.id LIMIT 50) x),'[]'::jsonb);
+END $$;
+
+-- Official external documents a native-only SAF-T would leave out, per issuer, and whether that
+-- plug can deliver its own file.
+CREATE FUNCTION public.fiscal_saft_external_issuers_sandbox(p_empresa uuid,p_from date,p_to date) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
-  SELECT count(*) FROM public.fiscal_external_documents_sandbox d
-  WHERE d.empresa_id=p_empresa AND d.issue_date BETWEEN p_from AND p_to AND NOT d.simulated
+  SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.provider_name),'[]'::jsonb) FROM (
+    SELECT g.display_name AS provider_name,count(*) AS documents,'saft'=ANY(g.capabilities) AS saft_available
+    FROM public.fiscal_external_documents_sandbox d JOIN public.fiscal_provider_plugs g ON g.code=d.provider_code
+    WHERE d.empresa_id=p_empresa AND d.issue_date BETWEEN p_from AND p_to AND NOT d.simulated
+    GROUP BY g.code) x
 $$;
 
-REVOKE ALL ON FUNCTION public.fiscal_external_document_record_sandbox(),public.fiscal_credit_note_advance_one_sandbox(uuid),
+REVOKE ALL ON FUNCTION public.fiscal_school_active_sandbox(uuid),public.fiscal_external_document_record_sandbox(),public.fiscal_credit_note_advance_one_sandbox(uuid),
   public.fiscal_payment_void_sandbox(),public.fiscal_credit_notes_advance_sandbox(integer),
   public.fiscal_module_read_sandbox(uuid,date,date),public.fiscal_portal_documents_sandbox(uuid,uuid),
-  public.fiscal_saft_external_count_sandbox(uuid,date,date) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.fiscal_credit_notes_advance_sandbox(integer),public.fiscal_saft_external_count_sandbox(uuid,date,date) TO service_role;
-GRANT EXECUTE ON FUNCTION public.fiscal_module_read_sandbox(uuid,date,date),public.fiscal_portal_documents_sandbox(uuid,uuid) TO authenticated;
+  public.fiscal_portal_document_source_sandbox(uuid,uuid,uuid),public.fiscal_receipt_documents_sandbox(uuid),
+  public.fiscal_saft_external_issuers_sandbox(uuid,date,date) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.fiscal_credit_notes_advance_sandbox(integer),public.fiscal_saft_external_issuers_sandbox(uuid,date,date) TO service_role;
+GRANT EXECUTE ON FUNCTION public.fiscal_module_read_sandbox(uuid,date,date),public.fiscal_portal_documents_sandbox(uuid,uuid),
+  public.fiscal_portal_document_source_sandbox(uuid,uuid,uuid),public.fiscal_receipt_documents_sandbox(uuid) TO authenticated;
 COMMIT;

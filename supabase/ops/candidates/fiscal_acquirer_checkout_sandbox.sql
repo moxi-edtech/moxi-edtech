@@ -51,7 +51,7 @@ BEGIN
  SELECT b.empresa_id,c.id INTO STRICT v_empresa,v_connection
  FROM public.fiscal_escola_bindings b JOIN public.fiscal_provider_connections c ON c.empresa_id=b.empresa_id
  WHERE b.escola_id=p_escola AND b.is_primary AND b.effective_to IS NULL AND b.effective_from<=current_date
- AND c.environment='sandbox' AND c.provider_code='mock' AND c.status='active';
+ AND c.environment='sandbox' AND public.fiscal_provider_plug_ready(c.provider_code) AND c.status='active';
  i:=public.fiscal_acquirer_capture_sandbox(p_escola,p_aluno,p_checkout,
     p_selection->>'role',(p_selection->>'existing_id')::uuid,p_selection->>'kind',
     p_selection->>'name',p_selection->>'nif',coalesce((p_selection->>'save_default')::boolean,false));
@@ -202,7 +202,7 @@ BEGIN
   -- Same lock as admission: a disable in flight is waited for, then re-checked.
   SELECT c.id INTO v_connection
   FROM public.fiscal_provider_connections c
-  WHERE c.empresa_id = v_empresa AND c.environment = 'sandbox' AND c.provider_code = 'mock' AND c.status = 'active'
+  WHERE c.empresa_id = v_empresa AND c.environment = 'sandbox' AND public.fiscal_provider_plug_ready(c.provider_code) AND c.status = 'active'
   FOR SHARE;
   IF NOT FOUND THEN
     RETURN NULL;

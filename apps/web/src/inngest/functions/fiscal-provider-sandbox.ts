@@ -1,17 +1,16 @@
 import postgres from "postgres";
 
 import { inngest } from "@/inngest/client";
-import { MockFiscalProvider } from "@/lib/fiscal/providers/mock.adapter";
+import { createFiscalPlugRegistry } from "@/lib/fiscal/providers/plugs";
 import { createPostgresFiscalWorkStore } from "@/lib/fiscal/providers/postgres-work-store";
-import { FiscalProviderRegistry } from "@/lib/fiscal/providers/registry";
 import { processFiscalSandboxBatch } from "@/lib/fiscal/providers/worker";
 
 export const FISCAL_PROVIDER_SANDBOX_EVENT = "fiscal/provider-sandbox.requested";
 export const fiscalProviderSandboxEnabled = () => process.env.FISCAL_PROVIDER_WORKER_SANDBOX === "1";
 
 /**
- * One bounded batch, only when a Super Admin asks for it. There is deliberately no cron, and the
- * registry holds only the simulator: a certified provider needs its own homologated adapter.
+ * One bounded batch, only when a Super Admin asks for it. There is deliberately no cron, and it
+ * serves whatever plugs are installed, in sandbox only.
  */
 export const fiscalProviderSandbox = inngest.createFunction(
   {
@@ -33,7 +32,7 @@ export const fiscalProviderSandbox = inngest.createFunction(
         if (session.role !== "service_role") throw new Error("FISCAL_WORKER_ROLE_INVALID");
         const summary = await processFiscalSandboxBatch({
           store: createPostgresFiscalWorkStore(sql, { creditNotes: true }),
-          registry: new FiscalProviderRegistry([new MockFiscalProvider()]),
+          registry: createFiscalPlugRegistry(),
           workerId: `inngest:${runId}`,
         });
         return { ok: true, ...summary };

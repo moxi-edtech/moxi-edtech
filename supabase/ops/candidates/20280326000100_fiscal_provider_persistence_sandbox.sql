@@ -1,22 +1,66 @@
 BEGIN;
 
+-- Catalogue of provider plugs, and the ONLY place where this database names a provider.
+-- To connect one: ship its adapter, then set its reviewed row here to 'sandbox' with the
+-- capabilities it proved. There is deliberately no state for production and no writer: neither
+-- the backend nor a Super Admin can approve a provider at run time. The native engine is not a
+-- plug: it keeps its own signed ledger.
+CREATE TABLE public.fiscal_provider_plugs (
+  code text PRIMARY KEY CHECK (code ~ '^[a-z][a-z0-9_]{1,31}$' AND code <> 'native'),
+  display_name text NOT NULL CHECK (display_name = btrim(display_name) AND char_length(display_name) BETWEEN 1 AND 80),
+  state text NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','sandbox')),
+  capabilities text[] NOT NULL DEFAULT '{}'
+    CHECK (capabilities <@ ARRAY['issue','lookup','reconcile','creditNote','cancel','pdf','saft'] AND array_position(capabilities,NULL) IS NULL),
+  -- Without these three an uncertain issue could never be settled.
+  CHECK (state = 'draft' OR capabilities @> ARRAY['issue','lookup','reconcile'])
+);
+INSERT INTO public.fiscal_provider_plugs(code,display_name,state,capabilities) VALUES
+  ('mock','Simulador KLASSE','sandbox',ARRAY['issue','lookup','reconcile','creditNote']),
+  ('ulemo','Ulemo','draft','{}'),
+  ('vero','Vero','draft','{}');
+ALTER TABLE public.fiscal_provider_plugs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.fiscal_provider_plugs FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.fiscal_provider_plugs TO service_role;
+
+CREATE FUNCTION public.fiscal_provider_plug_ready(p_code text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog AS $$
+  SELECT EXISTS (SELECT 1 FROM public.fiscal_provider_plugs p WHERE p.code = p_code AND p.state = 'sandbox')
+$$;
+REVOKE ALL ON FUNCTION public.fiscal_provider_plug_ready(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fiscal_provider_plug_ready(text) TO service_role;
+
 -- Foundation only. No production connection can be activated by this migration.
 CREATE TABLE public.fiscal_provider_connections (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   empresa_id uuid NOT NULL REFERENCES public.fiscal_empresas(id) ON DELETE RESTRICT,
-  provider_code text NOT NULL CHECK (provider_code IN ('mock','ulemo','vero','native')),
+  provider_code text NOT NULL REFERENCES public.fiscal_provider_plugs(code) ON UPDATE RESTRICT ON DELETE RESTRICT,
   environment text NOT NULL CHECK (environment IN ('sandbox','production')),
   status text NOT NULL DEFAULT 'disabled' CHECK (status IN ('disabled','active')),
   external_company_id text CHECK (external_company_id IS NULL OR btrim(external_company_id) <> ''),
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (empresa_id,id),
-  CHECK (status = 'disabled' OR (environment = 'sandbox' AND provider_code = 'mock'))
+  CHECK (status = 'disabled' OR environment = 'sandbox')
 );
 CREATE UNIQUE INDEX fiscal_provider_one_active_per_environment
   ON public.fiscal_provider_connections (empresa_id,environment) WHERE status = 'active';
 
+-- A CHECK cannot read the catalogue. A draft plug can be prepared, never activated.
+CREATE FUNCTION public.fiscal_provider_connection_plug_guard()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
+BEGIN
+  IF NOT public.fiscal_provider_plug_ready(NEW.provider_code) THEN
+    RAISE EXCEPTION 'FISCAL_PLUG_NOT_READY' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER fiscal_provider_connection_plug_guard BEFORE INSERT OR UPDATE OF status ON public.fiscal_provider_connections
+FOR EACH ROW WHEN (NEW.status = 'active') EXECUTE FUNCTION public.fiscal_provider_connection_plug_guard();
+REVOKE ALL ON FUNCTION public.fiscal_provider_connection_plug_guard() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fiscal_provider_connection_plug_guard() TO service_role;
+
 -- The immutable request IS the outbox entry, avoiding a second queue that can drift.
--- Only sandbox mock work is admitted; worker and production state transitions are later gates.
+-- Only sandbox work on a ready plug is admitted; worker and production state transitions are later gates.
 CREATE TABLE public.fiscal_operations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   empresa_id uuid NOT NULL,
@@ -54,7 +98,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog A
 BEGIN
   PERFORM 1 FROM public.fiscal_provider_connections c
   WHERE c.empresa_id = NEW.empresa_id AND c.id = NEW.connection_id
-    AND c.status = 'active' AND c.environment = 'sandbox' AND c.provider_code = 'mock'
+    AND c.status = 'active' AND c.environment = 'sandbox' AND public.fiscal_provider_plug_ready(c.provider_code)
   FOR SHARE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'FISCAL_SANDBOX_CONNECTION_REQUIRED' USING ERRCODE = '23514';

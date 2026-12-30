@@ -23,6 +23,7 @@ BEGIN
  r2:=public.fiscal_provider_admin_command_sandbox(s,k,'create','mock',NULL,NULL,'Create local mock');
  IF r IS DISTINCT FROM r2 THEN RAISE EXCEPTION 'replay changed'; END IF;
  c:=(r->>'connection_id')::uuid;
+ BEGIN PERFORM public.fiscal_provider_admin_command_sandbox(s,gen_random_uuid(),'create','inexistente',NULL,NULL,'Unknown provider'); RAISE EXCEPTION 'unknown provider accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM public.fiscal_provider_admin_command_sandbox(s,k,'create','vero',NULL,NULL,'Create local mock'); RAISE EXCEPTION 'replay changed provider'; EXCEPTION WHEN unique_violation THEN NULL; END;
  BEGIN PERFORM public.fiscal_provider_admin_command_sandbox(s,gen_random_uuid(),'activate',NULL,c,NULL,'Activate untested'); RAISE EXCEPTION 'untested activated'; EXCEPTION WHEN check_violation THEN NULL; END;
  PERFORM public.fiscal_provider_admin_command_sandbox(s,gen_random_uuid(),'test',NULL,c,NULL,'Test local mock');

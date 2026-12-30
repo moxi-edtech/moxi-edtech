@@ -213,7 +213,7 @@ async function assertNativeSaftComplete(
   supabase: ReturnType<typeof getSupabaseAdmin>,
   exportRow: Pick<FiscalSaftExportRow, "empresa_id" | "periodo_inicio" | "periodo_fim">
 ) {
-  const { data, error } = await (supabase as any).rpc("fiscal_saft_external_count_sandbox", {
+  const { data, error } = await (supabase as any).rpc("fiscal_saft_external_issuers_sandbox", {
     p_empresa: exportRow.empresa_id,
     p_from: exportRow.periodo_inicio,
     p_to: exportRow.periodo_fim,
@@ -221,8 +221,10 @@ async function assertNativeSaftComplete(
   // The external catalogue is not installed: every document is native.
   if (error?.code === "PGRST202") return;
   if (error) throw new Error("FISCAL_SAFT_COMPLETUDE_INDETERMINADA: não foi possível verificar documentos externos.");
-  if (Number(data) > 0) {
-    throw new Error("FISCAL_SAFT_INCOMPLETO: há documentos emitidos por fornecedor externo neste período. Exporte o SAF-T no fornecedor.");
+  const issuers = data as { provider_name: string; documents: number; saft_available: boolean }[];
+  if (issuers.length > 0) {
+    const names = issuers.map(i => `${i.provider_name} (${i.documents}${i.saft_available ? "" : ", sem exportação SAF-T aprovada"})`).join("; ");
+    throw new Error(`FISCAL_SAFT_INCOMPLETO: há documentos deste período emitidos por outro fornecedor: ${names}. Obtenha o SAF-T junto de quem os emitiu.`);
   }
 }
 

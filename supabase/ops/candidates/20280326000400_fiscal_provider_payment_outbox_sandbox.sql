@@ -2,8 +2,8 @@ BEGIN;
 
 -- Atomic payment -> fiscal outbox, sandbox only (approved: trigger on pagamentos).
 -- When a payment becomes 'settled', the same transaction enqueues one FR request, but
--- only if the school's primary active fiscal company has an active sandbox mock
--- connection. Every other school is unaffected apart from one indexed lookup on settle.
+-- only if the school's primary active fiscal company has an active sandbox
+-- connection on a ready plug. Every other school is unaffected apart from one indexed lookup on settle.
 -- No payment column, constraint, writer or existing trigger changes; the native fiscal
 -- adapter keeps running as today (sandbox documents are simulated). Existing settled
 -- payments are not backfilled. Tax/exemption mapping and the payer identity are
@@ -30,7 +30,7 @@ BEGIN
   -- Same lock as admission: a disable in flight is waited for, then re-checked.
   SELECT c.id INTO v_connection
   FROM public.fiscal_provider_connections c
-  WHERE c.empresa_id = v_empresa AND c.environment = 'sandbox' AND c.provider_code = 'mock' AND c.status = 'active'
+  WHERE c.empresa_id = v_empresa AND c.environment = 'sandbox' AND public.fiscal_provider_plug_ready(c.provider_code) AND c.status = 'active'
   FOR SHARE;
   IF NOT FOUND THEN
     RETURN NULL;

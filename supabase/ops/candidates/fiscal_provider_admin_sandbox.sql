@@ -50,11 +50,12 @@ CREATE TRIGGER fiscal_provider_admin_binding_guard_sandbox BEFORE INSERT OR UPDA
 
 CREATE FUNCTION public.fiscal_provider_admin_read_sandbox(p_escola uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
-DECLARE e uuid; shared boolean; managed uuid; conns jsonb; counts jsonb; history jsonb;
+DECLARE e uuid; shared boolean; managed uuid; conns jsonb; counts jsonb; history jsonb; plugs jsonb;
 BEGIN
  IF auth.uid() IS NULL OR NOT coalesce(public.is_super_admin(),false) THEN RAISE EXCEPTION 'FISCAL_ADMIN_FORBIDDEN' USING ERRCODE='42501'; END IF;
  SELECT b.empresa_id INTO e FROM public.fiscal_escola_bindings b WHERE b.escola_id=p_escola AND b.is_primary AND b.effective_to IS NULL AND b.effective_from<=current_date;
- IF e IS NULL THEN RETURN jsonb_build_object('empresa_id',NULL,'connections','[]'::jsonb,'counts','{}'::jsonb,'history','[]'::jsonb,'shared',false); END IF;
+ SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.display_name,p.code),'[]'::jsonb) INTO plugs FROM public.fiscal_provider_plugs p;
+ IF e IS NULL THEN RETURN jsonb_build_object('plugs',plugs,'empresa_id',NULL,'connections','[]'::jsonb,'counts','{}'::jsonb,'history','[]'::jsonb,'shared',false); END IF;
  SELECT EXISTS(SELECT 1 FROM public.fiscal_escola_bindings b WHERE b.empresa_id=e AND b.is_primary AND b.effective_to IS NULL AND b.escola_id<>p_escola) INTO shared;
  SELECT s.escola_id INTO managed FROM public.fiscal_provider_admin_scope_sandbox s WHERE s.empresa_id=e;
  shared:=shared OR (managed IS NOT NULL AND managed<>p_escola);
@@ -69,7 +70,7 @@ BEGIN
  SELECT a.action_id,a.actor_id,a.created_at,a.request,a.result FROM public.fiscal_provider_admin_actions_sandbox a
  WHERE a.escola_id=p_escola AND a.empresa_id=e ORDER BY a.created_at DESC,a.action_id DESC LIMIT 20) x;
  -- Shared companies may be inspected by Super Admin, never manipulated by this per-school UI.
- RETURN jsonb_build_object('empresa_id',e,'shared',shared,'connections',conns,'counts',counts,'history',history);
+ RETURN jsonb_build_object('plugs',plugs,'empresa_id',e,'shared',shared,'connections',conns,'counts',counts,'history',history);
 END $$;
 
 CREATE FUNCTION public.fiscal_provider_admin_command_sandbox(p_escola uuid,p_key uuid,p_action text,p_provider text,
@@ -81,9 +82,11 @@ BEGIN
  IF a IS NULL OR NOT coalesce(public.is_super_admin(),false) THEN RAISE EXCEPTION 'FISCAL_ADMIN_FORBIDDEN' USING ERRCODE='42501'; END IF;
  IF p_key IS NULL OR p_escola IS NULL OR p_action IS NULL OR p_action NOT IN ('create','test','activate','disable')
  OR length(btrim(coalesce(p_reason,''))) NOT BETWEEN 10 AND 500
- OR (p_action='create' AND (p_provider IS NULL OR p_provider NOT IN ('mock','ulemo','vero') OR p_connection IS NOT NULL))
+ OR (p_action='create' AND (p_provider IS NULL OR p_connection IS NOT NULL))
  OR (p_action<>'create' AND (p_connection IS NULL OR p_provider IS NOT NULL))
  THEN RAISE EXCEPTION 'FISCAL_ADMIN_INVALID' USING ERRCODE='22023'; END IF;
+ IF p_action='create' AND NOT EXISTS(SELECT 1 FROM public.fiscal_provider_plugs p WHERE p.code=p_provider)
+ THEN RAISE EXCEPTION 'FISCAL_ADMIN_PLUG_UNKNOWN' USING ERRCODE='22023'; END IF;
  req:=jsonb_build_object('action',p_action,'provider',p_provider,'connection_id',p_connection,'expected_active',p_expected_active,'reason',btrim(p_reason));
  -- Global binding lock only for explicit admin actions, not for reads or payments.
  -- Serializes management and native binding writes, including concurrent insertions.
@@ -113,7 +116,7 @@ BEGIN
   SELECT * INTO target FROM public.fiscal_provider_connections WHERE id=p_connection AND empresa_id=e AND environment='sandbox';
   IF NOT FOUND THEN RAISE EXCEPTION 'FISCAL_ADMIN_CONNECTION_SCOPE' USING ERRCODE='42501'; END IF;
   new_id:=target.id;
-  IF p_action IN ('test','activate') AND target.provider_code<>'mock' THEN RAISE EXCEPTION 'FISCAL_ADMIN_ADAPTER_UNAVAILABLE' USING ERRCODE='23514'; END IF;
+  IF p_action IN ('test','activate') AND NOT public.fiscal_provider_plug_ready(target.provider_code) THEN RAISE EXCEPTION 'FISCAL_ADMIN_ADAPTER_UNAVAILABLE' USING ERRCODE='23514'; END IF;
   IF p_action='activate' THEN
    IF NOT EXISTS(SELECT 1 FROM public.fiscal_provider_admin_actions_sandbox x WHERE x.empresa_id=e AND x.request->>'action'='test' AND x.result->>'connection_id'=new_id::text)
    THEN RAISE EXCEPTION 'FISCAL_ADMIN_TEST_REQUIRED' USING ERRCODE='23514'; END IF;
@@ -130,7 +133,7 @@ BEGIN
  END IF;
  result:=jsonb_build_object('connection_id',new_id,'previous_active',active_id,'active_connection_id',
  CASE WHEN p_action='activate' THEN new_id WHEN p_action='disable' THEN NULL ELSE active_id END,
- 'test_kind',CASE WHEN p_action='test' THEN 'local_mock_configuration' ELSE NULL END);
+ 'test_kind',CASE WHEN p_action='test' THEN 'plug_health' ELSE NULL END);
  INSERT INTO public.fiscal_provider_admin_actions_sandbox(action_id,actor_id,escola_id,empresa_id,request,result) VALUES(p_key,a,p_escola,e,req,result);
  RETURN result;
 END $$;

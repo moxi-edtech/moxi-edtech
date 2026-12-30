@@ -142,7 +142,7 @@ BEGIN
     FROM public.fiscal_operation_processing p
     JOIN public.fiscal_provider_connections c
       ON c.empresa_id = p.empresa_id AND c.id = p.connection_id
-    WHERE c.status = 'active' AND c.environment = 'sandbox' AND c.provider_code = 'mock'
+    WHERE c.status = 'active' AND c.environment = 'sandbox' AND public.fiscal_provider_plug_ready(c.provider_code)
       AND ((p.status IN ('queued','retry','reconcile') AND p.next_attempt_at <= now())
         OR (p.status = 'leased' AND p.lease_expires_at <= now() AND p.attempts < c_max_attempts))
     ORDER BY p.next_attempt_at, p.operation_id

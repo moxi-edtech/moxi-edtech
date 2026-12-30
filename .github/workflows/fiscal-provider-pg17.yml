@@ -26,6 +26,9 @@ on:
       - 'apps/web/src/components/fiscal/AcquirerSelectionField.tsx'
       - 'apps/web/src/lib/fiscal/providers/**'
       - 'apps/web/tests/unit/fiscal-provider-*.spec.ts'
+      - 'apps/web/tests/unit/support/*fiscal-plug*.ts'
+      - 'apps/web/src/lib/fiscal/receiptFiscalNote*.ts'
+      - 'apps/web/src/app/api/aluno/financeiro/fiscal/**'
       - '.github/workflows/fiscal-provider-pg17.yml'
   workflow_dispatch:
 permissions:
@@ -155,6 +158,7 @@ jobs:
           cd apps/web
           node --test --import tsx \
             tests/unit/fiscal-provider-foundation.spec.ts \
+            tests/unit/fiscal-provider-plugs.spec.ts \
             tests/unit/fiscal-provider-worker.spec.ts \
             tests/unit/fiscal-provider-acquirer-selection.spec.ts \
             tests/unit/fiscal-provider-dead-resolution.spec.ts \

@@ -4,7 +4,7 @@ import { FiscalProviderRegistry, FiscalResolutionError } from "../../src/lib/fis
 import { MockFiscalProvider } from "../../src/lib/fiscal/providers/mock.adapter";
 import type { FiscalConnection, FiscalIssueRequest } from "../../src/lib/fiscal/providers/types";
 
-const connection: FiscalConnection = { empresaId: "company-a", connectionId: "connection-a", providerCode: "mock", environment: "sandbox", status: "active" };
+const connection: FiscalConnection = { empresaId: "company-a", connectionId: "connection-a", providerCode: "mock", environment: "sandbox", status: "active", approvedCapabilities: ["issue", "lookup", "reconcile", "creditNote"] };
 const input = { empresaId: connection.empresaId, connectionId: connection.connectionId, environment: "sandbox", capability: "issue", connection } as const;
 const request: FiscalIssueRequest = {
   operationId: "op-1", idempotencyKey: "key-1", documentType: "FR", issueDate: "2026-11-24", currency: "AOA",

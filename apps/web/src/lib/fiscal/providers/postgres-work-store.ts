@@ -1,6 +1,6 @@
 import type postgres from "postgres";
 
-import type { FiscalConnection, FiscalEnvironment, FiscalProviderCode } from "./types";
+import type { FiscalCapability, FiscalConnection, FiscalEnvironment, FiscalProviderCode } from "./types";
 import {
   FiscalDocumentDuplicateError, FiscalLeaseFencedError, parseSandboxIssueRequest,
   type FiscalCompletion, type FiscalLease, type FiscalWorkItem, type FiscalWorkMode, type FiscalWorkStore,
@@ -25,6 +25,7 @@ type WorkRow = {
   provider_code: FiscalProviderCode;
   environment: FiscalEnvironment;
   status: "disabled" | "active";
+  capabilities: FiscalCapability[];
 };
 
 function isFenced(error: unknown): boolean {
@@ -75,10 +76,11 @@ export function createPostgresFiscalWorkStore(
     async load(lease): Promise<FiscalWorkItem> {
       const [row] = await sql<WorkRow[]>`
         select o.id as operation_id, o.idempotency_key, o.document_type, o.request_payload,
-               c.empresa_id, c.id as connection_id, c.provider_code, c.environment, c.status
+               c.empresa_id, c.id as connection_id, c.provider_code, c.environment, c.status, g.capabilities
         from public.fiscal_operations o
         join public.fiscal_provider_connections c
           on c.empresa_id = o.empresa_id and c.id = o.connection_id
+        join public.fiscal_provider_plugs g on g.code = c.provider_code
         where o.id = ${lease.operationId}::uuid
           and o.empresa_id = ${lease.empresaId}::uuid
           and o.connection_id = ${lease.connectionId}::uuid
@@ -90,6 +92,7 @@ export function createPostgresFiscalWorkStore(
         environment: row.environment,
         providerCode: row.provider_code,
         status: row.status,
+        approvedCapabilities: row.capabilities,
       };
       const request = parseSandboxIssueRequest({
         operationId: row.operation_id,

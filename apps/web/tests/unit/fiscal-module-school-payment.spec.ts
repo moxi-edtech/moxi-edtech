@@ -52,7 +52,7 @@ test("incoherent amounts, tax treatment, shape or document type are refused", ()
   for (const [name, payload, type] of bad) assert.equal(parse(payload, type), null, name);
 });
 
-const connection: FiscalConnection = { empresaId: "e", connectionId: "c", providerCode: "mock", environment: "sandbox", status: "active" };
+const connection: FiscalConnection = { empresaId: "e", connectionId: "c", providerCode: "mock", environment: "sandbox", status: "active", approvedCapabilities: ["issue", "lookup", "reconcile", "creditNote"] };
 const lease: FiscalLease = { operationId: "op-1", empresaId: "e", connectionId: "c", mode: "issue", fencingToken: "1", attempt: 1 };
 async function run(provider: FiscalProvider) {
   const completed: FiscalCompletion[] = [];
@@ -83,7 +83,7 @@ test("a credit note uses the provider's credit operation, never plain issue", as
 test("a provider without credit notes is not called and nothing is recorded as issued", async () => {
   let issued = 0;
   const [completion] = await run({
-    code: "mock", environments: ["sandbox"], capabilities: ["issue", "reconcile"],
+    code: "mock", displayName: "Teste", environments: ["sandbox"], capabilities: ["issue", "lookup", "reconcile"],
     async healthCheck() { return { available: true }; },
     async issue() { issued += 1; return { status: "unknown", operationId: "op-1" }; },
     async getDocument() { return null; },

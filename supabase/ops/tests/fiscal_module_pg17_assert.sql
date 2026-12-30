@@ -52,10 +52,11 @@ BEGIN
   FOR f IN SELECT p.oid,p.proname FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname IN (
       'fiscal_native_issuer_guard_sandbox','fiscal_external_issuer_lock_sandbox','fiscal_school_entitled_sandbox','fiscal_operation_entitlement_guard_sandbox',
       'fiscal_payment_admit_sandbox','fiscal_module_command_sandbox','fiscal_external_document_record_sandbox','fiscal_credit_note_advance_one_sandbox',
-      'fiscal_payment_void_sandbox','fiscal_credit_notes_advance_sandbox','fiscal_module_read_sandbox','fiscal_portal_documents_sandbox','fiscal_saft_external_count_sandbox') LOOP
+      'fiscal_payment_void_sandbox','fiscal_credit_notes_advance_sandbox','fiscal_module_read_sandbox','fiscal_portal_documents_sandbox','fiscal_saft_external_issuers_sandbox',
+      'fiscal_school_active_sandbox','fiscal_portal_document_source_sandbox','fiscal_receipt_documents_sandbox') LOOP
     PERFORM public.t_ok(NOT has_function_privilege('anon',f.oid,'EXECUTE'),'anon can call '||f.proname);
-    PERFORM public.t_ok(has_function_privilege('authenticated',f.oid,'EXECUTE')=(f.proname IN ('fiscal_module_command_sandbox','fiscal_module_read_sandbox','fiscal_portal_documents_sandbox')),'authenticated grant '||f.proname);
-    PERFORM public.t_ok(has_function_privilege('service_role',f.oid,'EXECUTE')=(f.proname IN ('fiscal_credit_notes_advance_sandbox','fiscal_saft_external_count_sandbox')),'service_role grant '||f.proname);
+    PERFORM public.t_ok(has_function_privilege('authenticated',f.oid,'EXECUTE')=(f.proname IN ('fiscal_module_command_sandbox','fiscal_module_read_sandbox','fiscal_portal_documents_sandbox','fiscal_portal_document_source_sandbox','fiscal_receipt_documents_sandbox')),'authenticated grant '||f.proname);
+    PERFORM public.t_ok(has_function_privilege('service_role',f.oid,'EXECUTE')=(f.proname IN ('fiscal_credit_notes_advance_sandbox','fiscal_saft_external_issuers_sandbox')),'service_role grant '||f.proname);
   END LOOP;
 END $$;
 
@@ -324,7 +325,84 @@ RESET ROLE;
 
 -- 13. SAF-T completeness ignores simulations and sees official external documents ---------------
 SET ROLE service_role;
-SELECT public.t_ok(public.fiscal_saft_external_count_sandbox('20000000-0000-4000-8000-00000000000a',current_date-5,current_date+5)=0,'simulated counted as official');
+SELECT public.t_ok(public.fiscal_saft_external_issuers_sandbox('20000000-0000-4000-8000-00000000000a',current_date-5,current_date+5)='[]'::jsonb,'simulated counted as official');
 RESET ROLE;
 UPDATE public.fiscal_external_documents_sandbox SET simulated=false WHERE operation_id=:'op2';
-SELECT public.t_ok(public.fiscal_saft_external_count_sandbox('20000000-0000-4000-8000-00000000000a',current_date-5,current_date+5)=1,'official document missed');
+SELECT public.t_ok(public.fiscal_saft_external_issuers_sandbox('20000000-0000-4000-8000-00000000000a',current_date-5,current_date+5)='[{"provider_name":"Simulador KLASSE","documents":1,"saft_available":false}]'::jsonb,'official document missed');
+
+UPDATE public.fiscal_external_documents_sandbox SET simulated=true WHERE operation_id=:'op2';
+
+-- 14. Plug catalogue: nobody approves a provider at run time, a draft cannot be activated --------
+SELECT public.t_ok(NOT has_table_privilege('service_role','public.fiscal_provider_plugs','INSERT,UPDATE,DELETE,TRUNCATE')
+  AND NOT has_table_privilege('authenticated','public.fiscal_provider_plugs','SELECT,INSERT,UPDATE,DELETE'),'plug catalogue is writable or public');
+SELECT public.t_fails($q$INSERT INTO public.fiscal_provider_plugs VALUES('novo','Novo','production','{issue,lookup,reconcile}')$q$,'23514','production state');
+SELECT public.t_fails($q$INSERT INTO public.fiscal_provider_plugs VALUES('novo','Novo','sandbox','{issue}')$q$,'23514','ready without reconcile');
+SELECT public.t_fails($q$INSERT INTO public.fiscal_provider_plugs VALUES('native','Motor','draft')$q$,'23514','native engine as a plug');
+INSERT INTO public.fiscal_provider_connections(id,empresa_id,provider_code,environment) VALUES('50000000-0000-4000-8000-0000000000d1','20000000-0000-4000-8000-00000000000a','ulemo','sandbox');
+UPDATE public.fiscal_provider_connections SET status='disabled' WHERE id='50000000-0000-4000-8000-00000000000a';
+SELECT public.t_fails($q$UPDATE public.fiscal_provider_connections SET status='active' WHERE id='50000000-0000-4000-8000-0000000000d1'$q$,'FISCAL_PLUG_NOT_READY','draft activated');
+
+-- 15. Another provider is only a catalogue row; it takes over and history stays where it was -----
+INSERT INTO public.fiscal_provider_plugs VALUES('exemplo','Fornecedor Exemplo','sandbox','{issue,lookup,reconcile,pdf}');
+INSERT INTO public.fiscal_provider_connections(id,empresa_id,provider_code,environment,status) VALUES('50000000-0000-4000-8000-0000000000e1','20000000-0000-4000-8000-00000000000a','exemplo','sandbox','active');
+SET ROLE authenticated; SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
+SELECT id AS p15 FROM public.financeiro_registrar_pagamento_secretaria('10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000011',15000,'cash') \gset
+RESET ROLE;
+SELECT id AS op15 FROM public.fiscal_operations WHERE source_id=:'p15' \gset
+INSERT INTO public.documentos_emitidos(id,escola_id,aluno_id,mensalidade_id,tipo,dados_snapshot) VALUES
+ ('70000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001',NULL,'recibo',jsonb_build_object('pagamento_id',:'p15')),
+ ('70000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000011','recibo','{}'),
+ ('70000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001',NULL,'recibo',
+   jsonb_build_object('pagamento_id',:'p15','itens_pagamento',jsonb_build_array(jsonb_build_object('pagamento_id',:'p15'),jsonb_build_object('pagamento_id',:'p10')))),
+ ('70000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000002',NULL,'recibo',jsonb_build_object('pagamento_id',:'p15')),
+ ('70000000-0000-4000-8000-000000000005','10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001',NULL,'recibo',jsonb_build_object('pagamento_id',:'p0'));
+SET ROLE authenticated;
+SELECT public.t_ok(public.fiscal_receipt_documents_sandbox('70000000-0000-4000-8000-000000000001')->0->>'state'='pending','queued payment is not pending on the receipt');
+RESET ROLE;
+UPDATE public.fiscal_operation_processing SET next_attempt_at=now()+interval '1 day' WHERE status IN ('queued','retry','reconcile') AND operation_id<>:'op15';
+SELECT public.fiscal_provider_complete_sandbox(operation_id,fencing_token,'issued','ex-1','EX/1') FROM public.fiscal_provider_claim_sandbox('plug',60,1);
+SELECT public.t_ok((SELECT provider_name='Fornecedor Exemplo' AND simulated FROM public.fiscal_external_documents_sandbox WHERE operation_id=:'op15'),'issuer not recorded, or a partner sandbox document looks official');
+SELECT public.t_ok((SELECT provider_name='Simulador KLASSE' AND connection_id='50000000-0000-4000-8000-00000000000a' FROM public.fiscal_external_documents_sandbox WHERE operation_id=:'op10'),'history moved to the new provider');
+SELECT public.t_ok(public.fiscal_school_active_sandbox('10000000-0000-4000-8000-00000000000a') AND NOT public.fiscal_school_active_sandbox('10000000-0000-4000-8000-00000000000b'),'fiscal active signal');
+
+-- 16. Receipt and portal name the document, never the provider; each keeps its own authority ------
+SELECT set_config('t.op15',:'op15',false);
+SET ROLE authenticated; SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
+DO $$
+DECLARE r jsonb; s uuid:='10000000-0000-4000-8000-00000000000a'; a uuid:='30000000-0000-4000-8000-000000000001';
+BEGIN
+  r:=public.fiscal_receipt_documents_sandbox('70000000-0000-4000-8000-000000000001');
+  PERFORM public.t_ok(jsonb_array_length(r)=1 AND r->0->>'document_number'='EX/1' AND r->0->>'state'='issued' AND r->0->>'simulated'='true','receipt: '||r::text);
+  PERFORM public.t_ok(public.fiscal_receipt_documents_sandbox('70000000-0000-4000-8000-000000000002')=r,'older receipt by monthly fee');
+  PERFORM public.t_ok(jsonb_array_length(public.fiscal_receipt_documents_sandbox('70000000-0000-4000-8000-000000000003'))=2,'batch receipt');
+  PERFORM public.t_ok(public.fiscal_receipt_documents_sandbox('70000000-0000-4000-8000-000000000004')='[]'::jsonb,'payment of another student');
+  PERFORM public.t_ok(public.fiscal_receipt_documents_sandbox('70000000-0000-4000-8000-000000000005')='[]'::jsonb,'receipt from before the module mentions fiscal');
+  PERFORM public.t_as('00000000-0000-4000-8000-0000000000b2');
+  PERFORM public.t_fails('SELECT public.fiscal_receipt_documents_sandbox(''70000000-0000-4000-8000-000000000001'')','DOCUMENT_STUDENT_FORBIDDEN','other school reads receipt');
+  PERFORM public.t_as('00000000-0000-4000-8000-0000000000c3');
+  PERFORM public.t_fails('SELECT public.fiscal_receipt_documents_sandbox(''70000000-0000-4000-8000-000000000001'')','DOCUMENT_STUDENT_FORBIDDEN','other student reads receipt');
+  PERFORM public.t_fails(format('SELECT public.fiscal_portal_document_source_sandbox(%L,%L,%L)',s,'30000000-0000-4000-8000-000000000002',current_setting('t.op15')),'FISCAL_DOCUMENT_NOT_FOUND','other student opens document');
+  PERFORM public.t_as('00000000-0000-4000-8000-0000000000c1');
+  PERFORM public.t_ok(public.fiscal_receipt_documents_sandbox('70000000-0000-4000-8000-000000000001')=r,'own receipt');
+  PERFORM public.t_ok(public.fiscal_portal_document_source_sandbox(s,a,current_setting('t.op15')::uuid)->>'external_document_id'='ex-1','own document');
+  r:=public.fiscal_portal_documents_sandbox(s,a);
+  PERFORM public.t_ok((SELECT count(*)=1 FROM jsonb_array_elements(r) d WHERE (d->>'pdf_available')::boolean),'pdf offered by the wrong plug');
+  PERFORM public.t_ok(position('Fornecedor' in r::text)=0 AND position('Simulador' in r::text)=0,'provider named in the portal');
+END $$;
+RESET ROLE;
+
+-- 17. A plug that cannot credit leaves the credit pending with its reason ------------------------
+UPDATE public.pagamentos SET status='voided',settled_at=NULL WHERE id=:'p15';
+SELECT public.t_ok((SELECT state='pending' AND blocked_code='PLUG_WITHOUT_CREDIT_NOTE' FROM public.fiscal_credit_notes_sandbox WHERE original_operation_id=:'op15'),'credit sent to a plug that cannot issue it');
+UPDATE public.fiscal_provider_plugs SET capabilities=capabilities||'{creditNote}' WHERE code='exemplo';
+SELECT public.fiscal_credit_notes_advance_sandbox(50);
+SELECT public.t_ok((SELECT state='enqueued' FROM public.fiscal_credit_notes_sandbox WHERE original_operation_id=:'op15'),'credit not released once approved');
+
+-- 18. Withdrawing a plug stops new requests at once and never blocks a payment --------------------
+UPDATE public.fiscal_provider_plugs SET state='draft' WHERE code='exemplo';
+UPDATE public.fiscal_operation_processing SET next_attempt_at=now() WHERE status IN ('queued','retry','reconcile');
+SELECT public.t_ok(NOT EXISTS(SELECT 1 FROM public.fiscal_provider_claim_sandbox('plug',60,50)),'work claimed for a withdrawn plug');
+SET ROLE authenticated; SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
+SELECT id AS p18 FROM public.financeiro_registrar_pagamento_secretaria('10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000012',15000,'cash') \gset
+RESET ROLE;
+SELECT public.t_ok(NOT EXISTS(SELECT 1 FROM public.fiscal_operations WHERE source_id=:'p18') AND NOT public.fiscal_school_active_sandbox('10000000-0000-4000-8000-00000000000a'),'request sent to a withdrawn plug');

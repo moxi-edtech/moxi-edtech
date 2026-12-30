@@ -11,9 +11,9 @@ type Entitlement = { status: "active" | "suspended"; contract_reference: string;
 type Rule = { id: string; service_key: string; tax_rate: number; exemption_code: string | null; legal_basis: string; evidence_reference: string; effective_from: string; effective_to: string | null };
 type Exception = { payment_id: string; date: string; amount: string; bucket: string; code: string | null; service_key: string | null };
 type Snapshot = {
-  empresa_id: string | null; shared: boolean; entitlement: Entitlement | null; rules: Rule[]; worker_enabled: boolean;
+  empresa_id: string | null; fiscal_active: boolean; shared: boolean; entitlement: Entitlement | null; rules: Rule[]; worker_enabled: boolean;
   report: { ledger: Amount; buckets: Record<string, Amount>; exceptions: Exception[] };
-  documents: { document_type: string; simulated: boolean; agt_status: string; count: number; net: string; tax: string; total: string }[];
+  documents: { provider_name: string; document_type: string; simulated: boolean; agt_status: string; count: number; net: string; tax: string; total: string }[];
   pending_credits: { id: string; payment_id: string; blocked_code: string | null; created_at: string }[];
   history: { action_id: string; actor_id: string; created_at: string; request: { action: string; reason: string } }[];
 };
@@ -31,6 +31,7 @@ const buckets: readonly [string, string][] = [
 const codes: Record<string, string> = {
   TAX_RULE_MISSING: "Falta a regra de imposto do serviço", SERVICE_UNIDENTIFIED: "Serviço não identificado", AMOUNT_INVALID: "Valor inválido",
   SETTLED_AGAIN_AFTER_VOID: "Voltou a ser liquidado depois do estorno", ORIGINAL_UNRESOLVED: "Aguarda o resultado do documento original",
+  PLUG_WITHOUT_CREDIT_NOTE: "Este fornecedor não emite notas de crédito pela ligação. Trate directamente com ele",
   ORIGINAL_CONNECTION_INACTIVE: "O fornecedor do documento original está inactivo",
 };
 const kz = (value: string) => Number(value).toLocaleString("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kz";
@@ -163,7 +164,9 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
     {snapshot?.empresa_id && <>
       <div className={box + " flex flex-wrap items-center justify-between gap-2"}>
         <div className="min-w-0">
-          <p className="font-medium">{!ent ? "Sem subscrição" : ent.effective ? "Módulo contratado" : ent.status === "suspended" ? "Módulo suspenso" : "Fora do período contratado"}</p>
+          <p className="font-medium">{snapshot.fiscal_active ? "Fiscal activo" : "Fiscal inactivo"}</p>
+          <p className="text-sm">{!ent ? "Sem subscrição" : ent.effective ? "Módulo contratado" : ent.status === "suspended" ? "Módulo suspenso" : "Fora do período contratado"}</p>
+          {ent?.effective && !snapshot.fiscal_active && <p className="text-xs text-muted-foreground">Falta activar a ligação ao fornecedor na Central fiscal.</p>}
           <p className="break-words text-xs text-muted-foreground">{ent
             ? `${ent.contract_reference} · ${ent.valid_from} a ${ent.valid_until ?? "sem fim"}`
             : "Os pagamentos continuam normais e geram apenas o recibo operacional."}</p>
@@ -193,8 +196,8 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
           <p className="text-sm font-medium">Notas de crédito por emitir</p>
           {snapshot.pending_credits.map(c => <p key={c.id} className="break-all text-xs text-muted-foreground">{c.payment_id} · {codes[c.blocked_code ?? ""] ?? "Aguarda processamento"}</p>)}
         </div>}
-        {snapshot.documents.map(d => <p key={d.document_type + d.simulated + d.agt_status} className="text-sm tabular-nums">
-          {d.document_type}: {d.count} · base {kz(d.net)} · imposto {kz(d.tax)} · total {kz(d.total)}
+        {snapshot.documents.map(d => <p key={d.provider_name + d.document_type + d.simulated + d.agt_status} className="text-sm tabular-nums">
+          {d.provider_name} · {d.document_type}: {d.count} · base {kz(d.net)} · imposto {kz(d.tax)} · total {kz(d.total)}
           <span className="text-muted-foreground"> · {d.simulated ? "simulação, sem valor fiscal" : d.agt_status === "accepted" ? "aceite pela AGT" : "sem confirmação da AGT"}</span>
         </p>)}
         <Button variant="outline" disabled={locked || !snapshot.worker_enabled} onClick={() => void processBatch()}><PlayCircle className="h-4 w-4" /> Processar simulação</Button>

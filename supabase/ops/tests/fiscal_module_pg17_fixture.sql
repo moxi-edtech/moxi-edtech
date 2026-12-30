@@ -46,6 +46,8 @@ CREATE UNIQUE INDEX fixture_payment_key ON public.pagamentos(escola_id,idempoten
 CREATE INDEX idx_pagamentos_escola_status ON public.pagamentos(escola_id,status);
 CREATE TABLE public.financeiro_estornos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,mensalidade_id uuid NOT NULL,
   valor numeric(14,2) NOT NULL,motivo text,created_by uuid,created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.documentos_emitidos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,aluno_id uuid NOT NULL,
+  mensalidade_id uuid,tipo text NOT NULL,dados_snapshot jsonb NOT NULL);
 CREATE TABLE public.audit_logs(id bigint GENERATED ALWAYS AS IDENTITY,escola_id uuid,actor_id uuid,action text,entity text,entity_id text,
   portal text,details jsonb,before jsonb,after jsonb);
 CREATE FUNCTION public.financeiro_validar_ordem_pagamento_mensalidade(uuid,uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"ok":true}'::jsonb $$;

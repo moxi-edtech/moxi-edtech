@@ -1,5 +1,6 @@
 /** Internal contract. Monetary values are decimal strings, never floating point. */
-export type FiscalProviderCode = "ulemo" | "vero" | "native" | "mock";
+/** Key of the reviewed row in public.fiscal_provider_plugs. No other file lists the providers. */
+export type FiscalProviderCode = string;
 export type FiscalEnvironment = "sandbox" | "production";
 export type FiscalDocumentType = "FT" | "FR" | "RC" | "NC" | "ND";
 export type FiscalCapability = "issue" | "lookup" | "reconcile" | "creditNote" | "cancel" | "pdf" | "saft";
@@ -11,6 +12,8 @@ export interface FiscalTenantContext {
 export interface FiscalConnection extends FiscalTenantContext {
   readonly providerCode: FiscalProviderCode;
   readonly status: "disabled" | "active";
+  /** What the reviewed catalogue approved for this plug, which may be less than its adapter offers. */
+  readonly approvedCapabilities: readonly FiscalCapability[];
 }
 export interface FiscalIssueRequest {
   readonly operationId: string;
@@ -38,6 +41,7 @@ export interface FiscalDocument {
   readonly documentType: FiscalDocumentType;
   readonly total: string;
   readonly currency: "AOA";
+  /** true for every document without fiscal value, including the ones of a partner's own sandbox. */
   readonly simulated: boolean;
 }
 export type FiscalIssueResult =
@@ -45,8 +49,13 @@ export type FiscalIssueResult =
   | { readonly status: "pending" | "unknown"; readonly operationId: string }
   | { readonly status: "rejected"; readonly code: string };
 export type FiscalReconciliationResult = FiscalIssueResult | { readonly status: "not_found" };
+/**
+ * One plug. Everything the module needs to know about a provider is here and in its catalogue row;
+ * see docs/fiscal/operacao/fiscal-plug-guide.md. Credentials stay inside the adapter, on the server.
+ */
 export interface FiscalProvider {
   readonly code: FiscalProviderCode;
+  readonly displayName: string;
   readonly environments: readonly FiscalEnvironment[];
   readonly capabilities: readonly FiscalCapability[];
   healthCheck(context: FiscalTenantContext): Promise<{ readonly available: boolean }>;
