@@ -24,6 +24,7 @@ async function main() {
   writeFileSync(join(out,"mobile.css"),css.css);
   const responses:Record<string,PublicPautaResult>={
     valid:{status:"valid",pauta:{tipo:"trimestral",estado:"parcial",escola:"ESCOLA DE DEMONSTRAÇÃO - QA "+"A".repeat(90),turma:"10.º A - "+"T".repeat(70),ano:"2026/2027",trimestre:1,emitido_em:"2026-12-30T12:00:00Z",checksum_sha256:"a".repeat(64)}},
+    official:{status:"valid",pauta:{tipo:"trimestral",estado:"oficial",escola:"Escola de Demonstração",turma:"10.º A",ano:"2026/2027",trimestre:1,emitido_em:"2026-12-30T12:00:00Z",checksum_sha256:"a".repeat(64)}},
     invalid:{status:"invalid"},unavailable:{status:"unavailable"},
   };
   const {chromium}=createRequire(import.meta.url)(playwrightModule);
@@ -41,10 +42,13 @@ async function main() {
         assert.equal(measured.width,width);
         assert.ok(measured.doc<=width && measured.body<=width,JSON.stringify({state,width,measured}));
         assert.equal(measured.padding,"24px","actual Tailwind CSS must be applied");
-        assert.equal(await page.locator("input[type=file]").count(),state==="valid"?1:0);
-        assert.ok(await page.getByText("As notas dos alunos são privadas.").count());
+        assert.equal(await page.locator("input[type=file]").count(),result.status==="valid"?1:0);
+        assert.ok(await page.getByRole("heading",{name:"Validar pauta"}).count());
+        assert.equal(await page.getByText(/SHA-256|As notas dos alunos são privadas|cadastro actual/i).count(),0);
+        assert.equal(await page.getByText("KLASSE",{exact:true}).evaluate(el=>getComputedStyle(el).color),"rgb(31, 107, 59)");
+        if(result.status==="valid") assert.equal(await page.getByRole("status").evaluate(el=>getComputedStyle(el).backgroundColor),result.pauta.estado==="parcial"?"rgb(255, 247, 224)":"rgb(236, 245, 239)");
         console.log(state,width,JSON.stringify(measured));
-        if(width===390) await page.screenshot({path:join(out,state+"-390.png"),fullPage:true});
+        if(width===390||width===320) await page.screenshot({path:join(out,state+"-"+width+".png"),fullPage:true});
         await page.close();
       }
     }

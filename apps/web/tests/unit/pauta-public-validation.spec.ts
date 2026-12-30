@@ -155,7 +155,10 @@ test("entrada pública separada e consulta individual continua autenticada", () 
   const page=read("app/documentos/pauta/[publicId]/PautaValidationCard.tsx");
   assert.match(route,/index: false/);
   assert.match(route,/verifyPublicPauta\(publicId/);
-  assert.match(page,/As notas dos alunos são privadas/);
+  assert.match(page,/Pauta válida/);
+  assert.match(page,/Pauta com pendências/);
+  assert.doesNotMatch(page,/SHA-256|As notas dos alunos são privadas|cadastro actual/);
+  assert.match(page,/text-klasse-green-500/);
   assert.match(page,/min-w-0 break-words/);
   assert.doesNotMatch(page,/href="\/aluno|href="\/login/);
   assert.doesNotMatch(page,/ano_letivo_id|studentId|numero_processo|\/api\/aluno/);
