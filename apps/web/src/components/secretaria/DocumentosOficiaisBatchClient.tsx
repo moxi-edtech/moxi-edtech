@@ -372,6 +372,44 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   useEffect(() => { if (!downloadsOnly) void loadTurmas(); }, [downloadsOnly, loadTurmas]);
   useEffect(() => { void loadJobs(); }, [loadJobs]);
 
+  // One authenticated, bounded request at a time; the server ledger retains
+  // every completed class. Closing the page merely pauses future requests.
+  const [directJob,setDirectJob]=useState<string|null>(null);
+  const directRef=useRef<AbortController|null>(null);
+  useEffect(()=>{setDirectJob(null);return ()=>{directRef.current?.abort();directRef.current=null;};},[escolaId]);
+  const processDirect=async(jobId:string)=>{
+    if(!canIssue||!escolaId||directRef.current)return;
+    const controller=new AbortController();directRef.current=controller;setDirectJob(jobId);
+    setToast(null);
+    try{
+      let previousProcessed=-1;
+      for(let attempt=0;attempt<1003;attempt++){
+        if(controller.signal.aborted)return;
+        const res=await fetch("/api/secretaria/documentos-oficiais/lote/processar",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({job_id:jobId,escola_id:escolaId}),signal:controller.signal,
+        });
+        const json=await res.json().catch(()=>null);
+        if(!res.ok||!json?.ok)throw new Error(json?.error||"Não foi possível avançar. Retome o mesmo lote.");
+        if(controller.signal.aborted)return;
+        await loadJobs();
+        if(controller.signal.aborted)return;
+        if(json.terminal){
+          setOptimisticJob(null);
+          if(json.status==="SUCCESS")setToast({message:"Lote concluído. O ZIP está disponível.",type:"success"});
+          else if(json.status==="FAILED")setToast({message:"O lote terminou com falhas. Consulte o histórico.",type:"error"});
+          return;
+        }
+        if(json.busy||typeof json.processed!=="number"||json.processed===previousProcessed){setToast({message:"Já existe uma execução activa. Pode retomar o mesmo lote quando terminar.",type:"error"});return;}
+        previousProcessed=json.processed;
+      }
+      throw new Error("Retome o mesmo lote para continuar.");
+    }catch(e){
+      if(!controller.signal.aborted)setToast({message:e instanceof Error?e.message:"Não foi possível avançar. Retome o mesmo lote.",type:"error"});
+    }finally{
+      if(directRef.current===controller){directRef.current=null;setDirectJob(null);setOptimisticJob(null);void loadJobs();}
+    }
+  };
   const latestJob = jobs[0] ?? null;
   const effectiveStatus = optimisticJob ?? (latestJob?.status === "PROCESSING" ? "RUNNING" : latestJob?.status === "SUCCESS" ? "DONE" : latestJob?.status === "FAILED" ? "FAILED" : "IDLE");
 
@@ -462,7 +500,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   const labels = getLabels();
 
   const handleGenerate = async () => {
-    if (!canIssue || submitting || selected.size === 0) return;
+    if (!canIssue || submitting || directRef.current || selected.size === 0) return;
     if (historicalGenerationBlocked) {
       setToast({ message: "O documento operacional exige ano ativo. Para históricos, utilize certificados ou declarações individuais.", type: "error" });
       return;
@@ -505,7 +543,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       quarterlyRequest.current=null;
       setToast({ message: "Lote iniciado. Acompanhe o progresso abaixo.", type: "success" });
       setSelected(new Set());
-      loadJobs();
+      void loadJobs();
+      if(json.direct_process&&typeof json.job_id==="string")void processDirect(json.job_id);
     } catch (e: any) {
       setToast({ message: e?.message || `Falha ao gerar ${tipo}`, type: "error" });
       setOptimisticJob(null);
@@ -528,7 +567,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         throw new Error(json?.error || "Falha ao reprocessar lote");
       }
       setToast({ message: "Lote reprocessado. Acompanhe o progresso.", type: "success" });
-      loadJobs();
+      void loadJobs();
+      if(json.direct_process)void processDirect(jobId);
     } catch (e: any) {
       setToast({ message: e?.message || "Falha ao reprocessar", type: "error" });
     } finally {
@@ -538,6 +578,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
 
   const handleCancel = async (jobId: string) => {
     if(!canIssue)return;
+    if(directJob===jobId)directRef.current?.abort();
     setCancellingJobId(jobId);
     try {
       const res = await fetch("/api/secretaria/documentos-oficiais/lote/cancel", {
@@ -766,7 +807,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
               </h3>
               <p className="text-xs mt-0.5 opacity-80">
                 {effectiveStatus === "RUNNING"
-                  ? (latestJob?.cancel_requested_at ? "Cancelamento solicitado. A aguardar confirmação." : "Pode navegar noutras abas. O sistema avisará quando o ficheiro estiver pronto.")
+                  ? (latestJob?.cancel_requested_at ? "Cancelamento solicitado. A aguardar confirmação." : (latestJob?.tipo==="trimestral" ? (directJob===latestJob.id ? "Mantenha esta página aberta. O progresso fica guardado e pode retomar o mesmo lote." : "Se não houver progresso, retome o mesmo lote.") : "Pode navegar noutras abas. O sistema avisará quando o ficheiro estiver pronto."))
                   : effectiveStatus === "DONE"
                   ? (latestJob?.download_url?"O ficheiro com todos os PDFs está pronto para download.":"Lote processado. O acesso ao ficheiro ainda não foi disponibilizado.")
                   : latestJob?.error_message ?? "Reprocesse o lote para tentar novamente."}
@@ -780,6 +821,12 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
             >
               <Download className="w-4 h-4" /> Baixar {labels.zipName}
             </a>
+          )}
+          {canIssue&&effectiveStatus==="RUNNING"&&latestJob?.tipo==="trimestral"&&!latestJob.cancel_requested_at&&(
+            <button type="button" disabled={Boolean(directJob)} onClick={()=>void processDirect(latestJob.id)}
+              className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold disabled:opacity-50">
+              {directJob===latestJob.id?"A gerar pauta…":"Retomar geração"}
+            </button>
           )}
           {effectiveStatus === "RUNNING" && latestJob?.id && (
             <button
@@ -1040,6 +1087,12 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                     className="rounded-lg border border-rose-200 px-2 py-1 text-rose-700"
                   >
                     {retryingJobId === job.id ? "Reprocessando…" : "Reprocessar"}
+                  </button>
+                )}
+                {canIssue&&job.status==="PROCESSING"&&job.tipo==="trimestral"&&!job.cancel_requested_at&&(
+                  <button type="button" disabled={Boolean(directJob)} onClick={()=>void processDirect(job.id)}
+                    className="rounded-lg border border-border px-2 py-1 font-semibold disabled:opacity-50">
+                    {directJob===job.id?"A gerar…":"Retomar geração"}
                   </button>
                 )}
                 {canIssue && job.status === "PROCESSING" && (

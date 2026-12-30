@@ -3,10 +3,11 @@ import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
 import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
-import { documentRpcError, PedagogicalDocumentError, dispatchPedagogicalDocuments } from "@/lib/institutional-access/documents.server"
+import { documentRpcError, PedagogicalDocumentError, dispatchPedagogicalDocuments, directQuarterlyTransportAvailable } from "@/lib/institutional-access/documents.server"
 import { inngest } from "@/inngest/client"
 import { readNominalBatchKey } from "@/lib/documentos/rosterBatchPolicy"
 import { canExportSensitiveRosterFields } from "@/lib/documentos/rosterSensitivePermission"
+import { supabaseServerRole } from "@/lib/supabaseServerRole"
 import { requireFeature } from "@/lib/plan/requireFeature"
 
 export const dynamic = "force-dynamic"
@@ -16,6 +17,20 @@ export const fetchCache = "force-no-store"
 const Body = z.object({
   job_id: z.string().uuid(),
 })
+
+// The temporary transport never rewrites an existing ZIP or adopts a
+// previously claimed Inngest job. A new request preserves the old artifact.
+async function checkDirectRetry(escolaId:string,jobId:string,actorId:string,tipo:string){
+  if(tipo!=="trimestral"||!await directQuarterlyTransportAvailable(escolaId,jobId))return;
+  const admin=supabaseServerRole<any>();
+  const [job,mode]=await Promise.all([
+    admin.from("pautas_lote_jobs").select("created_by,zip_path").eq("id",jobId).eq("escola_id",escolaId).maybeSingle(),
+    admin.rpc("pautas_lote_http_mode_v1",{p_job:jobId,p_school:escolaId}),
+  ]);
+  if(job.error||!job.data||mode.error)throw new PedagogicalDocumentError(503,"Não foi possível confirmar o lote.");
+  if(job.data.created_by!==actorId)throw new PedagogicalDocumentError(403,"O responsável original deve reprocessar este lote.");
+  if(!mode.data||job.data.zip_path)throw new PedagogicalDocumentError(409,"Emita um novo lote para preservar o histórico da geração anterior.");
+}
 
 export async function POST(req: Request) {
   try {
@@ -43,10 +58,11 @@ export async function POST(req: Request) {
       if(original.error)documentRpcError(original.error)
       if(!original.data?.job)return NextResponse.json({ok:false,error:"Lote não encontrado"},{status:404})
       if(original.data.job.tipo==="certificado")await requireFeature("doc_qr_code",{requestedEscolaId:escolaId})
+      await checkDirectRetry(escolaId,parsed.data.job_id,user.id,original.data.job.tipo);
       const {data,error}=await supabase.rpc("klasse_pedagogical_document_job_action_v1",{p_school:escolaId,p_job:parsed.data.job_id,p_action:"reprocess"})
             if(error)documentRpcError(error)
             const job=await dispatchPedagogicalDocuments(supabase,escolaId,user.id,data)
-            return NextResponse.json({ok:true,job_id:job.job_id},{status:202})
+            return NextResponse.json({ok:true,job_id:job.job_id,direct_process:job.direct_process},{status:202})
     }
     const { data: job, error: jobError } = await supabase
       .from("pautas_lote_jobs")
@@ -104,6 +120,7 @@ export async function POST(req: Request) {
         executorAccessToken = session.access_token
       }
     }
+    await checkDirectRetry(escolaId,job.id,user.id,job.tipo);
     const { data: canStart, error: startError } = await supabase
       .rpc("try_start_pautas_lote_job", { p_job_id: job.id, p_escola_id: escolaId })
 
@@ -121,7 +138,8 @@ export async function POST(req: Request) {
       .eq("job_id", job.id)
       .in("turma_id", turmaIds)
 
-    await inngest.send({
+    const directProcess=job.tipo==="trimestral"&&job.created_by===user.id&&await directQuarterlyTransportAvailable(escolaId,job.id)
+    if(!directProcess)await inngest.send({
       name: "docs/pautas-lote.requested",
       data: {
         job_id: job.id,
@@ -141,7 +159,7 @@ export async function POST(req: Request) {
       },
     })
 
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, direct_process:directProcess, job_id:job.id })
   } catch (e) {
     if(e instanceof PedagogicalDocumentError)return NextResponse.json({ok:false,error:e.message},{status:e.status})
     const message = e instanceof Error ? e.message : String(e)

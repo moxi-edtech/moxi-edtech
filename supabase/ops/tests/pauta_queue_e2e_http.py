@@ -14,6 +14,7 @@ import subprocess
 import time
 import uuid
 import zipfile
+from pathlib import Path
 from urllib import error,request
 from urllib.parse import urlparse
 
@@ -275,6 +276,51 @@ assert sql(f"SELECT count(*) FROM public.pautas_lote_jobs WHERE escola_id='{scho
 assert sql(f"SELECT pdf_path FROM public.pautas_oficiais WHERE escola_id='{school}' AND turma_id='{classes[0]}' AND periodo_letivo_id='{period}'")!=partial_path
 assert request_app(snap_dl+"?turma_id="+classes[0],cookie)[2]==pf,"prior partial artifact must stay immutable after final publication"
 denied(request_app(download,foreign_cookie))
+# Install only the emergency increment in this disposable database. The
+# legacy real Inngest path above must still pass without this increment.
+candidate=Path(__file__).resolve().parents[1]/"candidates"/"pautas_lote_http_recovery_v1.sql"
+subprocess.check_call(["psql",db,"-X","-v","ON_ERROR_STOP=1","-f",str(candidate)])
+sql("NOTIFY pgrst,'reload schema'")
+deadline=time.monotonic()+30
+while time.monotonic()<deadline:
+ status,_,_=supa("/rest/v1/rpc/pautas_lote_http_mode_v1",{"p_job":job,"p_school":school})
+ if status==200:break
+ time.sleep(1)
+else:raise AssertionError("direct contract not visible")
+direct_body={**body,"quarterly_request_id":str(uuid.uuid4())}
+direct_start=json_result(request_app(route,cookie,"POST",direct_body),202)
+assert direct_start["direct_process"] is True,direct_start
+direct_job=str(uuid.UUID(direct_start["job_id"]))
+assert direct_job!=job
+direct_endpoint=route+"/processar"
+direct_input={"job_id":direct_job,"escola_id":school}
+denied(request_app(direct_endpoint,"","POST",direct_input))
+denied(request_app(direct_endpoint,foreign_cookie,"POST",direct_input))
+assert sql(f"SELECT count(*) FROM public.pautas_lote_itens WHERE job_id='{direct_job}' AND status='QUEUED' AND worker_claim_id IS NULL")=="2"
+first=json_result(request_app(direct_endpoint,cookie,"POST",direct_input),200)
+assert first["processed"]==1 and not first["terminal"],first
+assert sql(f"SELECT count(*) FROM public.pautas_lote_itens WHERE job_id='{direct_job}' AND status='SUCCESS' AND worker_claim_id LIKE 'http-doc:%'")=="1"
+second=json_result(request_app(direct_endpoint,cookie,"POST",direct_input),200)
+assert second["terminal"] and second["status"]=="SUCCESS" and second["processed"]==2,second
+direct_download=route+"/"+direct_job+"/download"
+status,headers,content=request_app(direct_download,cookie)
+assert status==200 and hashlib.sha256(content).hexdigest()==headers["X-Artifact-Checksum"]
+with zipfile.ZipFile(io.BytesIO(content)) as bundle:
+ assert bundle.testzip() is None
+ manifest=json.loads(bundle.read("manifest.json"))
+ assert manifest["job_id"]==direct_job and manifest["success_count"]==2 and manifest["failed_count"]==0
+ assert {f["turma_id"] for f in manifest["files"]}==set(classes)
+ for f in manifest["files"]:
+  pdf=bundle.read("_".join(f["pdf_path"].split("/")[-2:]))
+  assert pdf.startswith(b"%PDF-") and hashlib.sha256(pdf).hexdigest()==f["checksum_sha256"]
+  expected="Aluno QA Alfa" if f["turma_id"]==classes[0] else "Aluno QA Beta"
+  forbidden="Aluno QA Beta" if f["turma_id"]==classes[0] else "Aluno QA Alfa"
+  text=subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode()
+  assert expected in " ".join(text.split()) and forbidden not in " ".join(text.split())
+assert json_result(request_app(direct_endpoint,cookie,"POST",direct_input),200)["terminal"]
+assert request_app(direct_download,cookie)[2]==content
+denied(request_app(direct_download,foreign_cookie))
+print("PASS authenticated HTTP-only two-class official generation, persisted resume, PDF/ZIP checksums and tenant denial",flush=True)
 sql(f"DELETE FROM auth.sessions WHERE user_id='{actor}'")
 denied(request_app(download,cookie))
 denied(request_app(preview_path(classes[0]),cookie))
