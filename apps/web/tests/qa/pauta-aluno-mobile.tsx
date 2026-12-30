@@ -14,8 +14,8 @@ import type {PublicPautaSummary} from "../../src/lib/pedagogico/pauta-validation
 
 Object.assign(globalThis,{React});
 async function main(){
- const out=process.argv[2],module=process.env.QR_PLAYWRIGHT_MODULE;
- assert.ok(out&&module);mkdirSync(out,{recursive:true});
+ const out=process.argv[2],playwrightModule=process.env.QR_PLAYWRIGHT_MODULE;
+ assert.ok(out&&playwrightModule);mkdirSync(out,{recursive:true});
  const css=await postcss([tailwind({base:process.cwd()})]).process(readFileSync("src/app/globals.css","utf8"),{from:"src/app/globals.css",to:join(out,"mobile.css")});
  writeFileSync(join(out,"mobile.css"),css.css);
  const pauta:PublicPautaSummary={tipo:"trimestral",estado:"oficial",escola:"ESCOLA DE DEMONSTRAÇÃO - QA",turma:"10.º A",ano:"2026/2027",trimestre:1,emitido_em:"2026-12-30T12:00:00Z",checksum_sha256:"a".repeat(64),publicado_para_alunos:true};
@@ -28,7 +28,7 @@ async function main(){
   stress:{status:"available",disciplinas:[{nome:"Disciplina com nome muito comprido "+"D".repeat(80),componentes:[{codigo:"MAC",valor:0},{codigo:"NPT",valor:14},{codigo:"MT",valor:7}]}]},
   absent:{status:"absent"},unknown:{status:"unknown"},denied:{status:"denied"},unavailable:{status:"unavailable"},
  };
- const {chromium}=createRequire(import.meta.url)(module);
+ const {chromium}=createRequire(import.meta.url)(playwrightModule);
  const browser=await chromium.launch({headless:true});
  try {
    const targets=Object.entries(cases).map(([state,result])=>[state,renderToStaticMarkup(<StudentPautaCard result={result} pauta={state==="partial"?partial:pauta} backHref={null}/>)] as const);
