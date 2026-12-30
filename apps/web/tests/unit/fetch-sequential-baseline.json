@@ -253,7 +253,6 @@
     "src/app/api/escolas/[id]/disciplinas/route.ts",
     "src/app/api/escolas/[id]/disciplinas/self-service/route.ts",
     "src/app/api/escolas/[id]/financeiro/pagamentos/novo/route.ts",
-    "src/app/api/escolas/[id]/financeiro/vendas/avulsa/route.ts",
     "src/app/api/escolas/[id]/funcionarios/route.ts",
     "src/app/api/escolas/[id]/horarios/auto/route.ts",
     "src/app/api/escolas/[id]/horarios/cargas/auto/route.ts",

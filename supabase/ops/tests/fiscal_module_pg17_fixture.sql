@@ -27,7 +27,7 @@ CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STAB
 CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,profile_id uuid,usuario_auth_id uuid);
 CREATE TABLE public.encarregados(id uuid PRIMARY KEY,escola_id uuid NOT NULL,email text);
 CREATE TABLE public.aluno_encarregados(escola_id uuid,aluno_id uuid,encarregado_id uuid);
-CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,ano_letivo int,turma_id uuid);
+CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,ano_letivo int,turma_id uuid,session_id uuid);
 CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano int,ativo bool,data_inicio date);
 CREATE TABLE public.mensalidades(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,matricula_id uuid,ano_letivo text,
   ano_referencia int,mes_referencia int,turma_id uuid,data_vencimento date,valor numeric(14,2),valor_previsto numeric(14,2),
@@ -44,6 +44,33 @@ CREATE TABLE public.pagamentos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),cre
   CONSTRAINT pagamentos_settled_fields CHECK (status<>'settled' OR settled_at IS NOT NULL));
 CREATE UNIQUE INDEX fixture_payment_key ON public.pagamentos(escola_id,idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX idx_pagamentos_escola_status ON public.pagamentos(escola_id,status);
+-- Added in production before its migration existed; the published document triggers rely on it.
+ALTER TABLE public.pagamentos ADD COLUMN pagamento_intent_id uuid;
+CREATE UNIQUE INDEX fixture_payment_intent ON public.pagamentos(pagamento_intent_id) WHERE pagamento_intent_id IS NOT NULL;
+-- Catalogues, requests and item sales: published columns and types.
+CREATE TABLE public.servicos_escola(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,codigo text NOT NULL,nome text NOT NULL,
+  valor_base numeric(12,0) NOT NULL DEFAULT 0,ativo boolean NOT NULL DEFAULT true,UNIQUE(escola_id,codigo));
+CREATE TABLE public.servico_pedidos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,aluno_id uuid NOT NULL,matricula_id uuid,
+  servico_escola_id uuid NOT NULL REFERENCES public.servicos_escola(id),status text NOT NULL,servico_codigo text NOT NULL,servico_nome text NOT NULL,
+  valor_cobrado numeric(12,0) NOT NULL DEFAULT 0,contexto jsonb NOT NULL DEFAULT '{}');
+CREATE TABLE public.pagamento_intents(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,aluno_id uuid NOT NULL,
+  servico_pedido_id uuid REFERENCES public.servico_pedidos(id),amount numeric(12,0) NOT NULL,method text NOT NULL,status text NOT NULL,reference text,
+  terminal_id text,evidence_url text,meta jsonb NOT NULL DEFAULT '{}',created_by uuid,settled_at timestamptz);
+CREATE TYPE public.financeiro_categoria_item AS ENUM('uniforme','documento','material','transporte','outros','servico');
+CREATE TYPE public.financeiro_origem AS ENUM('mensalidade','matricula','venda_avulsa','multa','taxa_extra');
+CREATE TYPE public.financeiro_status AS ENUM('pendente','pago','parcial','vencido','cancelado');
+CREATE TYPE public.financeiro_tipo_transacao AS ENUM('debito','credito');
+CREATE TYPE public.metodo_pagamento_enum AS ENUM('numerario','multicaixa','transferencia','deposito');
+CREATE TABLE public.financeiro_itens(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,nome text NOT NULL,
+  categoria public.financeiro_categoria_item NOT NULL DEFAULT 'outros',preco numeric(12,2) NOT NULL DEFAULT 0,controla_estoque boolean NOT NULL DEFAULT false,
+  estoque_atual integer NOT NULL DEFAULT 0,ativo boolean NOT NULL DEFAULT true,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+CREATE TABLE public.financeiro_lancamentos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,aluno_id uuid NOT NULL,matricula_id uuid,
+  tipo public.financeiro_tipo_transacao NOT NULL,origem public.financeiro_origem NOT NULL,descricao text NOT NULL,valor_original numeric(12,2) NOT NULL DEFAULT 0,
+  valor_multa numeric(12,2) DEFAULT 0,valor_desconto numeric(12,2) DEFAULT 0,
+  valor_total numeric(12,2) GENERATED ALWAYS AS ((valor_original+valor_multa)-valor_desconto) STORED,status public.financeiro_status DEFAULT 'pendente',
+  data_vencimento date,data_pagamento timestamptz,metodo_pagamento public.metodo_pagamento_enum,created_at timestamptz DEFAULT now(),created_by uuid,
+  updated_at timestamptz DEFAULT now(),categoria public.financeiro_categoria_item NOT NULL DEFAULT 'outros');
+CREATE TABLE public.escola_users(escola_id uuid,user_id uuid);
 CREATE TABLE public.financeiro_estornos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,mensalidade_id uuid NOT NULL,
   valor numeric(14,2) NOT NULL,motivo text,created_by uuid,created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE public.documentos_emitidos(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),escola_id uuid NOT NULL,aluno_id uuid NOT NULL,
@@ -65,6 +92,17 @@ CREATE FUNCTION public.resolve_turma_janela_cobranca(uuid,uuid) RETURNS TABLE(da
 \ir ../../migrations/20270611120000_reverter_pagamento_realizado.sql
 -- Extracted verbatim from its migration by the runner (the rest of that file is unrelated).
 \ir :portal_auth_sql
+\ir :published_sql
+CREATE TRIGGER trg_documento_pagamento_vincular_intent BEFORE INSERT ON public.pagamentos FOR EACH ROW EXECUTE FUNCTION public._documento_pagamento_vincular_intent();
+CREATE TRIGGER trg_documento_individual_payment_sync AFTER INSERT OR UPDATE OF status ON public.pagamentos FOR EACH ROW EXECUTE FUNCTION public.documento_individual_sync_pagamento();
+CREATE TRIGGER block_paid_updates BEFORE UPDATE ON public.financeiro_lancamentos FOR EACH ROW EXECUTE FUNCTION public.block_paid_lancamento_update();
+-- Read-only production snapshot: approving a portal proof writes the ledger row from the intent.
+\ir ../../../apps/web/tests/fixtures/appypay-existing-triggers.sql
+CREATE TRIGGER fixture_materialize AFTER INSERT OR UPDATE ON public.pagamento_intents FOR EACH ROW EXECUTE FUNCTION public.financeiro_materialize_intent_payment();
+-- The student's ledger: charges against payments.
+\ir ../../migrations/20260510000000_financeiro_ledger_foundation.sql
+\ir ../../migrations/20260510000011_fix_ledger_trigger_signature.sql
+ALTER FUNCTION public.fn_sync_financeiro_ledger() SECURITY DEFINER SET search_path=public;
 
 \ir ../candidates/20280326000100_fiscal_provider_persistence_sandbox.sql
 \ir ../candidates/20280326000200_fiscal_provider_worker_leases_sandbox.sql
@@ -73,5 +111,6 @@ CREATE FUNCTION public.resolve_turma_janela_cobranca(uuid,uuid) RETURNS TABLE(da
 \ir ../candidates/fiscal_acquirer_selection_sandbox.sql
 \ir ../candidates/fiscal_acquirer_checkout_sandbox.sql
 \ir ../candidates/fiscal_provider_admin_sandbox.sql
+\ir ../candidates/financeiro_venda_itens.sql
 \ir ../candidates/fiscal_module_authority_sandbox.sql
 \ir ../candidates/fiscal_module_lifecycle_sandbox.sql

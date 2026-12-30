@@ -1,5 +1,5 @@
 -- REVIEW CANDIDATE. Disposable PG17 only, after the provider, acquirer and admin candidates.
--- Not a migration: no hosted SQL, no production connection, no native emission is enabled.
+-- Needs financeiro_venda_itens.sql (item of a sale). Not a migration: no hosted SQL, no production connection, no native emission is enabled.
 --
 -- Closes four gates of the 2026-12-30 audit:
 --   P0-01 one issuer per company: native documents are refused while an external connection is active;
@@ -22,11 +22,13 @@ CREATE TABLE public.fiscal_school_entitlements_sandbox (
   CHECK (valid_until IS NULL OR valid_until >= valid_from)
 );
 
--- Tax classification belongs to the legal entity. service_key is 'propina' or 'servico:<codigo>'.
+-- Tax classification belongs to the legal entity. service_key only ever comes from
+-- fiscal_service_catalog_sandbox: 'propina', 'servico:<servicos_escola.codigo>' or
+-- 'artigo:<financeiro_itens.id>'.
 CREATE TABLE public.fiscal_tax_rules_sandbox (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   empresa_id uuid NOT NULL REFERENCES public.fiscal_empresas(id) ON DELETE RESTRICT,
-  service_key text NOT NULL CHECK (service_key = 'propina' OR service_key ~ '^servico:[^[:space:]]{1,100}$'),
+  service_key text NOT NULL CHECK (service_key ~ '^(propina|servico:[^[:space:]](.{0,98}[^[:space:]])?|artigo:[0-9a-f-]{36})$'),
   tax_rate numeric(5,2) NOT NULL CHECK (tax_rate >= 0 AND tax_rate < 100),
   exemption_code text CHECK (exemption_code ~ '^M[0-9]{2}$'),
   legal_basis text NOT NULL CHECK (char_length(legal_basis) BETWEEN 3 AND 300),
@@ -129,6 +131,72 @@ END $$;
 CREATE TRIGGER fiscal_operation_entitlement_guard BEFORE INSERT ON public.fiscal_operations
   FOR EACH ROW EXECUTE FUNCTION public.fiscal_operation_entitlement_guard_sandbox();
 
+-- What a school can charge, read from its own catalogues. There is no fiscal copy of them.
+-- The enrolment fee has a price on the class, not a catalogue row; the admission checkout
+-- already names it SERV_MATRICULA.
+CREATE FUNCTION public.fiscal_service_catalog_sandbox(p_escola uuid) RETURNS TABLE(service_key text,name text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  SELECT 'propina','Pagamento de mensalidade'
+  UNION ALL SELECT 'servico:'||s.codigo,s.nome FROM public.servicos_escola s WHERE s.escola_id=p_escola
+  UNION ALL SELECT 'servico:SERV_MATRICULA','Matrícula' WHERE NOT EXISTS
+    (SELECT 1 FROM public.servicos_escola s WHERE s.escola_id=p_escola AND s.codigo='SERV_MATRICULA')
+  UNION ALL SELECT 'artigo:'||i.id::text,i.nome FROM public.financeiro_itens i WHERE i.escola_id=p_escola
+$$;
+
+-- Which catalogue entry a payment is for. Only ids are read from the payment and each one is
+-- looked up within the same school (and student); names and codes sent by a client are ignored.
+-- No row means unidentified: the payment is held, never guessed.
+CREATE FUNCTION public.fiscal_payment_service_sandbox(p_payment public.pagamentos) RETURNS TABLE(service_key text,description text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
+DECLARE
+  m jsonb:=coalesce(p_payment.meta,'{}'::jsonb); v_items jsonb; v_index integer; v_id uuid; v_pedido uuid;
+BEGIN
+  IF p_payment.mensalidade_id IS NOT NULL THEN
+    RETURN QUERY SELECT 'propina'::text,'Pagamento de mensalidade'::text; RETURN;
+  END IF;
+
+  -- Documents and portal requests: the ledger row points to the intent of the request.
+  IF p_payment.pagamento_intent_id IS NOT NULL THEN
+    RETURN QUERY SELECT 'servico:'||s.codigo,s.nome FROM public.pagamento_intents n
+      JOIN public.servico_pedidos q ON q.id=n.servico_pedido_id AND q.escola_id=n.escola_id AND q.aluno_id=n.aluno_id
+      JOIN public.servicos_escola s ON s.id=q.servico_escola_id AND s.escola_id=q.escola_id
+      WHERE n.id=p_payment.pagamento_intent_id AND n.escola_id=p_payment.escola_id AND n.aluno_id=p_payment.aluno_id;
+    RETURN;
+  END IF;
+
+  -- Counter, re-enrolment and admission carts. A batch stores the whole cart in every payment
+  -- and batch_index says which line this one is. The cart may share one pedido_id, so a line
+  -- that cannot be resolved must not fall back to it.
+  v_items:=CASE WHEN jsonb_typeof(m->'itens')='array' THEN m->'itens' WHEN jsonb_typeof(m->'itens_pagamento')='array' THEN m->'itens_pagamento' END;
+  IF jsonb_array_length(v_items)>0 THEN
+    v_index:=CASE WHEN m->>'batch_index' ~ '^[0-9]{1,4}$' THEN (m->>'batch_index')::integer
+                  WHEN jsonb_array_length(v_items)=1 THEN 0 END;
+    IF NOT pg_input_is_valid(coalesce(v_items->v_index->>'id',''),'uuid') THEN RETURN; END IF;
+    v_id:=(v_items->v_index->>'id')::uuid;
+    RETURN QUERY SELECT 'servico:'||s.codigo,s.nome FROM public.servicos_escola s WHERE s.id=v_id AND s.escola_id=p_payment.escola_id;
+    IF FOUND THEN RETURN; END IF;
+    RETURN QUERY SELECT c.service_key,c.name FROM public.matriculas t
+      JOIN public.fiscal_service_catalog_sandbox(p_payment.escola_id) c ON c.service_key='servico:SERV_MATRICULA'
+      WHERE t.id=v_id AND t.escola_id=p_payment.escola_id AND t.aluno_id=p_payment.aluno_id;
+    RETURN;
+  END IF;
+
+  IF pg_input_is_valid(coalesce(m->>'lancamento_id',''),'uuid') THEN
+    v_id:=(m->>'lancamento_id')::uuid;
+    RETURN QUERY SELECT 'artigo:'||i.id::text,CASE WHEN l.quantidade>1 THEN l.quantidade::text||' x '||i.nome ELSE i.nome END
+      FROM public.financeiro_lancamentos l JOIN public.financeiro_itens i ON i.id=l.item_id AND i.escola_id=l.escola_id
+      WHERE l.id=v_id AND l.escola_id=p_payment.escola_id AND l.aluno_id=p_payment.aluno_id;
+    RETURN;
+  END IF;
+
+  IF pg_input_is_valid(coalesce(m->>'pedido_id',''),'uuid') THEN
+    v_pedido:=(m->>'pedido_id')::uuid;
+    RETURN QUERY SELECT 'servico:'||s.codigo,s.nome FROM public.servico_pedidos q
+      JOIN public.servicos_escola s ON s.id=q.servico_escola_id AND s.escola_id=q.escola_id
+      WHERE q.id=v_pedido AND q.escola_id=p_payment.escola_id AND q.aluno_id=p_payment.aluno_id;
+  END IF;
+END $$;
+
 -- The only producer of a sale request. Returns what happened; the caller decides nothing.
 -- p_payment is the payment row as just written (also valid inside its own trigger).
 CREATE FUNCTION public.fiscal_payment_admit_sandbox(p_payment public.pagamentos) RETURNS text
@@ -136,7 +204,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE
   v_empresa uuid; v_connection uuid; v_pin_empresa uuid; v_pin_connection uuid;
   v_customer jsonb:=jsonb_build_object('name','Consumidor final','nif','999999999');
-  v_date date; v_key text; v_hold text; v_rule public.fiscal_tax_rules_sandbox%ROWTYPE;
+  v_date date; v_key text; v_description text; v_hold text; v_rule public.fiscal_tax_rules_sandbox%ROWTYPE;
   v_total numeric; v_unit numeric; v_net numeric; v_line jsonb;
 BEGIN
   IF p_payment.status::text<>'settled' OR p_payment.valor_pago IS NULL OR p_payment.valor_pago<=0 THEN RETURN 'not_applicable'; END IF;
@@ -166,8 +234,7 @@ BEGIN
   END IF;
 
   v_date:=coalesce(p_payment.data_pagamento,(p_payment.settled_at AT TIME ZONE 'Africa/Luanda')::date,p_payment.day_key);
-  v_key:=CASE WHEN p_payment.mensalidade_id IS NOT NULL THEN 'propina'
-              WHEN btrim(coalesce(p_payment.meta->>'servico_codigo',''))<>'' THEN 'servico:'||btrim(p_payment.meta->>'servico_codigo') END;
+  SELECT x.service_key,x.description INTO v_key,v_description FROM public.fiscal_payment_service_sandbox(p_payment) x;
   IF p_payment.valor_pago<>round(p_payment.valor_pago,2) THEN v_hold:='AMOUNT_INVALID';
   ELSIF v_key IS NULL THEN v_hold:='SERVICE_UNIDENTIFIED';
   ELSE
@@ -190,8 +257,7 @@ BEGIN
   v_unit:=CASE WHEN v_rule.tax_rate=0 THEN v_total ELSE round(v_total*100/(100+v_rule.tax_rate),6) END;
   v_net:=round(v_unit,2);
   v_line:=jsonb_build_object('serviceKey',v_key,
-    'description',CASE WHEN v_key='propina' THEN 'Pagamento de mensalidade'
-      ELSE left(coalesce(nullif(btrim(p_payment.meta->>'servico_nome'),''),nullif(btrim(p_payment.meta->>'descricao_item'),''),'Serviço escolar'),500) END,
+    'description',left(v_description,500),
     'quantity','1','unitPrice',CASE WHEN v_rule.tax_rate=0 THEN to_char(v_unit,'FM999999999999990.00') ELSE to_char(v_unit,'FM999999999999990.000000') END,
     'taxRate',to_char(v_rule.tax_rate,'FM990.00'),'taxRuleId',v_rule.id,'legalBasis',v_rule.legal_basis)
     || CASE WHEN v_rule.exemption_code IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('exemptionCode',v_rule.exemption_code) END;
@@ -256,6 +322,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM public.fiscal_escola_bindings b WHERE b.empresa_id=e AND b.is_primary
         AND b.effective_to IS NULL AND b.escola_id<>p_escola)
     THEN RAISE EXCEPTION 'FISCAL_MODULE_SHARED_COMPANY' USING ERRCODE='23514'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.fiscal_service_catalog_sandbox(p_escola) c WHERE c.service_key=p_payload->>'service_key')
+    THEN RAISE EXCEPTION 'FISCAL_MODULE_SERVICE_UNKNOWN' USING ERRCODE='23514'; END IF;
     v_from:=(p_payload->>'effective_from')::date;
     IF v_from IS NULL THEN RAISE EXCEPTION 'FISCAL_MODULE_INVALID' USING ERRCODE='22023'; END IF;
     SELECT * INTO rule FROM public.fiscal_tax_rules_sandbox t
@@ -289,6 +357,7 @@ END $$;
 
 REVOKE ALL ON FUNCTION public.fiscal_native_issuer_guard_sandbox(),public.fiscal_external_issuer_lock_sandbox(),
   public.fiscal_school_entitled_sandbox(uuid,date),public.fiscal_operation_entitlement_guard_sandbox(),
+  public.fiscal_service_catalog_sandbox(uuid),public.fiscal_payment_service_sandbox(public.pagamentos),
   public.fiscal_payment_admit_sandbox(public.pagamentos),public.fiscal_provider_payment_outbox_sandbox(),
   public.fiscal_module_command_sandbox(uuid,uuid,text,jsonb,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.fiscal_module_command_sandbox(uuid,uuid,text,jsonb,text) TO authenticated;

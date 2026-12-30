@@ -11,7 +11,7 @@ type Entitlement = { status: "active" | "suspended"; contract_reference: string;
 type Rule = { id: string; service_key: string; tax_rate: number; exemption_code: string | null; legal_basis: string; evidence_reference: string; effective_from: string; effective_to: string | null };
 type Exception = { payment_id: string; date: string; amount: string; bucket: string; code: string | null; service_key: string | null };
 type Snapshot = {
-  empresa_id: string | null; fiscal_active: boolean; shared: boolean; entitlement: Entitlement | null; rules: Rule[]; worker_enabled: boolean;
+  empresa_id: string | null; fiscal_active: boolean; shared: boolean; entitlement: Entitlement | null; rules: Rule[]; services: { key: string; name: string }[]; worker_enabled: boolean;
   report: { ledger: Amount; buckets: Record<string, Amount>; exceptions: Exception[] };
   documents: { provider_name: string; document_type: string; simulated: boolean; agt_status: string; count: number; net: string; tax: string; total: string }[];
   pending_credits: { id: string; payment_id: string; blocked_code: string | null; created_at: string }[];
@@ -73,12 +73,12 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
     return () => ctrl.abort();
   }, [school, from, to, revision]);
 
-  function open(action: Action, paymentId?: string) {
+  function open(action: Action, paymentId?: string, serviceKey?: string) {
     if (pending) return;
     const ent = snapshot?.entitlement;
     setValues(action === "entitlement_set"
       ? { status: ent?.status ?? "active", contract_reference: ent?.contract_reference ?? "", valid_from: ent?.valid_from ?? today, valid_until: ent?.valid_until ?? "" }
-      : action === "tax_rule_publish" ? { service: "propina", code: "", tax_rate: "", exemption_code: "", legal_basis: "", evidence_reference: "", effective_from: today } : {});
+      : action === "tax_rule_publish" ? { service_key: serviceKey ?? "", tax_rate: "", exemption_code: "", legal_basis: "", evidence_reference: "", effective_from: today } : {});
     setReason(""); setError(""); setNotice(""); setForm({ action, paymentId });
   }
   const set = (key: string) => (e: { target: { value: string } }) => setValues(v => ({ ...v, [key]: e.target.value }));
@@ -91,7 +91,7 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
       valid_until: get("valid_until") || null, expected_revision: snapshot?.entitlement?.revision ?? 0,
     };
     if (form?.action === "tax_rule_publish") return {
-      service_key: get("service") === "propina" ? "propina" : "servico:" + get("code"), tax_rate: get("tax_rate").replace(",", "."),
+      service_key: values.service_key, tax_rate: get("tax_rate").replace(",", "."),
       exemption_code: zeroRate ? get("exemption_code").toUpperCase() : null,
       legal_basis: get("legal_basis"), evidence_reference: get("evidence_reference"), effective_from: get("effective_from"),
     };
@@ -100,7 +100,7 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
   const complete = !form ? false
     : form.action === "entitlement_set" ? Boolean(get("contract_reference") && get("valid_from"))
     : form.action === "tax_rule_publish" ? Boolean(get("tax_rate") && get("legal_basis") && get("evidence_reference") && get("effective_from")
-        && (get("service") === "propina" || get("code")) && (!zeroRate || get("exemption_code")))
+        && get("service_key") && (!zeroRate || get("exemption_code")))
     : true;
 
   async function submit() {
@@ -139,6 +139,8 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
     }
   }
 
+  // One name for a service everywhere: the school's own catalogue.
+  const serviceName = (key: string) => snapshot?.services.find(x => x.key === key)?.name ?? key;
   const locked = busy || !!form || !!pending;
   const ent = snapshot?.entitlement;
   const editing = !!pending || busy;
@@ -186,9 +188,10 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
           <ul className="mt-2 space-y-2">{snapshot.report.exceptions.map(x => <li key={x.payment_id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-sm">
             <div className="min-w-0">
               <p className="tabular-nums">{x.date} · {kz(x.amount)}</p>
-              <p className="break-words text-xs text-muted-foreground">{buckets.find(([k]) => k === x.bucket)?.[1]}{x.code ? ` · ${codes[x.code] ?? x.code}` : ""}{x.service_key ? ` · ${x.service_key}` : ""}</p>
+              <p className="break-words text-xs text-muted-foreground">{buckets.find(([k]) => k === x.bucket)?.[1]}{x.code ? ` · ${codes[x.code] ?? x.code}` : ""}{x.service_key ? ` · ${serviceName(x.service_key)}` : ""}</p>
               <p className="break-all text-xs text-muted-foreground">{x.payment_id}</p>
             </div>
+            {x.code === "TAX_RULE_MISSING" && x.service_key && <Button variant="outline" size="sm" disabled={locked || snapshot.shared} onClick={() => open("tax_rule_publish", undefined, x.service_key!)}>Publicar regra</Button>}
             {x.bucket === "held" && <Button variant="outline" size="sm" disabled={locked} onClick={() => open("held_release", x.payment_id)}><Unlock className="h-4 w-4" /> Libertar</Button>}
           </li>)}</ul>
         </details>}
@@ -212,7 +215,7 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
         {snapshot.shared && <p className="text-sm text-muted-foreground">Empresa fiscal partilhada por várias escolas: as regras não podem ser alteradas a partir de uma só.</p>}
         {snapshot.rules.length === 0 && <p className="text-sm text-muted-foreground">Sem regras. Os pagamentos de uma escola subscrita ficam retidos até serem classificados.</p>}
         {snapshot.rules.map(r => <div key={r.id} className={box}>
-          <p className="text-sm font-medium">{r.service_key} · {r.tax_rate}%{r.exemption_code ? ` · ${r.exemption_code}` : ""}</p>
+          <p className="text-sm font-medium">{serviceName(r.service_key)} · {r.tax_rate}%{r.exemption_code ? ` · ${r.exemption_code}` : ""}</p>
           <p className="break-words text-xs text-muted-foreground">{r.effective_from} a {r.effective_to ?? "sem fim"} · {r.legal_basis} · Prova: {r.evidence_reference}</p>
         </div>)}
       </div>
@@ -227,8 +230,9 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
             <label className="space-y-1 text-sm">Fim (opcional)<input type="date" className={field} value={values.valid_until} min={values.valid_from} onChange={set("valid_until")} /></label>
           </>}
           {form.action === "tax_rule_publish" && <>
-            <label className="space-y-1 text-sm">Serviço<select className={field} value={values.service} onChange={set("service")}><option value="propina">Propina</option><option value="servico">Outro serviço</option></select></label>
-            {values.service !== "propina" && <label className="space-y-1 text-sm">Código do serviço<input className={field} maxLength={100} value={values.code} onChange={set("code")} /></label>}
+            <label className="space-y-1 text-sm">Serviço ou artigo do catálogo da escola<select className={field} value={values.service_key} onChange={set("service_key")}>
+              <option value="">Seleccionar</option>{snapshot.services.map(x => <option key={x.key} value={x.key}>{x.name}{x.key.startsWith("artigo:") ? " (artigo)" : ""}</option>)}
+            </select></label>
             <label className="space-y-1 text-sm">Taxa (%)<input inputMode="decimal" className={field} maxLength={6} value={values.tax_rate} onChange={set("tax_rate")} /></label>
             {zeroRate && <label className="space-y-1 text-sm">Código de isenção<input className={field} maxLength={3} placeholder="Ex.: M21" value={values.exemption_code} onChange={set("exemption_code")} /></label>}
             <label className="space-y-1 text-sm">Base legal<input className={field} maxLength={500} value={values.legal_basis} onChange={set("legal_basis")} /></label>

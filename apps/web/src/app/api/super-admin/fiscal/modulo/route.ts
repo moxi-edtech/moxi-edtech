@@ -21,7 +21,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({
     ...command, action: z.literal("tax_rule_publish"),
     payload: z.object({
-      service_key: z.string().regex(/^(propina|servico:\S(.{0,98}\S)?)$/),
+      service_key: z.string().regex(/^(propina|servico:\S(.{0,98}\S)?|artigo:[0-9a-f-]{36})$/),
       tax_rate: z.string().regex(/^\d{1,3}(\.\d{1,2})?$/),
       exemption_code: z.string().regex(/^M\d{2}$/).nullable(),
       legal_basis: text, evidence_reference: text, effective_from: date,
@@ -41,6 +41,7 @@ const messages: Record<string, string> = {
   FISCAL_MODULE_STALE: "Subscrição alterada entretanto. Actualize e reveja a decisão.",
   FISCAL_MODULE_SHARED_COMPANY: "Empresa fiscal partilhada por várias escolas; operação bloqueada.",
   FISCAL_MODULE_RULE_RETROACTIVE: "Já existe uma regra igual ou posterior. Publique a nova versão com data futura.",
+  FISCAL_MODULE_SERVICE_UNKNOWN: "Este serviço ou artigo não existe no catálogo da escola.",
   FISCAL_MODULE_PAYMENT_SCOPE: "Pagamento fora da escola.",
   FISCAL_MODULE_NOT_HELD: "Este pagamento já não está retido.",
   FISCAL_MODULE_STILL_HELD: "Ainda falta identificar o serviço ou publicar a regra de imposto deste pagamento.",

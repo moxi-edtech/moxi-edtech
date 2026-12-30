@@ -33,7 +33,8 @@ INSERT INTO public.alunos VALUES
  ('30000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-00000000000b',NULL,NULL);
 INSERT INTO public.encarregados VALUES('31000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-00000000000a','guardian@example.invalid');
 INSERT INTO public.aluno_encarregados VALUES('10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001','31000000-0000-4000-8000-000000000001');
-INSERT INTO public.matriculas VALUES('40000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001',2027,NULL);
+INSERT INTO public.matriculas(id,escola_id,aluno_id,ano_letivo,turma_id) VALUES('40000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001',2027,NULL);
+INSERT INTO public.servicos_escola(id,escola_id,codigo,nome,valor_base) VALUES('70000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-00000000000a','UNIFORME','Uniforme',100);
 INSERT INTO public.anos_letivos VALUES(gen_random_uuid(),'10000000-0000-4000-8000-00000000000a',2027,true,'2027-01-01');
 INSERT INTO public.mensalidades(id,escola_id,aluno_id,matricula_id,ano_letivo,ano_referencia,mes_referencia,data_vencimento,valor,valor_previsto)
  SELECT ('60000000-0000-4000-8000-0000000000'||lpad(i::text,2,'0'))::uuid,'10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001',
@@ -51,7 +52,7 @@ BEGIN
   END LOOP;
   FOR f IN SELECT p.oid,p.proname FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname IN (
       'fiscal_native_issuer_guard_sandbox','fiscal_external_issuer_lock_sandbox','fiscal_school_entitled_sandbox','fiscal_operation_entitlement_guard_sandbox',
-      'fiscal_payment_admit_sandbox','fiscal_module_command_sandbox','fiscal_external_document_record_sandbox','fiscal_credit_note_advance_one_sandbox',
+      'fiscal_payment_admit_sandbox','fiscal_service_catalog_sandbox','fiscal_payment_service_sandbox','fiscal_module_command_sandbox','fiscal_external_document_record_sandbox','fiscal_credit_note_advance_one_sandbox',
       'fiscal_payment_void_sandbox','fiscal_credit_notes_advance_sandbox','fiscal_module_read_sandbox','fiscal_portal_documents_sandbox','fiscal_saft_external_issuers_sandbox',
       'fiscal_school_active_sandbox','fiscal_portal_document_source_sandbox','fiscal_receipt_documents_sandbox') LOOP
     PERFORM public.t_ok(NOT has_function_privilege('anon',f.oid,'EXECUTE'),'anon can call '||f.proname);
@@ -98,7 +99,7 @@ END $$;
 SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
 SELECT id AS p2 FROM public.financeiro_registrar_pagamento_secretaria('10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000003',15000,'cash') \gset
 SELECT id AS p_nosvc FROM public.financeiro_registrar_pagamento_secretaria('10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001',NULL,700,'cash') \gset
-SELECT id AS p_svc FROM public.financeiro_registrar_pagamento_secretaria('10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001',NULL,100,'cash',NULL,NULL,NULL,'{"servico_codigo":"UNIFORME","servico_nome":"Uniforme"}') \gset
+SELECT id AS p_svc FROM public.financeiro_registrar_pagamento_secretaria('10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001',NULL,100,'cash',NULL,NULL,NULL,'{"itens":[{"id":"70000000-0000-4000-8000-000000000001","tipo":"servico","nome":"Nome vindo do cliente","preco":100}]}') \gset
 RESET ROLE;
 SELECT public.t_ok((SELECT array_agg(reason ORDER BY reason) FROM public.fiscal_held_payments_sandbox WHERE closed_at IS NULL)=ARRAY['SERVICE_UNIDENTIFIED','TAX_RULE_MISSING','TAX_RULE_MISSING'],'held reasons');
 SELECT public.t_ok(NOT EXISTS(SELECT 1 FROM public.fiscal_operations),'unclassified payment was enqueued');
@@ -112,7 +113,7 @@ BEGIN
   PERFORM public.t_fails(format(q,m21-'exemption_code'),'23514','zero tax without exemption');
   PERFORM public.t_fails(format(q,m21||'{"tax_rate":"14"}'),'23514','taxed with exemption');
   PERFORM public.t_fails(format(q,m21-'evidence_reference'),'23502','rule without evidence');
-  PERFORM public.t_fails(format(q,m21||'{"service_key":"tudo"}'),'23514','unknown service key');
+  PERFORM public.t_fails(format(q,m21||'{"service_key":"servico:INVENTADO"}'),'FISCAL_MODULE_SERVICE_UNKNOWN','service outside the school catalogue');
   PERFORM public.fiscal_module_command_sandbox(s,gen_random_uuid(),'tax_rule_publish',m21,'Classificação QA');
   PERFORM public.fiscal_module_command_sandbox(s,gen_random_uuid(),'tax_rule_publish',
     jsonb_build_object('service_key','servico:UNIFORME','tax_rate','14','legal_basis','Fixture QA','evidence_reference','fixture://iva','effective_from',current_date-10),'Classificação QA');

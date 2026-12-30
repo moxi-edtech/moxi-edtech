@@ -15,6 +15,9 @@ on:
       - 'supabase/ops/candidates/fiscal_provider_admin_sandbox.sql'
       - 'supabase/ops/candidates/fiscal_module_*_sandbox.sql'
       - 'supabase/ops/tests/fiscal_module_pg17_*'
+      - 'supabase/ops/candidates/financeiro_venda_itens.sql'
+      - 'apps/web/src/app/api/financeiro/itens/**'
+      - 'apps/web/src/lib/financeiro/venda-item.ts'
       - 'apps/web/src/inngest/functions/fiscal-*.ts'
       - 'apps/web/src/lib/fiscal/taxClassification.ts'
       - 'apps/web/src/lib/fiscal/financeiroFiscalAdapter.ts'
@@ -165,4 +168,5 @@ jobs:
             tests/unit/fiscal-provider-dead-resolution-ui.spec.ts \
             tests/unit/fiscal-provider-worker-pg.spec.ts \
             tests/unit/fiscal-module-school-payment.spec.ts \
-            tests/unit/fiscal-module-pg.spec.ts
+            tests/unit/fiscal-module-pg.spec.ts \
+            tests/unit/fiscal-module-sources-pg.spec.ts

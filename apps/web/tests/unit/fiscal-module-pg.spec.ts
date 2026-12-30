@@ -11,7 +11,7 @@ import { createExamplePlug } from "./support/example-fiscal-plug";
 // Disposable PostgreSQL prepared by fiscal_module_pg17_run.sh --prepare-only. Never a hosted database.
 const url = process.env.FISCAL_MODULE_PG_URL;
 const skip = url ? false : "FISCAL_MODULE_PG_URL not set (runs in the Fiscal Provider PG17 workflow)";
-const escola = "10000000-0000-4000-8000-0000000000f1", empresa = "20000000-0000-4000-8000-0000000000f1", aluno = "30000000-0000-4000-8000-0000000000f1";
+const escola = "10000000-0000-4000-8000-0000000000f1", empresa = "20000000-0000-4000-8000-0000000000f1", aluno = "30000000-0000-4000-8000-0000000000f1", servico = "70000000-0000-4000-8000-0000000000f1";
 let sql: postgres.Sql;
 let worker: postgres.Sql;
 
@@ -24,6 +24,7 @@ before(async () => {
   await sql`insert into public.fiscal_empresas(id,nome,nif,status) values(${empresa}::uuid,'Empresa QA','500000009','active')`;
   await sql`insert into public.fiscal_escola_bindings(escola_id,empresa_id,is_primary,effective_from) values(${escola}::uuid,${empresa}::uuid,true,current_date-30)`;
   await sql`insert into public.alunos values(${aluno}::uuid,${escola}::uuid,null,null)`;
+  await sql`insert into public.servicos_escola(id,escola_id,codigo,nome) values(${servico}::uuid,${escola}::uuid,'UNIFORME','Uniforme')`;
   await sql`insert into public.fiscal_provider_connections(empresa_id,provider_code,environment,status) values(${empresa}::uuid,'mock','sandbox','active')`;
   await sql`select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-0000000000fa',false)`;
   await sql`select public.fiscal_module_command_sandbox(${escola}::uuid,gen_random_uuid(),'entitlement_set',
@@ -36,7 +37,7 @@ after(async () => { await Promise.all([sql?.end(), worker?.end()]); });
 async function pay(amount: number) {
   const [row] = await sql<{ id: string }[]>`
     insert into public.pagamentos(escola_id,aluno_id,valor_pago,status,data_pagamento,settled_at,meta)
-    values(${escola}::uuid,${aluno}::uuid,${amount},'settled',current_date,now(),'{"servico_codigo":"UNIFORME"}') returning id`;
+    values(${escola}::uuid,${aluno}::uuid,${amount},'settled',current_date,now(),${sql.json({ itens: [{ id: servico, tipo: "servico" }] })}) returning id`;
   return row.id;
 }
 const documents = (payment: string) => sql<{ document_type: string; total: string; external_document_id: string; original: string | null }[]>`

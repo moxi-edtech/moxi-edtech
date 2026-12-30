@@ -14,6 +14,33 @@ Estado: **NO-GO para emissão oficial.** Tudo o que se segue são candidatos SQL
 | Estorno com resultado do fornecedor desconhecido | A nota de crédito espera pela reconciliação do original. |
 | Subscrição suspensa | Param as novas emissões; as notas de crédito e o histórico continuam. |
 
+## De onde vem o serviço de cada pagamento
+
+Uma só fonte: os catálogos da escola (`servicos_escola` e `financeiro_itens`). `fiscal_payment_service_sandbox` lê apenas **identificadores** do pagamento e procura-os na mesma escola e no mesmo aluno. Nomes e códigos enviados pelo ecrã são ignorados. As regras de imposto só aceitam chaves de `fiscal_service_catalog_sandbox`, a mesma lista que o Super Admin vê.
+
+| Pagamento | Ligação usada | Chave |
+|---|---|---|
+| Mensalidade | `mensalidade_id` | `propina` |
+| Boletim, certificado, declaração, histórico e outros documentos (balcão, portal com comprovativo, AppyPay) | `pagamento_intent_id` → pedido → catálogo | `servico:DOC_…` |
+| Serviços no balcão, confirmação de matrícula, serviços na admissão | linha do carrinho (`batch_index` + `id`) → catálogo | `servico:<codigo>` |
+| Taxa de matrícula na admissão | linha do carrinho → matrícula do aluno | `servico:SERV_MATRICULA` |
+| Venda de artigo | `lancamento_id` → `financeiro_lancamentos.item_id` | `artigo:<id>` |
+| Conciliação ou outro sem serviço | nenhuma | retido: `SERVICE_UNIDENTIFIED` |
+
+Uma linha que não se resolve nunca herda o pedido partilhado do carrinho: fica retida.
+
+## Venda de artigos
+
+`supabase/ops/candidates/financeiro_venda_itens.sql` é uma correcção do financeiro, independente do módulo fiscal. A venda era gravada como «paga» sem criar pagamento: não entrava no fecho de caixa e deixava dívida no livro-razão do aluno. Agora há um só escritor, `registrar_venda_avulsa`, que na mesma transacção reduz o stock, cria a cobrança e chama `financeiro_registrar_pagamento_secretaria`. O preço vem do catálogo; a chave de idempotência impede vender duas vezes.
+
+- TPA e transferência ficam pendentes até à conciliação. Só depois a cobrança passa a paga e o documento é pedido.
+- «Entregar agora, por pagar» cria só a cobrança. **Ainda não existe forma de receber essa dívida mais tarde**, nem factura (FT).
+- Um estorno anula o pagamento e trata do documento fiscal, mas não repõe o stock.
+- As vendas antigas não são convertidas.
+- A rota antiga `escolas/[id]/financeiro/vendas/avulsa`, sem utilizadores, escrevia pagamentos directamente e foi removida.
+- **Ordem obrigatória:** aplicar este SQL e publicar a rota em conjunto. A assinatura anterior deixa de existir e não há caminho alternativo. Reversão: repor a função de `20260718124000`; as três colunas novas podem ficar.
+- O ecrã continua fora da navegação: `/financeiro/vendas` redirecciona para o financeiro desde `0ad30f31d`. Voltar a mostrá-lo é decisão de produto e só depois do SQL.
+
 ## Peças
 
 - `supabase/ops/candidates/fiscal_module_authority_sandbox.sql`: subscrição por escola, regras de imposto versionadas por empresa e serviço, pagamentos retidos, decisões append-only e emissor exclusivo (o motor nativo recusa emitir enquanto existir ligação externa activa).
@@ -49,6 +76,7 @@ Não ligar nenhuma sem os candidatos instalados nesse ambiente. As flags não au
 
 - `supabase/ops/tests/fiscal_module_pg17_run.sh`: PostgreSQL 17 descartável, com as migrações fiscais, os escritores de pagamento e o estorno publicados. Cobre permissões, canais, retenção, impostos, estornos, exclusividade de emissor e estorno contra worker em duas sessões reais, reconciliação, portal e SAF-T. As tabelas escolares à volta são modelos mínimos.
 - `fiscal-module-pg.spec.ts` e `fiscal-module-school-payment.spec.ts`: worker, notas de crédito, número repetido e valores incoerentes.
+- `fiscal_module_pg17_sources_assert.sql` e `fiscal-module-sources-pg.spec.ts`: cada origem de pagamento da tabela acima. O segundo chama as rotas HTTP verdadeiras (balcão, rematrícula, documentos, venda) sobre PostgreSQL 17; só a sessão, o calendário lectivo, a auditoria e o recibo são substituídos.
 - `fiscal-provider-plugs.spec.ts`: conformidade dos adaptadores e um segundo fornecedor, inventado, que funciona sem alterar o módulo.
 - As suites anteriores da PR #469 continuam no mesmo workflow.
 - Os ecrãs foram vistos num browser com respostas simuladas da API, não com uma sessão autenticada.
@@ -59,6 +87,8 @@ Não ligar nenhuma sem os candidatos instalados nesse ambiente. As flags não au
 |---|---|
 | Adaptador real, credenciais, webhook, PDF oficial | Escolha e contrato de um fornecedor certificado |
 | Comunicação e aceitação AGT; autorização de séries | Fornecedor e protocolo oficial |
+| Trigger `financeiro_materialize_intent_payment` e coluna `pagamentos.pagamento_intent_id` | Existem em produção, mas a sua criação não está nas migrações do repositório. Os testes usam a cópia de leitura já guardada. |
+| Estornos no livro-razão do aluno | `fn_sync_financeiro_ledger` não trata o estado `voided`: a dívida não reabre. Falha anterior, comum a todos os pagamentos |
 | Taxas, códigos de isenção e bases legais reais | Validação por especialista fiscal. As regras dos testes são fictícias. |
 | Nota de crédito parcial, nota de débito | O ledger actual só anula o pagamento inteiro |
 | Regras por escola em empresa partilhada | Decisão de produto e fiscal; hoje fica bloqueado |

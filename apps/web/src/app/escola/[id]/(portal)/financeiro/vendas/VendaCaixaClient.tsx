@@ -1,8 +1,12 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type React from "react"
 import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem"
+import { CommandCenterStudentPicker } from "@/components/secretaria/command-center/CommandCenterStudentPicker"
+import { Button } from "@/components/ui/Button"
+import { fieldControlClass, fieldFocusClass } from "@/components/ui/fieldStyles"
+import { buildSaleRequest, emptySale, saleTotal } from "@/lib/financeiro/venda-item"
 
 type VendaProps = { escolaId: string }
 
@@ -34,27 +38,19 @@ export default function VendaCaixaClient({ escolaId }: VendaProps) {
     ativo: true,
   })
 
-  const [sale, setSale] = useState({
-    aluno_id: "",
-    item_id: "",
-    quantidade: "1",
-    valor_unitario: "",
-    desconto: "0",
-    metodo_pagamento: "numerario",
-    descricao: "",
-    status: "pago",
-  })
+  const [sale, setSale] = useState(emptySale)
+  const [aluno, setAluno] = useState<{ id: string; label: string } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const submitting = useRef(false)
+  // The same sale keeps the same key until it is answered, so a retry never sells twice.
+  const attempt = useRef({ body: "", key: "" })
+  const selectedItem = items.find((i) => i.id === sale.item_id) ?? null
+  const total = saleTotal(selectedItem, sale)
+  const field = fieldControlClass + " " + fieldFocusClass
 
   useEffect(() => {
     fetchItems()
   }, [])
-
-  useEffect(() => {
-    const selected = items.find((i) => i.id === sale.item_id)
-    if (selected && !sale.valor_unitario) {
-      setSale((prev) => ({ ...prev, valor_unitario: String(selected.preco) }))
-    }
-  }, [sale.item_id, sale.valor_unitario, items])
 
   async function fetchItems() {
     setLoading(true)
@@ -124,39 +120,36 @@ export default function VendaCaixaClient({ escolaId }: VendaProps) {
 
   async function handleVenda(e: React.FormEvent) {
     e.preventDefault()
-    
+    const request = aluno && buildSaleRequest(aluno.id, selectedItem, sale)
+    if (submitting.current || !request) return
+    const body = JSON.stringify(request)
+    if (attempt.current.body !== body) attempt.current = { body, key: crypto.randomUUID() }
+    submitting.current = true
+    setSaving(true)
     try {
       const res = await fetch("/api/financeiro/itens/venda", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...sale,
-          quantidade: Number(sale.quantidade),
-          valor_unitario: sale.valor_unitario ? Number(sale.valor_unitario) : undefined,
-          desconto: Number(sale.desconto || 0),
-        }),
+        headers: { "Content-Type": "application/json", "Idempotency-Key": attempt.current.key },
+        body,
       })
       const json = await res.json()
-      if (!json.ok) throw new Error(json.error || "Erro ao registrar venda")
-      
-      const novoEstoque = json?.result?.estoque_atual
+      if (!json.ok) throw new Error(json.error || "Erro ao registar venda")
+      const { pagamento_status: status, estoque_atual: stock } = json.result
       success(
         "Venda registada",
-        `O lançamento foi concluído com sucesso.${novoEstoque !== undefined ? ` Stock actual: ${novoEstoque}` : ""}`
+        (status === "settled" ? "Pagamento recebido." : status ? "Pagamento a aguardar confirmação." : "Ficou por pagar.") +
+          (stock !== null ? ` Stock actual: ${stock}` : "")
       )
-      setSale({
-        aluno_id: "",
-        item_id: "",
-        quantidade: "1",
-        valor_unitario: "",
-        desconto: "0",
-        metodo_pagamento: "numerario",
-        descricao: "",
-        status: "pago",
-      })
+      attempt.current = { body: "", key: "" }
+      setSale(emptySale)
+      setAluno(null)
       fetchItems()
-    } catch (err: any) {
-      toastError("Erro na venda", err.message);
+    } catch (err) {
+      toastError("Erro na venda", err instanceof Error && err.name === "Error" ? err.message : "Sem confirmação. Repita a mesma venda para recuperar o resultado.")
+      fetchItems()
+    } finally {
+      submitting.current = false
+      setSaving(false)
     }
   }
 
@@ -164,7 +157,7 @@ export default function VendaCaixaClient({ escolaId }: VendaProps) {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold">Vendas e Caixa</h1>
+          <h1 className="text-xl font-semibold">Venda de artigos</h1>
           <p className="text-sm text-muted-foreground">Registre itens avulsos, controle estoque e lançamentos.</p>
         </div>
         <div className="text-xs text-muted-foreground">Escola: {escolaId}</div>
@@ -247,9 +240,7 @@ export default function VendaCaixaClient({ escolaId }: VendaProps) {
               </label>
             )}
             <div className="flex items-center gap-3">
-              <button type="submit" className="bg-moxinexa-teal text-white px-4 py-2 rounded">
-                {editingId ? "Atualizar" : "Adicionar"}
-              </button>
+              <Button type="submit">{editingId ? "Atualizar" : "Adicionar"}</Button>
               {editingId && (
                 <button type="button" onClick={resetForm} className="text-sm text-muted-foreground">
                   Cancelar edição
@@ -304,115 +295,69 @@ export default function VendaCaixaClient({ escolaId }: VendaProps) {
         </div>
 
         <div className="bg-card border rounded-xl shadow-sm p-4">
-          <h2 className="font-semibold mb-2">Registrar venda avulsa</h2>
+          <h2 className="font-semibold mb-2">Registar venda</h2>
           <p className="text-xs text-muted-foreground mb-4">
-            A venda gera um lançamento financeiro e baixa de estoque em um único passo.
+            A venda reduz o stock e, quando paga, entra no caixa como qualquer outro recebimento.
           </p>
 
-          <form onSubmit={handleVenda} className="space-y-3">
-            <label className="text-sm block">
-              Aluno (ID)
-              <input
-                required
-                value={sale.aluno_id}
-                onChange={(e) => setSale({ ...sale, aluno_id: e.target.value })}
-                className="mt-1 w-full border rounded px-2 py-1"
-                placeholder="UUID do aluno"
-              />
-            </label>
-            <label className="text-sm block">
-              Item
-              <select
-                required
-                value={sale.item_id}
-                onChange={(e) => setSale({ ...sale, item_id: e.target.value, valor_unitario: "" })}
-                className="mt-1 w-full border rounded px-2 py-1"
-              >
-                <option value="">Selecione</option>
-                {items
-                  .filter((i) => i.ativo)
-                  .map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.nome} — AOA {Number(i.preco).toFixed(2)}
-                    </option>
+          {aluno ? (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm">
+              <span className="min-w-0 break-words">Aluno: <strong>{aluno.label}</strong></span>
+              <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setAluno(null)}>Trocar</Button>
+            </div>
+          ) : (
+            <CommandCenterStudentPicker currentAlunoId="" onSelect={setAluno} onCancel={() => setAluno(null)} />
+          )}
+
+          <form onSubmit={handleVenda} className="mt-3 space-y-3">
+            <fieldset disabled={saving} className="space-y-3">
+              <label className="text-sm block">
+                Item
+                <select required value={sale.item_id} onChange={(e) => setSale({ ...sale, item_id: e.target.value })} className={field}>
+                  <option value="">Seleccione</option>
+                  {items.filter((i) => i.ativo).map((i) => (
+                    <option key={i.id} value={i.id}>{i.nome} — AOA {Number(i.preco).toFixed(2)}</option>
                   ))}
-              </select>
-            </label>
-            <div className="grid grid-cols-3 gap-3">
-              <label className="text-sm">
-                Quantidade
-                <input
-                  type="number"
-                  min="1"
-                  required
-                  value={sale.quantidade}
-                  onChange={(e) => setSale({ ...sale, quantidade: e.target.value })}
-                  className="mt-1 w-full border rounded px-2 py-1"
-                />
-              </label>
-              <label className="text-sm">
-                Valor unitário (AOA)
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={sale.valor_unitario}
-                  onChange={(e) => setSale({ ...sale, valor_unitario: e.target.value })}
-                  className="mt-1 w-full border rounded px-2 py-1"
-                  placeholder="Usar preço do item"
-                />
-              </label>
-              <label className="text-sm">
-                Desconto
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={sale.desconto}
-                  onChange={(e) => setSale({ ...sale, desconto: e.target.value })}
-                  className="mt-1 w-full border rounded px-2 py-1"
-                />
-              </label>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="text-sm">
-                Método de pagamento
-                <select
-                  value={sale.metodo_pagamento}
-                  onChange={(e) => setSale({ ...sale, metodo_pagamento: e.target.value })}
-                  className="mt-1 w-full border rounded px-2 py-1"
-                >
-                  <option value="numerario">Numerário</option>
-                  <option value="multicaixa">Multicaixa</option>
-                  <option value="transferencia">Transferência</option>
-                  <option value="deposito">Depósito</option>
                 </select>
               </label>
-              <label className="text-sm">
-                Status
-                <select
-                  value={sale.status}
-                  onChange={(e) => setSale({ ...sale, status: e.target.value })}
-                  className="mt-1 w-full border rounded px-2 py-1"
-                >
-                  <option value="pago">Pago</option>
-                  <option value="pendente">Pendente</option>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-sm">
+                  Quantidade
+                  <input type="number" min="1" step="1" required value={sale.quantidade} onChange={(e) => setSale({ ...sale, quantidade: e.target.value })} className={field} />
+                </label>
+                <label className="text-sm">
+                  Desconto (AOA)
+                  <input type="number" min="0" step="0.01" value={sale.desconto} onChange={(e) => setSale({ ...sale, desconto: e.target.value })} className={field} />
+                </label>
+              </div>
+              <label className="text-sm block">
+                Pagamento
+                <select value={sale.metodo} onChange={(e) => setSale({ ...sale, metodo: e.target.value as typeof sale.metodo })} className={field}>
+                  <option value="cash">Numerário</option>
+                  <option value="tpa">TPA</option>
+                  <option value="transfer">Transferência ou depósito</option>
+                  <option value="">Entregar agora, por pagar</option>
                 </select>
               </label>
-            </div>
-            <label className="text-sm block">
-              Descrição (opcional)
-              <textarea
-                value={sale.descricao}
-                onChange={(e) => setSale({ ...sale, descricao: e.target.value })}
-                className="mt-1 w-full border rounded px-2 py-1"
-                rows={3}
-                placeholder="Ex.: Venda de uniforme tamanho M"
-              />
-            </label>
-            <button type="submit" className="bg-moxinexa-teal text-white px-4 py-2 rounded">
-              Registrar venda
-            </button>
+              {sale.metodo === "tpa" && (
+                <label className="text-sm block">
+                  Referência do TPA
+                  <input required maxLength={200} value={sale.reference} onChange={(e) => setSale({ ...sale, reference: e.target.value })} className={field} />
+                </label>
+              )}
+              {sale.metodo === "transfer" && (
+                <label className="text-sm block">
+                  Comprovativo (URL)
+                  <input required maxLength={2000} value={sale.evidence_url} onChange={(e) => setSale({ ...sale, evidence_url: e.target.value })} className={field} />
+                </label>
+              )}
+              <label className="text-sm block">
+                Descrição (opcional)
+                <input maxLength={500} value={sale.descricao} onChange={(e) => setSale({ ...sale, descricao: e.target.value })} className={field} />
+              </label>
+              <p className="text-sm font-semibold tabular-nums">Total: {total === null ? "—" : `AOA ${total.toFixed(2)}`}</p>
+              <Button type="submit" disabled={saving || !aluno || total === null}>{saving ? "A registar…" : "Registar venda"}</Button>
+            </fieldset>
           </form>
         </div>
       </div>

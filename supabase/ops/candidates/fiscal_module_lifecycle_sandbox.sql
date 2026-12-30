@@ -180,7 +180,7 @@ END $$;
 -- up to the ledger. 'uncovered' is the honest name for money without any fiscal request.
 CREATE FUNCTION public.fiscal_module_read_sandbox(p_escola uuid,p_from date,p_to date) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
-DECLARE e uuid; shared boolean; ent jsonb; rules jsonb; report jsonb; docs jsonb; credits jsonb; hist jsonb;
+DECLARE e uuid; shared boolean; ent jsonb; rules jsonb; services jsonb; report jsonb; docs jsonb; credits jsonb; hist jsonb;
 BEGIN
   IF auth.uid() IS NULL OR NOT coalesce(public.is_super_admin(),false) THEN RAISE EXCEPTION 'FISCAL_MODULE_FORBIDDEN' USING ERRCODE='42501'; END IF;
   IF p_from IS NULL OR p_to IS NULL OR p_to<p_from OR p_to-p_from>366 THEN RAISE EXCEPTION 'FISCAL_MODULE_INVALID' USING ERRCODE='22023'; END IF;
@@ -192,6 +192,8 @@ BEGIN
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.service_key,x.effective_from DESC),'[]'::jsonb) INTO rules FROM (
     SELECT id,service_key,tax_rate,exemption_code,legal_basis,evidence_reference,effective_from,effective_to
     FROM public.fiscal_tax_rules_sandbox WHERE empresa_id=e ORDER BY service_key,effective_from DESC LIMIT 200) x;
+  SELECT coalesce(jsonb_agg(jsonb_build_object('key',x.service_key,'name',x.name) ORDER BY x.name,x.service_key),'[]'::jsonb) INTO services
+    FROM (SELECT * FROM public.fiscal_service_catalog_sandbox(p_escola) ORDER BY name,service_key LIMIT 500) x;
 
   WITH paid AS (
     SELECT p.id,p.valor_pago,p.fiscal_documento_id,coalesce(p.data_pagamento,(p.settled_at AT TIME ZONE 'Africa/Luanda')::date,p.day_key) AS d
@@ -232,7 +234,7 @@ BEGIN
   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.action_id),'[]'::jsonb) INTO hist FROM (
     SELECT action_id,actor_id,created_at,request FROM public.fiscal_module_decisions_sandbox
     WHERE escola_id=p_escola ORDER BY created_at DESC,action_id LIMIT 20) x;
-  RETURN jsonb_build_object('empresa_id',e,'fiscal_active',public.fiscal_school_active_sandbox(p_escola),'shared',shared,'entitlement',ent,'rules',rules,'report',report,
+  RETURN jsonb_build_object('empresa_id',e,'fiscal_active',public.fiscal_school_active_sandbox(p_escola),'shared',shared,'entitlement',ent,'rules',rules,'services',services,'report',report,
     'documents',docs,'pending_credits',credits,'history',hist);
 END $$;
 
