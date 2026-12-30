@@ -3,6 +3,8 @@ import { schoolDocumentUrl } from "@/lib/documentos/revocable-school-document";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
+import { buildPautaVerification, pautaVerificationMetadata } from "./pauta-validation";
+import { alunoPautaPendente } from "./pauta-pendencias";
 import { curricularSelectionEnabled } from "@/lib/academico/matricula-curricular";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireFeature } from "@/lib/plan/requireFeature";
@@ -73,15 +75,22 @@ export async function publishReservedPauta({db,escolaId,source,key,periodId,peri
       if(!z.string().uuid().safeParse(claim.token).success || !z.string().uuid().safeParse(key).success
         || claim.pdf_path !== [escolaId,source.turma_id,periodId,"balcao",key,claim.token+".pdf"].join("/"))
         throw publicationError("Reserva documental inválida.");
+      let verification = buildPautaVerification({publicationId:claim.id,token:claim.token,pdfPath:claim.pdf_path,partial:false});
       const pdf = type === "anual" ? await (async () => {
         const { buildPautaAnualPayload, renderPautaAnualBuffer } = await import("./pauta-anual");
-        return renderPautaAnualBuffer(await buildPautaAnualPayload({ supabase: db, escolaId, turmaId: source.turma_id }));
+        return renderPautaAnualBuffer(await buildPautaAnualPayload({ supabase: db, escolaId, turmaId: source.turma_id }), verification);
       })() : await (async () => {
         const { buildPautaGeralPayload, renderPautaGeralBuffer } = await import("./pauta-geral");
-        return renderPautaGeralBuffer(await buildPautaGeralPayload({ supabase: db, escolaId, turmaId: source.turma_id, periodoNumero: periodNumber }));
+        const payload = await buildPautaGeralPayload({ supabase: db, escolaId, turmaId: source.turma_id, periodoNumero: periodNumber });
+        // The direct Balcão RPC does not implement confirm_partial. Never issue
+        // a public definitive proof of that incomplete legacy/direct flow;
+        // the batch writer is the authority for official partial snapshots.
+        if (!payload.alunos.length || !payload.disciplinas.length ||
+            payload.alunos.some(aluno => alunoPautaPendente(aluno,payload.disciplinas))) verification = null;
+        return renderPautaGeralBuffer(payload, verification);
       })();
       if (pdf.length < 800) throw new Error("O documento gerado é inválido.");
-      const { error: uploadError } = await supabaseServerRole().storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path, Buffer.from(pdf), { upsert: false, contentType: "application/pdf" });
+      const { error: uploadError } = await supabaseServerRole().storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path, Buffer.from(pdf), { upsert: false, contentType: "application/pdf", ...pautaVerificationMetadata(verification,pdf) });
       if (uploadError) throw uploadError;
       const { data: completion, error: completionError } = await db.rpc("balcao_concluir_publicacao", {
         p_escola_id: escolaId, p_matricula_id: source.id, p_chave: key, p_token: claim.token, p_sucesso: true,

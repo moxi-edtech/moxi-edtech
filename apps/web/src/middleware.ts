@@ -1157,6 +1157,7 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
   // 2. Rate Limiting para Acesso Público (PUBLIC)
   if (
     pathname.startsWith('/api/public/documentos') ||
+    pathname.startsWith('/documentos/pauta/') ||
     pathname.startsWith('/api/public/admissoes')
   ) {
     const isSubmission = pathname.endsWith('/candidatar');

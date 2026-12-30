@@ -2,6 +2,9 @@ import { degrees, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { createInstitutionalPdf } from "../pdf/documentTemplate";
 import { loadProvaLogo } from "../provas/loadLogo";
 import { CABECALHO_GEOMETRIA } from "../pdf/cabecalhoDocumento";
+import { RODAPE_GEOMETRIA } from "../pdf/rodapeDocumento";
+import { drawValidationQr } from "../pdf/qr";
+import type { PautaVerification } from "./pauta-validation";
 import type { PautaGeralPayload } from "./pauta-geral-types";
 import { alunoPautaPendente,pautaComponentState } from "./pauta-pendencias";
 import type { PautaAnualPayload } from "./pauta-anual-types";
@@ -78,6 +81,7 @@ type CelulaNota = { texto: string; negrito?: boolean; pendente?: boolean };
 type PautaDesenho<Aluno> = {
   titulo: string;
   natureza?: "oficial" | "conferencia";
+  verification?: PautaVerification | null;
   escola: string;
   escolaId?: string;
   logoUrl?: string | null;
@@ -109,11 +113,7 @@ type PautaDesenho<Aluno> = {
 };
 
 async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Array> {
-  const paginas: Aluno[][] = [];
-  for (let i = 0; i < cfg.alunos.length; i += PAUTA_ROWS_PER_PAGE) {
-    paginas.push(cfg.alunos.slice(i, i + PAUTA_ROWS_PER_PAGE));
-  }
-  if (paginas.length === 0) paginas.push([]);
+  const verification = cfg.natureza === "oficial" ? cfg.verification : null;
 
   // Only the current school's canonical public storage object, with bounded
   // fetch, verified raster dimensions and no redirects or credentials.
@@ -159,6 +159,17 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
         colNota * subRotulosDe(disciplina).length;
       const alturaCabecalho = cfg.disciplinasRodadas ? 106 : 48;
       const alturaSubRotulos = 16;
+      const qrSize = 76;
+      const footerLineY = RODAPE_GEOMETRIA.bottom + 22;
+      const qrY = footerLineY + 18;
+      const qrX = width - lateral - qrSize;
+      // The first page reserves a right-hand footer lane. If the full header
+      // wraps, fit fewer first-page rows instead of overlapping the table.
+      const firstPageRows = verification ? Math.max(1, Math.min(PAUTA_ROWS_PER_PAGE,
+        Math.floor((contentStartY - alturaCabecalho - (qrY + qrSize + 6)) / cfg.alturaLinha))) : PAUTA_ROWS_PER_PAGE;
+      const paginas: Aluno[][] = [cfg.alunos.slice(0, firstPageRows)];
+      for (let i = firstPageRows; i < cfg.alunos.length; i += PAUTA_ROWS_PER_PAGE)
+        paginas.push(cfg.alunos.slice(i, i + PAUTA_ROWS_PER_PAGE));
 
       const centrado = (p: PDFPage, texto: string, x: number, largura: number, y: number, size: number, fonte: PDFFont) => {
         // Células estreitas (MT1/MFD com 14 disciplinas) encolhem a
@@ -182,7 +193,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
         linhas.forEach((linha, i) => centrado(p, linha, x, largura, yBase - i * 9, 7, boldFont));
       };
 
-      const desenharPagina = (p: PDFPage, alunosPagina: Aluno[], yTopo: number) => {
+      const desenharPagina = (p: PDFPage, alunosPagina: Aluno[], yTopo: number, firstPage = false) => {
         let x = lateral;
         // Cabeçalho da tabela
         const fixas: Array<[string, number]> = [
@@ -282,13 +293,15 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
         // Legenda NF, local/data e assinaturas em cada página,
         // como nos templates ministeriais.
         let fy = y - 16;
+        const qr = firstPage ? verification : null;
+        const larguraRodape = larguraTabela - (qr ? qrSize + 18 : 0);
         const legend = [cfg.temNF?"NF — Não frequenta":null,cfg.temIsencoes?"IS — Isento":null,cfg.temPendencias?"P — Nota pendente; MT por apurar. Pauta com pendências: não encerra avaliações.":null].filter(Boolean).join("   |   ");
         if (legend) {
-          p.drawText(legend, { x: lateral, y: fy, size: 7, font, color: TEXTO });
+          p.drawText(qr ? truncar(legend, font, 7, larguraRodape) : legend, { x: lateral, y: fy, size: 7, font, color: TEXTO });
           fy -= 12;
         }
         p.drawText(
-          truncar(`Local e Data: ${cfg.local}, aos ____ de ____________ de 20__`, font, 7, larguraTabela),
+          truncar(`Local e Data: ${cfg.local}, aos ____ de ____________ de 20__`, font, 7, larguraRodape),
           { x: lateral, y: fy, size: 7, font, color: TEXTO },
         );
         const linhaAssinaturaY = fy - 26;
@@ -297,7 +310,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
           "O(A) Sub-director(a) Pedagógico(a)",
           "O(A) Director(a) Geral",
         ];
-        const larguraAssinatura = (larguraTabela - 2 * 24) / 3;
+        const larguraAssinatura = (larguraRodape - 2 * 24) / 3;
         rotulos.forEach((rotulo, i) => {
           const ax = lateral + i * (larguraAssinatura + 24);
           p.drawLine({
@@ -306,11 +319,15 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
           });
           centrado(p, rotulo, ax, larguraAssinatura, linhaAssinaturaY - 10, 7, font);
         });
+        if (qr) {
+          drawValidationQr(p, qr.url, qrX, qrY, qrSize);
+          centrado(p, "Validar pauta", qrX, qrSize, footerLineY + 7, 7, boldFont);
+        }
       };
 
       paginas.forEach((alunosPagina, indice) => {
         if (indice === 0) {
-          desenharPagina(page, alunosPagina, contentStartY);
+          desenharPagina(page, alunosPagina, contentStartY, true);
         } else {
           const nova = pdfDoc.addPage([width, height]);
           desenharPagina(nova, alunosPagina, height - CABECALHO_GEOMETRIA.reservaTopo);
@@ -320,13 +337,14 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
   });
 }
 
-export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Array> {
+export function renderPautaGeralPdf(payload: PautaGeralPayload, verification?: PautaVerification | null): Promise<Uint8Array> {
   const { metadata, disciplinas, alunos } = payload;
   const partial=Boolean(metadata.pendingStudents);
   const officialSnapshot=metadata.pendingStudents!==undefined && !metadata.documentMode;
   return desenharPauta({
     titulo: metadata.documentMode==="conference" ? `Pauta de Conferência - ${metadata.trimestre}º Trimestre` : metadata.documentMode==="model" ? `Modelo de Pauta - ${metadata.trimestre}º Trimestre` : partial ? `Pauta Oficial com Pendências - ${metadata.trimestre}º Trimestre` : `Pauta de Classificação do ${metadata.trimestre}º Trimestre`,
     natureza: metadata.documentMode ? "conferencia" : "oficial",
+    verification: metadata.documentMode || (verification && (verification.kind === "parcial") !== partial) ? null : verification,
     escola: metadata.escola,
     escolaId: metadata.escolaId,
     logoUrl: metadata.logoUrl,
@@ -387,11 +405,12 @@ export function renderPautaGeralPdf(payload: PautaGeralPayload): Promise<Uint8Ar
   });
 }
 
-export function renderPautaAnualPdf(payload: PautaAnualPayload): Promise<Uint8Array> {
+export function renderPautaAnualPdf(payload: PautaAnualPayload, verification?: PautaVerification | null): Promise<Uint8Array> {
   const { metadata, disciplinas, alunos, qualitativa = false } = payload;
   return desenharPauta({
     titulo: metadata.documentMode==="conference" ? "Pauta Anual de Conferência" : metadata.documentMode==="model" ? "Modelo de Pauta Anual" : "Pauta Final de Classificação",
     natureza: metadata.documentMode ? "conferencia" : "oficial",
+    verification: metadata.documentMode || verification?.kind !== "oficial" ? null : verification,
     escola: metadata.escola,
     escolaId: metadata.escolaId,
     logoUrl: metadata.logoUrl,

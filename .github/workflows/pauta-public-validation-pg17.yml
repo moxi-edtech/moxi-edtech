@@ -1,0 +1,39 @@
+name: Pauta QR public verification — PostgreSQL 17
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/pauta_public_validation_v1.sql'
+      - 'supabase/ops/tests/pauta_public_validation_*.sql'
+      - 'apps/web/src/lib/pedagogico/pauta-validation.ts'
+      - 'apps/web/src/lib/pedagogico/public-pauta-validation.ts'
+      - '.github/workflows/pauta-public-validation-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract-pg17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify public metadata-only RPC, proof and immutable status
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -Atc "SELECT current_setting('server_version_num')" | grep -E '^17[0-9]{4}$'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_public_validation_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pauta_public_validation_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_public_validation_assert.sql

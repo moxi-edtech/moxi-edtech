@@ -364,8 +364,8 @@ export async function renderPautaGeralStream(payload: PautaGeralPayload) {
 
 // Geração no servidor com pdf-lib (pauta-pdf): o React-PDF falha no
 // Worker em produção e o processador nativo está desactivado.
-export async function renderPautaGeralBuffer(payload: PautaGeralPayload) {
-  return Buffer.from(await renderPautaGeralPdf(payload))
+export async function renderPautaGeralBuffer(payload: PautaGeralPayload, verification?: import("./pauta-validation").PautaVerification | null) {
+  return Buffer.from(await renderPautaGeralPdf(payload, verification))
 }
 
 export async function buildPautaGeralModeloPayload({

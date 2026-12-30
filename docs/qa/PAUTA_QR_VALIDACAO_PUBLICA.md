@@ -1,0 +1,29 @@
+# QR de pautas oficiais — candidato separado (30/12/2026)
+
+## Experiência e fronteira de privacidade
+
+O QR está no canto direito do rodapé da primeira página A3, gerado localmente como vector, sem serviço terceiro. A aplicação só o fornece em uma reserva legítima de publicação (lote trimestral/anual ou Balcão directo com notas trimestrais completas). Conferência, modelo, drafts, caminhos legados e PDFs já emitidos não ganham QR retroactivamente.
+
+- A referência pública abre `/documentos/pauta/o-<id>?v=<prova>` (definitiva) ou `p-<id>` (parcial).
+- A página apresenta **só** escola, turma, ano, período, data, estado e checksum SHA-256 do ficheiro. Nomes institucionais reflectem o cadastro actual; documento original permanece imutável. Verificar registo não é provar a integridade de uma cópia alterada: a pessoa pode escolher o PDF no próprio navegador e comparar o SHA-256 sem enviar o ficheiro.
+- A prova SHA-256 é derivada com domínio próprio de um UUID reservado e do identificador da edição. Não expõe o token de escrita, não deriva de número de aluno e não dá acesso ao PDF/ZIP. O checksum é calculado *depois* de desenhar o QR e enviado na metadata do mesmo upload imutável. Não há autofreferência ou novo serviço/fila.
+- Documento parcial explicitamente **com pendências**, não fecho. O leitor exige o item e lote SUCCESS, não cancelado, não expirado, o exacto ledger da operação parcial (escola, turma, período, tipo, token/path) e checksum do item igual ao do objecto. Uma reserva ou ficheiro enviado antes da confirmação nunca vale.
+- Definitiva: exige `pautas_oficiais.status=SUCCESS` e o caminho corrente, a correspondente metadata v1 no bucket, checksum válido, prova ligada ao nome do ficheiro. Se uma tentativa falhar mantendo o PDF anterior canónico, a sua prova permanece válida; substituição do caminho, estatuto não SUCCESS ou eliminação/arquivo do objecto tornam a referência anterior inválida.
+- Não expõe token privado, caminho de storage, link assinado, payload, IDs de escola/aluno nem nomes/notas individuais. Sem indexação e sem cache. A API usa anon e RPC mínimo, com rate limit público já existente. O portal autenticado continua a resolver `ctx.alunoIds` e autoriza a selecção, conforme `/api/aluno/boletim` e `/api/aluno/minhas-notas`. O número escolar é **identificador**, não credencial, mesmo se impresso na pauta. Não existe pesquisa pública por número; a página encaminha para entrar no portal e consultar as notas individuais já autorizadas.
+
+## Pontos auditados / limitações
+
+1. `/api/public/documentos/[publicId]` e RPC `public_get_documento_by_token` ainda devolvem `documento: row` com payload completo e aluno. **Não reutilizados** no verificador de turma. Recomenda-se revisão separada de minimização de dados dos consumidores legados (existem certificados de formação). Esta PR não altera os contratos desses documentos.
+2. `publishReservedPauta` chama `balcao_resolver_academico(preparar_publicacao)` e `balcao_concluir_publicacao`; leitura das funções instaladas confirma validações de escola, matrícula, contexto, versão, existência do PDF, mas **não** a verificação de componentes em falta, ao contrário do `pauta_lote_publicacao_v1(confirm_partial)` (#952). Portanto emissão trimestral directa com pendências continua como antes e **não recebe prova pública**, evitando atestar falsa conclusão. Corrigir sem reescrever o histórico numa frente própria, preferencialmente pela mesma fonte de pendências e contrato de lote. O lote trimestral oficial (inclusive com pendências) já é o percurso correcto.
+3. Existentes/legados: QR só em novas emissões canónicas. Não reemitir, republicar, fazer replay, enfraquecer RLS ou editar notas para lhe acrescentar QR.
+4. Validação pública de papel comprova referência e metadados, não que todos os números impressos sejam correctos. O teste da cópia PDF binária usa SHA-256 e não faz upload de dados de alunos. Uma cópia alterada com QR genuíno não fica validada pela comparação do ficheiro.
+
+## Gate para publicação (sem SQL remoto neste trabalho)
+
+- CI completo incluindo `pauta-public-validation-pg17.yml` (fixture sintética, anon sem SELECT nas tabelas; prova certa/errada, antes/depois de confirmação, revogação, expiração e checksum, tentativa cross-tenant e shape).
+- Rev. exacta da função candidata `supabase/ops/candidates/pauta_public_validation_v1.sql` contra schema homologação, aplicar somente com autorização, verificar EXECUTE anon/authenticated e ausência de novas permissões de tabela. Não é migração automática; publicar **depois** de instalar e homologar o RPC (evitar QR que aponte para leitor ainda não instalado).
+- No ambiente QA separado, validar `NEXT_PUBLIC_VALIDATION_BASE_URL` ou `NEXT_PUBLIC_APP_URL` HTTPS do próprio ambiente, emitir turma sintética trimestral completa e parcial, anual, conferência e modelo. Confirmar SDK guarda metadata `storage.objects.user_metadata`: v1, kind, SHA do PDF igual ao checksum do lote; QR no rodapé da primeira página (incluindo telemóvel e impressão), URL real, GET sem cookies e scanner. Validar antes do commit, cancelamento/expiração, escola diferente, PDF adulterado, e descarregar o ZIP autorizado. Conferência/modelo sem código. Nenhum evento ou alteração de aluno real.
+- Depois, testar acesso individual autenticado no aluno/encarregado A a aluno autorizado e tentativa de studentId B, inclusive outra escola. Sem consulta por número de escola anónima.
+- Rollback: retirar renderizador/candidato web primeiro, manter RPC de verificação para códigos emitidos legitimamente; não remover o leitor de códigos que já circulam. Se ainda não houver nenhuma emissão, `DROP FUNCTION public.pauta_validacao_publica_v1(text,uuid,text)` mediante autorização.
+
+Sem custos novos de infraestrutura, sem worker novo e sem envio externo. Mantém a #974 independente.

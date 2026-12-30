@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "~types/supabase"
 import { curricularSelectionEnabled, curricularSelectionSchema, type CurricularSelection } from "@/lib/academico/matricula-curricular"
 import { officialQuarterlySnapshot } from "./pauta-pendencias"
+import { buildPautaVerification, pautaVerificationMetadata } from "./pauta-validation"
 import { buildPautaGeralPayload, renderPautaGeralBuffer } from "./pauta-geral"
 import { buildPautaAnualPayload, renderPautaAnualBuffer } from "./pauta-anual"
 
@@ -58,10 +59,11 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
    return result
   }
   const snapshot=tipo==="trimestral" ? officialQuarterlySnapshot(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:markedDocumentClient??authorityClient??null})) : null
-  const pdf=snapshot ? await renderPautaGeralBuffer(snapshot)
-    : await renderPautaAnualBuffer(await buildPautaAnualPayload({supabase,escolaId,turmaId,loadSelections}))
+  const verification = buildPautaVerification({publicationId:claim.id,token,pdfPath:claim.pdf_path,partial:Boolean(snapshot?.metadata.pendingStudents)})
+  const pdf=snapshot ? await renderPautaGeralBuffer(snapshot,verification)
+    : await renderPautaAnualBuffer(await buildPautaAnualPayload({supabase,escolaId,turmaId,loadSelections}),verification)
   if(pdf.length<800)throw new Error("DOCUMENT_BATCH_ARTIFACT_INVALID")
-  const {error}=await supabase.storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path,pdf,{upsert:false,contentType:"application/pdf"})
+  const {error}=await supabase.storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path,pdf,{upsert:false,contentType:"application/pdf",...pautaVerificationMetadata(verification,pdf)})
   if(error)throw error
   const done=snapshot?.metadata.pendingStudents
     ? await publication("confirm_partial",token)
