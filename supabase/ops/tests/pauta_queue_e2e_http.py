@@ -307,6 +307,9 @@ while time.monotonic()<deadline:
  if status==200:break
  time.sleep(1)
 else:raise AssertionError("direct contract not visible")
+# Ensure both subjects are active in period 2, so this exercises a newly
+# generated marked artifact and not the immutable period-1 existing bytes.
+sql(f"UPDATE public.turma_disciplinas SET periodos_ativos=ARRAY[1,2,3] WHERE turma_id IN ('{classes[0]}','{classes[1]}')")
 direct_period=sql(f"SELECT id FROM public.periodos_letivos WHERE escola_id='{school}' AND ano_letivo_id='{year}' AND numero=2 AND offering_id IS NULL")
 assert str(uuid.UUID(direct_period))==direct_period and direct_period!=period
 direct_body={**body,"periodo_letivo_id":direct_period,"quarterly_request_id":str(uuid.uuid4())}
@@ -339,6 +342,9 @@ with zipfile.ZipFile(io.BytesIO(content)) as bundle:
   forbidden="Aluno QA Beta" if f["turma_id"]==classes[0] else "Aluno QA Alfa"
   text=subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode()
   assert expected in " ".join(text.split()) and forbidden not in " ".join(text.split())
+  assert "PAUTA OFICIAL COM PENDÊNCIAS" in " ".join(text.upper().split()), "period 2 missing notes must remain explicit"
+# A fresh period cannot silently reuse prior immutable PDFs.
+assert sql(f"SELECT count(*) FROM public.pautas_oficiais WHERE escola_id='{school}' AND periodo_letivo_id='{direct_period}' AND status='PENDING'")=="2"
 assert json_result(request_app(direct_endpoint,cookie,"POST",direct_input),200)["terminal"]
 assert request_app(direct_download,cookie)[2]==content
 denied(request_app(direct_download,foreign_cookie))
