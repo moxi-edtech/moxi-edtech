@@ -150,12 +150,14 @@ test("entrada pública separada e consulta individual continua autenticada", () 
     assert.match(source,/getAlunoContext\(\)/);
     assert.match(source,/!authorizedIds\.includes\(selectedId\)/);
   }
-  const page=read("app/documentos/pauta/[publicId]/page.tsx");
+  const route=read("app/documentos/pauta/[publicId]/page.tsx");
+  const page=read("app/documentos/pauta/[publicId]/PautaValidationCard.tsx");
+  assert.match(route,/index: false/);
+  assert.match(route,/verifyPublicPauta\(publicId/);
   assert.match(page,/As notas dos alunos são privadas/);
   assert.match(page,/min-w-0 break-words/);
   assert.doesNotMatch(page,/href="\/aluno|href="\/login/);
   assert.doesNotMatch(page,/ano_letivo_id|studentId|numero_processo|\/api\/aluno/);
-  assert.match(page,/index: false/);
 });
 
 test("QR da pauta trimestral lê RAA com a reserva e o actor originais antes de assinar o PDF", () => {

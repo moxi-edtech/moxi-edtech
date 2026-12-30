@@ -10,6 +10,8 @@ on:
       - 'apps/web/src/lib/pdf/documentTemplate.ts'
       - 'apps/web/tests/unit/pauta-public-validation.spec.ts'
       - 'scripts/ci/test_pauta_qr_raster.py'
+      - 'apps/web/tests/qa/pauta-qr-mobile.tsx'
+      - 'apps/web/src/app/documentos/pauta/**'
       - '.github/workflows/pauta-public-validation-pg17.yml'
   workflow_dispatch:
 permissions:
@@ -67,4 +69,18 @@ jobs:
         with:
           name: pauta-qr-demo-synthetic
           path: ${{ runner.temp }}/pauta-qr-demo/*.pdf
+          retention-days: 7
+      - name: Install pinned disposable browser
+        run: |
+          npm --prefix "$RUNNER_TEMP/qr-browser" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/qr-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test actual public component on narrow mobile screens
+        working-directory: apps/web
+        env:
+          QR_PLAYWRIGHT_MODULE: ${{ runner.temp }}/qr-browser/node_modules/playwright
+        run: pnpm exec tsx tests/qa/pauta-qr-mobile.tsx "${{ runner.temp }}/pauta-qr-mobile"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pauta-qr-mobile-synthetic
+          path: ${{ runner.temp }}/pauta-qr-mobile/*.png
           retention-days: 7
