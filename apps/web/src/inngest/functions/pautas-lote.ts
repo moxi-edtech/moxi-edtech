@@ -164,8 +164,10 @@ export async function executePautasLote({event,step,runId,direct}: {
         throw new Error("Turmas fora do ano lectivo do lote")
       }
       if(pedagogical){
+        // The direct SQL increment attests the verifier that checks every
+        // item in this job. Avoid N redundant full-scope reads per request.
         if(!scopedYear)throw new Error("DOCUMENT_ACADEMIC_YEAR_REQUIRED")
-        if(!currentJob.cancel_requested_at)for(const turmaId of turma_ids)await verifyActorClass(turmaId)
+        if(!currentJob.cancel_requested_at)for(const turmaId of direct?turma_ids.slice(0,1):turma_ids)await verifyActorClass(turmaId)
         mayWriteFailure=true
       }
       scopeVerified = true
@@ -261,7 +263,7 @@ export async function executePautasLote({event,step,runId,direct}: {
 
               let pdfBuffer: Buffer
               let filePrefix = "pauta"
-               let nominalRows: number | null = null
+               const nominalRows: { value: number | null } = {value:null}
               if ((tipo === "trimestral" || tipo === "anual") && !officialBatch) {
                 const { publishLegacyBatchPauta } = await import("@/lib/pedagogico/legacy-pauta-publication")
                 const legacy = await publishLegacyBatchPauta({supabase, escola_id, job_id, turmaId, pautaPeriodoLetivoId, periodoNumero, tipo, markedDocumentClient:markedActorClient})
@@ -288,7 +290,7 @@ export async function executePautasLote({event,step,runId,direct}: {
                   includeAllStatus: event.data.include_all_status,
                   mode: event.data.mode,
                   order: event.data.order,
-                   onRowsCount: (count) => { nominalRows = count },
+                   onRowsCount: (count) => { nominalRows.value = count },
                 })
                 filePrefix = tipo
               } else if (tipo === "boletim_trimestral") {
@@ -313,7 +315,7 @@ export async function executePautasLote({event,step,runId,direct}: {
               if (!await finishItem(turmaId, true, pdfPath, checksum, null)) {
                 return { turmaId, ok: false, skipped: true as const }
               }
-              return { turmaId, ok: true, pdfPath, checksum, nominalRows }
+              return { turmaId, ok: true, pdfPath, checksum, nominalRows: nominalRows.value }
             } catch (err) {
               // Another execution owns this exact item. Do not mark its
               // claim or the job failed; its owner will reconcile the ZIP.
@@ -519,7 +521,7 @@ export async function executePautasLote({event,step,runId,direct}: {
       const zipChecksum = createHash("sha256").update(zipBuffer).digest("hex")
       // Revalidate after rendering/packing as well; a revoked actor cannot
       // publish the final protected artifact from an earlier successful step.
-      if(pedagogical)for(const turmaId of turma_ids)await verifyActorClass(turmaId)
+      if(pedagogical)for(const turmaId of direct?turma_ids.slice(0,1):turma_ids)await verifyActorClass(turmaId)
       const zipPath = `${escola_id}/${job_id}/documentos_oficiais_${tipo}.zip`
       const manifestPath = `${escola_id}/${job_id}/manifest.json`
 

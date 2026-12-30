@@ -51,7 +51,9 @@ export async function POST(req:Request){
     if(job.cancel_requested_at){
       const verify=await db.rpc("klasse_pedagogical_job_metadata_v1",{p_school:school,p_job:job.id,p_offset:0});
       if(verify.error||verify.data?.job?.id!==job.id)return failure(403,"Lote fora do âmbito autorizado.");
-    }else for(const id of ids){
+    }else for(const id of ids.slice(0,1)){
+      // This verifier checks the entire batch, not just the supplied class.
+      // Its installed definition is attested by the transport SQL increment.
       const verification=await db.rpc("klasse_pedagogical_document_verify_v1",{p_school:school,p_job:job.id,p_turma:id});
       if(verification.error||verification.data!==true)return failure(403,"Uma turma está fora do âmbito autorizado.");
     }

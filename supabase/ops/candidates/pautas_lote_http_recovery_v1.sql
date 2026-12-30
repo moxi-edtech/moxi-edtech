@@ -3,6 +3,8 @@ BEGIN;
 DO $$ BEGIN
  IF md5(pg_get_functiondef('public.pautas_lote_claim_item_v1(uuid,uuid,uuid,text,text)'::regprocedure)) IS DISTINCT FROM '61091ede79c49ab82cdd2a55248e441f'
  THEN RAISE EXCEPTION 'DOCUMENT_BATCH_CLAIM_CONTRACT_CHANGED'; END IF;
+ IF md5(pg_get_functiondef('public.klasse_pedagogical_document_verify_v1(uuid,uuid,uuid)'::regprocedure)) IS DISTINCT FROM '2698074a284736e8252dcc1c4dc7edc5'
+ THEN RAISE EXCEPTION 'DOCUMENT_BATCH_VERIFY_CONTRACT_CHANGED'; END IF;
 END $$;
 CREATE TABLE internal.pautas_lote_http_exec_v1 (
  job_id uuid PRIMARY KEY REFERENCES public.pautas_lote_jobs(id) ON DELETE CASCADE,
