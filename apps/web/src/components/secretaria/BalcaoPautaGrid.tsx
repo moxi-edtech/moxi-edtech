@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, RefreshCw } from "lucide-react";
+import { usePerguntaDeSaida } from "@/components/secretaria/command-center/usePerguntaDeSaida";
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 
 const types = ["MAC", "NPP", "NPT"] as const;
@@ -48,6 +49,7 @@ export function BalcaoPautaGrid(props: Props) {
   useEffect(() => { onDirtyChange?.(dirty || saving);
     return () => onDirtyChange?.(false);
   }, [dirty, saving, onDirtyChange]);
+  const { podeSair, pergunta } = usePerguntaDeSaida(saving);
   useBalcaoDraftForm("pauta-inline", { ...baseline, ...draft }, baseline, { submitting: saving, enabled: true });
 
   useEffect(() => {
@@ -215,10 +217,11 @@ export function BalcaoPautaGrid(props: Props) {
           </td>; })}
         </tr>)}</tbody></table>
       </div>
+      {pergunta}
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" disabled={saving || !dirty} onClick={() => void save()}
           className="inline-flex items-center gap-2 rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-white hover:brightness-95 disabled:opacity-50"><Check size={16} />{saving ? "A guardar…" : "Guardar notas"}</button>
-        <button type="button" disabled={saving} onClick={() => { if (!dirty || window.confirm("Descartar notas por guardar?")) setRetry(n => n + 1); }}
+        <button type="button" disabled={saving} onClick={() => void (async () => { if (!dirty || await podeSair("Descartar notas")) setRetry(n => n + 1); })()}
           className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm"><RefreshCw size={16} />Atualizar pauta</button>
         {dirty && <span className="text-sm text-muted-foreground">Alterações dos três trimestres por guardar</span>}
         {notice && <p role="status" className="text-sm">{notice}</p>}

@@ -12,6 +12,7 @@ import { CommandCenterPanel } from "@/components/secretaria/command-center/Comma
 import { useBalcaoTelemetry } from "@/components/secretaria/command-center/useBalcaoTelemetry";
 import { RetainedActionPanels } from "@/components/secretaria/command-center/RetainedActionPanels";
 import { useBalcaoKeyboardShortcuts } from "@/components/secretaria/command-center/useBalcaoKeyboardShortcuts";
+import { usePerguntaDeSaida } from "@/components/secretaria/command-center/usePerguntaDeSaida";
 import type { BalcaoDraftSummary } from "@/components/secretaria/command-center/BalcaoDraftState";
 import { CommandCenterShell } from "@/components/secretaria/command-center/CommandCenterShell";
 import { useCommandCenterStudent } from "@/components/secretaria/command-center/useCommandCenterStudent";
@@ -64,6 +65,7 @@ export default function BalcaoPageClient({
   const [refreshRevision, setRefreshRevision] = useState(0);
   const unsavedWorkRef = useRef(false);
   const submittingRef = useRef(false);
+  const { podeSair, pergunta } = usePerguntaDeSaida();
   const [actionDraftStatuses, setActionDraftStatuses] = useState<Readonly<Partial<Record<BalcaoActionId, BalcaoDraftSummary>>>>({});
   const handleActionDraftStatuses = useCallback((next: Readonly<Partial<Record<BalcaoActionId, BalcaoDraftSummary>>>) => {
     setActionDraftStatuses(next);
@@ -129,27 +131,23 @@ export default function BalcaoPageClient({
     syncLocation({ alunoId: newAlunoId, actionId: "desk" });
   }, [syncLocation]);
 
-  const handleActionChange = useCallback((actionId: BalcaoActionId) => {
+  const handleActionChange = useCallback(async (actionId: BalcaoActionId) => {
     if (actionId === activeAction) return;
-    if (
-      activeAction === "enrollment" && unsavedWorkRef.current &&
-      !window.confirm("Sair da nova matrícula? Alterações ainda não guardadas poderão perder-se. O aluno anterior continuará selecionado.")
-    ) return;
+    if (activeAction === "enrollment" && unsavedWorkRef.current &&
+      (!await podeSair() || submittingRef.current)) return;
 
     markNavigationStart();
     // Ao entrar na Matrícula, preservamos o atendimento para regressar,
     // sem apresentar esse aluno como o destinatário da nova inscrição.
     setActiveAction(actionId);
     syncLocation({ alunoId: selectedAlunoId, actionId, historyMode: "push" });
-  }, [activeAction, selectedAlunoId, syncLocation, markNavigationStart]);
+  }, [activeAction, selectedAlunoId, syncLocation, markNavigationStart, podeSair]);
 
-  const handleSwitchStudent = useCallback(() => {
+  const handleSwitchStudent = useCallback(async () => {
     if (submittingRef.current) return; // Never change student during an in-flight write.
     // Este aviso protege a transição entre módulos. Ações já submetidas
     // continuam sob a autoridade do backend; não declarar sucesso localmente.
-    if (unsavedWorkRef.current && !window.confirm(
-      "Quer trocar de aluno? Dados ainda não guardados neste atendimento poderão perder-se."
-    )) return;
+    if (unsavedWorkRef.current && (!await podeSair("Trocar sem guardar") || submittingRef.current)) return;
 
     unsavedWorkRef.current = false;
     setAtendimentoKey((key) => key + 1);
@@ -157,7 +155,7 @@ export default function BalcaoPageClient({
     setCommandCenterStudent(null);
     setActiveAction("desk");
     syncLocation({ alunoId: null, actionId: "desk" });
-  }, [activeAction, setCommandCenterStudent, syncLocation]);
+  }, [podeSair, setCommandCenterStudent, syncLocation]);
 
   const handleAlunoSelected = useCallback((aluno: AlunoDossier | null) => {
     if (submittingRef.current) return;
@@ -213,6 +211,7 @@ export default function BalcaoPageClient({
           <ArrowLeft className="h-4 w-4" />
         </Link>
       }
+      aboveActions={pergunta}
       trailing={<AcademicYearSelector escolaId={escolaId} />}
     >
       {activeAction !== "admissions" && <ResumoCaixaSecretaria escolaId={escolaId} refreshKey={caixaRefreshKey} />}
@@ -235,6 +234,7 @@ export default function BalcaoPageClient({
             activeAction={activeAction}
             contextSignature={`${userScope}:${escolaId}:${selectedAlunoId ?? "-"}:${commandCenterStudent?.turmaId ?? "-"}:${academicYearId ?? "-"}:${refreshRevision}`}
             leituraRevision={refreshRevision}
+            podeSair={podeSair}
             onUnsavedChange={handleUnsavedChange}
             onSubmittingChange={handleSubmittingChange}
             onActionStatusesChange={handleActionDraftStatuses}

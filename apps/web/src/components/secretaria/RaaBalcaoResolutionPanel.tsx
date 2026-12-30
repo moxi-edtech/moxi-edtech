@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePerguntaDeSaida } from "@/components/secretaria/command-center/usePerguntaDeSaida";
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 import { buildRaaBalcaoWorkspaceCases, raaBalcaoProgress } from "@/lib/rematricula/raa-balcao-cases";
 import { isRaaTrimestre, matchesRaaPeriodFilter, raaCasePeriodLabel } from "@/lib/rematricula/raa-balcao-temporal-context";
@@ -199,9 +200,10 @@ export function RaaBalcaoResolutionPanel({
   }, { submitting: saving, enabled: phase === "detail" || phase === "confirm" });
 
   const hasUnsavedForm = Boolean(motivo.trim() || disciplinaId || examNote.trim());
-  function goToSummary() {
+  const { podeSair, pergunta } = usePerguntaDeSaida(saving);
+  async function goToSummary() {
     if (saving) return;
-    if (hasUnsavedForm && !window.confirm("Existem alterações ainda não guardadas. Deseja voltar e descartá-las?")) return;
+    if (hasUnsavedForm && !await podeSair("Voltar sem guardar")) return;
     setMotivo("");
     setDisciplinaId("");
     setExamNote("");
@@ -212,10 +214,10 @@ export function RaaBalcaoResolutionPanel({
     setPhase("summary");
   }
 
-  function selectPeriodFilter(next: typeof periodFilter) {
+  async function selectPeriodFilter(next: typeof periodFilter) {
     if (saving || next === periodFilter) return;
     if ((phase === "detail" || phase === "confirm") && hasUnsavedForm &&
-      !window.confirm("Existem alterações ainda não guardadas. Deseja mudar o trimestre e descartá-las?")) return;
+      !await podeSair("Mudar sem guardar")) return;
     // A filter is presentational; never mutate a grade, a stored trimester,
     // the student's enrolment or the RAA's authoritative decision.
     setPeriodFilter(next);
@@ -231,7 +233,7 @@ export function RaaBalcaoResolutionPanel({
     setPhase("summary");
   }
 
-  function chooseCase(item: (typeof cases)[number]) {
+  async function chooseCase(item: (typeof cases)[number]) {
     if (saving) return;
     if (action === "documentos") {
       onDocumentos();
@@ -239,7 +241,7 @@ export function RaaBalcaoResolutionPanel({
     }
     // Moving between cases must not silently discard an unfinished decision.
     if (phase === "detail" && hasUnsavedForm &&
-        !window.confirm("Existem alterações ainda não guardadas. Deseja mudar de pendência e descartá-las?")) return;
+        !await podeSair("Mudar sem guardar")) return;
     reapreciacaoKeyRef.current = null;
     setCaseId(item.id);
     setSelected("");
@@ -500,6 +502,7 @@ export function RaaBalcaoResolutionPanel({
           </span>
         ) : null}
       </header>
+      {pergunta}
       <div className="space-y-3" aria-live="polite">
         {regimeGuidance && planAction !== "nota" && regimeGuidance.estado !== "informativo" ? (
           <details className="rounded-xl border border-border bg-muted/30 p-3 text-sm text-foreground">

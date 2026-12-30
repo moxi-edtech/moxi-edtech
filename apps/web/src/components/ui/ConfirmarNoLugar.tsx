@@ -7,6 +7,8 @@ type Pedido = {
   titulo: string;
   mensagem?: string;
   confirmar: string;
+  /** Texto do botão que mantém tudo como está. */
+  manter?: string;
   perigo?: boolean;
   /** Pede um texto. Vazio só é aceite se for opcional. */
   motivo?: { placeholder: string; opcional?: boolean };
@@ -99,7 +101,7 @@ function PainelConfirmacao({ pedido, onResponder }: { pedido: Pedido; onResponde
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={() => onResponder(null)}
           className="min-h-10 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          Cancelar
+          {pedido.manter ?? "Cancelar"}
         </button>
         <button type="submit" disabled={!valido}
           className={`min-h-10 rounded-lg px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${pedido.perigo ? "bg-rose-700 text-white hover:bg-rose-800" : "bg-amber text-amber-950 hover:brightness-95"}`}>
