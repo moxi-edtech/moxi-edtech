@@ -28,6 +28,27 @@ env:
   PGPASSWORD: postgres
   PGDATABASE: fiscal_provider_test
 jobs:
+  migration-boundary:
+    name: Published ledger and Connect contract (canonical guards)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify published migration ledger without registering sandbox candidates
+        run: node scripts/ci/check-supabase-migration-ledger.mjs
+      - name: Verify published Connect sources and incremental exports
+        run: |
+          set -euo pipefail
+          python3 services/klasse-connect/db/test_migration_ledger.py
+          test -f supabase/migrations/20280101000000_klasse_connect_gateway.sql
+          python3 services/klasse-connect/db/build_migration.py /tmp/klasse-connect-migration
+          python3 services/klasse-connect/db/build_provisioning_migration.py /tmp/klasse-connect-migration
+          python3 services/klasse-connect/db/build_central_policy_migration.py /tmp/klasse-connect-migration
   postgres17:
     name: Sandbox outbox, tenant isolation and grants
     runs-on: ubuntu-latest
