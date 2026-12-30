@@ -71,6 +71,14 @@ install("REVOKE ALL ON FUNCTION internal.raa_general_period_components_v1(jsonb,
 v2=read("supabase/ops/candidates/pedagogical_pauta_revalidation_v2.sql")
 install(v2[v2.index("CREATE FUNCTION klasse_private.pauta_components_v2"):v2.index("CREATE OR REPLACE FUNCTION public.concluir_pauta_trimestral")])
 install(v2[v2.index("CREATE OR REPLACE FUNCTION public.klasse_pedagogical_document_classes_v2"):v2.index("-- HTTP adapters share the same live cells.")])
+# Install the same pure summary, invoker row reader and grade staff gate
+# used by the released RAA readers. No historical contract replay.
+raa_readers=read("supabase/migration_candidates/raa_general_period_readers_v1.sql")
+install(raa_readers[raa_readers.index("CREATE FUNCTION internal.raa_general_period_summary_v1"):raa_readers.index("DO $patch$")])
+raa_fixture=read("supabase/ops/tests/raa_general_period_http_fixture.sql")
+install(raa_fixture[raa_fixture.index("CREATE OR REPLACE FUNCTION public.is_super_admin()"):raa_fixture.index("-- Fixture row visibility")])
+install(read("supabase/migration_candidates/raa_general_period_document_rows_v1.sql"))
+install(read("supabase/ops/candidates/pedagogical_pauta_lote_raa_rows_v1.sql"))
 install(read("supabase/ops/candidates/pedagogical_pauta_preview_v1.sql"))
 install(read("supabase/ops/candidates/pauta_official_pending_v1.sql"))
 install("NOTIFY pgrst,'reload schema';")
