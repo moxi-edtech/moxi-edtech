@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import qrCode from "qr.js";
 import { test } from "node:test";
-import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
 import { buildPautaVerification, parsePautaVerification, parsePublicPautaSummary, pautaVerificationMetadata } from "../../src/lib/pedagogico/pauta-validation";
 import { renderPautaGeralPdf, renderPautaAnualPdf } from "../../src/lib/pedagogico/pauta-pdf";
 import type { PautaGeralPayload } from "../../src/lib/pedagogico/pauta-geral-types";
@@ -85,13 +87,56 @@ test("PDF trimestral/anual e parcial renderizam QR vectorial; conferência e mod
   }
 });
 
-test("uma única referência no rodapé do PDF multipágina", async () => {
-  const multi={...geral,metadata:{...geral.metadata,escola:"Escola fictícia ".repeat(48)},alunos:Array.from({length:60},(_,i)=>({...geral.alunos[0],numero:i+1,aluno_id:"s"+i}))};
-  const pdf=await renderPautaGeralPdf(multi,reference());
-  const doc=await PDFDocument.load(pdf);
-  assert.equal(doc.getPageCount(),4);
-  assert.ok((await pageContent(pdf)).includes(qrLabel));
-  for (let i=1;i<doc.getPageCount();i++) assert.ok(!(await pageContent(pdf,i)).includes(qrLabel));
+test("cabeçalho completo, logótipo, rodapé numerado e o mesmo QR em todas as folhas oficiais", async (t) => {
+  const origin="https://storage.example.test", logoUrl=origin+"/storage/v1/object/public/school-branding/escolas/"+escola+"/logo/brand.png";
+  const logo=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAIAAAAUMWhjAAAAJklEQVR4nGOUz7ZmoCVgoqnpoxaMWjBqwagFoxaMWjBqwagFVAMA4ZMA9cqAG1EAAAAASUVORK5CYII=","base64");
+  const previousPublic=process.env.NEXT_PUBLIC_SUPABASE_URL, previousServer=process.env.SUPABASE_URL;
+  process.env.NEXT_PUBLIC_SUPABASE_URL=origin; process.env.SUPABASE_URL=origin;
+  let requests=0;
+  t.mock.method(globalThis,"fetch",async (input: URL | RequestInfo, options?: RequestInit) => {
+    requests++; assert.equal(String(input),logoUrl); assert.equal(options?.credentials,"omit");
+    return new Response(logo,{headers:{"content-type":"image/png"}});
+  });
+  const names=Array.from({length:60},(_,i)=>"Aluno Fictício "+String(i+1).padStart(2,"0"));
+  const subjects=["Língua Portuguesa","Matemática","Inglês","História","Geografia","Biologia","Química","Física","Educação Física","Filosofia","Economia","Contabilidade","Informática","Empreendedorismo"].map((nome,i)=>({id:"d"+(i+1),nome}));
+  const common={...metadata,escola:"ESCOLA DE DEMONSTRAÇÃO - QA",escolaId:escola,logoUrl,provinciaCodigo:"AOBLA16",municipioCodigo:"AOBLA1601",provincia:"Benguela",municipio:"Benguela",curso:"Ciências Económicas e Jurídicas - Curso de Demonstração"};
+  const quarterly:PautaGeralPayload={metadata:{...common,trimestre:"1"},disciplinas:subjects,alunos:names.map((nome,i)=>({...geral.alunos[0],nome,numero:i+1,aluno_id:"s"+i,disciplinas:Object.fromEntries(subjects.map(d=>[d.id,{mac:12,npt:14,mt:13}]))}))};
+  const partial:PautaGeralPayload={...quarterly,metadata:{...quarterly.metadata,pendingStudents:60},alunos:quarterly.alunos.map(a=>({...a,disciplinas:{...a.disciplinas,d1:{mac:12,npt:"-",mt:"-"}}}))};
+  const yearly:PautaAnualPayload={metadata:common,disciplinas:subjects,alunos:names.map((nome,i)=>({...anual.alunos[0],nome,numero:i+1,aluno_id:"s"+i,disciplinas:Object.fromEntries(subjects.map(d=>[d.id,{mt1:13,mt2:13,mt3:13,mfd:13}]))}))};
+  const proof=(partial=false)=>buildPautaVerification({publicationId,token,pdfPath,partial,baseUrl:"https://example.test"})!;
+  try {
+    const hex=(value:string)=>Buffer.from(value,"latin1").toString("hex").toUpperCase();
+    for (const [name,pdf] of [
+      ["trimestral",await renderPautaGeralPdf(quarterly,proof())],
+      ["parcial",await renderPautaGeralPdf(partial,proof(true))],
+      ["anual",await renderPautaAnualPdf(yearly,proof())],
+    ] as const) {
+      const doc=await PDFDocument.load(pdf);
+      const pages=doc.getPageCount();
+      assert.ok(pages>=4&&pages<=6, name+": "+pages+" folhas");
+      const content: string[]=[];
+      for(let i=0;i<pages;i++) {
+        const page=doc.getPage(i);
+        const stream=await pageContent(pdf,i);
+        content.push(stream);
+        assert.ok(stream.includes(qrLabel),"QR em cada folha");
+        assert.ok(stream.includes(hex("REPÚBLICA DE ANGOLA")));
+        assert.ok(stream.includes(hex("MINISTÉRIO DA EDUCAÇÃO")));
+        assert.ok(stream.includes(hex("ESCOLA DE DEMONSTRAÇÃO - QA")));
+        assert.ok(stream.includes(hex("Página "+(i+1)+" de "+pages)));
+        assert.ok(page.node.Resources()?.lookupMaybe(PDFName.of("XObject"),PDFDict)?.keys().length,"logótipo em cada folha");
+      }
+      for (const pupil of names) assert.equal(content.filter(c=>c.includes(hex(pupil))).length,1,"aluno não duplicado ou perdido: "+pupil);
+      const directory=process.env.PAUTA_QR_PREVIEW_DIR;
+      if(directory){mkdirSync(directory,{recursive:true});writeFileSync(join(directory,name+".pdf"),pdf);
+        writeFileSync(join(directory,name+".qr.json"),JSON.stringify(qrCode(proof(name==="parcial").url).modules));}
+    }
+    // The same one raster is loaded once, not on each repeated header.
+    assert.equal(requests,3);
+  } finally {
+    if(previousPublic===undefined)delete process.env.NEXT_PUBLIC_SUPABASE_URL;else process.env.NEXT_PUBLIC_SUPABASE_URL=previousPublic;
+    if(previousServer===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=previousServer;
+  }
 });
 
 test("entrada pública separada e consulta individual continua autenticada", () => {

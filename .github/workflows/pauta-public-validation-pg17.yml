@@ -6,6 +6,10 @@ on:
       - 'supabase/ops/tests/pauta_public_validation_*.sql'
       - 'apps/web/src/lib/pedagogico/pauta-validation.ts'
       - 'apps/web/src/lib/pedagogico/public-pauta-validation.ts'
+      - 'apps/web/src/lib/pedagogico/pauta-pdf.ts'
+      - 'apps/web/src/lib/pdf/documentTemplate.ts'
+      - 'apps/web/tests/unit/pauta-public-validation.spec.ts'
+      - 'scripts/ci/test_pauta_qr_raster.py'
       - '.github/workflows/pauta-public-validation-pg17.yml'
   workflow_dispatch:
 permissions:
@@ -37,3 +41,28 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_public_validation_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pauta_public_validation_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_public_validation_assert.sql
+
+  raster-multipage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Render synthetic quarterly, partial and annual documents
+        env:
+          PAUTA_QR_PREVIEW_DIR: ${{ runner.temp }}/pauta-qr-demo
+        run: pnpm exec tsx --test apps/web/tests/unit/pauta-public-validation.spec.ts apps/web/tests/unit/pauta-pdf-servidor.spec.ts apps/web/tests/unit/pauta-official-pending.spec.ts
+      - name: Compare actual 300dpi QR modules, repeated headers and footer on each sheet
+        run: |
+          command -v pdftoppm || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          python3 scripts/ci/test_pauta_qr_raster.py "${{ runner.temp }}/pauta-qr-demo"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pauta-qr-demo-synthetic
+          path: ${{ runner.temp }}/pauta-qr-demo/*.pdf
+          retention-days: 7

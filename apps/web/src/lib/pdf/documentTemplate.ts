@@ -18,6 +18,8 @@ export type InstitutionalPdfOptions = {
   orientation?: "portrait" | "landscape";
   /** Formato da página; A4 por omissão (pautas usam A3). */
   pageSize?: "A4" | "A3";
+  /** Opt-in: complete institutional header also on continuation pages. */
+  repeatFullHeader?: boolean;
   school: {
     name: string;
     nif?: string | null;
@@ -153,6 +155,7 @@ export async function createInstitutionalPdf({
   cabecalho,
   orientation = "portrait",
   pageSize = "A4",
+  repeatFullHeader = false,
   content,
 }: InstitutionalPdfOptions) {
   const pdfDoc = await PDFDocument.create();
@@ -195,7 +198,7 @@ export async function createInstitutionalPdf({
     p.drawText(texto, { x: (width - fonte.widthOfTextAtSize(texto, size)) / 2, y, size, font: fonte, color });
 
   const embeddedLogo = await embedSchoolLogo(pdfDoc, school);
-  const drawHeader = async (p: any) => {
+  const drawHeader = (p: any) => {
     let headerY = height - margin - 8;
     if (embeddedLogo) {
       const scale = Math.min(42 / embeddedLogo.image.height, 130 / embeddedLogo.image.width);
@@ -336,36 +339,38 @@ export async function createInstitutionalPdf({
     });
   };
 
-  const headerBottom = await drawHeader(page);
+  const drawFullHeader = (p: typeof page) => {
+    const headerBottom = drawHeader(p);
+    let cursorY = headerBottom - 24;
 
-  let cursorY = headerBottom - 24;
-
-  // Título do documento (contrato do cabeçalho comum)
-  page.drawText(cabecalhoLinhas.titulo.toUpperCase(), {
-    x: (width - boldFont.widthOfTextAtSize(cabecalhoLinhas.titulo.toUpperCase(), 15)) / 2,
-    y: cursorY,
-    size: 15,
-    font: boldFont,
-    color: SLATE_900,
-  });
-  cursorY -= 16;
-  if (cabecalhoLinhas.subtitulo) {
-    page.drawText(cabecalhoLinhas.subtitulo, {
-      x: (width - font.widthOfTextAtSize(cabecalhoLinhas.subtitulo, 9)) / 2, y: cursorY, size: 9, font, color: rgb(0.2, 0.255, 0.333),
+    // Título do documento (contrato do cabeçalho comum)
+    p.drawText(cabecalhoLinhas.titulo.toUpperCase(), {
+      x: (width - boldFont.widthOfTextAtSize(cabecalhoLinhas.titulo.toUpperCase(), 15)) / 2,
+      y: cursorY,
+      size: 15,
+      font: boldFont,
+      color: SLATE_900,
     });
-    cursorY -= 13;
-  }
-  if (cabecalhoLinhas.contexto) {
-    for (const linha of wrapText(cabecalhoLinhas.contexto, width - 2 * margin, font, 8.5).slice(0, 2)) {
-      page.drawText(linha, {
-        x: (width - font.widthOfTextAtSize(linha, 8.5)) / 2, y: cursorY, size: 8.5, font, color: rgb(0.2, 0.255, 0.333),
+    cursorY -= 16;
+    if (cabecalhoLinhas.subtitulo) {
+      p.drawText(cabecalhoLinhas.subtitulo, {
+        x: (width - font.widthOfTextAtSize(cabecalhoLinhas.subtitulo, 9)) / 2, y: cursorY, size: 9, font, color: rgb(0.2, 0.255, 0.333),
       });
-      cursorY -= 12;
+      cursorY -= 13;
     }
-  }
-  cursorY -= 4;
+    if (cabecalhoLinhas.contexto) {
+      for (const linha of wrapText(cabecalhoLinhas.contexto, width - 2 * margin, font, 8.5).slice(0, 2)) {
+        p.drawText(linha, {
+          x: (width - font.widthOfTextAtSize(linha, 8.5)) / 2, y: cursorY, size: 8.5, font, color: rgb(0.2, 0.255, 0.333),
+        });
+        cursorY -= 12;
+      }
+    }
+    cursorY -= 4;
 
-  const contentStartY = cursorY - 10;
+    return cursorY - 10;
+  };
+  const contentStartY = drawFullHeader(page);
 
   await content({
     page,
@@ -382,7 +387,10 @@ export async function createInstitutionalPdf({
   // Cabeçalho compacto nas continuações + rodapé comum em todas
   const pages = pdfDoc.getPages();
   pages.forEach((p, index) => {
-    if (index > 0) drawCompactHeader(p);
+    if (index > 0) {
+      if (repeatFullHeader) drawFullHeader(p);
+      else drawCompactHeader(p);
+    }
     drawFooter(p, index + 1, pages.length);
   });
 

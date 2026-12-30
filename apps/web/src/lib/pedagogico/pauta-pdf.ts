@@ -126,6 +126,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
     title: textoSeguro(cfg.titulo),
     orientation: "landscape",
     pageSize: "A3",
+    repeatFullHeader: cfg.natureza === "oficial",
     school: { name: textoSeguro(cfg.escola), logoData },
     cabecalho: {
       tutela: "ministerio",
@@ -163,13 +164,17 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
       const footerLineY = RODAPE_GEOMETRIA.bottom + 22;
       const qrY = footerLineY + 18;
       const qrX = width - lateral - qrSize;
-      // The first page reserves a right-hand footer lane. If the full header
-      // wraps, fit fewer first-page rows instead of overlapping the table.
-      const firstPageRows = verification ? Math.max(1, Math.min(PAUTA_ROWS_PER_PAGE,
-        Math.floor((contentStartY - alturaCabecalho - (qrY + qrSize + 6)) / cfg.alturaLinha))) : PAUTA_ROWS_PER_PAGE;
-      const paginas: Aluno[][] = [cfg.alunos.slice(0, firstPageRows)];
-      for (let i = firstPageRows; i < cfg.alunos.length; i += PAUTA_ROWS_PER_PAGE)
-        paginas.push(cfg.alunos.slice(i, i + PAUTA_ROWS_PER_PAGE));
+      // Each official page repeats the actual (possibly wrapped) header and
+      // reserves the same signature/QR lane. Never shrink the table font or
+      // allow the last row to overlap the footer. Non-official templates
+      // retain their compact continuation and existing row count.
+      const official = cfg.natureza === "oficial";
+      const minTableY = verification ? qrY + qrSize + 6 : footerLineY + 70;
+      const rowsPerPage = official ? Math.max(1, Math.min(PAUTA_ROWS_PER_PAGE,
+        Math.floor((contentStartY - alturaCabecalho - minTableY) / cfg.alturaLinha))) : PAUTA_ROWS_PER_PAGE;
+      const paginas: Aluno[][] = [cfg.alunos.slice(0, rowsPerPage)];
+      for (let i = rowsPerPage; i < cfg.alunos.length; i += rowsPerPage)
+        paginas.push(cfg.alunos.slice(i, i + rowsPerPage));
 
       const centrado = (p: PDFPage, texto: string, x: number, largura: number, y: number, size: number, fonte: PDFFont) => {
         // Células estreitas (MT1/MFD com 14 disciplinas) encolhem a
@@ -193,7 +198,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
         linhas.forEach((linha, i) => centrado(p, linha, x, largura, yBase - i * 9, 7, boldFont));
       };
 
-      const desenharPagina = (p: PDFPage, alunosPagina: Aluno[], yTopo: number, firstPage = false) => {
+      const desenharPagina = (p: PDFPage, alunosPagina: Aluno[], yTopo: number) => {
         let x = lateral;
         // Cabeçalho da tabela
         const fixas: Array<[string, number]> = [
@@ -293,7 +298,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
         // Legenda NF, local/data e assinaturas em cada página,
         // como nos templates ministeriais.
         let fy = y - 16;
-        const qr = firstPage ? verification : null;
+        const qr = verification;
         const larguraRodape = larguraTabela - (qr ? qrSize + 18 : 0);
         const legend = [cfg.temNF?"NF — Não frequenta":null,cfg.temIsencoes?"IS — Isento":null,cfg.temPendencias?"P — Nota pendente; MT por apurar. Pauta com pendências: não encerra avaliações.":null].filter(Boolean).join("   |   ");
         if (legend) {
@@ -327,10 +332,10 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
 
       paginas.forEach((alunosPagina, indice) => {
         if (indice === 0) {
-          desenharPagina(page, alunosPagina, contentStartY, true);
+          desenharPagina(page, alunosPagina, contentStartY);
         } else {
           const nova = pdfDoc.addPage([width, height]);
-          desenharPagina(nova, alunosPagina, height - CABECALHO_GEOMETRIA.reservaTopo);
+          desenharPagina(nova, alunosPagina, official ? contentStartY : height - CABECALHO_GEOMETRIA.reservaTopo);
         }
       });
     },
