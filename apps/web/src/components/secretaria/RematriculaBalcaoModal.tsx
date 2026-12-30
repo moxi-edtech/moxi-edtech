@@ -658,13 +658,12 @@ function StepAcademico({
           <div>
             <p className="text-sm font-bold text-amber-950">Reconciliação académica histórica</p>
             <p className="mt-1 text-xs text-amber-800">
-              Esta decisão existe somente para concluir uma operação antiga. Novas rematrículas obedecem exclusivamente à decisão e aos bloqueios devolvidos pelo RAA.
+              Use apenas para concluir uma rematrícula antiga.
             </p>
           </div>
           {cohort && (
             <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-xs text-violet-900">
               <strong className="block">{cohort.nome}</strong>
-              <span>Exceção auditada {cohort.codigo}; não cria uma regra geral de rematrícula.</span>
             </div>
           )}
           <div className="grid grid-cols-3 gap-2">
@@ -713,7 +712,7 @@ function StepAcademico({
               value={decisaoObservacao}
               onChange={(event) => setDecisaoObservacao(event.target.value)}
               rows={2}
-              placeholder="Contexto adicional para a auditoria"
+              placeholder="Observação (opcional)"
               className="w-full resize-none rounded-xl border border-amber-200 bg-card px-3 py-2.5 text-sm outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
             />
           </div>
@@ -1298,9 +1297,9 @@ function SuccessView({
         </h3>
         <p className="text-sm text-muted-foreground mt-1">
           {academicHistoryPending
-            ? "A matrícula e o pagamento foram preservados. Falta apenas reconciliar o histórico académico da matrícula de origem."
+            ? "A matrícula e o pagamento estão guardados. Falta apenas actualizar o histórico do ano anterior."
             : documentPending
-              ? "A matrícula e o pagamento foram preservados. Falta apenas emitir o comprovante."
+              ? "A matrícula e o pagamento estão guardados. Falta apenas emitir o comprovante."
               : "A matrícula do ano destino foi criada ou actualizada com a turma seleccionada."}
         </p>
       </div>

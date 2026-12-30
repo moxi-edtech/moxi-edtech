@@ -58,10 +58,11 @@ type MatriculaBolsa = {
   historico: EventoBolsa[] | null;
 };
 
-export function BolsaIntegralCard({ alunoId, escolaId, anoLetivo }: {
+export function BolsaIntegralCard({ alunoId, escolaId, anoLetivo, onChanged }: {
   alunoId: string;
   escolaId: string;
   anoLetivo?: number | null;
+  onChanged?: () => void;
 }) {
   const router = useRouter();
   const { success, error: notifyError } = useToast();
@@ -196,15 +197,16 @@ export function BolsaIntegralCard({ alunoId, escolaId, anoLetivo }: {
       setRegularizacao(false);
       setMesVigencia("");
       setJustificativa("");
-      success("Bolsa atualizada", modoParcial ? `${result.alteradas ?? 0} propina(s) recalculada(s). Pagamentos preservados.` : next
+      success("Bolsa atualizada", modoParcial ? `${result.alteradas ?? 0} propina(s) recalculada(s).` : next
         ? `Mensalidades isentas: ${result.isentas ?? 0}. Saldos parciais atuais regularizados: ${result.quitadas_parciais ?? 0}.`
-        : `Cobranças futuras reabertas: ${result.reabertas ?? 0}. Histórico preservado.`);
+        : `Cobranças futuras reabertas: ${result.reabertas ?? 0}.`);
       // Atualiza também a trilha de auditoria e a prévia após gravar.
       void fetch(endpoint, { cache: "no-store" }).then(async response => {
         const atualizado = await response.json();
         if (response.ok && atualizado.ok) setMatricula(atualizado.matricula);
       }).catch(() => {});
-      router.refresh();
+      if (onChanged) onChanged();
+      else router.refresh();
     } catch (e) {
       notifyError("Erro ao atualizar bolsa", e instanceof Error ? e.message : "Tente novamente.");
     } finally {
@@ -311,8 +313,8 @@ export function BolsaIntegralCard({ alunoId, escolaId, anoLetivo }: {
           )}
           {confirmando && (
             <p className="text-xs text-muted-foreground">
-              {modoParcial ? (retirarParcial ? "Por padrão, a retirada começa no próximo mês." : "O percentual aplica-se a partir do mês escolhido. Pagamentos e documentos emitidos são preservados.") : regularizacao
-                ? "A escola pode antecipar o início da bolsa e isentar propinas anteriores sem pagamento nem documento fiscal."
+              {modoParcial ? (retirarParcial ? "Por padrão, a retirada começa no próximo mês." : "O percentual aplica-se a partir do mês escolhido. O que já foi pago não muda.") : regularizacao
+                ? "Isenta também propinas anteriores ainda não pagas e sem documento emitido."
                 : matricula.bolseiro
                 ? "A retirada vale desde o próximo mês, por padrão. Preserva os meses já isentos e os pagamentos."
                 : "A atribuição vale desde o mês atual, por padrão. Escolha um mês anterior para regularizar propinas não pagas."}
@@ -358,8 +360,8 @@ export function BolsaIntegralCard({ alunoId, escolaId, anoLetivo }: {
                     {taxaValida && !inicioFora ? <>
                       <p className="mt-1 text-xs text-muted-foreground">{parciaisElegiveis.length} propina(s) elegível(is) · {retirarParcial ? "valor integral" : `${taxa}% de bolsa`}.</p>
                       {parciaisElegiveis.slice(0,24).map(c => <div key={c.competencia_parcial} className="flex justify-between gap-3 text-xs"><span>{c.competencia_parcial}</span><span>{kwanza.format(c.valor_aberto)} → <strong>{kwanza.format(liquidoParcial(c))}</strong></span></div>)}
-                      {parciaisRevisao.length > 0 && <p className="text-xs text-muted-foreground">{parciaisRevisao.length} cobrança(s) preservada(s) para revisão financeira.</p>}
-                      <p className="text-xs text-muted-foreground">Simulação indicativa. O valor definitivo é calculado e validado no servidor ao confirmar. A vigência também afeta futuras gerações.</p>
+                      {parciaisRevisao.length > 0 && <p className="text-xs text-muted-foreground">{parciaisRevisao.length} cobrança(s) ficam por rever no Financeiro.</p>}
+                      <p className="text-xs text-muted-foreground">Valores estimados; o final aparece ao confirmar. Vale também para os meses seguintes.</p>
                     </> : <p role="alert" className="text-xs text-destructive">Confirme o percentual e a vigência.</p>}
                   </div>
                 ) : <>
@@ -416,7 +418,6 @@ export function BolsaIntegralCard({ alunoId, escolaId, anoLetivo }: {
                     value={justificativa} onChange={(event) => setJustificativa(event.target.value)}
                     placeholder="Ex.: Bolsa aprovada na matrícula e não registada inicialmente"
                     className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20" />
-                  <p className="text-xs text-muted-foreground">A decisão e a justificação ficam registadas na auditoria da escola.</p>
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
@@ -440,7 +441,7 @@ export function BolsaIntegralCard({ alunoId, escolaId, anoLetivo }: {
           )}
           {avisoFiscal > 0 && (
             <p role="alert" className="text-sm text-foreground">
-              {avisoFiscal} cobrança(s) têm documentos fiscais e requerem revisão financeira. Nenhum documento foi modificado.
+              {avisoFiscal} cobrança(s) já têm documento emitido e precisam de revisão no Financeiro.
               <Link href={`/escola/${escolaId}/financeiro/relatorios/reconciliacao-mensalidades?alunoId=${encodeURIComponent(alunoId)}`} className="ml-2 font-semibold underline">Abrir reconciliação</Link>
             </p>
           )}

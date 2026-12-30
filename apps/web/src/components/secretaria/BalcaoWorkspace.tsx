@@ -203,13 +203,15 @@ function ScopedBalcaoWorkspace({
         // Alternate entrypoints without an authenticated identity must not
         // retain private student panels (conservative security fallback).
         <CommandCenterPanel
-          key={`${escolaId}:${selectedStudent.id}:${activeAction}:${refreshRevision}`}
+          key={`${escolaId}:${selectedStudent.id}:${activeAction}`}
           escolaId={escolaId}
           inModal
           alunoId={activeAction === "enrollment" ? null : selectedStudent.id}
           turmaId={currentStudent?.turmaId ?? null}
           turmaLabel={currentStudent?.turma ?? null}
           actionId={activeAction}
+          // Actualiza os dados sem remontar: o recibo e a selecção ficam no ecrã.
+          refreshRevision={refreshRevision}
           onActionChange={handleActionChange}
           onSuccess={(newAlunoId) => handleSuccess(activeAction, newAlunoId)}
         />
@@ -218,6 +220,7 @@ function ScopedBalcaoWorkspace({
           key={`${userScope}:${escolaId}:${poloScope}:${selectedStudent.id}`}
           activeAction={activeAction}
           contextSignature={`${userScope}:${escolaId}:${poloScope}:${selectedStudent.id}:${currentStudent?.turmaId ?? "-"}:${academicYearId ?? "-"}:${refreshRevision}`}
+          leituraRevision={refreshRevision}
           onUnsavedChange={handleUnsavedChange}
           onSubmittingChange={handleSubmittingChange}
           onActionStatusesChange={handleActionDraftStatuses}

@@ -1,0 +1,1925 @@
+{
+  "fixture": "entirely synthetic",
+  "scenarios": [
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-100-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.25,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-125-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 360,
+      "height": 640,
+      "zoom": 1.5,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/360x640-150-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-100-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.25,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-125-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "zoom": 1.5,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/390x844-150-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-100-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.25,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-125-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "zoom": 1.5,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/768x1024-150-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-100-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.25,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-125-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "zoom": 1.5,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1366x768-150-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-100-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.25,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-125-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "lista",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-lista.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "lotacao-55-50",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-lotacao-55-50.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "filtro-activo",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-filtro-activo.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "ordenacao-z-a",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-ordenacao-z-a.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "pendencias-primeiro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-pendencias-primeiro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "documentos-sinalizados",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-documentos-sinalizados.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "propinas-vencidas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-propinas-vencidas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "documentos-e-propinas",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-documentos-e-propinas.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "pesquisa-resultado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-pesquisa-resultado.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "vazio",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-vazio.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "erro",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-erro.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "carregando",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-carregando.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "acoes-por-permissao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-acoes-por-permissao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "balcao-sintetico",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-balcao-sintetico.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "retorno-balcao",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-retorno-balcao.jpg",
+      "overflow": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "zoom": 1.5,
+      "state": "tres-alunos-retorno-paginado",
+      "file": "apps/web/visual-evidence/command-center-explorer/1920x1080-150-tres-alunos-retorno-paginado.jpg",
+      "overflow": 0
+    }
+  ]
+}

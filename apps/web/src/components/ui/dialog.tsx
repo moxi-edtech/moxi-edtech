@@ -6,8 +6,13 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { FORMA_NO_CONTEXTO, OperacaoNoContexto, useOperacaoNoContexto } from "./operacao-no-contexto"
 
-const Dialog = DialogPrimitive.Root
+/** Dentro de um balcão não bloqueia o resto do atendimento: não é uma janela. */
+const Dialog = (props: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Root>) => {
+  const noContexto = React.useContext(OperacaoNoContexto)
+  return <DialogPrimitive.Root {...props} modal={noContexto ? false : props.modal} />
+}
 
 const DialogTrigger = DialogPrimitive.Trigger
 
@@ -31,8 +36,29 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { closeButton?: boolean; overlayClassName?: string; layout?: "centered" | "viewport" | "bottom-sheet" }
->(({ className, children, closeButton = true, overlayClassName, layout = "centered", ...props }, ref) => (
-  <DialogPortal>
+>(({ className, children, closeButton = true, overlayClassName, layout = "centered", ...props }, forwardedRef) => {
+  const { noContexto, ref } = useOperacaoNoContexto(forwardedRef)
+  if (noContexto) {
+    return (
+      <DialogPrimitive.Content
+        {...props}
+        ref={ref}
+        role="region"
+        style={undefined}
+        onInteractOutside={(event) => event.preventDefault()}
+        className={cn("p-5", className, FORMA_NO_CONTEXTO, layout === "centered" ? "grid gap-4" : "block p-0 sm:p-0")}
+      >
+        {children}
+        {closeButton && (
+          <DialogPrimitive.Close className="absolute right-2 top-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30">
+            <X className="h-4 w-4" />
+            <span className="sr-only">Fechar</span>
+          </DialogPrimitive.Close>
+        )}
+      </DialogPrimitive.Content>
+    )
+  }
+  return <DialogPortal>
     <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
       ref={ref}
@@ -51,7 +77,7 @@ const DialogContent = React.forwardRef<
       )}
     </DialogPrimitive.Content>
   </DialogPortal>
-))
+})
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
 const DialogHeader = ({

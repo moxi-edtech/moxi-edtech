@@ -1,0 +1,32 @@
+import React from "react";
+import { createRoot } from "react-dom/client";
+import BalcaoPageClient from "../src/app/secretaria/balcao/BalcaoPageClient";
+import { BalcaoWorkspace } from "../src/components/secretaria/BalcaoWorkspace";
+import { FeedbackProvider } from "../src/components/feedback/FeedbackSystem";
+import "./fixture.css";
+import "../src/app/globals.css";
+
+/**
+ * Componentes reais dos balcões. Toda a rede é simulada pelo teste
+ * scripts/visual/balcao-pagamentos.mjs; nenhum pagamento sai do browser.
+ */
+const escolaId = "00000000-0000-4000-8000-000000000402";
+const aluno = { id: "00000000-0000-4000-8000-000000000401", label: "Aluno Sintético" };
+const superficie = new URLSearchParams(window.location.search).get("superficie") ?? "secretaria-modal";
+
+const superficies: Record<string, () => React.ReactNode> = {
+  // Balcão da Secretaria, sob a barra superior fixa do portal.
+  "secretaria-pagina": () => <>
+    <header className="sticky top-0 z-30 h-16 border-b border-border bg-background" />
+    <BalcaoPageClient escolaId={escolaId} escolaParam="escola-de-testes" userScope="fixture-actor" />
+  </>,
+  "secretaria-modal": () => <BalcaoWorkspace open userScope="fixture-actor" escolaId={escolaId} aluno={aluno} actionId="payment" onClose={() => {}} />,
+  // Entradas que ainda não fornecem identidade (dashboard e busca rápida).
+  "sem-identidade": () => <BalcaoWorkspace open escolaId={escolaId} aluno={aluno} actionId="payment" onClose={() => {}} />,
+  "pedagogico": () => <BalcaoWorkspace open academicOnly userScope="fixture-actor" escolaId={escolaId} aluno={aluno} onClose={() => {}} />,
+  "direccao": () => <BalcaoWorkspace open academicOnly variant="page" userScope="fixture-actor" escolaId={escolaId} aluno={aluno} />,
+};
+
+createRoot(document.getElementById("root")!).render(
+  <FeedbackProvider>{superficies[superficie]?.() ?? "Superfície desconhecida"}</FeedbackProvider>,
+);

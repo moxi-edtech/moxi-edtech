@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import React, { useState, useMemo, useCallback, useContext, useEffect, useRef } from "react";
 import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
 import {
   ShoppingCart,
@@ -39,12 +39,16 @@ import { EnrollmentPostActionModal } from "@/components/secretaria/EnrollmentPos
 import type { EnrollmentPostAction } from "@/components/secretaria/EnrollmentPostActions";
 import { BalcaoPercursoAcademico } from "@/components/secretaria/BalcaoPercursoAcademico";
 import { PagamentoDividaModal } from "@/components/secretaria/PagamentoDividaModal";
+import { BalcaoBarraPagamento, COLUNA_PAGAMENTO_FIXA } from "@/components/secretaria/BalcaoBarraPagamento";
+import { reconciliarItensComSaldo } from "@/lib/balcao/reconciliar-selecao";
 import { getTipoDocumentoFromCodigo } from "@/lib/documentos/identificacao";
 import { OmniSearchInput } from "@/components/secretaria/OmniSearchInput";
 import { isTipoDocumentoEmitivel } from "@/lib/documentos/printUrl";
 import { abrirParaImpressao } from "@/lib/documentos/emissaoClient";
 import { kwanza } from "@/lib/formatters";
 import { isOverdueRematriculaDebt } from "@/lib/rematricula/debt";
+import { trazerParaVista } from "@/components/ui/operacao-no-contexto";
+import { BalcaoLeituraContext, guardarPartilhada, lerPartilhada } from "@/components/secretaria/command-center/BalcaoLeituraPartilhada";
 import { resolveCheckoutPaymentState } from "@/lib/financeiro/checkout-payment-state";
 import { getBalcaoReceiptPaymentId, resolveBalcaoReceipt, type BalcaoReceiptStatus } from "@/lib/financeiro/balcao-receipt-status";
 import { findIssuedOperationalReceiptByPayment } from "@/lib/financeiro/recover-receipt-after-payment";
@@ -279,10 +283,32 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
   const lastLoadedStudentRef = useRef<string | null>(null);
   // A result from another student or an older revalidation can never win.
   const requestGeneration = useRef(0);
+  // O número de um ano lectivo não muda durante o atendimento: evita uma ida
+  // extra ao servidor em cada releitura do saldo.
+  const anoNumericoRef = useRef<{ id: string; ano: number } | null>(null);
+  const partilhada = useContext(BalcaoLeituraContext);
+  const partilhadaRef = useRef(partilhada);
+  partilhadaRef.current = partilhada;
 
   const load = useCallback(
-    async (alunoId: string): Promise<boolean> => {
+    async (alunoId: string, { reutilizar = false } = {}): Promise<boolean> => {
       const generation = ++requestGeneration.current;
+      // Só ao abrir um separador. Confirmar um saldo vai sempre ao servidor.
+      const leitura = partilhadaRef.current;
+      const chave = `dossier:${escolaId}:${alunoId}:${academicYearId ?? "-"}`;
+      const recente = reutilizar
+        ? lerPartilhada<{ aluno: AlunoDossier; mensalidades: Mensalidade[]; em: Date }>(leitura, chave)
+        : null;
+      if (recente) {
+        setAluno(recente.aluno);
+        setMensalidades(recente.mensalidades);
+        setLastVerifiedAt(recente.em);
+        setLoadError(false);
+        setLoading(false);
+        lastLoadedStudentRef.current = alunoId;
+        return true;
+      }
+      if (!reutilizar) leitura?.delete(chave);
       if (lastLoadedStudentRef.current !== alunoId) {
         setAluno(null);
         setMensalidades([]);
@@ -302,14 +328,18 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         // The contextual RPC expects the numeric academic year, while the UI
         // carries the academic-year UUID in `ano_letivo_id`.
         if (academicYearId) {
-          const { data: year } = await supabase
-            .from("anos_letivos")
-            .select("ano")
-            .eq("escola_id", escolaId)
-            .eq("id", academicYearId)
-            .maybeSingle();
-          const numericYear = Number(year?.ano);
+          let numericYear = anoNumericoRef.current?.id === academicYearId ? anoNumericoRef.current.ano : NaN;
+          if (!Number.isInteger(numericYear)) {
+            const { data: year } = await supabase
+              .from("anos_letivos")
+              .select("ano")
+              .eq("escola_id", escolaId)
+              .eq("id", academicYearId)
+              .maybeSingle();
+            numericYear = year ? Number(year.ano) : NaN;
+          }
           if (Number.isInteger(numericYear)) {
+            anoNumericoRef.current = { id: academicYearId, ano: numericYear };
             targetAcademicYear = numericYear;
             dossierRpc = "get_aluno_dossier_contextual";
             dossierArgs = { ...dossierArgs, p_ano_letivo: numericYear };
@@ -317,10 +347,22 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         }
 
         const baseDossierArgs = { p_escola_id: escolaId, p_aluno_id: alunoId };
-        const [contextResult, financialResult] = await Promise.all([
+        const [contextResult, financialResult, previousResult] = await Promise.all([
           (supabase as any).rpc(dossierRpc, dossierArgs),
           dossierRpc === "get_aluno_dossier_contextual"
             ? (supabase as any).rpc("get_aluno_dossier", baseDossierArgs)
+            : Promise.resolve(null),
+          targetAcademicYear !== null
+            ? supabase
+                .from("matriculas")
+                .select("id, ano_letivo, status, turma_id")
+                .eq("escola_id", escolaId)
+                .eq("aluno_id", alunoId)
+                .lt("ano_letivo", targetAcademicYear)
+                .in("status", ["ativo", "ativa", "active", "pendente", "aprovado", "aprovada", "transferido", "concluido", "concluida"])
+                .order("ano_letivo", { ascending: false })
+                .limit(1)
+                .maybeSingle()
             : Promise.resolve(null),
         ]);
 
@@ -337,19 +379,7 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         let matriculaOrigem = historico
           .filter((item: any) => targetAcademicYear !== null && Number(item.ano_letivo) < targetAcademicYear)
           .sort((a: any, b: any) => Number(b.ano_letivo ?? 0) - Number(a.ano_letivo ?? 0))[0] ?? null;
-        if (targetAcademicYear !== null) {
-          const { data: previousMatricula } = await supabase
-            .from("matriculas")
-            .select("id, ano_letivo, status, turma_id")
-            .eq("escola_id", escolaId)
-            .eq("aluno_id", alunoId)
-            .lt("ano_letivo", targetAcademicYear)
-            .in("status", ["ativo", "ativa", "active", "pendente", "aprovado", "aprovada", "transferido", "concluido", "concluida"])
-            .order("ano_letivo", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          matriculaOrigem = previousMatricula ?? matriculaOrigem;
-        }
+        matriculaOrigem = previousResult?.data ?? matriculaOrigem;
 
         // The dossier header must describe the active/current registration.
         // The previous matrícula is kept separately for the rematricula
@@ -370,7 +400,7 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         }
 
         if (generation !== requestGeneration.current) return false;
-        setAluno({
+        const proximoAluno: AlunoDossier = {
           id: String(raw.aluno?.id ?? alunoId),
           nome: String(perfil.nome_completo ?? perfil.nome ?? raw.aluno?.nome ?? "Aluno"),
           foto_url: perfil.foto_url ? String(perfil.foto_url) : null,
@@ -388,7 +418,8 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
           matricula_id: matriculaOrigem?.id
             ? String(matriculaOrigem.id)
             : null,
-        });
+        };
+        setAluno(proximoAluno);
 
         const rawMensalidades = (financeiro.mensalidades ?? raw.mensalidades ?? []) as Array<Record<string, unknown>>;
         const mensalidadeIds = rawMensalidades
@@ -445,8 +476,10 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
         if (generation !== requestGeneration.current) return false;
         setMensalidades(ms);
         lastLoadedStudentRef.current = alunoId;
-        setLastVerifiedAt(new Date());
+        const em = new Date();
+        setLastVerifiedAt(em);
         setLoadError(false);
+        guardarPartilhada(leitura, chave, { aluno: proximoAluno, mensalidades: ms, em });
         return true;
       } catch {
         if (generation === requestGeneration.current) {
@@ -481,10 +514,17 @@ function useAlunoDossier(escolaId: string, academicYearId: string | null) {
 
 function useServicos(escolaId: string) {
   const { error } = useToast();
+  const partilhada = useContext(BalcaoLeituraContext);
   const [servicos, setServicos] = useState<Servico[]>([]);
 
   useEffect(() => {
     let alive = true;
+    const chave = `servicos:${escolaId}`;
+    const recentes = lerPartilhada<Servico[]>(partilhada, chave);
+    if (recentes) {
+      setServicos(recentes);
+      return;
+    }
 
     async function fetchServicos() {
       try {
@@ -502,14 +542,16 @@ function useServicos(escolaId: string) {
           return;
         }
 
-        setServicos((data ?? []).map((service) => ({
+        const proximos = (data ?? []).map((service) => ({
           id: service.id,
           codigo: service.codigo,
           nome: service.nome,
           descricao: service.descricao,
           preco: Number(service.valor_base ?? 0),
           tipo: "servico" as const,
-        })));
+        }));
+        setServicos(proximos);
+        guardarPartilhada(partilhada, chave, proximos);
       } catch {
         if (alive) {
           setServicos([]);
@@ -549,6 +591,11 @@ function useCarrinho() {
 
   const remover = useCallback((id: string, tipo: string) => {
     setItens((prev) => prev.filter((i) => !(i.id === id && i.tipo === tipo)));
+  }, []);
+
+  /** Mantém a selecção depois de reler o saldo, sem cobrar valores antigos. */
+  const reconciliar = useCallback((mensalidades: Mensalidade[]) => {
+    setItens((prev) => reconciliarItensComSaldo(prev, mensalidades));
   }, []);
 
   const limpar = useCallback(() => {
@@ -601,6 +648,7 @@ function useCarrinho() {
     disabledReason,
     adicionar,
     remover,
+    reconciliar,
     limpar,
   };
 }
@@ -648,6 +696,11 @@ function useAuditTrail() {
     await carregar({ alunoId, matriculaId }, scope);
   }, [carregar, scope]);
 
+  /** Relê só se o histórico estiver à vista; fechado, é lido quando se abre. */
+  const actualizar = useCallback(async (alunoId?: string, matriculaId?: string | null) => {
+    if (open) await fetch(alunoId, matriculaId);
+  }, [fetch, open]);
+
   /** Alterna o âmbito E relê. Antes só mudava o rótulo, deixando a lista com os
    *  registos do âmbito anterior. */
   const alternarScope = useCallback(async () => {
@@ -656,7 +709,7 @@ function useAuditTrail() {
     await carregar(alvoRef.current, novo);
   }, [carregar, scope]);
 
-  return { open, setOpen, scope, setScope, alternarScope, entries, loading, fetch };
+  return { open, setOpen, scope, setScope, alternarScope, entries, loading, fetch, actualizar };
 }
 
 function useCheckout({
@@ -1331,6 +1384,7 @@ function Catalogo({
   onStartEnrollment,
   onRematricula,
   onRegularize,
+  regularizando = false,
 }: {
   mensalidades: Mensalidade[];
   servicos: Servico[];
@@ -1370,6 +1424,8 @@ function Catalogo({
   onStartEnrollment?: () => void;
   onRematricula: () => void;
   onRegularize: () => void;
+  /** O painel de pagamento está a regularizar a dívida vencida. */
+  regularizando?: boolean;
 }) {
   const assistHost=useOperationalResolution();
   const pathname=usePathname();
@@ -1430,21 +1486,7 @@ function Catalogo({
   return (
     <div className={`${view === "all" ? "xl:col-span-8" : "xl:col-span-12"} ${view === "reenrollment" ? "text-foreground" : "rounded-xl border border-border bg-card p-5 sm:p-6"}`}>
       {view === "payment" ? (
-        <div className="mb-5 flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Pagamento</p>
-            <h2 className="mt-1 text-base font-black text-foreground">O que será pago agora?</h2>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">Selecione mensalidades ou serviços. O total é calculado automaticamente.</p>
-          </div>
-          {selectedCount > 0 ? (
-            <a
-              href="#payment-checkout"
-              className="inline-flex items-center gap-2 text-xs font-bold text-emerald lg:hidden"
-            >
-              Rever pagamento · {kwanza.format(selectedTotal)} →
-            </a>
-          ) : null}
-        </div>
+        <h2 className="mb-4 text-base font-black text-foreground">O que será pago agora?</h2>
       ) : view === "all" ? (
         <div className="mb-4 flex items-center gap-2">
           <Plus className="h-4 w-4 text-amber" />
@@ -1465,15 +1507,19 @@ function Catalogo({
               <p className="mt-0.5 text-xs text-rose-700">
                 {dividaHistorica.count} mensalidade{dividaHistorica.count === 1 ? "" : "s"} em atraso · {kwanza.format(dividaHistorica.total)}
               </p>
-              <p className="mt-1 text-[11px] text-rose-600/80">A regularização segue da cobrança mais antiga para a mais recente.</p>
+              {regularizando ? (
+                <p className="mt-1 text-xs text-rose-700">Regularização aberta no painel de pagamento. A sua selecção fica guardada.</p>
+              ) : null}
             </div>
-            <button
-              type="button"
-              onClick={onRegularize}
-              className="shrink-0 rounded-xl bg-klasse-gold px-4 py-2.5 text-xs font-bold text-klasse-gold-900 transition hover:brightness-95"
-            >
-              Regularizar dívida
-            </button>
+            {regularizando ? null : (
+              <button
+                type="button"
+                onClick={onRegularize}
+                className="min-h-11 shrink-0 rounded-xl bg-klasse-gold px-4 text-xs font-bold text-klasse-gold-900 transition hover:brightness-95"
+              >
+                Regularizar dívida
+              </button>
+            )}
           </div>
         )}
         {(view === "all" || view === "reenrollment") && rematriculaState && (
@@ -1951,7 +1997,7 @@ function Catalogo({
 
         {(view === "all" || view === "payment") && extras.length > 0 && (
           <div>
-            <SecaoLabel>Servicos extras ({extras.length})</SecaoLabel>
+            <SecaoLabel>Emolumentos e serviços ({extras.length})</SecaoLabel>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {extras.map((s) => {
                 const selected = selectedItemKeys.has(`servico:${s.id}`);
@@ -2065,6 +2111,7 @@ function CarrinhoPanel({
   embedded = false,
   mode = "all",
   atalhoActivo = true,
+  bloqueado = false,
 }: {
   carrinho: ReturnType<typeof useCarrinho>;
   checkout: ReturnType<typeof useCheckout>;
@@ -2075,6 +2122,8 @@ function CarrinhoPanel({
   mode?: "all" | "payment" | "document";
   /** Desligado enquanto há um modal aberto — ver o efeito abaixo. */
   atalhoActivo?: boolean;
+  /** Saldo a ser relido ou não confirmado: suspende a cobrança, não o recibo. */
+  bloqueado?: boolean;
 }) {
   const {
     itens,
@@ -2127,9 +2176,9 @@ function CarrinhoPanel({
   return (
     <div
       id={mode === "payment" ? "payment-checkout" : mode === "document" ? "document-checkout" : undefined}
-      className={`scroll-mt-24 rounded-xl border border-border bg-card overflow-hidden flex flex-col sticky top-6 ${
+      className={`scroll-mt-24 rounded-xl border border-border bg-card overflow-hidden flex flex-col ${
         mode === "payment" || mode === "document" ? "shadow-sm" : "shadow-lg"
-      } ${embedded ? "h-full min-h-[580px]" : "h-[calc(100vh-140px)]"}`}
+      } ${mode === "payment" ? COLUNA_PAGAMENTO_FIXA : `sticky top-6 ${embedded ? "h-full min-h-[580px]" : "h-[calc(100vh-140px)]"}`}`}
     >
       {mode === "payment" || mode === "document" ? (
         <div className="flex flex-shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
@@ -2146,7 +2195,7 @@ function CarrinhoPanel({
                     : "Documento selecionado"}
               </h3>
               {itens.length > 0 ? (
-                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
                   {itens.length} {itens.length === 1 ? "item" : "itens"}
                 </span>
               ) : null}
@@ -2207,7 +2256,7 @@ function CarrinhoPanel({
       <AuditTrail audit={audit} aluno={aluno} onRefresh={() => void audit.fetch(aluno?.id, aluno?.matricula_id)} />
 
       <div className={`flex-1 overflow-y-auto p-4 space-y-2 ${mode === "payment" || mode === "document" ? "bg-card" : "bg-muted/50"}`}>
-        {itens.length === 0 && checkout.pagos.length === 0 ? (
+        {itens.length === 0 && checkout.pagos.length === 0 && !checkout.confirmedReceipt ? (
           <div className="h-full flex flex-col items-center justify-center gap-3 px-6 text-center text-muted-foreground">
             {mode === "payment" ? (
               <CreditCard className="h-9 w-9 opacity-30" />
@@ -2225,7 +2274,7 @@ function CarrinhoPanel({
                     : "Carrinho vazio"}
               </p>
               {mode === "payment" ? (
-                <p className="mt-1 text-xs text-muted-foreground">Escolha mensalidades ou serviços na lista ao lado.</p>
+                <p className="mt-1 text-xs text-muted-foreground">Escolha mensalidades ou emolumentos na lista.</p>
               ) : mode === "document" ? (
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   Documentos gratuitos são emitidos diretamente. Se escolher um documento pago, a cobrança aparece aqui.
@@ -2289,6 +2338,11 @@ function CarrinhoPanel({
                   ? "Recibo disponível."
                   : "Recibo indisponível. Consulte o histórico financeiro sem voltar a cobrar."}
               </p>
+              {aluno ? (
+                <p className="mt-1 text-sm text-foreground">
+                  {aluno.divida_total > 0 ? `Continuam ${kwanza.format(aluno.divida_total)} em atraso.` : "Sem mensalidades em atraso."}
+                </p>
+              ) : null}
             </div>
             {checkout.confirmedReceipt.state === "unavailable" && checkout.canRecoverReceipt && (
               <button type="button" disabled={checkout.recoveringReceipt || checkout.isSubmitting}
@@ -2415,8 +2469,9 @@ function CarrinhoPanel({
         )}
       </div>
 
-      {(mode !== "document" || itens.length > 0) ? (
-      <div className="border-t border-border bg-card p-5 space-y-4 flex-shrink-0">
+      {/* Depois de pagar, sem nova selecção, o painel fica para o recibo. */}
+      {(mode === "all" || itens.length > 0 || (mode === "payment" && !checkout.confirmedReceipt)) ? (
+      <div inert={bloqueado} aria-disabled={bloqueado} className="border-t border-border bg-card p-5 space-y-4 flex-shrink-0">
         <div className="flex items-end justify-between">
           <div>
             {mode === "payment" ? (
@@ -2515,7 +2570,7 @@ function CarrinhoPanel({
           disabled={!prontoParaPagar || checkout.isSubmitting}
           onClick={() => void checkout.checkout()}
           title={prontoParaPagar ? "Finalizar (Ctrl/Cmd + Enter)" : undefined}
-          className={`flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold transition-all ${
+          className={`${mode === "payment" ? "hidden lg:flex" : "flex"} w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold transition-all ${
             prontoParaPagar && !checkout.isSubmitting
               ? "bg-amber text-white shadow-sm hover:brightness-95"
               : "cursor-not-allowed bg-muted text-muted-foreground"
@@ -2545,7 +2600,7 @@ function CarrinhoPanel({
         </button>
 
         {!prontoParaPagar && !checkout.isSubmitting && disabledReason ? (
-          <p className="text-center text-xs font-medium text-muted-foreground">{disabledReason}</p>
+          <p className={`${mode === "payment" ? "hidden lg:block" : ""} text-center text-xs font-medium text-muted-foreground`}>{disabledReason}</p>
         ) : null}
 
         {prontoParaPagar && !checkout.isSubmitting && (
@@ -2554,6 +2609,46 @@ function CarrinhoPanel({
       </div>
       ) : null}
     </div>
+  );
+}
+
+/** Total e confirmação sempre à mão no telemóvel; usa o checkout do painel. */
+function BarraPagamentoSeleccao({ carrinho, checkout, bloqueado, onRever }: {
+  carrinho: ReturnType<typeof useCarrinho>;
+  checkout: ReturnType<typeof useCheckout>;
+  bloqueado: boolean;
+  onRever: () => void;
+}) {
+  const { itens, total, metodo, prontoParaPagar, disabledReason } = carrinho;
+  const recibo = checkout.confirmedReceipt;
+  if (itens.length === 0 && recibo) {
+    return (
+      <BalcaoBarraPagamento rotulo="Pagamento confirmado" valor={recibo.state === "available" ? "Recibo pronto" : "Sem recibo"}>
+        {recibo.state === "available" ? (
+          <a href={recibo.url} target="_blank" rel="noopener noreferrer"
+            className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-xl border border-border px-4 text-sm font-bold text-foreground">
+            <Printer className="h-4 w-4" aria-hidden="true" /> Abrir recibo
+          </a>
+        ) : (
+          <button type="button" onClick={onRever}
+            className="inline-flex min-h-12 shrink-0 items-center rounded-xl border border-border px-4 text-sm font-bold text-foreground">
+            Ver detalhe
+          </button>
+        )}
+      </BalcaoBarraPagamento>
+    );
+  }
+  const quantidade = `${itens.length} ${itens.length === 1 ? "item" : "itens"}`;
+  return (
+    <BalcaoBarraPagamento
+      rotulo={itens.length > 0 ? `Total · ${quantidade}` : "Total"}
+      valor={kwanza.format(total)}
+      detalhe={bloqueado ? "A aguardar a confirmação do saldo." : disabledReason ?? METODOS_UI.find((item) => item.id === metodo)?.label}
+      acao={prontoParaPagar || itens.length === 0 ? "Confirmar" : "Completar"}
+      onAcao={() => { if (prontoParaPagar) void checkout.checkout(); else onRever(); }}
+      disabled={bloqueado || itens.length === 0}
+      aProcessar={checkout.isSubmitting}
+    />
   );
 }
 
@@ -2603,8 +2698,8 @@ function BillingWindowRepairPanel({
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-klasse-dark/40 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="billing-window-title">
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-card p-5 shadow-2xl sm:rounded-3xl">
+    <section ref={trazerParaVista} className="mt-4 scroll-mt-4" aria-labelledby="billing-window-title">
+      <div className="w-full rounded-xl border border-border bg-card p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald">Ação de recuperação</p>
@@ -2665,7 +2760,7 @@ function BillingWindowRepairPanel({
           </button>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -2741,21 +2836,25 @@ export default function BalcaoAtendimento({
     [dossier.mensalidades]
   );
 
-  useEffect(() => {
-    // Do not leave a blocking, empty debt dialog open after the last payment.
-    if (debtModalOpen && !dossier.loading && !hasOverdueDebt) {
-      setDebtModalOpen(false);
-    }
-  }, [debtModalOpen, dossier.loading, hasOverdueDebt]);
+  // Zona fixa no telemóvel; o painel de regularização apresenta aqui a sua acção.
+  const [barraMovel, setBarraMovel] = useState<HTMLElement | null>(null);
+
+  // Este painel já releu o saldo antes de avisar o workspace. A revisão que daí
+  // resulta actualiza os restantes painéis, sem repetir aqui a mesma leitura.
+  const ownRevisionRef = useRef(false);
+  const avisarPagamentoConfirmado = useCallback(() => {
+    ownRevisionRef.current = true;
+    onPagamentoConcluido?.();
+  }, [onPagamentoConcluido]);
 
   const onCheckoutSuccess = useCallback(async (): Promise<boolean> => {
     if (!dossier.aluno?.id) return false;
     const verified = await dossier.load(dossier.aluno.id);
     if (!verified) return false;
-    void audit.fetch(dossier.aluno.id, dossier.aluno.matricula_id);
-    onPagamentoConcluido?.();
+    void audit.actualizar(dossier.aluno.id, dossier.aluno.matricula_id);
+    avisarPagamentoConfirmado();
     return true;
-  }, [dossier, audit, onPagamentoConcluido]);
+  }, [dossier, audit, avisarPagamentoConfirmado]);
 
   const checkout = useCheckout({
     escolaId,
@@ -2800,6 +2899,13 @@ export default function BalcaoAtendimento({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [embedded, view]);
 
+  // Cada leitura confirmada pelo servidor actualiza a selecção: sai o que já foi
+  // pago (por exemplo, na regularização) e os saldos parciais ficam certos.
+  const reconciliarCarrinho = carrinho.reconciliar;
+  useEffect(() => {
+    if (dossier.lastVerifiedAt) reconciliarCarrinho(dossier.mensalidades);
+  }, [dossier.lastVerifiedAt, dossier.mensalidades, reconciliarCarrinho]);
+
   const selectedMensalidadeIds = useMemo(
     () => [...carrinho.itens, ...itensRematricula]
       .filter((item): item is Mensalidade => item.tipo === "mensalidade")
@@ -2831,7 +2937,9 @@ export default function BalcaoAtendimento({
   useEffect(() => {
     if (!visible || refreshRevision <= lastRevisionRef.current) return;
     lastRevisionRef.current = refreshRevision;
-    if (!selectedAlunoId) return;
+    const own = ownRevisionRef.current;
+    ownRevisionRef.current = false;
+    if (own || !selectedAlunoId) return;
     setRefreshingRevision(true);
     void dossier.load(selectedAlunoId).finally(() => setRefreshingRevision(false));
   }, [refreshRevision, visible, selectedAlunoId, dossier.load]);
@@ -2843,7 +2951,7 @@ export default function BalcaoAtendimento({
       return;
     }
     search.clear();
-    void dossier.load(selectedAlunoId);
+    void dossier.load(selectedAlunoId, { reutilizar: true });
   }, [selectedAlunoId, effectiveAcademicYearId]);
 
   // Abre a cobrança na área visível. O botão de Situação académica não deve
@@ -2873,7 +2981,7 @@ export default function BalcaoAtendimento({
   }, [raaDocumentsOpen, view]);
 
   useEffect(() => {
-    if (dossier.aluno?.id) void audit.fetch(dossier.aluno.id, dossier.aluno.matricula_id);
+    if (dossier.aluno?.id) void audit.actualizar(dossier.aluno.id, dossier.aluno.matricula_id);
     else audit.setOpen(false);
   }, [dossier.aluno?.id]);
 
@@ -2966,10 +3074,19 @@ export default function BalcaoAtendimento({
     [abrirEmissaoIndividual, error],
   );
 
+  // Uma vez por acção e aluno: pagar altera a lista, e voltar a deslizar nesse
+  // momento tirava da vista o resultado e o recibo.
+  const focoAplicadoRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!focusAction || !dossier.aluno?.id) return;
+    if (!focusAction || !dossier.aluno?.id) {
+      focoAplicadoRef.current = null;
+      return;
+    }
+    const foco = `${focusAction}:${dossier.aluno.id}`;
+    if (focoAplicadoRef.current === foco) return;
 
     const timer = window.setTimeout(() => {
+      focoAplicadoRef.current = foco;
       const target = workspaceRootRef.current?.querySelector<HTMLElement>(
         `[data-balcao-action="${focusAction}"]`,
       );
@@ -3001,6 +3118,38 @@ export default function BalcaoAtendimento({
     }, 80);
     return () => window.clearTimeout(handle);
   }, [view, rematricula.modalOpen]);
+
+  const saldoPorConfirmar = dossier.loading || dossier.loadError || refreshingRevision;
+  const regularizando = view === "payment" && debtModalOpen;
+
+  const painelDivida = dossier.aluno ? (
+    <PagamentoDividaModal
+      open={debtModalOpen}
+      embedded={view === "payment" || view === "reenrollment"}
+      onOpenChange={(open) => {
+        setDebtModalOpen(open);
+        if (!open) setDebtSourceId(null);
+      }}
+      mensalidades={dossier.mensalidades.filter((item) => item.preco > 0 && item.atrasada && (!debtSourceId || item.origem_matricula_id === debtSourceId))}
+      alunoId={dossier.aluno.id}
+      anoLetivoId={effectiveAcademicYearId}
+      bloqueado={saldoPorConfirmar}
+      semDivida={!saldoPorConfirmar && !hasOverdueDebt}
+      itensGuardados={view === "payment" ? carrinho.itens.length : 0}
+      barraMovel={barraMovel}
+      onSuccess={async () => {
+        const alunoId = dossier.aluno!.id;
+        const matriculaId = dossier.aluno!.matricula_id;
+        const verified = await dossier.load(alunoId);
+        if (verified) avisarPagamentoConfirmado();
+        void rematricula.refresh();
+        void situacaoAcademica.refresh();
+        void audit.actualizar(alunoId, matriculaId);
+        return verified;
+      }}
+      onFullyPaid={() => setShowReturnPrompt(true)}
+    />
+  ) : null;
 
   return (
     <>
@@ -3041,7 +3190,7 @@ export default function BalcaoAtendimento({
         <div role={dossier.loadError ? "alert" : "status"} aria-live="polite"
           className="mb-3 flex min-h-9 flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
           {dossier.loadError ? "Falha ao confirmar dados atuais. Operações financeiras indisponíveis." : dossier.loading || refreshingRevision
-            ? "Atualizando dados... As operações aguardam confirmação do servidor." : "Dados financeiros atualizados"}
+            ? "A atualizar os dados…" : "Dados financeiros atualizados"}
           {dossier.lastVerifiedAt ? <time dateTime={dossier.lastVerifiedAt.toISOString()}>
             Última atualização: {dossier.lastVerifiedAt.toLocaleTimeString("pt-PT", {hour:"2-digit",minute:"2-digit",second:"2-digit"})}
           </time> : null}
@@ -3092,7 +3241,7 @@ export default function BalcaoAtendimento({
                 row.escola_id !== escolaId ||
                 currentSnapshot?.aluno_id !== dossier.aluno.id ||
                 currentSnapshot.editable_historical_matricula_id !== row.matricula_id) {
-              error("A pauta histórica precisa de uma matrícula válida e autorização académica. Atualize a situação.");
+              error("Não é possível abrir a pauta deste ano. Atualize a situação do aluno.");
               return;
             }
             setPostAction({ action: "notas", turmaId: row.turma_id,
@@ -3161,9 +3310,7 @@ export default function BalcaoAtendimento({
           <p className="text-xs font-bold text-muted-foreground font-mono">A carregar ficha do aluno...</p>
         </div>
       ) : dossier.aluno ? (
-        view === "payment" && debtModalOpen ? (
-          <div className="min-h-[1px]" aria-hidden="true" />
-        ) : view === "overview" ? (
+        view === "overview" ? (
           <div inert={dossier.loading || dossier.loadError || refreshingRevision} aria-disabled={dossier.loading || dossier.loadError || refreshingRevision}>
           <CommandCenterOverview
             aluno={dossier.aluno}
@@ -3179,10 +3326,12 @@ export default function BalcaoAtendimento({
           />
           </div>
         ) : (
-          <div inert={dossier.loading || dossier.loadError || refreshingRevision}
-            aria-disabled={dossier.loading || dossier.loadError || refreshingRevision}
-            className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* A lista fica visível, mas suspensa, enquanto o saldo não está
+                confirmado ou a dívida está a ser regularizada ao lado. */}
             <div
+              inert={saldoPorConfirmar || regularizando}
+              aria-disabled={saldoPorConfirmar || regularizando}
               className={
                 view === "payment"
                   ? "lg:col-span-7"
@@ -3291,13 +3440,16 @@ export default function BalcaoAtendimento({
                     ? () => onNavigateAction("enrollment") : undefined}
                   onRematricula={rematricula.openModal}
                   onRegularize={() => setDebtModalOpen(true)}
+                  regularizando={regularizando}
                 />
               </div>
             </div>
 
             {(view === "payment" || view === "document" || view === "all" || (view === "reenrollment" && raaDocumentsOpen && selectedItemKeys.size > 0)) && (
-              <div className={view === "payment" ? "lg:col-span-5" : "lg:col-span-4"}>
-                <CarrinhoPanel
+              <div className={view === "payment" ? "min-w-0 lg:col-span-5" : "lg:col-span-4"}>
+                {view === "payment" ? painelDivida : null}
+                {/* Fica montado: regularizar e voltar não o reconstrói. */}
+                <div className={regularizando ? "hidden" : "contents"}><CarrinhoPanel
                   carrinho={carrinho}
                   checkout={checkout}
                   audit={audit}
@@ -3305,13 +3457,17 @@ export default function BalcaoAtendimento({
                   academicYearId={effectiveAcademicYearId}
                   embedded={embedded}
                   mode={view === "payment" ? "payment" : view === "document" || view === "reenrollment" ? "document" : "all"}
+                  bloqueado={saldoPorConfirmar}
                   atalhoActivo={
+                    // Um painel retido noutro separador nunca cobra por atalho.
+                    visible &&
+                    !saldoPorConfirmar &&
                     !rematricula.modalOpen &&
                     !debtModalOpen &&
                     !postAction &&
                     !checkout.billingWindowIssue
                   }
-                />
+                /></div>
               </div>
             )}
           </div>
@@ -3323,6 +3479,23 @@ export default function BalcaoAtendimento({
           <p className="text-xs text-muted-foreground">Utilize a barra de pesquisa acima para abrir a ficha de atendimento do aluno.</p>
         </div>
       )}
+      {view === "reenrollment" && debtModalOpen ? <div className="mt-4">{painelDivida}</div> : null}
+      {dossier.aluno && (view === "payment" || (view === "reenrollment" && debtModalOpen)) ? (
+        <div ref={setBarraMovel} className="sticky bottom-0 z-20 mt-4 lg:hidden">
+          {view === "payment" && !debtModalOpen ? (
+            <BarraPagamentoSeleccao
+              carrinho={carrinho}
+              checkout={checkout}
+              bloqueado={saldoPorConfirmar}
+              onRever={() => {
+                const painel = workspaceRootRef.current?.querySelector<HTMLElement>("#payment-checkout");
+                painel?.scrollIntoView({ behavior: "smooth", block: "end" });
+                painel?.querySelector<HTMLInputElement>("input:not([disabled])")?.focus({ preventScroll: true });
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
       </div>
 
       {rematricula.modalOpen && rematricula.anoLetivo && rematricula.service && dossier.aluno && (
@@ -3438,32 +3611,8 @@ export default function BalcaoAtendimento({
         />
       )}
 
-      {dossier.aluno && (
-        <PagamentoDividaModal
-          open={debtModalOpen}
-          embedded={view === "payment"}
-          onOpenChange={setDebtModalOpen}
-          mensalidades={dossier.mensalidades.filter((item) => item.preco > 0 && item.atrasada && (!debtSourceId || item.origem_matricula_id === debtSourceId))}
-          alunoId={dossier.aluno.id}
-          anoLetivoId={effectiveAcademicYearId}
-          onSuccess={() => {
-            void dossier.load(dossier.aluno!.id).then((verified) => {
-              if (verified) onPagamentoConcluido?.();
-              else error("Pagamento registado. Não foi possível confirmar o saldo atualizado.");
-            });
-            void rematricula.refresh();
-            void situacaoAcademica.refresh();
-            void audit.fetch(dossier.aluno!.id, dossier.aluno!.matricula_id);
-          }}
-          onFullyPaid={() => {
-            setDebtModalOpen(false);
-            setDebtSourceId(null);
-            void situacaoAcademica.refresh();
-            void rematricula.refresh();
-            setShowReturnPrompt(true);
-          }}
-        />
-      )}
+      {/* Fora do Command Center (ficha completa), mantém-se o diálogo legado. */}
+      {view === "all" ? painelDivida : null}
       <BillingWindowRepairPanel
         issue={checkout.billingWindowIssue}
         onClose={() => checkout.setBillingWindowIssue(null)}

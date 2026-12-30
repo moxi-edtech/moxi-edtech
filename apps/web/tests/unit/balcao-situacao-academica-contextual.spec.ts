@@ -312,7 +312,7 @@ test("the 2025 archived-period message no longer claims reopening is required fo
   const modal = readFileSync(resolve(process.cwd(), "src/components/secretaria/EnrollmentPostActionModal.tsx"), "utf8");
   assert.match(modal, /periodClosed && !historicalMatriculaId/);
   assert.match(modal, /originAnoLetivoId/);
-  assert.match(modal, /"Período encerrado\. O lançamento normal exige reabertura autorizada/);
+  assert.match(modal, /"Período encerrado\. Peça à direção para o reabrir/);
   assert.match(modal, /read_only === true && !historicalMatriculaId/);
 });
 

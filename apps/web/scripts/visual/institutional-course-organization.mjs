@@ -30,7 +30,7 @@ for(const width of [390,1280]){
  await dialog.waitFor();await dialog.locator("option[value='"+target+"']").waitFor({state:"attached"});
  await dialog.getByLabel("Nova Turma").selectOption(target);
  assert.match(await dialog.locator("option[value='"+target+"']").innerText(),/Humanidades/);
- await dialog.getByText(width===390?"14 avaliações aproveitadas · 4 preservadas no histórico":"0 avaliações aproveitadas · 0 preservadas no histórico",{exact:true}).waitFor();
+ await dialog.getByText(width===390?"14 avaliações aproveitadas · 4 ficam no histórico":"0 avaliações aproveitadas · 0 ficam no histórico",{exact:true}).waitFor();
  assert.equal(await dialog.getByText("Histórico académico por conciliar",{exact:true}).count(),0);
  assert.equal((await dialog.locator("option[value='"+target+"']").innerText()).match(/Tarde/g)?.length,1);
  await dialog.getByPlaceholder("Explique o motivo (mínimo 10 caracteres)").fill("Correcção da matrícula");
