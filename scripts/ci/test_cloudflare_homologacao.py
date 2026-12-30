@@ -142,6 +142,41 @@ class StageTests(unittest.TestCase):
         with patch.object(stage,"probe",side_effect=[blocked,(200,{},b'{"ok":true,"auth":{"ok":true},"supabase":{"host":"production"},"env":{"hasServiceKey":false}}')]),self.assertRaisesRegex(RuntimeError,"isolation"):
             stage.smoke("web",False)
 
+    def test_version_upload_config_matches_existing_access_perimeter(self):
+        import json, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            tree=Path(tmp)
+            out=tree/stage.WORKER
+            (out/"bundle").mkdir(parents=True)
+            (tree/"config.json").write_text(json.dumps({"producer":{"name":"@cloudflare/vite-plugin","version":"2.0.0-rc.0"},"buildContext":{"isPreview":False,"mode":"production"}}))
+            (out/"bundle/index.js").write_text(stage.PROJECT+".supabase.co")
+            (out/"vinext-externals.json").write_text("[]")
+            cfg={"name":stage.WORKERS["web"],"workersDev":False,"previewUrls":False,
+                 "compatibilityDate":"2026-11-23","compatibilityFlags":["nodejs_compat"],
+                 "env":{"ASSETS":{"type":"assets"}},
+                 "assets":{"htmlHandling":"none","notFoundHandling":"none","runWorkerFirst":["/*","!/_next/static/*","!/*/_next/static/*"]},
+                 "manifest":{"type":"partial","mainModule":"index.js","modules":{}},
+                 "observability":{"enabled":True,"redactQueryString":True,"logs":{"enabled":True,"headSamplingRate":0.1},"traces":{"enabled":True,"headSamplingRate":0.05}}}
+            config=out/"worker.config.json"
+            config.write_text(json.dumps(cfg))
+            stage.verify_config("web",tree,generated=True)
+            for bad in ({"workersDev":True},{"previewUrls":True},{"domains":["unsafe.example"]}):
+                config.write_text(json.dumps({**cfg,**bad}))
+                with self.assertRaisesRegex(RuntimeError,"exposure"):
+                    stage.verify_config("web",tree,generated=True)
+            cfg["env"]["KLASSE_AUTH_URL"]={"type":"text","value":stage.AUTH+"/login"}
+            config.write_text(json.dumps(cfg))
+            with self.assertRaisesRegex(RuntimeError,"exposure"):
+                stage.verify_config("web",tree)
+            cfg["workersDev"]=True
+            config.write_text(json.dumps(cfg))
+            stage.verify_config("web",tree)
+            for bad in ({"previewUrls":True},{"workersDev":False},{"domains":["unsafe.example"]}):
+                config.write_text(json.dumps({**cfg,**bad}))
+                with self.assertRaisesRegex(RuntimeError,"exposure"):
+                    stage.verify_config("web",tree)
+
     def test_stage_binding_verification_rejects_service_key(self):
         names=[{"name":name,"type":"secret_text"} for name in stage.REQUIRED|{"SUPABASE_SERVICE_ROLE_KEY"}]
         with patch.object(stage,"cf",return_value={"id":"v","resources":{"bindings":names}}),self.assertRaisesRegex(RuntimeError,"privileged"):
