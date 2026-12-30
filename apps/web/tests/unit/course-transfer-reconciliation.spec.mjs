@@ -51,3 +51,15 @@ test("institutional history reader includes only already authorised cross-course
   assert.match(candidate,/LIMIT 51/);
   assert.doesNotMatch(candidate,/GRANT |REVOKE |ALTER (?:TABLE|POLICY)|UPDATE public\.|INSERT INTO public\.|DELETE FROM public\./);
 });
+
+test("cross-course preview accounts for additional live dependencies and complete curricular links",()=>{
+ const guard=readFileSync(new URL("supabase/ops/candidates/pedagogical_course_dependency_guard_v1.sql",root),"utf8");
+ assert.match(guard,/COURSE_DEPENDENCY_CONTRACT_CHANGED/);
+ for(const table of ["matriculas_cursos","exame_sessoes","raa_eja_avaliacoes_oficiais","raa_eja_frequencias_oficiais","atividade_entregas","assessment_decisions","academic_transition_cohort_members","matricula_desistencia_sinalizacoes","intervencoes_pedagogicas","candidaturas","fechamento_academico_jobs","import_financeiro_pendencias","servico_pedidos","documentos_emitidos"]) assert.match(guard,new RegExp("public\\."+table));
+ assert.match(guard,/obrigatoria AND cm\.grupo_opcao_turma IS NULL/);
+ assert.match(guard,/GROUP BY td\.turma_id,td\.curso_matriz_id HAVING count\(\*\)>1/);
+ assert.match(guard,/blockers',to_jsonb\(blockers\),'fees'/);
+ assert.match(guard,/status NOT IN\('matriculado','arquivada','rejeitada'\)/);
+ assert.match(guard,/e\.revoked_at IS NULL/);
+ assert.doesNotMatch(guard,/GRANT |REVOKE |ALTER (?:TABLE|POLICY)|UPDATE public\.|INSERT INTO public\.|DELETE FROM public\./);
+});

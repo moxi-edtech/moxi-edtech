@@ -32,4 +32,30 @@ body=body.replace(historyMarker,historyMarker+`
  IF jsonb_array_length(h->'items')<>1 OR (h->'items'->0->>'note_count')::int<>11 OR jsonb_array_length(h->'items'->0->'notes')<>11 THEN RAISE EXCEPTION 'Canonical course history not readable'; END IF;
  IF EXISTS(SELECT 1 FROM jsonb_array_elements(h->'items'->0->'notes') n WHERE n ? 'note_id' OR n ? 'mapping' OR NOT (n ? 'value')) THEN RAISE EXCEPTION 'History projection leaked raw rows'; END IF;
 `);
-process.stdout.write("BEGIN;\n"+candidate+"\n"+body);
+const dependencyCandidate=readFileSync(new URL("../../supabase/ops/candidates/pedagogical_course_dependency_guard_v1.sql",import.meta.url),"utf8")
+ .replace("\nBEGIN;\n","\n").replace("\nCOMMIT;","");
+const negative=`INSERT INTO public.matricula_desistencia_sinalizacoes(id,escola_id,matricula_id,aluno_id,turma_id,criado_por,motivo)
+ SELECT '97000000-0000-4000-8000-000000000001',m.escola_id,m.id,m.aluno_id,m.turma_id,
+   (current_setting('request.jwt.claims')::jsonb->>'sub')::uuid,'Teste sintético de dependência pendente'
+ FROM public.matriculas m WHERE m.id='94600000-0000-4000-8000-000000000011';
+ INSERT INTO public.fechamento_academico_jobs(id,escola_id,fechamento_tipo,estado,ano_letivo_id,turma_ids,idempotency_key)
+ VALUES('97000000-0000-4000-8000-000000000002','5c86b0dc-95d6-4fa7-a621-965c5728bb81','fechar_trimestre','PENDING_VALIDATION','c73a8ee0-259d-485d-810a-000000000003',
+ ARRAY['84000000-0000-4000-8000-000000000002'::uuid],'qa-course-dependency-970');
+ SET LOCAL ROLE authenticated;
+ DO $negative_deps$ DECLARE p jsonb; rejected boolean:=false; BEGIN
+ p:=public.preview_course_transfer_v1('5c86b0dc-95d6-4fa7-a621-965c5728bb81','94600000-0000-4000-8000-000000000011','84000000-0000-4000-8000-000000000001');
+ IF NOT (p->'blockers'? 'processo_academico_em_curso') OR NOT (p->'blockers'? 'fecho_academico_em_curso') THEN RAISE EXCEPTION 'New dependencies were not included: %',p->'blockers'; END IF;
+ BEGIN PERFORM public.reconcile_course_transfer_v1('5c86b0dc-95d6-4fa7-a621-965c5728bb81','94600000-0000-4000-8000-000000000011','84000000-0000-4000-8000-000000000001',p->>'revision','Teste de dependências activas');
+ EXCEPTION WHEN SQLSTATE '23514' THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Active dependency was not refused atomically'; END IF;
+ END $negative_deps$;
+ RESET ROLE;
+ DELETE FROM public.matricula_desistencia_sinalizacoes WHERE id='97000000-0000-4000-8000-000000000001' AND escola_id='5c86b0dc-95d6-4fa7-a621-965c5728bb81';
+ DELETE FROM public.fechamento_academico_jobs WHERE id='97000000-0000-4000-8000-000000000002' AND escola_id='5c86b0dc-95d6-4fa7-a621-965c5728bb81';
+ DO $negative_readback$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM public.matriculas WHERE id='94600000-0000-4000-8000-000000000011' AND turma_id='84000000-0000-4000-8000-000000000002') OR EXISTS(SELECT 1 FROM internal.course_transfer_reviews_v1 WHERE matricula_id='94600000-0000-4000-8000-000000000011')
+ THEN RAISE EXCEPTION 'Refusal changed enrollment or archive'; END IF;
+ END $negative_readback$;
+ `;
+body=body.replace("SET LOCAL ROLE authenticated;",negative+"SET LOCAL ROLE authenticated;");
+process.stdout.write("BEGIN;\n"+dependencyCandidate+"\n"+candidate+"\n"+body);

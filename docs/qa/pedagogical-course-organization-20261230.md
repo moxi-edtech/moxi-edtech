@@ -51,3 +51,45 @@ the previous function definition from the recorded preflight, not data.
   synthetic users, including the actual move, readback, history and isolation.
   Confirm the SQL candidate approval, apply exactly once, then publish code
   and smoke production. No real student used as a write fixture.
+
+## Complete dependency review (additional scope)
+
+The database audit inspected foreign keys, enrollment/learner-scoped tables,
+active triggers and derived readers. Classification:
+- Canonical matrícula ID, learner ID, school, year, process number, amounts
+  and discounts remain identical. Roll number in the destination is generated
+  by the existing assignment trigger. Only the grade's assessment reference
+  changes if equivalent; original note ID, value, exemption and metadata
+  are retained. Non-equivalents and original completions are archived.
+- Both classes' published curricula must have complete required offerings,
+  no unrelated or duplicated links; individualized options remain protected.
+- Legacy grade entries, frequency/presence, official examinations, appeals,
+  improvements, transition dependencies, archived year locks and official
+  pautas remain protected by the existing planner. The new three-argument
+  cross-course planner increment explicitly refuses course-offering
+  memberships, PAP and EJA records, learning activity submissions, current
+  assessment decisions, active transition/desistance/intervention/admission
+  processes, academic close jobs, pending import/payment services and
+  current issued academic attestations. Never reinterpret an actual
+  historical record; jointly review unsupported dependencies first.
+- Posted financial records, payment/receipt IDs, historical admissions and
+  previous audit entries remain immutable. An active title is re-linked by
+  the canonical trigger, which aborts on incompatible tariff, protected
+  payment or repricing. The writer checks entire before/after rows. The
+  matrícula ID is preserved for other relations independent of class.
+- Existing source dirty triggers and scheduled derived readers are preserved;
+  no forced global refresh. Canonical roster is authoritative immediately,
+  whereas summary materialized views follow their existing refresh cadence.
+
+Candidate `pedagogical_course_dependency_guard_v1.sql` has the exact live
+preflight for the three-argument planner; the four-argument same-course
+overload and existing writer are unchanged. Added blocker list to the
+review fingerprint. Detailed Portuguese messages in both authorized entry
+points. In homologação, seeded synthetic pending withdrawal and an active
+close job: both identified, reviewed write refused, source enrollment and
+archive unchanged. Then positive case passed with 8 equivalent + 3 history,
+11 obligations, and no fixture residue after rollback. Both candidate
+definitions restored to their exact original hashes.
+
+Before production, apply both only as reviewed increments; do not replay
+migration history. Hosted UI still requires the separate browser evidence.

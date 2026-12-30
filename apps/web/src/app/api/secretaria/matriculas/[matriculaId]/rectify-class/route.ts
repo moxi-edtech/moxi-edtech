@@ -15,6 +15,12 @@ const roles: Role[] = ["secretaria", "admin_secretaria", "admin_secretario", "ad
 // and its historic-evidence guard remain unchanged.
 const courseRoles: Role[] = ["diretor", "diretor_pedagogico", "admin", "admin_escola", "staff_admin", "admin_financeiro"];
 const courseBlockerMessages: Record<string,string> = {
+ ofertas_curriculares_incompletas:"As ofertas curriculares da origem ou do destino requerem verificação.",
+ outros_vinculos_academicos:"Existem actividades, ofertas ou avaliações específicas que exigem conciliação.",
+ processo_academico_em_curso:"Existe um processo académico activo. Conclua ou reveja-o antes de mudar o curso.",
+ fecho_academico_em_curso:"O fecho académico está em processamento. Aguarde a conclusão.",
+ processo_financeiro_em_curso:"Há uma pendência financeira ou pedido de pagamento em curso.",
+ documento_academico_emitido:"Existe um documento académico válido que exige revisão antes da mudança de curso.",
   destino_sem_vagas:"A turma de destino não tem vagas.",
   historico_adicional_requer_revisao:"Há outros registos académicos que exigem revisão.",
   pauta_oficial_ou_lote_existente:"Existe uma pauta oficial ou emissão em curso.",
