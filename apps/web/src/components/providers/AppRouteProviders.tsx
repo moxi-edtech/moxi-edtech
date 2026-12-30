@@ -17,8 +17,9 @@ export default function AppRouteProviders({ children }: { children: ReactNode })
   // All protected routes retain their original providers and middleware.
   const schoolPublic = /^\/escolas\/[^/]+\/?$/.test(pathname ?? "");
   const recoveryPublic = /^\/(reset-password|forgot-password)\/?$/.test(pathname ?? "");
+  if (schoolPublic || recoveryPublic) return <ThemeProvider>{children}</ThemeProvider>;
   const pautaPublic = isPublicPautaVerificationPage(pathname ?? "");
-  if (schoolPublic || recoveryPublic || pautaPublic) return <ThemeProvider>{children}</ThemeProvider>;
+  if (pautaPublic) return <ThemeProvider>{children}</ThemeProvider>;
   return (
     <ThemeProvider>
       <ServiceWorkerRegister />

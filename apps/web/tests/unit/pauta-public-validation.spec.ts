@@ -194,6 +194,6 @@ test("QR público não depende de sessão bloqueada/expirada; consulta privada c
  assert.doesNotMatch(branch,/resolveFreshAuthContext|checkPasswordRotationRequest\(/);
  const provider=read("components/providers/AppRouteProviders.tsx");
  assert.match(provider,/const pautaPublic = isPublicPautaVerificationPage/);
- assert.match(provider,/if \(schoolPublic \|\| recoveryPublic \|\| pautaPublic\) return <ThemeProvider>\{children\}<\/ThemeProvider>/);
+ assert.match(provider,/if \(pautaPublic\) return <ThemeProvider>\{children\}<\/ThemeProvider>/);
  assert.match(provider,/<SessionLockProvider>\{children\}<\/SessionLockProvider>/);
 });
