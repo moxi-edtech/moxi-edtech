@@ -252,7 +252,7 @@ describe('território nos documentos que faltavam', () => {
     'Plano de Aula',
   ] as const
 
-  it('Benguela/Benguela (Zinga) imprime Governo Provincial de Benguela em todos', () => {
+  it('Benguela/Benguela (Zinga) imprime a tutela sectorial do modelo em todos', () => {
     const territorio = resolverTerritorioEscola('AOBLA16', 'AOBLA1601')
     assert.equal(territorio.provincia, 'Benguela')
     for (const documento of DOCUMENTOS) {
@@ -267,11 +267,35 @@ describe('território nos documentos que faltavam', () => {
       assert.deepEqual(linhas.tutela, [
         'República de Angola',
         'Ministério da Educação',
-        'Governo Provincial de Benguela',
+        'Governo da Província de Benguela',
+        'Direcção Municipal da Educação de Benguela',
       ], documento)
-      // Designação municipal de Benguela por certificar: fail-closed.
       assert.doesNotMatch(linhas.tutela.join(' '), /Administração Municipal/, documento)
     }
+  })
+
+  it('a tutela de educação de Benguela exige o par canónico e não modifica outras tutelas', () => {
+    const base = { escola: 'Complexo Escolar Privado Zinga', documento: 'Pauta Final', natureza: 'oficial' as const }
+    for (const codigos of [
+      { provinciaCodigo: 'AOBLA16', municipioCodigo: 'AOBLA1602' },
+      { provinciaCodigo: 'AOBLA16', municipioCodigo: 'AOHLA1804' },
+      { provinciaCodigo: 'AOBLA16', municipioCodigo: null },
+      { provinciaCodigo: null, municipioCodigo: 'AOBLA1601' },
+    ]) {
+      const linhas = linhasCabecalhoDocumento({ ...base, tutela: 'ministerio', ...codigos })
+      assert.doesNotMatch(linhas.tutela.join(' '), /Direcção Municipal da Educação de Benguela/)
+    }
+    const provincial = linhasCabecalhoDocumento({
+      ...base, tutela: 'provincial', provinciaCodigo: 'AOBLA16', municipioCodigo: 'AOBLA1601',
+    })
+    assert.deepEqual(provincial.tutela, ['República de Angola', 'Governo Provincial de Benguela', 'Gabinete Provincial da Educação'])
+    const oficial = linhasCabecalhoDocumento({
+      ...base, tutela: 'ministerio', provinciaCodigo: 'AOBLA16', municipioCodigo: 'AOBLA1601',
+      logoUrl: 'https://example.test/logo.jpg',
+    })
+    assert.equal(oficial.escola, base.escola)
+    assert.equal(oficial.logoUrl, 'https://example.test/logo.jpg')
+    assert.equal(oficial.natureza, 'Documento oficial')
   })
 
   it('sem província configurada omite a tutela territorial em todos', () => {
