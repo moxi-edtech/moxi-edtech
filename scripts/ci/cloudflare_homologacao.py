@@ -354,6 +354,31 @@ def smoke(app,perimeter_only):
         for path in ("/api/super-admin/escolas/list","/api/super-admin/escolas"):
             require(probe(APP+path,True)[0] in (401,403),"Anonymous application authorization failed")
 
+def upload_failure_summary(app, result):
+    """Only report fixed classifications and numeric API codes, never CLI output."""
+    output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout or "")
+    codes = sorted(set(re.findall(r"(?i)\bcode\s*[:=]\s*([0-9]{3,7})\b", output)))[:10]
+    statuses = sorted(set(re.findall(r"(?i)\b(?:HTTP(?: status)?|status(?: code)?)\s*[:=]?\s*([45][0-9]{2})\b", output)))[:10]
+    categories = {
+        "asset-upload": r"assets?[- ]upload|uploading assets",
+        "artifact-config": r"prebuilt|configuration|config\.json",
+        "bundle-size": r"(?:script|worker|bundle|module|payload|request) (?:is )?too large|size limit|exceeds.{0,40}(?:size|limit)",
+        "module-limit": r"too many modules|module.{0,20}limit",
+        "authentication": r"unauthenticated|unauthorized|authentication error|invalid (?:api )?token",
+        "permissions": r"permission denied|forbidden|insufficient permissions",
+        "binding": r"(?:binding|secret).{0,40}(?:invalid|missing|not found|already exists|required)|(?:invalid|missing) (?:binding|secret)",
+        "network": r"ECONNRESET|ETIMEDOUT|ENOTFOUND|network error|timed? out|fetch failed",
+        "rate-limit": r"rate limit|too many requests",
+        "api-request": r"API request failed|Cloudflare API",
+        "validation": r"validation failed|invalid module|invalid argument|invalid request|cannot find module",
+        "cli-runtime": r"out of memory|heap limit|(?:TypeError|ReferenceError|SyntaxError)|segmentation fault",
+    }
+    hits = [name for name, pattern in categories.items() if re.search(pattern, output, re.I)]
+    return ("Stage version upload failed: app=" + app + " exit=" + str(result.returncode)
+            + " http=" + ",".join(statuses) + " cf_codes=" + ",".join(codes)
+            + " categories=" + ",".join(hits or ["unclassified"]))
+
+
 def deploy():
     head,_=context()
     e=os.environ
@@ -386,7 +411,7 @@ def deploy():
             result=subprocess.run(["pnpm","-C","apps/"+app,"exec","cf","workers","versions","create","--prebuilt",
                 "--message",message],cwd=ROOT,env=cli_env,stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,text=True,check=False)
-            require(result.returncode==0,"Stage version upload failed")
+            require(result.returncode==0, upload_failure_summary(app,result))
             uploaded=[]
             for attempt in range(shared.ACTIVATION_ATTEMPTS):
                 versions=cf("/workers/scripts/"+worker+"/versions").get("items",[])
