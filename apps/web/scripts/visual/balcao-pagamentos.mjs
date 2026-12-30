@@ -156,6 +156,7 @@ function servidor(opcoes = {}) {
         return json({ ok: true, items: estado.rascunhos });
       }
     }
+    if (p === "/api/secretaria/balcao/alunos/search") return json({ ok: true, alunos: [{ id: uuid(499), nome: "Outro Aluno", label: "Outro Aluno", numero_processo: "2026/0002" }] });
     if (p === "/api/academic-context") return json({ ok: true, context: { anoLetivoId: ano } });
     if (p === "/api/secretaria/balcao/rematriculas/status") return json({ ok: true, status: vencidas().length ? "DEBT_BLOCKED" : "TARGET_YEAR_NOT_CONFIGURED", service: null, debt: null, pedido: null, comprovante: null, ano_letivo: null });
     if (p === `/api/secretaria/alunos/${aluno}`) return json({ ok: true, item: { id: aluno, nome: "Aluno Sintético", numero_processo: "2026/0001" } });
@@ -173,12 +174,14 @@ async function abrir(superficie, viewport, opcoes = {}) {
   const page = await context.newPage();
   const erros = [];
   page.on("pageerror", (e) => erros.push(e.message));
+  const nativos = [];
+  page.on("dialog", (d) => { nativos.push(d.type()); void d.accept(); });
   const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}) };
   await page.goto(`${base}/balcao-pagamentos.html?${new URLSearchParams(query)}`);
   const movel = viewport === "mobile";
   const barra = page.locator("[data-balcao-barra-pagamento]");
   const ui = {
-    page, srv, movel, barra,
+    page, srv, movel, barra, nativos,
     pronto: () => page.getByText("Dados financeiros atualizados").first().waitFor(),
     item: (nome) => page.getByRole("button", { name: nome }).first(),
     confirmar: () => movel ? barra.getByRole("button") : page.locator("#payment-checkout").getByRole("button", { name: /Confirmar pagamento/ }),
@@ -634,6 +637,92 @@ const cenarios = {
     await page.getByRole("form", { name: "Apagar todos os rascunhos?" }).getByRole("button", { name: "Apagar todos" }).click();
     await page.getByText("Nenhum rascunho encontrado.").waitFor();
     assert.deepEqual(srv.decisoes, [{ accao: "rascunhos", id: uuid(701) }, { accao: "rascunhos", all: true }]);
+    await ui.fechar();
+  },
+
+  async "sair com alterações: pergunta no balcão, sem aviso do browser"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    const { page } = ui;
+    const saida = page.locator("[data-balcao-saida]");
+    const fechar = () => page.getByRole("button", { name: "Fechar central de atendimento" }).last().click();
+    const continuar = () => saida.getByRole("button", { name: "Continuar aqui" }).click();
+    await ui.pronto();
+    await ui.item(/Uniforme/).click();
+    await ui.marcar();
+    await fechar();
+    await semJanelas(ui, 1);
+    await aVista(ui, saida.getByRole("button", { name: "Sair sem guardar" }));
+    await ui.foto("18-sair");
+    await continuar();
+    await fechar();
+    await page.keyboard.press("Escape");
+    await saida.waitFor({ state: "detached" });
+    assert.notEqual(await page.title(), "balcão fechado");
+
+    // Pesquisar outro aluno e desistir devolve o atendimento intacto.
+    await page.getByRole("button", { name: /Trocar aluno em/ }).click();
+    const pesquisa = page.getByPlaceholder(/Buscar|Pesquisar/i).filter({ visible: true }).first();
+    await pesquisa.fill("Outro");
+    assert.equal(await ui.barra.filter({ visible: true }).count(), 0, "a barra não tapa a pesquisa");
+    await page.getByText("Outro Aluno", { exact: true }).first().click();
+    await saida.getByText("Há alterações por guardar.").waitFor();
+    await ui.foto("19-trocar");
+    await continuar();
+    await page.getByRole("button", { name: /Voltar|Cancelar/ }).filter({ visible: true }).first().click();
+    assert.ok(await ui.intacto(), "o atendimento não remonta");
+    assert.match(await page.locator("#payment-checkout").innerText(), /Uniforme/);
+
+    await fechar();
+    await saida.getByRole("button", { name: "Sair sem guardar" }).click();
+    await page.waitForFunction(() => document.title === "balcão fechado");
+    assert.deepEqual(ui.nativos, []);
+    await ui.fechar();
+  },
+
+  async "botão Voltar do browser: pergunta e respeita a resposta"(v) {
+    const ui = await abrir("secretaria-pagina", v);
+    const { page } = ui;
+    await ui.pronto();
+    // Rota anterior e balcão como duas entradas do mesmo documento.
+    await page.evaluate(() => { const url = location.href; history.replaceState({}, "", "/rota-anterior"); history.pushState({}, "", url); });
+    const url = page.url();
+    await ui.item(/Uniforme/).click();
+    await page.waitForFunction(() => history.state?.__balcaoProtectedHistory === true);
+    const saida = page.locator("[data-balcao-saida]");
+    for (let i = 0; i < 3; i += 1) {
+      await page.evaluate(() => history.back());
+      await saida.getByRole("button", { name: "Continuar aqui" }).click();
+      await saida.waitFor({ state: "detached" });
+      await page.waitForTimeout(150);
+      assert.equal(await saida.count(), 0, "não repete a pergunta sozinha");
+      assert.equal(page.url(), url);
+    }
+    assert.match(await page.locator("#payment-checkout").innerText(), /Uniforme/);
+    await page.evaluate(() => history.back());
+    await saida.getByRole("button", { name: "Sair sem guardar" }).click();
+    await page.waitForFunction(() => location.pathname === "/rota-anterior");
+    assert.deepEqual(ui.nativos, []);
+    await ui.fechar();
+  },
+
+  async "recarregar: o browser só avisa com um pagamento a meio"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    const { page } = ui;
+    await ui.pronto();
+    await ui.item(/Uniforme/).click();
+    await page.reload();
+    await ui.pronto();
+    assert.deepEqual(ui.nativos, [], "sem aviso com alterações por guardar");
+    await ui.item(/Uniforme/).click();
+    await ui.metodo("Numerário");
+    let libertar;
+    const espera = new Promise((ok) => { libertar = ok; });
+    await page.route("**/pagamentos/processar", async (route) => { await espera; await route.abort().catch(() => {}); });
+    await ui.confirmar().click();
+    await page.waitForTimeout(200);
+    await page.reload();
+    libertar();
+    assert.deepEqual(ui.nativos, ["beforeunload"]);
     await ui.fechar();
   },
 

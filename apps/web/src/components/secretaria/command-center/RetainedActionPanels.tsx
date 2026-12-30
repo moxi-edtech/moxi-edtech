@@ -40,11 +40,14 @@ export function RetainedActionPanels({
   onActionStatusesChange,
   contextSignature,
   leituraRevision = 0,
+  podeSair,
 }: {
   activeAction: BalcaoActionId;
   contextSignature: string;
   /** Muda a cada operação gravada; anula a leitura partilhada. */
   leituraRevision?: number;
+  /** Pergunta, no próprio balcão, se se pode perder o que está por guardar. */
+  podeSair: () => Promise<boolean>;
   renderAction: (action: BalcaoActionId) => ReactNode;
   onUnsavedChange?: (unsaved: boolean) => void;
   onSubmittingChange?: (submitting: boolean) => void;
@@ -95,17 +98,18 @@ export function RetainedActionPanels({
   useEffect(() => { onSubmittingChange?.(summary.submitting); }, [summary.submitting, onSubmittingChange]);
   useEffect(() => { onActionStatusesChange?.(actionStatuses); }, [actionStatuses, onActionStatusesChange]);
 
-  useBalcaoHistoryGuard(summary.dirty, summary.submitting);
+  useBalcaoHistoryGuard(summary.dirty, summary.submitting, podeSair);
 
+  // O browser só avisa enquanto há um envio a meio, como um pagamento.
   useEffect(() => {
-    if (!summary.dirty) return;
+    if (!summary.submitting) return;
     const confirmUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", confirmUnload);
     return () => window.removeEventListener("beforeunload", confirmUnload);
-  }, [summary.dirty]);
+  }, [summary.submitting]);
 
   const mounted = visited.includes(activeAction) ? visited : [...visited, activeAction];
   return (

@@ -140,7 +140,7 @@ test("student selection opens the existing modal workspace instead of navigating
   assert.match(modal, /variant="modal"/);
   assert.match(modal, /alunoId=\{panelAction === "enrollment" \? null : selectedStudent\.id\}/);
   assert.match(modal, /setSelectedStudent\(\{ id: newAlunoId, label: "Aluno matriculado" \}\)/);
-  assert.match(modal, /confirmLeavingEnrollment/);
+  assert.match(modal, /activeAction === "enrollment"[\s\S]{0,120}!await podeSair\(\)/);
   assert.match(shell, /hasStudent=\{Boolean\(student\)\}/, "other actions remain available during new enrollment");
 });
 

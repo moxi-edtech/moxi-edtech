@@ -43,14 +43,16 @@ test("dirty input, receipts and checkout selections survive tab switches and are
   assert.doesNotMatch(retained,/onClickCapture|onInputCapture|onChangeCapture/);
   assert.match(draft,/useBalcaoDraftForm/);
   assert.match(draft,/JSON.stringify\(value\) !== JSON.stringify\(baseline\)/);
-  assert.match(retained,/beforeunload/);
+  // O browser só avisa durante um envio; o resto pergunta-se no balcão.
+  assert.match(retained,/if \(!summary\.submitting\) return;[\s\S]{0,240}beforeunload/);
+  assert.match(retained,/useBalcaoHistoryGuard\(summary\.dirty, summary\.submitting, podeSair\)/);
   assert.match(modal,/hasUnsavedWorkRef\.current/);
-  assert.match(modal,/activeAction === "enrollment" \? otherTabsDirty : hasUnsavedWorkRef\.current/);
+  assert.match(modal,/activeAction === "enrollment"\s*\? otherTabsDirty \|\| \(enrollmentDirty[^)]*\)\s*: hasUnsavedWorkRef\.current/);
   assert.match(modal,/const enrollmentDirty = Boolean\(actionDraftStatuses\.enrollment\?\.dirty\)/);
   assert.match(page,/activeAction === "enrollment" && unsavedWorkRef\.current/);
-  assert.match(page,/if \(unsavedWorkRef\.current && !window\.confirm/);
+  assert.match(page,/if \(unsavedWorkRef\.current && \(!await podeSair\(/);
   assert.match(page,/unsavedWorkRef\.current/);
-  assert.match(page,/window\.confirm/);
+  for (const ui of [page, modal, retained]) assert.doesNotMatch(ui,/window\.confirm/);
 });
 
 test("latest asynchronous student RPC wins; a stale response cannot replace current student", () => {
