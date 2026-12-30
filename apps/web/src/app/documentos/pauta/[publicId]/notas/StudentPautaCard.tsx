@@ -12,32 +12,33 @@ export default function StudentPautaCard({result,pauta,backHref}:{
   result:StudentPautaResult;pauta:PublicPautaSummary|null;backHref:string|null;
 }) {
  const columns=(["MAC","NPP","NPT","MT"] as const).filter(code=>result.status==="available" && result.disciplinas.some(d=>d.componentes.some(c=>c.codigo===code)));
- return <main className="min-h-screen bg-background p-3 sm:p-5">
-   <section className="mx-auto w-full min-w-0 max-w-lg break-words rounded-xl border border-border bg-card p-4 sm:p-6">
+ return <main className="min-h-screen bg-muted/40 p-3 sm:p-5">
+   <section className="mx-auto w-full min-w-0 max-w-lg break-words rounded-xl border border-border bg-card p-4 shadow-sm sm:p-6">
      <p className="text-sm font-bold tracking-wide text-klasse-green-500 dark:text-klasse-green-300">KLASSE</p>
-     <h1 className="mt-2 text-2xl font-semibold text-foreground">As minhas notas</h1>
+     <h1 className="mt-2 text-2xl font-bold tracking-tight text-klasse-green-700 dark:text-klasse-green-300">As minhas notas</h1>
      {pauta?<div className="mt-3 space-y-1 text-sm text-muted-foreground">
        <p className="font-medium text-foreground">{pauta.escola}</p>
-       <p>{pauta.turma} (nome actual) · {pauta.ano} · {pauta.trimestre}.º trimestre</p>
+       <p>{pauta.turma} (nome actual)</p>
+       <p className="inline-flex rounded-full bg-klasse-green-50 px-2.5 py-1 text-xs font-medium text-klasse-green-700">{pauta.trimestre}.º trimestre · {pauta.ano}</p>
        <p>Pauta de {new Date(pauta.emitido_em).toLocaleDateString("pt-PT",{timeZone:"Africa/Luanda"})}.</p>
      </div>:null}
      {result.status==="available"?
        <div className="mt-5">
          {result.disciplinas.length===0?<p className="rounded-lg bg-muted p-3 text-sm text-foreground">Ainda não há notas nesta pauta.</p>:
-          <table className="w-full table-fixed border-collapse text-left text-sm text-foreground" aria-label="Notas por disciplina">
+          <table className="w-full table-fixed border-separate [border-spacing:0_5px] text-left text-sm text-foreground" aria-label="Notas por disciplina">
             <colgroup><col/>{columns.map(code=><col key={code} className="w-9 sm:w-14"/>)}</colgroup>
             <thead>
-              <tr className="border-b border-border text-xs text-muted-foreground">
-                <th scope="col" className="py-2 pr-1 font-medium">Disciplina</th>
-                {columns.map(code=><th key={code} scope="col" className={`py-2 text-center font-medium ${code==="MT"?"bg-klasse-green-50 text-klasse-green-700":""}`}>{code}</th>)}
+              <tr className="text-[11px] text-muted-foreground">
+                <th scope="col" className="px-2 py-1 font-semibold">Disciplina</th>
+                {columns.map(code=><th key={code} scope="col" className={`py-1 text-center font-semibold ${code==="MT"?"text-klasse-green-700 dark:text-klasse-green-300":""}`}>{code}</th>)}
               </tr>
             </thead>
             <tbody>
-              {result.disciplinas.map((disciplina,index)=><tr key={index} className="border-b border-border">
-                <th scope="row" className="break-words py-3 pr-1 text-[13px] font-medium">{disciplina.nome}</th>
+              {result.disciplinas.map((disciplina,index)=><tr key={index} className="group">
+                <th scope="row" className="rounded-l-lg bg-muted/70 py-2.5 pl-2 pr-1 break-words text-[13px] font-semibold text-foreground">{disciplina.nome}</th>
                 {columns.map(code=>{
                   const valor=disciplina.componentes.find(c=>c.codigo===code)?.valor;
-                  return <td key={code} className={`py-3 text-center tabular-nums ${code==="MT"?"bg-klasse-green-50 font-semibold text-klasse-green-700":""}`}>{valor==null?"—":valor==="IS"?<abbr title="Isento" className="no-underline">IS</abbr>:String(valor)}</td>;
+                  return <td key={code} className={`bg-muted/70 py-2.5 text-center tabular-nums ${code===columns[columns.length-1]?"rounded-r-lg":""}`}><span className={code==="MT"&&valor!=null?"inline-flex min-h-7 min-w-7 items-center justify-center rounded-md bg-klasse-green-100 px-1 text-sm font-bold text-klasse-green-700":valor==null?"text-muted-foreground text-xs":"text-sm font-medium"}>{valor==null?"—":valor==="IS"?<abbr title="Isento" className="no-underline">IS</abbr>:String(valor)}</span></td>;
                 })}
               </tr>)}
             </tbody>

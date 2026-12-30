@@ -58,7 +58,9 @@ async function main(){
           assert.equal(await page.getByRole("columnheader",{name:"Disciplina"}).count(),1);
           assert.equal(await page.getByRole("columnheader",{name:"NPP"}).count(),state==="available"?1:0);
           assert.equal(await page.getByRole("cell",{name:"0",exact:true}).count(),1);
-          assert.equal(await page.getByRole("columnheader",{name:"MT",exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(236, 245, 239)");
+          assert.equal(await page.getByRole("columnheader",{name:"MT",exact:true}).evaluate(el=>getComputedStyle(el).color),"rgb(18, 67, 41)");
+          assert.equal(await page.locator("tbody tr td:last-child > span").first().evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(209, 231, 218)");
+          assert.ok(await page.locator("tbody tr th").first().evaluate(el=>Number(getComputedStyle(el).fontWeight)>=600));
         }
         assert.equal(await page.getByText(/pagamento|propina|finança/i).count(),0);
        }

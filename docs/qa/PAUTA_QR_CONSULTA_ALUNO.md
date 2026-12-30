@@ -23,3 +23,5 @@ A acção de consulta aparece na área imediatamente visível no telemóvel, sem
 
 ### UI compacta
 Consulta e CTA com as cores oficiais KLASSE, média trimestral destacada; uma linha por disciplina e cabeçalho único, com NPP apenas quando prevista. Login contextual só para URL exacta de consulta: título As minhas notas, número de aluno/e-mail e senha; formulário e autorização central intactos. Os restantes logins conservam a experiência normal. Testes browser 320/390px, sem texto técnico, e contrato de destino exacto.
+
+Revisão visual: linhas horizontais discretas com fundo suave, nome da disciplina em semibold, valores centralizados e MT em cápsula verde. Cabeçalho único, sem repetição de legendas, sem aumentar o espaço ou criar rolagem horizontal.
