@@ -162,3 +162,39 @@ NIF à metadata nem incluir terceiro apenas na interface.
   adaptados só na cópia temporária). Caso SQL candidato incluído no job PG17
   descartável, não executado localmente; componente não renderizado/testado localmente.
   Sem mudança de pagamento, sem nova dependência, sem scheduler, sem produção.
+
+## Checkout fiscal atómico — candidato P0 (sem aplicação remota)
+
+Reutiliza os RPCs financeiros canónicos individual e lote através de wrappers
+SECURITY INVOKER (preserva sessão/RLS do lote). A reserva privada usa o contexto
+autorizado e a declaração normalizada, e compara também o pedido financeiro
+completo (JSONB exacto, sem hash truncado). O ID opaco da declaração, não o NIF,
+vai no meta; um trigger valida a escola, aluno, actor, chave, mensalidade,
+valor e método e grava o vínculo por pagamento. O wrapper confirma todos os
+IDs devolvidos pelo escritor, incluindo em replay. Erro em qualquer etapa ou
+rejeição JSON do lote desfaz a reserva e eventuais escritas. A actualização
+posterior do vínculo/identidade financeira é bloqueada pelo trigger.
+
+O trigger de outbox sandbox existente reutiliza a declaração privada no
+`customer` apenas para pagamentos vinculados; não atribui M21 e não é prova
+de elegibilidade, emissão real ou validação cadastral. Uma ligação desactivada
+ou substituída nunca redirecciona o pedido para outra empresa. Pagamentos
+legados continuam no caminho anterior; nenhum SQL histórico foi modificado.
+
+O balcão passa a apresentar o selector apenas com flags
+`NEXT_PUBLIC_FISCAL_ACQUIRER_SANDBOX=1` e `FISCAL_ACQUIRER_SANDBOX=1`,
+e leitura escolar autorizada. O checkout individual delega a selecção
+canónica e o lote chama o wrapper; falha de contexto no sandbox não faz fallback.
+O fingerprint cliente inclui o adquirente, com trava contra duplo clique;
+uma tentativa fiscal não confirmada não gera outra chave automaticamente.
+As flags devem permanecer desligadas em produção.
+
+Provas propostas no job PG17: dois escritores SQL históricos exactos e hotfix
+de escopo, com tabelas e helpers mínimos de fixture; replay, mudança de NIF,
+alteração de valor, rollback de lote, isolamento e vínculo ao outbox. Não é
+replay integral do schema real; a aplicação de pagamento/autoridade de papel
+é modelada por fixtures. O candidato permanece fora de migrations até revisão,
+homologação do esquema instalado e aprovação explícita. O perfil financeiro e
+a busca de patrocinador por NIF ainda não ligados; selector de habitual ou
+manual está ligado ao balcão. Os outros pontos de cobrança, retenção de
+identidade, reconciliação de reabertura e certificação continuam gates.
