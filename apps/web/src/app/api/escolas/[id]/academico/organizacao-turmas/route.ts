@@ -3,12 +3,13 @@ import { z } from "zod";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { correctionApply, correctionRead } from "@/lib/institutional-access/class-correction";
 import { courseApply, courseRead, courseRoleAllowed } from "@/lib/institutional-access/course-organization";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 const uuid=z.string().uuid();
-const kind=z.enum(["individual","class","batch","course"]);
+const kind=z.enum(["individual","class","batch","course","correction"]);
 const readSchema=z.object({year:uuid.nullable(),student:uuid.nullable(),source:uuid.nullable(),target:uuid.nullable(),kind});
 const writeSchema=z.discriminatedUnion("action",[
  z.object({action:z.literal("transfer"),year:uuid,student:uuid.nullable(),source:uuid,target:uuid,kind,revision:z.string().regex(/^[a-f0-9]{32}$/),reason:z.string().trim().min(10).max(300),confirm:z.boolean()}),
@@ -75,6 +76,7 @@ export async function GET(request:Request,{params}:Params){
   if(!parsed.success)return reply({ok:false,error:"Selecção inválida."},400);
   const x=parsed.data;
   if(x.kind==="course")return await courseRead(ctx,school,x,reply,failure);
+  if(x.kind==="correction")return await correctionRead(ctx.db,school,x,reply,failure);
   const result=await ctx.db.rpc("klasse_class_organization_preview_v1",{p_school:school,p_year:x.year,p_student:x.student,p_source:x.source,p_target:x.target,p_kind:x.kind});
   if(result.error)return failure(result.error);
   if(!result.data||typeof result.data!=="object"||(result.data as {ok?:boolean}).ok!==true)return reply({ok:false,error:"Prévia indisponível."},503);
@@ -91,6 +93,7 @@ export async function POST(request:Request,{params}:Params){
   if(!parsed.success)return reply({ok:false,error:"Reveja a confirmação e informe o motivo."},400);
   const x=parsed.data;
   if(x.action==="transfer"&&x.kind==="course")return await courseApply(ctx,school,x,reply,failure);
+  if(x.action==="transfer"&&x.kind==="correction")return await correctionApply(ctx.db,school,x,reply,failure);
   const result=x.action==="archive"?await ctx.db.rpc("klasse_archive_class_v1",{p_school:school,p_turma:x.source,p_reason:x.reason}):
     await ctx.db.rpc("klasse_class_organization_apply_v1",{p_school:school,p_year:x.year,p_student:x.student,p_source:x.source,p_target:x.target,p_kind:x.kind,p_revision:x.revision,p_reason:x.reason,p_confirm:x.confirm});
   if(result.error)return failure(result.error);

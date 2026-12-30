@@ -221,7 +221,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         ? <>Não foi possível verificar a organização de turmas. <button type="button" className="underline" onClick={sharedReady.retry}>Tentar novamente</button></>
         : "A verificar as opções de transferência…"}</p>}
 
-      {retificarClasse && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Corrige a classe da matrícula, não passa o aluno de classe. As notas e os pagamentos mantêm-se.</p>}
+      {retificarClasse && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Corrige a classe da matrícula, não passa o aluno de classe. Só é possível enquanto o aluno não tiver notas, faltas ou exames nesta turma.</p>}
       <div>
         <label htmlFor="turma" className="block text-sm font-medium text-foreground">
           Nova Turma

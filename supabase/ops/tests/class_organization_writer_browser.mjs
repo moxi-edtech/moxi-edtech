@@ -29,28 +29,45 @@ try{
  const query=new URLSearchParams({school,year,source,student:student??"",matricula:matricula??"",mode});
  await page.goto(app+"/qa-class-organization?"+query,{waitUntil:"domcontentloaded",timeout:120000});
  await page.getByRole("heading",{name:"Organização académica QA"}).waitFor({timeout:60000});
- if(mode==="batch")await page.getByRole("button",{name:"Transferir turma",exact:true}).click({timeout:60000});
- else if(mode!=="legacy")await page.getByRole("button",{name:"Alterar turma",exact:true}).click({timeout:60000});
- const select=page.getByLabel("Nova Turma");
- await page.locator("option[value='"+dest+"']").waitFor({state:"attached",timeout:60000});
- await select.selectOption(dest);
- await page.getByText(new RegExp(count+" notas a manter")).waitFor({timeout:60000});
- await page.getByPlaceholder("Explique o motivo (mínimo 10 caracteres)").fill("QA transferência pelo formulário");
- const review=page.getByRole("button",{name:"Rever transferência",exact:true});
- assert.equal(await review.isEnabled(),false,"history confirmation is mandatory");
- await page.getByLabel("Confirmo transferir as notas equivalentes, preservar os originais e revalidar as mini-pautas.").check();
- await review.click({timeout:60000});
- assert.equal(writes.length,0,"review is read-only");
- const [response]=await Promise.all([
-   page.waitForResponse(r=>new URL(r.url()).pathname===path&&r.request().method()==="POST",{timeout:60000}),
-   page.getByRole("button",{name:"Aplicar transferência",exact:true}).click()
- ]);
+ let response;
+ if(mode==="individual"){
+  await page.getByRole("button",{name:"Corrigir matrícula",exact:true}).click({timeout:60000});
+  const dialog=page.getByRole("dialog",{name:"Corrigir matrícula"});
+  await dialog.locator("option[value='"+dest+"']").waitFor({state:"attached",timeout:60000});
+  await dialog.getByLabel("Turma certa").selectOption(dest);
+  await dialog.getByText(new RegExp(count+" notas passam com o aluno")).waitFor({timeout:60000});
+  await dialog.getByLabel("Motivo").fill("QA transferência pelo formulário");
+  const save=dialog.getByRole("button",{name:"Corrigir matrícula",exact:true});
+  assert.equal(await save.isEnabled(),false,"confirmation is mandatory");
+  await dialog.getByLabel(/Confirmo a mudança/).check();
+  assert.equal(writes.length,0,"preview is read-only");
+  [response]=await Promise.all([
+    page.waitForResponse(r=>new URL(r.url()).pathname===path&&r.request().method()==="POST",{timeout:60000}),
+    save.click()
+  ]);
+ }else{
+  if(mode==="batch")await page.getByRole("button",{name:"Transferir turma",exact:true}).click({timeout:60000});
+  const select=page.getByLabel("Nova Turma");
+  await page.locator("option[value='"+dest+"']").waitFor({state:"attached",timeout:60000});
+  await select.selectOption(dest);
+  await page.getByText(new RegExp(count+" notas a manter")).waitFor({timeout:60000});
+  await page.getByPlaceholder("Explique o motivo (mínimo 10 caracteres)").fill("QA transferência pelo formulário");
+  const review=page.getByRole("button",{name:"Rever transferência",exact:true});
+  assert.equal(await review.isEnabled(),false,"history confirmation is mandatory");
+  await page.getByLabel("Confirmo transferir as notas equivalentes, preservar os originais e revalidar as mini-pautas.").check();
+  await review.click({timeout:60000});
+  assert.equal(writes.length,0,"review is read-only");
+  [response]=await Promise.all([
+    page.waitForResponse(r=>new URL(r.url()).pathname===path&&r.request().method()==="POST",{timeout:60000}),
+    page.getByRole("button",{name:"Aplicar transferência",exact:true}).click()
+  ]);
+ }
  assert.equal(response.status(),200,"actual authenticated Next writer");
  const body=await response.json();
  assert.equal(body.ok,true);assert.equal(body.target_turma_id,dest);
  if(mode==="batch")await page.getByText(body.transferred+" matrículas transferidas.",{exact:true}).waitFor({timeout:60000});
  else{
-   await page.getByText("Matrícula actualizada.",{exact:true}).waitFor({timeout:60000});
+   await page.getByText(mode==="legacy"?"Matrícula actualizada.":"Matrícula corrigida.",{exact:true}).waitFor({timeout:60000});
    await page.getByText("Histórico de alterações de turma",{exact:true}).click();
    await page.getByText("18 notas originais preservadas",{exact:false}).first().waitFor({timeout:60000});
  }

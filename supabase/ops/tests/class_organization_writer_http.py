@@ -148,6 +148,11 @@ ALTER ROLE authenticated SET statement_timeout='8s';
 NOTIFY pgrst,'reload config';
 NOTIFY pgrst,'reload schema';
 """)
+# The browser's destination list. Its writer has its own disposable suite.
+sql("CREATE TABLE public.cursos(id uuid,escola_id uuid,nome text); REVOKE ALL ON public.cursos FROM PUBLIC,anon,authenticated,service_role;")
+sql(cut("supabase/ops/candidates/class_correction_archive_v1.sql",
+        "CREATE FUNCTION public.klasse_class_correction_preview_v1(", "-- Archive, clear, move"))
+sql("NOTIFY pgrst,'reload schema';")
 school, foreign, polo = [str(uuid.uuid4()) for _ in range(3)]
 year, source, dest = [str(uuid.uuid4()) for _ in range(3)]
 sql(f"INSERT INTO public.escolas VALUES('{school}','k12','ativa'),('{foreign}','k12','ativa');")
