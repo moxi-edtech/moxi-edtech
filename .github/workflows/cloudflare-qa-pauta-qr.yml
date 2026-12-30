@@ -15,14 +15,26 @@ on:
         description: 'Autorizar exclusivamente prazo T1 da escola Alfa QA por até 2h e restaurar NULL em finally'
         type: boolean
         default: false
+      stage_head:
+        description: 'SHA exacto do head actual da PR #982 reconciliada com main'
+        type: string
+        required: true
       stage_run:
         description: 'Run homologação concluído da versão exacta da PR #982'
         type: string
         required: true
       stage_app_version:
-        description: 'Versão app QA comprovada'
+        description: 'Versão app criada pelo run (antes de repor a chave server-side)'
         type: string
         required: true
+      stage_active_app_version:
+        description: 'Versão app efectivamente activa após eventual reposição da chave server-side'
+        type: string
+        required: true
+      confirm_active_same_code:
+        description: 'Confirmo ter verificado na Cloudflare a versão activa e paridade do runtime/bindings; só a chave server-side mudou'
+        type: boolean
+        default: false
       stage_auth_version:
         description: 'Versão auth QA comprovada'
         type: string
@@ -45,7 +57,7 @@ jobs:
           node-version: 24.21.0
       - run: node --test scripts/ci/test_homologacao_pauta_qr.mjs scripts/ci/test_homologacao_qa.mjs
   stage:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_qr && inputs.allow_temporary_qa_deadline
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_qr && inputs.allow_temporary_qa_deadline && inputs.confirm_active_same_code
     needs: contract
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -53,6 +65,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,20 +77,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           STAGE_RUN: ${{ inputs.stage_run }}
+          STAGE_HEAD: ${{ inputs.stage_head }}
+          STAGE_ACTIVE_APP_VERSION: ${{ inputs.stage_active_app_version }}
+          CONFIRM_ACTIVE_SAME_CODE: ${{ inputs.confirm_active_same_code }}
           STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
           STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
         run: |
           set -euo pipefail
           [[ "$STAGE_RUN" =~ ^[0-9]{8,16}$ ]]
+          [[ "$STAGE_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$STAGE_ACTIVE_APP_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
+          test "$CONFIRM_ACTIVE_SAME_CODE" = true
           [[ "$STAGE_APP_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
           [[ "$STAGE_AUTH_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
           test "$STAGE_APP_VERSION" != "$STAGE_AUTH_VERSION"
+          test "$STAGE_ACTIVE_APP_VERSION" != "$STAGE_AUTH_VERSION"
+          pr="$(gh api repos/moxi-edtech/moxi-edtech/pulls/982)"
+          jq -e --arg head "$STAGE_HEAD" --arg base "$GITHUB_SHA" '(.state=="open" and .base.ref=="main" and .base.sha==$base and .head.sha==$head and .head.repo.full_name=="moxi-edtech/moxi-edtech" and .mergeable==true)' <<< "$pr" >/dev/null
+          unset pr
+          comparison="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$GITHUB_SHA...$STAGE_HEAD")"
+          jq -e --arg base "$GITHUB_SHA" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base)' <<< "$comparison" >/dev/null
+          unset comparison
           record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
           test "$record" = "$(printf '%s\tcompleted\tsuccess' "$STAGE_RUN")"
           log="$(gh run view "$STAGE_RUN" --repo moxi-edtech/moxi-edtech --log)"
-          [[ "$log" == *'Approved candidate verified: 45a59b6ab4a0bd32be727fa35279b8040f919546 PR 982'* ]]
+          [[ "$log" == *"Approved candidate verified: $STAGE_HEAD PR 982"* ]]
           [[ "$log" == *"$STAGE_APP_VERSION"* && "$log" == *"$STAGE_AUTH_VERSION"* ]]
           unset log
+          # The deploy log certifies the original version. Restoring a QA
+          # Worker secret creates another version not in that log. No CF API
+          # token/runtime version endpoint is exposed to this runner. This
+          # is an explicit operator attestation, not machine verification.
+          printf 'QA version audit: deployed app=%s; active app=%s; auth=%s; active identity/parity operator-attested (not machine-verified)\n' "$STAGE_APP_VERSION" "$STAGE_ACTIVE_APP_VERSION" "$STAGE_AUTH_VERSION"
       - name: Install isolated pinned browser and local QR scanner (no QA credentials)
         run: |
           npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
@@ -88,7 +119,9 @@ jobs:
         env:
           KLASSE_CF_TARGET: homologacao
           STAGE_PR: '982'
-          STAGE_HEAD: '45a59b6ab4a0bd32be727fa35279b8040f919546'
+          STAGE_HEAD: ${{ inputs.stage_head }}
+          STAGE_ACTIVE_APP_VERSION: ${{ inputs.stage_active_app_version }}
+          CONFIRM_ACTIVE_SAME_CODE: ${{ inputs.confirm_active_same_code }}
           STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
           STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
           CONFIRM_QR: ${{ inputs.confirm_qr }}
