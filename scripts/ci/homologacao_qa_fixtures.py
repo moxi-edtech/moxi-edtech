@@ -54,6 +54,21 @@ def claims(jwt):
     except (ValueError,TypeError,KeyError):
         raise FixtureFailure("INVALID_JWT") from None
 
+def opaque_public_key(key):
+    return isinstance(key,str) and re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{20,}",key) is not None
+
+def verify_opaque_key(key):
+    if not opaque_public_key(key):return
+    opener=urllib.request.build_opener(NoRedirect())
+    path=ORIGIN+"/auth/v1/health"
+    with opener.open(urllib.request.Request(path,headers={"apikey":key}),timeout=20) as response:
+        require(response.status==200,"STAGE_PUBLIC_KEY_GATEWAY_UNVERIFIED")
+    try:
+        with opener.open(urllib.request.Request(path),timeout=20):
+            raise FixtureFailure("STAGE_PUBLIC_KEY_GATEWAY_UNVERIFIED")
+    except urllib.error.HTTPError as error:
+        require(error.code==401,"STAGE_PUBLIC_KEY_GATEWAY_UNVERIFIED")
+
 def validate_context(e):
     require(e.get("GITHUB_REF")=="refs/heads/main" and e.get("GITHUB_REPOSITORY")==REPO
       and e.get("GITHUB_EVENT_NAME")=="workflow_dispatch" and e.get("KLASSE_CF_TARGET")=="homologacao"
@@ -61,9 +76,10 @@ def validate_context(e):
     require(not any(e.get(k) for k in ("CLOUDFLARE_API_TOKEN","STAGE_CF_API_TOKEN","SUPABASE_SERVICE_ROLE_KEY",
         "KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET","KLASSE_HOMOLOGACAO_CF_API_TOKEN")),"UNEXPECTED_PRIVILEGED_CREDENTIAL")
     key=e.get("QA_PUBLIC_SUPABASE_KEY")
-    info=claims(key)
-    require(info.get("role")=="anon" and info.get("ref")==PROJECT and isinstance(info.get("exp"),int)
-        and info["exp"]>time.time(),"NOT_STAGE_PUBLIC_ANON")
+    if not opaque_public_key(key):
+        info=claims(key)
+        require(info.get("role")=="anon" and info.get("ref")==PROJECT and isinstance(info.get("exp"),int)
+            and info["exp"]>time.time(),"NOT_STAGE_PUBLIC_ANON")
     try:config=json.loads(e.get("KLASSE_QA_ACCOUNTS_JSON",""))
     except (ValueError,TypeError):raise FixtureFailure("INVALID_QA_JSON") from None
     require(isinstance(config,dict) and set(config)==set(FIXTURES),"UNAPPROVED_SCHOOLS")
@@ -106,8 +122,9 @@ class Stage:
             require(self.token and isinstance(body,dict) and set(body)=={"p_school"} and body["p_school"] in {f["school_id"] for f in FIXTURES.values()},"UNAPPROVED_AUTHORITY_QUERY")
         if relative in (USER,LOGOUT) or relative.startswith("/rest/v1/"):
             require(self.token,"AUTH_SESSION_REQUIRED")
-        headers={"apikey":self.key,"Authorization":"Bearer "+(self.token or self.key),"Accept":"application/json",
+        headers={"apikey":self.key,"Accept":"application/json",
                  "Content-Type":"application/json","User-Agent":"KLASSE-QA-fixtures/1"}
+        if self.token or not opaque_public_key(self.key):headers["Authorization"]="Bearer "+(self.token or self.key)
         request=urllib.request.Request(ORIGIN+relative,method=method,headers=headers,
             data=None if body is None else json.dumps(body,ensure_ascii=False).encode())
         try:
@@ -257,6 +274,7 @@ def install(client,name,preset):
 
 def run():
     key,accounts=validate_context(os.environ)
+    verify_opaque_key(key)
     os.environ.pop("KLASSE_QA_ACCOUNTS_JSON",None)
     clients={}
     try:

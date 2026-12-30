@@ -131,6 +131,34 @@ class StageTests(unittest.TestCase):
             stage.build_env()
         opener.assert_not_called()
 
+    def test_opaque_public_key_bound_to_stage_gateway(self):
+        import urllib.error
+        env={**CONTEXT,
+             "NEXT_PUBLIC_SUPABASE_URL":"https://"+stage.PROJECT+".supabase.co",
+             "NEXT_PUBLIC_KLASSE_K12_URL":stage.APP,"NEXT_PUBLIC_KLASSE_AUTH_URL":stage.AUTH,
+             "NEXT_PUBLIC_KLASSE_FORMACAO_URL":stage.APP,"NEXT_PUBLIC_BASE_URL":stage.APP,
+             "NEXT_PUBLIC_APP_URL":stage.APP,"NEXT_PUBLIC_VALIDATION_BASE_URL":stage.APP,
+             "NEXT_PUBLIC_KLASSE_COOKIE_DOMAIN":"","NEXT_PUBLIC_KLASSE_AUTH_COOKIE_DOMAIN":"",
+             "NEXT_PUBLIC_KLASSE_COOKIE_SAMESITE":"lax","NEXT_PUBLIC_KLASSE_AUTH_COOKIE_SAMESITE":"lax",
+             **{f:"true" for f in stage.FLAGS},"KLASSE_INSTITUTIONAL_PORTAL":"true",
+             "NEXT_PUBLIC_SUPABASE_ANON_KEY":"sb_"+"publishable_"+"x"*32}
+        key=env["NEXT_PUBLIC_SUPABASE_ANON_KEY"]
+        url=env["NEXT_PUBLIC_SUPABASE_URL"]+"/auth/v1/health"
+        def gateway(req,timeout):
+            self.assertEqual(req.full_url,url)
+            if req.get_header("Apikey")==key:
+                response=MagicMock();response.__enter__.return_value.status=200
+                return response
+            self.assertIsNone(req.get_header("Apikey"))
+            raise urllib.error.HTTPError(url,401,"Unauthorized",{},None)
+        with patch.dict(os.environ,env,clear=True),patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.side_effect=gateway
+            stage.build_env()
+            self.assertEqual(opener.return_value.open.call_count,2)
+        with patch.dict(os.environ,{**env,"NEXT_PUBLIC_SUPABASE_ANON_KEY":"sb_"+"secret_"+"x"*32},clear=True),patch("urllib.request.build_opener") as opener,self.assertRaises(RuntimeError):
+            stage.build_env()
+        opener.assert_not_called()
+
     def test_access_guard_and_runtime_health_are_distinct(self):
         blocked=(302,{"Location":"https://test.cloudflareaccess.com/cdn-cgi/access/login"},b"")
         with patch.object(stage,"probe",return_value=blocked) as probe:

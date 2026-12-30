@@ -1,3 +1,4 @@
+import {opaqueStagePublicKey, publicOnlyHeaders, verifyOpaqueStagePublicKey} from "./stage-public-key.mjs";
 // Trusted-main hosted QA only. No candidate checkout, production credential,
 // arbitrary tenant, direct business DML, invented JWT, historical replay or
 // browser-generated business mutation. Every business POST is an exact
@@ -49,8 +50,8 @@ export function validate(e){
  const base=validateBase(e);
  need(e.STAGE_PR==="789"&&e.LIFECYCLE_QA==="true","LIFECYCLE_OPT_IN_REQUIRED");
  need(!e.KLASSE_HOMOLOGACAO_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY,"PRIVILEGED_CREDENTIAL_PRESENT");
- const c=jwt(e.QA_PUBLIC_SUPABASE_KEY);
- need(c.ref==="hjmcxqchhqrjxdwrootk"&&c.role==="anon"&&c.exp>Date.now()/1000,"STAGE_ANON_REQUIRED");
+ if(!opaqueStagePublicKey(e.QA_PUBLIC_SUPABASE_KEY)){const c=jwt(e.QA_PUBLIC_SUPABASE_KEY);
+ need(c.ref==="hjmcxqchhqrjxdwrootk"&&c.role==="anon"&&c.exp>Date.now()/1000,"STAGE_ANON_REQUIRED");}
  return {base,accounts:parseLifecycle(e.KLASSE_QA_LIFECYCLE_ACCOUNTS_JSON,base),key:e.QA_PUBLIC_SUPABASE_KEY};
 }
 // All read filters are scoped to Alfa and max 200. The only DB POSTs are
@@ -62,7 +63,7 @@ class Reader{
   const u=new URL(relative,DB);need(u.origin===DB&&relative.startsWith("/")&&!relative.startsWith("//"),"DB_ORIGIN");
   need(method==="GET"&&(u.pathname==="/auth/v1/user"||u.pathname.startsWith("/rest/v1/")&&TABLES.has(u.pathname.split("/").at(-1)))||method==="POST"&&["/auth/v1/token?grant_type=password","/auth/v1/logout?scope=local"].includes(relative),"DB_OPERATION");
   need(this.token||relative==="/auth/v1/token?grant_type=password","AUTH_REQUIRED");
-  const r=await fetch(u,{method,redirect:"error",headers:{apikey:this.key,Authorization:"Bearer "+(this.token??this.key),"Content-Type":"application/json",...(count?{Prefer:"count=exact"}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+  const r=await fetch(u,{method,redirect:"error",headers:{...publicOnlyHeaders(this.key,this.token),"Content-Type":"application/json",...(count?{Prefer:"count=exact"}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
   need(r.ok,"DB_HTTP_"+r.status);
   if(relative.startsWith("/auth/v1/logout"))return null;
   const x=await r.json();if(count){const total=r.headers.get("content-range")?.match(/\/(\d+)$/)?.[1];need(Array.isArray(x)&&Number(total)===x.length&&x.length<200,"DB_PARTIAL");}return x;
@@ -185,6 +186,7 @@ async function main(){
  for(const k of ["KLASSE_QA_ACCOUNTS_JSON","KLASSE_QA_LIFECYCLE_ACCOUNTS_JSON","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET","QA_PUBLIC_SUPABASE_KEY","DEBUG","PWDEBUG"])delete process.env[k];
  const {chromium}=await import(pathToFileURL(path.join(process.env.RUNNER_TEMP,"klasse-qa/node_modules/playwright/index.mjs")).href);
  const browser=await chromium.launch({headless:true,env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(TOKEN|SECRET|PASSWORD|CREDENTIAL|KEY)/i.test(k)))});
+ await verifyOpaqueStagePublicKey(env.key);
  const reader=new Reader(env.key),base=env.base.alfa.accounts,teacher=env.accounts.professor.record_id;let current=null,ids=[],group=null;
  const withBrowser=async(account,role,fn)=>{need(!current,"SESSION_OVERLAP");const s=await loginBrowser(browser,account,role,access);Object.assign(s,{ids,group,teacher,students:KEYS.slice(1).map(k=>env.accounts[k].record_id)});current=s;try{return await fn(s);}finally{current=null;await logoutBrowser(s);await sleep(8000);}};
  try{

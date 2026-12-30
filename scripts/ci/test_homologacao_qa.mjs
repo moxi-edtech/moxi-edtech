@@ -1,3 +1,4 @@
+import {opaqueStagePublicKey,publicOnlyHeaders,verifyOpaqueStagePublicKey} from "./stage-public-key.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage,directoryLinkSelector,qaReadRoute,activateDirectoryCards,jointSlotEnabled,consolidatedJointSlotCandidate,usesDirectorTimetableHost,blockedOpeningPageAction} from "./homologacao_qa.mjs";
@@ -277,4 +278,22 @@ test("director host marker and ordinary portal opening POST classification are r
   assert.equal(blockedOpeningPageAction(role,"open-workspace","POST",{kind:"page",route:"aulas-partilhadas"}),false);
  }
  for(const role of ["diretor","diretor_pedagogico","professor"])assert.equal(blockedOpeningPageAction(role,"open-workspace","POST",page),false);
+});
+
+test("opaque keys remain public-only and must pass the fixed stage gateway",async()=>{
+ const key="sb_"+"publishable_"+"x".repeat(32);
+ assert.equal(opaqueStagePublicKey(key),true);
+ assert.equal(opaqueStagePublicKey("sb_"+"secret_"+"x".repeat(32)),false);
+ assert.equal(financeKey(key),key);
+ assert.deepEqual(publicOnlyHeaders(key),{apikey:key});
+ assert.deepEqual(publicOnlyHeaders(key,"user.jwt.token"),{apikey:key,Authorization:"Bearer user.jwt.token"});
+ const calls=[];
+ await verifyOpaqueStagePublicKey(key,async(url,init)=>{
+   assert.equal(url,DB+"/auth/v1/health");assert.equal(init.redirect,"error");
+   calls.push(init.headers);
+   return new Response(null,{status:init.headers.apikey?200:401});
+ });
+ assert.deepEqual(calls,[{apikey:key},{}]);
+ await assert.rejects(verifyOpaqueStagePublicKey(key,async()=>new Response(null,{status:401})),/STAGE_PUBLIC_KEY_GATEWAY_UNVERIFIED/);
+ await assert.rejects(verifyOpaqueStagePublicKey(key,async()=>new Response(null,{status:200})),/STAGE_PUBLIC_KEY_GATEWAY_UNVERIFIED/);
 });

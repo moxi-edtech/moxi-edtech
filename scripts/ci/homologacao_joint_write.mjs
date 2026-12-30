@@ -1,3 +1,4 @@
+import {opaqueStagePublicKey, publicOnlyHeaders, verifyOpaqueStagePublicKey} from "./stage-public-key.mjs";
 // One-shot real joint writer certification on the two disposable stage scenarios.
 // Never use a service-role key, direct DML, an arbitrary resource identifier or
 // a historical replay. The existing permanent class/teacher identities remain.
@@ -92,8 +93,8 @@ export function validateContext(e){
  need(e.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&e.GITHUB_REF==="refs/heads/main"&&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.KLASSE_CF_TARGET==="homologacao","UNAUTHORIZED_CONTEXT");
  need(["true","false"].includes(e.PREPARE_JOINT)&&["true","false"].includes(e.CONFIRM_JOINT)&&(e.PREPARE_JOINT==="true"||e.CONFIRM_JOINT==="true"),"EXPLICIT_OPT_IN_REQUIRED");
  need(!e.CLOUDFLARE_API_TOKEN&&!e.STAGE_CF_API_TOKEN&&!e.KLASSE_HOMOLOGACAO_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY,"PRIVILEGED_CREDENTIAL_PRESENT");
- const key=e.QA_PUBLIC_SUPABASE_KEY,info=claims(key);
- need(info.role==="anon"&&info.ref==="hjmcxqchhqrjxdwrootk"&&Number.isInteger(info.exp)&&info.exp>Date.now()/1000,"NOT_STAGE_PUBLIC_ANON");
+ const key=e.QA_PUBLIC_SUPABASE_KEY;if(!opaqueStagePublicKey(key)){const info=claims(key);
+ need(info.role==="anon"&&info.ref==="hjmcxqchhqrjxdwrootk"&&Number.isInteger(info.exp)&&info.exp>Date.now()/1000,"NOT_STAGE_PUBLIC_ANON");}
  need(e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID&&e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET,"ACCESS_REQUIRED");
  return {config:parseAccounts(e.KLASSE_QA_ACCOUNTS_JSON),key,prepare:e.PREPARE_JOINT==="true",confirm:e.CONFIRM_JOINT==="true"};
 }
@@ -107,7 +108,7 @@ class StageRead{
   need(method==="GET"&&(u.pathname==="/auth/v1/user"||TABLES.has(u.pathname.split("/").at(-1))&&u.pathname.startsWith("/rest/v1/"))
     ||method==="POST"&&["/auth/v1/token?grant_type=password","/auth/v1/logout?scope=local"].includes(relative),"UNAPPROVED_DB_OPERATION");
   need(this.token||relative==="/auth/v1/token?grant_type=password","AUTH_REQUIRED");
-  const response=await fetch(u,{method,redirect:"error",headers:{apikey:this.key,Authorization:"Bearer "+(this.token??this.key),"Content-Type":"application/json",...(count?{Prefer:"count=exact"}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+  const response=await fetch(u,{method,redirect:"error",headers:{...publicOnlyHeaders(this.key,this.token),"Content-Type":"application/json",...(count?{Prefer:"count=exact"}:{})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
   need(response.ok,"DB_HTTP_"+response.status);
   if(method==="POST"&&relative.startsWith("/auth/v1/logout"))return null;
   const result=await response.json();
@@ -474,6 +475,7 @@ async function confirmFixture(reader,session,access,f,ids,slotMap){
 }
 async function main(){
  const env=validateContext(process.env);
+ await verifyOpaqueStagePublicKey(env.key);
  const access={"cf-access-client-id":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,"cf-access-client-secret":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET};
  delete process.env.DEBUG;delete process.env.PWDEBUG;
  for(const k of ["KLASSE_QA_ACCOUNTS_JSON","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET","QA_PUBLIC_SUPABASE_KEY"])delete process.env[k];

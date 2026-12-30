@@ -1,3 +1,4 @@
+import {publicOnlyHeaders, verifyOpaqueStagePublicKey} from "./stage-public-key.mjs";
 // Synthetic baseline only, genuine secretary/director/pupil sessions.
 // Canonical financial RPCs; no direct INSERT/UPDATE, no external contacts/fiscal calls.
 import {pathToFileURL} from "node:url";
@@ -30,7 +31,7 @@ class Session{
   const read=method==="GET"&&(url.pathname==="/auth/v1/user"||["escola_users","alunos","aluno_encarregados","mensalidades","pagamentos"].some(t=>url.pathname==="/rest/v1/"+t));
   const write=method==="POST"&&["/auth/v1/token","/auth/v1/logout","/rest/v1/rpc/financeiro_registrar_pagamento_secretaria","/rest/v1/rpc/reverter_pagamento_realizado"].includes(url.pathname);
   need(read||write,"OPERATION");need(this.token||url.pathname==="/auth/v1/token","AUTH");
-  const res=await fetch(url,{method,redirect:"error",headers:{apikey:this.key,Authorization:"Bearer "+(this.token??this.key),"content-type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
+  const res=await fetch(url,{method,redirect:"error",headers:{...publicOnlyHeaders(this.key,this.token),"content-type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
   need(res.ok,"HTTP_"+res.status+"_"+url.pathname.split("/").at(-1));
   if(url.pathname==="/auth/v1/logout")return;
   return res.json();
@@ -98,6 +99,7 @@ async function seed(n,run,accounts,key){
 async function main(){
  const e=process.env,accounts=validateContext(e),key=financeKey(e.QA_PUBLIC_SUPABASE_KEY);
  need(e.CASH_BASELINE_QA==="true"&&e.STAGE_HEAD===CANDIDATE&&e.STAGE_APP_VERSION==="10d84cf4-fe40-40c5-b060-4ea2be5d5c62"&&e.STAGE_AUTH_VERSION==="93a9065e-5c72-40f7-b311-40d221e95677","CANDIDATE");
+ await verifyOpaqueStagePublicKey(key);
  const run=e.GITHUB_RUN_ID+"-"+e.GITHUB_RUN_ATTEMPT;
  for(const n of ["alfa","beta"]){need(accounts[n].student_id===CASH_FIXTURES[n].students[0],"CASH_STUDENT");await seed(n,run,accounts,key);}
 }

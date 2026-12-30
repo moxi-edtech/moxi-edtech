@@ -1,3 +1,4 @@
+import {opaqueStagePublicKey, verifyOpaqueStagePublicKey} from "./stage-public-key.mjs";
 // Authenticated QA for the two synthetic schools only. No business writes.
 import {pathToFileURL} from "node:url";
 import path from "node:path";
@@ -225,6 +226,7 @@ const financeRoutes=school=>({
  "cash-summary":"/api/financeiro/relatorios/resumo?escolaId="+school.school_id
 });
 export function financeKey(raw){
+ if(opaqueStagePublicKey(raw))return raw;
  let claims;
  try{claims=JSON.parse(Buffer.from(raw.split(".")[1],"base64url").toString("utf8"));}catch{throw new QaFailure("INVALID_PUBLIC_STAGE_KEY");}
  require(claims?.role==="anon"&&DB==="https://"+claims.ref+".supabase.co","INVALID_PUBLIC_STAGE_KEY");
@@ -682,6 +684,7 @@ async function main(){
  const access={"cf-access-client-id":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,
                "cf-access-client-secret":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET};
  const finance=process.env.KLASSE_QA_FINANCE==="true"?financeKey(process.env.KLASSE_QA_PUBLIC_SUPABASE_KEY??""):null;
+ if(finance)await verifyOpaqueStagePublicKey(finance);
  // Prevent Playwright debug logging or inherited credentials in Chromium subprocesses.
  delete process.env.DEBUG;delete process.env.PWDEBUG;
  for(const key of ["KLASSE_QA_ACCOUNTS_JSON","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET"])delete process.env[key];

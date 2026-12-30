@@ -1,3 +1,4 @@
+import {opaqueStagePublicKey, verifyOpaqueStagePublicKey} from "./stage-public-key.mjs";
 // Dedicated browser-authenticated stage QA for #892. No publication or real-school writes.
 // Two permanent empty classes, with the original QA accounts. All test drafts and
 // assignments are restored using canonical endpoints; any uncertain cleanup stops.
@@ -54,8 +55,8 @@ export function guard(scope,method,url,body,intent){
 function validate(e){
  need(e.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&e.GITHUB_REF==="refs/heads/main"&&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.KLASSE_CF_TARGET==="homologacao"&&e.CONFIRM_DRAFT_WRITE==="true","UNAUTHORIZED_CONTEXT");
  need(!e.CLOUDFLARE_API_TOKEN&&!e.STAGE_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY,"PRIVILEGED_CREDENTIAL");
- const key=e.QA_PUBLIC_SUPABASE_KEY;let c;try{c=JSON.parse(Buffer.from(key.split(".")[1],"base64url").toString("utf8"));}catch{throw new Qa("INVALID_STAGE_KEY");}
- need(c.role==="anon"&&c.ref==="hjmcxqchhqrjxdwrootk"&&c.exp>Date.now()/1000,"NOT_STAGE_PUBLIC_ANON");
+ const key=e.QA_PUBLIC_SUPABASE_KEY;if(!opaqueStagePublicKey(key)){let c;try{c=JSON.parse(Buffer.from(key.split(".")[1],"base64url").toString("utf8"));}catch{throw new Qa("INVALID_STAGE_KEY");}
+ need(c.role==="anon"&&c.ref==="hjmcxqchhqrjxdwrootk"&&c.exp>Date.now()/1000,"NOT_STAGE_PUBLIC_ANON");}
  need(e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID&&e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET,"ACCESS_MISSING");
  return {accounts:parseAccounts(e.KLASSE_QA_ACCOUNTS_JSON),key};
 }
@@ -253,6 +254,7 @@ async function main(){
  for(const k of ["DEBUG","PWDEBUG","KLASSE_QA_ACCOUNTS_JSON","QA_PUBLIC_SUPABASE_KEY","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET"])delete process.env[k];
  const {chromium}=await import(pathToFileURL(path.join(process.env.RUNNER_TEMP,"klasse-qa/node_modules/playwright/index.mjs")).href);
  const browser=await chromium.launch({headless:true,env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|KEY)$/i.test(k)))});
+ await verifyOpaqueStagePublicKey(env.key);
  const reader=new StageRead(f,env.key);let fixture,failures=0;
  try{
   await reader.login(school.accounts.admin_escola);await sleep(16000);
