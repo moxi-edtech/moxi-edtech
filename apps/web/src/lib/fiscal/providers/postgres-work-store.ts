@@ -2,7 +2,7 @@ import type postgres from "postgres";
 
 import type { FiscalConnection, FiscalEnvironment, FiscalProviderCode } from "./types";
 import {
-  FiscalLeaseFencedError, parseSandboxIssueRequest,
+  FiscalDocumentDuplicateError, FiscalLeaseFencedError, parseSandboxIssueRequest,
   type FiscalCompletion, type FiscalLease, type FiscalWorkItem, type FiscalWorkMode, type FiscalWorkStore,
 } from "./worker";
 
@@ -32,13 +32,31 @@ function isFenced(error: unknown): boolean {
     && (error as { message?: unknown }).message === "FISCAL_LEASE_FENCED";
 }
 
+/** Raised by fiscal_external_document_record_sandbox when the provider reused an id or number. */
+function isDuplicateDocument(error: unknown): boolean {
+  return typeof error === "object" && error !== null
+    && (error as { message?: unknown }).message === "FISCAL_DOCUMENT_DUPLICATE";
+}
+
 /**
  * Backend-only store over the sandbox lifecycle functions. The connection must run as
  * service_role (trusted server context); it is never created from a browser or a request body.
- * Not wired to any scheduler in this phase.
+ * Never on a schedule: see inngest/functions/fiscal-provider-sandbox.ts.
  */
-export function createPostgresFiscalWorkStore(sql: postgres.Sql): FiscalWorkStore {
+export function createPostgresFiscalWorkStore(
+  sql: postgres.Sql,
+  /** creditNotes needs the fiscal_module_lifecycle_sandbox candidate. */
+  options: { readonly creditNotes?: boolean } = {},
+): FiscalWorkStore {
   return {
+    ...(options.creditNotes ? {
+      async advanceCredits(limit: number) {
+        const [row] = await sql<{ advanced: number }[]>`
+          select public.fiscal_credit_notes_advance_sandbox(${limit}::integer) as advanced`;
+        return row.advanced;
+      },
+    } : {}),
+
     async claim({ workerId, leaseSeconds, limit }) {
       const rows = await sql<ClaimRow[]>`
         select operation_id, empresa_id, connection_id, mode, fencing_token::text as fencing_token, attempt
@@ -97,6 +115,7 @@ export function createPostgresFiscalWorkStore(sql: postgres.Sql): FiscalWorkStor
         return row.status;
       } catch (error) {
         if (isFenced(error)) throw new FiscalLeaseFencedError();
+        if (isDuplicateDocument(error)) throw new FiscalDocumentDuplicateError();
         throw error;
       }
     },

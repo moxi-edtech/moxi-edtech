@@ -26,5 +26,11 @@ export interface EmissaoPayload {
   payment_mechanism?: "NU" | "TB" | "CC" | "MB";
   documento_origem_id?: string;
   rectifica_documento_id?: string;
-  itens: { descricao: string; valor: number }[];
+  itens: {
+    descricao: string;
+    valor: number;
+    taxa_iva: number;
+    tax_exemption_code?: string;
+    tax_exemption_reason?: string;
+  }[];
 }

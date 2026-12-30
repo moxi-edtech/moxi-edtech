@@ -205,6 +205,27 @@ async function ensureBucket(supabase: ReturnType<typeof getSupabaseAdmin>) {
   }
 }
 
+/**
+ * This file is built from native documents only. When an external provider officially issued part of
+ * the period, exporting would hide those documents, so it stops and the provider's file must be used.
+ */
+async function assertNativeSaftComplete(
+  supabase: ReturnType<typeof getSupabaseAdmin>,
+  exportRow: Pick<FiscalSaftExportRow, "empresa_id" | "periodo_inicio" | "periodo_fim">
+) {
+  const { data, error } = await (supabase as any).rpc("fiscal_saft_external_count_sandbox", {
+    p_empresa: exportRow.empresa_id,
+    p_from: exportRow.periodo_inicio,
+    p_to: exportRow.periodo_fim,
+  });
+  // The external catalogue is not installed: every document is native.
+  if (error?.code === "PGRST202") return;
+  if (error) throw new Error("FISCAL_SAFT_COMPLETUDE_INDETERMINADA: não foi possível verificar documentos externos.");
+  if (Number(data) > 0) {
+    throw new Error("FISCAL_SAFT_INCOMPLETO: há documentos emitidos por fornecedor externo neste período. Exporte o SAF-T no fornecedor.");
+  }
+}
+
 export const fiscalSaftExport = inngest.createFunction(
   { id: "fiscal-saft-export", triggers: [{ event: "fiscal/saft-export.requested" }] },
   async ({ event, step }) => {
@@ -243,6 +264,7 @@ export const fiscalSaftExport = inngest.createFunction(
     });
 
     try {
+      await assertNativeSaftComplete(supabase, exportRow);
       await ensureBucket(supabase);
 
       const [empresaRes, docsRes] = await Promise.all([

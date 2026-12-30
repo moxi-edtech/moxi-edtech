@@ -1,0 +1,66 @@
+# Conclusão do módulo fiscal — incremento sandbox
+
+Estado: **NO-GO para emissão oficial.** Tudo o que se segue são candidatos SQL e código atrás de flags desligadas. Não houve merge, SQL remoto, deploy, activação nem chamada a fornecedor externo. Parte da auditoria de [2026-12-30](fiscal-end-to-end-audit-2026-12-30.md), sobre a main `3bc55ca82`.
+
+## O que uma escola passa a ter (quando for autorizado)
+
+| Situação | Resultado |
+|---|---|
+| Sem subscrição do módulo | Pagamento e recibo operacional iguais. Nenhum pedido fiscal. |
+| Com subscrição e regra de imposto | O pagamento liquidado cria um pedido fiscal na mesma transacção. |
+| Com subscrição, sem regra ou sem serviço identificado | O pagamento conclui-se. O documento fica **retido**, com motivo, até um Super Admin classificar e libertar. |
+| Pagamento estornado antes do envio | O pedido é cancelado; não há nota de crédito. |
+| Pagamento estornado depois da emissão | É pedida uma nota de crédito, única, ligada ao original. |
+| Estorno com resultado do fornecedor desconhecido | A nota de crédito espera pela reconciliação do original. |
+| Subscrição suspensa | Param as novas emissões; as notas de crédito e o histórico continuam. |
+
+## Peças
+
+- `supabase/ops/candidates/fiscal_module_authority_sandbox.sql`: subscrição por escola, regras de imposto versionadas por empresa e serviço, pagamentos retidos, decisões append-only e emissor exclusivo (o motor nativo recusa emitir enquanto existir ligação externa activa).
+- `supabase/ops/candidates/fiscal_module_lifecycle_sandbox.sql`: catálogo de documentos externos, notas de crédito, reconciliação com o ledger, leitura do portal e contagem para o SAF-T.
+- `apps/web/src/lib/fiscal/providers/school-payment.ts`: validação do contrato `school-payment-v1` em inteiros, sem recalcular nem corrigir valores.
+- `apps/web/src/inngest/functions/fiscal-provider-sandbox.ts`: um lote por pedido de um Super Admin. Sem cron. Só conhece o simulador e recusa correr se a sessão não for `service_role`.
+- `/api/super-admin/fiscal/modulo` e `FiscalModuleTab`: subscrição, regras, relatório, retidos, notas de crédito pendentes e histórico, em Saúde → Fiscal.
+- `/api/aluno/financeiro` e `FiscalDocumentsSection`: documentos no portal, sem nome nem NIF do adquirente.
+
+Caminho nativo: deixou de assumir IVA de 14% nos três locais onde estava fixo. Sem classificação explícita a emissão é recusada com `FISCAL_TAX_CLASSIFICATION_REQUIRED` e o recibo operacional sai na mesma. "Submeter" passou a "Registar envio" e diz que nada foi transmitido à AGT. O SAF-T nativo falha se o período tiver documentos oficiais de fornecedor externo, em vez de os omitir.
+
+## Flags (todas desligadas por omissão)
+
+| Variável | Efeito com o valor `1` |
+|---|---|
+| `FISCAL_ADMIN_SANDBOX` | Central fiscal e módulo no Super Admin (já existia) |
+| `FISCAL_PROVIDER_WORKER_SANDBOX` | Permite pedir e correr um lote simulado |
+| `FISCAL_PORTAL_SANDBOX` | Mostra documentos fiscais no portal |
+
+Não ligar nenhuma sem os candidatos instalados nesse ambiente. As flags não autorizam emissão oficial: a base e o registry continuam a recusar produção.
+
+## Registo mínimo (AGENTS.md)
+
+1. **Fluxo canónico reutilizado:** escritores de pagamento e `reverter_pagamento_realizado` publicados, outbox, leases e fila de operações paradas da PR #469, `_aluno_documento_autorizar`, `requireSuperAdminRoute`. O recibo operacional continua em `emitir_recibo`. Lacuna demonstrada: não existiam subscrição, regra de imposto, nota de crédito nem reconciliação.
+2. **Autoridade:** o financeiro é dono do pagamento; o fornecedor será dono do número e da assinatura; o KLASSE guarda a referência. Mutações só por RPC de Super Admin, com actor da sessão, motivo e resultado. Nenhuma tabela nova é acessível a `anon`, `authenticated` ou `service_role`.
+3. **Experiência:** um só painel no separador fiscal existente. Zero e indisponível são distintos. Uma resposta perdida é recuperada com a mesma chave.
+4. **Custo:** sem cron, polling, Realtime ou serviço novo. Um pagamento de escola não subscrita acrescenta apenas consultas indexadas no trigger. O portal só faz a consulta extra com a flag ligada. Latência e carga **não foram medidas**.
+5. **Testes:** ver abaixo. **Rollout: não autorizado.**
+
+## Testes
+
+- `supabase/ops/tests/fiscal_module_pg17_run.sh`: PostgreSQL 17 descartável, com as migrações fiscais, os escritores de pagamento e o estorno publicados. Cobre permissões, canais, retenção, impostos, estornos, exclusividade de emissor e estorno contra worker em duas sessões reais, reconciliação, portal e SAF-T. As tabelas escolares à volta são modelos mínimos.
+- `fiscal-module-pg.spec.ts` e `fiscal-module-school-payment.spec.ts`: worker, notas de crédito, número repetido e valores incoerentes.
+- As suites anteriores da PR #469 continuam no mesmo workflow.
+- Os ecrãs foram vistos num browser com respostas simuladas da API, não com uma sessão autenticada.
+
+## O que continua bloqueado e porquê
+
+| Falta | Depende de |
+|---|---|
+| Adaptador real, credenciais, webhook, PDF oficial | Escolha e contrato de um fornecedor certificado |
+| Comunicação e aceitação AGT; autorização de séries | Fornecedor e protocolo oficial |
+| Taxas, códigos de isenção e bases legais reais | Validação por especialista fiscal. As regras dos testes são fictícias. |
+| Nota de crédito parcial, nota de débito | O ledger actual só anula o pagamento inteiro |
+| Regras por escola em empresa partilhada | Decisão de produto e fiscal; hoje fica bloqueado |
+| Ecrã fiscal na escola | [Suspensão de produto](../../product/FISCAL_SCHOOL_ACTIVATION_SUSPENSION.md) em vigor |
+| Cobrança da subscrição | Decisão comercial; a subscrição é registada, não cobrada |
+| Corte de escolas com emissão nativa anterior | Plano de transição por empresa |
+| Replay do esquema completo | Falha anterior em `20261128020002` (42P13) |
+| Carga, E2E autenticado, retenção e contingência legal | Ambiente de homologação |

@@ -13,6 +13,13 @@ on:
       - 'supabase/ops/candidates/fiscal_acquirer_selection_sandbox.sql'
       - 'supabase/ops/candidates/fiscal_acquirer_checkout_sandbox.sql'
       - 'supabase/ops/candidates/fiscal_provider_admin_sandbox.sql'
+      - 'supabase/ops/candidates/fiscal_module_*_sandbox.sql'
+      - 'supabase/ops/tests/fiscal_module_pg17_*'
+      - 'apps/web/src/inngest/functions/fiscal-*.ts'
+      - 'apps/web/src/lib/fiscal/taxClassification.ts'
+      - 'apps/web/src/lib/fiscal/financeiroFiscalAdapter.ts'
+      - 'apps/web/src/components/super-admin/health/FiscalModuleTab.tsx'
+      - 'apps/web/tests/unit/fiscal-module-*.spec.ts'
       - 'apps/web/src/components/super-admin/health/FiscalProviderAdminTab.tsx'
       - 'apps/web/src/app/api/secretaria/**'
       - 'apps/web/src/components/secretaria/BalcaoAtendimento.tsx'
@@ -100,6 +107,9 @@ jobs:
       - name: Super Admin sandbox control plane and concurrent replay
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_admin_assert.sql
 
+      - name: Fiscal module on the published migrations (own disposable database)
+        run: supabase/ops/tests/fiscal_module_pg17_run.sh
+
   worker:
     name: Provider contract and sandbox worker (unit + PG17 integration)
     runs-on: ubuntu-latest
@@ -136,9 +146,11 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000200_fiscal_provider_worker_leases_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000300_fiscal_provider_dead_resolution_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000400_fiscal_provider_payment_outbox_sandbox.sql
+          supabase/ops/tests/fiscal_module_pg17_run.sh --prepare-only
       - name: Provider contract, worker decisions and real lifecycle against PG17
         env:
           FISCAL_PROVIDER_PG_URL: postgres://postgres:postgres@localhost:5432/fiscal_provider_test
+          FISCAL_MODULE_PG_URL: postgres://postgres:postgres@localhost:5432/fiscal_module_test
         run: |
           cd apps/web
           node --test --import tsx \
@@ -147,4 +159,6 @@ jobs:
             tests/unit/fiscal-provider-acquirer-selection.spec.ts \
             tests/unit/fiscal-provider-dead-resolution.spec.ts \
             tests/unit/fiscal-provider-dead-resolution-ui.spec.ts \
-            tests/unit/fiscal-provider-worker-pg.spec.ts
+            tests/unit/fiscal-provider-worker-pg.spec.ts \
+            tests/unit/fiscal-module-school-payment.spec.ts \
+            tests/unit/fiscal-module-pg.spec.ts

@@ -1,13 +1,15 @@
 import { FiscalProviderRegistry, FiscalResolutionError } from "./registry";
 import { parseSchoolM21Request } from "./school-m21";
+import { parseSchoolPaymentRequest, SCHOOL_PAYMENT_CONTRACT } from "./school-payment";
 import type {
   FiscalConnection, FiscalDocumentType, FiscalIssueRequest, FiscalIssueResult, FiscalProvider,
   FiscalReconciliationResult, FiscalTenantContext,
 } from "./types";
 
 /**
- * Sandbox worker for the fiscal outbox (phase 3 foundation). It is not scheduled anywhere:
- * no Inngest function, cron or route invokes it, and the registry still refuses production.
+ * Sandbox worker for the fiscal outbox. It has no cron: the only caller is the
+ * flag-gated Inngest function fiscal-provider-sandbox, started by a Super Admin, and the
+ * registry still refuses production.
  *
  * Safety rules, enforced together with public.fiscal_provider_claim_sandbox/complete_sandbox:
  * - A failure after the provider call started is "unknown", never "retryable": the provider
@@ -45,9 +47,12 @@ export interface FiscalWorkItem {
 }
 
 export interface FiscalWorkStore {
+  /** Turns voided payments whose original document is now known into credit-note requests. */
+  advanceCredits?(limit: number): Promise<number>;
   claim(input: { readonly workerId: string; readonly leaseSeconds: number; readonly limit: number }): Promise<readonly FiscalLease[]>;
   load(lease: FiscalLease): Promise<FiscalWorkItem>;
-  /** Must throw FiscalLeaseFencedError when the lease is no longer current. */
+  /** Must throw FiscalLeaseFencedError when the lease is no longer current, and
+   * FiscalDocumentDuplicateError when the document is already recorded for another operation. */
   complete(lease: FiscalLease, completion: FiscalCompletion): Promise<string>;
 }
 
@@ -55,6 +60,14 @@ export class FiscalLeaseFencedError extends Error {
   constructor() {
     super("FISCAL_LEASE_FENCED");
     this.name = "FiscalLeaseFencedError";
+  }
+}
+
+/** The provider answered with an id or number that already belongs to another operation. */
+export class FiscalDocumentDuplicateError extends Error {
+  constructor() {
+    super("FISCAL_DOCUMENT_DUPLICATE");
+    this.name = "FiscalDocumentDuplicateError";
   }
 }
 
@@ -101,7 +114,9 @@ export function parseSandboxIssueRequest(row: {
   const { payload } = row;
   if (!isRecord(payload) || !DOCUMENT_TYPES.includes(row.documentType as FiscalDocumentType)) return null;
   // Versioned requests never fall back to the legacy simulated payment shape.
-  if (Object.prototype.hasOwnProperty.call(payload, "contractVersion")) return parseSchoolM21Request(row);
+  if (Object.prototype.hasOwnProperty.call(payload, "contractVersion")) {
+    return payload.contractVersion === SCHOOL_PAYMENT_CONTRACT ? parseSchoolPaymentRequest(row) : parseSchoolM21Request(row);
+  }
   const { issueDate, currency, customer, lines, expectedTotal, originalDocumentId } = payload;
   if (!text(issueDate, 10) || !ISO_DATE.test(issueDate) || currency !== "AOA") return null;
   if (!isRecord(customer) || !text(customer.name, 200)) return null;
@@ -184,6 +199,8 @@ async function decide(
   callTimeoutMs: number,
 ): Promise<FiscalCompletion> {
   const item = await store.load(lease);
+  // A credit note corrects one document: it must name it, and goes through its own provider operation.
+  const isCredit = item.request?.documentType === "NC";
   let provider: FiscalProvider;
   let context: FiscalTenantContext;
   try {
@@ -192,7 +209,7 @@ async function decide(
       connectionId: lease.connectionId,
       environment: item.connection.environment,
       connection: item.connection,
-      capability: lease.mode === "issue" ? "issue" : "reconcile",
+      capability: lease.mode === "reconcile" ? "reconcile" : isCredit ? "creditNote" : "issue",
     }));
   } catch (error) {
     // Provider not reached: safe to retry later in the same mode.
@@ -213,8 +230,17 @@ async function decide(
   if (!request || request.operationId !== lease.operationId) {
     return { outcome: "rejected", errorCode: "INVALID_REQUEST_PAYLOAD" };
   }
+  let call: () => Promise<FiscalIssueResult> = () => provider.issue(context, request);
+  if (isCredit) {
+    const { originalDocumentId } = request;
+    if (!originalDocumentId) return { outcome: "rejected", errorCode: "INVALID_REQUEST_PAYLOAD" };
+    // Declared but not implemented: the provider was not reached.
+    if (!provider.creditNote) return { outcome: "retryable", errorCode: "RESOLUTION_CAPABILITY_UNSUPPORTED" };
+    const creditNote = provider.creditNote.bind(provider);
+    call = () => creditNote(context, { ...request, documentType: "NC", originalDocumentId });
+  }
   try {
-    return fromIssueResult(await withTimeout(provider.issue(context, request), callTimeoutMs), request, "issue");
+    return fromIssueResult(await withTimeout(call(), callTimeoutMs), request, "issue");
   } catch {
     // The call started: issuance cannot be ruled out, so reconcile instead of retrying.
     return { outcome: "unknown", errorCode: "PROVIDER_CALL_FAILED" };
@@ -235,13 +261,21 @@ export async function processFiscalSandboxBatch(options: FiscalBatchOptions): Pr
 
   const outcomes: Record<FiscalCompletionOutcome, number> = { issued: 0, rejected: 0, retryable: 0, unknown: 0, not_found: 0 };
   let fenced = 0;
+  await store.advanceCredits?.(limit);
   const leases = await store.claim({ workerId, leaseSeconds, limit });
   // Sequential on purpose: bounded load on the provider, and an infrastructure error stops
   // the batch; untouched leases simply expire and are reclaimed in reconcile mode.
   for (const lease of leases) {
-    const completion = await decide(lease, store, registry, callTimeoutMs);
+    let completion = await decide(lease, store, registry, callTimeoutMs);
     try {
-      await store.complete(lease, completion);
+      try {
+        await store.complete(lease, completion);
+      } catch (error) {
+        if (!(error instanceof FiscalDocumentDuplicateError)) throw error;
+        // Nothing was recorded. Keep it unresolved instead of stopping every batch at this operation.
+        completion = { outcome: "unknown", errorCode: "PROVIDER_DOCUMENT_DUPLICATE" };
+        await store.complete(lease, completion);
+      }
       outcomes[completion.outcome] += 1;
     } catch (error) {
       if (error instanceof FiscalLeaseFencedError) {

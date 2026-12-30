@@ -5,7 +5,7 @@ import type { FiscalDocument, FiscalDocumentReference, FiscalIssueRequest, Fisca
 export class MockFiscalProvider implements FiscalProvider {
   readonly code = "mock" as const;
   readonly environments = ["sandbox"] as const;
-  readonly capabilities = ["issue", "lookup", "reconcile"] as const;
+  readonly capabilities = ["issue", "lookup", "reconcile", "creditNote"] as const;
   private readonly operations = new Map<string, { fingerprint: string; operationId: string; document: FiscalDocument }>();
   private readonly byOperation = new Map<string, string>();
   private readonly documents = new Map<string, FiscalDocument>();
@@ -56,6 +56,11 @@ export class MockFiscalProvider implements FiscalProvider {
     this.byOperation.set(operationKey, key);
     this.documents.set(this.key(context, document.externalDocumentId), document);
     return { status: "issued", document: { ...document } };
+  }
+
+  async creditNote(context: FiscalTenantContext, request: Parameters<NonNullable<FiscalProvider["creditNote"]>>[1]): Promise<FiscalIssueResult> {
+    if (!request.originalDocumentId.trim()) return { status: "rejected", code: "INVALID_MOCK_REQUEST" };
+    return this.issue(context, request);
   }
 
   async getDocument(context: FiscalTenantContext, reference: FiscalDocumentReference) {

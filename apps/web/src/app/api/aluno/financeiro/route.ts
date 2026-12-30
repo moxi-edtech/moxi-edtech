@@ -184,9 +184,18 @@ export async function GET(request: Request) {
       .reduce((total, m) => total + Number(m.valor), 0);
     const saldoConsolidado = totalDebitos - totalCreditos;
 
+    // Sandbox only. The function authorizes the student again and never returns the purchaser's identity.
+    // null = could not be read; the rest of the finance page does not depend on it.
+    let documentosFiscais: { documentos_fiscais?: Json | null } = {};
+    if (process.env.FISCAL_PORTAL_SANDBOX === "1") {
+      const { data, error } = await (supabase as any).rpc("fiscal_portal_documents_sandbox", { p_escola: ctx.escolaId, p_aluno: alunoId });
+      documentosFiscais = { documentos_fiscais: error ? null : data };
+    }
+
     return NextResponse.json({
       ok: true,
       mensalidades: rows,
+      ...documentosFiscais,
       competencias_legadas: competenciasLegadas,
       ano_letivo_atual: anoAtivo?.ano ?? null,
       bolsas: (matriculasBolsa ?? []).map(m => ({

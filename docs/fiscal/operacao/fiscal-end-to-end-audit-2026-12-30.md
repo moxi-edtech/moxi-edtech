@@ -4,6 +4,8 @@
 
 Auditoria estática e comparação de snapshots Git, não certificação AGT, auditoria de produção ou teste de um fornecedor externo. Main: `3bc55ca823356462c23f395ad675859a509a0815`; PR #469: `fd910467f8d0dc083deb8dd6704442d74feb5a7a`, draft, branch `feat/fiscal-provider-foundation`; merge base `9f1b1e6f7a2e4c7bc9162fce765a6a18e5d15524`. Comparação: 38 commits à frente, 442 atrás, 48 ficheiros no diff da PR antes deste documento. Não confundir o diff desde merge-base com a paridade com main actual. Não foi feito merge/rebase, SQL hospedado, deploy, activação ou chamada externa. Apenas documentação. Os números das migrações são nomes de ficheiro, não prova de que estejam instaladas ou de datas legais.
 
+> **Actualização posterior:** P0-02, P0-03, parte de P0-05 a P0-08 e parte de P1-01/P1-02 têm implementação sandbox em [fiscal-module-completion.md](fiscal-module-completion.md). As tabelas abaixo descrevem o SHA auditado e não foram reescritas. A decisão NO-GO mantém-se.
+
 **Tese:** existem duas implementações fiscais: motor nativo (main, emissão explicitamente suspensa por falta de homologação) e Fiscal Plug (PR, proposta sandbox). Preservar ledger financeiro e recibo operacional; o documento fiscal oficial deve ter um emissor autorizado exclusivo por contexto. Não reactivar o motor nativo, não gerar PDF fiscal substituto, não duplicar a integração ou introduzir fallback automático. A proposta ADR da PR já estabelece que parceiro é autoridade de numeração/assinatura/artefactos e KLASSE de pagamentos/propinas/bolsas. Ainda falta o contrato de leitura/exportação/reconciliação comum.
 
 ### Convenções e limites
