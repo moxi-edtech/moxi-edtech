@@ -63,3 +63,15 @@ test("cross-course preview accounts for additional live dependencies and complet
  assert.match(guard,/e\.revoked_at IS NULL/);
  assert.doesNotMatch(guard,/GRANT |REVOKE |ALTER (?:TABLE|POLICY)|UPDATE public\.|INSERT INTO public\.|DELETE FROM public\./);
 });
+
+
+test("empty grade history is valid and protected financial obligations stop at preview",()=>{
+ const guard=readFileSync(new URL("supabase/ops/candidates/pedagogical_course_dependency_guard_v1.sql",root),"utf8");
+ assert.match(guard,/IF jsonb_array_length\(grades\)<>expected\s+THEN/);
+ assert.doesNotMatch(guard,/expected=0/);
+ for(const reference of ["financeiro_pagamento_alocacoes","financeiro_cobrancas","pagamento_intents","mensalidade_transfer_holds"]) assert.match(guard,new RegExp(reference));
+ assert.match(guard,/historico_financeiro_protegido/);
+ assert.match(route,/historico_financeiro_protegido:/);
+ assert.match(transferForm,/!impacto\?\.course_reconciliation && \(impacto\?\.requer_conciliacao_academica \|\| academicConflict\)/);
+ assert.match(transferForm,/course \? formatTurmaNomeHumano\(turma\)/);
+});

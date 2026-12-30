@@ -19,7 +19,7 @@ for(const width of [390,1280]){
   if(r.request().method()==="POST"){writes.push(r.request().postDataJSON());body={ok:true,transferred:1,matricula_id:matricula,target_turma_id:target};}
   else if(q.get("ready")==="1")body={ok:true,ready:true,course_ready:true};
   else if(q.get("history")==="1")body={ok:true,has_more:false,items:[]};
-  else if(q.get("kind")==="course"&&q.get("target")===target)body=plan;
+  else if(q.get("kind")==="course"&&q.get("target")===target)body=width===390?plan:{...plan,course_reconciliation:{...plan.course_reconciliation,equivalent_count:0,history_only_count:0,grades:[]}};
   else if(q.get("kind")==="course"){destinationReads++;body={...base,items:[{id:source,nome:"CIE-11-T-A",curso_id:courseA,curso_nome:"Ciências",turno:"T"},{id:target,nome:"HUM-11-T-B",curso_id:courseB,curso_nome:"Humanidades",turno:"T"}]};}
   else assert.fail("Unintended academic API "+url.pathname);
   await r.fulfill({json:body});
@@ -30,7 +30,9 @@ for(const width of [390,1280]){
  await dialog.waitFor();await dialog.locator("option[value='"+target+"']").waitFor({state:"attached"});
  await dialog.getByLabel("Nova Turma").selectOption(target);
  assert.match(await dialog.locator("option[value='"+target+"']").innerText(),/Humanidades/);
- await dialog.getByText("14 avaliações aproveitadas · 4 preservadas no histórico",{exact:true}).waitFor();
+ await dialog.getByText(width===390?"14 avaliações aproveitadas · 4 preservadas no histórico":"0 avaliações aproveitadas · 0 preservadas no histórico",{exact:true}).waitFor();
+ assert.equal(await dialog.getByText("Histórico académico por conciliar",{exact:true}).count(),0);
+ assert.equal((await dialog.locator("option[value='"+target+"']").innerText()).match(/Tarde/g)?.length,1);
  await dialog.getByPlaceholder("Explique o motivo (mínimo 10 caracteres)").fill("Correcção da matrícula");
  const review=dialog.getByRole("button",{name:"Rever mudança de curso",exact:true});
  assert.equal(await review.isEnabled(),false);

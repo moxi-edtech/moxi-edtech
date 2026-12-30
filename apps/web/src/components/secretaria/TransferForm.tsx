@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
+import { formatTurmaDisplayName, formatTurmaNomeHumano, formatTurnoDisplay } from "@/utils/formatters";
 import { useClassOrganizationReady } from "@/hooks/useClassOrganizationReady";
 import { isAllowedClassCorrectionTarget } from "@/lib/secretaria/class-rectification-target";
 
@@ -62,6 +62,7 @@ interface ImpactoTransferencia {
 export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, anoLetivoId, onSuccess, onCancel, onSubmittingChange, academicScope, legacyAcademicScope, initialCourseItems, onResolveAcademic, canRectifyClass = true, defaultRectifyClass = false }: TransferFormProps) {
   const batch=academicScope?.batch===true;
   const course=academicScope?.course===true;
+  const classDisplay=(turma:Turma)=>course ? formatTurmaNomeHumano(turma) : formatTurmaDisplayName(turma);
   const sharedReady=useClassOrganizationReady(legacyAcademicScope?.schoolId);
   const [turmaId, setTurmaId] = useState("");
   const [loading, setLoading] = useState(false);
@@ -235,8 +236,8 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         >
           <option value="">Selecione uma turma</option>
           {turmasCompativeis.map((turma) => {
-            const displayName = formatTurmaDisplayName(turma);
-            const details = [formatTurnoDisplay(turma.turno), turma.classe_nome].filter(Boolean).join(" • ");
+            const displayName = classDisplay(turma);
+            const details = [course && turma.curso_nome && !displayName.toLocaleLowerCase("pt").includes(turma.curso_nome.toLocaleLowerCase("pt")) ? turma.curso_nome : "", formatTurnoDisplay(turma.turno), turma.classe_nome].filter(part=>part && !displayName.toLocaleLowerCase("pt").includes(part.toLocaleLowerCase("pt"))).join(" • ");
             return (
               <option key={turma.id} value={turma.id}>
                 {details ? `${displayName} (${details})` : displayName}
@@ -270,11 +271,11 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         </p>
       )}
 
-      {impacto?.requer_confirmacao_historico && impacto?.avisos?.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>Histórico existente</strong>{impacto.avisos.map(item=><p key={item} className="mt-1">{item}</p>)}<label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={confirmarHistorico} onChange={e=>{setConfirmarHistorico(e.target.checked);setConfirming(false);}} className="mt-1"/><span>{impacto.course_reconciliation ? "Confirmo aproveitar as notas equivalentes, preservar as restantes no histórico e manter as mensalidades." : impacto.academic_reconciliation ? "Confirmo transferir as notas equivalentes, preservar os originais e revalidar as mini-pautas." : "Compreendo que o histórico será preservado e confirmo a retificação da classe."}</span></label></div> : null}
+      {impacto?.requer_confirmacao_historico && impacto?.avisos?.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>{impacto.course_reconciliation ? "Preservação dos registos" : "Histórico existente"}</strong>{impacto.avisos.map(item=><p key={item} className="mt-1">{item}</p>)}<label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={confirmarHistorico} onChange={e=>{setConfirmarHistorico(e.target.checked);setConfirming(false);}} className="mt-1"/><span>{impacto.course_reconciliation ? "Confirmo aproveitar as notas equivalentes, preservar as restantes no histórico e manter as mensalidades." : impacto.academic_reconciliation ? "Confirmo transferir as notas equivalentes, preservar os originais e revalidar as mini-pautas." : "Compreendo que o histórico será preservado e confirmo a retificação da classe."}</span></label></div> : null}
       {impacto?.academic_reconciliation && <p className="rounded-xl bg-muted p-3 text-sm">{impacto.academic_reconciliation.equivalent_count} notas a manter · {impacto.academic_reconciliation.conclusions_count} mini-pautas a revalidar</p>}
       {impacto?.course_reconciliation && (
         <section className="space-y-2 rounded-xl border border-border bg-card p-3 text-sm">
-          <p className="font-semibold">Mudança de curso com avaliações</p>
+          <p className="font-semibold">Mudança de curso</p>
           <p>{impacto.course_reconciliation.equivalent_count} avaliações aproveitadas · {impacto.course_reconciliation.history_only_count} preservadas no histórico</p>
           <p>{impacto.course_reconciliation.finance_count} mensalidades · {impacto.course_reconciliation.conclusions_count} mini-pautas a rever</p>
           <ul className="text-xs space-y-1">{Array.from(new Map(impacto.course_reconciliation.grades.map(g=>[g.discipline_name+" "+g.disposition,g])).values()).map(g=>
@@ -315,7 +316,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         <p className="mt-1 text-xs text-muted-foreground">A matrícula e os pagamentos mantêm os identificadores. A prévia informa como as notas serão preservadas e se existem registos que exigem revisão.</p>
       </div>
       {!anoLetivoId && <p className="text-sm text-amber-700">Não foi possível identificar o ano letivo académico. Selecione o ano letivo antes de continuar.</p>}
-      {((impacto?.requer_conciliacao_academica && !impacto.course_reconciliation) || academicConflict) && !impacto?.blockers?.length && (
+      {!impacto?.course_reconciliation && (impacto?.requer_conciliacao_academica || academicConflict) && !impacto?.blockers?.length && (
         <div role="status" className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
           <p className="font-semibold">Histórico académico por conciliar</p>
           <p>Existem notas, exames ou frequência vinculados à turma de origem. Pode rever o processo no Balcão, mas a transferência exige conciliação formal do histórico; não basta confirmar a pendência. Nenhuma matrícula foi modificada.</p>
@@ -328,7 +329,7 @@ export default function TransferForm({ matriculaId, currentTurmaId, anoLetivo, a
         </div>
       )}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      {confirming && <section role="status" aria-live="polite" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm"><strong>Reveja antes de aplicar</strong>{batch ? <p>{impacto?.total??0} matrículas activas</p> : !academicEndpoint && <p>Matrícula: {matriculaId}</p>}<p>Turma atual: {turmaAtual ? formatTurmaDisplayName(turmaAtual) : currentTurmaId}</p><p>Nova turma: {turmas.find(t => t.id === turmaId) ? formatTurmaDisplayName(turmas.find(t => t.id === turmaId)!) : turmaId}</p><p>Motivo: {motivo.trim()}</p></section>}
+      {confirming && <section role="status" aria-live="polite" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm"><strong>Reveja antes de aplicar</strong>{batch ? <p>{impacto?.total??0} matrículas activas</p> : !academicEndpoint && <p>Matrícula: {matriculaId}</p>}<p>Turma atual: {turmaAtual ? classDisplay(turmaAtual) : course ? 'Nome não definido' : currentTurmaId}</p><p>Nova turma: {turmas.find(t => t.id === turmaId) ? classDisplay(turmas.find(t => t.id === turmaId)!) : course ? 'Nome não definido' : turmaId}</p><p>Motivo: {motivo.trim()}</p></section>}
 
       <div className="flex justify-end gap-4 pt-2">
         <button

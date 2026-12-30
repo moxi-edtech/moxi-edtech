@@ -20,6 +20,7 @@ const courseBlockerMessages: Record<string,string> = {
  processo_academico_em_curso:"Existe um processo académico activo. Conclua ou reveja-o antes de mudar o curso.",
  fecho_academico_em_curso:"O fecho académico está em processamento. Aguarde a conclusão.",
  processo_financeiro_em_curso:"Há uma pendência financeira ou pedido de pagamento em curso.",
+ historico_financeiro_protegido:"Existem mensalidades com pagamentos, documentos ou outros registos protegidos. Reveja com o Financeiro antes de mudar o curso.",
  documento_academico_emitido:"Existe um documento académico válido que exige revisão antes da mudança de curso.",
   destino_sem_vagas:"A turma de destino não tem vagas.",
   historico_adicional_requer_revisao:"Há outros registos académicos que exigem revisão.",

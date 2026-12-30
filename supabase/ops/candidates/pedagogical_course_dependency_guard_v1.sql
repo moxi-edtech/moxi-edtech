@@ -120,7 +120,7 @@ BEGIN
   SELECT count(*) INTO expected FROM public.notas WHERE escola_id=p_school AND matricula_id=m.id;
   SELECT coalesce(jsonb_agg(to_jsonb(g) ORDER BY g.note_id),'[]'::jsonb) INTO grades
     FROM internal.course_transfer_grade_map_v1(p_school,m.id,d.id) g;
-  IF jsonb_array_length(grades)<>expected OR expected=0
+  IF jsonb_array_length(grades)<>expected
     THEN blockers:=array_append(blockers,'notas_sem_vinculo_ou_sem_evidencia'); END IF;
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(grades) g WHERE g->>'disposition' NOT IN ('history_only','equivalent'))
     OR EXISTS(SELECT 1 FROM jsonb_array_elements(grades) g WHERE g->>'target_assessment' IS NOT NULL
@@ -135,6 +135,22 @@ BEGIN
       ON td.id=pc.turma_disciplina_id AND td.escola_id=p_school
     JOIN public.periodos_letivos pl ON pl.id=pc.periodo_letivo_id AND pl.escola_id=p_school
     WHERE pc.escola_id=p_school AND td.turma_id IN(s.id,d.id) AND pl.ano_letivo_id=m.session_id;
+  -- The preview must not offer a confirmation that the existing writer will
+  -- necessarily refuse for protected financial evidence. No amounts or raw
+  -- obligations are exposed; the writer still checks everything under locks.
+  IF EXISTS(SELECT 1 FROM internal.mensalidade_transfer_holds h WHERE h.escola_id=p_school AND h.matricula_id=m.id)
+    OR EXISTS(SELECT 1 FROM public.mensalidades mn
+      WHERE mn.escola_id=p_school AND mn.matricula_id=m.id AND (
+        mn.status IS NULL OR mn.status NOT IN('pendente','atrasado')
+        OR mn.valor_pago_total IS DISTINCT FROM 0 OR mn.fiscal_documento_id IS NOT NULL
+        OR mn.turma_id IS DISTINCT FROM s.id OR coalesce(mn.status_fiscal,'pending')<>'pending'
+        OR EXISTS(SELECT 1 FROM public.pagamentos pp WHERE pp.escola_id=p_school AND pp.mensalidade_id=mn.id)
+        OR EXISTS(SELECT 1 FROM public.financeiro_pagamento_alocacoes pp WHERE pp.escola_id=p_school AND pp.mensalidade_id=mn.id)
+        OR EXISTS(SELECT 1 FROM public.documentos_emitidos dd WHERE dd.escola_id=p_school AND dd.mensalidade_id=mn.id)
+        OR EXISTS(SELECT 1 FROM public.financeiro_cobrancas c WHERE c.escola_id=p_school AND c.mensalidade_id=mn.id)
+        OR EXISTS(SELECT 1 FROM public.pagamento_intents pi WHERE pi.escola_id=p_school AND pi.aluno_id=m.aluno_id
+          AND (pi.meta->>'mensalidade_id'=mn.id::text OR coalesce(pi.status,'') NOT IN ('settled','canceled','cancelado','cancelled','failed','expired')))))
+    THEN blockers:=array_append(blockers,'historico_financeiro_protegido'); END IF;
   SELECT count(*) INTO finance_count FROM public.mensalidades WHERE escola_id=p_school AND matricula_id=m.id;
   -- Fingerprint is a revision, not a credential; all data re-read by writer under locks.
   RETURN jsonb_build_object('matricula_id',m.id,'turma_origem_id',s.id,'turma_destino_id',d.id,

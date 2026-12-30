@@ -58,4 +58,23 @@ const negative=`INSERT INTO public.matricula_desistencia_sinalizacoes(id,escola_
  END $negative_readback$;
  `;
 body=body.replace("SET LOCAL ROLE authenticated;",negative+"SET LOCAL ROLE authenticated;");
-process.stdout.write("BEGIN;\n"+dependencyCandidate+"\n"+candidate+"\n"+body);
+
+// No grades is a valid course change; the paid/protected finance contract still applies.
+if(process.argv.includes("--without-notes")){
+ const seed=fixture.slice(fixture.indexOf(marker),fixture.indexOf("-- Seed notes"));
+ const setup=`UPDATE klasse_presence_private.institutional_staff_rollout SET pedagogical_class_organization_enabled=true,pedagogical_students_enabled=true,pedagogical_grade_write_enabled=true WHERE school_id='5c86b0dc-95d6-4fa7-a621-965c5728bb81';
+ SET LOCAL ROLE authenticated;
+ DO $zeroqa$DECLARE p jsonb; r jsonb; h jsonb; BEGIN
+ p:=public.preview_course_transfer_v1('5c86b0dc-95d6-4fa7-a621-965c5728bb81','94600000-0000-4000-8000-000000000011','84000000-0000-4000-8000-000000000001');
+ IF p->'blockers'<>'[]'::jsonb OR (p->>'source_count')::int<>0 OR (p->>'finance_count')::int<>11 THEN RAISE EXCEPTION 'Unexpected empty-history plan'; END IF;
+ r:=public.reconcile_course_transfer_v1('5c86b0dc-95d6-4fa7-a621-965c5728bb81','94600000-0000-4000-8000-000000000011','84000000-0000-4000-8000-000000000001',p->>'revision','Prova sintética de matrícula sem notas');
+ IF r->>'ok'<>'true' OR (r->>'original_count')::int<>0 OR (r->>'monthly_count')::int<>11 THEN RAISE EXCEPTION 'Unexpected empty-history result'; END IF;
+ h:=public.klasse_class_organization_history_v1('5c86b0dc-95d6-4fa7-a621-965c5728bb81','94600000-0000-4000-8000-000000000001','c73a8ee0-259d-485d-810a-000000000003');
+ IF jsonb_array_length(h->'items')<>1 OR (h->'items'->0->>'note_count')::int<>0 THEN RAISE EXCEPTION 'Empty history not readable'; END IF;
+ END $zeroqa$;
+ RESET ROLE;
+ SELECT 'COURSE_TRANSFER_WITHOUT_NOTES_OK' result;
+ ROLLBACK;`;
+ process.stdout.write("BEGIN;\n"+dependencyCandidate+"\n"+candidate+"\n"+seed+"\n"+setup);
+}else process.stdout.write("BEGIN;\n"+dependencyCandidate+"\n"+candidate+"\n"+body);
+

@@ -93,3 +93,8 @@ definitions restored to their exact original hashes.
 
 Before production, apply both only as reviewed increments; do not replay
 migration history. Hosted UI still requires the separate browser evidence.
+
+
+## Authenticated hosted follow-up (2026-12-30)
+
+Trusted QA run 52741378718 passed 120/120 general authenticated checks at head 5eb91767. An existing synthetic Pedagógico account in KLASSE Homologação Alfa (not the separate #840 test school) was reused. Browser: Alunos → Ficha → Matrícula → Mudar curso, actual current-year destination list, preview and explicit review, then cancellation. A zero-note enrollment was incorrectly blocked by the legacy planner; the zero-note case now uses the same guarded reconciliation, verified with 11 unchanged fee records and zero original notes, with a readable academic history entry, inside rollback. A second synthetic enrollment had two protected financial obligations; the original writer correctly refused, and preview now detects protected evidence before confirmation. The revised planner also passed the original 8 equivalent + 3 archived + 11 fees + 4/4 completion test. The browser reached final review after the SQL adjustment without submitting. A separate attempt to seed notes for an empty #831 pair was refused by ACADEMIC_MED_PROFILE_NOT_RECONCILED; no guards bypassed and all rows rolled back. Original stage definitions and flags restored; 19 existing Alfa enrollments, no new archive, no live student changes. Full hosted browser write is not certified; actual writer proved in isolated transaction. The unit and visual fixtures now cover zero-note previews as well as note-bearing previews. Production unchanged.
