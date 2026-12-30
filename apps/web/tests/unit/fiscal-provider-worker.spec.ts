@@ -265,3 +265,97 @@ test("mismatched provider document is always unknown, in issue and reconcile mod
     }
   }
 });
+
+const identifiedSnapshot = {
+  ...m21Snapshot,
+  contractVersion: "school-m21-v2",
+  customer: {
+    name: "Responsavel QA", nif: "123456789LA123", country: "AO",
+    personReference: "adult-1", identityVerificationReference: "verification-1", role: "responsible_person",
+  },
+  lines: m21Snapshot.lines.map(line => ({
+    ...line, studentPersonReference: "student-1", acquirerPersonReference: "adult-1",
+    responsibilityReference: "charge-responsibility-1",
+  })),
+};
+
+test("identified M21 invoices preserve the fiscal acquirer, not the learner, and support multiple dependents", () => {
+  const line = identifiedSnapshot.lines[0];
+  const request = parseSandboxIssueRequest({ ...schoolRow, payload: {
+    ...identifiedSnapshot, lines: [line, { ...line, serviceReference: "tuition-jan-sibling",
+      studentPersonReference: "student-2", responsibilityReference: "charge-responsibility-2" }],
+    expectedTotal: "10000.00",
+  } });
+  assert.ok(request);
+  assert.deepEqual(request.customer, { name: "Responsavel QA", nif: "123456789LA123" });
+  assert.equal(request.lines.length, 2);
+  assert.ok(request.lines.every(item => item.exemptionCode === "M21"));
+  assert.equal("studentPersonReference" in request.lines[0], false);
+  // Sequential NIFs are also legitimate; do not require a BI-shaped NIF.
+  assert.equal(parseSandboxIssueRequest({ ...schoolRow, payload: {
+    ...identifiedSnapshot, customer: { ...identifiedSnapshot.customer, nif: "1234567890" },
+  } })?.customer.nif, "1234567890");
+});
+
+test("identified M21 supports self-paying students and complete simultaneous settlement only", () => {
+  const line = identifiedSnapshot.lines[0];
+  const self = { ...identifiedSnapshot, customer: { ...identifiedSnapshot.customer, role: "self" },
+    lines: [{ ...line, studentPersonReference: "adult-1" }] };
+  assert.ok(parseSandboxIssueRequest({ ...schoolRow, payload: self }));
+  const fullyPaid = { ...self, event: "service_performed_and_fully_paid", payment: { reference: "payment-2", amount: "5000.00" } };
+  assert.equal(parseSandboxIssueRequest({ ...schoolRow, documentType: "FR", payload: fullyPaid })?.documentType, "FR");
+  assert.equal(parseSandboxIssueRequest({ ...schoolRow, documentType: "FR", payload: {
+    ...fullyPaid, payment: { ...fullyPaid.payment, amount: "1000.00" },
+  } }), null);
+});
+
+test("identified M21 refuses missing acquirer and responsibility data, wrong entity, anonymous NIF and downgrade", () => {
+  const customer = identifiedSnapshot.customer;
+  const line = identifiedSnapshot.lines[0];
+  const invalid = [
+    ...[null, "", "999999999", "000000000", "abc", "123 456", "123-456"].map(nif => ({
+      ...identifiedSnapshot, customer: { ...customer, nif },
+    })),
+    { ...identifiedSnapshot, customer: { ...customer, country: "PT" } },
+    { ...identifiedSnapshot, customer: { ...customer, name: "Consumidor final" } },
+    { ...identifiedSnapshot, customer: { ...customer, personReference: "" } },
+    { ...identifiedSnapshot, customer: { ...customer, identityVerificationReference: "" } },
+    { ...identifiedSnapshot, customer: { ...customer, role: "other" } },
+    { ...identifiedSnapshot, customer: { ...customer, role: "self" } },
+    { ...identifiedSnapshot, lines: [{ ...line, studentPersonReference: "adult-1" }] },
+    { ...identifiedSnapshot, lines: [{ ...line, acquirerPersonReference: "adult-2" }] },
+    { ...identifiedSnapshot, lines: [{ ...line, responsibilityReference: "" }] },
+    { ...identifiedSnapshot, lines: [{ ...line, studentPersonReference: "" }] },
+    { ...identifiedSnapshot, lines: [{ ...line, serviceKind: "uniform" }] },
+    { ...identifiedSnapshot, empresaId: "company-b" },
+    { ...identifiedSnapshot, contractVersion: "school-m21-v1" },
+    { ...m21Snapshot, contractVersion: "school-m21-v2" },
+  ];
+  for (const snapshot of invalid) assert.equal(parseSandboxIssueRequest({ ...schoolRow, payload: snapshot }), null);
+  assert.equal(parseSandboxIssueRequest({ ...schoolRow, empresaId: undefined, payload: identifiedSnapshot }), null);
+});
+
+test("identified M21 replay does not issue twice, changed buyer conflicts and another tenant cannot recover it", async () => {
+  const request = parseSandboxIssueRequest({ ...schoolRow, payload: identifiedSnapshot });
+  assert.ok(request);
+  const provider = new MockFiscalProvider();
+  const first = await provider.issue(connection, request);
+  assert.equal(first.status, "issued");
+  assert.deepEqual(await provider.issue(connection, request), first);
+  assert.deepEqual(await provider.issue(connection, {
+    ...request, customer: { name: "Outro QA", nif: "1234567890" },
+  }), { status: "rejected", code: "IDEMPOTENCY_CONFLICT" });
+  assert.deepEqual(await provider.reconcile({ ...connection, empresaId: "company-b" }, request.operationId), { status: "not_found" });
+});
+
+test("invalid identified M21 never reaches the provider worker", async () => {
+  const bad = parseSandboxIssueRequest({ ...schoolRow, payload: {
+    ...identifiedSnapshot, customer: { ...identifiedSnapshot.customer, nif: null },
+  } });
+  assert.equal(bad, null);
+  const calls = { issue: 0, reconcile: 0 };
+  const store = new MemoryStore([lease(schoolRow.operationId)], new Map([[schoolRow.operationId, { connection, request: bad }]]));
+  await processFiscalSandboxBatch({ store, registry: new FiscalProviderRegistry([failingProvider("throw", calls)]), workerId: "w" });
+  assert.deepEqual(only(store), { outcome: "rejected", errorCode: "INVALID_REQUEST_PAYLOAD" });
+  assert.deepEqual(calls, { issue: 0, reconcile: 0 });
+});
