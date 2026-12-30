@@ -61,7 +61,7 @@ jobs:
         run: pnpm exec tsx --test apps/web/tests/unit/pauta-public-validation.spec.ts apps/web/tests/unit/pauta-pdf-servidor.spec.ts apps/web/tests/unit/pauta-official-pending.spec.ts
       - name: Compare actual 300dpi QR modules, repeated headers and footer on each sheet
         run: |
-          command -v pdftoppm || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          command -v pdftoppm && command -v zbarimg || (sudo apt-get update && sudo apt-get install -y poppler-utils zbar-tools)
           python3 scripts/ci/test_pauta_qr_raster.py "${{ runner.temp }}/pauta-qr-demo"
       - uses: actions/upload-artifact@v4
         with:

@@ -9,7 +9,7 @@ import tempfile
 DPI = 300
 SCALE = DPI / 72
 WIDTH, HEIGHT = 1190.55, 841.89
-QR_SIZE, QR_X, QR_Y = 76, WIDTH - 24 - 76, 58
+QR_SIZE, QR_X, QR_Y = 144, WIDTH - 24 - 144, 58
 
 def pgm(path):
     with path.open("rb") as f:
@@ -27,6 +27,7 @@ def pgm(path):
 
 def validate(pdf):
     matrix = json.loads(pdf.with_suffix(".qr.json").read_text())
+    expected_url = pdf.with_suffix(".url.txt").read_text()
     n = len(matrix)
     q = 4
     cell = QR_SIZE / (n + 2*q)
@@ -52,10 +53,17 @@ def validate(pdf):
                     assert actual == bool(expected), (pdf.name,i,row,col)
             # The row above the QR has a 6pt quiet separation from the grid.
             # No grid lines may appear in this lane (text/signatures stay left).
-            assert all(pixel(QR_X+x+.5,QR_Y+QR_SIZE+3)>240 for x in range(76)), (pdf.name,i,"grid overlap")
+            assert all(pixel(QR_X+x+.5,QR_Y+QR_SIZE+3)>240 for x in range(QR_SIZE)), (pdf.name,i,"grid overlap")
             # Canonical fixture logo is present above the heading on every sheet.
             assert any(pixel(WIDTH/2+x,HEIGHT-60+y)<220 for x in range(-15,16,5) for y in range(-10,11,5)), (pdf.name,i,"logo")
-            print(f"{pdf.name} folha {i}: {(n+2*q)**2} módulos exactos, logo, cabeçalho e rodapé; sem sobreposição")
+            # Decode the whole page with ZBar, not merely compare expected modules.
+            # Exact dummy URL, no navigation or external request.
+            for dpi in (300,150,100):
+                if dpi != DPI:
+                    subprocess.run(["pdftoppm","-f",str(i),"-l",str(i),"-singlefile","-r",str(dpi),"-gray",str(pdf),str(prefix)],check=True)
+                decoded = subprocess.check_output(["zbarimg","--quiet","--raw",str(prefix.with_suffix(".pgm"))],text=True,stderr=subprocess.DEVNULL).strip()
+                assert decoded == expected_url, (pdf.name,i,dpi,decoded)
+            print(f"{pdf.name} folha {i}: {(n+2*q)**2} módulos exactos, QR descodificado 300/150/100 dpi, logo, cabeçalho e rodapé; sem sobreposição")
     pupils=re.findall(r"Aluno Fictício\s+(\d{2})",extracted)
     assert sorted(pupils)==[f"{i:02d}" for i in range(1,61)], (pdf.name,pupils)
 

@@ -19,7 +19,7 @@ export default async function PublicPautaPage({params, searchParams}: {
   const pauta = result.status === "valid" ? result.pauta : null;
   return (
     <main className="min-h-screen bg-background flex items-center justify-center p-4">
-      <section className="max-w-xl w-full bg-card border border-border rounded-xl p-6 shadow-sm">
+      <section className="max-w-xl w-full min-w-0 break-words bg-card border border-border rounded-xl p-6 shadow-sm">
         <p className="text-xs font-semibold text-primary">KLASSE · Documentos escolares</p>
         <h1 className="mt-2 text-xl font-semibold text-foreground">Verificação de pauta</h1>
         {pauta ? (
@@ -44,8 +44,7 @@ export default async function PublicPautaPage({params, searchParams}: {
           </p>
         )}
         <div className="mt-6 border-t border-border pt-4">
-          <p className="text-sm text-foreground">As notas individuais são privadas. Entre no portal do aluno ou do encarregado de educação com as suas credenciais para consultar apenas as avaliações às quais tem acesso.</p>
-          <a href="/login" rel="noreferrer" className="mt-3 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Entrar no KLASSE</a>
+          <p className="text-sm text-foreground">As notas dos alunos são privadas. Esta página confirma a autenticidade do documento, não permite consultar classificações individuais.</p>
         </div>
       </section>
     </main>

@@ -129,7 +129,8 @@ test("cabeçalho completo, logótipo, rodapé numerado e o mesmo QR em todas as 
       for (const pupil of names) assert.equal(content.filter(c=>c.includes(hex(pupil))).length,1,"aluno não duplicado ou perdido: "+pupil);
       const directory=process.env.PAUTA_QR_PREVIEW_DIR;
       if(directory){mkdirSync(directory,{recursive:true});writeFileSync(join(directory,name+".pdf"),pdf);
-        writeFileSync(join(directory,name+".qr.json"),JSON.stringify(qrCode(proof(name==="parcial").url).modules));}
+        writeFileSync(join(directory,name+".qr.json"),JSON.stringify(qrCode(proof(name==="parcial").url).modules));
+        writeFileSync(join(directory,name+".url.txt"),proof(name==="parcial").url);}
     }
     // The same one raster is loaded once, not on each repeated header.
     assert.equal(requests,3);
@@ -150,9 +151,11 @@ test("entrada pública separada e consulta individual continua autenticada", () 
     assert.match(source,/!authorizedIds\.includes\(selectedId\)/);
   }
   const page=read("app/documentos/pauta/[publicId]/page.tsx");
-  assert.match(page,/href="\/login"/);
+  assert.match(page,/As notas dos alunos são privadas/);
+  assert.match(page,/min-w-0 break-words/);
+  assert.doesNotMatch(page,/href="\/aluno|href="\/login/);
+  assert.doesNotMatch(page,/ano_letivo_id|studentId|numero_processo|\/api\/aluno/);
   assert.match(page,/index: false/);
-  assert.doesNotMatch(page,/studentId|numero_processo|\/api\/aluno/);
 });
 
 test("QR da pauta trimestral lê RAA com a reserva e o actor originais antes de assinar o PDF", () => {

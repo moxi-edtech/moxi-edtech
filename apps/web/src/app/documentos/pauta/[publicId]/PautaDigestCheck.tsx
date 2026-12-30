@@ -9,7 +9,7 @@ export default function PautaDigestCheck({checksum}: {checksum: string}) {
     <div className="mt-5 rounded-lg border border-border p-4">
       <p className="text-sm font-medium">Verificar integridade do ficheiro PDF</p>
       <p className="mt-1 text-xs text-muted-foreground">Seleccione o PDF descarregado. A comparação é feita neste dispositivo, sem enviar o documento.</p>
-      <input type="file" accept="application/pdf,.pdf" aria-label="PDF para comparar" className="mt-3 w-full text-sm"
+      <input type="file" accept="application/pdf,.pdf" aria-label="PDF para comparar" className="mt-3 w-full min-w-0 max-w-full text-sm"
         onChange={async event => {
           const current = ++revision.current;
           const file = event.target.files?.[0];

@@ -160,7 +160,8 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
         colNota * subRotulosDe(disciplina).length;
       const alturaCabecalho = cfg.disciplinasRodadas ? 106 : 48;
       const alturaSubRotulos = 16;
-      const qrSize = 76;
+      // 50.8 mm on A3: ample module pitch for printed and mobile scans.
+      const qrSize = 144;
       const footerLineY = RODAPE_GEOMETRIA.bottom + 22;
       const qrY = footerLineY + 18;
       const qrX = width - lateral - qrSize;
