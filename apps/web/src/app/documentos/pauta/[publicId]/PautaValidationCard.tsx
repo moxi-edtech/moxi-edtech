@@ -21,6 +21,7 @@ export default function PautaValidationCard({result,consultationUrl}: {result: P
               <div><dt className="font-medium">Período</dt><dd>{pauta.tipo === "anual" ? "Pauta anual" : pauta.trimestre + ".º trimestre"}</dd></div>
               <div><dt className="font-medium">Emissão registada</dt><dd>{new Date(pauta.emitido_em).toLocaleString("pt-PT", { timeZone: "Africa/Luanda" })} (Angola)</dd></div>
             </dl>
+            {consultationUrl ? <a href={consultationUrl} className="mt-4 block rounded-md bg-primary px-4 py-3 text-center text-sm font-medium text-primary-foreground">Consultar as minhas notas</a>:null}
             <PautaDigestCheck checksum={pauta.checksum_sha256}/>
             <p className="mt-4 text-xs text-muted-foreground">O QR confirma o registo; para provar que um ficheiro PDF não foi alterado, compare-o acima. Os nomes institucionais reflectem o cadastro actual e podem diferir dos impressos numa edição antiga. O SHA-256 identifica o PDF original.</p>
           </>
@@ -31,7 +32,6 @@ export default function PautaValidationCard({result,consultationUrl}: {result: P
         )}
         <div className="mt-6 border-t border-border pt-4">
           <p className="text-sm text-foreground">As notas dos alunos são privadas. Esta página confirma a autenticidade do documento, não permite consultar classificações individuais sem autenticação.</p>
-          {pauta && consultationUrl ? <a href={consultationUrl} className="mt-3 block rounded-md bg-primary px-4 py-3 text-center text-sm font-medium text-primary-foreground">Consultar as minhas notas</a>:null}
         </div>
       </section>
     </main>

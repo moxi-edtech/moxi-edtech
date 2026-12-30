@@ -55,6 +55,12 @@ jobs:
           node-version: 24.21.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Typecheck web and auth (stacked PR has no main-target build)
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          pnpm -C apps/auth typecheck
+          pnpm -C apps/web typecheck
       - name: Test projection, unchanged legacy payment policy and safe central login return
         run: |
           pnpm exec tsx --test apps/web/tests/unit/pauta-aluno-snapshot.spec.ts apps/auth/tests/unit/resolveTenantRoute.spec.ts

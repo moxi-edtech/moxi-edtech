@@ -38,8 +38,13 @@ async function main(){
        await page.goto(pathToFileURL(path).href);
        const measured=await page.evaluate(()=>({width:window.innerWidth,doc:document.documentElement.scrollWidth,body:document.body.scrollWidth,padding:getComputedStyle(document.querySelector("section")!).padding}));
        assert.equal(measured.width,width);assert.ok(measured.doc<=width&&measured.body<=width,JSON.stringify({state,width,measured}));
+       assert.equal(measured.padding,state==="cta"?"24px":"16px","actual Tailwind CSS must apply");
        assert.equal(await page.locator("table,nav").count(),0);
-       if(state==="cta")assert.equal(await page.getByRole("link",{name:"Consultar as minhas notas"}).getAttribute("href"),href);
+       if(state==="cta"){
+         const cta=page.getByRole("link",{name:"Consultar as minhas notas"});
+         assert.equal(await cta.getAttribute("href"),href);
+         assert.ok((await cta.boundingBox())!.y<844,"CTA visible before scrolling");
+       }
        else {
         assert.ok(await page.getByRole("heading",{name:"As minhas notas"}).count());
         assert.equal(await page.locator("article").count(),state==="available"?2:0);
