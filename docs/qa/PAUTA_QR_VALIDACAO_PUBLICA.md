@@ -35,3 +35,5 @@ Base 7d5cf6ae: preservada a leitura RAA vinculada ao actor original e à reserva
 ## Identidade de cada folha
 
 Pautas oficiais trimestrais, anuais e trimestrais parciais repetem o cabeçalho institucional completo, com logótipo canónico (quando disponível), o contexto académico, legendas, assinaturas e rodapé numerado. Cada folha tem o **mesmo QR**, que atesta o registo e a integridade do PDF inteiro, não uma identidade por folha. A grelha conserva o tamanho de letra e reduz o número de linhas em cada página se o cabeçalho completo necessitar mais espaço. Modelos/conferência mantêm o cabeçalho compacto das continuações, sem QR.
+
+Evidência local (renderer exacto f9923286): 15/15 testes; 3 documentos sintéticos (60 alunos × 14 disciplinas), 4 folhas cada. Raster de 300 dpi comparou 5.329 módulos por folha, incluindo a margem de silêncio: 63.948/63.948 exactos. As 12 folhas têm cabeçalho completo, logótipo canónico de fixture, rodapé numerado, QR sem sobreposição e cada aluno aparece uma vez por documento. A demonstração aponta a `https://example.test`, não à produção. O CI raster repete esta prova e publica os três PDFs sintéticos como artefacto temporário.
