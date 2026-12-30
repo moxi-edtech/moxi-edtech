@@ -349,6 +349,64 @@ assert json_result(request_app(direct_endpoint,cookie,"POST",direct_input),200)[
 assert request_app(direct_download,cookie)[2]==content
 denied(request_app(direct_download,foreign_cookie))
 print("PASS authenticated HTTP-only two-class official generation, persisted resume, PDF/ZIP checksums and tenant denial",flush=True)
+# Cancellation parity: the already authenticated DP route must request once,
+# finalize via the canonical service fence, and tolerate safe repeat calls.
+acl=sql("""SELECT has_table_privilege('service_role','public.audit_logs','INSERT'),
+ has_sequence_privilege('service_role','public.audit_logs_id_seq','USAGE'),
+ has_table_privilege('service_role','public.pautas_lote_jobs','UPDATE'),
+ has_table_privilege('service_role','public.pautas_lote_itens','UPDATE'),
+ has_table_privilege('anon','public.audit_logs','INSERT'),
+ has_table_privilege('authenticated','public.audit_logs','INSERT')""")
+assert acl=="t|t|t|t|f|f",("service audit ACL must match production; human raw INSERT remains denied",acl)
+print("PASS disposable service audit ACL parity, anonymous and authenticated audit writes remain denied",flush=True)
+cancel_candidate=Path(__file__).resolve().parents[1]/"candidates"/"pedagogical_document_cancel_idempotent_v1.sql"
+subprocess.check_call(["psql",db,"-X","-v","ON_ERROR_STOP=1","-f",str(cancel_candidate)])
+sql("NOTIFY pgrst,'reload schema'")
+cancel_endpoint=route+"/cancel"
+def new_cancel_test_job():
+ response=json_result(request_app(route,cookie,"POST",{**body,"quarterly_request_id":str(uuid.uuid4())}),202)
+ assert response["direct_process"] is True
+ return str(uuid.UUID(response["job_id"]))
+def cancel_request(j,identity=cookie):
+ return request_app(cancel_endpoint,identity,"POST",{"job_id":j})
+def saved_cancel(j):
+ return sql(f"SELECT jsonb_build_object('status',status,'requested',cancel_requested_at,'processed',processed,'success',success_count,'failed',failed_count)::text FROM public.pautas_lote_jobs WHERE id='{j}'")
+denied(cancel_request(job)) # no cancellation of a genuinely successful export
+cancel_job=new_cancel_test_job()
+denied(cancel_request(cancel_job,""))
+denied(cancel_request(cancel_job,foreign_cookie))
+assert json_result(cancel_request(cancel_job),200)["status"]=="CANCELLED"
+saved=saved_cancel(cancel_job)
+assert json.loads(saved)["status"]=="FAILED" and json.loads(saved)["requested"]
+assert json_result(cancel_request(cancel_job),200)["status"]=="CANCELLED" and saved_cancel(cancel_job)==saved
+assert json_result(request_app(direct_endpoint,cookie,"POST",{"job_id":cancel_job,"escola_id":school}),200)=={"ok":True,"terminal":True,"status":"CANCELLED"}
+assert sql(f"SELECT count(*) FROM public.audit_logs WHERE entity_id='{cancel_job}' AND action='DOCUMENT_BATCH_CANCEL_REQUESTED'")=="1"
+assert sql(f"SELECT count(*) FROM public.audit_logs WHERE entity_id='{cancel_job}' AND action='DOCUMENT_BATCH_CANCELLED'")=="1"
+denied(request_app(route+"/reprocess",cookie,"POST",{"job_id":cancel_job}))
+print("PASS queued DP cancellation finalizes once, returns CANCELLED on retry and process replay, preserves counters",flush=True)
+
+# Exercise the real claim/finish RPCs on a separate synthetic job. The cancel
+# request must neither reclaim the active item nor permit subsequent claims.
+active_job=new_cancel_test_job()
+lease=str(uuid.uuid4()); run="http-doc:"+lease
+assert json_result(supa("/rest/v1/rpc/pautas_lote_http_claim_v1",{"p_job":active_job,"p_school":school,"p_actor":actor,"p_lease":lease}),200)["status"]=="CLAIMED"
+claim_args={"p_job_id":active_job,"p_escola_id":school,"p_turma_id":classes[0],"p_tipo":"trimestral","p_run":run}
+assert json_result(supa("/rest/v1/rpc/pautas_lote_claim_item_v1",claim_args),200)["status"]=="CLAIMED"
+assert json_result(cancel_request(active_job),202)["status"]=="CANCEL_REQUESTED"
+pending=saved_cancel(active_job)
+assert json.loads(pending)["status"]=="PROCESSING" and json.loads(pending)["requested"]
+assert json_result(cancel_request(active_job),202)["status"]=="CANCEL_REQUESTED" and saved_cancel(active_job)==pending
+assert sql(f"SELECT status||':'||worker_claim_id FROM public.pautas_lote_itens WHERE job_id='{active_job}' AND turma_id='{classes[0]}'")=="PROCESSING:"+run
+assert json_result(supa("/rest/v1/rpc/pautas_lote_claim_item_v1",{**claim_args,"p_turma_id":classes[1]}),200)["status"]=="SKIPPED"
+assert json_result(supa("/rest/v1/rpc/pautas_lote_finish_item_v1",{"p_job_id":active_job,"p_escola_id":school,"p_turma_id":classes[0],"p_run":run,"p_success":False,"p_pdf_path":None,"p_checksum":None,"p_expires_at":None,"p_error":"fixture"}),200) is True
+assert json_result(request_app(direct_endpoint,cookie,"POST",{"job_id":active_job,"escola_id":school}),200)=={"ok":True,"terminal":True,"status":"CANCELLED"}
+assert json_result(cancel_request(active_job),200)["status"]=="CANCELLED"
+closed=json.loads(saved_cancel(active_job))
+assert closed["requested"]==json.loads(pending)["requested"] and closed["processed"]==2 and closed["failed"]==2
+assert sql(f"SELECT count(*) FROM public.audit_logs WHERE entity_id='{active_job}' AND action='DOCUMENT_BATCH_CANCEL_REQUESTED'")=="1"
+assert sql(f"SELECT count(*) FROM public.audit_logs WHERE entity_id='{active_job}' AND action='DOCUMENT_BATCH_CANCELLED'")=="1"
+assert json_result(supa("/rest/v1/rpc/pautas_lote_http_release_v1",{"p_job":active_job,"p_school":school,"p_lease":lease}),200) is True
+print("PASS active claim never reclaimed; repeat cancel is stable, new claims skipped, canonical worker finish permits cancellation",flush=True)
 sql(f"DELETE FROM auth.sessions WHERE user_id='{actor}'")
 denied(request_app(download,cookie))
 denied(request_app(preview_path(classes[0]),cookie))
