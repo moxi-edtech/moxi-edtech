@@ -1,4 +1,4 @@
-import { readMarkedDocumentOffers, loadMarkedDocumentRows, raaDocumentKey } from "@/lib/pedagogico/raa-document-contract"
+import { readMarkedDocumentOffers, loadMarkedDocumentRows, raaDocumentKey, type RaaDocumentBatchScope } from "@/lib/pedagogico/raa-document-contract"
 import { Readable } from "node:stream"
 import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
 import type { SupabaseClient } from "@supabase/supabase-js"
@@ -120,6 +120,7 @@ export async function buildPautaGeralPayload({
   periodoNumero,
   loadSelections,
   markedDocumentClient,
+  markedDocumentBatchScope,
   conferenceProjection,
 }: {
   supabase: Client
@@ -129,6 +130,7 @@ export async function buildPautaGeralPayload({
   loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
   // undefined: interactive authenticated caller; null: batch without a verified actor.
   markedDocumentClient?: Client | null
+  markedDocumentBatchScope?: RaaDocumentBatchScope
   conferenceProjection?: PautaPreviewData
 }): Promise<PautaGeralPayload> {
   const {
@@ -201,7 +203,7 @@ export async function buildPautaGeralPayload({
   const curricularSelections = conferenceProjection ? new Map<string,CurricularSelection>() : loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
 
   if (!conferenceProjection && matriculaRows.length >= 1000) throw new Error('Turma excede o limite de emissão segura.')
-  const freshRows = conferenceProjection ? previewTermMap(conferenceProjection) : await loadMarkedDocumentRows(markedDocumentClient === undefined ? supabase : markedDocumentClient, escolaId, turmaId, [...marked], matriculaIds)
+  const freshRows = conferenceProjection ? previewTermMap(conferenceProjection) : await loadMarkedDocumentRows(markedDocumentClient === undefined ? supabase : markedDocumentClient, escolaId, turmaId, [...marked], matriculaIds, markedDocumentBatchScope)
 
   const alunoInfo = new Map<
     string,

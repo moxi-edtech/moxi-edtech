@@ -34,7 +34,8 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { useEscolaId } from '@/hooks/useEscolaId'
-import { useToast, useConfirm } from '@/components/feedback/FeedbackSystem'
+import { useToast } from '@/components/feedback/FeedbackSystem'
+import { useConfirmarNoLugar } from '@/components/ui/ConfirmarNoLugar'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
@@ -293,7 +294,7 @@ export default function AdmissoesInboxClient({
   // useToast returns new wrapper functions on re-render; keep detail fetching stable.
   const toastErrorRef = useRef(toastError)
   toastErrorRef.current = toastError
-  const confirm = useConfirm()
+  const { pedir, cancelar, painel, aPedir } = useConfirmarNoLugar()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const { escolaSlug } = useEscolaId()
@@ -590,14 +591,17 @@ export default function AdmissoesInboxClient({
     return () => controller.abort()
   }, [selectedId, fetchDetail, embedded, detailRevision])
 
+  // Uma pergunta pendente nunca passa para outro candidato.
+  useEffect(() => cancelar, [selectedId, cancelar])
+
   const handleApprove = async () => {
     if (!selectedId || !selectedData || !canApproveAdmission(selectedData.status)) return
-    const approved = await confirm({
-      title: 'Aprovar candidatura',
-      message: `Confirma a aprovação da candidatura de ${selectedData.nome_candidato}? O processo avançará para a etapa de matrícula ou reserva, conforme a configuração da escola.`,
-      confirmLabel: 'Aprovar candidatura',
+    const approved = await pedir({
+      titulo: `Aprovar a candidatura de ${selectedData.nome_candidato}?`,
+      mensagem: 'Segue para matrícula ou reserva de vaga.',
+      confirmar: 'Aprovar candidatura',
     })
-    if (!approved) return
+    if (approved === null) return
     setLoadingAction('approving')
     try {
       const res = await fetch('/api/secretaria/admissoes/approve', {
@@ -644,28 +648,20 @@ export default function AdmissoesInboxClient({
       return
     }
 
-    const motivo = await confirm({
-      title: 'Rejeitar candidatura',
-      message: 'Indique o motivo da rejeição.',
-      inputType: 'text',
-      placeholder: 'Ex: Falta de documentação obrigatória',
-      confirmLabel: 'Rejeitar candidatura',
-      variant: 'danger'
+    const motivo = await pedir({
+      titulo: `Rejeitar a candidatura de ${selectedData?.nome_candidato ?? 'este candidato'}?`,
+      motivo: { placeholder: 'Ex: Falta de documentação obrigatória' },
+      confirmar: 'Rejeitar candidatura',
+      perigo: true,
     })
-
-    if (!motivo || motivo.trim().length < 3) {
-      if (motivo !== null) {
-        toastError('Motivo inválido', 'Por favor, indique um motivo válido com pelo menos 3 caracteres.')
-      }
-      return
-    }
+    if (motivo === null) return
 
     setLoadingAction('rejecting')
     try {
       const res = await fetch('/api/secretaria/admissoes/reject', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ candidatura_id: selectedId, motivo: motivo.trim() }),
+        body: JSON.stringify({ candidatura_id: selectedId, motivo }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Falha ao rejeitar')
@@ -692,22 +688,20 @@ export default function AdmissoesInboxClient({
   const handleReopen = async () => {
     if (!selectedId) return
 
-    const motivo = await confirm({
-      title: 'Reabrir candidatura',
-      message: 'Deseja reabrir esta candidatura para análise? Ela voltará ao estado "Em Análise".',
-      inputType: 'text',
-      placeholder: 'Ex: Erro na rejeição anterior ou novo documento apresentado',
-      confirmLabel: 'Reabrir agora',
+    const motivo = await pedir({
+      titulo: 'Reabrir candidatura?',
+      mensagem: 'Volta a ficar em análise.',
+      motivo: { placeholder: 'Ex: Novo documento apresentado' },
+      confirmar: 'Reabrir candidatura',
     })
-
-    if (!motivo) return
+    if (motivo === null) return
 
     setLoadingAction('reopening')
     try {
       const res = await fetch('/api/secretaria/admissoes/reabrir', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ candidatura_id: selectedId, motivo: motivo.trim() }),
+        body: JSON.stringify({ candidatura_id: selectedId, motivo }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Falha ao reabrir')
@@ -724,21 +718,13 @@ export default function AdmissoesInboxClient({
   const handleArchive = async () => {
     if (!selectedId) return
 
-    const ok = await confirm({
-      title: 'Arquivar candidatura',
-      message: 'Deseja mover esta candidatura para o arquivo? Ela deixará de aparecer na fila de espera principal.',
-      confirmLabel: 'Arquivar',
+    const motivo = await pedir({
+      titulo: 'Arquivar candidatura?',
+      mensagem: 'Sai da fila de espera principal.',
+      motivo: { placeholder: 'Ex: Candidato desistiu', opcional: true },
+      confirmar: 'Arquivar candidatura',
     })
-
-    if (!ok) return
-
-    const motivo = await confirm({
-      title: 'Motivo do arquivamento',
-      message: 'Deseja indicar um motivo para o arquivamento? (Opcional)',
-      inputType: 'text',
-      placeholder: 'Ex: Candidato desistiu do processo',
-      confirmLabel: 'Arquivar',
-    })
+    if (motivo === null) return
 
     setLoadingAction('archiving')
     try {
@@ -893,12 +879,12 @@ export default function AdmissoesInboxClient({
   const handleAcceptReuploadedDocuments = async () => {
     if (!selectedId || !selectedData) return
 
-    const ok = await confirm({
-      title: 'Aceitar documentos re-enviados',
-      message: 'Confirma que a documentação re-enviada está correta? A candidatura volta para a fila de submissões para seguir aprovação.',
-      confirmLabel: 'Aceitar documentos',
+    const ok = await pedir({
+      titulo: 'Aceitar os documentos reenviados?',
+      mensagem: 'A candidatura volta à fila para aprovação.',
+      confirmar: 'Aceitar documentos',
     })
-    if (!ok) return
+    if (ok === null) return
 
     setLoadingAction('accepting_documents')
     try {
@@ -1827,7 +1813,8 @@ export default function AdmissoesInboxClient({
 
                   {/* Uma única próxima ação principal; outras decisões continuam explícitas */}
                   <div className="absolute inset-x-0 bottom-0 z-10 border-t border-border bg-card/95 p-3 backdrop-blur">
-                    <div className="flex flex-wrap items-center justify-end gap-2">
+                    {painel()}
+                    <div className={aPedir() ? "hidden" : "flex flex-wrap items-center justify-end gap-2"}>
                       {canRequestDocumentCorrection(selectedData.status) && (
                         <button type="button" onClick={openPendenciasModal} disabled={!!loadingAction}
                           className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-50">

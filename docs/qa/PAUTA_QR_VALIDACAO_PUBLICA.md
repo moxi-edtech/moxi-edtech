@@ -27,3 +27,7 @@ O QR está no canto direito do rodapé da primeira página A3, gerado localmente
 - Rollback: retirar renderizador/candidato web primeiro, manter RPC de verificação para códigos emitidos legitimamente; não remover o leitor de códigos que já circulam. Se ainda não houver nenhuma emissão, `DROP FUNCTION public.pauta_validacao_publica_v1(text,uuid,text)` mediante autorização.
 
 Sem custos novos de infraestrutura, sem worker novo e sem envio externo. Mantém a #974 independente.
+
+## Reconciliação com main e lote RAA (#977)
+
+Base 7d5cf6ae: preservada a leitura RAA vinculada ao actor original e à reserva exacta (`markedDocumentBatchScope`, `authorityClient`, `pauta_lote_raa_rows_v1`), sem fallback privilegiado. O QR é calculado depois da construção do snapshot, antes de concluir a publicação, e o checksum corresponde aos bytes finais do PDF. Mantidos o contrato e as fixtures HTTP/RAA da main; teste adicional de co-existência verifica a sequência e o escopo. Em homologação, provar também emissão de lote trimestral RAA marcado com actor pedagógico, PDF parcial/completo e ZIP com bytes verificados; não mudar o ambiente enquanto outra certificação estiver em curso.

@@ -58,7 +58,7 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
    }
    return result
   }
-  const snapshot=tipo==="trimestral" ? officialQuarterlySnapshot(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:markedDocumentClient??authorityClient??null})) : null
+  const snapshot=tipo==="trimestral" ? officialQuarterlySnapshot(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:authorityClient??markedDocumentClient??null,markedDocumentBatchScope:authorityClient?{jobId,periodId,actorId,token}:undefined})) : null
   const verification = buildPautaVerification({publicationId:claim.id,token,pdfPath:claim.pdf_path,partial:Boolean(snapshot?.metadata.pendingStudents)})
   const pdf=snapshot ? await renderPautaGeralBuffer(snapshot,verification)
     : await renderPautaAnualBuffer(await buildPautaAnualPayload({supabase,escolaId,turmaId,loadSelections}),verification)

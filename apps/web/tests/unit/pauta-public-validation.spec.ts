@@ -109,3 +109,17 @@ test("entrada pública separada e consulta individual continua autenticada", () 
   assert.match(page,/index: false/);
   assert.doesNotMatch(page,/studentId|numero_processo|\/api\/aluno/);
 });
+
+test("QR da pauta trimestral lê RAA com a reserva e o actor originais antes de assinar o PDF", () => {
+  const source=readFileSync(new URL("../../src/lib/pedagogico/pauta-lote-publication.ts",import.meta.url),"utf8");
+  assert.match(source,/markedDocumentClient:authorityClient\?\?markedDocumentClient\?\?null,markedDocumentBatchScope:authorityClient\?\{jobId,periodId,actorId,token\}:undefined/);
+  const build=source.indexOf("officialQuarterlySnapshot(await buildPautaGeralPayload(");
+  const qr=source.indexOf("const verification = buildPautaVerification(");
+  const render=source.indexOf("await renderPautaGeralBuffer(snapshot,verification)");
+  const upload=source.indexOf("...pautaVerificationMetadata(verification,pdf)");
+  const confirm=source.indexOf('await publication("confirm_partial",token)');
+  assert.ok(build>=0 && build<qr && qr<render && render<upload && upload<confirm);
+  assert.match(source,/partial:Boolean\(snapshot\?\.metadata\.pendingStudents\)/);
+  const builder=readFileSync(new URL("../../src/lib/pedagogico/pauta-geral.ts",import.meta.url),"utf8");
+  assert.match(builder,/loadMarkedDocumentRows\(markedDocumentClient === undefined \? supabase : markedDocumentClient, escolaId, turmaId, \[\.\.\.marked\], matriculaIds, markedDocumentBatchScope\)/);
+});
