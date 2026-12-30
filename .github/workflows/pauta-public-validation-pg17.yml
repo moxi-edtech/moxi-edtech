@@ -45,7 +45,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_public_validation_assert.sql
 
   raster-multipage:
-    runs-on: ubuntu-latest
+    # Pinned Playwright 1.57 supports Ubuntu 24.04, not runner latest 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
