@@ -3,6 +3,7 @@ import os
 import unittest
 from unittest.mock import patch, MagicMock
 import cloudflare_homologacao as stage
+from test_cloudflare_homologacao_diagnostics import SafeUploadDiagnostics  # included by existing CI discovery
 
 HEAD="a"*40
 CONTEXT={"GITHUB_REF":"refs/heads/main","GITHUB_REPOSITORY":stage.REPO,
