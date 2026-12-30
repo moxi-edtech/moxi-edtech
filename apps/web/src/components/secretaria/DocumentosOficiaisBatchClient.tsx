@@ -376,6 +376,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   // every completed class. Closing the page merely pauses future requests.
   const [directJob,setDirectJob]=useState<string|null>(null);
   const directRef=useRef<AbortController|null>(null);
+  const cancelPendingRef=useRef<string|null>(null);
   useEffect(()=>{setDirectJob(null);return ()=>{directRef.current?.abort();directRef.current=null;};},[escolaId]);
   const processDirect=async(jobId:string)=>{
     if(!canIssue||!escolaId||directRef.current)return;
@@ -384,30 +385,36 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     try{
       let previousProcessed=-1;
       for(let attempt=0;attempt<1003;attempt++){
-        if(controller.signal.aborted)return;
+        if(controller.signal.aborted||cancelPendingRef.current===jobId)return;
         const res=await fetch("/api/secretaria/documentos-oficiais/lote/processar",{
           method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({job_id:jobId,escola_id:escolaId}),signal:controller.signal,
         });
         const json=await res.json().catch(()=>null);
         if(!res.ok||!json?.ok)throw new Error(json?.error||"Não foi possível avançar. Retome o mesmo lote.");
-        if(controller.signal.aborted)return;
+        if(controller.signal.aborted||cancelPendingRef.current===jobId)return;
         await loadJobs();
-        if(controller.signal.aborted)return;
+        if(controller.signal.aborted||cancelPendingRef.current===jobId)return;
         if(json.terminal){
           setOptimisticJob(null);
           if(json.status==="SUCCESS")setToast({message:"Lote concluído. O ZIP está disponível.",type:"success"});
+          else if(json.status==="CANCELLED")setToast({message:"Lote cancelado.",type:"success"});
           else if(json.status==="FAILED")setToast({message:"O lote terminou com falhas. Consulte o histórico.",type:"error"});
           return;
         }
+        if(json.status==="CANCEL_REQUESTED"){setToast({message:"Cancelamento solicitado. Aguarde a confirmação do processamento.",type:"success"});return;}
         if(json.busy||typeof json.processed!=="number"||json.processed===previousProcessed){setToast({message:"Já existe uma execução activa. Pode retomar o mesmo lote quando terminar.",type:"error"});return;}
         previousProcessed=json.processed;
       }
       throw new Error("Retome o mesmo lote para continuar.");
     }catch(e){
-      if(!controller.signal.aborted)setToast({message:e instanceof Error?e.message:"Não foi possível avançar. Retome o mesmo lote.",type:"error"});
+      if(!controller.signal.aborted&&cancelPendingRef.current!==jobId)setToast({message:e instanceof Error?e.message:"Não foi possível avançar. Retome o mesmo lote.",type:"error"});
     }finally{
-      if(directRef.current===controller){directRef.current=null;setDirectJob(null);setOptimisticJob(null);void loadJobs();}
+      if(directRef.current===controller){
+        directRef.current=null;
+        if(cancelPendingRef.current===jobId)cancelPendingRef.current=null;
+        setDirectJob(null);setOptimisticJob(null);void loadJobs();
+      }
     }
   };
   const latestJob = jobs[0] ?? null;
@@ -578,8 +585,11 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
 
   const handleCancel = async (jobId: string) => {
     if(!canIssue)return;
-    if(directJob===jobId)directRef.current?.abort();
+    // Stop scheduling future requests but let any in-flight claim settle;
+    // aborting its HTTP connection may leave an item PROCESSING.
+    cancelPendingRef.current=jobId;
     setCancellingJobId(jobId);
+    let confirmed=false;
     try {
       const res = await fetch("/api/secretaria/documentos-oficiais/lote/cancel", {
         method: "POST",
@@ -590,12 +600,16 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       if (!res.ok || !json?.ok) {
         throw new Error(json?.error || "Falha ao cancelar lote");
       }
+      confirmed=true;
       setToast({ message: json.status === "CANCELLED" ? "Lote cancelado." : "Cancelamento solicitado. Aguarde a confirmação do processamento.", type: "success" });
       setOptimisticJob(null);
       loadJobs();
     } catch (e: any) {
       setToast({ message: e?.message || "Falha ao cancelar", type: "error" });
     } finally {
+      // A late error from the active request must not overwrite the accepted
+      // cancellation toast. Its processing loop clears this ref in finally.
+      if((!confirmed||!directRef.current)&&cancelPendingRef.current===jobId)cancelPendingRef.current=null;
       setCancellingJobId(null);
     }
   };
