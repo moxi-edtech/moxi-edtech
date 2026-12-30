@@ -12,6 +12,8 @@ on:
       - 'supabase/ops/tests/fiscal_provider_pg17_*'
       - 'supabase/ops/candidates/fiscal_acquirer_selection_sandbox.sql'
       - 'supabase/ops/candidates/fiscal_acquirer_checkout_sandbox.sql'
+      - 'supabase/ops/candidates/fiscal_provider_admin_sandbox.sql'
+      - 'apps/web/src/components/super-admin/health/FiscalProviderAdminTab.tsx'
       - 'apps/web/src/app/api/secretaria/**'
       - 'apps/web/src/components/secretaria/BalcaoAtendimento.tsx'
       - 'apps/web/src/components/fiscal/AcquirerSelectionField.tsx'
@@ -94,6 +96,9 @@ jobs:
 
       - name: Acquirer checkout atomicity using canonical writers (disposable only)
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_checkout_assert.sql
+
+      - name: Super Admin sandbox control plane and concurrent replay
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_admin_assert.sql
 
   worker:
     name: Provider contract and sandbox worker (unit + PG17 integration)
