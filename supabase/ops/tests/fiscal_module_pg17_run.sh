@@ -31,4 +31,5 @@ psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f supabase/ops/tests/fiscal_module_pg1
 psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f supabase/ops/tests/fiscal_module_pg17_sources_assert.sql
 psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f supabase/ops/tests/financeiro_ledger_estornos_assert.sql
 psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f supabase/ops/tests/financeiro_ledger_cobranca_servico_assert.sql
+psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f supabase/ops/tests/reconcile_ledger_servicos_setembro_assert.sql
 echo "PASS: fiscal module on PostgreSQL $(psql -XAtc 'show server_version')"
