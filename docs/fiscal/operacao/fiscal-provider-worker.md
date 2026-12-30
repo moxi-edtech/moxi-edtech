@@ -78,3 +78,54 @@ e [anexos da AGT](https://portaldoparceiro.minfin.gov.ao/doc-agt/doc-agt/2/anexo
   para propina elegível, não uma cobertura de todo o regime. O próximo gate é implementar
   produtor autenticado/tenant-bound com prova de serviço, não duplicação e elegibilidade,
   obter contrato Ulemo e integrar documentos oficiais, série, validação AGT, NC e contingência.
+
+## Incremento P0 — adquirente fiscal identificado (IRPS, 2026-12-30)
+
+A Lei n.º 12/26, de 29 de Dezembro, art. 47.º n.º 3 e 4, condiciona as deduções
+de educação à documentação electrónica e contempla despesas do titular e dependentes.
+Ver [Diário da República, I Série 246, p. 10322](https://diariodarepublica.gov.ao/dr/i-serie/2026/246/pdf#page=28).
+Isto não faz de todos os bens escolares serviços isentos de IVA nem garante a dedução
+de um documento. A [AGT distingue o adquirente identificado do genérico 999999999](https://portaldoparceiro.minfin.gov.ao/doc-agt/doc-agt/2/servicos/servicos_solicitar_registo.html).
+O NIF de nacionais corresponde ao BI; a AGT também atribui números sequenciais
+(DP 245/21, art. 5.º). Não se assume que um regex comprova a validade cadastral.
+
+### Contrato interno school-m21-v2 (sandbox, sem activação)
+
+- O adquirente é uma pessoa singular doméstica identificada, responsável pela despesa
+  ou aluno que suporta a própria despesa. Nome, NIF não genérico, país AO, referência
+  canónica da pessoa, referência de validação cadastral e papel obrigatórios.
+- Cada linha de propina liga o serviço ao beneficiário (studentPersonReference),
+  à mesma pessoa adquirente (acquirerPersonReference) e à prova da responsabilidade
+  financeira (responsibilityReference). Um documento pode abranger irmãos com o mesmo
+  adquirente; responsáveis diferentes exigem operações distintas, cuja não sobreposição
+  deverá ser provada na admissão. O NIF de um menor nunca é escolhido por omissão.
+- Só nome e NIF chegam ao request do mock; referências de auditoria permanecem no
+  snapshot imutável do outbox. V1 e formato legado continuam legíveis em sandbox,
+  sem promoção implícita a V2, sem reprocessamento. O produtor de pagamentos legado
+  não passa a produzir V2 por esta alteração.
+- As referências são **atestados internos**, não prova verificada pelo parser. Antes
+  de admitir V2 a partir de dados reais, o produtor canónico transaccional tem de
+  resolver empresa/escola, pessoa, vínculo, responsabilidade pelo título específico,
+  NIF activo, identidade, elegibilidade M21 e não duplicação de FT/FR. Um utilizador
+  não pode fornecer essas referências arbitrariamente. Nenhum endpoint foi criado.
+- O mesmo outbox, worker e registo idempotente são reutilizados. Sem novas queries,
+  serviços, dependências, schema, grants, triggers ou jobs; custo do parser linear
+  nas linhas (limite 200). UI e acesso do encarregado: fora do contrato desta etapa.
+- Verificação local: 24/24 testes de foundation/worker (Node 24 com transform-types;
+  extensões de imports adaptadas apenas na cópia temporária). Caso PG17 adicional
+  incluído no workflow existente: snapshot/alteração do NIF em replay/reemissão.
+  PG17, CI completa e homologação do fornecedor não verificados localmente.
+
+### Gates ainda bloqueantes para produção
+
+1. P0: produtor canónico ligado às cobranças, com identidade/adquirente e vínculo
+   por escola confirmados no servidor; validação cadastral e ACL/RLS negativas.
+   A fonte actual de pagamento não comprova se houve factura prévia, adiantamento
+   ou liquidação parcial; não alterar a migração histórica.
+2. P0: séries reconhecidas e numeração, contrato/autorização do fornecedor, comunicação
+   e confirmação AGT, reconciliação durável (mock em memória não é prova de não emissão),
+   contingência, notas de crédito ligadas ao documento original, isolamento de credenciais
+   e exclusividade de emissor. Confirmar contrato técnico da AGT/partner de 2027.
+3. P1: portal e exportação anual de documentos fiscais efectivamente validados, com
+   autorização individual do adquirente, não apenas a relação com o aluno.
+4. Não aplicar migrações nem activar pagamentos/scheduler/fornecedor em produção.
