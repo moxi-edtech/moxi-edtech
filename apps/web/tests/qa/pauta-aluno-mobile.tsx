@@ -1,3 +1,4 @@
+import React from "react";
 import assert from "node:assert/strict";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {createRequire} from "node:module";
@@ -11,6 +12,7 @@ import PautaValidationCard from "../../src/app/documentos/pauta/[publicId]/Pauta
 import type {StudentPautaResult} from "../../src/lib/pedagogico/pauta-aluno-snapshot";
 import type {PublicPautaSummary} from "../../src/lib/pedagogico/pauta-validation";
 
+Object.assign(globalThis,{React});
 async function main(){
  const out=process.argv[2],module=process.env.QR_PLAYWRIGHT_MODULE;
  assert.ok(out&&module);mkdirSync(out,{recursive:true});

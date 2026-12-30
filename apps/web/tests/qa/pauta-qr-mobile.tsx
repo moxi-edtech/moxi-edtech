@@ -1,3 +1,4 @@
+import React from "react";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -9,6 +10,9 @@ import tailwind from "@tailwindcss/postcss";
 import PautaValidationCard from "../../src/app/documentos/pauta/[publicId]/PautaValidationCard";
 import type { PublicPautaResult } from "../../src/lib/pedagogico/public-pauta-validation";
 
+// Next preserves JSX; tsx can lower imported components to classic JSX.
+// Supply React only in this standalone harness, never the application.
+Object.assign(globalThis,{React});
 async function main() {
   const out=process.argv[2];
   const playwrightModule=process.env.QR_PLAYWRIGHT_MODULE;
