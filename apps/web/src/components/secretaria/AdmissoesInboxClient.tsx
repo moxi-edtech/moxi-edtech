@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { createPortal } from 'react-dom'
+import { trazerParaVista } from '@/components/ui/operacao-no-contexto'
 import useSWR from 'swr'
 import {
   Search,
@@ -267,6 +268,11 @@ async function fetchRadar(url: string): Promise<AdmissoesRadarResponse> {
   const json = await res.json()
   if (!res.ok) throw new Error(json?.error || 'Falha ao carregar radar')
   return json
+}
+
+function noSeparadorOuJanela(noSeparador: boolean, conteudo: React.ReactElement) {
+  if (noSeparador) return conteudo
+  return typeof document === 'undefined' ? null : createPortal(conteudo, document.body)
 }
 
 export default function AdmissoesInboxClient({
@@ -640,7 +646,7 @@ export default function AdmissoesInboxClient({
 
     const motivo = await confirm({
       title: 'Rejeitar candidatura',
-      message: 'Por favor, indique o motivo da rejeição. Esta informação será guardada para consulta futura.',
+      message: 'Indique o motivo da rejeição.',
       inputType: 'text',
       placeholder: 'Ex: Falta de documentação obrigatória',
       confirmLabel: 'Rejeitar candidatura',
@@ -1881,8 +1887,8 @@ export default function AdmissoesInboxClient({
         </AnimatePresence>
       </div>
 
-      {/* Portais de diálogo acima do modal do Workspace, sem herdar o seu empilhamento */}
-      {typeof document !== 'undefined' && createPortal(
+      {/* No balcão as operações abrem no separador; na página própria, em janela. */}
+      {noSeparadorOuJanela(inModal,
         <>
       {/* Modal de Promoção em Lote */}
       <AnimatePresence>
@@ -1891,8 +1897,9 @@ export default function AdmissoesInboxClient({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-            onClick={() => setIsBulkPromoteOpen(false)}
+            ref={inModal ? trazerParaVista : undefined}
+            className={inModal ? "mt-4 scroll-mt-4" : "fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"}
+            onClick={inModal ? undefined : () => setIsBulkPromoteOpen(false)}
           >
             <motion.div
               initial={{ scale: 0.96, opacity: 0 }}
@@ -2092,8 +2099,9 @@ export default function AdmissoesInboxClient({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-            onClick={() => setIsPromoteOpen(false)}
+            ref={inModal ? trazerParaVista : undefined}
+            className={inModal ? "mt-4 scroll-mt-4" : "fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"}
+            onClick={inModal ? undefined : () => setIsPromoteOpen(false)}
           >
             <motion.div
               initial={{ scale: 0.96, opacity: 0 }}
@@ -2231,8 +2239,9 @@ export default function AdmissoesInboxClient({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
-            onClick={() => setViewingDoc(null)}
+            ref={inModal ? trazerParaVista : undefined}
+            className={inModal ? "mt-4 scroll-mt-4" : "fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"}
+            onClick={inModal ? undefined : () => setViewingDoc(null)}
           >
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
@@ -2309,7 +2318,8 @@ export default function AdmissoesInboxClient({
       <AnimatePresence>
         {isPendenciasOpen && (
           <motion.div
-            className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+            ref={inModal ? trazerParaVista : undefined}
+            className={inModal ? "mt-4 scroll-mt-4" : "fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -2404,8 +2414,7 @@ export default function AdmissoesInboxClient({
           </motion.div>
         )}
       </AnimatePresence>
-        </>,
-        document.body
+        </>
       )}
 
       {isConversionOpen && <AdmissaoConversionSheet

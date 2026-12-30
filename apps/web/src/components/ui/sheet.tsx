@@ -6,9 +6,12 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { OverlayLayerContext } from "./overlay-layer"
+import { FORMA_NO_CONTEXTO, OperacaoNoContexto, useOperacaoNoContexto } from "./operacao-no-contexto"
 
-const Sheet = SheetPrimitive.Root;
+const Sheet = (props: React.ComponentPropsWithoutRef<typeof SheetPrimitive.Root>) => {
+  const noContexto = React.useContext(OperacaoNoContexto)
+  return <SheetPrimitive.Root {...props} modal={noContexto ? false : props.modal} />
+}
 
 const SheetTrigger = SheetPrimitive.Trigger;
 
@@ -19,18 +22,16 @@ const SheetPortal = SheetPrimitive.Portal;
 const SheetOverlay = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof SheetPrimitive.Overlay>
->(({ className, ...props }, ref) => {
-  const camada = React.useContext(OverlayLayerContext)
-  return <SheetPrimitive.Overlay
+>(({ className, ...props }, ref) => (
+  <SheetPrimitive.Overlay
     className={cn(
       "fixed inset-0 z-50 bg-black/80  data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-      camada,
       className
     )}
     {...props}
     ref={ref}
   />
-});
+));
 SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 
 const sheetVariants = cva(
@@ -61,13 +62,30 @@ interface SheetContentProps
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ side = "right", className, overlayClassName, children, ...props }, ref) => {
-  const camada = React.useContext(OverlayLayerContext)
+>(({ side = "right", className, overlayClassName, children, ...props }, forwardedRef) => {
+  const { noContexto, ref } = useOperacaoNoContexto(forwardedRef)
+  if (noContexto) {
+    return (
+      <SheetPrimitive.Content
+        {...props}
+        ref={ref}
+        role="region"
+        onInteractOutside={(event) => event.preventDefault()}
+        className={cn("p-5", className, FORMA_NO_CONTEXTO)}
+      >
+        {children}
+        <SheetPrimitive.Close className="absolute right-4 top-4 rounded-sm text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <X className="h-4 w-4" />
+          <span className="sr-only">Fechar</span>
+        </SheetPrimitive.Close>
+      </SheetPrimitive.Content>
+    )
+  }
   return <SheetPortal>
     <SheetOverlay className={overlayClassName} />
     <SheetPrimitive.Content
       ref={ref}
-      className={cn(sheetVariants({ side }), camada, className)}
+      className={cn(sheetVariants({ side }), className)}
       {...props}
     >
       {children}

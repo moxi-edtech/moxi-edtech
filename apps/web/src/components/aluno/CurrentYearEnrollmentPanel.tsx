@@ -216,6 +216,7 @@ export function CurrentYearEnrollmentPanel({
                 anoLetivoId={state.matricula.anoLetivoId}
                 canRectifyClass
                 onChanged={refresh}
+                refreshPage={!onChanged}
               />
             </div>
           )}
@@ -264,7 +265,7 @@ export function CurrentYearEnrollmentPanel({
           </p>
           <p className="text-xs text-muted-foreground">
             {state.desistencia
-              ? "Desistência é um estado administrativo, não uma aprovação ou reprovação. Notas, frequência e obrigações financeiras anteriores são preservadas."
+              ? "Não conta como reprovação. As notas, a frequência e as dívidas anteriores mantêm-se."
               : registroAno?.academico.resultadoOficial
                 ? `Resultado académico oficial: ${registroAno.academico.resultadoOficial}.`
                 : "Resultado académico ainda não oficializado no histórico; consulte o fechamento escolar."}

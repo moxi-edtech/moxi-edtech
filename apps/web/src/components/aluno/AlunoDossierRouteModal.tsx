@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 
-import { CAMADA_SOBRE_BALCAO, OverlayLayerContext } from "@/components/ui/overlay-layer";
+import { OperacaoNoContexto } from "@/components/ui/operacao-no-contexto";
 
 type AlunoDossierRouteModalProps = {
   children: React.ReactNode;
@@ -15,7 +15,7 @@ export function AlunoDossierRouteModal({ children }: AlunoDossierRouteModalProps
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      // Um diálogo aberto sobre a ficha trata o seu próprio Escape.
+      // Uma operação aberta na ficha trata o seu próprio Escape.
       if (event.key === "Escape" && !event.defaultPrevented) router.back();
     };
 
@@ -24,7 +24,7 @@ export function AlunoDossierRouteModal({ children }: AlunoDossierRouteModalProps
   }, [router]);
 
   return (
-    <OverlayLayerContext.Provider value={CAMADA_SOBRE_BALCAO}>
+    <OperacaoNoContexto.Provider value>
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-klasse-dark/60 p-2 backdrop-blur-sm sm:p-6"
       role="dialog"
@@ -54,6 +54,6 @@ export function AlunoDossierRouteModal({ children }: AlunoDossierRouteModalProps
         <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
       </div>
     </div>
-    </OverlayLayerContext.Provider>
+    </OperacaoNoContexto.Provider>
   );
 }

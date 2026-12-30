@@ -89,13 +89,19 @@ function servidor(opcoes = {}) {
       if (estado.perderResposta) { estado.perderResposta = false; return route.abort("connectionreset"); }
       return json(r.json, r.status);
     }
+    if (p.endsWith("/reverter")) {
+      const m = estado.mensalidades.find((x) => p.includes(x.id));
+      estado.reversoes = [...(estado.reversoes ?? []), req.postDataJSON().motivo];
+      m.pago = 0;
+      return json({ ok: true });
+    }
     if (p.endsWith("/recibos")) return json({ ok: true, nextOffset: null, nextPaymentOffset: null,
       recibos: estado.pagamentos.filter((x) => x.comRecibo).map((x, i) => ({ id: x.id, label: "Mensalidade", description: "Recibo sintético", amount: x.valor, number: i + 1, emittedAt: "2026-12-30T10:00:00Z" })),
       pagamentos: estado.pagamentos.filter((x) => x.status === "settled").map((x) => ({ id: x.id, registeredAt: "2026-12-30T10:00:00Z", amount: x.valor, kind: "mensalidade" })) });
     if (p.endsWith("/dossier")) {
       const academicOnly = url.searchParams.get("context") === "academic";
       const f = financeiro();
-      const mensalidades = f.mensalidades.map((m) => ({ ...m, saldo: m.valor - m.pago, pago_em: m.pago ? "2026-12-30" : null, pagamento_reversivel_id: null, atrasada: m.ano < 2099 && m.pago < m.valor }));
+      const mensalidades = f.mensalidades.map((m) => ({ ...m, saldo: m.valor - m.pago, pago_em: m.pago ? "2026-12-30" : null, pagamento_reversivel_id: m.pago ? m.id : null, atrasada: m.ano < 2099 && m.pago < m.valor }));
       return json({ ok: true, academicOnly, canReadGrades: false, canReadAttendance: false, servicos: academicOnly ? [] : [
         { id: "s1", pagamento_id: uuid(301), protocolo: "PRT-1", nome: "Declaração", valor: 1500, status: "pendente", estado_label: "Pendente", mensagem_estado: "Aguarda pagamento.", proximo_passo: "Confirmar o pagamento.", data: "2026-12-01", acao: null, servico_codigo: null },
         { id: "s2", pagamento_id: uuid(302), protocolo: "PRT-2", nome: "Cartão", valor: 2000, status: "pago", estado_label: "Pago", mensagem_estado: "Concluído.", proximo_passo: "Nenhum.", data: "2026-10-01", acao: null, servico_codigo: null },
@@ -176,6 +182,12 @@ async function barraSempreAcessivel(ui) {
   await deslizar(0);
   const largura = await ui.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(largura <= 0, "sem deslize horizontal");
+}
+
+/** Nunca há uma janela sobre outra: só o próprio balcão, se abrir em modal. */
+async function semJanelas(ui, maximo) {
+  const abertas = await ui.page.locator('[role="dialog"], [role="alertdialog"], [aria-modal="true"]').count();
+  assert.ok(abertas <= maximo, `janelas abertas: ${abertas}`);
 }
 
 /** O resultado do pagamento está à vista sem o operador ter de deslizar. */
@@ -392,13 +404,14 @@ const cenarios = {
     await ui.fechar();
   },
 
-  async "Matrícula no Pedagógico: operações à frente e ficha no lugar"(v) {
+  async "Matrícula no Pedagógico: operações no próprio separador"(v) {
     for (const superficie of ["pedagogico", "direccao"]) {
       const ui = await abrir(superficie, v);
       await ui.page.getByRole("button", { name: "Matrícula", exact: true }).click();
       for (const nome of ["Alterar turma", "Corrigir classe", "Mudar curso"]) {
         await ui.page.getByRole("button", { name: nome }).click();
-        const dialogo = ui.page.getByRole("dialog", { name: nome, exact: true });
+        const dialogo = ui.page.getByRole("region", { name: nome, exact: true });
+        await semJanelas(ui, superficie === "pedagogico" ? 1 : 0);
         await dialogo.getByLabel("Nova Turma").waitFor();
         await aVista(ui, dialogo.getByRole("heading", { name: nome }));
         await ui.foto(`10-${superficie}-${nome.toLowerCase().replaceAll(" ", "-")}`);
@@ -420,6 +433,52 @@ const cenarios = {
       await ui.foto(`11-${superficie}-actualizada`);
       await ui.fechar();
     }
+  },
+
+  async "listas de turmas trocam a vista, sem janela nem perda"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    await ui.pronto();
+    await ui.item(/Uniforme/).click();
+    const painel = ui.page.locator("#payment-checkout");
+    await painel.evaluate((n) => { n.__marca = true; });
+    for (const sair of ["Escape", "Voltar"]) {
+      await ui.page.getByRole("button", { name: "Listas de turmas" }).click();
+      await ui.page.getByRole("region", { name: "Listas de turmas" }).waitFor();
+      await semJanelas(ui, 1);
+      assert.equal(await painel.isVisible(), false);
+      await ui.foto("12-listas");
+      if (sair === "Escape") await ui.page.keyboard.press("Escape");
+      else await ui.page.getByRole("button", { name: "Voltar ao atendimento" }).click();
+      await painel.waitFor();
+      assert.ok(await painel.evaluate((n) => n.__marca === true), "o atendimento não remonta");
+      assert.match(await painel.innerText(), /Uniforme/);
+    }
+    await ui.fechar();
+  },
+
+  async "reverter na ficha: motivo na linha e releitura só do necessário"(v) {
+    const ui = await abrir("secretaria-modal", v, { bloquearPopups: true });
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.pagarDivida().click();
+    await ui.page.locator("#payment-debt").getByText("Sem mensalidades em atraso.").waitFor();
+    await ui.page.getByRole("button", { name: /^Perfil/ }).click();
+    await ui.page.getByRole("button", { name: /^Financeiro/ }).click();
+    await ui.page.locator("summary", { hasText: "mensalidades" }).first().click();
+    const resumo = ui.page.getByRole("region", { name: "Resumo financeiro" });
+    await resumo.evaluate((n) => { n.__marca = true; });
+    await ui.page.getByRole("button", { name: "Reverter", exact: true }).first().click();
+    await semJanelas(ui, 1);
+    await ui.page.getByLabel("Motivo da reversão").fill("Pagamento no aluno errado");
+    await ui.foto("13-reverter");
+    await ui.page.getByRole("button", { name: "Confirmar reversão" }).click();
+    await resumo.getByText(/10\s?000/).first().waitFor();
+    assert.equal(ui.srv.reversoes.length, 1);
+    assert.ok(await resumo.evaluate((n) => n.__marca === true), "a ficha não remonta");
+    // O separador Pagar, retido, também passa a mostrar a dívida reposta.
+    await ui.page.getByRole("button", { name: /^Pagar/ }).click();
+    await ui.page.getByText(/1 mensalidade[^s].*10\s?000/).first().waitFor();
+    await ui.fechar();
   },
 
   async "fluidez: sem remontar nem recarregar o que já está aberto"(v) {

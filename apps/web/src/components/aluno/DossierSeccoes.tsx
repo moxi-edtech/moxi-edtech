@@ -42,6 +42,8 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
     );
 
   const nascimento = formatDate(p.data_nascimento);
+  // Quem mostra a ficha num balcão relê só a ficha; a página própria refresca-se.
+  const aoAlterar = onNomeChanged ?? (() => router.refresh());
   const nascimentoValue = nascimento === "—" ? null : nascimento;
   const turmaValue = matricula?.turma ?? null;
   const anoLetivoValue = matricula?.ano_letivo ?? null;
@@ -56,7 +58,7 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
             <h3 className="text-sm font-bold text-foreground">Disciplinas da matrícula</h3>
             {canEditCurricular && p.escola_id && matricula?.matricula_id && matricula.is_atual && (
               <CurricularSelectionDialog key={matricula.matricula_id+":"+aluno.curriculo_matricula.revision} selection={aluno.curriculo_matricula} school={p.escola_id} student={aluno.id} enrollment={matricula.matricula_id}
-                onSaved={()=>{router.refresh();onNomeChanged?.();}} />
+                onSaved={aoAlterar} />
             )}
           </div>
           <div className="divide-y divide-border">
@@ -83,7 +85,7 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
               fieldName="nome"
               alunoId={aluno.id}
               alwaysVisible
-              onSuccess={() => { router.refresh(); onNomeChanged?.(); }}
+              onSuccess={aoAlterar}
             />
           ) : renderValue(p.nome)}
         </div>
@@ -186,11 +188,13 @@ function MensalidadeRow({
   canReprint,
   canReverse,
   onMissingRecibo,
+  onAlterado,
 }: {
   m: DossierMensalidade;
   canReprint: boolean;
   canReverse: boolean;
   onMissingRecibo: () => void;
+  onAlterado?: () => void;
 }) {
   const vencimentoLabel = m.vencimento ? formatDate(m.vencimento) : null;
   const { open, days, overdue } = mensalidadeDueState(m);
@@ -223,7 +227,7 @@ function MensalidadeRow({
           </p>
         )}
       </div>
-      <div className="flex flex-wrap justify-end gap-2 md:justify-self-end">
+      <div className="flex flex-wrap justify-end gap-2 has-[form]:col-span-full has-[form]:w-full md:justify-self-end">
         {m.status === "pago" ? (
           <button
             type="button"
@@ -251,6 +255,7 @@ function MensalidadeRow({
             pagamentoId={m.pagamento_reversivel_id}
             label="Reverter"
             compact
+            onRevertido={onAlterado}
           />
         ) : null}
       </div>
@@ -279,13 +284,14 @@ function ServicoRow({ servico }: { servico: AlunoServicoFinanceiro }) {
   );
 }
 
-export function DossierFinanceiroSection({ aluno, role, escolaId, servicos = [], onPagar, recibosRevision = 0 }: {
+export function DossierFinanceiroSection({ aluno, role, escolaId, servicos = [], onPagar, onAlterado, recibosRevision = 0 }: {
   aluno: AlunoNormalizado;
   role: DossierRole;
   escolaId: string;
   servicos?: AlunoServicoFinanceiro[];
   /** Só o balcão operacional o fornece; a autorização continua no servidor. */
   onPagar?: () => void;
+  onAlterado?: () => void;
   /** Muda quando o servidor confirmou novos pagamentos. */
   recibosRevision?: number;
 }) {
@@ -305,6 +311,7 @@ export function DossierFinanceiroSection({ aluno, role, escolaId, servicos = [],
       m={m}
       canReprint={canReprint}
       canReverse={canReverse}
+      onAlterado={onAlterado}
       onMissingRecibo={() =>
         error("Recibo indisponível", "Não existe documento emitido vinculado para esta mensalidade.")
       }

@@ -280,7 +280,7 @@ export function PagamentoDividaModal({
     : numericAmount >= total
       ? `Liquidar saldo · ${money.format(total)}`
       : `Registar pagamento · ${money.format(Number.isFinite(numericAmount) ? numericAmount : 0)}`;
-  const motivo = bloqueado && !submitting ? "A aguardar a confirmação do saldo no servidor." : disabledReason;
+  const motivo = bloqueado && !submitting ? "A aguardar a confirmação do saldo." : disabledReason;
   const voltar = itensGuardados > 0
     ? `Voltar à selecção (${itensGuardados})`
     : "Voltar às cobranças";
@@ -363,7 +363,7 @@ export function PagamentoDividaModal({
         </p>
         <p className="mt-3 text-sm text-foreground">
           {resultado.saldo === "a_confirmar"
-            ? "A confirmar o saldo no servidor…"
+            ? "A confirmar o saldo…"
             : resultado.saldo === "por_confirmar"
               ? "O pagamento está registado, mas o saldo ainda não foi confirmado."
               : total > 0

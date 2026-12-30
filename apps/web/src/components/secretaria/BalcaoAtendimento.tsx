@@ -47,6 +47,7 @@ import { isTipoDocumentoEmitivel } from "@/lib/documentos/printUrl";
 import { abrirParaImpressao } from "@/lib/documentos/emissaoClient";
 import { kwanza } from "@/lib/formatters";
 import { isOverdueRematriculaDebt } from "@/lib/rematricula/debt";
+import { trazerParaVista } from "@/components/ui/operacao-no-contexto";
 import { BalcaoLeituraContext, guardarPartilhada, lerPartilhada } from "@/components/secretaria/command-center/BalcaoLeituraPartilhada";
 import { resolveCheckoutPaymentState } from "@/lib/financeiro/checkout-payment-state";
 import { getBalcaoReceiptPaymentId, resolveBalcaoReceipt, type BalcaoReceiptStatus } from "@/lib/financeiro/balcao-receipt-status";
@@ -2697,8 +2698,8 @@ function BillingWindowRepairPanel({
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-klasse-dark/40 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="billing-window-title">
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-card p-5 shadow-2xl sm:rounded-3xl">
+    <section ref={trazerParaVista} className="mt-4 scroll-mt-4" aria-labelledby="billing-window-title">
+      <div className="w-full rounded-xl border border-border bg-card p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald">Ação de recuperação</p>
@@ -2759,7 +2760,7 @@ function BillingWindowRepairPanel({
           </button>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -3189,7 +3190,7 @@ export default function BalcaoAtendimento({
         <div role={dossier.loadError ? "alert" : "status"} aria-live="polite"
           className="mb-3 flex min-h-9 flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
           {dossier.loadError ? "Falha ao confirmar dados atuais. Operações financeiras indisponíveis." : dossier.loading || refreshingRevision
-            ? "Atualizando dados... As operações aguardam confirmação do servidor." : "Dados financeiros atualizados"}
+            ? "A atualizar os dados…" : "Dados financeiros atualizados"}
           {dossier.lastVerifiedAt ? <time dateTime={dossier.lastVerifiedAt.toISOString()}>
             Última atualização: {dossier.lastVerifiedAt.toLocaleTimeString("pt-PT", {hour:"2-digit",minute:"2-digit",second:"2-digit"})}
           </time> : null}
@@ -3240,7 +3241,7 @@ export default function BalcaoAtendimento({
                 row.escola_id !== escolaId ||
                 currentSnapshot?.aluno_id !== dossier.aluno.id ||
                 currentSnapshot.editable_historical_matricula_id !== row.matricula_id) {
-              error("A pauta histórica precisa de uma matrícula válida e autorização académica. Atualize a situação.");
+              error("Não é possível abrir a pauta deste ano. Atualize a situação do aluno.");
               return;
             }
             setPostAction({ action: "notas", turmaId: row.turma_id,

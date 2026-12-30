@@ -41,6 +41,7 @@ export function CommandCenterStudentDossier({
   onAcademicStudent,
   onAcademicEnrollmentChanged,
   onPagar,
+  onFinanceiroAlterado,
 }: {
   escolaId: string;
   alunoId: string;
@@ -49,6 +50,8 @@ export function CommandCenterStudentDossier({
   academicYearId?: string;
   onAcademicEnrollmentChanged?:()=>void;
   onPagar?: () => void;
+  /** Avisa os restantes separadores; a ficha relê com a nova revisão. */
+  onFinanceiroAlterado?: () => void;
   onAcademicStudent?: (student:{id:string;label:string;subtitle?:string|null})=>void;
 }) {
   const [data, setData] = useState<{
@@ -143,6 +146,7 @@ export function CommandCenterStudentDossier({
   }
 
   const { aluno, servicos } = data;
+  const aoAlterarFinanceiro = onFinanceiroAlterado ?? (() => setRetry((current) => current + 1));
   const notConfirmed = loading || Boolean(error);
   // A restricted session never renders the operational slots, even if a
   // caller supplies a legacy action or a forged query-string tab.
@@ -192,7 +196,7 @@ export function CommandCenterStudentDossier({
               canEditCurricular={!notConfirmed && Boolean(aluno.registo_complementar)}
               onNomeChanged={() => setRetry((current) => current + 1)}
             />
-            {data.canManageBolsa && <BolsaIntegralCard alunoId={alunoId} escolaId={escolaId} />}
+            {data.canManageBolsa && <BolsaIntegralCard alunoId={alunoId} escolaId={escolaId} onChanged={aoAlterarFinanceiro} />}
             <CurrentYearEnrollmentPanel
               alunoId={alunoId}
               escolaId={escolaId}
@@ -203,8 +207,8 @@ export function CommandCenterStudentDossier({
         slotMatricula={<CurrentYearEnrollmentPanel alunoId={alunoId} escolaId={escolaId} onChanged={() => setRetry((current) => current + 1)} />}
         slotFinanceiro={(
           <div className="space-y-4">
-            {data.canManageBolsa && <BolsaIntegralCard alunoId={alunoId} escolaId={escolaId} />}
-            <DossierFinanceiroSection aluno={aluno} role="secretaria" escolaId={escolaId} servicos={servicos} onPagar={onPagar} recibosRevision={lastConfirmedAt?.getTime()} />
+            {data.canManageBolsa && <BolsaIntegralCard alunoId={alunoId} escolaId={escolaId} onChanged={aoAlterarFinanceiro} />}
+            <DossierFinanceiroSection aluno={aluno} role="secretaria" escolaId={escolaId} servicos={servicos} onPagar={onPagar} onAlterado={aoAlterarFinanceiro} recibosRevision={lastConfirmedAt?.getTime()} />
           </div>
         )}
         slotHistorico={<DossierHistoricoSection aluno={aluno} alunoId={alunoId} role="secretaria" escolaId={escolaId} />}
