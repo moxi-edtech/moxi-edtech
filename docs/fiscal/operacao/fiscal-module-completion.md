@@ -1,6 +1,18 @@
 # Conclusão do módulo fiscal — incremento sandbox
 
-Estado: **NO-GO para emissão oficial.** Tudo o que se segue são candidatos SQL e código atrás de flags desligadas. Não houve merge, SQL remoto, deploy, activação nem chamada a fornecedor externo. Parte da auditoria de [2026-12-30](fiscal-end-to-end-audit-2026-12-30.md), sobre a main `3bc55ca82`.
+Estado: **NO-GO para emissão oficial.** O SQL está instalado só em homologação (ver abaixo); o código está atrás de flags desligadas. Em produção não houve merge, SQL fiscal, deploy nem activação. Nenhum fornecedor externo foi chamado. Parte da auditoria de [2026-12-30](fiscal-end-to-end-audit-2026-12-30.md), sobre a main `3bc55ca82`.
+
+## Homologação (2026-12-30)
+
+Com autorização, os dez candidatos foram instalados no projecto de homologação por SQL directo, em três transacções. **Não estão registados em `schema_migrations`**: as versões `20280326000100`–`000400` já lá existem com outro conteúdo. Não repetir a instalação.
+
+- **Igual ao repositório:** 43 funções, 173 colunas, 139 restrições, 51 índices, 16 triggers e as permissões têm a mesma impressão digital da base local de teste.
+- **Pré-requisitos:** pagamento, estorno e livro-razão são iguais aos de produção.
+- **Percurso testado** com utilizadores sintéticos e os papéis `authenticated` e `service_role`, em transacção desfeita: escola sem subscrição, retenção e libertação, emissão simulada, venda com IVA, estorno antes, depois e com resultado incerto, resposta perdida, número repetido, suspensão, portal, emissor único, isolamento de outra escola e relatório que soma com os pagamentos.
+- **Tempo:** 150 vendas seguidas, 6,53 ms sem o módulo e 7,44 ms com ele, por venda; relatório com 310 pagamentos em 9,7 ms. Uma só sessão: não mede carga simultânea.
+- **Estado final:** nenhuma empresa, ligação, subscrição ou pedido. Nenhuma escola está ligada.
+- **Por testar aí:** ecrãs com sessão autenticada, worker da aplicação e carga simultânea. Exigem publicar este ramo na aplicação de homologação.
+- **Efeito conhecido:** a assinatura antiga de `registrar_venda_avulsa` deixou de existir; a venda de artigos da aplicação hoje publicada em homologação falha até esta versão ser publicada. O ecrã está escondido.
 
 ## O que uma escola passa a ter (quando for autorizado)
 
