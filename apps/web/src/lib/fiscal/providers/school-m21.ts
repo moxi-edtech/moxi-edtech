@@ -9,6 +9,7 @@ import type { FiscalIssueRequest } from "./types";
  */
 export const SCHOOL_M21_CONTRACT = "school-m21-v1";
 export const SCHOOL_M21_IRPS_CONTRACT = "school-m21-v2";
+export const SCHOOL_M21_SPONSOR_CONTRACT = "school-m21-v3";
 export const SCHOOL_M21_LEGAL_BASIS = "CIVA_ART12_1_L";
 
 type Row = {
@@ -48,7 +49,8 @@ export function parseSchoolM21Request(row: Row): FiscalIssueRequest | null {
     "contractVersion", "empresaId", "eligibility", "event", "previouslyInvoiced",
     "issueDate", "currency", "customer", "lines", "expectedTotal", "payment",
   ])) return null;
-  const identifiedAcquirer = p.contractVersion === SCHOOL_M21_IRPS_CONTRACT;
+  const sponsorContract = p.contractVersion === SCHOOL_M21_SPONSOR_CONTRACT;
+  const identifiedAcquirer = sponsorContract || p.contractVersion === SCHOOL_M21_IRPS_CONTRACT;
   if ((!identifiedAcquirer && p.contractVersion !== SCHOOL_M21_CONTRACT) || !text(row.empresaId, 128) || p.empresaId !== row.empresaId ||
       !text(row.operationId, 128) || !text(row.idempotencyKey, 200)) return null;
   if (!date(p.issueDate) || p.currency !== "AOA" || p.previouslyInvoiced !== false) return null;
@@ -58,7 +60,9 @@ export function parseSchoolM21Request(row: Row): FiscalIssueRequest | null {
       !text(eligibility.recognitionReference, 200)) return null;
   const customer = p.customer;
   if (!record(customer) || !exactKeys(customer, identifiedAcquirer
-        ? ["name", "nif", "country", "personReference", "identityVerificationReference", "role"]
+        ? (sponsorContract
+          ? ["name", "nif", "country", "partyReference", "identityVerificationReference", "role", "entityKind"]
+          : ["name", "nif", "country", "personReference", "identityVerificationReference", "role"])
         : ["name", "nif"]) || !text(customer.name, 200) ||
       /^consumidor\s+final$/i.test(customer.name) ||
       (customer.nif !== null && (!text(customer.nif, 32) || customer.nif === "999999999"))) return null;
@@ -66,11 +70,17 @@ export function parseSchoolM21Request(row: Row): FiscalIssueRequest | null {
   // that IRPS deduction is guaranteed. The producer must verify the actual NIF,
   // legal responsibility and tenant-scoped enrolment/charge references.
   // Keep v1 readable for existing sandbox snapshots; never upgrade it implicitly.
+  const partyReference = sponsorContract ? customer.partyReference : customer.personReference;
   if (identifiedAcquirer && (
     !text(customer.nif, 32) || !/^[A-Z0-9]+$/.test(customer.nif) || !/\d/.test(customer.nif) ||
     /^(?:0+|9+)$/.test(customer.nif) || customer.country !== "AO" ||
-    !text(customer.personReference, 200) || !text(customer.identityVerificationReference, 200) ||
-    (customer.role !== "responsible_person" && customer.role !== "self")
+    !text(partyReference, 200) || !text(customer.identityVerificationReference, 200) ||
+    (customer.role !== "responsible_person" && customer.role !== "self" &&
+      !(sponsorContract && customer.role === "sponsor")) ||
+    (sponsorContract && (
+      (customer.entityKind !== "person" && customer.entityKind !== "organization") ||
+      (customer.entityKind === "organization" && customer.role !== "sponsor")
+    ))
   )) return null;
   const total = cents(p.expectedTotal);
   if (total === null || total <= BigInt(0) || typeof p.expectedTotal !== "string") return null;
@@ -93,7 +103,7 @@ export function parseSchoolM21Request(row: Row): FiscalIssueRequest | null {
   for (const line of p.lines) {
     if (!record(line) || !exactKeys(line, identifiedAcquirer
           ? ["serviceKind", "serviceReference", "classificationReference", "description", "quantity", "unitPrice",
-              "studentPersonReference", "acquirerPersonReference", "responsibilityReference"]
+              "studentPersonReference", sponsorContract ? "acquirerReference" : "acquirerPersonReference", "responsibilityReference"]
           : ["serviceKind", "serviceReference", "classificationReference", "description", "quantity", "unitPrice"]) ||
         line.serviceKind !== "tuition" || !text(line.serviceReference, 200) ||
         !text(line.classificationReference, 200) || !text(line.description, 500) ||
@@ -101,10 +111,10 @@ export function parseSchoolM21Request(row: Row): FiscalIssueRequest | null {
         typeof line.unitPrice !== "string") return null;
     if (identifiedAcquirer && (
       !text(line.studentPersonReference, 200) || !text(line.responsibilityReference, 200) ||
-      line.acquirerPersonReference !== customer.personReference ||
+      (sponsorContract ? line.acquirerReference : line.acquirerPersonReference) !== partyReference ||
       (customer.role === "self"
-        ? line.studentPersonReference !== customer.personReference
-        : line.studentPersonReference === customer.personReference)
+        ? line.studentPersonReference !== partyReference
+        : line.studentPersonReference === partyReference)
     )) return null;
     const unit = cents(line.unitPrice);
     if (unit === null || unit <= BigInt(0) || serviceRefs.has(line.serviceReference)) return null;
