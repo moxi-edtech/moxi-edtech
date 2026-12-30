@@ -4,7 +4,7 @@ import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
 import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
-import { dispatchPedagogicalDocuments, documentRpcError, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
+import { dispatchPedagogicalDocuments, directQuarterlyTransportAvailable, documentRpcError, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
 import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server"
 import { inngest } from "@/inngest/client"
 import { requireFeature } from "@/lib/plan/requireFeature"
@@ -277,7 +277,7 @@ export async function POST(req: Request) {
       if(error)documentRpcError(error)
       const job=await dispatchPedagogicalDocuments(supabase,escolaId,user.id,data)
       if(job.status==="FAILED")return NextResponse.json({ok:false,error:"Reprocesse o lote anterior.",job_id:job.job_id,code:"REPROCESS_REQUIRED"},{status:409})
-      return NextResponse.json({ok:true,job_id:job.job_id,reused:job.reused??false},{status:202})
+      return NextResponse.json({ok:true,job_id:job.job_id,reused:job.reused??false,direct_process:job.direct_process},{status:202})
     }
     const documentoTipo = resolveDocumentoTipo(parsed.data.tipo)
     const idempotencyKey = parsed.data.tipo === "lista_nominal"
@@ -307,7 +307,7 @@ export async function POST(req: Request) {
           job_id: existingByKey.id, code: "REPROCESS_REQUIRED",
         }, { status: 409 });
       }
-      return NextResponse.json({ ok: true, job_id: existingByKey.id, reused: true }, { status: 202 })
+      return NextResponse.json({ ok: true, job_id: existingByKey.id, reused: true, direct_process: parsed.data.tipo==="trimestral"&&existingByKey.status==="PROCESSING"&&await directQuarterlyTransportAvailable(escolaId,existingByKey.id) }, { status: 202 })
     }
 
     // Uma consulta por pedido (não por hora/poll): protege o plano gratuito.
@@ -396,7 +396,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: itensError.message }, { status: 500 })
     }
 
-    await inngest.send({
+    const directProcess=parsed.data.tipo==="trimestral"&&await directQuarterlyTransportAvailable(escolaId,job.id)
+    if(!directProcess)await inngest.send({
       name: "docs/pautas-lote.requested",
       data: {
         job_id: job.id,
@@ -433,7 +434,7 @@ export async function POST(req: Request) {
       },
     }).catch(() => null)
 
-    return NextResponse.json({ ok: true, job_id: job.id }, { status: 202 })
+    return NextResponse.json({ ok: true, job_id: job.id, direct_process:directProcess }, { status: 202 })
   } catch (e) {
     if(e instanceof PedagogicalDocumentError)return NextResponse.json({ok:false,error:e.message},{status:e.status})
     if (e instanceof CanonicalPeriodReadError) {
