@@ -356,7 +356,8 @@ def smoke(app,perimeter_only):
 
 def upload_failure_summary(app, result):
     """Only report fixed classifications and numeric API codes, never CLI output."""
-    output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout or "")
+    raw = getattr(result, "stdout", None)
+    output = re.sub(r"\x1b\[[0-9;]*m", "", raw if isinstance(raw, str) else "")
     codes = sorted(set(re.findall(r"(?i)\bcode\s*[:=]\s*([0-9]{3,7})\b", output)))[:10]
     statuses = sorted(set(re.findall(r"(?i)\b(?:HTTP(?: status)?|status(?: code)?)\s*[:=]?\s*([45][0-9]{2})\b", output)))[:10]
     categories = {
@@ -411,7 +412,8 @@ def deploy():
             result=subprocess.run(["pnpm","-C","apps/"+app,"exec","cf","workers","versions","create","--prebuilt",
                 "--message",message],cwd=ROOT,env=cli_env,stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,text=True,check=False)
-            require(result.returncode==0, upload_failure_summary(app,result))
+            if result.returncode!=0:
+                raise RuntimeError(upload_failure_summary(app,result))
             uploaded=[]
             for attempt in range(shared.ACTIVATION_ATTEMPTS):
                 versions=cf("/workers/scripts/"+worker+"/versions").get("items",[])
