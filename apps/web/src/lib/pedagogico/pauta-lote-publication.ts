@@ -57,7 +57,7 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
    }
    return result
   }
-  const snapshot=tipo==="trimestral" ? officialQuarterlySnapshot(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:markedDocumentClient??authorityClient??null})) : null
+  const snapshot=tipo==="trimestral" ? officialQuarterlySnapshot(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:authorityClient??markedDocumentClient??null,markedDocumentBatchScope:authorityClient?{jobId,periodId,actorId,token}:undefined})) : null
   const pdf=snapshot ? await renderPautaGeralBuffer(snapshot)
     : await renderPautaAnualBuffer(await buildPautaAnualPayload({supabase,escolaId,turmaId,loadSelections}))
   if(pdf.length<800)throw new Error("DOCUMENT_BATCH_ARTIFACT_INVALID")
