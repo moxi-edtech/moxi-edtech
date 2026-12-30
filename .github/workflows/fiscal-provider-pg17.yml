@@ -19,6 +19,8 @@ on:
       - 'apps/web/tests/fixtures/financeiro-ledger-producao.sql'
       - 'supabase/ops/reconcile_ledger_estornos.sql'
       - 'supabase/ops/tests/financeiro_ledger_estornos_assert.sql'
+      - 'supabase/ops/candidates/financeiro_ledger_cobranca_servico.sql'
+      - 'supabase/ops/tests/financeiro_ledger_cobranca_servico_assert.sql'
       - 'apps/web/src/app/api/financeiro/itens/**'
       - 'apps/web/src/lib/financeiro/venda-item.ts'
       - 'apps/web/src/inngest/functions/fiscal-*.ts'
