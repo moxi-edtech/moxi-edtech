@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { OperacaoNoContexto } from "@/components/ui/operacao-no-contexto";
 
 type ModalShellProps = {
   open: boolean;
@@ -45,6 +46,7 @@ export function ModalShell({
   keyboardActions,
   onRestoreFocus,
 }: ModalShellProps) {
+  const noContexto=useContext(OperacaoNoContexto);
   const scrollRef=useRef<HTMLDivElement>(null);
   const [viewport,setViewport]=useState<{height:number;top:number;keyboard:boolean}|null>(null);
   useEffect(()=>{
@@ -148,7 +150,7 @@ export function ModalShell({
         onEscapeKeyDown={(event) => {
           if (closeDisabled) { event.preventDefault(); return; }
           // Escape from the nested Balcão must be handled by its draft-aware close guard.
-          if ((event.target as HTMLElement | null)?.closest?.("[data-balcao-workspace-modal]")) {
+          if (!noContexto && (event.target as HTMLElement | null)?.closest?.("[data-balcao-workspace-modal]")) {
             event.preventDefault();
           }
         }}
@@ -158,11 +160,15 @@ export function ModalShell({
       >
         <section
           className={[
-            "flex w-full max-h-full min-h-0 flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-xl",
+            "flex w-full min-h-0 flex-col gap-0 text-foreground",
+            // No balcão a moldura é a do separador.
+            noContexto ? "" : [
+            "max-h-full overflow-hidden rounded-2xl border border-border bg-card shadow-xl",
             mobileFullscreen ? "max-sm:h-full max-sm:rounded-none max-sm:border-0" : "",
             size === "workspace" ? "h-full max-w-none" : size === "wide" ? "max-w-7xl" : "max-w-3xl",
             presentation === "drawer" ? "h-full rounded-none border-y-0 border-r-0" : "",
             surfaceClassName ?? "",
+            ].join(" "),
           ].join(" ")}
         >
           <div className={mobileFullscreen?"flex shrink-0 items-start justify-between gap-2 border-b border-border px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:gap-4 sm:px-6 sm:py-4":"flex shrink-0 items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-6"}>

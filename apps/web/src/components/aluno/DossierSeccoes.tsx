@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { CheckCircle2, FileText, TrendingDown, Wallet, Printer } from "lucide-react";
+import { CheckCircle2, FileText, Wallet, Printer } from "lucide-react";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { formatDate, formatKwanza, monthName } from "@/lib/formatters";
 import { competenceLabel } from "@/lib/financeiro/payment-priority";
@@ -42,6 +42,8 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
     );
 
   const nascimento = formatDate(p.data_nascimento);
+  // Quem mostra a ficha num balcão relê só a ficha; a página própria refresca-se.
+  const aoAlterar = onNomeChanged ?? (() => router.refresh());
   const nascimentoValue = nascimento === "—" ? null : nascimento;
   const turmaValue = matricula?.turma ?? null;
   const anoLetivoValue = matricula?.ano_letivo ?? null;
@@ -56,7 +58,7 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
             <h3 className="text-sm font-bold text-foreground">Disciplinas da matrícula</h3>
             {canEditCurricular && p.escola_id && matricula?.matricula_id && matricula.is_atual && (
               <CurricularSelectionDialog key={matricula.matricula_id+":"+aluno.curriculo_matricula.revision} selection={aluno.curriculo_matricula} school={p.escola_id} student={aluno.id} enrollment={matricula.matricula_id}
-                onSaved={()=>{router.refresh();onNomeChanged?.();}} />
+                onSaved={aoAlterar} />
             )}
           </div>
           <div className="divide-y divide-border">
@@ -83,7 +85,7 @@ export function DossierPerfilSection({ aluno, canEditNome = false, onNomeChanged
               fieldName="nome"
               alunoId={aluno.id}
               alwaysVisible
-              onSuccess={() => { router.refresh(); onNomeChanged?.(); }}
+              onSuccess={aoAlterar}
             />
           ) : renderValue(p.nome)}
         </div>
@@ -186,11 +188,13 @@ function MensalidadeRow({
   canReprint,
   canReverse,
   onMissingRecibo,
+  onAlterado,
 }: {
   m: DossierMensalidade;
   canReprint: boolean;
   canReverse: boolean;
   onMissingRecibo: () => void;
+  onAlterado?: () => void;
 }) {
   const vencimentoLabel = m.vencimento ? formatDate(m.vencimento) : null;
   const { open, days, overdue } = mensalidadeDueState(m);
@@ -200,7 +204,7 @@ function MensalidadeRow({
   const pagamentoLabel = m.status === "pago" && m.pago_em ? formatDate(m.pago_em) : null;
 
   return (
-      <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_auto] md:items-center">
+      <div className="grid grid-cols-2 items-center gap-x-3 gap-y-2 rounded-xl border border-border px-3 py-2.5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_auto]">
       <div>
         <p className="font-semibold text-foreground capitalize">
           {monthName(m.mes)} {m.ano}
@@ -215,7 +219,7 @@ function MensalidadeRow({
           <p className="text-xs text-rose-600">Saldo pendente: {formatKwanza(m.saldo)}</p>
         )}
       </div>
-      <div className="md:justify-self-end text-right">
+      <div className="md:justify-self-end md:text-right">
         <StatusPill status={m.status} variant="financeiro" size="xs" />
         {vencimentoInfo && (
           <p className={`mt-1 text-[10px] font-semibold ${overdue ? "text-rose-600" : "text-muted-foreground"}`}>
@@ -223,7 +227,7 @@ function MensalidadeRow({
           </p>
         )}
       </div>
-      <div className="flex flex-wrap justify-end gap-2 md:justify-self-end">
+      <div className="flex flex-wrap justify-end gap-2 has-[form]:col-span-full has-[form]:w-full md:justify-self-end">
         {m.status === "pago" ? (
           <button
             type="button"
@@ -251,6 +255,7 @@ function MensalidadeRow({
             pagamentoId={m.pagamento_reversivel_id}
             label="Reverter"
             compact
+            onRevertido={onAlterado}
           />
         ) : null}
       </div>
@@ -258,110 +263,126 @@ function MensalidadeRow({
   );
 }
 
-export function DossierFinanceiroSection({ aluno, role, escolaId, servicos = [] }: { aluno: AlunoNormalizado; role: DossierRole; escolaId: string; servicos?: AlunoServicoFinanceiro[] }) {
+/** Serviços já resolvidos não competem com o que ainda precisa de acção. */
+const SERVICO_RESOLVIDO = new Set<AlunoServicoFinanceiro["status"]>(["pago", "aprovado", "cancelado"]);
+
+function ServicoRow({ servico }: { servico: AlunoServicoFinanceiro }) {
+  const resolvido = SERVICO_RESOLVIDO.has(servico.status);
+  return (
+    <div className="flex items-start justify-between gap-3 py-2.5">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-foreground">{servico.nome}</p>
+        <p className="text-xs text-muted-foreground">{formatDate(servico.data)} · Protocolo: {servico.protocolo}</p>
+        {!resolvido && <p className="mt-1 text-xs text-muted-foreground">{servico.mensagem_estado}</p>}
+        {!resolvido && <p className="mt-1 text-xs font-medium text-foreground">Próximo passo: {servico.proximo_passo}</p>}
+      </div>
+      <div className="shrink-0 text-right">
+        <p className="text-sm font-bold text-foreground">{formatKwanza(servico.valor)}</p>
+        <StatusPill status={servico.estado_label} variant="financeiro" size="xs" />
+      </div>
+    </div>
+  );
+}
+
+export function DossierFinanceiroSection({ aluno, role, escolaId, servicos = [], onPagar, onAlterado, recibosRevision = 0 }: {
+  aluno: AlunoNormalizado;
+  role: DossierRole;
+  escolaId: string;
+  servicos?: AlunoServicoFinanceiro[];
+  /** Só o balcão operacional o fornece; a autorização continua no servidor. */
+  onPagar?: () => void;
+  onAlterado?: () => void;
+  /** Muda quando o servidor confirmou novos pagamentos. */
+  recibosRevision?: number;
+}) {
   const { error } = useToast();
   const canReprint = role === "secretaria" || role === "admin";
   const canReverse = role === "secretaria";
   const f = aluno.financeiro;
   const atrasado = f.situacao === "inadimplente";
+  const vencidas = f.mensalidades.filter((m) => mensalidadeDueState(m).overdue);
+  const vencidasIds = new Set(vencidas.map((m) => m.id));
+  const restantes = f.mensalidades.filter((m) => !vencidasIds.has(m.id));
+  const servicosPendentes = servicos.filter((servico) => !SERVICO_RESOLVIDO.has(servico.status));
+  const servicosResolvidos = servicos.filter((servico) => SERVICO_RESOLVIDO.has(servico.status));
+  const linha = (m: DossierMensalidade) => (
+    <MensalidadeRow
+      key={m.id}
+      m={m}
+      canReprint={canReprint}
+      canReverse={canReverse}
+      onAlterado={onAlterado}
+      onMissingRecibo={() =>
+        error("Recibo indisponível", "Não existe documento emitido vinculado para esta mensalidade.")
+      }
+    />
+  );
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-border bg-card p-4">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
-          Resumo financeiro
-        </p>
-        <div className="grid gap-3 md:grid-cols-2">
-          <div className={`rounded-2xl border p-4 shadow-sm ${atrasado ? "bg-rose-50 border-rose-100" : "bg-muted border-border"}`}>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Em atraso</p>
-            <p className={`mt-1 text-2xl font-bold ${atrasado ? "text-rose-600" : "text-foreground"}`}>
-              {formatKwanza(f.total_em_atraso)}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">Valores com cobrança pendente.</p>
-          </div>
-          <div className="rounded-2xl border border-klasse-green/20 bg-klasse-green/5 p-4 shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Total pago</p>
-            <p className="mt-1 text-2xl font-bold text-klasse-green dark:text-emerald-300">{formatKwanza(f.total_pago)}</p>
-            <p className="text-xs text-klasse-green/80 dark:text-emerald-300 mt-1">Resumo de pagamentos.</p>
-          </div>
+    <div className="space-y-3">
+      <section aria-label="Resumo financeiro" className="flex flex-wrap items-center gap-x-8 gap-y-3 rounded-xl border border-border bg-card px-4 py-3">
+        <div>
+          <p className="text-xs text-muted-foreground">Em atraso</p>
+          <p className={`text-xl font-bold ${atrasado ? "text-rose-600" : "text-foreground"}`}>{formatKwanza(f.total_em_atraso)}</p>
         </div>
-      </div>
+        <div>
+          <p className="text-xs text-muted-foreground">Total pago</p>
+          <p className="text-xl font-bold text-foreground">{formatKwanza(f.total_pago)}</p>
+        </div>
+        {onPagar && f.mensalidades_pendentes.length > 0 && (
+          <button type="button" onClick={onPagar}
+            className="ml-auto inline-flex min-h-11 items-center rounded-xl bg-klasse-gold px-4 text-sm font-bold text-klasse-gold-900 hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 max-sm:w-full max-sm:justify-center">
+            {atrasado ? "Regularizar em Pagamentos" : "Abrir Pagamentos"}
+          </button>
+        )}
+      </section>
 
-      <div className="rounded-2xl border border-border bg-card p-4">
-        <p className="mb-3 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-          Serviços e emolumentos
-        </p>
-        {servicos.length ? (
-          <div className="space-y-2">
-            {servicos.map((servico) => (
-              <div key={servico.id}>
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
-                <div>
-                  <p className="text-sm font-semibold text-foreground">{servico.nome}</p>
-                  <p className="text-[10px] text-muted-foreground">{formatDate(servico.data)}</p>
-                  <p className="mt-1 text-[10px] text-muted-foreground">Protocolo: {servico.protocolo}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-bold text-foreground">{formatKwanza(servico.valor)}</p>
-                  <StatusPill status={servico.estado_label} variant="financeiro" size="xs" />
-                </div>
-                </div>
-                <div className="rounded-xl bg-muted px-3 py-2 text-[11px] text-muted-foreground">
-                <p className="font-semibold text-foreground">{servico.estado_label}</p>
-                <p>{servico.mensagem_estado}</p>
-                <p className="mt-1 font-medium text-foreground">Próximo passo: {servico.proximo_passo}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="rounded-xl border border-border bg-muted px-4 py-5 text-center text-sm text-muted-foreground">
-            Nenhum serviço registado.
+      <section aria-label="Pendências" className="rounded-xl border border-border bg-card p-4">
+        <h3 className="text-sm font-semibold text-foreground">
+          Pendências{vencidas.length + servicosPendentes.length > 0 ? ` (${vencidas.length + servicosPendentes.length})` : ""}
+        </h3>
+        {vencidas.length + servicosPendentes.length === 0 ? (
+          <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+            {atrasado
+              ? "Há um saldo em atraso sem mensalidade identificada. Confirme em Pagamentos."
+              : <><CheckCircle2 className="h-4 w-4 shrink-0 text-emerald" aria-hidden="true" /> Sem mensalidades vencidas nem serviços por resolver.</>}
           </p>
-        )}
-      </div>
-
-        <div className="rounded-2xl border border-border bg-card p-4">
-        {f.situacao === "em_dia" ? (
-          <div className="rounded-xl border border-klasse-green/20 bg-klasse-green/5 p-3 text-xs text-klasse-green dark:text-emerald-300">
-            <CheckCircle2 size={14} className="inline mr-1" /> Situação regular
-          </div>
         ) : (
-          <div className="rounded-xl border border-rose-100 bg-rose-50 p-3 text-xs text-rose-600">
-            <TrendingDown size={14} className="inline mr-1" /> {f.mensalidades_atrasadas.length} mensalidades em atraso
+          <div className="mt-3 space-y-2">
+            {vencidas.map(linha)}
+            {servicosPendentes.length > 0 && (
+              <div className="divide-y divide-border">
+                {servicosPendentes.map((servico) => <ServicoRow key={servico.id} servico={servico} />)}
+              </div>
+            )}
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="rounded-2xl border border-border bg-card p-4">
-        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3">
-          Mensalidades
+      {canReprint && (
+        <StudentReceiptHistory key={escolaId + ":" + aluno.id + ":" + recibosRevision} alunoId={aluno.id} escolaId={escolaId} />
+      )}
+
+      {f.mensalidades.length === 0 ? (
+        <p className="flex items-center gap-2 rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
+          <Wallet className="h-4 w-4 shrink-0" aria-hidden="true" /> Sem cobranças de mensalidades.
         </p>
-        {f.mensalidades.length ? (
-          <div className="space-y-2">
-            <div className="hidden md:grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_auto] text-[10px] font-bold uppercase tracking-widest text-muted-foreground px-3">
-              <span>Mês</span>
-              <span className="text-right">Valor</span>
-              <span className="text-right">Estado</span>
-              <span className="text-right">Ação</span>
-            </div>
-            {f.mensalidades.map((m) => (
-              <MensalidadeRow
-                key={m.id}
-                m={m}
-                canReprint={canReprint}
-                canReverse={canReverse}
-                onMissingRecibo={() =>
-                  error("Recibo indisponível", "Não existe documento emitido vinculado para esta mensalidade.")
-                }
-              />
-            ))}
+      ) : restantes.length > 0 && (
+        <details className="rounded-xl border border-border bg-card p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-foreground">
+            {vencidas.length > 0 ? "Outras mensalidades" : "Mensalidades"} ({restantes.length})
+          </summary>
+          <div className="mt-3 space-y-2">{restantes.map(linha)}</div>
+        </details>
+      )}
+
+      {servicosResolvidos.length > 0 && (
+        <details className="rounded-xl border border-border bg-card p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-foreground">Serviços e emolumentos ({servicosResolvidos.length})</summary>
+          <div className="mt-2 divide-y divide-border">
+            {servicosResolvidos.map((servico) => <ServicoRow key={servico.id} servico={servico} />)}
           </div>
-        ) : (
-          <div className="rounded-xl border border-border bg-muted px-4 py-6 text-center text-sm text-muted-foreground">
-            <Wallet className="mx-auto mb-2" />Sem cobranças.
-          </div>
-        )}
-      </div>
+        </details>
+      )}
       {!!f.competencias_legadas?.length && (
         <details className="rounded-xl border border-border bg-card p-4">
           <summary className="cursor-pointer text-sm font-semibold text-foreground">Registos anteriores ao KLASSE ({f.competencias_legadas.length})</summary>
@@ -370,9 +391,6 @@ export function DossierFinanceiroSection({ aluno, role, escolaId, servicos = [] 
             {f.competencias_legadas.map(mes => <div key={mes} className="flex items-center justify-between gap-2 py-2 text-sm"><span>{competenceLabel(mes)}</span><span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">Registo legado</span></div>)}
           </div>
         </details>
-      )}
-      {canReprint && (
-        <StudentReceiptHistory key={escolaId + ":" + aluno.id} alunoId={aluno.id} escolaId={escolaId} />
       )}
     </div>
   );

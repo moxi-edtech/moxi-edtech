@@ -3,6 +3,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
+import { requireRoleInSchool } from '@/lib/authz';
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +20,13 @@ export async function GET(request: Request) {
     if (!escolaId) {
       return NextResponse.json({ error: 'Escola não identificada' }, { status: 403 });
     }
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase,
+      escolaId,
+      roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP, 'diretor'],
+    });
+    if (roleError) return roleError;
 
     const { searchParams } = new URL(request.url);
     const statusFilter = searchParams.get('status') || 'pendente'; // Default to pending

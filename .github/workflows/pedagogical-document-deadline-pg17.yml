@@ -1,0 +1,35 @@
+name: Pedagogical document grade deadline PG17
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/pedagogical_document_grade_deadline_*.sql'
+      - 'supabase/ops/tests/pedagogical_document_deadline_*.sql'
+      - '.github/workflows/pedagogical-document-deadline-pg17.yml'
+permissions:
+  contents: read
+jobs:
+  exact-contract:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGURL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exact baseline, increment, permissions, calendar and rollback
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_document_deadline_fixture.sql
+          psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_document_deadline_baseline.sql
+          psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_document_grade_deadline_fix.sql
+          psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/pedagogical_document_deadline_assertions.sql
+          psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pedagogical_document_grade_deadline_rollback.sql

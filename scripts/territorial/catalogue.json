@@ -1,0 +1,2073 @@
+{
+  "law": "8/25",
+  "lawDate": "2025-09-16",
+  "source": "https://www.angolex.com/paginas/leis/lei-sobre-a-codificacao-das-unidades-territoriais-8a-25a.html",
+  "sourceNote": "Transcrição dos municípios do anexo (Angolex, leitura 2026-12-19); confrontar com Diário da República antes de certificar designações.",
+  "sourceSha256": "abbb90d4b55efd4fbc71bc4e4017ce5ec8365f36552607833756074ec50ed4a8",
+  "certified": false,
+  "provinces": [
+    {
+      "code": "AOCDA01",
+      "name": "Cabinda",
+      "municipalities": 10
+    },
+    {
+      "code": "AOZRE02",
+      "name": "Zaire",
+      "municipalities": 11
+    },
+    {
+      "code": "AOUGE03",
+      "name": "Uíge",
+      "municipalities": 23
+    },
+    {
+      "code": "AOBGO04",
+      "name": "Bengo",
+      "municipalities": 12
+    },
+    {
+      "code": "AOLDA05",
+      "name": "Luanda",
+      "municipalities": 16
+    },
+    {
+      "code": "AOIBE06",
+      "name": "Icolo e Bengo",
+      "municipalities": 7
+    },
+    {
+      "code": "AOCNO07",
+      "name": "Cuanza Norte",
+      "municipalities": 17
+    },
+    {
+      "code": "AOCSU08",
+      "name": "Cuanza Sul",
+      "municipalities": 24
+    },
+    {
+      "code": "AOMJE09",
+      "name": "Malanje",
+      "municipalities": 27
+    },
+    {
+      "code": "AOLNO10",
+      "name": "Lunda Norte",
+      "municipalities": 19
+    },
+    {
+      "code": "AOLSU11",
+      "name": "Lunda Sul",
+      "municipalities": 14
+    },
+    {
+      "code": "AOMCO12",
+      "name": "Moxico",
+      "municipalities": 12
+    },
+    {
+      "code": "AOMLE13",
+      "name": "Moxico Leste",
+      "municipalities": 9
+    },
+    {
+      "code": "AOBIE14",
+      "name": "Bié",
+      "municipalities": 19
+    },
+    {
+      "code": "AOHBO15",
+      "name": "Huambo",
+      "municipalities": 17
+    },
+    {
+      "code": "AOBLA16",
+      "name": "Benguela",
+      "municipalities": 23
+    },
+    {
+      "code": "AONBE17",
+      "name": "Namibe",
+      "municipalities": 9
+    },
+    {
+      "code": "AOHLA18",
+      "name": "Huíla",
+      "municipalities": 23
+    },
+    {
+      "code": "AOCNE19",
+      "name": "Cunene",
+      "municipalities": 14
+    },
+    {
+      "code": "AOCGO20",
+      "name": "Cubango",
+      "municipalities": 11
+    },
+    {
+      "code": "AOCDO21",
+      "name": "Cuando",
+      "municipalities": 9
+    }
+  ],
+  "municipalities": [
+    {
+      "code": "AOCDA0101",
+      "provinceCode": "AOCDA01",
+      "province": "Cabinda",
+      "municipality": "Cabinda"
+    },
+    {
+      "code": "AOCDA0102",
+      "provinceCode": "AOCDA01",
+      "province": "Cabinda",
+      "municipality": "Cacongo"
+    },
+    {
+      "code": "AOCDA0103",
+      "provinceCode": "AOCDA01",
+      "province": "Cabinda",
+      "municipality": "Buco Zau"
+    },
+    {
+      "code": "AOCDA0104",
+      "provinceCode": "AOCDA01",
+      "province": "Cabinda",
+      "municipality": "Belize"
+    },
+    {
+      "code": "AOCDA0105",
+      "provinceCode": "AOCDA01",
+      "province": "Cabinda",
+      "municipality": "Miconje"
+    },
+    {
+      "code": "AOCDA0106",
+      "provinceCode": "AOCDA01",
+      "province": "Cabinda",
+      "municipality": "Massabi"
+    },
+    {
+      "code": "AOCDA0107",
+      "provinceCode": "AOCDA01",
+      "province": "Cabinda",
+      "municipality": "Necuto"
+    },
+    {
+      "code": "AOCDA0108",
+      "provinceCode": "AOCDA01",
+      "province": "Cabinda",
+      "municipality": "Tando Zinze"
+    },
+    {
+      "code": "AOCDA0109",
+      "provinceCode": "AOCDA01",
+      "province": "Cabinda",
+      "municipality": "Liambo"
+    },
+    {
+      "code": "AOCDA0110",
+      "provinceCode": "AOCDA01",
+      "province": "Cabinda",
+      "municipality": "Ngoio"
+    },
+    {
+      "code": "AOZRE0201",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Soyo"
+    },
+    {
+      "code": "AOZRE0202",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Mbanza Kongo"
+    },
+    {
+      "code": "AOZRE0203",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Nzeto"
+    },
+    {
+      "code": "AOZRE0204",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Tomboco"
+    },
+    {
+      "code": "AOZRE0205",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Cuimba"
+    },
+    {
+      "code": "AOZRE0206",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Nóqui"
+    },
+    {
+      "code": "AOZRE0207",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Luvo"
+    },
+    {
+      "code": "AOZRE0208",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Lufico"
+    },
+    {
+      "code": "AOZRE0209",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Quêlo"
+    },
+    {
+      "code": "AOZRE0210",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Serra de Canda"
+    },
+    {
+      "code": "AOZRE0211",
+      "provinceCode": "AOZRE02",
+      "province": "Zaire",
+      "municipality": "Quindeje"
+    },
+    {
+      "code": "AOUGE0301",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Dange Quitexe"
+    },
+    {
+      "code": "AOUGE0302",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Bungo"
+    },
+    {
+      "code": "AOUGE0303",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Ambuíla"
+    },
+    {
+      "code": "AOUGE0304",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Negage"
+    },
+    {
+      "code": "AOUGE0305",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Puri"
+    },
+    {
+      "code": "AOUGE0306",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Maquela do Zombo"
+    },
+    {
+      "code": "AOUGE0307",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Damba"
+    },
+    {
+      "code": "AOUGE0308",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Sanza Pombo"
+    },
+    {
+      "code": "AOUGE0309",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Bembe"
+    },
+    {
+      "code": "AOUGE0310",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Milunga"
+    },
+    {
+      "code": "AOUGE0311",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Songo"
+    },
+    {
+      "code": "AOUGE0312",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Quimbele"
+    },
+    {
+      "code": "AOUGE0313",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Cangola"
+    },
+    {
+      "code": "AOUGE0314",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Uíge"
+    },
+    {
+      "code": "AOUGE0315",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Mucaba"
+    },
+    {
+      "code": "AOUGE0316",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Nova Esperança"
+    },
+    {
+      "code": "AOUGE0317",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Sacandica"
+    },
+    {
+      "code": "AOUGE0318",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Nsosso"
+    },
+    {
+      "code": "AOUGE0319",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Lucunga"
+    },
+    {
+      "code": "AOUGE0320",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Quipedro"
+    },
+    {
+      "code": "AOUGE0321",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Massau"
+    },
+    {
+      "code": "AOUGE0322",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Vista Alegre"
+    },
+    {
+      "code": "AOUGE0323",
+      "provinceCode": "AOUGE03",
+      "province": "Uíge",
+      "municipality": "Alto Zaza"
+    },
+    {
+      "code": "AOBGO0401",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Dande"
+    },
+    {
+      "code": "AOBGO0402",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Quibaxe"
+    },
+    {
+      "code": "AOBGO0403",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Muxaluando"
+    },
+    {
+      "code": "AOBGO0404",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Bula Atumba"
+    },
+    {
+      "code": "AOBGO0405",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Ambriz"
+    },
+    {
+      "code": "AOBGO0406",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Pango Aluquém"
+    },
+    {
+      "code": "AOBGO0407",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Barra do Dande"
+    },
+    {
+      "code": "AOBGO0408",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Piri"
+    },
+    {
+      "code": "AOBGO0409",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Quicunzo"
+    },
+    {
+      "code": "AOBGO0410",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Nambuangongo"
+    },
+    {
+      "code": "AOBGO0411",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Úcua"
+    },
+    {
+      "code": "AOBGO0412",
+      "provinceCode": "AOBGO04",
+      "province": "Bengo",
+      "municipality": "Panguila"
+    },
+    {
+      "code": "AOLDA0501",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Ingombota"
+    },
+    {
+      "code": "AOLDA0502",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Cacuaco"
+    },
+    {
+      "code": "AOLDA0503",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Cazenga"
+    },
+    {
+      "code": "AOLDA0504",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Viana"
+    },
+    {
+      "code": "AOLDA0505",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Belas"
+    },
+    {
+      "code": "AOLDA0506",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Kilamba Kiaxi"
+    },
+    {
+      "code": "AOLDA0507",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Talatona"
+    },
+    {
+      "code": "AOLDA0508",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Mussulo"
+    },
+    {
+      "code": "AOLDA0509",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Sambizanga"
+    },
+    {
+      "code": "AOLDA0510",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Rangel"
+    },
+    {
+      "code": "AOLDA0511",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Maianga"
+    },
+    {
+      "code": "AOLDA0512",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Samba"
+    },
+    {
+      "code": "AOLDA0513",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Camama"
+    },
+    {
+      "code": "AOLDA0514",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Mulenvos"
+    },
+    {
+      "code": "AOLDA0515",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Kilamba"
+    },
+    {
+      "code": "AOLDA0516",
+      "provinceCode": "AOLDA05",
+      "province": "Luanda",
+      "municipality": "Hoji ya Henda"
+    },
+    {
+      "code": "AOIBE0601",
+      "provinceCode": "AOIBE06",
+      "province": "Icolo e Bengo",
+      "municipality": "Catete"
+    },
+    {
+      "code": "AOIBE0602",
+      "provinceCode": "AOIBE06",
+      "province": "Icolo e Bengo",
+      "municipality": "Quiçama"
+    },
+    {
+      "code": "AOIBE0603",
+      "provinceCode": "AOIBE06",
+      "province": "Icolo e Bengo",
+      "municipality": "Calumbo"
+    },
+    {
+      "code": "AOIBE0604",
+      "provinceCode": "AOIBE06",
+      "province": "Icolo e Bengo",
+      "municipality": "Cabiri"
+    },
+    {
+      "code": "AOIBE0605",
+      "provinceCode": "AOIBE06",
+      "province": "Icolo e Bengo",
+      "municipality": "Cabo Ledo"
+    },
+    {
+      "code": "AOIBE0606",
+      "provinceCode": "AOIBE06",
+      "province": "Icolo e Bengo",
+      "municipality": "Bom Jesus"
+    },
+    {
+      "code": "AOIBE0607",
+      "provinceCode": "AOIBE06",
+      "province": "Icolo e Bengo",
+      "municipality": "Sequele"
+    },
+    {
+      "code": "AOCNO0701",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Cazengo"
+    },
+    {
+      "code": "AOCNO0702",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Golungo Alto"
+    },
+    {
+      "code": "AOCNO0703",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Cambambe"
+    },
+    {
+      "code": "AOCNO0704",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Samba Cajú"
+    },
+    {
+      "code": "AOCNO0705",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Ambaca"
+    },
+    {
+      "code": "AOCNO0706",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Lucala"
+    },
+    {
+      "code": "AOCNO0707",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Banga"
+    },
+    {
+      "code": "AOCNO0708",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Bolongongo"
+    },
+    {
+      "code": "AOCNO0709",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Quiculungo"
+    },
+    {
+      "code": "AOCNO0710",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Ngonguembo"
+    },
+    {
+      "code": "AOCNO0711",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Massangano"
+    },
+    {
+      "code": "AOCNO0712",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Cêrca"
+    },
+    {
+      "code": "AOCNO0713",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Tango"
+    },
+    {
+      "code": "AOCNO0714",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Terreiro"
+    },
+    {
+      "code": "AOCNO0715",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Aldeia Nova"
+    },
+    {
+      "code": "AOCNO0716",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Caculo Cabaça"
+    },
+    {
+      "code": "AOCNO0717",
+      "provinceCode": "AOCNO07",
+      "province": "Cuanza Norte",
+      "municipality": "Luinga"
+    },
+    {
+      "code": "AOCSU0801",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Sumbe"
+    },
+    {
+      "code": "AOCSU0802",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Calulo"
+    },
+    {
+      "code": "AOCSU0803",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Gabela"
+    },
+    {
+      "code": "AOCSU0804",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Cassongue"
+    },
+    {
+      "code": "AOCSU0805",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Porto Amboim"
+    },
+    {
+      "code": "AOCSU0806",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Quibala"
+    },
+    {
+      "code": "AOCSU0807",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Seles"
+    },
+    {
+      "code": "AOCSU0808",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Waku Kungo"
+    },
+    {
+      "code": "AOCSU0809",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Mussende"
+    },
+    {
+      "code": "AOCSU0810",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Quilenda"
+    },
+    {
+      "code": "AOCSU0811",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Ebo"
+    },
+    {
+      "code": "AOCSU0812",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Conda"
+    },
+    {
+      "code": "AOCSU0813",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Quirimbo"
+    },
+    {
+      "code": "AOCSU0814",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Munenga"
+    },
+    {
+      "code": "AOCSU0815",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Quissongo"
+    },
+    {
+      "code": "AOCSU0816",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Gungo"
+    },
+    {
+      "code": "AOCSU0817",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Sanga"
+    },
+    {
+      "code": "AOCSU0818",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Gangula"
+    },
+    {
+      "code": "AOCSU0819",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Pambangala"
+    },
+    {
+      "code": "AOCSU0820",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Condé"
+    },
+    {
+      "code": "AOCSU0821",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Amboiva"
+    },
+    {
+      "code": "AOCSU0822",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Lonhe"
+    },
+    {
+      "code": "AOCSU0823",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Quenha"
+    },
+    {
+      "code": "AOCSU0824",
+      "provinceCode": "AOCSU08",
+      "province": "Cuanza Sul",
+      "municipality": "Boa Entrada"
+    },
+    {
+      "code": "AOMJE0901",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Calandula"
+    },
+    {
+      "code": "AOMJE0902",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Malanje"
+    },
+    {
+      "code": "AOMJE0903",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Cacuso"
+    },
+    {
+      "code": "AOMJE0904",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Massango"
+    },
+    {
+      "code": "AOMJE0905",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Marimba"
+    },
+    {
+      "code": "AOMJE0906",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Quela"
+    },
+    {
+      "code": "AOMJE0907",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Quirima"
+    },
+    {
+      "code": "AOMJE0908",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Cangandala"
+    },
+    {
+      "code": "AOMJE0909",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Cahombo"
+    },
+    {
+      "code": "AOMJE0910",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Kunda dya Baze"
+    },
+    {
+      "code": "AOMJE0911",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Cambundi Catembo"
+    },
+    {
+      "code": "AOMJE0912",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Caculama"
+    },
+    {
+      "code": "AOMJE0913",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Kiwaba Nzoji"
+    },
+    {
+      "code": "AOMJE0914",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Luquembo"
+    },
+    {
+      "code": "AOMJE0915",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Cateco Cangola"
+    },
+    {
+      "code": "AOMJE0916",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Mbanji ya Ngola"
+    },
+    {
+      "code": "AOMJE0917",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Cuale"
+    },
+    {
+      "code": "AOMJE0918",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Pungo a Ndongo"
+    },
+    {
+      "code": "AOMJE0919",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Ngola Luiji"
+    },
+    {
+      "code": "AOMJE0920",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Quihuhu"
+    },
+    {
+      "code": "AOMJE0921",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Xandel"
+    },
+    {
+      "code": "AOMJE0922",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Cambo Suinginge"
+    },
+    {
+      "code": "AOMJE0923",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Milando"
+    },
+    {
+      "code": "AOMJE0924",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Quitapa"
+    },
+    {
+      "code": "AOMJE0925",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Capunda"
+    },
+    {
+      "code": "AOMJE0926",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Muquixe"
+    },
+    {
+      "code": "AOMJE0927",
+      "provinceCode": "AOMJE09",
+      "province": "Malanje",
+      "municipality": "Quêssua"
+    },
+    {
+      "code": "AOLNO1001",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Cuilo"
+    },
+    {
+      "code": "AOLNO1002",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Dundo"
+    },
+    {
+      "code": "AOLNO1003",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Lubalo"
+    },
+    {
+      "code": "AOLNO1004",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Capenda Camulemba"
+    },
+    {
+      "code": "AOLNO1005",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Cuango"
+    },
+    {
+      "code": "AOLNO1006",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Lucapa"
+    },
+    {
+      "code": "AOLNO1007",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Cambulo"
+    },
+    {
+      "code": "AOLNO1008",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Xá Muteba"
+    },
+    {
+      "code": "AOLNO1009",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Caungula"
+    },
+    {
+      "code": "AOLNO1010",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Lóvua"
+    },
+    {
+      "code": "AOLNO1011",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Chitato"
+    },
+    {
+      "code": "AOLNO1012",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Xá Cassau"
+    },
+    {
+      "code": "AOLNO1013",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Camaxilo"
+    },
+    {
+      "code": "AOLNO1014",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Luangue"
+    },
+    {
+      "code": "AOLNO1015",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Luremo"
+    },
+    {
+      "code": "AOLNO1016",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Canzar"
+    },
+    {
+      "code": "AOLNO1017",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Cassanje Calucala"
+    },
+    {
+      "code": "AOLNO1018",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Mussungue"
+    },
+    {
+      "code": "AOLNO1019",
+      "provinceCode": "AOLNO10",
+      "province": "Lunda Norte",
+      "municipality": "Cafunfo"
+    },
+    {
+      "code": "AOLSU1101",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Saurimo"
+    },
+    {
+      "code": "AOLSU1102",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Muconda"
+    },
+    {
+      "code": "AOLSU1103",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Cacolo"
+    },
+    {
+      "code": "AOLSU1104",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Dala"
+    },
+    {
+      "code": "AOLSU1105",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Chiluage"
+    },
+    {
+      "code": "AOLSU1106",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Cassai-Sul"
+    },
+    {
+      "code": "AOLSU1107",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Xassengue"
+    },
+    {
+      "code": "AOLSU1108",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Alto Chicapa"
+    },
+    {
+      "code": "AOLSU1109",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Sombo"
+    },
+    {
+      "code": "AOLSU1110",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Muriege"
+    },
+    {
+      "code": "AOLSU1111",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Luma Cassai"
+    },
+    {
+      "code": "AOLSU1112",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Cazage"
+    },
+    {
+      "code": "AOLSU1113",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Muangueji"
+    },
+    {
+      "code": "AOLSU1114",
+      "provinceCode": "AOLSU11",
+      "province": "Lunda Sul",
+      "municipality": "Cassengo"
+    },
+    {
+      "code": "AOMCO1201",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Luena"
+    },
+    {
+      "code": "AOMCO1202",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Cangamba"
+    },
+    {
+      "code": "AOMCO1203",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Lumbala Nguimbo"
+    },
+    {
+      "code": "AOMCO1204",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Camanongue"
+    },
+    {
+      "code": "AOMCO1205",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Léua"
+    },
+    {
+      "code": "AOMCO1206",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Lutembo"
+    },
+    {
+      "code": "AOMCO1207",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Lucusse"
+    },
+    {
+      "code": "AOMCO1208",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Cangumbe"
+    },
+    {
+      "code": "AOMCO1209",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Chiúme"
+    },
+    {
+      "code": "AOMCO1210",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Alto Cuito"
+    },
+    {
+      "code": "AOMCO1211",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Ninda"
+    },
+    {
+      "code": "AOMCO1212",
+      "provinceCode": "AOMCO12",
+      "province": "Moxico",
+      "municipality": "Lutuai"
+    },
+    {
+      "code": "AOMLE1301",
+      "provinceCode": "AOMLE13",
+      "province": "Moxico Leste",
+      "municipality": "Cazombo"
+    },
+    {
+      "code": "AOMLE1302",
+      "provinceCode": "AOMLE13",
+      "province": "Moxico Leste",
+      "municipality": "Luacano"
+    },
+    {
+      "code": "AOMLE1303",
+      "provinceCode": "AOMLE13",
+      "province": "Moxico Leste",
+      "municipality": "Cameia"
+    },
+    {
+      "code": "AOMLE1304",
+      "provinceCode": "AOMLE13",
+      "province": "Moxico Leste",
+      "municipality": "Luau"
+    },
+    {
+      "code": "AOMLE1305",
+      "provinceCode": "AOMLE13",
+      "province": "Moxico Leste",
+      "municipality": "Nana Candundo"
+    },
+    {
+      "code": "AOMLE1306",
+      "provinceCode": "AOMLE13",
+      "province": "Moxico Leste",
+      "municipality": "Macondo"
+    },
+    {
+      "code": "AOMLE1307",
+      "provinceCode": "AOMLE13",
+      "province": "Moxico Leste",
+      "municipality": "Caianda"
+    },
+    {
+      "code": "AOMLE1308",
+      "provinceCode": "AOMLE13",
+      "province": "Moxico Leste",
+      "municipality": "Lóvua do Zambeze"
+    },
+    {
+      "code": "AOMLE1309",
+      "provinceCode": "AOMLE13",
+      "province": "Moxico Leste",
+      "municipality": "Lago Dilolo"
+    },
+    {
+      "code": "AOBIE1401",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Andulo"
+    },
+    {
+      "code": "AOBIE1402",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Chitembo"
+    },
+    {
+      "code": "AOBIE1403",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Cuito"
+    },
+    {
+      "code": "AOBIE1404",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Camacupa"
+    },
+    {
+      "code": "AOBIE1405",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Chinguar"
+    },
+    {
+      "code": "AOBIE1406",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Catabola"
+    },
+    {
+      "code": "AOBIE1407",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Cunhinga"
+    },
+    {
+      "code": "AOBIE1408",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Cuemba"
+    },
+    {
+      "code": "AOBIE1409",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Nharea"
+    },
+    {
+      "code": "AOBIE1410",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Luando"
+    },
+    {
+      "code": "AOBIE1411",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Ringoma"
+    },
+    {
+      "code": "AOBIE1412",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Mumbué"
+    },
+    {
+      "code": "AOBIE1413",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Calucinga"
+    },
+    {
+      "code": "AOBIE1414",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Chicala"
+    },
+    {
+      "code": "AOBIE1415",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Chipeta"
+    },
+    {
+      "code": "AOBIE1416",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Umpulo"
+    },
+    {
+      "code": "AOBIE1417",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Lúbia"
+    },
+    {
+      "code": "AOBIE1418",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Cambândua"
+    },
+    {
+      "code": "AOBIE1419",
+      "provinceCode": "AOBIE14",
+      "province": "Bié",
+      "municipality": "Belo Horizonte"
+    },
+    {
+      "code": "AOHBO1501",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Bailundo"
+    },
+    {
+      "code": "AOHBO1502",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Huambo"
+    },
+    {
+      "code": "AOHBO1503",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Londuimbali"
+    },
+    {
+      "code": "AOHBO1504",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Caála"
+    },
+    {
+      "code": "AOHBO1505",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Chicala Choloanga"
+    },
+    {
+      "code": "AOHBO1506",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Cachiungo"
+    },
+    {
+      "code": "AOHBO1507",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Mungo"
+    },
+    {
+      "code": "AOHBO1508",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Longonjo"
+    },
+    {
+      "code": "AOHBO1509",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Ucuma"
+    },
+    {
+      "code": "AOHBO1510",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Ecunha"
+    },
+    {
+      "code": "AOHBO1511",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Chinjenje"
+    },
+    {
+      "code": "AOHBO1512",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Bimbe"
+    },
+    {
+      "code": "AOHBO1513",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Sambo"
+    },
+    {
+      "code": "AOHBO1514",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Galanga"
+    },
+    {
+      "code": "AOHBO1515",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Alto Hama"
+    },
+    {
+      "code": "AOHBO1516",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Chilata"
+    },
+    {
+      "code": "AOHBO1517",
+      "provinceCode": "AOHBO15",
+      "province": "Huambo",
+      "municipality": "Cuima"
+    },
+    {
+      "code": "AOBLA1601",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Benguela"
+    },
+    {
+      "code": "AOBLA1602",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Ganda"
+    },
+    {
+      "code": "AOBLA1603",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Lobito"
+    },
+    {
+      "code": "AOBLA1604",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Catumbela"
+    },
+    {
+      "code": "AOBLA1605",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Bocoio"
+    },
+    {
+      "code": "AOBLA1606",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Balombo"
+    },
+    {
+      "code": "AOBLA1607",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Cubal"
+    },
+    {
+      "code": "AOBLA1608",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Baía Farta"
+    },
+    {
+      "code": "AOBLA1609",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Caimbambo"
+    },
+    {
+      "code": "AOBLA1610",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Chongorói"
+    },
+    {
+      "code": "AOBLA1611",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Egito Praia"
+    },
+    {
+      "code": "AOBLA1612",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Chindumbo"
+    },
+    {
+      "code": "AOBLA1613",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Dombe Grande"
+    },
+    {
+      "code": "AOBLA1614",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Capupa"
+    },
+    {
+      "code": "AOBLA1615",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Biópio"
+    },
+    {
+      "code": "AOBLA1616",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Chila"
+    },
+    {
+      "code": "AOBLA1617",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Chicuma"
+    },
+    {
+      "code": "AOBLA1618",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Babaera"
+    },
+    {
+      "code": "AOBLA1619",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Iambala"
+    },
+    {
+      "code": "AOBLA1620",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Catengue"
+    },
+    {
+      "code": "AOBLA1621",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Bolonguera"
+    },
+    {
+      "code": "AOBLA1622",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Canhamela"
+    },
+    {
+      "code": "AOBLA1623",
+      "provinceCode": "AOBLA16",
+      "province": "Benguela",
+      "municipality": "Navegantes"
+    },
+    {
+      "code": "AONBE1701",
+      "provinceCode": "AONBE17",
+      "province": "Namibe",
+      "municipality": "Moçâmedes"
+    },
+    {
+      "code": "AONBE1702",
+      "provinceCode": "AONBE17",
+      "province": "Namibe",
+      "municipality": "Tômbwa"
+    },
+    {
+      "code": "AONBE1703",
+      "provinceCode": "AONBE17",
+      "province": "Namibe",
+      "municipality": "Bibala"
+    },
+    {
+      "code": "AONBE1704",
+      "provinceCode": "AONBE17",
+      "province": "Namibe",
+      "municipality": "Virei"
+    },
+    {
+      "code": "AONBE1705",
+      "provinceCode": "AONBE17",
+      "province": "Namibe",
+      "municipality": "Camucuio"
+    },
+    {
+      "code": "AONBE1706",
+      "provinceCode": "AONBE17",
+      "province": "Namibe",
+      "municipality": "Lucira"
+    },
+    {
+      "code": "AONBE1707",
+      "provinceCode": "AONBE17",
+      "province": "Namibe",
+      "municipality": "Iona"
+    },
+    {
+      "code": "AONBE1708",
+      "provinceCode": "AONBE17",
+      "province": "Namibe",
+      "municipality": "Sacomar"
+    },
+    {
+      "code": "AONBE1709",
+      "provinceCode": "AONBE17",
+      "province": "Namibe",
+      "municipality": "Cacimbas"
+    },
+    {
+      "code": "AOHLA1801",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Caconda"
+    },
+    {
+      "code": "AOHLA1802",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Gambos"
+    },
+    {
+      "code": "AOHLA1803",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Humpata"
+    },
+    {
+      "code": "AOHLA1804",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Lubango"
+    },
+    {
+      "code": "AOHLA1805",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Cuvango"
+    },
+    {
+      "code": "AOHLA1806",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Quipungo"
+    },
+    {
+      "code": "AOHLA1807",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Chibia"
+    },
+    {
+      "code": "AOHLA1808",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Quilengues"
+    },
+    {
+      "code": "AOHLA1809",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Caluquembe"
+    },
+    {
+      "code": "AOHLA1810",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Matala"
+    },
+    {
+      "code": "AOHLA1811",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Jamba Mineira"
+    },
+    {
+      "code": "AOHLA1812",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Chipindo"
+    },
+    {
+      "code": "AOHLA1813",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Chicomba"
+    },
+    {
+      "code": "AOHLA1814",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Cacula"
+    },
+    {
+      "code": "AOHLA1815",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Dongo"
+    },
+    {
+      "code": "AOHLA1816",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Hoque"
+    },
+    {
+      "code": "AOHLA1817",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Capelongo"
+    },
+    {
+      "code": "AOHLA1818",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Chituto"
+    },
+    {
+      "code": "AOHLA1819",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Capunda Cavilongo"
+    },
+    {
+      "code": "AOHLA1820",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Viti Vivali"
+    },
+    {
+      "code": "AOHLA1821",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Galangue"
+    },
+    {
+      "code": "AOHLA1822",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Palanca"
+    },
+    {
+      "code": "AOHLA1823",
+      "provinceCode": "AOHLA18",
+      "province": "Huíla",
+      "municipality": "Chicungo"
+    },
+    {
+      "code": "AOCNE1901",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Ombadja"
+    },
+    {
+      "code": "AOCNE1902",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Cuanhama"
+    },
+    {
+      "code": "AOCNE1903",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Curoca"
+    },
+    {
+      "code": "AOCNE1904",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Cahama"
+    },
+    {
+      "code": "AOCNE1905",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Cuvelai"
+    },
+    {
+      "code": "AOCNE1906",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Namacunde"
+    },
+    {
+      "code": "AOCNE1907",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Chiéde"
+    },
+    {
+      "code": "AOCNE1908",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Nehone"
+    },
+    {
+      "code": "AOCNE1909",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Humbe"
+    },
+    {
+      "code": "AOCNE1910",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Mupa"
+    },
+    {
+      "code": "AOCNE1911",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Naulila"
+    },
+    {
+      "code": "AOCNE1912",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Chitado"
+    },
+    {
+      "code": "AOCNE1913",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Cafima"
+    },
+    {
+      "code": "AOCNE1914",
+      "provinceCode": "AOCNE19",
+      "province": "Cunene",
+      "municipality": "Chissuata"
+    },
+    {
+      "code": "AOCGO2001",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Menongue"
+    },
+    {
+      "code": "AOCGO2002",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Cuchi"
+    },
+    {
+      "code": "AOCGO2003",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Calai"
+    },
+    {
+      "code": "AOCGO2004",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Nancova"
+    },
+    {
+      "code": "AOCGO2005",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Cuangar"
+    },
+    {
+      "code": "AOCGO2006",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Savate"
+    },
+    {
+      "code": "AOCGO2007",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Caiundo"
+    },
+    {
+      "code": "AOCGO2008",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Longa"
+    },
+    {
+      "code": "AOCGO2009",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Cutato"
+    },
+    {
+      "code": "AOCGO2010",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Chinguanja"
+    },
+    {
+      "code": "AOCGO2011",
+      "provinceCode": "AOCGO20",
+      "province": "Cubango",
+      "municipality": "Mavengue"
+    },
+    {
+      "code": "AOCDO2101",
+      "provinceCode": "AOCDO21",
+      "province": "Cuando",
+      "municipality": "Cuito Cuanavale"
+    },
+    {
+      "code": "AOCDO2102",
+      "provinceCode": "AOCDO21",
+      "province": "Cuando",
+      "municipality": "Dirico"
+    },
+    {
+      "code": "AOCDO2103",
+      "provinceCode": "AOCDO21",
+      "province": "Cuando",
+      "municipality": "Mavinga"
+    },
+    {
+      "code": "AOCDO2104",
+      "provinceCode": "AOCDO21",
+      "province": "Cuando",
+      "municipality": "Rivungo"
+    },
+    {
+      "code": "AOCDO2105",
+      "provinceCode": "AOCDO21",
+      "province": "Cuando",
+      "municipality": "Xipundo"
+    },
+    {
+      "code": "AOCDO2106",
+      "provinceCode": "AOCDO21",
+      "province": "Cuando",
+      "municipality": "Dima"
+    },
+    {
+      "code": "AOCDO2107",
+      "provinceCode": "AOCDO21",
+      "province": "Cuando",
+      "municipality": "Luiana"
+    },
+    {
+      "code": "AOCDO2108",
+      "provinceCode": "AOCDO21",
+      "province": "Cuando",
+      "municipality": "Mucusso"
+    },
+    {
+      "code": "AOCDO2109",
+      "provinceCode": "AOCDO21",
+      "province": "Cuando",
+      "municipality": "Luengue"
+    }
+  ]
+}

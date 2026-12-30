@@ -30,5 +30,5 @@ test('only the progress routes use the dedicated projection; official notes rema
   }
   assert.doesNotMatch(read('app/api/aluno/minhas-notas/route.ts'),/loadBoletimAcompanhamento/);
   assert.match(read('app/api/aluno/minhas-notas/route.ts'),/aluno_trimestres_publicados/);
-  assert.match(read('lib/aluno/boletimPdf.ts'),/não substitui pauta ou certificado oficial/);
+  assert.match(read('lib/aluno/boletimPdf.ts'),/não substitui pauta ou certificado oficial/i);
 });

@@ -10,6 +10,7 @@ import { dispatchAlunoNotificacao } from "@/lib/notificacoes/dispatchAlunoNotifi
 import { requireFeature } from "@/lib/plan/requireFeature";
 import { HttpError } from "@/lib/errors";
 import { K12_DOCUMENTOS_ROLE_GROUP } from "@/lib/roles";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
 import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
 import { docPrintUrl } from "@/lib/documentos/printUrl";
 import { verificarCertificadoElegivel } from "@/lib/documentos/certificadoElegibilidade";
@@ -410,7 +411,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: numeroError.message }, { status: 400 });
     }
 
+    const territorioEscola = await lerTerritorioEscola(supabase, escolaId);
     const snapshot = {
+      escola_provincia_codigo: territorioEscola.provinciaCodigo,
+      escola_municipio_codigo: territorioEscola.municipioCodigo,
       aluno_id: alunoId,
       origem_emissao: "documentos_emissao_individual",
       servico_pedido_id: access?.pedido_id ?? null,

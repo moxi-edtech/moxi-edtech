@@ -3,6 +3,7 @@ import { getRequestOrigin, normalizeValidationBaseUrl } from "@/lib/serverUrl";
 import PrintTrigger from "@/app/secretaria/documentos/_print/PrintTrigger";
 import styles from "@/app/secretaria/documentos/_print/print.module.css";
 import { getDocumentoEmitido } from "@/app/secretaria/documentos/_print/getDocumento";
+import { linhasCabecalhoDocumento } from "@/lib/pdf/cabecalhoDocumento";
 import { formatTurmaDisplayName, formatTurnoDisplay } from "@/utils/formatters";
 
 export default async function FichaInscricaoPrintDocument({
@@ -15,7 +16,7 @@ export default async function FichaInscricaoPrintDocument({
     return <div className="p-8">{data.error}</div>;
   }
 
-  const { doc, escolaNome, validationBaseUrl, logoUrl } = data;
+  const { doc, escolaNome, validationBaseUrl, logoUrl, escolaProvinciaCodigo, escolaMunicipioCodigo } = data;
   if (String(doc.tipo) !== "ficha_inscricao") {
     return <div className="p-8">Documento inválido para esta página.</div>;
   }
@@ -49,6 +50,9 @@ export default async function FichaInscricaoPrintDocument({
                 className="h-20 w-20 max-h-20 max-w-20 object-contain"
               />
             </div>
+              {linhasCabecalhoDocumento({ escola: escolaNome, documento: "Ficha de Inscrição Académica", natureza: "oficial", tutela: "ministerio", provinciaCodigo: escolaProvinciaCodigo, municipioCodigo: escolaMunicipioCodigo }).tutela.map((linha) => (
+                <p key={linha} className="text-xs font-semibold uppercase text-muted-foreground">{linha}</p>
+              ))}
             <p className="text-xs uppercase tracking-[0.2em] text-foreground font-bold">
               {escolaNome}
             </p>

@@ -11,7 +11,9 @@ const BodySchema = z.object({
   nome: z.string().trim().min(2),
   tipo: z.string().trim().optional().nullable(),
   capacidade: z.number().int().positive().optional().nullable(),
-})
+  turma_id: z.string().uuid().optional(),
+  ano_letivo_id: z.string().uuid().optional(),
+}).refine(v=>Boolean(v.turma_id)===Boolean(v.ano_letivo_id),{message:'Confirme a turma e o ano lectivo.'})
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
@@ -64,13 +66,18 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const escolaIdResolved = await resolveEscolaIdForUser(supabase as any, user.id, escolaId, escolaId)
     if (!escolaIdResolved) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 403 })
 
-    const authz = await authorizeTurmasManage(supabase as any, escolaIdResolved, user.id)
-    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
-
     const parsed = BodySchema.safeParse(await req.json().catch(() => ({})))
     if (!parsed.success) {
       return NextResponse.json({ ok: false, error: parsed.error.issues?.[0]?.message || 'Dados inválidos' }, { status: 400 })
     }
+
+    if(parsed.data.turma_id&&parsed.data.ano_letivo_id){
+      const {data,error}=await (supabase as any).rpc("pedagogical_timetable_create_room_v1",{p_school:escolaIdResolved,p_turma:parsed.data.turma_id,p_year:parsed.data.ano_letivo_id,p_nome:parsed.data.nome,p_capacidade:parsed.data.capacidade??null});
+      if(error||!data?.id)return NextResponse.json({ok:false,error:error?.code==="42501"?"Sem permissão para criar sala nesta turma.":"Não foi possível confirmar a sala."},{status:error?.code==="42501"?403:409});
+      return NextResponse.json({ok:true,item:data});
+    }
+    const authz = await authorizeTurmasManage(supabase as any, escolaIdResolved, user.id)
+    if (!authz.allowed) return NextResponse.json({ ok: false, error: authz.reason || 'Sem permissão' }, { status: 403 })
 
     const { data, error } = await supabase
       .from('salas')

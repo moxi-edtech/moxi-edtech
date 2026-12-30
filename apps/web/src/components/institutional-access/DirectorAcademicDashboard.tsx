@@ -18,9 +18,11 @@ function validEstado(v:unknown,school:string,year:number|null):v is EstadoVital 
 }
 export default async function DirectorAcademicDashboard({db,schoolId,authority,canManage,schoolName,canReadStudents=false}:{db:SupabaseClient<any>;schoolId:string;authority:InstitutionalAuthority;canManage:boolean;schoolName:string|null;canReadStudents?:boolean}){
  // Caller already established live exact membership. RPC independently checks it.
- const [summary,calendar]=await Promise.all([
+ const canExams=canAccessDirectorArea(authority,"provas");
+ const [summary,calendar,exams]=await Promise.all([
    db.rpc("pedagogical_dashboard_v1",{p_school:schoolId}),
    db.from("vw_escola_estado_hoje").select("escola_id,session_id,ano_ativo,periodo_id,periodo_tipo,periodo_numero,hoje_bloqueado_pedagogico,evento_hoje_nome,fase_operacional").eq("escola_id",schoolId).maybeSingle(),
+   canExams?db.from("provas_pedagogicas").select("id",{count:"exact",head:true}).eq("escola_id",schoolId).eq("estado","em_revisao"):Promise.resolve(null),
  ]);
  const result=summary.error?null:summary.data;
  const year=count(result?.year);
@@ -37,9 +39,7 @@ export default async function DirectorAcademicDashboard({db,schoolId,authority,c
    href:pedagogicalActiveHref(schoolId,"lancamento-notas"),icon:FileEdit,action:{kind:"nota",schoolId},
  });
  const canCalendar=canAccessDirectorArea(authority,"calendario");
- const canExams=canAccessDirectorArea(authority,"provas");
  // Same RLS-backed queues and predicates as the existing approval summary.
- const exams=canExams?await db.from("provas_pedagogicas").select("id",{count:"exact",head:true}).eq("escola_id",schoolId).eq("estado","em_revisao"):null;
  const focus:AcademicFocusItem[]=[];
  if(canExams)focus.push({key:"provas",label:"Provas em revisão",count:exams&&!exams.error?count(exams.count):null,description:"Aguardam revisão pedagógica",href:base+"?area=provas"});
  if(canAccessDirectorArea(authority,"planos"))focus.push({key:"planos",label:"Planos por rever",count:null,description:"Planos submetidos",href:base+"?area=planos"});

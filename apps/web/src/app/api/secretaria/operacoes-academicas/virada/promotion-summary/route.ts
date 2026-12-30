@@ -82,10 +82,12 @@ export async function GET(request: Request) {
     if (error) throw error;
 
     // 3. Buscar Saldos do Ledger Consolidado
-    const { data: saldos } = await supabase
+    const { data: saldos, error: saldosError } = await supabase
       .from("financeiro_ledger")
       .select("aluno_id, tipo, valor")
       .eq("escola_id", escolaId);
+
+    if (saldosError) throw saldosError;
 
     const saldoMap = new Map<string, number>();
     ((saldos ?? []) as LedgerRow[]).forEach((s) => {

@@ -38,6 +38,7 @@ type Assignment = {
   disciplina_id: string | null;
   professor: string;
   sala: string;
+  aula_conjunta: boolean;
 };
 
 type QuadroRow = {
@@ -157,6 +158,21 @@ export async function GET(request: Request) {
       return a.ordem - b.ordem;
     });
 
+    // O grupo não muda a origem do aluno: apenas identifica os tempos da
+    // versão oficial que já foram autorizados e filtrados acima.
+    const sharedSlots = new Set<string>();
+    if (matricula?.id && quadro.length > 0) {
+      const { data, error } = await (supabase as any).rpc("student_shared_lesson_slots_v1", {
+        p_school: ctx.escolaId, p_matricula: matricula.id, p_year: context.anoLetivoId, p_versao: versao.id,
+      });
+      // Rollout compatibility: continue serving the existing timetable before
+      // the incremental reader is installed. Do not mask other read failures.
+      if (error && error.code !== "PGRST202" && error.code !== "42883") throw error;
+      if (Array.isArray(data)) for (const row of data) {
+        if (typeof row?.slot_id === "string") sharedSlots.add(row.slot_id);
+      }
+    }
+
     const assignments = quadro.reduce<Assignment[]>((acc, q) => {
       if (!q.slot_id) return acc;
       acc.push({
@@ -165,6 +181,7 @@ export async function GET(request: Request) {
         disciplina_id: q.disciplina?.id ?? null,
         professor: q.professor?.profile_id ? professorNames.get(q.professor.profile_id) ?? "—" : "—",
         sala: q.sala?.nome ?? "—",
+        aula_conjunta: sharedSlots.has(q.slot_id),
       });
       return acc;
     }, []);

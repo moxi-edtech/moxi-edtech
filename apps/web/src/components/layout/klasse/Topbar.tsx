@@ -168,20 +168,26 @@ function ScopedTopbar({
                   academicPortal ? "px-2 sm:px-3" : "px-3",
                   "hover:bg-muted focus:outline-none focus:ring-4 focus:ring-amber/20",
                 )}
-                aria-label={`Menu do usuário - ${portalTitle}`}
+                aria-label={userName ? `Conta de ${userName} - ${portalTitle}` : `Menu do usuário - ${portalTitle}`}
               >
                 <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald/15 ring-1 ring-emerald/25">
                   <span className="text-[11px] font-bold text-emerald-900">{userInitial}</span>
                 </div>
-                <div className="hidden text-left leading-4 sm:block">
-                  <div className="text-sm font-medium text-foreground">{portalTitle}</div>
-                  <div className="text-xs text-muted-foreground">{userName || portalSubtitle}</div>
+                <div className="max-w-[9rem] text-left leading-4 sm:max-w-[12rem]">
+                  <div className="truncate text-sm font-semibold text-foreground">{userName || portalTitle}</div>
+                  <div className="truncate text-xs text-muted-foreground">{userName ? portalSubtitle : portalTitle}</div>
                 </div>
                 <ChevronDown className="h-4 w-4 text-muted-foreground" />
               </button>
 
               {menuOpen && (
                 <div className="absolute right-0 mt-2 w-64 space-y-0.5 rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-lg">
+                  {userName && (
+                    <div className="border-b border-border px-2 pb-2 pt-1">
+                      <div className="truncate text-sm font-semibold text-foreground">{userName}</div>
+                      <div className="text-xs text-muted-foreground">Sessão activa neste dispositivo</div>
+                    </div>
+                  )}
                   <ChangePasswordMenuItem onClick={() => { setMenuOpen(false); setPasswordOpen(true); }} />
                   <LockScreenButton className="flex w-full items-center justify-start gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition hover:bg-muted" />
 
@@ -204,6 +210,12 @@ function ScopedTopbar({
                     </>
                   )}
 
+                  <SignOutButton
+                    label="Não é você? Trocar de conta"
+                    confirmMessage={userName ? `Está na conta de ${userName}. Trocar de conta encerra esta sessão neste dispositivo. Continuar?` : "Trocar de conta encerra esta sessão neste dispositivo. Continuar?"}
+                    className="w-full justify-start gap-2 py-1.5 text-foreground hover:bg-muted"
+                    variant="ghost"
+                  />
                   <SignOutButton
                     label="Sair"
                     className="w-full justify-start gap-2 py-1.5 text-foreground hover:bg-muted"

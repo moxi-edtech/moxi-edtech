@@ -43,11 +43,12 @@ test("a impressão directa aparece nas listas e no detalhe", () => {
   const detail = from("components/secretaria/TurmaDetailClient.tsx");
   const cards = from("components/secretaria/TurmaDirectoryCards.tsx");
   assert.match(list, /<SecretaryCardView/);
-  assert.match(list, /<ImprimirListaTurmaButton/);
+  assert.match(list, /<TurmaRow/);
+  assert.match(from("components/secretaria/TurmaDirectoryTable.tsx"), /<ImprimirListaTurmaButton/);
   assert.match(cards, /<ImprimirListaTurmaButton/);
   assert.match(cards, /!academicOnly && canPrint && !isDraft/);
   assert.match(detail, /<ImprimirListaTurmaButton/);
-  assert.match(list, /canPrint &&/);
+  assert.match(from("components/secretaria/TurmaDirectoryTable.tsx"), /canPrint && !isDraft/);
   assert.match(detail, /canPrint &&/);
 });
 
@@ -59,7 +60,7 @@ test("todos os atalhos individuais utilizam a mesma ordem nominal explícita", (
   assert.match(button, /encodeURIComponent\(order\)/);
   assert.match(button, /\[turmaId, order\]/);
   const cards = from("components/secretaria/TurmaDirectoryCards.tsx");
-  assert.match(list, /order=\{nominalOrder\}/);
+  assert.match(from("components/secretaria/TurmaDirectoryTable.tsx"), /order=\{nominalOrder\}/);
   assert.match(cards, /order=\{nominalOrder\}/);
   assert.match(list, /nominalOrder=\{nominalOrder\}/);
   assert.match(list, /Ordem dos alunos na impressão/);

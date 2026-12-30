@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_RELATORIOS_FINANCEIROS_ROLE_GROUP } from "@/lib/roles";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+import { resumirFluxoCaixa } from "@/lib/financeiro/fluxo-caixa";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 
@@ -38,6 +41,13 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, error: "Perfil sem escola vinculada" }, { status: 400 });
     }
 
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: supabase as any,
+      escolaId,
+      roles: [...K12_RELATORIOS_FINANCEIROS_ROLE_GROUP],
+    });
+    if (roleError) return roleError;
+
     const anoLetivoId = searchParams.get("ano_letivo_id") || searchParams.get("session_id") || null;
     const anoScope = await resolveAnoLetivoScope(supabase, escolaId, {
       anoLetivoId,
@@ -48,17 +58,12 @@ export async function GET(req: Request) {
 
     // Orquestração de Queries Paralelas
     const [
-      resumoRes,
       propinasMensalRes,
       propinasTurmaRes,
       captacaoRes,
-      despesasRes,
       fluxoMensalRes,
       inadimplenciaClasseRes
     ] = await Promise.all([
-      // 1. Resumo
-      supabase.from("vw_financeiro_kpis_geral").select("*").eq("escola_id", escolaId).eq("ano_letivo", anoLetivo).maybeSingle(),
-      
       // 2. Propinas Mensal
       applyKf2ListInvariants(
         supabase.from("vw_financeiro_propinas_mensal_escola").select("*").eq("escola_id", escolaId).eq("ano_letivo", anoLetivo),
@@ -76,9 +81,6 @@ export async function GET(req: Request) {
         ? supabase.from("vw_relatorio_financeiro_escolar_capitacao_mensal").select("*").eq("escola_id", escolaId).eq("ano_letivo", anoLetivo)
         : Promise.resolve({ data: [], error: null }),
 
-      // 5. Despesas
-      supabase.from("financeiro_lancamentos").select("categoria, valor_total, status").eq("escola_id", escolaId).eq("tipo", "saida").eq("ano_referencia", anoLetivo),
-
       // 6. Fluxo Mensal
       sessionId 
         ? supabase.from("vw_relatorio_financeiro_escolar_fluxo_mensal").select("*").eq("escola_id", escolaId).eq("ano_letivo_id", sessionId)
@@ -90,25 +92,21 @@ export async function GET(req: Request) {
         : Promise.resolve({ data: [], error: null })
     ]);
 
-    // Processamento do Resumo
-    const kpi = resumoRes.data;
-    const resumo = kpi ? {
-      mensalidades: Number(kpi.qtd_mensalidades || 0),
-      emAtraso: Number(kpi.qtd_em_atraso || 0),
-      pagasAdiantadas: Number(kpi.qtd_pagas_adiantadas || 0),
-      parciais: Number(kpi.qtd_parciais || 0),
-      previsto: Number(kpi.total_previsto || 0),
-      pago: Number(kpi.total_pago || 0),
-      pagoAdiantado: Number(kpi.total_pago_adiantado || 0),
-      parcialEmAberto: Number(kpi.total_parcial_em_aberto || 0),
-      atraso: Number(kpi.total_em_atraso || 0),
-      despesasTotal: Number(kpi.total_saidas || 0),
-      entradasTotal: Number(kpi.total_entradas || 0),
-      saldoAnterior: Number(kpi.saldo_anterior || 0),
-      saldoPeriodo: Number(kpi.saldo_periodo || 0),
-      saldoAcumulado: Number(kpi.saldo_acumulado || 0),
-      taxaAtrasoPct: Number(kpi.taxa_atraso_pct || 0),
-    } : null;
+    // Uma consulta falhada não pode ser apresentada como "sem dados".
+    const falhas = Object.entries({
+      "propinas mensais": propinasMensalRes.error,
+      "propinas por turma": propinasTurmaRes.error,
+      "captação": captacaoRes.error,
+      "fluxo mensal": fluxoMensalRes.error,
+      "inadimplência por classe": inadimplenciaClasseRes.error,
+    }).filter(([, error]) => error);
+    if (falhas.length > 0) {
+      console.error("[financeiro/relatorios/escolar/full] consultas falhadas", falhas);
+      return NextResponse.json(
+        { ok: false, error: `Não foi possível carregar: ${falhas.map(([nome]) => nome).join(", ")}. Tente novamente.` },
+        { status: 500 }
+      );
+    }
 
     // Processamento Propinas
     const mensal = (propinasMensalRes.data || []).map(row => {
@@ -180,17 +178,24 @@ export async function GET(req: Request) {
       };
     });
 
-    // Processamento Despesas
-    const despesasMap: Record<string, { label: string, total: number, qtd: number }> = {};
-    let totalDespesas = 0;
-    (despesasRes.data || []).forEach(d => {
-      const cat = d.categoria || 'outros';
-      if (!despesasMap[cat]) despesasMap[cat] = { label: cat.charAt(0).toUpperCase() + cat.slice(1), total: 0, qtd: 0 };
-      const val = Number(d.valor_total || 0);
-      despesasMap[cat].total += val;
-      despesasMap[cat].qtd += 1;
-      totalDespesas += val;
-    });
+    // Resumo: propinas pela vista mensal, caixa pelo fluxo mensal.
+    const soma = (campo: keyof (typeof mensal)[number]) =>
+      mensal.reduce((total, row) => total + Number(row[campo] ?? 0), 0);
+    const mensalidades = soma("qtdMensalidades");
+    const emAtraso = soma("qtdEmAtraso");
+    const resumo = sessionId ? {
+      mensalidades,
+      emAtraso,
+      pagasAdiantadas: soma("qtdPagasAdiantadas"),
+      parciais: soma("qtdParciais"),
+      previsto: soma("totalPrevisto"),
+      pago: soma("totalPago"),
+      pagoAdiantado: soma("totalPagoAdiantado"),
+      parcialEmAberto: soma("totalParcialEmAberto"),
+      atraso: soma("totalEmAtraso"),
+      ...resumirFluxoCaixa(fluxoMensalRes.data || []),
+      taxaAtrasoPct: mensalidades > 0 ? Number(((emAtraso / mensalidades) * 100).toFixed(1)) : 0,
+    } : null;
 
     return NextResponse.json({
       ok: true,
@@ -199,8 +204,10 @@ export async function GET(req: Request) {
       mensal,
       porTurma,
       captacao: Object.values(captacaoMap),
-      despesas: Object.values(despesasMap),
-      totalDespesas,
+      // O KLASSE ainda não tem registo de despesas: indisponível, não zero.
+      despesas: [],
+      totalDespesas: null,
+      despesasDisponivel: false,
       fluxoMensal: (fluxoMensalRes.data || []).map(f => ({
         mesRef: f.mes_ref,
         saldoAnterior: Number(f.saldo_anterior || 0),

@@ -7,7 +7,7 @@ test("pedagogical teacher registration is exposed only after the purpose-bound S
  const list=read("src/app/escola/[id]/(portal)/professores/page.tsx");
  const form=read("src/components/professores/PedagogicalTeacherRegistration.tsx");
  const route=read("src/app/api/escolas/[id]/professores/create/route.ts");
- assert.match(page,/teacherRegistrationAllowed=showTeachers&&await canRegisterPedagogicalTeacher/);
+ assert.match(page,/\[teacherRegistrationAllowed,teacherProfileRelease\]=showTeachers\?await Promise\.all\(\[\s*canRegisterPedagogicalTeacher\(db,authority,escolaId\)/);
  assert.match(page,/TeacherDirectoryScope value=\{\{canRegister:teacherRegistrationAllowed/);
  assert.match(list,/canRegister && <TeacherRegistrationForm[^\n]*academicOnly=\{academicScope\}/);
  assert.match(form,/<TeacherRegistrationForm.*academicOnly/);

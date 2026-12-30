@@ -34,7 +34,10 @@ const rules = [
 
 function eligible(file) {
   const inUi = file.startsWith("apps/web/src/components/") || file.startsWith("apps/web/src/app/");
+  // Error boundaries render without the theme/CSS pipeline (global-error
+  // replaces the root layout); fixed inline colors there are intentional.
   const excluded = /\/(?:api|print|__tests__)\//.test(file)
+    || /\/app\/(?:global-)?error\.tsx$/.test(file)
     || file.includes("/app/(auth)/")
     || /(?:\/print\/|Printable|PrintView|\.print\.)/.test(file);
   return inUi && !excluded && /\.[jt]sx?$/.test(file);

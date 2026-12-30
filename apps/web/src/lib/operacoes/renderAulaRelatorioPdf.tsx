@@ -1,25 +1,212 @@
-import { Document, Page, StyleSheet, Text, View, renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import type { loadAulaRelatorio } from "./aulaRelatorio";
+
+/**
+ * Relatório da aula em pdf-lib (servidor/Worker), substituindo o
+ * renderToBuffer do @react-pdf/renderer. Secções e campos são os
+ * mesmos; a frequência nominal pagina (antes transbordava da página).
+ * Ficheiro mantém o nome .tsx para não partir imports existentes,
+ * mas já não tem JSX nem React-PDF.
+ */
 
 type AulaReport = NonNullable<Awaited<ReturnType<typeof loadAulaRelatorio>>>;
 
-const styles = StyleSheet.create({ page: { padding: 36, fontSize: 10, color: "#172033" }, title: { fontSize: 18, fontWeight: 700, marginBottom: 4 }, subtitle: { fontSize: 10, color: "#64748b", marginBottom: 18 }, section: { marginBottom: 14, padding: 12, border: "1 solid #e2e8f0", borderRadius: 6 }, sectionTitle: { fontSize: 11, fontWeight: 700, marginBottom: 8, color: "#0f5132" }, row: { flexDirection: "row", marginBottom: 5 }, label: { width: 110, color: "#64748b" }, value: { flex: 1 }, metricGrid: { flexDirection: "row", gap: 8 }, metric: { flex: 1, padding: 9, backgroundColor: "#f8fafc", borderRadius: 5 }, metricValue: { fontSize: 16, fontWeight: 700 }, metricLabel: { fontSize: 8, color: "#64748b", marginTop: 3 }, item: { padding: 7, borderBottom: "1 solid #e2e8f0" }, small: { fontSize: 8, color: "#64748b" }, footer: { marginTop: 18, fontSize: 8, color: "#94a3b8" } });
+function formatDate(value?: string | null) {
+  return value
+    ? new Intl.DateTimeFormat("pt-PT", { dateStyle: "long" }).format(new Date(`${value}T12:00:00`))
+    : "-";
+}
+function time(value?: string | null) {
+  return value ? String(value).slice(0, 5) : "-";
+}
 
-function formatDate(value?: string | null) { return value ? new Intl.DateTimeFormat("pt-PT", { dateStyle: "long" }).format(new Date(`${value}T12:00:00`)) : "-"; }
-function time(value?: string | null) { return value ? String(value).slice(0, 5) : "-"; }
+const seguro = (texto: string) =>
+  texto.replace(/[^\x20-\x7E\xA0-\xFF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026\u20AC]/g, "");
 
-export async function renderAulaRelatorioPdf(report: AulaReport) {
+function wrap(texto: string, maxWidth: number, font: PDFFont, size: number): string[] {
+  const linhas: string[] = [];
+  let atual = "";
+  for (const palavra of seguro(texto).split(/\s+/).filter(Boolean)) {
+    const candidata = atual ? `${atual} ${palavra}` : palavra;
+    if (font.widthOfTextAtSize(candidata, size) <= maxWidth) atual = candidata;
+    else {
+      if (atual) linhas.push(atual);
+      atual = palavra;
+    }
+  }
+  if (atual) linhas.push(atual);
+  return linhas.length ? linhas : [""];
+}
+
+const TEXTO = rgb(0.09, 0.125, 0.2); // #172033
+const CINZA = rgb(0.392, 0.455, 0.545); // #64748b
+const CINZA_CLARO = rgb(0.58, 0.639, 0.722); // #94a3b8
+const VERDE = rgb(0.059, 0.318, 0.196); // #0f5132
+const BORDA = rgb(0.886, 0.91, 0.941); // #e2e8f0
+const FUNDO = rgb(0.973, 0.98, 0.988); // #f8fafc
+
+export async function renderAulaRelatorioPdf(report: AulaReport): Promise<Buffer> {
   const { aula, turma, disciplina, professor, attendance, attendanceRows, plano, atividades } = report;
-  const element = <Document><Page size="A4" style={styles.page}>
-    <Text style={styles.title}>Relatório da aula</Text>
-    <Text style={styles.subtitle}>Registo operacional e pedagógico da ocorrência</Text>
-    <View style={styles.section}><Text style={styles.sectionTitle}>Identificação</Text><View style={styles.row}><Text style={styles.label}>Turma</Text><Text style={styles.value}>{turma?.nome ?? "-"}</Text></View><View style={styles.row}><Text style={styles.label}>Disciplina</Text><Text style={styles.value}>{disciplina?.nome ?? "-"}</Text></View><View style={styles.row}><Text style={styles.label}>Professor</Text><Text style={styles.value}>{professor?.nome_completo ?? "-"}</Text></View><View style={styles.row}><Text style={styles.label}>Data</Text><Text style={styles.value}>{formatDate(aula.data)}</Text></View><View style={styles.row}><Text style={styles.label}>Horário</Text><Text style={styles.value}>{time(aula.inicio_previsto)} - {time(aula.fim_previsto)}</Text></View><View style={styles.row}><Text style={styles.label}>Estado</Text><Text style={styles.value}>{aula.status}</Text></View></View>
-    <View style={styles.section}><Text style={styles.sectionTitle}>Frequência</Text><View style={styles.metricGrid}><View style={styles.metric}><Text style={styles.metricValue}>{attendance.presentes}</Text><Text style={styles.metricLabel}>Presentes</Text></View><View style={styles.metric}><Text style={styles.metricValue}>{attendance.faltas}</Text><Text style={styles.metricLabel}>Faltas</Text></View><View style={styles.metric}><Text style={styles.metricValue}>{attendance.atrasos}</Text><Text style={styles.metricLabel}>Atrasos</Text></View><View style={styles.metric}><Text style={styles.metricValue}>{attendance.total}</Text><Text style={styles.metricLabel}>Registos</Text></View></View></View>
-    {attendanceRows.length > 0 && <View style={styles.section}><Text style={styles.sectionTitle}>Frequência nominal</Text>{attendanceRows.map((row) => <View key={row.matricula_id} style={styles.item}><Text>{row.aluno?.nome_completo ?? row.aluno?.nome ?? "Aluno não identificado"}</Text><Text style={styles.small}>{row.status}{row.aluno?.numero_processo ? ` - ${row.aluno.numero_processo}` : ""}</Text></View>)}</View>}
-    <View style={styles.section}><Text style={styles.sectionTitle}>Registo do professor</Text><Text style={styles.small}>Conteúdo</Text><Text>{aula.conteudo ?? "Não informado."}</Text><Text style={styles.small}>Resumo</Text><Text>{aula.resumo ?? "Não informado."}</Text><Text style={styles.small}>Observações</Text><Text>{aula.observacoes ?? "Não informado."}</Text></View>
-    <View style={styles.section}><Text style={styles.sectionTitle}>Plano de aula</Text>{plano ? <><View style={styles.row}><Text style={styles.label}>Tema</Text><Text style={styles.value}>{plano.tema}</Text></View><View style={styles.row}><Text style={styles.label}>Estado</Text><Text style={styles.value}>{plano.status}</Text></View><Text>{plano.objetivos ?? "Objetivos não informados."}</Text></> : <Text>Não associado a esta ocorrência.</Text>}</View>
-    {atividades.length > 0 && <View style={styles.section}><Text style={styles.sectionTitle}>Atividades</Text>{atividades.map((item) => <View key={item.id} style={styles.item}><Text>{item.titulo}</Text><Text style={styles.small}>{item.status ?? "Sem estado"}{item.nota_maxima ? ` - ${item.nota_maxima} pontos` : ""}</Text></View>)}</View>}
-    <Text style={styles.footer}>Documento gerado pelo KLASSE em {new Date().toLocaleString("pt-PT")}</Text>
-  </Page></Document>;
-  return renderToBuffer(element as React.ReactElement<DocumentProps>);
+  const pdfDoc = await PDFDocument.create();
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const margin = 36;
+  const pageSize: [number, number] = [595.28, 841.89]; // A4
+  const width = pageSize[0];
+  const height = pageSize[1];
+  const contentW = width - margin * 2;
+
+  let page: PDFPage = pdfDoc.addPage(pageSize);
+  let y = height - margin - 18;
+
+  const novaPagina = () => {
+    page = pdfDoc.addPage(pageSize);
+    y = height - margin - 10;
+  };
+  const garantir = (altura: number) => {
+    if (y - altura < margin + 24) novaPagina();
+  };
+  const texto = (t: string, x: number, yy: number, size = 10, fonte: PDFFont = font, color = TEXTO) =>
+    page.drawText(seguro(t), { x, y: yy, size, font: fonte, color });
+  const paragrafo = (t: string, size = 10, fonte: PDFFont = font, color = TEXTO) => {
+    for (const linha of wrap(t, contentW, fonte, size)) {
+      garantir(size + 4);
+      texto(linha, margin, y, size, fonte, color);
+      y -= size + 4;
+    }
+  };
+  const seccao = (titulo: string) => {
+    garantir(34);
+    y -= 6;
+    texto(titulo, margin, y, 11, bold, VERDE);
+    y -= 6;
+    page.drawLine({ start: { x: margin, y }, end: { x: width - margin, y }, thickness: 0.5, color: BORDA });
+    y -= 16;
+  };
+  const campo = (rotulo: string, valor: string) => {
+    garantir(16);
+    texto(rotulo, margin, y, 10, font, CINZA);
+    const linhas = wrap(valor, contentW - 110, font, 10);
+    linhas.forEach((linha, i) => {
+      if (i > 0) garantir(14);
+      texto(linha, margin + 110, y - i * 14);
+    });
+    y -= linhas.length * 14 + 2;
+  };
+
+  texto("Relatório da aula", margin, y, 18, bold);
+  y -= 18;
+  texto("Registo operacional e pedagógico da ocorrência", margin, y, 10, font, CINZA);
+  y -= 14;
+
+  seccao("Identificação");
+  campo("Turma", turma?.nome ?? "-");
+  campo("Disciplina", disciplina?.nome ?? "-");
+  campo("Professor", professor?.nome_completo ?? "-");
+  campo("Data", formatDate(aula.data));
+  campo("Horário", `${time(aula.inicio_previsto)} - ${time(aula.fim_previsto)}`);
+  campo("Estado", aula.status);
+
+  seccao("Frequência");
+  garantir(52);
+  const metricas: [number, string][] = [
+    [attendance.presentes, "Presentes"],
+    [attendance.faltas, "Faltas"],
+    [attendance.atrasos, "Atrasos"],
+    [attendance.total, "Registos"],
+  ];
+  const metricaW = (contentW - 24) / 4;
+  metricas.forEach(([valor, rotulo], i) => {
+    const x = margin + i * (metricaW + 8);
+    page.drawRectangle({ x, y: y - 40, width: metricaW, height: 46, color: FUNDO, borderColor: BORDA, borderWidth: 0.5 });
+    texto(String(valor), x + 9, y - 14, 16, bold);
+    texto(rotulo, x + 9, y - 30, 8, font, CINZA);
+  });
+  y -= 56;
+
+  if (attendanceRows.length > 0) {
+    seccao("Frequência nominal");
+    for (const row of attendanceRows) {
+      garantir(44);
+      paragrafo(row.aluno?.nome_completo ?? row.aluno?.nome ?? "Aluno não identificado");
+      texto(
+        `${row.status}${row.aluno?.numero_processo ? ` - ${row.aluno.numero_processo}` : ""}`,
+        margin,
+        y,
+        8,
+        font,
+        CINZA,
+      );
+      y -= 12;
+      page.drawLine({ start: { x: margin, y }, end: { x: width - margin, y }, thickness: 0.5, color: BORDA });
+      y -= 12;
+    }
+  }
+
+  seccao("Registo do professor");
+  const registo: [string, string][] = [
+    ["Conteúdo", aula.conteudo ?? "Não informado."],
+    ["Resumo", aula.resumo ?? "Não informado."],
+    ["Observações", aula.observacoes ?? "Não informado."],
+  ];
+  for (const [rotulo, valor] of registo) {
+    garantir(28);
+    texto(rotulo, margin, y, 8, font, CINZA);
+    y -= 13;
+    paragrafo(valor);
+    y -= 4;
+  }
+
+  seccao("Plano de aula");
+  if (plano) {
+    campo("Tema", plano.tema);
+    campo("Estado", plano.status);
+    paragrafo(plano.objetivos ?? "Objetivos não informados.");
+  } else {
+    paragrafo("Não associado a esta ocorrência.");
+  }
+
+  if (atividades.length > 0) {
+    seccao("Atividades");
+    for (const item of atividades) {
+      garantir(44);
+      paragrafo(item.titulo);
+      texto(
+        `${item.status ?? "Sem estado"}${item.nota_maxima ? ` - ${item.nota_maxima} pontos` : ""}`,
+        margin,
+        y,
+        8,
+        font,
+        CINZA,
+      );
+      y -= 12;
+      page.drawLine({ start: { x: margin, y }, end: { x: width - margin, y }, thickness: 0.5, color: BORDA });
+      y -= 12;
+    }
+  }
+
+  garantir(24);
+  y -= 8;
+  texto(
+    `Documento gerado pelo KLASSE em ${new Date().toLocaleString("pt-PT")}`,
+    margin,
+    y,
+    8,
+    font,
+    CINZA_CLARO,
+  );
+
+  const paginas = pdfDoc.getPages();
+  paginas.forEach((p, i) => {
+    const rotulo = `Página ${i + 1} de ${paginas.length}`;
+    p.drawText(rotulo, {
+      x: width - margin - font.widthOfTextAtSize(rotulo, 8),
+      y: margin - 14,
+      size: 8,
+      font,
+      color: CINZA_CLARO,
+    });
+  });
+
+  return Buffer.from(await pdfDoc.save());
 }

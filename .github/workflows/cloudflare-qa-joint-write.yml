@@ -1,0 +1,79 @@
+name: Homologação QA - certificação de aula conjunta
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cloudflare-qa-joint-write.yml'
+      - 'scripts/ci/homologacao_joint_write.mjs'
+      - 'scripts/ci/test_homologacao_joint_write.mjs'
+      - '.github/workflows/cloudflare-homologacao.yml'
+      - 'scripts/ci/homologacao_lifecycle.mjs'
+      - 'scripts/ci/test_homologacao_lifecycle.mjs'
+  workflow_dispatch:
+    inputs:
+      prepare_joint:
+        description: 'Criar apenas quatro turmas QA vazias e preparar dois cenários fixos'
+        type: boolean
+        default: false
+      confirm_joint:
+        description: 'Confirmar somente os dois cenários sintéticos preparados (DG e DP)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'cloudflare-homologacao' || format('qa-joint-contract-{0}', github.ref) }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - run: node --test scripts/ci/test_homologacao_joint_write.mjs scripts/ci/test_homologacao_lifecycle.mjs
+  joint-stage:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && (inputs.prepare_joint || inputs.confirm_joint)
+    needs: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: cloudflare-homologacao-qa
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Verify the exact trusted staging deployment record
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
+          test "$record" = "$(printf '51144316529\tcompleted\tsuccess')"
+          log="$(gh run view 51144316529 --repo moxi-edtech/moxi-edtech --log)"
+          [[ "$log" == *b11cfc6896a97b16a28d459efb63029a11ce71d8* ]]
+          [[ "$log" == *ba31dfac-87a1-4cfa-b908-73fba1af301f* ]]
+          [[ "$log" == *65ae4aa6-2cb9-45ca-876b-0cbd9a4c0dfa* ]]
+          unset log
+      - name: Install pinned browser without credentials
+        run: |
+          npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Real scoped fixture preparation and optional joint confirmation
+        env:
+          KLASSE_CF_TARGET: homologacao
+          PREPARE_JOINT: ${{ inputs.prepare_joint }}
+          CONFIRM_JOINT: ${{ inputs.confirm_joint }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_joint_write.mjs

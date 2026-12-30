@@ -28,6 +28,9 @@ interface StepSlotsProps {
   escolaId: string;
   onComplete: () => void;
   initialTurno?: string | null;
+  initialDay?: number;
+  initialSlotId?: string;
+  standaloneEditor?: boolean;
   onBusyChange?: (busy:boolean)=>void;
 }
 
@@ -55,7 +58,7 @@ function formatSlotSaveError(json: SlotApiError) {
   return json?.error || "Não foi possível guardar os tempos.";
 }
 
-export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: StepSlotsProps) {
+export function StepSlots({ escolaId, onComplete, initialTurno, initialDay, initialSlotId, standaloneEditor=false, onBusyChange }: StepSlotsProps) {
   const { online } = useOfflineStatus();
   const [slots, setSlots] = useState<Slot[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,6 +66,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
   const [templateOpen,setTemplateOpen] = useState(false);
   const [template,setTemplate] = useState({inicio:initialTurno==="tarde"?"13:00":initialTurno==="noite"?"18:00":"07:00",aulas:6,minutos:45,pausaApos:3,pausaMinutos:15,intervaloEntre:5,dias:[1,2,3,4,5]});
   const [loadError,setLoadError] = useState(false);
+  const [loadMessage,setLoadMessage] = useState("");
   const [advancedOpen,setAdvancedOpen]=useState(false);
   const [advancedSlots,setAdvancedSlots]=useState<HorarioSlot[]>([]);
   const [advancedError,setAdvancedError]=useState<string|null>(null);
@@ -77,7 +81,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
   const activeSlots = turnSlots.filter(slot=>slot.dia_semana===firstDay).sort((a,b)=>a.ordem-b.ordem);
 
   const fetchSlots = useCallback(async (signal?: AbortSignal): Promise<Slot[]> => {
-    setLoading(true);setLoadError(false);
+    setLoading(true);setLoadError(false);setLoadMessage("");
     try {
       const res = await fetch(`/api/escolas/${escolaId}/horarios/slots`, { cache: "no-store", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
       const json = await res.json();
@@ -86,7 +90,7 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
       if (!signal?.aborted) setSlots(items);
       return items;
     } catch (e) {
-      if (!signal?.aborted) setLoadError(true);
+      if (!signal?.aborted) {setLoadError(true);setLoadMessage(e instanceof Error ? e.message : "Não foi possível carregar os tempos.");}
       throw e;
     } finally {
       if (!signal?.aborted) setLoading(false);
@@ -99,22 +103,29 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
     return () => controller.abort();
   }, [fetchSlots]);
 
-  const verifySaved = async (expected: Array<Omit<Slot, "id"> & {id?: string}>) => {
+  const verifySaved = async (expected: Array<Omit<Slot, "id"> & {id?: string}>, idMap: Record<string,string> = {}) => {
     const actual = await fetchSlots();
-    if (!expected.every(wanted => actual.some(row => (!wanted.id || row.id === wanted.id || !slots.some(old => old.id === wanted.id)) && row.turno_id === wanted.turno_id && row.dia_semana === wanted.dia_semana && row.ordem === wanted.ordem && row.inicio.slice(0,5) === wanted.inicio.slice(0,5) && row.fim.slice(0,5) === wanted.fim.slice(0,5) && Boolean(row.is_intervalo) === Boolean(wanted.is_intervalo)))) {
+    if (!expected.every(wanted => actual.some(row => (!wanted.id || row.id === (idMap[wanted.id] ?? wanted.id) || !slots.some(old => old.id === wanted.id)) && row.turno_id === wanted.turno_id && row.dia_semana === wanted.dia_semana && row.ordem === wanted.ordem && row.inicio.slice(0,5) === wanted.inicio.slice(0,5) && row.fim.slice(0,5) === wanted.fim.slice(0,5) && Boolean(row.is_intervalo) === Boolean(wanted.is_intervalo)))) {
       setLoadError(true); throw new Error("A gravação não foi confirmada. Actualize os tempos antes de repetir.");
     }
   };
 
-  const openAdvanced=()=>{
+  const openedTarget=useRef(false);
+  const openAdvanced=useCallback(()=>{
     if(loading||loadError||savingSlot||!online)return;
     setAdvancedSlots(slots.map(slot=>({...slot})));setAdvancedError(null);setAdvancedOpen(true);
-  };
+    return true;
+  },[loading,loadError,savingSlot,online,slots]);
+  useEffect(()=>{
+    if((initialDay==null&&!standaloneEditor)||openedTarget.current)return;
+    if(openAdvanced())openedTarget.current=true;
+  },[initialDay,standaloneEditor,openAdvanced]);
   const advancedDirty=JSON.stringify(advancedSlots)!==JSON.stringify(slots);
   const closeAdvanced=async()=>{
     if(savingSlot)return;
-    if(advancedDirty&&!(await confirm({title:"Alterações por guardar",message:"Pretende fechar sem guardar a estrutura dos tempos?",confirmLabel:"Fechar sem guardar"})))return;
+    if((advancedOpen||standaloneEditor)&&advancedDirty&&!(await confirm({title:"Alterações por guardar",message:"Pretende fechar sem guardar a estrutura dos tempos?",confirmLabel:"Fechar sem guardar"})))return;
     setAdvancedOpen(false);
+    if(standaloneEditor)onComplete();
   };
   const saveAdvanced=async()=>{
     if(mutation.current||savingSlot||!advancedDirty)return;
@@ -135,24 +146,26 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
     }).map(slot => ({ ...slot, is_intervalo: slot.is_intervalo ?? false }));
     if(!changed.length){setAdvancedOpen(false);return;}
     mutation.current=true;setSavingSlot(true);onBusyChange?.(true);setAdvancedError(null);
+    let saved=false;
     try{
       if(changed.some(slot=>originalIds.has(slot.id))){
         const accepted=await confirm({title:"Alterar tempos existentes?",message:"Esta alteração afecta os horários das turmas deste turno.",confirmLabel:"Guardar tempos"});
         if(!accepted)return;
       }
-      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed})});
+      const previous=changed.flatMap(slot=>{const prev=originalById.get(slot.id);return prev?[prev]:[]});
+      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:changed.map(slot=>originalIds.has(slot.id)?slot:{...slot,id:undefined}),...(previous.length?{previous_slots:previous}:{})})});
       const json=await res.json().catch(()=>({}));
       if(!res.ok||!json.ok){setAdvancedError(formatSlotSaveError(json));return;}
-      await verifySaved(changed);success("Estrutura de tempos guardada.");setAdvancedOpen(false);
+      await verifySaved(changed,json.slot_id_map??{});saved=true;success("Estrutura de tempos guardada.");setAdvancedOpen(false);
     }catch(e){setAdvancedError(e instanceof Error?e.message:"Falha ao guardar os tempos.");}
-    finally{mutation.current=false;setSavingSlot(false);onBusyChange?.(false);}
+    finally{mutation.current=false;setSavingSlot(false);onBusyChange?.(false);if(saved&&(initialDay!==undefined||standaloneEditor))onComplete();}
   };
 
   const handleAutoGenerate = async (items: SlotPayload[]) => {
     if (mutation.current || loading || loadError || savingSlot || !online || turnSlots.length || !items.length) return;
     mutation.current=true;setSavingSlot(true); onBusyChange?.(true);
     try {
-      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:items})});
+      const res=await fetch(`/api/escolas/${escolaId}/horarios/slots`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({slots:items.map(item=>({...item,id:undefined}))})});
       const json=await res.json().catch(()=>({}));
       if(!res.ok||!json.ok){error(formatSlotSaveError(json));return;}
       await verifySaved(items);
@@ -162,7 +175,8 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
   };
 
   return (
-    <div className="space-y-4">
+    <div className={standaloneEditor?undefined:"space-y-4"}>
+      {!standaloneEditor&&<>
       {!online && <p role="status" className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Sem ligação. Os tempos só podem ser alterados online.</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -256,15 +270,21 @@ export function StepSlots({ escolaId, onComplete, initialTurno, onBusyChange }: 
       </div>
 
       <div className="mt-4 flex justify-end"><Button type="button" tone="gold" className="min-h-11" onClick={onComplete} disabled={loading||loadError||savingSlot||!online||!turnSlots.some(s=>!s.is_intervalo)}>Concluir configuração</Button></div>
-      {advancedOpen && <Dialog open={advancedOpen} onOpenChange={open=>{if(!open)void closeAdvanced()}}>
+      </>}
+      {(advancedOpen||standaloneEditor) && <Dialog open={advancedOpen||standaloneEditor} onOpenChange={open=>{if(!open)void closeAdvanced()}}>
         <DialogContent closeButton={false} onInteractOutside={e=>e.preventDefault()} className="flex max-h-[86vh] w-[92vw] max-w-6xl flex-col gap-0 overflow-hidden rounded-xl bg-card p-0">
           <DialogHeader className="shrink-0 border-b border-border p-4 text-left"><div className="flex justify-between items-center gap-3"><div><DialogTitle>Editar tempos por dia</DialogTitle><DialogDescription>Altere os tempos e intervalos da estrutura semanal. As alterações só são enviadas ao guardar.</DialogDescription></div><Button variant="outline" className="min-h-11" disabled={savingSlot} onClick={()=>void closeAdvanced()}>Fechar</Button></div></DialogHeader>
           <div className="min-h-0 overflow-y-auto p-4">
             {advancedError&&<p role="alert" className="mb-3 rounded-xl border border-destructive/30 p-3 text-sm text-destructive">{advancedError}</p>}
-            <fieldset disabled={savingSlot} aria-busy={savingSlot}><SlotsConfig value={advancedSlots} onChange={setAdvancedSlots} onSave={saveAdvanced} initialTurno={activeTurno} persistedIds={new Set(slots.map(s=>s.id))}/></fieldset>
+            {!advancedOpen ? (
+              <div className="space-y-2 text-sm">
+                {loadError ? <><p role="alert">{loadMessage}</p><Button variant="outline" onClick={()=>void fetchSlots().catch(()=>{})}>Tentar novamente</Button></> : <p role="status">{online?"A carregar tempos…":"Sem ligação."}</p>}
+              </div>
+            ) : <fieldset disabled={savingSlot} aria-busy={savingSlot}><SlotsConfig value={advancedSlots} onChange={setAdvancedSlots} onSave={saveAdvanced} initialTurno={activeTurno} initialDay={initialDay} initialSlotId={initialSlotId} persistedIds={new Set(slots.map(s=>s.id))}/></fieldset>}
           </div>
         </DialogContent>
       </Dialog>}
     </div>
   );
 }
+

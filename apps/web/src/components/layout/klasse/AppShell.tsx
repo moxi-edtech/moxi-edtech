@@ -119,6 +119,10 @@ export default function AppShell({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
   const [currentSearch, setCurrentSearch] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { userRole } = useUserRoleContext();
@@ -352,6 +356,9 @@ export default function AppShell({
     return items;
   }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canDirectClass, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks, directorPresentation, identityAdminReadEnabled]);
 
+  // Escola info belongs to the shell, not the page: refetch only when the
+  // school/role changes, never on every navigation (pathname is read via ref
+  // solely for the suspended-school redirect guard).
   useEffect(() => {
     if (directorPresentation || !navEscolaId || staleDirectionScope) return;
 
@@ -375,7 +382,7 @@ export default function AppShell({
         setStatus(escolaStatus);
 
         // Redirecionar se suspensa (e não for superadmin)
-        if (escolaStatus === 'suspensa' && userRole !== 'superadmin' && pathname !== '/escola/suspensa') {
+        if (escolaStatus === 'suspensa' && userRole !== 'superadmin' && pathnameRef.current !== '/escola/suspensa') {
           router.push('/escola/suspensa');
         }
       } catch {
@@ -390,7 +397,7 @@ export default function AppShell({
     return () => {
       cancelled = true;
     };
-  }, [navEscolaId, navRole, userRole, pathname, router, staleDirectionScope, directorPresentation]);
+  }, [navEscolaId, navRole, userRole, router, staleDirectionScope, directorPresentation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -583,14 +590,14 @@ export default function AppShell({
               label="Ver aprovações" onOpen={openInbox} triggerRef={inboxTrigger} expanded={Boolean(activeInbox)} />
           </PortalActionBanner>
           <AcademicActionContext.Provider value={academic}>
-          {/* Host nos portais com fence de setup (operacoes/admin/secretaria/
-              financeiro); o servidor continua a decidir via setup/state.
-              directorPresentation fica de fora de propósito: é apresentação
-              pedagógica delimitada (sem módulos financeiros) e sem sync do
-              ano lectivo na URL, por isso não deve expor resolvedores
-              transversais nem arriscar o sessionId. Professor/aluno nunca. */}
+          {/* Host nos portais com fence de setup e na Direcção (DG/DP); o
+              servidor decide via setup/state e, para DG/DP, devolve só a
+              projecção académica filtrada — nenhum resolvedor financeiro
+              chega ao Director Pedagógico. Sem sync do ano na URL da
+              Direcção, sessionId fica null e o servidor resolve o ano
+              activo. Professor/aluno nunca. */}
           <OperationalResolutionHost school={navEscolaId ?? null} actor={userScope} sessionId={new URLSearchParams(currentSearch).get(ACADEMIC_YEAR_PARAM)} pathname={safePathname}
-            enabled={(navRole === "operacoes" || navRole === "admin" || navRole === "secretaria" || navRole === "financeiro") && !directorPresentation && !staleDirectionScope} blocked={Boolean(activeInbox || activeReceivingModal || activeAcademicModal || activeExamModal || activeDocument || mobileMenuOpen)}>
+            enabled={(navRole === "operacoes" || navRole === "admin" || navRole === "secretaria" || navRole === "financeiro") && !staleDirectionScope} blocked={Boolean(activeInbox || activeReceivingModal || activeAcademicModal || activeExamModal || activeDocument || mobileMenuOpen)}>
           <main className={mobileNav ? "p-4 md:p-6 pb-[calc(88px+env(safe-area-inset-bottom))] md:pb-6" : "p-4 md:p-6"}>
             <div className={`mx-auto w-full min-w-0 ${isWidePage ? "max-w-7xl" : "max-w-6xl"}`} key={inferredRole === "professor" ? JSON.stringify([escolaIdFromPath ?? escolaIdFromSession, userScope]) : undefined}>{inferredRole !== "professor" || userScope ? children : null}</div>
           </main>

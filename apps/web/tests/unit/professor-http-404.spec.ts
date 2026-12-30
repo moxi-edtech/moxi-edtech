@@ -38,6 +38,12 @@ test("every explicit resource 404 in teacher API source is instrumented", () => 
     }
   }
   visit(dir,"/api/professor");
+  // O handler da pauta vive na lib (dependências injectáveis p/ teste do
+  // GET); os 404 de recurso dele contam para a mesma rota instrumentada.
+  for (const line of read("lib/professor/pauta-get.ts").split("\n").filter(l => /status:\s*404\b/.test(l))) {
+    assert.ok(line.includes("reportProfessor404(escolaId, "), "/api/professor/pauta: " + line);
+    found.add("/api/professor/pauta");
+  }
   assert.deepEqual([...found].sort(),[...PROFESSOR_RESOURCE_404_ROUTES].sort());
 });
 

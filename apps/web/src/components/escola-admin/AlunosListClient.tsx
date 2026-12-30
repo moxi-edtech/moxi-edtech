@@ -6,6 +6,7 @@ import React, {
 } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { isKlasseStudentSearch } from "@/lib/alunos/student-search-mode";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildPortalHref } from "@/lib/navigation";
 import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
@@ -773,6 +774,7 @@ export default function AlunosListClient({
   academicUserScope,
   staffUserScope,
   academicState,
+  fixedAcademicRoster,
   academicYears = [],
   academicFilterError = false,
   embedded = false,
@@ -786,10 +788,14 @@ export default function AlunosListClient({
   academicUserScope?: string;
   staffUserScope?: string;
   academicState?: AcademicAlunoListState;
+  /** Fixed class/academic-year context for the shared academic directory. */
+  fixedAcademicRoster?: { turmaId: string; yearId: string };
   academicYears?: { id: string; ano: number }[];
   academicFilterError?: boolean;
   embedded?: boolean;
 }) {
+  const rosterTurmaId = academicOnly ? fixedAcademicRoster?.turmaId : undefined;
+  const rosterYearId = academicOnly ? fixedAcademicRoster?.yearId : undefined;
   const [staffStudent,setStaffStudent]=useState<{id:string;label:string}|null>(null);
   const [academicStudent,setAcademicStudent]=useState<{id:string;label:string}|null>(null);
   const pathname = usePathname();
@@ -804,10 +810,23 @@ export default function AlunosListClient({
   const [tab,          setTab]          = useState<"ativos" | "arquivados">("ativos");
   const [q,            setQ]            = useState(academicState?.q ?? "");
   const debouncedQ                       = useDebounce(q, 300);
+  const klasseSearch = isKlasseStudentSearch(q);
+  const [resultKlasseSearch, setResultKlasseSearch] = useState(klasseSearch);
   const [alunos,       setAlunos]       = useState<Aluno[]>(initialAlunos);
   const [turmas,       setTurmas]       = useState<Turma[]>(initialTurmas);
   const [nextCursor,   setNextCursor]   = useState<string | null>(initialCursor);
   const [loading,      setLoading]      = useState(initialAlunos.length === 0);
+  const changingSearchMode = klasseSearch !== resultKlasseSearch;
+
+  function handleStudentQueryChange(next: string) {
+    if (isKlasseStudentSearch(next) !== klasseSearch) {
+      setSelected(new Set());
+      setNextCursor(null);
+      setNextOffset(null);
+      setShowExport(false);
+    }
+    setQ(next);
+  }
   const [loadingMore,  setLoadingMore]  = useState(false);
   const [creating,     startCreate]     = useTransition();
   const [showForm,     setShowForm]     = useState(false);
@@ -819,13 +838,14 @@ export default function AlunosListClient({
       turno: academicState.turno, status_matricula: academicState.statusMatricula as StatusMatricula,
       ano_letivo_id: academicState.yearId } : {}) }));
   const [showFiltros,  setShowFiltros]  = useState(false);
-  const [orderBy,      setOrderBy]      = useState<"" | "nome_asc">(academicState?.orderBy ?? "");
+  const [orderBy,      setOrderBy]      = useState<"" | "nome_asc">(academicState?.orderBy ?? (rosterTurmaId ? "nome_asc" : ""));
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const academicHref = (studentId?: string, override: Partial<AcademicAlunoListState> = {}) => academicAlunoListHref(escolaId, {
     q, orderBy, turmaId: filtros.turma_id, classeId: filtros.classe_id, turno: filtros.turno,
     statusMatricula: filtros.status_matricula, yearId: filtros.ano_letivo_id, ...override,
+    ...(rosterTurmaId && rosterYearId ? { turmaId: rosterTurmaId, yearId: rosterYearId, statusMatricula: "ativo" } : {}),
   }, studentId);
 
   // ── Exportação ──────────────────────────────────────────────────────────────
@@ -897,6 +917,11 @@ export default function AlunosListClient({
       if (!academicOnly && filtros.documento) url.searchParams.set("documento", filtros.documento);
       if (academicOnly && filtros.ano_letivo_id) url.searchParams.set("ano_letivo_id", filtros.ano_letivo_id);
       if (filtros.status_matricula)        url.searchParams.set("status_matricula", filtros.status_matricula);
+      if (rosterTurmaId && rosterYearId) {
+        url.searchParams.set("turma_id", rosterTurmaId);
+        url.searchParams.set("ano_letivo_id", rosterYearId);
+        url.searchParams.set("status_matricula", "ativo");
+      }
       if (orderBy)                         url.searchParams.set("order_by", orderBy);
       url.searchParams.set("limit", "30");
       if (opts?.cursor)                    url.searchParams.set("cursor", opts.cursor);
@@ -918,9 +943,13 @@ export default function AlunosListClient({
       error("Erro ao listar alunos", e.message);
       if (!opts?.append) setAlunos([]);
     } finally {
-      if (!controller.signal.aborted) { setLoadingMore(false); setLoading(false); }
+      if (!controller.signal.aborted) {
+        setResultKlasseSearch(isKlasseStudentSearch(debouncedQ));
+        setLoadingMore(false);
+        setLoading(false);
+      }
     }
-  }, [academicOnly, debouncedQ, escolaId, filtros, orderBy, tab]);
+  }, [academicOnly, debouncedQ, escolaId, filtros, orderBy, tab, rosterTurmaId, rosterYearId]);
 
   const initialRender = useRef(true);
   useEffect(() => {
@@ -1043,6 +1072,7 @@ export default function AlunosListClient({
   // ── Exportação ──────────────────────────────────────────────────────────────
 
   const handleExport = async (tipo: "excel" | "pdf") => {
+    if (q !== debouncedQ || changingSearchMode) return;
     setShowExport(false);
     setExporting(true);
     try {
@@ -1116,7 +1146,7 @@ export default function AlunosListClient({
   return (
     <>
       {academicOnly && academicUserScope && academicStudent && <BalcaoWorkspace open academicOnly userScope={academicUserScope} escolaId={escolaId}
-        aluno={academicStudent} academicYearId={filtros.ano_letivo_id||undefined} onClose={()=>setAcademicStudent(null)}/>}
+        aluno={academicStudent} academicYearId={rosterYearId||filtros.ano_letivo_id||undefined} onClose={()=>setAcademicStudent(null)} onSuccess={()=>{void fetchAlunos();}}/>}
       {!academicOnly && isSecretariaContext && staffUserScope && staffStudent && <BalcaoWorkspace open
         key={staffUserScope+":"+escolaId+":"+staffStudent.id} userScope={staffUserScope} escolaId={escolaId}
         aluno={staffStudent} actionId="profile" onClose={()=>setStaffStudent(null)} onSuccess={()=>{void fetchAlunos();}}/>}
@@ -1193,7 +1223,7 @@ export default function AlunosListClient({
               {academicOnly ? "Alunos" : "Gestão de Alunos"}
             </h1>
             <p className="text-sm text-muted-foreground mt-0.5">
-              {tab === "ativos" ? "Alunos activos na escola" : "Alunos arquivados"}
+              {rosterTurmaId ? "Alunos matriculados nesta turma" : tab === "ativos" ? "Alunos activos na escola" : "Alunos arquivados"}
               {filtrosActivos > 0 && (
                 <span className="ml-2 inline-flex items-center gap-1 rounded-full
                   bg-klasse-gold/10 px-2 py-0.5 text-[10px] font-bold text-klasse-gold-900 dark:text-klasse-gold-300">
@@ -1274,23 +1304,24 @@ export default function AlunosListClient({
 
         {/* ── Barra de pesquisa + filtros + exportar ─────────────────────── */}
         <div className="flex flex-wrap items-center gap-2">
-          <form onSubmit={e => { e.preventDefault(); setNextCursor(null); fetchAlunos(); }}
+          <form onSubmit={e => { e.preventDefault(); if (q === debouncedQ) { setNextCursor(null); void fetchAlunos(); } }}
             className="flex min-w-0 basis-full items-center gap-2 sm:flex-1 sm:basis-auto">
             <div className="relative flex-1">
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="search"
                 aria-label="Pesquisar alunos"
-                placeholder={academicOnly ? "Pesquisar por nome ou n.º de processo…" : "Pesquisar por nome, n.º de processo ou BI…"}
+                placeholder="Nome ou número do aluno…"
                 className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-border bg-card
                   text-sm focus:outline-none focus:ring-2 focus:ring-klasse-gold/20
                   focus:border-klasse-gold shadow-sm"
                 value={q}
-                onChange={e => setQ(e.target.value)}
+                onChange={e => handleStudentQueryChange(e.target.value)}
               />
               {q && (
                 <button type="button"
-                  onClick={() => { setQ(""); fetchAlunos(); }}
+                  aria-label="Limpar pesquisa"
+                  onClick={() => handleStudentQueryChange("")}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground">
                   <X size={14} />
                 </button>
@@ -1313,8 +1344,8 @@ export default function AlunosListClient({
             <option value="nome_asc">Nome A-Z</option>
           </select>
 
-          {/* Filtros */}
-          <div className="relative">
+          {/* The roster scope cannot be cleared or changed from the class detail. */}
+          {!rosterTurmaId && <div className="relative">
             <button
               onClick={() => setShowFiltros(f => !f)}
               className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm
@@ -1342,13 +1373,13 @@ export default function AlunosListClient({
                 academicOnly={academicOnly}
               />
             )}
-          </div>
+          </div>}
 
           {/* Exportar */}
           {!academicOnly && <div className="relative">
             <button
               onClick={() => setShowExport(e => !e)}
-              disabled={exporting}
+              disabled={exporting || q !== debouncedQ || changingSearchMode}
               className="flex items-center gap-2 rounded-xl border border-border bg-card
                 px-4 py-2.5 text-sm font-semibold text-muted-foreground hover:bg-muted
                 shadow-sm transition-colors disabled:opacity-50"
@@ -1375,7 +1406,7 @@ export default function AlunosListClient({
           </button>
         </div>
 
-        {academicOnly && academicYears.length > 0 && <label className="block max-w-xs text-sm font-medium">Ano lectivo
+        {academicOnly && !rosterTurmaId && academicYears.length > 0 && <label className="block max-w-xs text-sm font-medium">Ano lectivo
           <select aria-label="Ano lectivo dos alunos" value={filtros.ano_letivo_id} onChange={e => router.push(academicHref(undefined, { yearId: e.target.value, turmaId: "", classeId: "" }))} className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm">
             <option value="">Ano lectivo activo</option>
             {academicYears.map(y => <option key={y.id} value={y.id}>{y.ano}/{y.ano + 1}</option>)}
@@ -1385,7 +1416,7 @@ export default function AlunosListClient({
         {listError && <div role="alert" className="rounded-xl border border-border bg-card p-4 text-sm"><p>{listError}</p><button type="button" onClick={() => fetchAlunos()} className="mt-2 font-semibold text-klasse-green underline">Tentar novamente</button></div>}
 
         {/* ── Chips de filtros activos ───────────────────────────────────── */}
-        {filtrosActivos > 0 && (
+        {!rosterTurmaId && filtrosActivos > 0 && (
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs text-muted-foreground font-semibold">Filtros:</span>
             {filtros.situacao_financeira && (
@@ -1449,7 +1480,7 @@ export default function AlunosListClient({
               <span className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
                 {tab === "ativos" ? "Alunos activos" : "Alunos arquivados"}
               </span>
-              {!loading && !listError && (
+              {!loading && !changingSearchMode && !listError && (
                 <span className="text-xs text-muted-foreground">
                   — {alunos.length}{nextCursor || nextOffset !== null ? "+" : ""} registos
                 </span>
@@ -1479,7 +1510,7 @@ export default function AlunosListClient({
                       }
                     </button>
                   </th>}
-                  {(academicOnly ? ["Nº Processo", "Aluno", "Turma", "Matrícula", "Acções"] : ["Nº Processo", "Aluno", "Turma", "Situação Financeira", "Matrícula", "Acções"]).map((h, i) => (
+                  {(["Número do aluno", "Aluno", "Turma", ...(!academicOnly ? ["Situação Financeira"] : []), "Matrícula", "Acções"]).map((h, i) => (
                     <th key={h}
                       className={`px-4 py-3 text-left text-[10px] font-bold uppercase
                         tracking-widest text-muted-foreground ${i === 5 ? "text-center" : ""}`}>
@@ -1490,7 +1521,7 @@ export default function AlunosListClient({
               </thead>
 
               <tbody className={academicOnly ? "block divide-y divide-border sm:table-row-group" : "divide-y divide-border"}>
-                {loading ? (
+                {loading || changingSearchMode ? (
                   Array.from({ length: 6 }).map((_, i) => academicOnly ? <tr key={i}><td colSpan={5} className="h-14 animate-pulse bg-muted/40"><span className="sr-only">A carregar alunos</span></td></tr> : <RowSkeleton key={i} />)
                 ) : listError && alunos.length === 0 ? <tr><td colSpan={academicOnly ? 5 : 7} className="p-6 text-center text-muted-foreground">Consulta indisponível. Tente novamente acima.</td></tr> : alunos.length === 0 ? (
                   <tr>
@@ -1502,10 +1533,10 @@ export default function AlunosListClient({
                         </p>
                         {(q || filtrosActivos > 0) && (
                           <button
-                            onClick={() => { setQ(""); setFiltros(FILTROS_VAZIOS); fetchAlunos(); }}
+                            onClick={() => { setQ(""); setFiltros(FILTROS_VAZIOS); }}
                             className="mt-1 text-xs text-klasse-green dark:text-klasse-green-300 font-semibold hover:underline"
                           >
-                            Limpar pesquisa e filtros
+                            {rosterTurmaId ? "Limpar pesquisa" : "Limpar pesquisa e filtros"}
                           </button>
                         )}
                       </div>
@@ -1514,6 +1545,7 @@ export default function AlunosListClient({
                 ) : (
                   alunos.map(aluno => {
                     const isSelected = selected.has(aluno.id);
+                    const searchNumber = aluno.numero_processo || (!klasseSearch && !academicOnly ? aluno.numero_processo_login : null);
                     return (
                       <tr key={aluno.id}
                         className={`group transition-colors
@@ -1533,10 +1565,10 @@ export default function AlunosListClient({
 
                         {/* Nº Processo */}
                         <td className={academicOnly ? "col-start-1 row-start-2 min-w-0 sm:table-cell sm:px-4 sm:py-3.5" : "px-4 py-3.5"}>
-                          {academicOnly && <span className="mr-1 text-xs text-muted-foreground sm:hidden">Processo</span>}
-                          {(!academicOnly && aluno.numero_processo_login) || aluno.numero_processo
+                          {academicOnly && <span className="mr-1 text-xs text-muted-foreground sm:hidden">Número</span>}
+                          {searchNumber
                             ? <span className="font-mono text-sm font-semibold text-foreground">
-                                {(!academicOnly && aluno.numero_processo_login) || aluno.numero_processo}
+                                {searchNumber}
                               </span>
                             : <span className="text-xs text-muted-foreground">—</span>
                           }

@@ -234,6 +234,7 @@ export default function BalcaoPageClient({
             key={`${userScope}:${escolaId}:${searchParams?.get("polo_id") ?? "-"}:${selectedAlunoId ?? "-"}:${atendimentoKey}`}
             activeAction={activeAction}
             contextSignature={`${userScope}:${escolaId}:${selectedAlunoId ?? "-"}:${commandCenterStudent?.turmaId ?? "-"}:${academicYearId ?? "-"}:${refreshRevision}`}
+            leituraRevision={refreshRevision}
             onUnsavedChange={handleUnsavedChange}
             onSubmittingChange={handleSubmittingChange}
             onActionStatusesChange={handleActionDraftStatuses}

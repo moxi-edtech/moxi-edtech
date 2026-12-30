@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { resolveVerifiedUser } from "@/lib/auth/verified-user";
 import { resolveTenantContextForUser } from "@/lib/tenant/resolveTenantContext";
 import { isRoleAllowedForProduct, roleMatchesAllowedRoles, type ProductContext } from "@/lib/permissions";
 import type { Database } from "~types/supabase";
@@ -35,8 +36,7 @@ type GuardResult = GuardSuccess | GuardFailure;
 
 export async function requireApiTenantGuard(options: GuardOptions): Promise<GuardResult> {
   const supabase = await supabaseServerTyped<Database>();
-  const { data, error } = await supabase.auth.getUser();
-  const user = data?.user;
+  const { user, error } = await resolveVerifiedUser(supabase as never);
 
   if (error || !user) {
     return {

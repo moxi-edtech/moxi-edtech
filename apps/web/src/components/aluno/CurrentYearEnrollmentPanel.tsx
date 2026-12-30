@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, RefreshCw, ShieldAlert } from "lucide-react";
+import { ClassOrganizationHistory } from "@/components/aluno/ClassOrganizationHistory";
 import { RetificarMatriculaAction } from "@/components/aluno/RetificarMatriculaAction";
 import { DesistenciaMatriculaAction } from "@/components/matriculas/DesistenciaMatriculaAction";
 import { buildBalcaoActionHref } from "@/lib/balcao/action-registry";
@@ -187,6 +188,7 @@ export function CurrentYearEnrollmentPanel({
             <strong>Classe:</strong> {state.matricula.classeNome ?? "Não indicada"}
             {" · "}<strong>Turma:</strong> {state.matricula.turmaNome}
           </p>
+          <ClassOrganizationHistory schoolId={escolaId} studentId={alunoId} yearId={state.matricula.anoLetivoId} refreshKey={revision}/>
           {canManageDesistencia && (
             <div className="border-t border-border pt-3">
               <DesistenciaMatriculaAction
@@ -207,12 +209,14 @@ export function CurrentYearEnrollmentPanel({
                 Classe incorreta? Corrija a matrícula deste ano sem criar aprovações ou novas cobranças.
               </p>
               <RetificarMatriculaAction
+                legacyAcademicScope={{schoolId:escolaId,studentId:alunoId}}
                 matriculaId={state.matricula.id}
                 turmaId={state.matricula.turmaId}
                 anoLetivo={state.matricula.ano}
                 anoLetivoId={state.matricula.anoLetivoId}
                 canRectifyClass
                 onChanged={refresh}
+                refreshPage={!onChanged}
               />
             </div>
           )}
@@ -261,7 +265,7 @@ export function CurrentYearEnrollmentPanel({
           </p>
           <p className="text-xs text-muted-foreground">
             {state.desistencia
-              ? "Desistência é um estado administrativo, não uma aprovação ou reprovação. Notas, frequência e obrigações financeiras anteriores são preservadas."
+              ? "Não conta como reprovação. As notas, a frequência e as dívidas anteriores mantêm-se."
               : registroAno?.academico.resultadoOficial
                 ? `Resultado académico oficial: ${registroAno.academico.resultadoOficial}.`
                 : "Resultado académico ainda não oficializado no histórico; consulte o fechamento escolar."}

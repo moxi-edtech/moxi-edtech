@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_RELATORIOS_FINANCEIROS_ROLE_GROUP } from "@/lib/roles";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import type { Database } from "~types/supabase";
@@ -22,6 +24,13 @@ export async function GET(req: Request) {
     if (!escolaId || !mensalidadeId) {
       return NextResponse.json({ ok: false, error: "Escola e mensalidade são obrigatórios" }, { status: 400 });
     }
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: supabase as any,
+      escolaId,
+      roles: [...K12_RELATORIOS_FINANCEIROS_ROLE_GROUP],
+    });
+    if (roleError) return roleError;
 
     const { data: mensalidade, error: mensalidadeError } = await (supabase as any)
       .from("mensalidades")

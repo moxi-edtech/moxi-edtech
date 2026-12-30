@@ -1,0 +1,28 @@
+name: Territorial catalogue extraction
+on:
+  push:
+    branches: [feat/catalogo-territorial-angola]
+    paths: ['.github/workflows/territorial-catalog-extract.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch legal transcription
+        run: curl --fail --silent --show-error --location --max-time 60 --retry 2 'https://www.angolex.com/paginas/leis/lei-sobre-a-codificacao-das-unidades-territoriais-8a-25a.html' -o annex.html
+      - name: Extract and validate
+        run: |
+          python3 scripts/territorial/extract-angola.py annex.html > catalogue.json
+          python3 -c 'import json; d=json.load(open("catalogue.json")); print("Municipalities:",len(d["municipalities"])); print("Source SHA256:",d["sourceSha256"])'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: territorial-extraction
+          path: |
+            annex.html
+            catalogue.json
+          retention-days: 7

@@ -554,7 +554,7 @@ export default function WhatsAppKlassePage({ params }: Props) {
     if (selectedThread) {
       loadMessages(selectedThread.id);
       const interval = setInterval(() => {
-        loadMessages(selectedThread.id);
+        if (!document.hidden) loadMessages(selectedThread.id);
       }, 15000);
       return () => clearInterval(interval);
     }

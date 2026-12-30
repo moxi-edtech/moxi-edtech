@@ -20,7 +20,8 @@ test("reopening reads exact year, curricular subject and term; stale approval ca
  assert.match(route,/resolveProfessorAcademicContext\(\{supabase,escolaId,userId:user.id,[\s\S]*?requireActiveYear:true/);
  assert.match(route,/offering.avaliacao_disciplina_id===selected.disciplina_id/);
  const ui=read("src/components/professor/ProfessorGradesWorkspace.tsx");
- assert.match(ui,/setReopenAuthorizedScope\(payload.can_edit === true \? key : null\)/);
+ assert.match(ui,/canEdit = payload.can_edit === true/);
+ assert.match(ui,/setReopenAuthorizedScope\(canEdit \? key : null\)/);
  assert.match(ui,/reopenAuthorizedScope === currentReopeningScope && reopenRequest\?\.status/);
  assert.match(ui,/if \(!controller.signal.aborted\) setReopenAuthorizedScope\(null\)/);
 });

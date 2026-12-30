@@ -1,4 +1,5 @@
 import { supabaseServer } from "./supabaseServer"
+import { resolveVerifiedUser } from "@/lib/auth/verified-user"
 import type { Papel } from "@/lib/permissions"
 
 export interface SessionUser {
@@ -12,8 +13,7 @@ export async function getSession(): Promise<{ user: SessionUser } | null> {
   try {
     const supabase = await supabaseServer()
     
-    // USA getUser() EM VEZ DE getSession() - MAIS SEGURO
-    const { data: { user }, error } = await supabase.auth.getUser()
+    const { user, error } = await resolveVerifiedUser(supabase as never)
 
     if (error || !user) {
       console.error("Erro ao buscar usuário:", error?.message)
@@ -60,7 +60,7 @@ export async function getPapelForEscola(escolaId: string): Promise<Papel | null>
     if (!escolaId) return null
     const s = await supabaseServer()
 
-    const { data: { user }, error: userErr } = await s.auth.getUser()
+    const { user, error: userErr } = await resolveVerifiedUser(s as never)
     if (userErr || !user) return null
 
     const { data, error } = await s

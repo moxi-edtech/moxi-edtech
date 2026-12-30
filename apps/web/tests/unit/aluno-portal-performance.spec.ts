@@ -50,7 +50,7 @@ test("a API mantém autorização do boletim, isolamento por escola e consultas 
 test("resolução de contexto sobrepõe vínculos e ano letivo sem cache de permissão entre pedidos", async () => {
   const context = await source("lib/alunoContext.ts");
   const studentAuth = await source("lib/portalAlunoAuth.ts");
-  assert.match(context, /supabase\.auth\.getUser\(\)/);
+  assert.match(context, /resolveVerifiedUser\(supabase as never\)/);
   assert.match(context, /Promise\.all\(\[/);
   assert.match(context, /resolveAuthorizedStudentIds\(\{/);
   assert.match(context, /resolveAnoLetivoScope\(supabase, escolaId\)/);

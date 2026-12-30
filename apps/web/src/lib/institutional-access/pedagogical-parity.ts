@@ -56,7 +56,7 @@ export const PEDAGOGICAL_PARITY: ReadonlyArray<PedagogicalParitySurface> = [
   s("classes", "Classes lista e detalhe", true, "/operacoes/classes", "classes", "parcial", "P", null, "Detalhe monta o mesmo ClasseDetailClient do Director Geral, com ou sem currículo publicado; edição estrutural vive no currículo."),
   s("professores", "Professores grelha e detalhe", true, "/operacoes/professores", "professores", "parcial", "P", "d", "Mesmo workspace e dados reais (#732/#733); sem BI, contactos nem contrato — dados sensíveis por decidir."),
   s("cadastro-docente", "Cadastro docente, acesso, reenvio e senha", true, "/operacoes/professores", "professores", "parcial", "L", "c", "Código da #729 merged; gate SQL por activar."),
-  s("atribuicoes", "Atribuições, substituição, remoção, regime e carga", true, "/operacoes/turmas", "docencia", "sim", "P", null, "Mesmo modal, capabilities separadas por acção."),
+  s("atribuicoes", "Atribuições, substituição, remoção, regime e carga", true, "/operacoes/turmas", "docencia", "sim", "P", "c", "Mesmo modal, capabilities separadas por acção. Primeira atribuição e troca com rascunho+publicado dependem do candidato SQL pedagogical_first_assignment_timetable_sync_v1 (#752+#751), ainda não aplicado."),
   s("funcionarios", "Funcionários não docentes", false, "/operacoes/funcionarios", null, "não", "S", "d", "Administrativo; fronteira por decidir."),
   s("acessos-portal", "Acessos ao portal (alunos)", false, "/operacoes/acesso-alunos", null, "não", "S", "d", "Sem alias; fronteira por decidir."),
   s("curriculo", "Currículo, classes, cursos, disciplinas e publicar", true, "/operacoes/configuracoes/turmas", "curriculo", "parcial", "P", "b", "Mesmo workspace; sem excluir classes persistidas nem commit global."),

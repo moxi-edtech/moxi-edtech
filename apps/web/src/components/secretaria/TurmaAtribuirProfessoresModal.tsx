@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {JointRepairChanges} from "@/components/professores/JointRepairChanges";
+import {jointRepairPlan,type JointRepairPlan,assignmentTurmaLabel,jointAssignmentItems,jointAssignmentGroups,type JointAssignmentLabels,type JointAssignmentItem} from "@/lib/professores/joint-assignment";
+import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { X, UserCheck, UserX, BookOpen, AlertCircle, Loader2, Check, Plus, ChevronDown } from "lucide-react";
 import OperationConfirmDialog from "@/components/shared/OperationConfirmDialog";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { planTurmaModalBatch, selectedProfessorForLegacyId } from "@/lib/professores/turma-modal-assignment";
-import {formatTurnoDisplay} from "@/utils/formatters";
+import {formatTurmaNomeHumano} from "@/utils/formatters";
+import {selectQuickAssignmentProposals,teacherConflictLabel,type QuickAssignmentCandidate} from "@/lib/professores/quick-assignment";
 import type { AssignmentCandidate } from "@/lib/professores/assignment-candidates";
 
 interface TurmaAtribuirProfessoresModalProps {
@@ -14,8 +17,10 @@ interface TurmaAtribuirProfessoresModalProps {
   embedded?:boolean;
   permissions?: {assign:boolean;replace:boolean;remove:boolean;regime:boolean};
   escolaId: string;
+  yearId?: string;
   isOpen: boolean;
-  onClose: () => void;
+  onClose?: () => void;
+  onBusyChange?: (busy: boolean) => void;
   onUpdated?: () => void;
 }
 
@@ -61,7 +66,7 @@ async function fetchProfessores(escolaId: string): Promise<ProfessorOption[]> {
 }
 
 export default function TurmaAtribuirProfessoresModal({
-  turma, escolaId, isOpen, onClose, onUpdated, initialDisciplinaId, embedded=false, permissions={assign:true,replace:true,remove:true,regime:true},
+  turma, escolaId, yearId, isOpen, onClose, onUpdated, onBusyChange, initialDisciplinaId, embedded=false, permissions={assign:true,replace:true,remove:true,regime:true},
 }: TurmaAtribuirProfessoresModalProps) {
   const { success, error: toastError } = useToast();
   const toastErrorRef = useRef(toastError);
@@ -74,12 +79,29 @@ export default function TurmaAtribuirProfessoresModal({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [singleRetry, setSingleRetry] = useState<{ matrizId: string; userId: string; error: string } | null>(null);
+  const [jointPreviewId, setJointPreviewId] = useState<string | null>(null);
+  const [singleSelection,setSingleSelection]=useState<{matrizId:string;userId:string}|null>(null);
+  const [singleRetry, setSingleRetry] = useState<{ matrizId: string; userId: string; error: string; joint?: JointAssignmentItem[] | null; repair?: JointRepairPlan | null; labels?: JointAssignmentLabels; conflict?: boolean } | null>(null);
   const [replaceDisciplinaId, setReplaceDisciplinaId] = useState<string | null>(null);
   const [replaceProfessorUserId, setReplaceProfessorUserId] = useState("");
   const [replaceError, setReplaceError] = useState<string | null>(null);
   const [disciplinas, setDisciplinas] = useState<DisciplinaItem[]>([]);
   const [professores, setProfessores] = useState<ProfessorOption[]>([]);
+  const [busyTeachers,setBusyTeachers]=useState<Record<string,QuickAssignmentCandidate[]>>({});
+  useEffect(()=>{
+    setBusyTeachers({});
+    if(!isOpen||!yearId||(!permissions.assign&&!permissions.replace)||!disciplinas.length)return;
+    const controller=new AbortController();
+    const query=new URLSearchParams({year:yearId,turma:turma.id});
+    void fetch(`/api/escola/${encodeURIComponent(escolaId)}/admin/setup/teacher-proposals?${query}`,{cache:"no-store",signal:controller.signal}).then(async res=>{
+      if(!res.ok)return;
+      const rows=selectQuickAssignmentProposals(await res.json(),{schoolId:escolaId,yearId,turmaId:turma.id,canAssign:permissions.assign,canReplace:permissions.replace});
+      if(!controller.signal.aborted)setBusyTeachers(Object.fromEntries(rows.map(row=>[row.matrixId,row.candidates.filter(c=>c.timetableConflict)])));
+    }).catch(()=>{/* The scoped transactional writer remains authoritative if the preview is unavailable. */});
+    return ()=>controller.abort();
+  },[isOpen,yearId,escolaId,turma.id,permissions.assign,permissions.replace,disciplinas]);
+  const busyCandidate=(matrix:string,user:string)=>busyTeachers[matrix]?.find(candidate=>candidate.profileId===user);
+  const isTeacherBusy=(matrix:string,user:string)=>Boolean(busyCandidate(matrix,user));
   const [search, setSearch] = useState("");
   const [bulkDisciplinaId, setBulkDisciplinaId] = useState<string | null>(null);
   const [bulkProfessorUserId, setBulkProfessorUserId] = useState("");
@@ -99,6 +121,10 @@ export default function TurmaAtribuirProfessoresModal({
   const classTargets = classScope === "all" ? published : published.filter((d) => classSelected.includes(d.curso_matriz_id));
   const classConflicts = classTargets.filter((d) => d.professor?.id && d.professor.id !== classTeacher?.professor_id).length;
   const classBusy = savingId === "class";
+  const titleId = useId();
+  const busy = Boolean(savingId) || bulkSaving;
+  useEffect(() => { onBusyChange?.(busy); }, [onBusyChange, busy]);
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
   const refreshDisciplinas = useCallback(async () => {
     const res = await fetch(`/api/secretaria/turmas/${turma.id}/disciplinas?escola_id=${escolaId}&view=atribuicoes`, { cache: "no-store" }).catch(() => {
@@ -116,6 +142,19 @@ export default function TurmaAtribuirProfessoresModal({
     setDisciplinas(json.items);
     return json.items as DisciplinaItem[];
   }, [escolaId, turma.id]);
+
+  // After a server-confirmed write the modal already knows the new owner of
+  // each touched subject, so it patches its own list locally instead of
+  // refetching disciplinas; onUpdated then reloads only the parent view.
+  // A refetch still runs on the error paths to reconcile stale state.
+  const patchProfessor = useCallback((matrizIds: string[], professor: ProfessorOption | null) => {
+    const touched = new Set(matrizIds);
+    setDisciplinas((prev) => prev.map((d) => touched.has(d.curso_matriz_id)
+      ? { ...d, professor: professor
+          ? { id: professor.professor_id, nome: professor.nome, email: professor.email ?? null }
+          : null }
+      : d));
+  }, []);
 
   const loadData = useCallback(async () => {
     if (!isOpen || !turma.id || !escolaId) return;
@@ -142,7 +181,9 @@ export default function TurmaAtribuirProfessoresModal({
   }, [isOpen, loading, initialDisciplinaId]);
   useEffect(() => {
     if (!isOpen) {
+      setSingleSelection(null);
       setSingleRetry(null);
+      setJointPreviewId(null);
       setBulkDisciplinaId(null);
       setBulkCandidates([]);
       setBulkSelected([]);
@@ -230,9 +271,7 @@ export default function TurmaAtribuirProfessoresModal({
       setClassProfessor("");
       setClassSelected([]);
       success(classConflicts > 0 ? "Professor substituído" : "Professor atribuído", "As disciplinas seleccionadas foram guardadas.");
-      await refreshDisciplinas().catch(() => {
-        toastError("Actualizar disciplinas", "A atribuição foi guardada. Reabra a turma para ver os dados actualizados.");
-      });
+      patchProfessor(selected.map((d) => d.curso_matriz_id), classTeacher ?? null);
       onUpdated?.();
     } catch (err) {
       setClassError(err instanceof Error ? err.message : "Não foi possível atribuir o professor.");
@@ -275,7 +314,7 @@ export default function TurmaAtribuirProfessoresModal({
     if (!permissions.replace) return;
     const previousId = disc.professor?.id;
     const next = professores.find((p) => p.user_id === replaceProfessorUserId);
-    if (!previousId || !next?.professor_id || previousId === next.professor_id
+    if (!previousId || !next?.professor_id || isTeacherBusy(disc.curso_matriz_id,next.user_id) || previousId === next.professor_id
         || savingId || bulkSaving) return;
     setSavingId(disc.curso_matriz_id);
     setReplaceError(null);
@@ -292,7 +331,7 @@ export default function TurmaAtribuirProfessoresModal({
       });
       const result = await res.json().catch(() => null);
       if (!res.ok || !result?.ok) throw new Error(result?.error || "Não foi possível trocar o professor.");
-      await refreshDisciplinas().catch(() => { toastError("Actualizar disciplinas", "A troca foi guardada. Reabra a turma para ver os dados actualizados."); });
+      patchProfessor([disc.curso_matriz_id], next);
       setReplaceDisciplinaId(null);
       setReplaceProfessorUserId("");
       success("Professor substituído", "A atribuição foi actualizada.");
@@ -305,10 +344,12 @@ export default function TurmaAtribuirProfessoresModal({
     }
   };
 
-  const handleAssign = async (disc: DisciplinaItem, professor: ProfessorOption) => {
+  const handleAssign = async (disc: DisciplinaItem, professor: ProfessorOption, joint?: JointAssignmentItem[], confirmation?: string, previewOnly = false) => {
     if (!permissions.assign) return;
     // Single assignment keeps the original immediate-save behavior, but cannot replace.
     if (!professor.user_id || disc.professor?.id || savingId || bulkSaving) return;
+    setSingleSelection({matrizId:disc.curso_matriz_id,userId:professor.user_id});
+    setSingleRetry(null);
     setSavingId(disc.curso_matriz_id);
     try {
       const res = await fetch(`/api/escolas/${escolaId}/turmas/${turma.id}/atribuir-professor`, {
@@ -318,12 +359,22 @@ export default function TurmaAtribuirProfessoresModal({
           curso_matriz_id: disc.curso_matriz_id,
           professor_user_id: professor.user_id,
           replace_existing: false,
+          ...(confirmation ? {confirmacao_ajuste_conjunto:confirmation} : joint ? { aula_conjunta: joint } : previewOnly || isTeacherBusy(disc.curso_matriz_id,professor.user_id) ? { apenas_verificar_conflito: true } : {}),
         }),
       });
       const json = await res.json().catch(() => null);
+      if (res.status === 409 && json?.code === "TIMETABLE_CONFLICT") {
+        setSingleRetry({ matrizId: disc.curso_matriz_id, userId: professor.user_id,
+          error: previewOnly ? 'Não foi encontrada uma proposta de aula conjunta com os horários actuais.' : busyCandidate(disc.curso_matriz_id,professor.user_id)?.timetableConflictDetail
+            ? teacherConflictLabel(busyCandidate(disc.curso_matriz_id,professor.user_id)) : json.error, conflict: true, joint: jointAssignmentItems(json.aula_conjunta), repair: jointRepairPlan(json.ajuste_conjunto), labels: json.aula_conjunta_rotulos });
+        return;
+      }
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir professor.");
-      await refreshDisciplinas().catch(() => { toastError("Actualizar disciplinas", "A atribuição foi guardada. Reabra a turma para ver os dados actualizados."); });
+      patchProfessor([disc.curso_matriz_id], professor);
+      if (previewOnly) throw new Error('A prévia devolveu um estado inesperado. Actualize a turma antes de continuar.');
+      setSingleSelection(null);
       setSingleRetry(null);
+      setJointPreviewId(null);
       success("Atribuição guardada", "O professor foi associado à turma.");
       onUpdated?.();
     } catch (err) {
@@ -369,7 +420,9 @@ export default function TurmaAtribuirProfessoresModal({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao atribuir turmas.");
-      await refreshDisciplinas();
+      if (itens.some((item) => item.turma_id === turma.id)) {
+        patchProfessor([activeDisciplina.curso_matriz_id], selectedProfessor!);
+      }
       success("Atribuições guardadas", `${json.atribuicoes_criadas} turma(s) atribuída(s) numa única operação.`);
       setBulkDisciplinaId(null);
       setBulkCandidates([]);
@@ -388,7 +441,7 @@ export default function TurmaAtribuirProfessoresModal({
     removeLock.current=true;setSavingId("remove");setRemoveError("");
     try{const res=await fetch(`/api/escolas/${encodeURIComponent(escolaId)}/turmas/${encodeURIComponent(turma.id)}/disciplinas/${encodeURIComponent(removal.disciplina.id)}`,{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({professor_anterior_id:removal.professor.id,scope:"subject"})});
       const json=await res.json().catch(()=>null);if(!res.ok||!json?.ok)throw Error(json?.error||"Não foi possível remover o vínculo docente.");
-      setRemoval(null);await refreshDisciplinas();onUpdated?.();success("Vínculo docente removido.");
+      setRemoval(null);patchProfessor([removal.curso_matriz_id],null);onUpdated?.();success("Vínculo docente removido.");
     }catch(error){setRemoveError(error instanceof Error?error.message:"Remoção não confirmada.");}finally{removeLock.current=false;setSavingId(null);}
   };
 
@@ -400,22 +453,21 @@ export default function TurmaAtribuirProfessoresModal({
   return (<>
     <OperationConfirmDialog open={Boolean(removal)} error={removeError} message="Remover apenas o vínculo docente? A disciplina e os registos académicos são preservados." loading={savingId==="remove"} confirmLabel="Remover vínculo" confirmLoadingLabel="A remover…" onConfirm={()=>void handleRemove()} onCancel={()=>{if(!removeLock.current)setRemoval(null);}}/>
     <div className={embedded?"min-w-0":"fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-0 sm:p-4"}>
-      <div role={embedded?"region":"dialog"} aria-modal={embedded?undefined:true} aria-labelledby="turma-assign-title"
+      <div role={embedded?"region":"dialog"} aria-modal={embedded?undefined:true} aria-labelledby={titleId}
         className={embedded?"flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card":"flex h-full w-full flex-col overflow-hidden bg-card sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-xl sm:border sm:border-border sm:shadow-xl"}>
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-muted px-4 py-4 sm:px-6">
           <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">{turma.turno ? formatTurnoDisplay(turma.turno) : "Turno não definido"} · {turma.ano_letivo || "Ano letivo"}</p>
-            <h2 id="turma-assign-title" className="mt-1 text-base font-bold text-klasse-green">
-              Atribuir professores · {turma.nome || turma.turma_codigo}
+            <h2 id={titleId} className="mt-1 text-base font-bold text-klasse-green">
+              Atribuir professores · {formatTurmaNomeHumano(turma)}
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              {turma.curso_nome || "Curso por confirmar"}{turma.classe_nome ? ` · ${turma.classe_nome}` : ""}
+              {turma.ano_letivo ? `Ano lectivo ${turma.ano_letivo}` : ""}
             </p>
           </div>
-          <button type="button" aria-label="Fechar" onClick={onClose} disabled={bulkSaving || Boolean(savingId)}
+          {onClose&&<button type="button" aria-label="Fechar" onClick={onClose} disabled={bulkSaving || Boolean(savingId)}
             className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">
             <X size={18} />
-          </button>
+          </button>}
         </header>
 
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-4 py-3 text-xs sm:px-6">
@@ -431,7 +483,7 @@ export default function TurmaAtribuirProfessoresModal({
             className="w-full rounded-xl border border-border bg-card px-3 py-2 text-xs outline-none focus:border-klasse-gold sm:w-44" />}
         </div>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6">
+        <div className={embedded&&!onClose?"min-w-0 space-y-3 p-4 sm:p-6":"min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-6"}>
           {permissions.regime && !loading && !loadError && published.length > 0 && (
             <section className="rounded-xl border border-border bg-card p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -532,6 +584,7 @@ export default function TurmaAtribuirProfessoresModal({
             const hasProf = Boolean(disc.professor?.id);
             const expanded = bulkDisciplinaId === disc.curso_matriz_id;
             const isSaving = savingId === disc.curso_matriz_id;
+            const previewOnly = jointPreviewId === disc.curso_matriz_id;
             const isPublished = !disc.curriculo_status || disc.curriculo_status === "published";
             const currentTeacher = selectedProfessorForLegacyId(disc.professor?.id, professores);
             const source = expanded ? bulkCandidates.find((item) => item.turma_id === turma.id) : null;
@@ -554,26 +607,47 @@ export default function TurmaAtribuirProfessoresModal({
                   </div>
                   {permissions.assign && !expanded && !hasProf && isPublished && (
                     <select aria-label={`Selecionar professor para ${disc.disciplina?.nome || "disciplina"}`}
-                      value="" disabled={Boolean(savingId) || bulkSaving}
+                      value={singleSelection?.matrizId===disc.curso_matriz_id ? singleSelection.userId : ""} disabled={Boolean(savingId) || bulkSaving}
                       onChange={(e) => {
                         const prof = professores.find((item) => item.user_id === e.target.value);
-                        if (prof) void handleAssign(disc, prof);
+                        if (prof) void handleAssign(disc, prof, undefined, undefined, previewOnly);
+                        else {setSingleSelection(null);setSingleRetry(null);}
                       }}
                       className="min-w-[180px] max-w-full rounded-xl border border-border bg-card px-3 py-2 text-xs focus:border-klasse-gold focus:outline-none focus:ring-4 focus:ring-klasse-gold/20">
                       <option value="">Selecionar professor…</option>
-                      {professores.map((prof) => <option key={prof.user_id} value={prof.user_id}>{prof.nome}</option>)}
+                      {professores.map((prof) => <option key={prof.user_id} value={prof.user_id}>{prof.nome}{isTeacherBusy(disc.curso_matriz_id,prof.user_id)?" — ocupado neste horário":""}</option>)}
                     </select>
                   )}
                   {isSaving && <Loader2 aria-label="A guardar" size={17} className="animate-spin text-klasse-gold"/>}
                 </div>
+                {permissions.assign && !expanded && !hasProf && isPublished && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button type="button" aria-pressed={previewOnly} disabled={Boolean(savingId)||bulkSaving}
+                      className="text-sm font-medium text-klasse-green disabled:opacity-50"
+                      onClick={() => {
+                        setSingleSelection(null);
+                        setSingleRetry(null);
+                        setJointPreviewId(previewOnly ? null : disc.curso_matriz_id);
+                      }}>{previewOnly ? "Voltar à atribuição directa" : "Preparar aula conjunta"}</button>
+                    {previewOnly && <p role="status" className="text-xs text-muted-foreground">
+                      Seleccione um professor para ver a proposta sem guardar.
+                    </p>}
+                  </div>
+                )}
                 {!hasProf && isPublished && singleRetry?.matrizId === disc.curso_matriz_id && (
                   <div className="mt-3 space-y-2 rounded-xl border border-border bg-muted p-3">
-                    <p role="alert" className="text-sm text-red-600">{singleRetry.error}</p>
+                    {singleRetry.joint ? (
+                      <ul className="space-y-1 text-sm text-muted-foreground" aria-label="Turmas e horários da aula conjunta">
+                        {jointAssignmentGroups(singleRetry.joint,singleRetry.labels).map(group=><li key={group.id}><strong className="font-medium text-foreground">{group.label}</strong> · {group.times}</li>)}
+                      </ul>
+                    ) : <p role="alert" className="text-sm text-destructive">{singleRetry.error}{singleRetry.conflict&&!previewOnly?" Escolha outro professor na lista.":""}</p>}
+                    {singleRetry.repair&&<JointRepairChanges plan={singleRetry.repair}/>}
                     <div className="flex flex-wrap gap-2">
-                      <button type="button" disabled={Boolean(savingId) || bulkSaving}
-                        onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (p) void handleAssign(disc, p); }}
-                        className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Tentar atribuir novamente</button>
-                      <button type="button" onClick={() => setSingleRetry(null)} className="rounded-xl border border-border bg-card px-3 py-2 text-sm">Cancelar</button>
+                      {singleRetry.joint&&<button type="button" disabled={Boolean(savingId)||bulkSaving} className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900"
+                        onClick={()=>{const p=professores.find(x=>x.user_id===singleRetry.userId);if(p&&singleRetry.joint)void handleAssign(disc,p,singleRetry.joint,singleRetry.repair?.confirmation);}}>{singleRetry.repair?.alteracoes.length?"Juntar e ajustar":"Confirmar aula conjunta"}</button>}
+                      {!singleRetry.conflict&&<button type="button" disabled={Boolean(savingId) || bulkSaving}
+                        onClick={() => { const p = professores.find(item => item.user_id === singleRetry.userId); if (!p) return; if (previewOnly) void handleAssign(disc, p, undefined, undefined, true); else void handleAssign(disc, p); }}
+                        className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">Tentar atribuir novamente</button>}
                     </div>
                   </div>
                 )}
@@ -604,7 +678,7 @@ export default function TurmaAtribuirProfessoresModal({
                         className={inputClass}>
                         <option value="">Selecione o professor</option>
                         {professores.filter((prof) => prof.professor_id && prof.professor_id !== disc.professor?.id)
-                          .map((prof) => <option key={prof.user_id} value={prof.user_id}>{prof.nome}</option>)}
+                          .map((prof) => <option key={prof.user_id} value={prof.user_id} disabled={isTeacherBusy(disc.curso_matriz_id,prof.user_id)}>{prof.nome}{isTeacherBusy(disc.curso_matriz_id,prof.user_id)?" — ocupado neste horário":""}</option>)}
                       </select>
                     </label>
                     {replaceError && <p role="alert" className="text-xs text-red-600">{replaceError}</p>}
@@ -619,7 +693,7 @@ export default function TurmaAtribuirProfessoresModal({
                       <button type="button" onClick={() => toggleReplace(disc)} disabled={Boolean(savingId)}
                         className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground">Cancelar</button>
                       <button type="button"
-                        disabled={!replaceProfessorUserId || Boolean(savingId)}
+                        disabled={!replaceProfessorUserId || isTeacherBusy(disc.curso_matriz_id,replaceProfessorUserId) || Boolean(savingId)}
                         onClick={() => void handleReplace(disc)}
                         className="rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 disabled:opacity-50">
                         {savingId ? "A guardar…" : "Trocar professor"}
@@ -666,7 +740,7 @@ export default function TurmaAtribuirProfessoresModal({
                           placeholder="Pesquisar turma…" aria-label="Pesquisar outras turmas"
                           className={inputClass}/>
                         <div className="max-h-60 divide-y divide-border overflow-y-auto rounded-xl border border-border">
-                          {bulkCandidates.filter((item) => item.nome.toLowerCase().includes(bulkSearch.toLowerCase())).map((item) => {
+                          {bulkCandidates.filter((item) => assignmentTurmaLabel(item.nome).toLowerCase().includes(bulkSearch.toLowerCase())).map((item) => {
                             const isSource = item.turma_id === turma.id;
                             const occupied = Boolean(item.professor_id);
                             const checked = isSource ? !occupied : bulkSelected.includes(item.turma_id);
@@ -681,7 +755,7 @@ export default function TurmaAtribuirProfessoresModal({
                                         ? [...prev.filter((id) => id !== item.turma_id), item.turma_id]
                                         : prev.filter((id) => id !== item.turma_id);
                                     })}/>
-                                  <span className="truncate font-medium text-foreground">{item.nome}</span>
+                                  <span className="truncate font-medium text-foreground">{assignmentTurmaLabel(item.nome)}</span>
                                 </span>
                                 <span className="shrink-0 text-muted-foreground">
                                   {isSource ? (occupied ? "Atual · atribuída" : "Turma atual")
@@ -719,10 +793,10 @@ export default function TurmaAtribuirProfessoresModal({
 
         <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-muted px-4 py-3 sm:px-6">
           <p className="text-xs text-muted-foreground">Uma turma: guarda ao selecionar. Várias turmas: confirmar seleção.</p>
-          <button type="button" onClick={onClose} disabled={Boolean(savingId) || bulkSaving}
+          {onClose&&<button type="button" onClick={onClose} disabled={Boolean(savingId) || bulkSaving}
             className="rounded-xl border border-border bg-card px-4 py-2 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50">
             Concluir
-          </button>
+          </button>}
         </footer>
       </div>
     </div>

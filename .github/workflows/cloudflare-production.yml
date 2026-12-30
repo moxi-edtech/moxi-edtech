@@ -56,6 +56,9 @@ jobs:
         run: |
           node --test --import tsx tests/unit/auth-refresh-polling-load.spec.ts tests/unit/dashboard-internal-reads.spec.ts tests/unit/school-billing-status-boundary.spec.ts
       - run: python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_release.py'
+      - run: python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_homologacao.py'
+      - run: node --test scripts/ci/test_homologacao_qa.mjs
+      - run: python3 -m unittest discover -s scripts/ci -p 'test_homologacao_qa_fixtures.py'
       - run: python3 scripts/ci/check_capacity_envelope.py
       - run: python3 -m unittest discover -s scripts/ci -p 'test_capacity_envelope.py'
       - name: Draft CI scope policy tests
@@ -133,6 +136,9 @@ jobs:
       - name: Build all three before publishing any
         env:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.KLASSE_PUBLIC_SUPABASE_KEY }}
+          NEXT_PUBLIC_GOOGLE_ADS_ID: ${{ vars.KLASSE_GOOGLE_ADS_ID }}
+          NEXT_PUBLIC_GOOGLE_ADS_DEMO_LABEL: ${{ vars.KLASSE_GOOGLE_ADS_DEMO_LABEL }}
+          NEXT_PUBLIC_GOOGLE_ADS_DIAGNOSIS_LABEL: ${{ vars.KLASSE_GOOGLE_ADS_DIAGNOSIS_LABEL }}
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
           test -n "$NEXT_PUBLIC_SUPABASE_ANON_KEY"

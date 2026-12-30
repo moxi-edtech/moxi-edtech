@@ -36,6 +36,7 @@ export function CommandCenterActionBar({
   hasStudent = true,
   pendingActions = [],
   onOpenRoster,
+  rosterActive = false,
 }: {
   value: BalcaoActionId;
   onChange: (actionId: BalcaoActionId) => void;
@@ -43,6 +44,7 @@ export function CommandCenterActionBar({
   hasStudent?: boolean;
   pendingActions?: ReadonlyArray<BalcaoActionId>;
   onOpenRoster?: () => void;
+  rosterActive?: boolean;
 }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
@@ -71,7 +73,7 @@ export function CommandCenterActionBar({
           .filter((action) => hasStudent || !action.requiresStudent)
           .map((action) => {
           const Icon = ACTION_ICONS[action.id as keyof typeof ACTION_ICONS];
-          const selected = value === action.id;
+          const selected = value === action.id && !rosterActive;
           const pending = pendingActions.includes(action.id);
           return (
             <button
@@ -97,7 +99,8 @@ export function CommandCenterActionBar({
           <button
             type="button"
             onClick={onOpenRoster}
-            aria-label="Listas de turmas — abrir Central de Documentos"
+            aria-pressed={rosterActive}
+            aria-label="Listas de turmas"
             className="inline-flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-amber/40 bg-card px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-amber/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber"
           >
             <FileSpreadsheet className="h-4 w-4 text-amber" aria-hidden="true" />

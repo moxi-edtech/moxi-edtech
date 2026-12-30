@@ -1,4 +1,5 @@
 "use client";
+import {createUuid} from "@/lib/browser-compat";
 import {useEffect,useRef,useState} from "react";
 import {ShieldCheck,ShieldOff} from "lucide-react";
 import {Button} from "@/components/ui/Button";
@@ -33,7 +34,7 @@ export function TeachingAccessControls({schoolId,userId,portal,onChanged}:{schoo
  },[key,endpoint,userId,portal,revision]);
  const start=(row:RoleRow,action:Choice["action"])=>{
   if(lock.current)return;
-  setReason("");setUntil("");setError(null);setChoice({row,action,operationId:crypto.randomUUID()});
+  setReason("");setUntil("");setError(null);setChoice({row,action,operationId:createUuid()});
  };
  const save=async()=>{
   if(!choice||lock.current||reason.trim().length<5)return;
@@ -54,8 +55,8 @@ export function TeachingAccessControls({schoolId,userId,portal,onChanged}:{schoo
  {rows.map(row=><div key={row.role} className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-medium">{names[row.role]}</p><p className="text-xs text-muted-foreground">{states[row.state]}</p></div>
  {!choice&&<Button variant="outline" tone="gray" disabled={saving} onClick={()=>start(row,row.state==="active"||row.state==="scheduled"?"suspend":"reactivate")}>{row.state==="active"||row.state==="scheduled"?<><ShieldOff size={16}/>Suspender acesso</>:<><ShieldCheck size={16}/>Reactivar acesso</>}</Button>}</div>)}
  {choice&&<div className="space-y-3 rounded-xl bg-muted p-3"><p className="text-sm font-medium">{choice.action==="suspend"?"Suspender":"Reactivar"} acesso de {names[choice.row.role]}?</p><p className="text-sm text-muted-foreground">As outras funções e os registos escolares não serão alterados.</p>
- {choice.action==="reactivate"&&<label className="block text-sm">Válido até<input type="date" value={until} max={displayDay(choice.row.max_until)} disabled={saving} onChange={e=>{setUntil(e.target.value);setChoice(c=>c?{...c,operationId:crypto.randomUUID()}:c)}} className="mt-1 w-full rounded-xl border border-border bg-card p-2"/></label>}
- <label className="block text-sm">Motivo<textarea value={reason} maxLength={450} disabled={saving} onChange={e=>{setReason(e.target.value);setChoice(c=>c?{...c,operationId:crypto.randomUUID()}:c)}} className="mt-1 w-full rounded-xl border border-border bg-card p-2" rows={2}/></label>
+ {choice.action==="reactivate"&&<label className="block text-sm">Válido até<input type="date" value={until} max={displayDay(choice.row.max_until)} disabled={saving} onChange={e=>{setUntil(e.target.value);setChoice(c=>c?{...c,operationId:createUuid()}:c)}} className="mt-1 w-full rounded-xl border border-border bg-card p-2"/></label>}
+ <label className="block text-sm">Motivo<textarea value={reason} maxLength={450} disabled={saving} onChange={e=>{setReason(e.target.value);setChoice(c=>c?{...c,operationId:createUuid()}:c)}} className="mt-1 w-full rounded-xl border border-border bg-card p-2" rows={2}/></label>
  <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={saving} onClick={()=>{setChoice(null);setError(null)}}>Cancelar</Button><Button tone="gold" disabled={saving||reason.trim().length<5||(choice.action==="reactivate"&&!until)} onClick={()=>void save()}>{saving?"A guardar…":"Confirmar"}</Button></div></div>}
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
  </section>

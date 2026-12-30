@@ -36,7 +36,10 @@ export function parseInstitutionalAuthority(value: unknown, userId: string, scho
     const examAuthoringCaps = ["exams.author","exams.distribute","exams.print"] as const;
     const domainCaps: readonly Capability[] = [...domainReadCaps,...academicDocumentCaps,...examAuthoringCaps];
     const allowedExtras: readonly Capability[] = [...examCaps,...assignmentCaps,...classCaps,...assignmentChangeCaps,...timetableCaps,"schedules.sync_assignments","schedules.manage","grades.read","grades.reopen","grades.write",...domainCaps];
-    if (v.membership_role === "diretor" && extras.length !== 0) return null;
+    // DG receives only the certified class/teacher/timetable bundle. The
+    // SQL authority still owns per-school gates; never infer these from role.
+    const generalDirectorExtras: readonly Capability[] = [...assignmentCaps,...classCaps,...assignmentChangeCaps,...timetableCaps,"schedules.sync_assignments","schedules.manage"];
+    if (v.membership_role === "diretor" && extras.some(c=>!generalDirectorExtras.includes(c))) return null;
     if (extras.some(c => !allowedExtras.includes(c)) ||
         (examCaps.some(c => caps.has(c)) && !examCaps.every(c => caps.has(c))) ||
         (assignmentCaps.some(c => caps.has(c)) && !assignmentCaps.every(c => caps.has(c))) ||

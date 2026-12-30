@@ -249,6 +249,41 @@ print("PASS institutional authority with a signed JWT and exact school membershi
 
 # Both director roles use the existing provisioner and retain the exact
 # identity during role changes and suspension/reactivation.
+# Reproduce the production privilege stack with the actual installed identity
+# functions. Only this disposable fixture creates the test-only RPC/role.
+# No business-table ACL or Auth/session double is introduced.
+# Isolate role DDL in committed statements (rather than a single multi-command
+# query) and identify the exact failing step if the local database exits.
+# Explicit postgres grant matches the local fixture owner; never grant to
+# authenticated, anon, service_role, or the signed test actors.
+assert sql("select current_user")=="postgres"
+for label, statement in (
+    ("create restricted writer", "CREATE ROLE klasse_curriculum_writer NOLOGIN NOBYPASSRLS"),
+    ("grant fixture owner membership", "GRANT klasse_curriculum_writer TO postgres"),
+    ("private schema usage", "GRANT USAGE ON SCHEMA klasse_private TO klasse_curriculum_writer"),
+    ("existing function ACLs", """GRANT EXECUTE ON FUNCTION public.klasse_institutional_membership_authority(uuid),
+      klasse_private.institutional_membership_authority(uuid) TO klasse_curriculum_writer"""),
+    ("temporary fixture DDL", "GRANT CREATE ON SCHEMA public TO klasse_curriculum_writer"),
+    ("create probe", """CREATE FUNCTION public.test_pedagogical_writer_context(p_school uuid)
+      RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $probe$
+      DECLARE a jsonb;
+      BEGIN
+        a := public.klasse_institutional_membership_authority(p_school);
+        RETURN CASE WHEN a->>'membership_role'='diretor_pedagogico'
+          AND a->'capabilities' ? 'curriculum.read' THEN a ELSE NULL END;
+      END;
+      $probe$"""),
+    ("revoke public probe", "REVOKE ALL ON FUNCTION public.test_pedagogical_writer_context(uuid) FROM PUBLIC,anon,service_role"),
+    ("grant authenticated probe", "GRANT EXECUTE ON FUNCTION public.test_pedagogical_writer_context(uuid) TO authenticated"),
+    ("assign restricted owner", "ALTER FUNCTION public.test_pedagogical_writer_context(uuid) OWNER TO klasse_curriculum_writer"),
+    ("revoke temporary DDL", "REVOKE CREATE ON SCHEMA public FROM klasse_curriculum_writer"),
+    ("reload PostgREST", "NOTIFY pgrst,'reload schema'"),
+):
+    print("Writer ACL fixture: "+label,flush=True)
+    sql(statement)
+assert sql("select has_function_privilege('klasse_curriculum_writer','klasse_private.institutional_membership_context(uuid,boolean,text[])','EXECUTE')")=="f"
+
+
 director_roles = ("diretor", "diretor_pedagogico")
 for index, director_role in enumerate(director_roles):
     email = f"director-{uuid.uuid4().hex[:12]}@example.invalid"
@@ -275,6 +310,28 @@ for index, director_role in enumerate(director_roles):
     assert set(res["capabilities"])==expected_caps
     assert res["approved_route_templates"]==[]
     if director_role=="diretor_pedagogico":
+        # The real GoTrue-issued JWT reaches the nested SECURITY DEFINER
+        # owner, then the invoker wrapper. Prove the exact production error
+        # before applying the candidate to this disposable local database.
+        body={"p_school":a}
+        code,res=rpc("test_pedagogical_writer_context",director_token,body)
+        assert code==403 and res["code"]=="42501" and "institutional_membership_context" in res["message"],(code,res)
+        from pathlib import Path
+        candidate=Path(__file__).resolve().parents[1]/"candidates"/"pedagogical_authority_writer_execute_reconciliation.sql"
+        subprocess.run(["psql",db,"-X","-v","ON_ERROR_STOP=1","-f",str(candidate)],check=True)
+        # Two independent live GoTrue sessions, not forged claims.
+        second=login(email,director_pw)
+        assert second!=director_token
+        for signed in (director_token,second):
+            code,res=rpc("test_pedagogical_writer_context",signed,body)
+            assert code==200 and res["user_id"]==director_id and res["school_id"]==a,(code,res)
+            assert res["membership_role"]=="diretor_pedagogico" and "finance.summary" not in res["capabilities"]
+            code,res=rpc("test_pedagogical_writer_context",signed,{"p_school":b})
+            assert code==200 and res is None,(code,res)
+        code,res=rpc("test_pedagogical_writer_context",target_token,body)
+        assert code==200 and res is None,(code,res)
+        deny(*rpc("test_pedagogical_writer_context",anon,body))
+        print("PASS curriculum writer nested ACL before/after, two signed DP sessions, foreign school and non-DP denial")
         # Exact JWT, real GoTrue and PostgREST. The fixture intentionally has
         # tenant-only permissive finance policies; the fence must intersect.
         for table in ("pagamentos","mensalidades","pagamento_intents","financeiro_ledger"):
@@ -307,6 +364,9 @@ for index, director_role in enumerate(director_roles):
     sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=false where school_id='{a}'")
     code,res=rpc("klasse_institutional_membership_authority",director_token,{"p_school":a})
     assert code==200 and res is None,(code,res)
+    if director_role=="diretor_pedagogico":
+        code,res=rpc("test_pedagogical_writer_context",director_token,{"p_school":a})
+        assert code==200 and res is None,(code,res)
     deny(*rpc("school_staff_lifecycle_v1",service,life_director,service))
     assert sql(f"select papel from public.escola_users where user_id='{director_id}'")==director_role
     sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=true where school_id='{a}'")
@@ -314,6 +374,10 @@ for index, director_role in enumerate(director_roles):
     assert code==200 and res["papel"]==director_roles[1-index],(code,res)
     code,res=rpc("klasse_password_rotation_status",director_token,{})
     assert code==200 and res["session_stale"] is True,(code,res)
+    if director_role=="diretor_pedagogico":
+        for signed in (director_token,second):
+            code,res=rpc("test_pedagogical_writer_context",signed,{"p_school":a})
+            assert (code in (401,403)) or (code==200 and res is None),(code,res)
     new_director_token=login(email,director_pw)
     sql(f"update klasse_presence_private.institutional_staff_rollout set enabled=false where school_id='{a}'")
     code,res=rpc("school_staff_lifecycle_v1",service,{**life_director,"p_action":"deactivate","p_papel":None},service)

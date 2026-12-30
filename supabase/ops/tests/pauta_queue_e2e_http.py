@@ -1,0 +1,328 @@
+"""Actual KLASSE POST -> real local Inngest -> PDF + ZIP -> KLASSE HTTP GET.
+Uses genuine signed sessions and private Storage. No manual job status, no
+prebuilt PDF, no mock worker, no production credentials. The source/readiness
+fixture remains reduced, so this does NOT attest hosted queue provisioning.
+"""
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import subprocess
+import time
+import uuid
+import zipfile
+from pathlib import Path
+from urllib import error,request
+from urllib.parse import urlparse
+
+state=json.loads(subprocess.check_output(["supabase","status","-o","json"],text=True))
+base,db=state["API_URL"],state["DB_URL"]
+app=os.environ["PAUTA_QA_APP"]
+for url in (base,db,app):
+ assert urlparse(url).hostname in {"127.0.0.1","localhost","::1"}
+anon,service=state["ANON_KEY"],state["SERVICE_ROLE_KEY"]
+school="00000000-0000-4000-8000-000000000001"
+other="00000000-0000-4000-8000-000000000002"
+year="20000000-0000-4000-8000-000000000001"
+classes=["80000000-0000-4000-8000-000000000001","80000000-0000-4000-8000-000000000002"]
+outside="80000000-0000-4000-8000-000000000003"
+class NoRedirect(request.HTTPRedirectHandler):
+ def redirect_request(self,*args,**kwargs):return None
+opener=request.build_opener(NoRedirect())
+def sql(text):
+ return subprocess.check_output(["psql",db,"-XAt","-v","ON_ERROR_STOP=1","-c",text],text=True).strip()
+def call(origin,path,method="GET",body=None,headers=None):
+ req=request.Request(origin+path,data=None if body is None else json.dumps(body).encode(),method=method,
+  headers={"Content-Type":"application/json",**(headers or {})})
+ try:
+  with opener.open(req,timeout=100) as response:return response.status,response.headers,response.read()
+ except error.HTTPError as exc:return exc.code,exc.headers,exc.read()
+def json_result(result,expected):
+ status,headers,raw=result
+ assert status==expected, ("HTTP",status,"expected",expected,raw.decode(errors="replace")[:400] if "json" in headers.get("Content-Type","") else "<non-json>")
+ return json.loads(raw)
+def supa(path,body=None,token=service,key=service,method="POST"):
+ return call(base,path,method,body,{"Authorization":"Bearer "+token,"apikey":key})
+def fixture_actor(s):
+ email="pauta-ci-"+uuid.uuid4().hex+"@example.invalid"
+ password=secrets.token_urlsafe(32)+"Aa!1"
+ status,_,raw=supa("/auth/v1/admin/users",{"email":email,"password":password,"email_confirm":True,"app_metadata":{"escola_id":s}})
+ assert status in (200,201),status
+ result=json.loads(raw)
+ actor=str(uuid.UUID((result.get("user") or result)["id"]))
+ sql(f"""INSERT INTO public.profiles(user_id,role,escola_id,current_escola_id,email) VALUES('{actor}','diretor_pedagogico','{s}','{s}','{email}');
+ INSERT INTO public.escola_users(escola_id,user_id,tenant_type,papel) VALUES('{s}','{actor}','k12','diretor_pedagogico');
+ INSERT INTO klasse_presence_private.institutional_staff_rollout(school_id,enabled) VALUES('{s}',true);
+ """)
+ login=json_result(supa("/auth/v1/token?grant_type=password",{"email":email,"password":password},anon,anon),200)
+ assert login["user"]["id"]==actor and len(login["access_token"].split("."))==3
+ encoded="base64-"+base64.urlsafe_b64encode(json.dumps(login,separators=(",",":")).encode()).decode().rstrip("=")
+ cookie_key="sb-"+urlparse(base).hostname.split(".")[0]+"-auth-token"
+ chunks=[encoded[i:i+3000] for i in range(0,len(encoded),3000)]
+ cookie=cookie_key+"="+encoded if len(chunks)==1 else "; ".join(f"{cookie_key}.{i}={c}" for i,c in enumerate(chunks))
+ return actor,login["access_token"],cookie
+def request_app(path,cookie,method="GET",body=None):
+ return call(app,path,method,body,{"Cookie":cookie} if cookie else {})
+def denied(result):
+ status,_,_=result
+ assert status in (400,401,403,404,409),("unexpected denial",status)
+actor,token,cookie=fixture_actor(school)
+foreign_actor,foreign_token,foreign_cookie=fixture_actor(other)
+sql(f"""INSERT INTO cc_security.enforced_schools VALUES('{school}',true);
+ INSERT INTO public.escola_polos VALUES('a1000000-0000-4000-8000-000000000001','{school}',true),('a1000000-0000-4000-8000-000000000002','{school}',true);
+ INSERT INTO public.escola_user_polos VALUES('{school}','{actor}','a1000000-0000-4000-8000-000000000001');
+ INSERT INTO public.escola_turma_polos SELECT escola_id,id,ano_letivo,CASE WHEN id='{outside}' THEN 'a1000000-0000-4000-8000-000000000002'::uuid ELSE 'a1000000-0000-4000-8000-000000000001'::uuid END FROM public.turmas WHERE escola_id='{school}' AND session_id='{year}';
+ """)
+for bucket in ("pautas_zip","pautas_oficiais_fechadas"):
+ status,_,_=supa("/storage/v1/bucket",{"id":bucket,"name":bucket,"public":False})
+ assert 200<=status<300,("bucket setup",status)
+for attempt in range(30):
+ status,h,raw=supa("/rest/v1/rpc/klasse_pedagogical_backend_contract_v1",{"p_school":school},token,anon)
+ if status==200:break
+ time.sleep(1)
+contract=json_result((status,h,raw),200)
+assert contract["actor_id"]==actor and contract["privacy"] is True and contract["document_jobs_year"] is True
+period=sql(f"SELECT id FROM public.periodos_letivos WHERE escola_id='{school}' AND ano_letivo_id='{year}' AND numero=1")
+assert str(uuid.UUID(period))==period
+route="/api/secretaria/documentos-oficiais/lote"
+body={"escola_id":school,"ano_letivo_id":year,"tipo":"trimestral","periodo_letivo_id":period,"turma_ids":classes}
+assert sql("SELECT count(*) FROM public.pautas_lote_jobs")=="0"
+assert sql("SELECT count(*) FROM public.pautas_oficiais")=="0"
+denied(request_app(route,"","POST",body))
+denied(request_app(route,foreign_cookie,"POST",body))
+denied(request_app(route,cookie,"POST",{**body,"turma_ids":[outside]}))
+assert sql("SELECT count(*) FROM public.pautas_lote_jobs")=="0"
+print("PASS real HTTP negative cases (anonymous, another school, another polo)",flush=True)
+
+# Download conference/model with the same genuine user session before any
+# official job. A PDF read must not create an official artifact or expose
+# another classroom/student, and the direct route must check polo scope.
+def preview_path(t,model=False):
+ return "/api/secretaria/turmas/"+t+"/pauta-geral"+("/modelo" if model else "")+"?escola_id="+school+"&ano_letivo_id="+year+"&periodoLetivoId="+period+"&periodoNumero=1"
+for t,expected,forbidden in [(classes[0],"Aluno QA Alfa","Aluno QA Beta"),(classes[1],"Aluno QA Beta","Aluno QA Alfa")]:
+ status,headers,pdf=request_app(preview_path(t),cookie)
+ assert status==200 and headers.get("Content-Type","").startswith("application/pdf") and pdf.startswith(b"%PDF-"),("conference HTTP",status,pdf.decode(errors="replace")[:400] if status!=200 else "")
+ flat=" ".join(subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode().split())
+ assert expected in flat and forbidden not in flat and "NPP" in flat and "NÃO OFICIAL" in flat,("conference scope",t)
+ row=next(line for line in subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode().splitlines() if expected in " ".join(line.split()))
+ suffix=row.split(expected if expected in row else expected.split()[-1],1)[-1]
+ marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
+ assert marks[-7:]==[12,18,15,12,6,18,12],("conference grades",marks)
+ status,headers,model_pdf=request_app(preview_path(t,True),cookie)
+ assert status==200 and model_pdf.startswith(b"%PDF-"),("model HTTP",status,model_pdf.decode(errors="replace")[:400] if status!=200 else "")
+ text=" ".join(subprocess.check_output(["pdftotext","-layout","-","-"],input=model_pdf).decode().split())
+ assert expected not in text and forbidden not in text and "NÃO OFICIAL" in text and "MODELO" in text
+
+# A missing real component must not stop conference or produce a partial MT.
+removed=sql(f"""WITH removed AS (DELETE FROM public.notas n USING public.avaliacoes a,public.turma_disciplinas td
+ WHERE n.avaliacao_id=a.id AND td.id=a.turma_disciplina_id AND td.turma_id='{classes[0]}'
+ AND td.curso_matriz_id='70000000-0000-4000-8000-000000000002' AND a.tipo='NPT'
+ RETURNING n.*) SELECT to_jsonb(removed)::text FROM removed""")
+assert removed and len(removed.splitlines())==1
+try:
+ status,headers,partial=request_app(preview_path(classes[0]),cookie)
+ assert status==200 and partial.startswith(b"%PDF-")
+ row=next(line for line in subprocess.check_output(["pdftotext","-layout","-","-"],input=partial).decode().splitlines() if "Aluno QA Alfa" in " ".join(line.split()))
+ suffix=row.split("Aluno QA Alfa" if "Aluno QA Alfa" in row else "Alfa",1)[-1]
+ marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
+ assert marks[-5:]==[12,18,15,12,6] and "-" in suffix,("partial conference must not invent MT",marks)
+
+ # Exercise the actual DirectorPage and download buttons against the same
+ # disposable DB and real signed DP session, while a component is missing.
+ # The fixture's stored legacy name is a code, not the intended UI title.
+ raw_label=sql(f"SELECT nome FROM public.turmas WHERE escola_id='{school}' AND id='{classes[0]}'")
+ assert raw_label=="ESG-8ª Classe-M-Z", "fixture legacy name changed"
+ label="8ª — Turma Z (Manhã)"
+ scope=json_result(supa('/rest/v1/escolas?select=id,slug&id=eq.'+school,token=token,key=anon,method='GET'),200)
+ assert len(scope)==1 and scope[0]['id']==school and scope[0]['slug'].startswith('pauta-qa-'), 'real actor must be able to resolve school slug'
+ profile=json_result(supa('/rest/v1/profiles?select=current_escola_id,created_at&user_id=eq.'+actor+'&order=created_at.desc&limit=1',token=token,key=anon,method='GET'),200)
+ memberships=json_result(supa('/rest/v1/escola_users?select=escola_id,papel,tenant_type,created_at,escola:escolas(tenant_type)&user_id=eq.'+actor+'&order=created_at.desc',token=token,key=anon,method='GET'),200)
+ assert len(profile)==1 and profile[0]['current_escola_id']==school and len(memberships)==1 and memberships[0]['papel']=='diretor_pedagogico' and memberships[0]['escola_id']==school, 'canonical middleware own identity prerequisites'
+ years=json_result(request_app("/api/secretaria/school-sessions?escolaId="+school,cookie),200)
+ assert any(y["id"]==year for y in years["data"]), "real school-sessions reader"
+ assert sql("select count(*) from klasse_identity.membership_state")=="0", "fixture must be a non-rollout school"
+ legacy=json_result(supa("/rest/v1/rpc/user_has_role_in_school",{"p_escola_id":school,"p_roles":["admin","admin_escola","secretaria","diretor"]},token,anon),200)
+ assert legacy is False, "DP must not inherit generic role"
+ periods=json_result(request_app("/api/escola/"+school+"/admin/periodos-letivos?ano_letivo_id="+year,cookie),200)
+ assert any(p["id"]==period for p in periods["periodos"]), "real period reader"
+ class_list=json_result(request_app("/api/secretaria/documentos-oficiais/turmas?escola_id="+school+"&ano_letivo_id="+year+"&trimestre=1",cookie),200)
+ assert classes[0] in {t["id"] for t in class_list["items"]} and outside not in {t["id"] for t in class_list["items"]}, "real scoped class list"
+ assert next(t for t in class_list["items"] if t["id"]==classes[0])["pendencias"]==1, "pending NPT must be visible in real V2 class list"
+ pending=json_result(request_app("/api/secretaria/documentos-oficiais/turmas/"+classes[0]+"/pendencias?ano_letivo_id="+year+"&trimestre=1",cookie),200)
+ assert len(pending["items"])==1 and pending["items"][0]["tipo"]=="NPT" and pending["items"][0]["pendentes"]==1, "real pending subject scope"
+ # The document fixture uses an older complete-profile body, before grades.write
+ # was introduced. Only for this synthetic actor, simulate the released UI
+ # capability. This is NOT a grade RPC or permission/RLS change in production;
+ # the browser helper intercepts grade transport and tests its canonical shape,
+ # while the independent period-writer workflow tests actual guarded SQL.
+ sql(f"""DO $ui$ DECLARE body text; BEGIN
+  SELECT pg_get_functiondef('klasse_private.institutional_membership_authority(uuid)'::regprocedure) INTO body;
+  IF strpos(body,'END CASE;')=0 THEN RAISE EXCEPTION 'Unknown authority fixture'; END IF;
+  EXECUTE replace(body,'END CASE;', 'END CASE; IF v_role=''diretor_pedagogico'' AND p_school=''{school}''::uuid AND v_uid=''{actor}''::uuid THEN v_caps:=v_caps||ARRAY[''grades.write'']; END IF;');
+ END $ui$;""")
+ ui_authority=json_result(supa("/rest/v1/rpc/klasse_institutional_membership_authority",{"p_school":school},token,anon),200)
+ assert ui_authority["membership_role"]=="diretor_pedagogico" and "grades.write" in ui_authority["capabilities"]
+ subprocess.run(["node",os.path.join(os.environ["GITHUB_WORKSPACE"],"supabase/ops/tests/pauta_queue_e2e_browser.mjs")],
+  input=json.dumps({"app":app,"school":school,"slug":scope[0]["slug"],"year":year,"period":period,"turma":classes[0],"label":label,"cookie":cookie}),
+  text=True,check=True)
+ # Issue a real official pending snapshot, then verify that the missing
+ # pupil is visible, no fabricated MT and no definitive publication.
+ snapshot_body={**body,"turma_ids":[classes[0]],"quarterly_request_id":str(uuid.uuid4())}
+ snapshot=json_result(request_app(route,cookie,"POST",snapshot_body),202)
+ snapshot_id=str(uuid.UUID(snapshot["job_id"]))
+ deadline=time.monotonic()+240
+ while time.monotonic()<deadline:
+  page=json_result(request_app(route+"?escola_id="+school,cookie),200)
+  rec=next(x for x in page["items"] if x["id"]==snapshot_id)
+  if rec["status"] in ("SUCCESS","FAILED"):break
+  time.sleep(4)
+ else:raise AssertionError("partial worker did not reach terminal state")
+ assert rec["status"]=="SUCCESS" and rec["success_count"]==1,rec
+ assert sql(f"SELECT status FROM public.pautas_oficiais WHERE escola_id='{school}' AND turma_id='{classes[0]}' AND periodo_letivo_id='{period}'")=="PENDING"
+ assert sql(f"SELECT count(*) FROM public.balcao_academic_operacoes WHERE escola_id='{school}' AND resultado->>'partial'='true' AND resultado->>'status'='SUCCESS'")=="1"
+ snap_dl=route+"/"+snapshot_id+"/download"
+ status,headers,snap_zip=request_app(snap_dl,cookie)
+ assert status==200 and hashlib.sha256(snap_zip).hexdigest()==headers["X-Artifact-Checksum"]
+ with zipfile.ZipFile(io.BytesIO(snap_zip)) as bundle:
+  manifest=json.loads(bundle.read("manifest.json"))
+  assert len(manifest["files"])==1
+  artifact=manifest["files"][0]
+  partial_path=artifact["pdf_path"]
+  pf=bundle.read("_".join(partial_path.split("/")[-2:]))
+  assert hashlib.sha256(pf).hexdigest()==artifact["checksum_sha256"]
+  pdftext=subprocess.check_output(["pdftotext","-layout","-","-"],input=pf).decode()
+  assert "PAUTA OFICIAL COM PENDÊNCIAS" in " ".join(pdftext.upper().split()) and "NÃO OFICIAL" not in pdftext
+  row=next(line for line in pdftext.splitlines() if "Aluno QA Alfa" in " ".join(line.split()))
+  marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",row.split("Aluno QA Alfa",1)[-1])]
+  assert marks[-5:]==[12,18,15,12,6] and "PENDENTE" in row and "Aluno QA Beta" not in pdftext, row
+  status,headers,reprint=request_app(snap_dl+"?turma_id="+classes[0],cookie)
+  assert status==200 and reprint==pf, ("partial reprint",status)
+  denied(request_app(snap_dl+"?turma_id="+classes[0],foreign_cookie))
+  denied(request_app(snap_dl+"?turma_id="+outside,cookie))
+ same=json_result(request_app(route,cookie,"POST",snapshot_body),202)
+ assert same["job_id"]==snapshot_id and same["reused"] is True
+ pending=json_result(request_app("/api/secretaria/documentos-oficiais/turmas/"+classes[0]+"/pendencias?ano_letivo_id="+year+"&trimestre=1",cookie),200)
+ assert len(pending["items"])==1 and pending["items"][0]["pendentes"]==1,"partial publication must not erase live gaps"
+ print("PASS real official pending PDF/ZIP/reprint; no definitive publication, live gap preserved, retry stable",flush=True)
+finally:
+ escaped=removed.replace("'","''")
+ sql("INSERT INTO public.notas SELECT * FROM jsonb_populate_record(NULL::public.notas,'"+escaped+"'::jsonb)")
+print("PASS conference with incomplete component, no partial MT; fixture restored",flush=True)
+denied(request_app(preview_path(classes[0]),""))
+denied(request_app(preview_path(classes[0]),foreign_cookie))
+denied(request_app(preview_path(outside),cookie))
+assert sql("SELECT count(*) FROM public.pautas_lote_jobs")=="1"
+assert sql("SELECT count(*) FROM public.pautas_oficiais WHERE status='SUCCESS'")=="0"
+print("PASS signed DP real HTTP conference/model PDF, no official writes, foreign tenant/polo denied",flush=True)
+
+body={**body,"quarterly_request_id":str(uuid.uuid4())}
+started=json_result(request_app(route,cookie,"POST",body),202)
+job=str(uuid.UUID(started["job_id"]))
+assert started["ok"] is True
+print("PASS real HTTP reserved and dispatched batch",flush=True)
+# The worker must claim, render, upload and commit; this script never
+# updates the state or writes an artifact. Poll only the authorized route.
+deadline=time.monotonic()+240
+while time.monotonic()<deadline:
+ page=json_result(request_app(route+"?escola_id="+school,cookie),200)
+ record=next((x for x in page["items"] if x["id"]==job),None)
+ assert record is not None
+ if record["status"] in ("SUCCESS","FAILED"):break
+ time.sleep(4)
+else:raise AssertionError("real worker did not reach a terminal state")
+assert record["status"]=="SUCCESS" and record["processed"]==2 and record["success_count"]==2 and record["failed_count"]==0,record
+assert {x["turma_id"] for x in record["itens"] if x["status"]=="SUCCESS"}==set(classes),record
+assert sql(f"SELECT count(*) FROM public.pautas_lote_itens WHERE job_id='{job}' AND worker_claim_id IS NOT NULL AND status='SUCCESS'")=="2"
+assert sql(f"SELECT count(*) FROM public.pautas_oficiais WHERE escola_id='{school}' AND periodo_letivo_id='{period}' AND status='SUCCESS'")=="2"
+print("PASS real Inngest worker claimed and committed two official PDFs",flush=True)
+download=route+"/"+job+"/download"
+status,headers,content=request_app(download,cookie)
+assert status==200 and headers.get("Content-Type","").startswith("application/zip")
+assert hashlib.sha256(content).hexdigest()==headers["X-Artifact-Checksum"]
+with zipfile.ZipFile(io.BytesIO(content)) as bundle:
+ assert bundle.testzip() is None
+ manifest=json.loads(bundle.read("manifest.json"))
+ assert manifest["job_id"]==job and manifest["escola_id"]==school
+ assert (manifest["total"],manifest["success_count"],manifest["failed_count"])==(2,2,0)
+ assert {f["turma_id"] for f in manifest["files"]}==set(classes)
+ assert len(bundle.namelist())==3
+ for f in manifest["files"]:
+  name="_".join(f["pdf_path"].split("/")[-2:])
+  pdf=bundle.read(name)
+  assert pdf.startswith(b"%PDF-") and len(pdf)>800
+  assert hashlib.sha256(pdf).hexdigest()==f["checksum_sha256"]
+  # Validate the actual rendered bytes and that each classroom's own student
+  # appears, the other student's name does not, and the technical column exists.
+  text=subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode()
+  expected="Aluno QA Alfa" if f["turma_id"]==classes[0] else "Aluno QA Beta"
+  forbidden="Aluno QA Beta" if f["turma_id"]==classes[0] else "Aluno QA Alfa"
+  flat=" ".join(text.split())
+  assert expected in flat and forbidden not in flat and "NPP" in flat,("unexpected PDF roster or component",f["turma_id"])
+  # Fisica sorts before Matematica; MAC=12, NPT=18, MT=15 for the
+  # first offer. The second has NPP=6, yielding MT=12, not 15.
+  row=next(line for line in text.splitlines() if expected in " ".join(line.split()))
+  suffix=row.split(expected if expected in row else expected.split()[-1],1)[-1]
+  marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",suffix)]
+  # Age/chamada may precede marks; the final seven numeric marks are
+  # two-component plus three-component offers, both with actual MT.
+  assert marks[-7:]==[12,18,15,12,6,18,12],("quarterly marks/MT incorrect",f["turma_id"],marks)
+print("PASS real KLASSE download: two class-isolated PDFs, NPP, manifest and hashes",flush=True)
+again=json_result(request_app(route,cookie,"POST",body),202)
+assert again["job_id"]==job and again["reused"] is True
+assert sql(f"SELECT count(*) FROM public.pautas_lote_jobs WHERE escola_id='{school}'")=="2"
+assert sql(f"SELECT pdf_path FROM public.pautas_oficiais WHERE escola_id='{school}' AND turma_id='{classes[0]}' AND periodo_letivo_id='{period}'")!=partial_path
+assert request_app(snap_dl+"?turma_id="+classes[0],cookie)[2]==pf,"prior partial artifact must stay immutable after final publication"
+denied(request_app(download,foreign_cookie))
+# Install only the emergency increment in this disposable database. The
+# legacy real Inngest path above must still pass without this increment.
+candidate=Path(__file__).resolve().parents[1]/"candidates"/"pautas_lote_http_recovery_v1.sql"
+subprocess.check_call(["psql",db,"-X","-v","ON_ERROR_STOP=1","-f",str(candidate)])
+sql("NOTIFY pgrst,'reload schema'")
+deadline=time.monotonic()+30
+while time.monotonic()<deadline:
+ status,_,_=supa("/rest/v1/rpc/pautas_lote_http_mode_v1",{"p_job":job,"p_school":school})
+ if status==200:break
+ time.sleep(1)
+else:raise AssertionError("direct contract not visible")
+direct_body={**body,"quarterly_request_id":str(uuid.uuid4())}
+direct_start=json_result(request_app(route,cookie,"POST",direct_body),202)
+assert direct_start["direct_process"] is True,direct_start
+direct_job=str(uuid.UUID(direct_start["job_id"]))
+assert direct_job!=job
+direct_endpoint=route+"/processar"
+direct_input={"job_id":direct_job,"escola_id":school}
+denied(request_app(direct_endpoint,"","POST",direct_input))
+denied(request_app(direct_endpoint,foreign_cookie,"POST",direct_input))
+assert sql(f"SELECT count(*) FROM public.pautas_lote_itens WHERE job_id='{direct_job}' AND status='QUEUED' AND worker_claim_id IS NULL")=="2"
+first=json_result(request_app(direct_endpoint,cookie,"POST",direct_input),200)
+assert first["processed"]==1 and not first["terminal"],first
+assert sql(f"SELECT count(*) FROM public.pautas_lote_itens WHERE job_id='{direct_job}' AND status='SUCCESS' AND worker_claim_id LIKE 'http-doc:%'")=="1"
+second=json_result(request_app(direct_endpoint,cookie,"POST",direct_input),200)
+assert second["terminal"] and second["status"]=="SUCCESS" and second["processed"]==2,second
+direct_download=route+"/"+direct_job+"/download"
+status,headers,content=request_app(direct_download,cookie)
+assert status==200 and hashlib.sha256(content).hexdigest()==headers["X-Artifact-Checksum"]
+with zipfile.ZipFile(io.BytesIO(content)) as bundle:
+ assert bundle.testzip() is None
+ manifest=json.loads(bundle.read("manifest.json"))
+ assert manifest["job_id"]==direct_job and manifest["success_count"]==2 and manifest["failed_count"]==0
+ assert {f["turma_id"] for f in manifest["files"]}==set(classes)
+ for f in manifest["files"]:
+  pdf=bundle.read("_".join(f["pdf_path"].split("/")[-2:]))
+  assert pdf.startswith(b"%PDF-") and hashlib.sha256(pdf).hexdigest()==f["checksum_sha256"]
+  expected="Aluno QA Alfa" if f["turma_id"]==classes[0] else "Aluno QA Beta"
+  forbidden="Aluno QA Beta" if f["turma_id"]==classes[0] else "Aluno QA Alfa"
+  text=subprocess.check_output(["pdftotext","-layout","-","-"],input=pdf).decode()
+  assert expected in " ".join(text.split()) and forbidden not in " ".join(text.split())
+assert json_result(request_app(direct_endpoint,cookie,"POST",direct_input),200)["terminal"]
+assert request_app(direct_download,cookie)[2]==content
+denied(request_app(direct_download,foreign_cookie))
+print("PASS authenticated HTTP-only two-class official generation, persisted resume, PDF/ZIP checksums and tenant denial",flush=True)
+sql(f"DELETE FROM auth.sessions WHERE user_id='{actor}'")
+denied(request_app(download,cookie))
+denied(request_app(preview_path(classes[0]),cookie))
+print("PASS idempotence, independent foreign JWT and revoked original session denied",flush=True)
+print("LIMIT: disposable reduced schema; source-version and MED-readiness fixture doubles remain; not a deployed Cloudflare/Inngest test.")

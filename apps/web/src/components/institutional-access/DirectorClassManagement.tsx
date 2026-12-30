@@ -84,7 +84,7 @@ export default function DirectorClassManagement({
             onClick={() => open("create")}
           >
             <Plus size={16} />
-            Criar turmas
+            Criar turma a partir de curso
           </button>
           {selected && (
             <button
@@ -98,7 +98,7 @@ export default function DirectorClassManagement({
           )}
         </div>
       </div>
-      <ModalShell open={mode === "create"} title="Criar turmas" onClose={close}>
+      <ModalShell open={mode === "create"} title="Criar turma a partir de curso" onClose={close}>
         <div className="space-y-4">
           <label className="block space-y-1 text-sm font-medium">
             <span>Curso</span>

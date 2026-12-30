@@ -14,6 +14,8 @@ sql=("$pg/psql" -X -qAt -v ON_ERROR_STOP=1 -h "$tmp" -p 55484 -d postgres)
 candidate="$root/supabase/ops/candidates/school_grade_progress_read.sql"
 "${sql[@]}" -f "$candidate"
 "${sql[@]}" -f "$root/supabase/ops/tests/school_grade_progress_assertions.sql" >"$tmp/assertions.log"
+"${sql[@]}" -f "$root/supabase/ops/candidates/school_grade_pauta_read_v1.sql"
+"${sql[@]}" -f "$root/supabase/ops/tests/school_grade_pauta_read_assertions.sql" >"$tmp/pauta-assertions.log"
 if "${sql[@]}" -f "$candidate" >"$tmp/replay.log" 2>&1; then echo 'unexpected replay'; exit 1; fi
 grep -q SCHOOL_GRADE_PROGRESS_BASELINE_CHANGED "$tmp/replay.log"
 echo 'PASS: grade progress parity with canonical writer, zero, null, elective, PT alias, completion, privacy and scope'

@@ -6,8 +6,12 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { FORMA_NO_CONTEXTO, OperacaoNoContexto, useOperacaoNoContexto } from "./operacao-no-contexto"
 
-const Sheet = SheetPrimitive.Root;
+const Sheet = (props: React.ComponentPropsWithoutRef<typeof SheetPrimitive.Root>) => {
+  const noContexto = React.useContext(OperacaoNoContexto)
+  return <SheetPrimitive.Root {...props} modal={noContexto ? false : props.modal} />
+}
 
 const SheetTrigger = SheetPrimitive.Trigger;
 
@@ -58,8 +62,26 @@ interface SheetContentProps
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ side = "right", className, overlayClassName, children, ...props }, ref) => (
-  <SheetPortal>
+>(({ side = "right", className, overlayClassName, children, ...props }, forwardedRef) => {
+  const { noContexto, ref } = useOperacaoNoContexto(forwardedRef)
+  if (noContexto) {
+    return (
+      <SheetPrimitive.Content
+        {...props}
+        ref={ref}
+        role="region"
+        onInteractOutside={(event) => event.preventDefault()}
+        className={cn("p-5", className, FORMA_NO_CONTEXTO)}
+      >
+        {children}
+        <SheetPrimitive.Close className="absolute right-4 top-4 rounded-sm text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <X className="h-4 w-4" />
+          <span className="sr-only">Fechar</span>
+        </SheetPrimitive.Close>
+      </SheetPrimitive.Content>
+    )
+  }
+  return <SheetPortal>
     <SheetOverlay className={overlayClassName} />
     <SheetPrimitive.Content
       ref={ref}
@@ -73,7 +95,7 @@ const SheetContent = React.forwardRef<
       </SheetPrimitive.Close>
     </SheetPrimitive.Content>
   </SheetPortal>
-));
+});
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
 const SheetHeader = ({

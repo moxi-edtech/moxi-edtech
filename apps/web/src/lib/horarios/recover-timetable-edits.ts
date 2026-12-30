@@ -2,7 +2,7 @@ import type {PedagogicalLesson,PedagogicalSubject} from "./pedagogical-scheduler
 import type {TimetableEditorSnapshot} from "./timetable-editor-contract";
 
 const same=(a:PedagogicalLesson|undefined,b:PedagogicalLesson|undefined)=>
- (!a&&!b)||!!a&&!!b&&a.slot_id===b.slot_id&&a.disciplina_id===b.disciplina_id&&a.professor_id===b.professor_id&&a.sala_id===b.sala_id;
+ (!a&&!b)||!!a&&!!b&&a.slot_id===b.slot_id&&a.disciplina_id===b.disciplina_id&&a.professor_id===b.professor_id&&a.sala_id===b.sala_id&&(a.aula_conjunta_turma_id??null)===(b.aula_conjunta_turma_id??null);
 function index(rows:readonly PedagogicalLesson[]){
  const map=new Map<string,PedagogicalLesson>();
  for(const row of rows){if(map.has(row.slot_id))throw new Error("O quadro contém tempos repetidos.");map.set(row.slot_id,row);}

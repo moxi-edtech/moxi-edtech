@@ -43,7 +43,7 @@ async function handle(req: Request, ctx: {params: Promise<{id:string}>}, mutatio
     }
     const {data,error}=await db.rpc("class_timetable_proposals",args);
     if(error) {
-      const status=error.code==="42501"?403:error.code==="P0002"?404:error.code==="40001"||error.code==="23514"?409:error.code==="22023"?400:500;
+      const status=error.code==="42501"?403:error.code==="P0002"?404:error.code==="40001"||error.code==="PT409"||error.code==="23514"?409:error.code==="22023"?400:500;
       return reply({ok:false,error:status===409?"O horário ou a proposta mudou. Actualize antes de continuar.":status===403?"Sem permissão.":"Não foi possível concluir a operação."},status);
     }
     return reply({ok:true,...data});

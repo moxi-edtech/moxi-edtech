@@ -20,7 +20,7 @@ export async function buildBoletimSnapshot(params: {
   await assertLegacyDocumentContract(supabase, escolaId, turmaId);
   const { data: turmaDisciplinas, error: turmaDisciplinasError } = await supabase
     .from("turma_disciplinas")
-    .select("id, conta_para_media_med, curso_matriz(disciplina_id, disciplinas_catalogo(nome))")
+    .select("id, conta_para_media_med, curso_matriz(disciplina_id, disciplinas_catalogo!curso_matriz_disciplina_id_fkey(nome))")
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId);
 

@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/browser-compat";
 import { ATTENDANCE_TYPE, sameAttendanceScope, type AttendanceScope, type AttendanceStatus } from "./attendance";
 import type { Json } from "~types/supabase";
 
@@ -122,7 +123,7 @@ export async function readAttendanceDraft(id: string): Promise<AttendanceDraft |
 // Compare-and-set keeps two tabs from silently overwriting each other's draft.
 export async function writeAttendanceDraft(id: string, expectedRevision: string | null, marks: Record<string, AttendanceStatus>, baseVersion?: string, preservePrevious = false): Promise<AttendanceDraft> {
   const db = await openDb();
-  const draft = { revision: crypto.randomUUID(), marks, baseVersion };
+  const draft = { revision: createUuid(), marks, baseVersion };
   return new Promise((resolve, reject) => {
     const tx = db.transaction([SNAPSHOT_STORE, QUEUE_STORE], "readwrite");
     const snapshots = tx.objectStore(SNAPSHOT_STORE);
@@ -175,7 +176,7 @@ export async function claimAttendanceAttempt(id: string, scope: AttendanceScope,
       if (!item || item.type !== ATTENDANCE_TYPE || !sameAttendanceScope(item.attendanceScope,scope) || item.headers["idempotency-key"] !== mutation ||
           !["pending","syncing"].includes(item.status) || (item.nextRetryAt && Date.parse(item.nextRetryAt)>now) ||
           (item.status === "syncing" && (item.syncLeaseUntil ?? 0)>now)) return;
-      claimed = {...item,status:"syncing",lastAttemptAt:new Date(now).toISOString(),syncAttemptId:crypto.randomUUID(),syncLeaseUntil:now+120000};
+      claimed = {...item,status:"syncing",lastAttemptAt:new Date(now).toISOString(),syncAttemptId:createUuid(),syncLeaseUntil:now+120000};
       store.put(claimed);
     };
     tx.oncomplete=()=>{db.close();resolve(claimed);};
@@ -214,7 +215,7 @@ export async function retryAttendanceAction(id: string) {
 }
 export async function reviewAttendanceConflict(id: string, expectedMutation: string, baseVersion: string, marks: Record<string, AttendanceStatus>): Promise<AttendanceDraft> {
   const db = await openDb();
-  const draft = { revision: crypto.randomUUID(), baseVersion, marks };
+  const draft = { revision: createUuid(), baseVersion, marks };
   return new Promise((resolve, reject) => {
     const tx = db.transaction([QUEUE_STORE,SNAPSHOT_STORE], "readwrite");
     const queue = tx.objectStore(QUEUE_STORE);

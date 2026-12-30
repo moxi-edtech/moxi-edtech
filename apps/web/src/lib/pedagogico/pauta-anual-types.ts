@@ -22,8 +22,15 @@ export type PautaAnualAlunoRow = {
 }
 
 export type PautaAnualMetadata = {
+  documentMode?: "conference" | "model"
   provincia: string
+  municipio?: string
+  provinciaCodigo?: string | null
+  municipioCodigo?: string | null
   escola: string
+  /** Canonical school branding; server renderer validates tenant storage path. */
+  escolaId?: string
+  logoUrl?: string | null
   anoLectivo: string
   turma: string
   curso: string

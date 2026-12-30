@@ -6,6 +6,7 @@ import { buildSignatureLine, drawValidationQr } from "@/lib/pdf/qr";
 import { requireFeature } from "@/lib/plan/requireFeature";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { requireApiTenantGuard } from "@/lib/api/requireApiTenantGuard";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
 
 interface PaymentRow {
   valor_pago: number | null;
@@ -163,9 +164,18 @@ export async function GET(
     const mensalidades = (mensalidadesData ?? []) as unknown as MensalidadeRow[];
 
     // 3. Gerar PDF
+    const territorio = await lerTerritorioEscola(supabase, escolaId);
     const verificationToken = randomUUID();
     const pdfBytes = (await createInstitutionalPdf({
       title: "Extrato Financeiro do Aluno",
+      cabecalho: {
+        tutela: "ministerio",
+        provinciaCodigo: territorio.provinciaCodigo,
+        municipioCodigo: territorio.municipioCodigo,
+        natureza: "oficial",
+        contexto: [{ rotulo: "Aluno", valor: aluno.nome ?? null }],
+      },
+      rodape: { documento: "Extrato Financeiro do Aluno", natureza: "oficial" },
       school: {
         name: escola?.nome ?? "Escola",
         nif: escola?.nif,

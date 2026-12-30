@@ -24,7 +24,7 @@
     "cap:open:ios": "cap open ios",
     "test:unit:theme": "node --test --import tsx tests/unit/theme-preference.spec.ts",
     "dev:vinext": "vite dev --port 3102",
-    "build:vinext": "vite build",
+    "build:vinext": "vite build && node scripts/qa/normalize-vinext-asset-headers.mjs",
     "start:vinext": "vite preview"
   },
   "dependencies": {
@@ -122,5 +122,14 @@
     "vite-css-modules": "1.16.1",
     "postcss": "8.5.34"
   },
-  "type": "module"
+  "type": "module",
+  "browserslist": [
+    "safari >= 15",
+    "ios_saf >= 15",
+    "chrome >= 90",
+    "and_chr >= 90",
+    "samsung >= 15",
+    "firefox >= 90",
+    "edge >= 90"
+  ]
 }

@@ -75,6 +75,11 @@ export async function authorizeCurriculumOperation(s: Client, escolaId: string, 
   return await canUseCurriculumWriter(s, escolaId) ? { allowed: true } : denied();
 }
 
+/** Scoped directory read does not grant turma creation or financial writes. */
+export function authorizeClassDirectoryRead(s: Client, escolaId: string, userId: string) {
+  return authorizePedagogicalOperation(s, escolaId, userId, "classes.read", [...TEACHER_MANAGE_ROLES, "financeiro"]);
+}
+
 export function authorizeTurmasManage(s: Client, escolaId: string, userId: string) {
   return authorizeEscolaAction(s, escolaId, userId, ["gerenciar_turmas", "configurar_escola"]);
 }

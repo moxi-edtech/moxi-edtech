@@ -113,7 +113,7 @@ const teachersRoute = readFileSync(
   new URL('../../src/app/api/secretaria/professores/route.ts', import.meta.url), 'utf8',
 )
 const singleAssignRoute = readFileSync(
-  new URL('../../src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts', import.meta.url), 'utf8',
+  new URL('../../src/lib/professores/atribuir-professor.server.ts', import.meta.url), 'utf8',
 )
 const readDisciplinasRoute = readFileSync(
   new URL('../../src/app/api/secretaria/turmas/[id]/disciplinas/route.ts', import.meta.url), 'utf8',

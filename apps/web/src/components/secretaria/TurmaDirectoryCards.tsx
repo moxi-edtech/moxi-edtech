@@ -143,7 +143,7 @@ export default function SecretaryCardView({
   detailHrefFor?: (t: TurmaItem) => string;
   onAssignProfessors?: (t: TurmaItem) => void;
   onManageCurriculum?: (t: TurmaItem) => void;
-  onOpenHorario?: (t: TurmaItem) => void;
+  onOpenHorario?: (t: TurmaItem, trigger: HTMLButtonElement) => void;
   canManagePedagogy: boolean;
   canPrint: boolean;
   nominalOrder: NominalNameOrder;
@@ -312,7 +312,7 @@ export default function SecretaryCardView({
 
                   {/* Meta */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    {canManagePedagogy ? (
+                    {canManagePedagogy && onAssignProfessors ? (
                       <button
                         type="button"
                         onClick={() => onAssignProfessors?.(turma)}
@@ -346,7 +346,7 @@ export default function SecretaryCardView({
                           />
                         )}
                       </button>
-                    ) : (
+                    ) : academicOnly ? null : (
                       <span
                         className="flex items-center gap-1.5 text-xs text-muted-foreground"
                         title="Professor atribuído"
@@ -390,7 +390,7 @@ export default function SecretaryCardView({
                           <>
                             {onOpenHorario && (
                               <button
-                                onClick={() => onOpenHorario?.(turma)}
+                                onClick={event => onOpenHorario?.(turma, event.currentTarget)}
                                 className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-muted-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:bg-muted rounded-lg transition-colors"
                                 aria-label={"Horário de " + turma.nome}
                                 title="Montar/Ver Grade de Horários"
@@ -398,14 +398,14 @@ export default function SecretaryCardView({
                                 <Calendar size={14} />
                               </button>
                             )}
-                            <button
-                              onClick={() => onAssignProfessors?.(turma)}
+                            {onAssignProfessors && <button
+                              onClick={() => onAssignProfessors(turma)}
                               className="inline-flex min-h-11 min-w-11 items-center justify-center p-1.5 text-muted-foreground hover:text-klasse-green dark:hover:text-klasse-green-300 hover:bg-muted rounded-lg transition-colors"
                               aria-label={"Gerir docentes de " + turma.nome}
                               title="Atribuir Professores"
                             >
                               <GraduationCap size={14} />
-                            </button>
+                            </button>}
                             {onManageCurriculum && (
                               <button
                                 onClick={() => onManageCurriculum?.(turma)}

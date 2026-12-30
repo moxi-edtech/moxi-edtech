@@ -88,6 +88,7 @@ export type OperationalAssistContext =
   | "secretaria"
   | "timetables"
   | "evaluation"
+  | "direccao"
   | "dashboard";
 
 const ESCOLA = String.raw`^/escola/[^/]+`;
@@ -111,6 +112,8 @@ const OPERATIONAL_ASSIST_ROUTES: ReadonlyArray<readonly [RegExp, OperationalAssi
   // Secretaria e balcão de matrículas (funcionalmente secretaria, mesmo sob
   // /operacoes). Recebimentos da secretaria ficam aqui: sem kinds financeiros.
   [new RegExp(String.raw`${ESCOLA}/(?:secretaria(?:/(?:dashboard|alunos|admissoes|matriculas|rematricula|balcao|acesso|acesso-alunos|recebimentos|fecho-diario|documentos|documentos-oficiais))?|operacoes/(?:alunos|admissoes|matriculas|rematricula))/?$`), "secretaria"],
+  // Direcção (DG/DP): só kinds académicos; o servidor filtra a projecção.
+  [new RegExp(String.raw`${ESCOLA}/direccao/?$`), "direccao"],
   // Dashboards dos portais autorizados (operacoes/admin) e dashboard partilhado.
   [new RegExp(String.raw`${ESCOLA}/(?:operacoes/dashboard|admin/dashboard|admin|operacoes|dashboard)/?$`), "dashboard"],
 ];

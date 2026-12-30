@@ -173,7 +173,7 @@ export function FiscalSaftHistory({ empresaId, refreshKey = 0 }: FiscalSaftHisto
     }
 
     const interval = window.setInterval(() => {
-      void loadHistory();
+      if (!document.hidden) void loadHistory();
     }, 8000);
 
     return () => {

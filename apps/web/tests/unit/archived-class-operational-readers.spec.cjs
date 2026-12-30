@@ -1,0 +1,33 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const root=path.resolve(__dirname,'../../../..');
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+const ops='supabase/ops/candidates/';
+test('archive exclusion is applied at the operational source before summaries and directory unions',()=>{
+ const patch=read(ops+'archived_class_operational_readers_v1.sql');
+ const proof=read('supabase/ops/tests/archived_class_operational_readers_stage_rollback.sql');
+ const block=patch.slice(patch.indexOf('DO $patch$'),patch.lastIndexOf('COMMIT;'));
+ assert.ok(proof.includes(block),'stage proof must exercise the exact proposed patch, not a divergent copy');
+ assert.match(patch,/WHERE td\.escola_id=p_school AND t\.status_validacao IS DISTINCT FROM ''arquivado'' AND \(p_teacher IS NULL OR td\.professor_id=p_teacher\)/);
+ assert.match(patch,/WHERE t\.escola_id = p_escola_id AND t\.session_id = v_ano_letivo_id AND t\.status_validacao IS DISTINCT FROM ''arquivado''/);
+ assert.match(patch,/proacl IS DISTINCT FROM prior_acl OR proowner IS DISTINCT FROM prior_owner/);
+ assert.doesNotMatch(patch,/\n\s*(GRANT|REVOKE|UPDATE|INSERT|DELETE|DROP|ALTER)\s/i);
+ assert.match(proof,/QA_BUG_NOT_REPRODUCED/);
+ assert.match(proof,/QA_ARCHIVE_SCOPE_FAILED/);
+ assert.match(proof,/QA_HISTORY_CHANGED/);
+ assert.match(proof,/ROLLBACK;/);
+});
+test('document class pagination excludes archived classes only in the active year',()=>{
+ const route=read('apps/web/src/app/api/secretaria/documentos-oficiais/turmas/route.ts');
+ const filter='turmasQuery.or("status_validacao.is.null,status_validacao.neq.arquivado")';
+ assert.match(route,/if \(year\.status === "ACTIVE"\) \{\s*turmasQuery = turmasQuery\.or\("status_validacao\.is\.null,status_validacao\.neq\.arquivado"\)\s*\}/);
+ assert.ok(route.indexOf(filter)<route.indexOf('turmasQuery = applyKf2ListInvariants'));
+ assert.match(route,/if \(year\.status === "CLOSED"\)/);
+ const sql=read(ops+'archived_class_document_list_v1.sql');
+ assert.match(sql,/t\.session_id=p_year AND \(NOT \(y\.ativo AND y\.arquivado_em IS NULL\) OR t\.status_validacao IS DISTINCT FROM ''arquivado''\)/);
+ assert.match(sql,/DOCUMENT_CLASS_LIST_V2_REQUIRED/);
+ assert.match(sql,/proacl IS DISTINCT FROM acl OR proowner IS DISTINCT FROM owner_id/);
+ assert.doesNotMatch(sql,/\n\s*(GRANT|REVOKE|UPDATE|INSERT|DELETE|DROP|ALTER)\s/i);
+});

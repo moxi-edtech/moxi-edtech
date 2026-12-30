@@ -2,7 +2,8 @@ import type {PedagogicalSlot,PedagogicalSubject,PedagogicalLesson} from "./pedag
 
 export type TimetableRevision={revision:string;official_id:string|null;draft_id:string|null;source_id?:string|null;items:PedagogicalLesson[]};
 export type TimetableHistoryEntry={id:string;status:string;created_at?:string|null;publicado_em?:string|null};
-export type TimetableEditorSnapshot=TimetableRevision&{slots:PedagogicalSlot[];subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[];actor_id?:string;school_id?:string};
+export type JointLessonCandidate={slot_id:string;disciplina_id:string;professor_id:string;sala_id:string|null;turma_id:string;turma_nome:string;joint_with_current?:boolean};
+export type TimetableEditorSnapshot=TimetableRevision&{joint_candidates?:JointLessonCandidate[];slots:PedagogicalSlot[];turno_turma?:"matinal"|"tarde"|"noite";subjects:PedagogicalSubject[];rooms:{id:string;nome:string}[];versions?:TimetableHistoryEntry[];actor_id?:string;school_id?:string};
 export type TimetableScope={schoolId:string;turmaId:string;yearId:string};
 const endpoint=(scope:TimetableScope)=>`/api/escolas/${encodeURIComponent(scope.schoolId)}/horarios/quadro`;
 const revisionValid=(data:unknown):data is TimetableRevision=>{
@@ -35,6 +36,28 @@ export async function saveTimetableRevision(scope:TimetableScope,revision:string
 }
 export const timetableSource=(snapshot:TimetableRevision)=>snapshot.source_id===undefined?(snapshot.draft_id??snapshot.official_id):snapshot.source_id;
 
+/** Quick assignment belongs to the published grid, never to an unpublished edit. */
+export function canAssignInPublishedTimetable(snapshot:TimetableRevision|null,dirty:boolean):boolean{
+ return !dirty&&!!snapshot?.official_id&&timetableSource(snapshot)===snapshot.official_id;
+}
+
+/** The scoped DP writer can sync a first assignment into a saved revision. */
+export function canFirstAssignWithSavedDraft(snapshot:TimetableRevision|null,dirty:boolean):boolean{
+ return !dirty&&!!snapshot?.draft_id&&timetableSource(snapshot)===snapshot.draft_id;
+}
+
+/** A first draft can replace an owner via the existing canonical writer. */
+export function canReplaceInFirstDraft(snapshot:TimetableRevision|null,dirty:boolean):boolean{
+ return !!snapshot&&!snapshot.official_id&&(dirty||canFirstAssignWithSavedDraft(snapshot,dirty));
+}
+
+/** The scoped writer updates the published projection without consuming the working draft. */
+export function canReplaceWithSyncedDraft(snapshot:TimetableRevision|null,dirty:boolean,canSyncAssignments:boolean):boolean{
+ if(!canSyncAssignments||!snapshot?.official_id)return false;
+ const source=timetableSource(snapshot);
+ return (!!snapshot.draft_id&&source===snapshot.draft_id)||(dirty&&source===snapshot.official_id);
+}
+
 /**
  * Read one exact version's lessons through the existing quadro reader.
  * Used to compare the editing grid with the published version before
@@ -46,7 +69,7 @@ export async function readTimetableVersionItems(scope:TimetableScope,versaoId:st
  const body=await response.json().catch(()=>null);
  if(!response.ok||body?.ok!==true||body.versao_id!==versaoId||!Array.isArray(body.items))
   throw new TimetableEditorError(body?.error||"Não foi possível consultar a versão publicada.",body?.code,response.status);
- return body.items as Array<{slot_id:string;disciplina_id:string;professor_id?:string|null;sala_id?:string|null}>;
+ return body.items as Array<{slot_id:string;disciplina_id:string;professor_id?:string|null;sala_id?:string|null;aula_conjunta_turma_id?:string|null}>;
 }
 
 /** Copy only a compatible official distribution, never staff/room identities. */

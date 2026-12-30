@@ -1,0 +1,84 @@
+name: Financeiro P0 — exact incremental release evidence
+on:
+  workflow_call:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verified-incremental:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact approved product tree and forward-only SQL
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CANDIDATE: 5de09814a8ae25e28864a2be3bd212b213438c8a
+          CANDIDATE_BASE: 65ee479a6c5775446252bb384334c63da4e60f59
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, subprocess
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True).strip()
+          base, head, qa, qa_base = (os.environ[k] for k in ('BASE_SHA','HEAD_SHA','CANDIDATE','CANDIDATE_BASE'))
+          safe = {'.github/workflows/super-admin-diagnostics-full-schema.yml', '.github/workflows/klasse-connect-full-schema.yml', '.github/workflows/financeiro-release-incremental.yml'}
+          tested = set(git('diff','--name-only',qa_base,qa).splitlines())
+          actual = set(git('diff','--name-only',base,head).splitlines())
+          assert len(tested)==59 and actual==tested|safe, (actual-tested-safe,tested-actual)
+          for path in sorted(tested):
+              assert git('rev-parse',f'{head}:{path}')==git('rev-parse',f'{qa}:{path}'),path
+          for path in ('apps','types','package.json','pnpm-lock.yaml','pnpm-workspace.yaml'):
+              assert git('rev-parse',f'{head}:{path}')==git('rev-parse',f'{qa}:{path}'),path
+          migrations = sorted(x for x in tested if x.startswith('supabase/migrations/'))
+          assert len(migrations)==7 and all(x.startswith('supabase/migrations/20280326000') for x in migrations)
+          assert all(git('diff','--name-status',base,head,'--',p).startswith('A\t') for p in migrations)
+          assert 'supabase/ops/candidates/operational_receipt_reversal_v1.sql' in tested
+          print('59 paths, complete apps and types trees, dependencies and 8 incremental SQL contracts match authenticated candidate; historical files unchanged.')
+          PY
+      - name: Assert finance and receipt contracts
+        run: |
+          node --test apps/web/tests/unit/financeiro-conciliacao-authz-contract.spec.mjs apps/web/tests/unit/extracto-privacidade.spec.mjs
+          node --test scripts/ci/test_homologacao_financeiro_lifecycle.mjs
+      - name: Verify existing authenticated job evidence, not just a success flag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          check_job() {
+            local id=$1 run=$2 name=$3 outcome=$4
+            gh api "repos/$GH_REPO/actions/jobs/$id" --jq '[.run_id,.name,.conclusion] | @tsv' > "$dir/meta"
+            test "$(cat "$dir/meta")" = "$(printf '%s\t%s\t%s' "$run" "$name" "$outcome")"
+            gh run view "$run" --job "$id" --log --repo "$GH_REPO" > "$dir/$id"
+          }
+          check_job 158660194844 51347046492 authenticated-qa success
+          grep -Fq 'QA candidate 5de09814a8ae25e28864a2be3bd212b213438c8a app 10d84cf4-fe40-40c5-b060-4ea2be5d5c62 auth 93a9065e-5c72-40f7-b311-40d221e95677' "$dir/158660194844"
+          grep -Fq 'Authenticated staging QA: 220/220 checks passed; failures=0' "$dir/158660194844"
+          check_job 158587149007 51333640352 finance-stage success
+          check_job 158656516884 51353886280 cash-stage success
+          check_job 158689455419 51363369380 finance-stage success
+          # This earlier run was red for receipts. Only its independent formal close proof is reused.
+          # The previously failing receipt case is proved by the later green retest above.
+          check_job 158607587245 51339590979 finance-stage failure
+          for school in alfa beta; do
+            for marker in '01 browser upload and UI confirmation' '02 duplicate' '03 partial invalid row' '04 settled exact debt' '05 concurrent one payment' '06 reverse and reconcile other student' '12 monthly report excludes debt' '12 PDF export' '12 Excel export' '08 director read-only' '07 professor denied'; do
+              grep -Fq "PASS $school $marker" "$dir/158587149007"
+            done
+            grep -Fq "PASS $school independent financial approval and formal close saved" "$dir/158607587245"
+            grep -Fq "PASS $school secretary cannot approve own closure" "$dir/158607587245"
+            grep -Fq "PASS $school diretor cash rows scoped correctly" "$dir/158656516884"
+            grep -Fq "PASS $school aluno cash rows scoped correctly" "$dir/158656516884"
+            grep -Fq "PASS $school two receipt copies on one A4 PDF with exact student and school" "$dir/158689455419"
+            grep -Fq "PASS $school other school student receipt denied" "$dir/158689455419"
+            grep -Fq "PASS $school repayment issued distinct receipt, retry remained idempotent" "$dir/158689455419"
+            test "$(grep -Fc "PASS $school reversal revoked receipt, QR and print; restored original debt" "$dir/158689455419")" = 2
+          done
+          echo 'Exact authenticated evidence verified. Guardian, external delivery and actual bank samples remain NOT_PROVEN. No historical replay.'

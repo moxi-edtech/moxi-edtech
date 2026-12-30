@@ -6,6 +6,7 @@ import { AcademicYearContextError } from "@/lib/academic-year/context";
 import { resolveBoletimMatricula } from "@/lib/aluno/resolveBoletimMatricula";
 import { checkBoletimAccess } from "@/lib/aluno/boletimAccess";
 import { loadBoletimAcompanhamento } from "@/lib/aluno/boletimNotas";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -31,17 +32,18 @@ export async function GET(request: Request) {
     if (access.error) return NextResponse.json({ ok: false, error: "Não foi possível verificar o pagamento do boletim." }, { status: 503 });
     if (!access.granted) return NextResponse.json({ ok: false, error: "Pague o boletim de notas e aguarde a validação da secretaria." }, { status: 403 });
 
-    const [escolaResult, alunoResult, disciplinas] = await Promise.all([
+    const [escolaResult, alunoResult, disciplinas, territorio] = await Promise.all([
       supabase.from("escolas").select("nome, nif, endereco, logo_url").eq("id", ctx.escolaId).maybeSingle(),
       supabase.from("alunos").select("nome").eq("id", alunoId).eq("escola_id", ctx.escolaId).maybeSingle(),
       loadBoletimAcompanhamento(supabase, { escolaId: ctx.escolaId, alunoId, matriculaId: matricula.id, turmaId: matricula.turma_id }),
+      lerTerritorioEscola(supabase, ctx.escolaId),
     ]);
     if (escolaResult.error || alunoResult.error) throw new Error("Não foi possível consultar os dados do boletim.");
 
     const nomeAluno = alunoResult.data?.nome || "Aluno";
     const pdfBytes = await criarPdfBoletim({
       nomeAluno,
-      escola: escolaResult.data ?? {},
+      escola: { ...(escolaResult.data ?? {}), provincia_codigo: territorio.provinciaCodigo, municipio_codigo: territorio.municipioCodigo },
       disciplinas,
       dataEmissao: new Date().toLocaleString("pt-AO", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Luanda" }),
     });

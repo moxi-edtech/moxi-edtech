@@ -36,7 +36,6 @@ export default function RelatorioMensalidadesClient() {
   const [porTurma, setPorTurma] = useState<PorTurma[]>([]);
   const [captacao, setCaptacao] = useState<CaptacaoItem[]>([]);
   const [despesas, setDespesas] = useState<DespesaItem[]>([]);
-  const [totalDespesas, setTotalDespesas] = useState(0);
   const [resumoFinanceiro, setResumoFinanceiro] = useState<ResumoFinanceiro | null>(null);
   const [fluxoMensal, setFluxoMensal] = useState<FluxoMensalItem[]>([]);
   const [inadimplenciaClasse, setInadimplenciaClasse] = useState<InadimplenciaClasseItem[]>([]);
@@ -98,15 +97,15 @@ export default function RelatorioMensalidadesClient() {
         emAtraso: 0,
         pagasAdiantadas: 0,
         parciais: 0,
-        despesasTotal: totalDespesas,
+        estornosTotal: 0,
         entradasTotal: 0,
         saldoAnterior: 0,
-        saldoPeriodo: -totalDespesas,
-        saldoAcumulado: -totalDespesas,
+        saldoPeriodo: 0,
+        saldoAcumulado: 0,
         taxaAtrasoPct: 0,
       }
     );
-  }, [mensal, totalDespesas]);
+  }, [mensal]);
 
   const resumo = useMemo<ResumoFinanceiro>(() => {
     if (resumoFinanceiro) return resumoFinanceiro;
@@ -121,8 +120,8 @@ export default function RelatorioMensalidadesClient() {
   }, [resumoCalculado, resumoFinanceiro]);
 
   const totalEntradasResultado = resumoFinanceiro ? resumo.entradasTotal : resumo.pago;
-  const totalSaidasResultado = resumoFinanceiro ? resumo.despesasTotal : totalDespesas;
-  const saldoFinalResultado = resumoFinanceiro ? resumo.saldoAcumulado : resumo.pago - totalDespesas;
+  const totalSaidasResultado = resumo.estornosTotal;
+  const saldoFinalResultado = resumoFinanceiro ? resumo.saldoAcumulado : resumo.pago;
 
   const serieMensalOrdenada = useMemo(
     () => [...mensal].sort((a, b) => (a.ano === b.ano ? a.mes - b.mes : a.ano - b.ano)),
@@ -276,7 +275,7 @@ export default function RelatorioMensalidadesClient() {
         emAtraso: 0,
         pagasAdiantadas: 0,
         parciais: 0,
-        despesasTotal: 0,
+        estornosTotal: 0,
         entradasTotal: 0,
         saldoAnterior: 0,
         saldoPeriodo: 0,
@@ -389,7 +388,6 @@ export default function RelatorioMensalidadesClient() {
           setPorTurma(json.porTurma || []);
           setCaptacao(json.captacao || []);
           setDespesas(json.despesas || []);
-          setTotalDespesas(json.totalDespesas || 0);
           setFluxoMensal(json.fluxoMensal || []);
           setInadimplenciaClasse(json.inadimplenciaClasse || []);
         }
@@ -453,7 +451,7 @@ export default function RelatorioMensalidadesClient() {
       mes_ref: row.mesRef,
       saldo_anterior: row.saldoAnterior,
       entradas_total: row.entradasTotal,
-      saidas_total: row.saidasTotal,
+      estornos_total: row.saidasTotal,
       diferenca: row.diferenca,
       saldo_final: row.saldoFinal,
     }));
@@ -742,13 +740,13 @@ export default function RelatorioMensalidadesClient() {
       }))
     );
 
-    drawSectionTitle("Fluxo mensal", "Saldo anterior, entradas, saídas e saldo final por mês.");
+    drawSectionTitle("Fluxo mensal", "Recebimentos e estornos de pagamentos por mês. Não inclui despesas da escola.");
     drawTable(
       [
         { key: "mesRef", label: "Mês", width: 90 },
         { key: "saldoAnterior", label: "Saldo ant.", width: 110, align: "right" },
         { key: "entradas", label: "Entradas", width: 110, align: "right" },
-        { key: "saidas", label: "Saídas", width: 110, align: "right" },
+        { key: "saidas", label: "Estornos", width: 110, align: "right" },
         { key: "diferenca", label: "Dif.", width: 100, align: "right" },
         { key: "saldoFinal", label: "Saldo final", width: 110, align: "right" },
       ],
@@ -914,8 +912,6 @@ export default function RelatorioMensalidadesClient() {
 
           <TabsContent value="fluxo" className="mt-6">
             <TabFluxo
-              despesas={despesas}
-              totalDespesas={totalDespesas}
               totalEntradasResultado={totalEntradasResultado}
               totalSaidasResultado={totalSaidasResultado}
               saldoFinalResultado={saldoFinalResultado}

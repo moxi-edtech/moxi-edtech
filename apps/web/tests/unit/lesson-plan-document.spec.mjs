@@ -33,8 +33,8 @@ test("document preview and print use the same reviewed version, no automatic pri
 test("lesson plan displays discreet system attribution and repeats it in print page margins",()=>{
   const doc=src("components/layout/operacoes/LessonPlanDocument.tsx");
   const css=src("components/layout/operacoes/print/lesson-plan-document.module.css");
-  assert.match(doc,/Documento gerado pelo <strong>KLASSE<\/strong> · klasse\.ao/);
-  assert.match(css,/@bottom-center\s*\{\s*content: "Documento gerado pelo KLASSE · klasse\.ao"/);
+  assert.match(doc,/KLASSE · Plataforma de Gestão Escolar · www\.klasse\.ao/);
+  assert.match(css,/@bottom-center\s*\{\s*content: "KLASSE · PLATAFORMA DE GESTÃO ESCOLAR · WWW\.KLASSE\.AO"/);
   assert.match(css,/\.printRoot \.attribution \{ display: none; \}/);
-  assert.match(css,/\.footer \.attribution \{[^}]*text-align: center/);
+  assert.match(css,/\.footer \.attribution \{[^}]*text-align: right/);
 });

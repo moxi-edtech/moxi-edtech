@@ -865,14 +865,14 @@ test("quarterly proof uses national insignia and tenant-specific letterhead in t
  const insignia="data:image/png;base64,AAAA";
  const institution={provincia:"Luanda",municipio:"Cazenga",insignia};
  const html=provaHtml(p,"Curtume",{institution,logo:"data:image/png;base64,BBBB",draft:true});
- const expected=["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DE LUANDA","ADMINISTRAÇÃO MUNICIPAL DO CAZENGA","DIRECÇÃO DA EDUCAÇÃO"];
+ const expected=["REPÚBLICA DE ANGOLA","GOVERNO PROVINCIAL DE LUANDA","ADMINISTRAÇÃO MUNICIPAL DO CAZENGA","DIRECÇÃO DA EDUCAÇÃO"]; // Cazenga: designação registada; sem designação registada, fail-closed
  let previous=-1;
  for(const line of expected){const index=html.indexOf(line);assert.ok(index>previous);previous=index;}
  assert.ok(html.includes(insignia));assert.ok(!html.includes("BBBB"));
  assert.match(html,/Insígnia da República de Angola/);
  const other=provaHtml(p,"Outra Escola",{institution:{...institution,provincia:"Benguela",municipio:"Benguela"}});
  assert.match(other,/GOVERNO PROVINCIAL DE BENGUELA/);
- assert.match(other,/ADMINISTRAÇÃO MUNICIPAL DE BENGUELA/);
+ assert.doesNotMatch(other,/ADMINISTRAÇÃO MUNICIPAL/);
  assert.doesNotMatch(other,/CAZENGA|LUANDA/);
  const unknown=provaHtml(p,"Escola");
  assert.doesNotMatch(unknown,/GOVERNO PROVINCIAL DE |ADMINISTRAÇÃO MUNICIPAL /);
@@ -880,7 +880,7 @@ test("quarterly proof uses national insignia and tenant-specific letterhead in t
  assert.doesNotMatch(nonQuarterly,/GOVERNO PROVINCIAL DE |DIRECÇÃO DA EDUCAÇÃO/);
  assert.match(nonQuarterly,/BBBB/);
  const unsafe=provaHtml(p,"Escola",{institution:{...institution,provincia:"<script>alert(1)</script>"}});
- assert.doesNotMatch(unsafe,/<script>/i);assert.match(unsafe,/&lt;SCRIPT&gt;/);
+ assert.doesNotMatch(unsafe,/<script>|SCRIPT|GOVERNO PROVINCIAL/i); // geografia inválida omite a tutela territorial
 });
 
 test("one A4 preference is scoped to Curtume and preserves content and answer areas",()=>{

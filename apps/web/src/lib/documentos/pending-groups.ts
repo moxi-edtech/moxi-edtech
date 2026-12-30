@@ -13,7 +13,7 @@ export function documentPendingGroups(rows:unknown,turmaId:string,turmaNome:stri
   if(!group){group={turma_disciplina_id:row.turma_disciplina_id,turma_id:turmaId,turma_nome:turmaNome,
    disciplina_id:row.disciplina_id??null,disciplina_nome:row.disciplina_nome??null,trimestre:row.trimestre??null,
    total_alunos:row.total_alunos,tipos:[]};groups.set(key,group);}
-  const status:PendenciaTipo["status"]=!row.avaliacao_id?"SEM_AVALIACAO":row.pendentes>0?"NOTAS_PENDENTES":"OK";
+  const status:PendenciaTipo["status"]=row.tipo==="MODELO_PENDENTE"||row.status==="MODELO_PENDENTE"?"MODELO_PENDENTE":!row.avaliacao_id?"SEM_AVALIACAO":row.pendentes>0?"NOTAS_PENDENTES":"OK";
   group.tipos.push({tipo:row.tipo,avaliacao_id:row.avaliacao_id??null,notas_lancadas:row.notas_lancadas,pendentes:row.pendentes,status});
  }
  return [...groups.values()];

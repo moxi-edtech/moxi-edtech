@@ -97,24 +97,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: status === 500 ? 'Não foi possível confirmar a gravação. Actualize a pauta antes de repetir.' : message, code: error.code ?? null }, { status, headers: { 'Cache-Control': 'private, no-store' } });
     }
 
-    const { data: turmaRow } = await supabase
-      .from('turmas')
-      .select('nome')
-      .eq('id', body.turma_id)
-      .eq('escola_id', escolaId)
-      .maybeSingle()
-    const { data: disciplinaRow } = await supabase
-      .from('disciplinas_catalogo')
-      .select('nome')
-      .eq('id', body.disciplina_id)
-      .eq('escola_id', escolaId)
-      .maybeSingle()
-
-    const disciplinaNome = body.disciplina_nome ?? (disciplinaRow as any)?.nome ?? null
-    const turmaNome = (turmaRow as any)?.nome ?? null
-
+    // Sem consultas pós-gravação só para nomes decorativos da resposta:
+    // cada autosave pagava +2 pedidos ao Supabase que o cliente não lê.
     const responsePayload = {
-      ok: true, data, turma_nome: turmaNome, disciplina_nome: disciplinaNome,
+      ok: true, data, disciplina_nome: body.disciplina_nome ?? null,
       context: academicContext,
     };
 

@@ -61,7 +61,7 @@ export function FreezeStep({ onComplete, retroactivePending = false }: { onCompl
     fetchStatus();
     // Auto-refresh se houver um job processando
     const timer = setInterval(() => {
-      if (activeJob?.status === "PROCESSING") {
+      if (!document.hidden && activeJob?.status === "PROCESSING") {
         fetchStatus();
       }
     }, 5000);

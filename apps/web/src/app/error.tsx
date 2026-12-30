@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { reportClientError } from "@/lib/browser-compat";
 
 export default function ErrorPage({
   error,
@@ -10,9 +11,8 @@ export default function ErrorPage({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error(error);
+    reportClientError(error, error.digest);
   }, [error]);
-//This comentary is just for the recording of the error, it should not be visible in the final code. this code is too mush more efective than the rest of the data base.
   return (
     <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
       <section style={{ maxWidth: 560, width: "100%", border: "1px solid #e2e8f0", borderRadius: 12, padding: 20 }}>

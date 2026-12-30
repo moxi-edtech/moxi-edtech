@@ -96,6 +96,17 @@ export type SetupResolutionSnapshot = {
   timetables?:{id:string;nome:string|null;turno:string|null;disciplinas:number;status:"sem_horario"|"rascunho"|"publicado"|"publicacao_por_rever";slots_ok:boolean}[];
   academic_followups?:SetupBlocker[];
   assessment_realization_pending?:number;
+  grade_launch?: SetupGradeLaunchSnapshot | null;
+};
+/** Contagens do leitor canónico de lançamento (school_grade_progress_v1).
+ * Sem nomes: nomes só dentro do resolvedor autorizado. */
+export type SetupGradeLaunchSnapshot = {
+  periodo_id: string; trimestre: number; ano: number;
+  prazo_efectivo_em: string | null;
+  total: number; concluidas: number; por_concluir: number; notas_pendentes: number;
+  sem_alunos: number; indisponivel: number;
+  professores_terminaram: number | null; professores_faltam: number | null;
+  sem_professor: number | null;
 };
 
 export type OperationalReadiness = {
@@ -121,6 +132,7 @@ export type OperationalReadiness = {
     title?: string;
     detail?: string;
     fix_cta?: { label?: string; href?: string };
+    advisory?: boolean;
   }>;
 };
 
@@ -287,7 +299,7 @@ export function isAcademicFollowup(blocker:SetupBlocker):boolean{
 
 /** Advisory findings do not make a school unready; all unknown findings remain pending. */
 export function isSetupAdvisory(blocker: SetupBlocker): boolean {
-  return isAcademicFollowup(blocker) || blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY" || blocker.code === "TEACHER_ASSIGNMENT_MIRROR_PENDING";
+  return blocker.advisory === true || isAcademicFollowup(blocker) || blocker.code === "ACADEMIC_ROOMS_REVIEW" || blocker.code === "STUDENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENTS_MISSING" || blocker.code === "TEACHER_ASSIGNMENT_INCONSISTENCY" || blocker.code === "TEACHER_ASSIGNMENT_MIRROR_PENDING";
 }
 
 const SCHOOL_LANGUAGE: Record<string, { title: string; detail?: string }> = {

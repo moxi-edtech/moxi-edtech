@@ -6,10 +6,7 @@ import { createClient } from '@/lib/supabase/server'
 import { z } from 'zod'
 import { recordAuditServer } from '@/lib/audit'
 import { requireRoleInSchool } from '@/lib/authz'
-import ReactPDF, { type DocumentProps } from '@react-pdf/renderer'
-import { FichaInscricaoPDF } from '@/components/secretaria/FichaInscricaoPDF';
-import type { ReactElement } from 'react'
-import { createElement } from 'react'
+import { renderFichaInscricaoPdf } from '@/lib/secretaria/fichaInscricaoPdf';
 import { resolvePublicAdmissionCycle, getReservaExpiracaoHorasFromConfig } from '@/lib/admissoes/reserva'
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 
@@ -162,20 +159,18 @@ export async function POST(request: Request) {
         const {tabela:preco}=candidateYear ? await resolveTabelaPreco(supabase,{escolaId:cand.escola_id,anoLetivo:candidateYear,cursoId:cand.curso_id,classeId:cand.classe_id}) : {tabela:null};
 
         // This request won the race. Generate and upload the PDF.
-        const pdfComponent = createElement(
-          FichaInscricaoPDF,
-          { 
-            candidatura: { ...(cand as any), expires_at: expires_at.toISOString() },
-            reservaExpiracaoHoras,
-            dadosPagamento,
-            valorMatricula: preco?.valor_matricula ?? null
-          }
-        ) as unknown as ReactElement<DocumentProps>;
-        const pdfStream = await ReactPDF.renderToStream(pdfComponent);
+        // pdf-lib no servidor (React-PDF não é fiável no Worker);
+        // mesmo caminho de upload e mesmo fluxo de reserva.
+        const pdfBytes = await renderFichaInscricaoPdf({
+          candidatura: { ...(cand as any), expires_at: expires_at.toISOString() },
+          reservaExpiracaoHoras,
+          dadosPagamento,
+          valorMatricula: preco?.valor_matricula ?? null,
+        });
 
         const { error: uploadError } = await supabase.storage
             .from('fichas-inscricao')
-            .upload(pdfPath, pdfStream, { 
+            .upload(pdfPath, Buffer.from(pdfBytes), { 
                 upsert: true,
                 contentType: 'application/pdf',
                 cacheControl: '3600',

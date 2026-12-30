@@ -85,6 +85,12 @@ export const K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP = [
   'staff_admin',
 ] as const satisfies readonly PapelEscola[]
 
+// Leitura de relatórios financeiros: operação financeira e Director-Geral.
+export const K12_RELATORIOS_FINANCEIROS_ROLE_GROUP = [
+  ...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP,
+  'diretor',
+] as const satisfies readonly PapelEscola[]
+
 export const K12_ADMIN_SECRETARIA_ROLE_GROUP = [
   'admin_escola',
   'admin_secretaria',

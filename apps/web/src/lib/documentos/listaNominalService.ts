@@ -8,6 +8,7 @@ import {
 } from "@/lib/documentos/listaNominalPolicy";
 import type { NominalXlsxRow } from "@/lib/documentos/listaNominalXlsx";
 import type { NominalOrder } from "@/lib/documentos/nominalExportOptions";
+import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server";
 
 type Client = SupabaseClient<Database>;
 
@@ -35,6 +36,8 @@ export type NominalEscola = {
   nif: string | null;
   endereco: string | null;
   logo_url: string | null;
+  provincia_codigo: string | null;
+  municipio_codigo: string | null;
 };
 export type NominalAluno = {
   id: string;
@@ -274,7 +277,8 @@ export async function loadNominalRoster({
   if (escolaRes.error || !escolaRes.data) throw new NominalRosterError("Escola não encontrada", 409);
   if (sessaoRes.error || !sessaoRes.data) throw new NominalRosterError("Ano letivo não encontrado", 409);
   if (classeRes.error) throw new NominalRosterError("Classe não encontrada", 409);
-  const escola = escolaRes.data as NominalEscola;
+  const territorio = await lerTerritorioEscola(supabase, escolaId);
+  const escola = { ...(escolaRes.data as Omit<NominalEscola,'provincia_codigo'|'municipio_codigo'>), provincia_codigo: territorio.provinciaCodigo, municipio_codigo: territorio.municipioCodigo };
   const sessao = sessaoRes.data as { ano: number | null; ativo: boolean | null };
   const ano = Number(sessao.ano);
   if (!Number.isInteger(ano) || ano < 2000 || ano > 2100 ||

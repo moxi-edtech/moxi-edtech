@@ -396,6 +396,15 @@ function mapRecentToMinimalResult(
 export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearchOptions) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<MinimalSearchResult[]>([]);
+  const numberModeRef = useRef(false);
+  const setSearchQuery = useCallback((next: string) => {
+    const explicit = /^klasse\s*:/i.test(next);
+    if (explicit !== numberModeRef.current) {
+      numberModeRef.current = explicit;
+      setResults([]);
+    }
+    setQuery(next);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cursor, setCursor] = useState<Cursor | null>(null);
@@ -411,6 +420,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
   const normalizedQuery = useMemo(() => cleanedQuery.trim().replace(/\s+/g, " "), [cleanedQuery]);
   const effectiveQuery = useMemo(() => {
     const next = transformQuery ? transformQuery(normalizedQuery) : normalizedQuery;
+    if (/^klasse\s*:\s*$/i.test(next)) return "";
     return next.trim().replace(/\s+/g, " ");
   }, [normalizedQuery, transformQuery]);
   const debouncedQuery = useDebounce(effectiveQuery, 300);
@@ -691,7 +701,7 @@ export function useGlobalSearch(escolaId?: string | null, options?: GlobalSearch
 
   return {
     query,
-    setQuery,
+    setQuery: setSearchQuery,
     results,
     loading,
     error,

@@ -30,10 +30,9 @@ test("AUT-006/011: stale academic reads are aborted, unknown data is not treated
 test("AUT-007/009: PDF reads active enrollments and matches source grades by enrollment ID, never pupil ID", () => {
   const pauta = read("lib/pedagogico/pauta-geral.ts");
   assert.match(pauta, /ACTIVE_MATRICULA_STATUSES/);
-  assert.match(pauta, /matriculaIdPorAluno\.set\(aluno.id, row.id\)/);
-  assert.match(pauta, /matriculaIdPorAluno\.get\(alunoId\)/);
-  assert.match(pauta, /const key = `\$\{matriculaId\}:\$\{disciplina.id\}:\$\{trimestre\}`/);
-  assert.doesNotMatch(pauta, /const key = `\$\{alunoId\}:\$\{disciplina.id\}:\$\{trimestre\}`/);
+  assert.match(pauta, /const enrollmentId = row.id as string/);
+  assert.match(pauta, /termoPorDisciplina\.get\(disciplina.id\)!\(enrollmentId,/);
+  assert.doesNotMatch(pauta, /\$\{alunoId\}:\$\{disciplina.id\}/);
 });
 
 test("AUT-010/011/012: transfer preflight uses grade evidence and admission capacity, with same RBAC as the mutation", () => {

@@ -15,11 +15,16 @@ import {
 } from "@/lib/server/whatsappUtility";
 import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
 import { requireFinanceChargeMessages } from "@/lib/school-profile/guards";
-import { sendMail, buildLifecycleReminderEmail } from "@/lib/mailer";
+import { sendMail, buildLifecycleReminderEmail, buildKlasseEmailHtml } from "@/lib/mailer";
 import { billingEmailCopy } from "@/lib/billing/subscription-email";
 import { registeredPaymentEmail } from "@/lib/financeiro/manual-email";
 import { outboxErrorCode } from "@/lib/server/outbox-error";
 import { buildOutboxTransition } from "@/lib/server/outbox-transition";
+import {
+  isAcademicEmailPayload,
+  parseAcademicEmailPayload,
+} from "@/lib/notificacoes/academic-email-report";
+import { renderAcademicEmail } from "@/lib/notificacoes/academic-email-render";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -764,7 +769,7 @@ async function sendExpedienteSummary(admin: NonNullable<ReturnType<typeof getAdm
   const portal= ["admin_financeiro","admin_secretaria","admin_secretario"].includes(member.data.papel)?"operacoes":"admin";
   const link="https://app.klasse.ao/escola/"+encodeURIComponent(event.escola_id)+"/"+portal+"/fecho-diario?date="+encodeURIComponent(row.day_key);
   const text="Expediente de "+row.day_key+" concluído. Registos: "+row.operation_count+" (humanos: "+row.human_count+", automáticos: "+row.system_count+"). Registos de negócio distintos: "+row.business_count+". Consulte: "+link;
-  const result=await sendMail({to:data.user.email,subject:"KLASSE · Fecho diário "+row.day_key,text,html:"<p>"+text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")+"</p>",idempotencyKey:key});
+  const result=await sendMail({to:data.user.email,subject:"KLASSE · Fecho diário "+row.day_key,text,html:buildKlasseEmailHtml({title:"Fecho diário "+row.day_key,text,action:{label:"Consultar fecho diário",url:link}}),idempotencyKey:key});
   if(!result.ok)throw new Error("expediente email delivery failed");
 }
 
@@ -814,7 +819,7 @@ async function sendManualTuitionConfirmation(admin: NonNullable<ReturnType<typeo
   const to=registeredPaymentEmail(aluno?.email,aluno?.encarregado_email);
   if(!to)return;
   const text="A escola confirmou o pagamento da propina no KLASSE. Consulte o estado e o recibo no Portal do Aluno: https://app.klasse.ao";
-  const result=await sendMail({to,subject:"KLASSE · Pagamento de propina confirmado",text,html:'<p>A escola confirmou o pagamento da propina no KLASSE.</p><p>Consulte o estado e o recibo no <a href="https://app.klasse.ao">Portal do Aluno</a>.</p>',idempotencyKey:event.idempotency_key??event.id});
+  const result=await sendMail({to,subject:"KLASSE · Pagamento de propina confirmado",text,html:buildKlasseEmailHtml({title:"Pagamento de propina confirmado",text:"A escola confirmou o pagamento da propina no KLASSE.\n\nConsulte o estado e o recibo no Portal do Aluno.",action:{label:"Abrir Portal do Aluno",url:"https://app.klasse.ao"}}),idempotencyKey:event.idempotency_key??event.id});
   if(!result.ok)throw new Error("MANUAL_PAYMENT_EMAIL_FAILED");
 }
 
@@ -831,6 +836,44 @@ async function sendSaasBillingEmail(admin: NonNullable<ReturnType<typeof getAdmi
   if(!result.ok)throw new Error("SAAS_BILLING_EMAIL_DELIVERY_FAILED");
 }
 
+async function sendGradeDeadlineDigestEmail(admin: NonNullable<ReturnType<typeof getAdminClient>>, event: OutboxEvent): Promise<void | "suppressed"> {
+  // Payload académico estruturado (versionado): valida em runtime e
+  // renderiza no renderer partilhado. Inválido = falha sem envio.
+  // Payload sem kind académico é legado genérico e segue o caminho
+  // antigo intacto — fila antiga não é reprocessada nem convertida.
+  if (isAcademicEmailPayload(event.payload)) {
+    const payload = parseAcademicEmailPayload(event.payload);
+    if (!payload || payload.report.escolaId !== event.escola_id || !payload.recipientUserId) {
+      throw new Error("ACADEMIC_EMAIL_PAYLOAD_INVALID");
+    }
+    // Gate, opt-in, vínculo, papel, suspensão e endereço actuais num
+    // único contrato restrito à service_role. Erro técnico não autoriza enviar.
+    const recipient = await admin.rpc("grade_deadline_email_recipient_allowed_v1", {
+      p_escola_id: event.escola_id,
+      p_user_id: payload.recipientUserId,
+      p_professor_id: payload.audience === "professor" ? payload.professor!.professorId : null,
+      p_audience: payload.audience,
+      p_email: payload.to,
+    });
+    if (recipient.error || typeof recipient.data !== "boolean") {
+      throw new Error("ACADEMIC_EMAIL_RECIPIENT_UNAVAILABLE");
+    }
+    if (!recipient.data) return "suppressed";
+    const rendered = renderAcademicEmail(payload);
+    const result = await sendMail({
+      to: payload.to, subject: rendered.subject, text: rendered.text,
+      html: rendered.html, idempotencyKey: event.idempotency_key ?? event.id,
+    });
+    if (!result.ok) throw new Error("GRADE_DEADLINE_DIGEST_EMAIL_FAILED");
+    return;
+  }
+  const to=event.payload?.to, subject=event.payload?.subject, text=event.payload?.text;
+  if(typeof to!=="string"||!to||typeof subject!=="string"||typeof text!=="string")throw new Error("GRADE_DEADLINE_DIGEST_CONTEXT_INVALID");
+  const html=buildKlasseEmailHtml({title:subject.replace(/^KLASSE\s*[—·-]\s*/,""),text});
+  const result=await sendMail({to,subject,text,html,idempotencyKey:event.idempotency_key??event.id});
+  if(!result.ok)throw new Error("GRADE_DEADLINE_DIGEST_EMAIL_FAILED");
+}
+
 async function runOutboxWorker(req: Request) {
   if (!isAuthorizedJobRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
@@ -843,7 +886,7 @@ async function runOutboxWorker(req: Request) {
 
   const processTopic = async (
     topic: string,
-    handler: (event: OutboxEvent) => Promise<void>
+    handler: (event: OutboxEvent) => Promise<void | "suppressed">
   ) => {
     const { data: events, error } = await admin.rpc("claim_outbox_events", {
       p_topic: topic,
@@ -860,8 +903,19 @@ async function runOutboxWorker(req: Request) {
     for (const event of items) {
       let phase: "handler" | "persist" = "handler";
       try {
-        await handler(event);
+        const outcome = await handler(event);
         phase = "persist";
+        if (outcome === "suppressed") {
+          // Não classificar como entregue um e-mail que nunca saiu. O enum
+          // só dispõe de dead como terminal sem envio; não haverá replay.
+          const { error: suppressError } = await admin.from("outbox_events").update({
+            status: "dead", processed_at: null, last_error: "ACADEMIC_EMAIL_SUPPRESSED",
+            next_attempt_at: new Date().toISOString(), locked_at: null, locked_by: null,
+          }).eq("id", event.id).eq("escola_id", event.escola_id);
+          if (suppressError) throw suppressError;
+          results.push({ id: event.id, status: "suppressed" });
+          continue;
+        }
         await markEvent(admin, event, "sent");
         results.push({ id: event.id, status: "sent" });
       } catch (err: unknown) {
@@ -874,6 +928,26 @@ async function runOutboxWorker(req: Request) {
 
     return results;
   };
+
+  // Execução limitada a um tópico (schedule diário dos prazos de notas):
+  // só o digest é processado — nenhum outro tópico/fila é tocado, para o
+  // agendamento não disparar pendências antigas de outros fluxos.
+  const topicParam = new URL(req.url).searchParams.get("topic");
+  if (topicParam !== null) {
+    if (topicParam !== "grade_deadline_digest_email") {
+      return NextResponse.json({ ok: false, error: "topic_not_allowed" }, { status: 400 });
+    }
+    const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(admin,event));
+    return NextResponse.json({
+      ok: true,
+      topic: topicParam,
+      processed: gradeDeadlineEmailResults.length,
+      sent: gradeDeadlineEmailResults.filter((r) => r.status === "sent").length,
+      failed: gradeDeadlineEmailResults.filter((r) => r.status === "failed").length,
+      suppressed: gradeDeadlineEmailResults.filter((r) => r.status === "suppressed").length,
+      results: gradeDeadlineEmailResults,
+    });
+  }
 
   // Reuse the registered daily worker; never introduce a second billing-email scheduler.
   const queuedBillingReminders=await admin.rpc("saas_billing_queue_reminders");
@@ -892,7 +966,8 @@ async function runOutboxWorker(req: Request) {
 
   const expedienteEmailResults = await processTopic("secretaria_expediente_email", event => sendExpedienteSummary(admin,event));
   const tuitionEmailResults = await processTopic("financeiro_propina_validada_email", event=>sendManualTuitionConfirmation(admin,event));
-  const results = [...billingEmailResults,...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults];
+  const gradeDeadlineEmailResults = await processTopic("grade_deadline_digest_email", event=>sendGradeDeadlineDigestEmail(admin,event));
+  const results = [...billingEmailResults,...authResults,...registrationAuthResults,...expedienteEmailResults,...tuitionEmailResults,...gradeDeadlineEmailResults];
   return NextResponse.json({
     ok: !queuedBillingReminders.error,
     billingReminders: { queued: Number(queuedBillingReminders.data??0), ok: !queuedBillingReminders.error },
@@ -910,3 +985,4 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   return runOutboxWorker(req);
 }
+

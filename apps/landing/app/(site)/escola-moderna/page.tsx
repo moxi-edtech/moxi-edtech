@@ -1,13 +1,7 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
+import { FeaturePage, FeatureText } from '../../components/landing/FeaturePage'
 
-export const metadata: Metadata = {
-  title: 'Escola Moderna com Portal do Aluno e Matrícula Online',
-  description:
-    'Uma página pública para pais, alunos e diretores conhecerem matrícula online, portal do aluno e diagnóstico de gestão escolar.',
-  alternates: {
-    canonical: 'https://klasse.ao/escola-moderna',
-  },
-}
+export const metadata = pageMetadata('/escola-moderna')
 
 type EscolaModernaPageProps = {
   searchParams?: Promise<{
@@ -27,69 +21,31 @@ export default async function EscolaModernaPage({ searchParams }: EscolaModernaP
   const publicUrl = `https://klasse.ao/escola-moderna${refQuery}`
   const onboardingHref = `https://app.klasse.ao/onboarding${refQuery}`
   const whatsappText = [
-    'Olá, direção.',
+    'Olá, direcção.',
     'Vi esta proposta de matrícula online e portal do aluno para escolas.',
     'Acho que seria importante a nossa escola conhecer:',
     publicUrl,
   ].join('\n')
 
   return (
-    <section className="seo-page">
-      <div className="container">
-        <div className="seo-header">
-          <div className="sec-eyebrow">Escola Moderna</div>
-          <h1 className="sec-title">A escola do seu filho ainda depende de fila, papel e WhatsApp?</h1>
-          <p className="sec-sub">
-            Uma escola moderna já oferece matrícula online, portal do aluno, notas, avisos e documentos digitais num
-            só lugar.
-          </p>
-          <div className="seo-actions">
-            <a className="btn-p" href={`https://wa.me/?text=${encodeURIComponent(whatsappText)}`} target="_blank" rel="noopener noreferrer">
-              Enviar para a minha escola
-            </a>
-            <a className="btn-s" href={onboardingHref}>
-              Sou diretor, quero modernizar
-            </a>
-          </div>
-        </div>
-
-        <div className="seo-block">
-          <h2 className="seo-title">O que os pais já esperam</h2>
-          <p className="seo-text">
-            Menos deslocações, menos espera e mais transparência. O KLASSE ajuda escolas a modernizar a experiência
-            de atendimento sem transformar a secretaria num caos operacional.
-          </p>
-        </div>
-
-        <div className="seo-grid">
-          <div className="seo-card">
-            <h3 className="seo-card-title">Matrícula online</h3>
-            <p className="seo-card-text">Pré-admissão, dados e documentos num fluxo mais claro para a escola e para os pais.</p>
-          </div>
-          <div className="seo-card">
-            <h3 className="seo-card-title">Portal do aluno</h3>
-            <p className="seo-card-text">Notas, avisos, documentos e informação escolar acessíveis sem depender de grupos dispersos.</p>
-          </div>
-          <div className="seo-card">
-            <h3 className="seo-card-title">Gestão com visibilidade</h3>
-            <p className="seo-card-text">A direção acompanha gargalos de secretaria, cobranças e operação com dados mais confiáveis.</p>
-          </div>
-        </div>
-
-        <div className="seo-block">
-          <h2 className="seo-title">Para diretores e proprietários</h2>
-          <p className="seo-text">
-            Se os pais já começam a cobrar uma experiência digital, o próximo passo é medir onde a escola está hoje.
-            O pedido de onboarding recolhe dados como dimensão da escola e faixa de propina para a equipa KLASSE
-            avaliar o potencial da modernização e preparar uma proposta adequada.
-          </p>
-          <div className="seo-actions">
-            <a className="btn-p" href={onboardingHref}>
-              Começar pedido da escola
-            </a>
-          </div>
-        </div>
-      </div>
-    </section>
+    <FeaturePage
+      scene="aluno"
+      title="A escola do seu filho ainda depende de filas e papel?"
+      lead="Com o KLASSE, a escola pode oferecer matrícula online e um portal com notas, avisos e situação financeira."
+      actions={<>
+        <a className="btn-p" href={`https://wa.me/?text=${encodeURIComponent(whatsappText)}`} target="_blank" rel="noopener noreferrer">Enviar para a minha escola</a>
+        <a className="btn-s" href={onboardingHref}>Sou da direcção</a>
+      </>}
+      rowsTitle="O que muda para a família"
+      rows={[
+        { title: 'Matrícula online', text: 'A família envia os dados e os documentos sem esperar na secretaria.' },
+        { title: 'Portal do aluno', text: 'Notas, presenças, avisos e propinas consultam-se no telemóvel.' },
+        { title: 'Menos deslocações', text: 'O encarregado só vai à escola quando é mesmo preciso.' },
+      ]}
+    >
+      <FeatureText title="Para directores e proprietários">
+        <p>O pedido recolhe a dimensão da escola e a faixa de propina, para a nossa equipa preparar uma proposta adequada. <a href={onboardingHref}>Começar o pedido da escola</a>.</p>
+      </FeatureText>
+    </FeaturePage>
   )
 }

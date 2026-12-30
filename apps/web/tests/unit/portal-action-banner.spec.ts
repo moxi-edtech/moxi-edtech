@@ -153,7 +153,7 @@ test("all reopening decisions require a reason, including approval", () => {
   const panel = source("components/layout/operacoes/NotasReaberturaPanel.tsx");
   assert.match(route, /motivo_decisao: z\.string\(\)\.trim\(\)\.min\(5\)\.max\(1000\)/);
   assert.match(route, /decisao_motivo: parsed\.data\.motivo_decisao[,}]/);
-  assert.match(route, /duracao_horas: z\.number\(\)\.int\(\)\.min\(1\)\.max\(24\)\.optional\(\)/);
+  assert.match(route, /validade: Validity\.optional\(\)/); assert.match(route, /resolveReopeningExpiry/);
   assert.match(panel, /setDecision\("APROVADO"\)/);
   assert.match(panel, /motivo_decisao: reason\.trim\(\)/);
   assert.doesNotMatch(panel, /motivo_decisao:.*null/);

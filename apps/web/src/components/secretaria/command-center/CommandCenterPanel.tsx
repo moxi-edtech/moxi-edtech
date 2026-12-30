@@ -111,6 +111,8 @@ export function CommandCenterPanel({
           escolaId={escolaId}
           alunoId={alunoId}
           refreshKey={profileRefreshKey + refreshRevision}
+          onPagar={() => onActionChange("payment")}
+          onFinanceiroAlterado={onSuccess ? () => onSuccess() : undefined}
         />
         <details className="group min-w-0 rounded-xl border border-border bg-card">
           <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber sm:px-5">

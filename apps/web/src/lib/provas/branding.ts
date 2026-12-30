@@ -1,3 +1,5 @@
+import { provincialLabel } from "../documentos/institutionalHeader";
+import { findMunicipality } from "../documentos/territorialMunicipalities";
 export const PROVA_FOOTER="Gerado pelo KLASSE · www.klasse.ao";
 export const MAX_LOGO_BYTES=2*1024*1024;
 
@@ -38,11 +40,15 @@ export function safeProvaInstitution(value:unknown):ProvaInstitution{
 export function quarterlyInstitutionLines(value:unknown):string[]{
  const {provincia,municipio}=institutionLocation(value);
  const lines=["REPÚBLICA DE ANGOLA"];
- if(provincia)lines.push("GOVERNO PROVINCIAL DE "+provincia.toLocaleUpperCase("pt"));
- if(municipio){
-  const name=municipio.toLocaleUpperCase("pt");
-  const article=/^(CAZENGA|LOBITO|KILAMBA KIAXI|RANGEL|SAMBIZANGA)$/.test(name)?"DO":/^(MAIANGA|QUIÇAMA|QUIBALA)$/.test(name)?"DA":"DE";
-  lines.push("ADMINISTRAÇÃO MUNICIPAL "+article+" "+name);
+ // Tutela territorial só com geografia validada no catálogo Lei 8/25:
+ // província conhecida entra com a preposição do vocabulário canónico;
+ // município só com par província/município válido E designação registada.
+ // Sem isso, omite-se a linha — nunca se inventa autoridade administrativa.
+ const label=provincialLabel(provincia);
+ if(label)lines.push(("Governo Provincial "+label).toLocaleUpperCase("pt"));
+ if(label&&provincia&&municipio){
+  const found=findMunicipality(provincia,municipio);
+  if(found?.proposedDesignation)lines.push(found.proposedDesignation.toLocaleUpperCase("pt"));
  }
  lines.push("DIRECÇÃO DA EDUCAÇÃO");
  return lines;

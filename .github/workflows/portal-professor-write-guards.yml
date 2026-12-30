@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/migrations/20271204033000_portal_professor_write_guards.sql'
       - 'supabase/ops/tests/portal_professor_write_guards*'
+      - 'supabase/ops/candidates/canonical_teacher_academic_authority_v1.sql'
+      - 'supabase/ops/tests/canonical_teacher_authority_*'
       - 'supabase/migrations/20280204064100_professor_grade_save_transaction.sql'
       - 'types/supabase.ts'
       - 'apps/web/src/app/api/professor/notas/route.ts'
@@ -105,3 +107,31 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/grade-http"
           supabase stop --no-backup
+  canonical-assignment-authority:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: canonical_teacher_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: canonical_teacher_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exact production predecessor and candidate
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/canonical_teacher_authority_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/canonical_teacher_academic_authority_v1.sql
+      - name: Canonical owner and stale legacy owner in independent connections
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/canonical_teacher_authority_owner.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/canonical_teacher_authority_stale.sql

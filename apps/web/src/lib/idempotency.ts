@@ -1,6 +1,5 @@
+import { createUuid } from "@/lib/browser-compat";
+
 export function createIdempotencyKey(prefix: string) {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return `${prefix}-${crypto.randomUUID()}`;
-  }
-  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return `${prefix}-${createUuid()}`;
 }

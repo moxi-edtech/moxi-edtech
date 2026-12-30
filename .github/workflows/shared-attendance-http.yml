@@ -1,0 +1,40 @@
+name: Joint attendance — genuine GoTrue HTTP
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/shared_attendance_*'
+      - 'supabase/ops/patches/frequencias_uuid_default_contract.sql'
+      - 'supabase/ops/tests/shared_attendance_http.py'
+      - 'supabase/ops/tests/shared_attendance_capture_pg17.sql'
+      - 'supabase/ops/tests/shared_attendance_canonical_predecessor_fixture.sql'
+      - 'supabase/ops/tests/professor_attendance_atomic_fixture.sql'
+      - '.github/workflows/shared-attendance-http.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  genuine-joint-attendance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Start empty disposable PostgreSQL 17 and genuine GoTrue
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/shared-attendance-http"
+          cd "$RUNNER_TEMP/shared-attendance-http"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          supabase start >/dev/null
+      - name: Real teacher login, two occurrences, atomic write, replay and revocation
+        working-directory: ${{ runner.temp }}/shared-attendance-http
+        run: python3 "$GITHUB_WORKSPACE/supabase/ops/tests/shared_attendance_http.py"
+      - name: Stop disposable services
+        if: always()
+        working-directory: ${{ runner.temp }}/shared-attendance-http
+        run: supabase stop --no-backup

@@ -1,6 +1,8 @@
 // @kf2 allow-scan
 // apps/web/src/app/api/financeiro/dashboard/saldo-consolidado/route.ts
 import { NextResponse } from "next/server";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 
@@ -20,6 +22,14 @@ export async function GET(request: Request) {
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
     }
+
+    // Sem este controlo, a RLS devolveria zero linhas e o painel mostraria dívida zero.
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: supabase as any,
+      escolaId,
+      roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP, "diretor"],
+    });
+    if (roleError) return roleError;
 
     // 1. Agregação Geral do Ledger por Escola
     // Buscamos o balanço bruto (Soma Débitos - Soma Créditos)

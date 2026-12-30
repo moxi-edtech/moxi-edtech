@@ -103,7 +103,7 @@ export function StepProfessores({ escolaId, turmaId, onComplete }: StepProfessor
     const cursoMatrizId = disciplina?.curso_matriz_id || disciplina?.id;
     if (!cursoMatrizId || !professor) return;
     try {
-      const res = await fetch(`/api/secretaria/turmas/${turmaId}/atribuir-professor`, {
+      const res = await fetch(`/api/escolas/${escolaId}/turmas/${turmaId}/atribuir-professor`, {
         method: "POST",
         body: JSON.stringify({
           curso_matriz_id: cursoMatrizId,

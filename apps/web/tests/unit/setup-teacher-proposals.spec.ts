@@ -5,7 +5,7 @@ const read=(p:string)=>readFileSync(new URL("../../"+p,import.meta.url),"utf8");
 test("teacher assignment is manual only: no generated proposals or automatic assignment in the Assist",()=>{
  const resolver=read("src/components/professores/PendingTeacherResolution.tsx");
  const preview=read("src/app/api/escola/[id]/admin/setup/teacher-proposals/route.ts");
- const writer=read("src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts");
+ const writer=read("src/lib/professores/atribuir-professor.server.ts");
  const quick=read("src/lib/professores/quick-assignment.ts");
  // O Assist oferece só a atribuição manual, no lugar, pelo componente canónico.
  assert.match(resolver,/<TurmaAtribuirProfessoresModal embedded/);
@@ -36,17 +36,19 @@ test("automatic teacher assignment is not offered or callable from any setup sur
 
 test("DP manual assignment and proposal confirmation use narrow canonical routes",()=>{
  const preview=read("src/app/api/escola/[id]/admin/setup/teacher-proposals/route.ts");
- const writer=read("src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts");
+ const writer=read("src/lib/professores/atribuir-professor.server.ts");
  const shell=read("src/app/escola/[id]/direccao/page.tsx");
  const host=read("src/components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx");
  assert.match(preview,/hasPedagogicalCapability\(supabase as any,escolaId,"teachers.assign",auth.user.id\)/);
  assert.match(preview,/resolveEscolaIdForUser\(supabase as any,auth.user.id,id,id\)/);
- assert.match(writer,/const pedagogicalAssignment = Boolean\(ctx\.escolaId === escolaId &&/);
+ assert.match(writer,/const pedagogicalEligible = ctx\.escolaId === escolaId &&/);
  assert.match(writer,/if \(!authz\.allowed && !pedagogicalAssignment\)/);
  assert.match(writer,/body.proposal_year_id \? 'school_teacher_confirm_proposal_v1' : 'assign_professor_turma_disciplina_atomic'/);
  assert.match(writer,/!body.replace_existing && body.horarios == null && body.planejamento == null/);
  assert.match(writer,/hasPedagogicalCapability\(supabase as any,escolaId,"teachers.assign",user.id\)/);
- assert.match(shell,/showAssignments&&!canAssign/);
+ assert.match(shell,/if\(showAssignments&&!showClasses&&!canAssign\)notFound\(\)/);
+ assert.match(host,/const canAssign=assignmentPermissions\?\.assign===true/);
+ assert.match(host,/const assignClass=canAssign\?/);
  assert.match(host,/<TurmaAtribuirProfessoresModal/);
  assert.match(host,/permissions=\{assignmentPermissions\}/);
  assert.doesNotMatch(host,/service[_]role|staff_lifecycle|reset-password/);
@@ -62,7 +64,7 @@ test("selected pedagogical class shares the timetable state without mounting the
  assert.match(host,/timetableStateLabels\[timetable.state\]/);
  assert.match(host,/<TurmaAtribuirProfessoresModal/);
  assert.match(host,/permissions=\{assignmentPermissions\}/);
- assert.doesNotMatch(host,/<HorarioEditor|\/api\/secretaria\/professores/);
+ assert.doesNotMatch(host,/<TimetableWorkspace|\/api\/secretaria\/professores/);
  assert.match(reader,/escolaIdResolved===escolaId && await hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.read'\)/);
  const post=reader.slice(reader.indexOf("export async function POST"),reader.indexOf("export async function DELETE"));
  assert.match(post,/hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.publish_initial',user.id\)/);
@@ -88,9 +90,10 @@ test("DP specialist changes reuse the existing CAS routes, never the administrat
 
 test("official synchronization reuses the existing assignment confirmation UI and preserves conflict feedback",()=>{
  const ui=read("src/components/professores/TeacherAssignmentQuickPicker.tsx");
- for(const route of ["src/app/api/escolas/[id]/professores/trocar-atribuicao/route.ts","src/app/api/secretaria/turmas/[id]/atribuir-professor/route.ts","src/app/api/secretaria/turmas/[id]/disciplinas/[disciplinaId]/route.ts"])assert.match(read(route),/HORARIO_SYNC_CONFLICT\|HORARIO_SYNC_STALE\|HORARIO_RETRY/);
- assert.match(ui,/row.synchronizesOfficial/);
- assert.match(ui,/mantendo os tempos e salas/);
+ for(const route of ["src/app/api/escolas/[id]/professores/trocar-atribuicao/route.ts","src/lib/professores/atribuir-professor.server.ts","src/app/api/secretaria/turmas/[id]/disciplinas/[disciplinaId]/route.ts"])assert.match(read(route),/HORARIO_SYNC_CONFLICT\|HORARIO_SYNC_STALE\|HORARIO_RETRY/);
+ assert.doesNotMatch(ui,/row.synchronizesOfficial|mantendo os tempos e salas/);
+ assert.match(ui,/if\(committed\)onSaved\(\)/);
+ assert.match(ui,/teacherConflictLabel\(selected\)/);
 });
 
 test("pedagogical class organization uses the existing curricular generator and CAS metadata route",()=>{
@@ -127,4 +130,11 @@ test("pedagogical timetable editor reuses atomic RPC with mandatory CAS, no raw 
  assert.match(read("src/lib/horarios/timetable-editor-contract.ts"),/expected_revision:revision/);
  assert.match(ui,/setStale\(true\)/);
  assert.match(ui,/Republicar horário/);
+});
+
+
+test("candidate preview retains tenant and year boundaries and mirrors the transactional overlap guard",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/ops/candidates/teacher_proposals_timetable_conflicts_v1.sql",import.meta.url),"utf8");
+ for(const fragment of ["auth.uid() IS NULL","p_escola_id IS DISTINCT FROM public.current_tenant_escola_id()","pedagogical_assignment_allowed(p_escola_id,p_turma,p_year)","other.escola_id=q.escola_id","ot.session_id=p_year AND ot.ano_letivo_id=p_year","qs.dia_semana=os.dia_semana AND qs.inicio<os.fim AND os.inicio<qs.fim","'timetableConflict',r.timetable_conflict"])assert.ok(sql.includes(fragment),fragment);
+ assert.doesNotMatch(sql,/GRANT\s|ALTER FUNCTION|service_role/i);
 });

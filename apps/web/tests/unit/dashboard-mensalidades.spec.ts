@@ -25,7 +25,7 @@ test("dashboard route reuses verified request-local user and fails on read error
   assert.match(route, /createSchoolRoleGuard\(supabase\)/);
   assert.match(route, /guard\.requireRoleInSchool\(/);
   assert.doesNotMatch(route, /auth\.getUser\(/);
-  assert.match(authz, /const \{ data, error: authError \} = await supabase\.auth\.getUser\(\)/);
+  assert.match(authz, /resolveVerifiedUser\(supabase as never\)/);
   assert.match(authz, /authorizeVerifiedSchoolRole\(\{ \.\.\.params, supabase \}, user\)/);
   assert.match(route, /status: 503/);
   const component = readFileSync(new URL("../../src/components/layout/escola-admin/EscolaAdminDashboardData.tsx", import.meta.url), "utf8");

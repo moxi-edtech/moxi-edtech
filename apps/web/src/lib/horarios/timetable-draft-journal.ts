@@ -1,3 +1,4 @@
+import {createUuid} from "@/lib/browser-compat";
 import type {PedagogicalLesson} from "./pedagogical-scheduler-adapter";
 import type {TimetableEditorSnapshot,TimetableScope} from "./timetable-editor-contract";
 import {compareAndSwapSnapshot,readSnapshotStrict,listTimetableSnapshots} from "@/lib/offline/store";
@@ -14,7 +15,7 @@ export function checkpointFingerprint(revision:string,rows:readonly PedagogicalL
  return revision+":"+lessonsFingerprint(rows);
 }
 export function makeDraftCheckpoint(snapshot:TimetableEditorSnapshot,items:readonly PedagogicalLesson[]):DraftCheckpoint{
- return {token:crypto.randomUUID(),revision:snapshot.revision,base:snapshot.items.map(row=>({...row})),items:items.map(row=>({...row}))};
+ return {token:createUuid(),revision:snapshot.revision,base:snapshot.items.map(row=>({...row})),items:items.map(row=>({...row}))};
 }
 function validRows(rows:unknown):rows is PedagogicalLesson[]{
  return Array.isArray(rows)&&rows.length<=500&&new Set(rows.map(row=>row?.slot_id)).size===rows.length&&rows.every(r=>r&&typeof r.slot_id==="string"&&typeof r.disciplina_id==="string"&&(r.professor_id===null||typeof r.professor_id==="string")&&(r.sala_id===null||typeof r.sala_id==="string"));

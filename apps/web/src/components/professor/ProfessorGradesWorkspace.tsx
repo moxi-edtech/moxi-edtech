@@ -2,18 +2,20 @@
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { PortalFrameActiveContext, usePortalDrawerGuard, usePortalDrawerNavigation } from "@/components/portal/ui/PortalDrawerNavigator"
 import { enqueueOfflineAction } from "@/lib/offline/queue"
 import { createIdempotencyKey } from "@/lib/idempotency"
 import { currentGradePeriod, type GradePeriodRow } from "@/lib/academico/grade-period-context"
 import { resolveGradeEntryAvailability } from "@/lib/academico/grade-entry-availability"
+import { shouldPollReopenRequests, reopenPollDelayMs } from "@/lib/professor/reopen-polling"
 import { gradeCompleteness, parseGradeAverageMode, requiredGradeComponents, gradeComponentFields, type GradeAverageMode } from "@/lib/academico/grade-completeness"
 import { useOfflineStatus } from "@/hooks/useOfflineStatus"
-import { useOfficialDocs, type MiniPautaPayload } from "@/hooks/useOfficialDocs"
+import { useOfficialDocs } from "@/hooks/useOfficialDocs"
+import { buildMiniPautaPayload } from "@/lib/academico/mini-pauta-download"
 import { GradeEntryGrid, type StudentGradeRow } from "@/components/professor/GradeEntryGrid"
 import { PortalSheet } from "@/components/portal/ui/PortalSheet"
-import { SlidersHorizontal } from "lucide-react"
+import { ChevronDown, SlidersHorizontal } from "lucide-react"
 import { DashboardHeader } from "@/components/layout/DashboardHeader"
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page"
 import { formatTurmaDisplayName } from "@/utils/formatters"
@@ -41,6 +43,8 @@ type PautaDetalhadaRow = {
   npp?: number | null
   npt?: number | null
   mt?: number | null
+  mt_trimestres?: Array<number | null> | null
+  is_isento?: boolean
   versions?: Record<GradeComponent, GradeRevision | null>
 }
 
@@ -158,6 +162,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [disciplinaNome, setDisciplinaNome] = useState<string | null>(fixedAssignment?.disciplina.nome ?? null)
   const saveControl = useRef<(() => Promise<void>) | null>(null)
   const [loadedRows, setLoadedRows] = useState<StudentGradeRow[]>([])
+  const [confirmedProgressRows, setConfirmedProgressRows] = useState<StudentGradeRow[]>([])
   const baselines = useRef(new Map<string, GradeBaseline>())
   const gradeConflictRef = useRef(false)
   const [gradeConflict, setGradeConflict] = useState(false)
@@ -168,6 +173,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [gradeEscala, setGradeEscala] = useState<string | null>(null)
   const [gradeComponentes, setGradeComponentes] = useState<string[]>([])
   const [gradeAverageMode, setGradeAverageMode] = useState<GradeAverageMode>("legacy")
+  const [pautaMetadata, setPautaMetadata] = useState<{ escola: string; logo: string; anoLectivo: string; professor: string; diretor: string; provincia: string; municipio: string; provinciaCodigo: string; municipioCodigo: string }>({ escola: "", logo: "", anoLectivo: "", professor: "", diretor: "", provincia: "", municipio: "", provinciaCodigo: "", municipioCodigo: "" })
   const [gradePesos, setGradePesos] = useState<Record<string, number>>({})
   const [academicMode, setAcademicMode] = useState<"CURRENT" | "HISTORICAL_READ">("CURRENT")
   const [loading, setLoading] = useState(false)
@@ -207,6 +213,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [savingExam, setSavingExam] = useState(false)
   const [raaStudentId, setRaaStudentId] = useState("")
   const [raaOpen, setRaaOpen] = useState(false)
+  const [raaExpanded, setRaaExpanded] = useState(false)
+  const raaPanelId = useId()
   const raaInFlight = useRef(false)
   const raaScope = JSON.stringify([turmaId, disciplinaId, anoLetivoId, turmaDisciplinaId, trimestreSelecionado])
   const [loadedPautaScope, setLoadedPautaScope] = useState<string | null>(null)
@@ -224,7 +232,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const [reapreciacaoMotivo, setReapreciacaoMotivo] = useState("")
   const [submittingReapreciacao, setSubmittingReapreciacao] = useState(false)
 
-  useLayoutEffect(() => { raaScopeRef.current = raaScope; setRaaOpen(false); setRaaStudentId(""); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo(""); setExportOpen(false) }, [raaScope])
+  useLayoutEffect(() => { raaScopeRef.current = raaScope; setRaaExpanded(false); setRaaOpen(false); setRaaStudentId(""); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo(""); setExportOpen(false) }, [raaScope])
   const { online } = useOfflineStatus()
   const { success, error: toastError, warning } = useToast()
   const { gerarMiniPauta } = useOfficialDocs()
@@ -287,28 +295,46 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     const params = new URLSearchParams({ turma_id: turmaId, disciplina_id: disciplinaId, trimestre: String(trimestreSelecionado), ano_letivo_id: anoLetivoId })
     const key = params.toString()
     let inFlight = false
+    let failures = 0
+    let timer: number | undefined
+    const schedule = (canEdit: boolean | null, currentStatus: string | null) => {
+      if (controller.signal.aborted || !shouldPollReopenRequests({ canEdit, currentStatus })) return
+      timer = window.setTimeout(() => void loadReopenRequests(true), reopenPollDelayMs(failures))
+    }
     const loadReopenRequests = async (fresh = false) => {
-      if (document.hidden || (fresh && !visibleForPolling.current) || controller.signal.aborted || inFlight) return
+      if (document.hidden || (fresh && !visibleForPolling.current) || controller.signal.aborted || inFlight) {
+        if (fresh) schedule(null, "PENDENTE")
+        return
+      }
       inFlight = true
+      let canEdit: boolean | null = null
+      let currentStatus: string | null = null
       try {
         const response = await (read ? read(`/api/professor/notas/reabertura?${key}`, { fresh, signal: controller.signal }) : fetch(`/api/professor/notas/reabertura?${key}`, { cache: "no-store", signal: controller.signal }))
         const payload = await response.json().catch(() => null)
         if (!controller.signal.aborted && response.ok && payload?.ok) {
+          failures = 0
+          canEdit = payload.can_edit === true
+          currentStatus = payload.current?.status ?? null
           reopenLoadedKey.current = key
-          setReopenAuthorizedScope(payload.can_edit === true ? key : null)
+          setReopenAuthorizedScope(canEdit ? key : null)
           setReopenRequest(payload.current ?? null)
           setReopenHistory(Array.isArray(payload.items) ? payload.items : [])
         } else if (!controller.signal.aborted) {
+          failures += 1
+          currentStatus = "PENDENTE"
           setReopenAuthorizedScope(null)
         }
       } catch {
+        failures += 1
+        currentStatus = "PENDENTE"
         if (!controller.signal.aborted) setReopenAuthorizedScope(null)
         // History may remain visible, but do not retain write authorization.
-      } finally { inFlight = false }
+      } finally { inFlight = false; schedule(canEdit, currentStatus) }
     }
     if (reopenLoadedKey.current !== key) void loadReopenRequests()
-    const timer = window.setInterval(() => void loadReopenRequests(true), 30_000)
-    return () => { controller.abort(); window.clearInterval(timer) }
+    else schedule(reopenAuthorizedScope === key, reopenRequest?.status ?? null)
+    return () => { controller.abort(); if (timer !== undefined) window.clearTimeout(timer) }
   }, [turmaId, disciplinaId, trimestreSelecionado, anoLetivoId, read, selectedPeriodReady])
 
   const handleRequestReopen = async () => {
@@ -382,6 +408,18 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         )
         setGradePesos(parseGradeWeightsHeader(weightsHeader))
         setGradeAverageMode(parseGradeAverageMode(res.headers.get("x-klasse-grade-average-mode")))
+        const meta = (name: string) => { try { return decodeURIComponent(res.headers.get(name) ?? "") } catch { return "" } }
+        setPautaMetadata({
+          escola: meta("x-klasse-escola-nome"),
+          logo: meta("x-klasse-escola-logo"),
+          anoLectivo: meta("x-klasse-ano-lectivo"),
+          professor: meta("x-klasse-professor-nome"),
+          diretor: meta("x-klasse-diretor-pedagogico-nome"),
+          provincia: meta("x-klasse-escola-provincia"),
+          municipio: meta("x-klasse-escola-municipio"),
+          provinciaCodigo: meta("x-klasse-escola-provincia-codigo"),
+          municipioCodigo: meta("x-klasse-escola-municipio-codigo"),
+        })
 
         if (res.ok && Array.isArray(json)) {
           const detailedRows = json as PautaDetalhadaRow[]
@@ -398,10 +436,13 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
               npp1: row.npp ?? null,
               npt1: row.npt ?? null,
               mt1: row.mt ?? null,
+              mt_trimestres: row.mt_trimestres ?? null,
+              is_isento: Boolean(row.is_isento),
               _status: "synced",
             }))
           baselines.current = new Map(rows.map((row, index) => [row.id, { row, matriculaId: detailedRows[index].matricula_id, versions: detailedRows[index].versions }]))
           setLoadedRows(rows)
+          setConfirmedProgressRows(rows)
           setPauta(rows)
           setMatriculaIds(nextMatriculaIds)
           setLoadedPautaScope(raaScope)
@@ -739,6 +780,10 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
         if (versions && baseline.versions) baseline.versions = { ...baseline.versions, [tipo]: versions[nota.matricula_id] }
       }
       const committed = new Map(notas.map(nota => [nota.aluno_id, nota.valor]))
+      // The offline queue is not an acknowledgement from the canonical writer.
+      if (versions) setConfirmedProgressRows(previous => previous.map(row =>
+        committed.has(row.id) ? { ...row, [campo]: committed.get(row.id)! } : row))
+
       setPauta(previous => previous.map(row => committed.has(row.id) ? { ...row, [campo]: committed.get(row.id)! } : row))
     }
 
@@ -856,56 +901,34 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     const turmaNome = turma ? formatTurmaDisplayName(turma) : turmaId
     const disciplinaNomeResolved =
       disciplinaNome || atribs.find((a) => a.disciplina.id === disciplinaId)?.disciplina.nome || disciplinaId
-    const hash = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}`
     const emissao = new Date().toLocaleString("pt-PT")
 
-    const alunos: MiniPautaPayload["alunos"] = pauta.map((row, index) => {
-      const t = row.mt1 ?? null
-      const trim1 = {
-        mac: trimestreSelecionado === 1 ? row.mac1 ?? null : null,
-        npt: trimestreSelecionado === 1 ? row.npt1 ?? null : null,
-        mt: trimestreSelecionado === 1 ? t : null,
-      }
-      const trim2 = {
-        mac: trimestreSelecionado === 2 ? row.mac1 ?? null : null,
-        npt: trimestreSelecionado === 2 ? row.npt1 ?? null : null,
-        mt: trimestreSelecionado === 2 ? t : null,
-      }
-      const trim3 = {
-        mac: trimestreSelecionado === 3 ? row.mac1 ?? null : null,
-        npt: trimestreSelecionado === 3 ? row.npt1 ?? null : null,
-        mt: trimestreSelecionado === 3 ? t : null,
-      }
-      return {
-        id: row.id,
-        numero: row.numero ?? index + 1,
-        nome: row.nome,
-        genero: "M",
-        trim1,
-        trim2,
-        trim3,
-        mfd: null,
-        obs: "",
-      }
-    })
-
-    const payload: MiniPautaPayload = {
-      metadata: {
-        provincia: "—",
-        escola: "Escola",
-        anoLectivo: "",
-        turma: turmaNome,
-        disciplina: disciplinaNomeResolved,
-        professor: "",
-        diretor: "",
-        emissao,
-        hash,
-        trimestresAtivos: [trimestreSelecionado],
-        mostrarTrimestresInativos: showInactiveTerms,
-        conferencia: true,
+    // Mesmo builder canónico dos outros pontos (DG/DP/Secretaria):
+    // mini-pauta oficial, NPP transportado e MT do leitor ou do
+    // preview canónico com componentes completos.
+    const payload = buildMiniPautaPayload({
+      documento: {
+        escola: pautaMetadata.escola,
+        logo: pautaMetadata.logo,
+        anoLectivo: pautaMetadata.anoLectivo,
+        professor: pautaMetadata.professor,
+        diretor: pautaMetadata.diretor,
+        provincia: pautaMetadata.provincia,
+        municipio: pautaMetadata.municipio,
+        provinciaCodigo: pautaMetadata.provinciaCodigo || null,
+        municipioCodigo: pautaMetadata.municipioCodigo || null,
       },
-      alunos,
-    }
+      turma: turmaNome,
+      disciplina: disciplinaNomeResolved,
+      trimestre: trimestreSelecionado,
+      linhas: pauta,
+      componentes: gradeComponentes,
+      pesoPorTipo: gradePesos,
+      mediaModo: gradeAverageMode,
+      mostrarTrimestresInativos: showInactiveTerms,
+      notaCorte: gradeCorte,
+      emissao,
+    })
 
     exportInFlight.current = true
     setExporting(true)
@@ -1214,88 +1237,6 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
             ) : (
               <div className="space-y-3">
                 {reaberturaAtiva && reopenRequest?.expira_em && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"><p className="font-bold">Reabertura aprovada.</p><p>Podes lançar notas até {new Intl.DateTimeFormat("pt-AO", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Luanda" }).format(new Date(reopenRequest.expira_em))}.</p></div>}
-                {turmaId && disciplinaId && pauta.length > 0 && (
-                  <div className="rounded-xl border border-border bg-card p-4 ">
-                    <div>
-                      <p className="text-sm font-bold text-foreground">Análise RAA do aluno</p>
-                      <p className="mt-1 text-xs text-muted-foreground">Consulte a elegibilidade sem sair da turma ou da disciplina atual.</p>
-                    </div>
-                    <button type="button" aria-haspopup="dialog" aria-expanded={raaOpen} disabled={!pautaReady || loadingRaa || submittingReapreciacao} onClick={() => setRaaOpen(true)} className="mt-3 min-h-11 rounded-xl border border-border px-4 text-sm font-semibold">Consultar aluno</button>
-                    <PortalSheet open={raaOpen} busy={loadingRaa || submittingReapreciacao} inline={embedded} onClose={() => { if (submittingReapreciacao || (reapreciacaoMotivo.trim() && !window.confirm("Descartar pedido de reapreciação?"))) return; setReapreciacaoMotivo(""); setRaaOpen(false) }} title="Análise RAA do aluno" description={disciplinaNome ?? "Disciplina seleccionada"} size="expanded">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                      <label className="flex-1 text-xs font-semibold text-muted-foreground">Aluno<select value={raaStudentId} disabled={loadingRaa || submittingReapreciacao} onChange={(event) => { setRaaStudentId(event.target.value); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo("") }} className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-normal text-foreground"><option value="">Selecione um aluno</option>{pauta.map((student) => <option key={student.id} value={student.id}>{student.nome}</option>)}</select></label>
-                      <button type="button" onClick={() => void handleLoadRaaEligibility()} disabled={!raaStudentId || loadingRaa} className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">{loadingRaa ? "A consultar..." : "Consultar elegibilidade"}</button>
-                    </div>
-                    {raaResult && (() => {
-                      const result = raaResult.canonical_result
-                      const formula = result?.regime?.formula_mfd
-                      const formulaText = formula && typeof formula === "object" ? Object.values(formula).find((value) => typeof value === "string" && value.includes("*")) : null
-                      const isPendingFormula = result?.status === "pendente_formula"
-                      const statusLabel = ({ aprovado: "Aprovado", reprovado: "Não aprovado", recurso: "Recurso previsto", reprovado_por_faltas: "Resultado por faltas", reprovado_por_indisciplina: "Situação em análise", pendente_formula: "Resultado em apuramento", pendente: "Em apuramento" } as Record<string, string>)[result?.status ?? raaResult.eligibility.status] ?? "Situação em análise"
-                      return <div className={`mt-3 rounded-xl border p-3 text-sm ${isPendingFormula ? "border-amber-200 bg-amber-50" : "border-border bg-muted"}`}>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-foreground">{statusLabel}</span>
-                          <span className="text-xs text-muted-foreground">{raaResult.facts.quantidade_negativas} negativa(s) · {raaResult.facts.percentual_presenca == null ? "frequência pendente" : `${raaResult.facts.percentual_presenca}% presença`}</span>
-                        </div>
-                        {isPendingFormula ? <><p className="mt-2 font-semibold text-amber-900">O resultado final aguarda as notas do exame.</p><p className="mt-1 text-xs text-amber-800">Confirma a sessão e lança as notas do exame.</p></> : <p className="mt-2 text-xs text-muted-foreground">{raaResult.next_action}</p>}
-                        {result?.regime?.codigo_regime && <details className="mt-3 rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer text-xs font-semibold text-muted-foreground">Ver critérios do resultado</summary><p className="mt-2 text-xs text-muted-foreground">Regime: {result.regime.codigo_regime}{formulaText ? ` · Fórmula: ${formulaText}` : ""}</p></details>}
-                        {(result?.status === "reprovado" || raaResult.eligibility.status === "reprovado") && (
-                          <div className="mt-3 rounded-lg border border-rose-200 bg-card p-3">
-                            {reapreciacaoItem ? (
-                              <div className="text-xs text-foreground">
-                                <p className="font-black text-foreground">Reapreciação {reapreciacaoItem.estado.replace(/_/g, " ")}</p>
-                                <p className="mt-1">Protocolo: <span className="font-mono font-bold">{reapreciacaoItem.protocolo_publico}</span></p>
-                                <p className="mt-1">Prazo: {new Date(reapreciacaoItem.prazo_em).toLocaleString("pt-PT")}</p>
-                              </div>
-                            ) : (
-                              <>
-                                <p className="text-xs font-bold text-rose-800">Pode solicitar reapreciação deste resultado.</p>
-                                <textarea value={reapreciacaoMotivo} onChange={(event) => setReapreciacaoMotivo(event.target.value)} rows={2} placeholder="Explique o motivo da reapreciação (mínimo 10 caracteres)." className="mt-2 w-full rounded-lg border border-rose-200 px-3 py-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-rose-200" />
-                                <button type="button" onClick={() => void handleRequestReapreciacao()} disabled={submittingReapreciacao || reapreciacaoMotivo.trim().length < 10} className="mt-2 rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">{submittingReapreciacao ? "A registar…" : "Solicitar reapreciação"}</button>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    })()}
-                    </PortalSheet>
-                  </div>
-                )}
-                {turmaId && disciplinaId && (loadingRaaRisks || raaRisksLoaded || raaRisksError) && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 ">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">Alunos que precisam de atenção</p>
-                        <p className="mt-1 text-xs text-muted-foreground">{raaViewerScope === "school_management" ? "Pendências desta turma e disciplina." : "Pendências nas tuas turmas e disciplinas."}</p>
-                      </div>
-                      <span className="rounded-full bg-card px-3 py-1 text-xs font-black text-amber-900" aria-live="polite">{loadingRaaRisks ? "A atualizar…" : raaRisksError ? "Ação necessária" : `${raaRisks.length} pendência(s)`}</span>
-                    </div>
-                    {raaRisksError ? (
-                      <div className="mt-3 rounded-lg border border-amber-200 bg-card p-3 text-sm text-foreground">
-                        <p>{raaRisksError}</p>
-                        <button type="button" onClick={() => setRaaRisksRetry((value) => value + 1)} className="mt-3 min-h-11 w-full rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white sm:w-auto">Tentar novamente</button>
-                      </div>
-                    ) : loadingRaaRisks ? (
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="A carregar riscos RAA">
-                        {[1, 2].map((item) => <div key={item} className="h-20 animate-pulse rounded-lg bg-card/80" />)}
-                      </div>
-                    ) : raaRisks.length === 0 ? (
-                      <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
-                        <p className="font-bold">Nenhum aluno exige atenção nesta turma e disciplina.</p>
-                        <p className="mt-1 text-xs text-emerald-800">Continue a completar notas e frequência; o painel será atualizado quando os dados mudarem.</p>
-                      </div>
-                    ) : (
-                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                        {raaRisks.map((item) => (
-                          <button key={item.matricula_id} type="button" aria-label={`Ver elegibilidade de ${item.aluno_nome}`} disabled={!pautaReady || loadingRaa || submittingReapreciacao || !matriculaIds[item.aluno_id]} onClick={() => { setRaaOpen(true); setRaaStudentId(item.aluno_id); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo(""); void handleLoadRaaEligibility(item.aluno_id) }} className="min-h-20 rounded-lg border border-amber-200 bg-card p-3 text-left transition hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-1">
-                            <div className="flex items-start justify-between gap-2"><span className="min-w-0 break-words text-sm font-bold text-foreground">{item.aluno_nome}</span><span className="shrink-0 rounded-full bg-amber-50 px-2 py-1 text-[10px] font-black uppercase text-amber-800">{item.risco?.label ?? "Atenção"}</span></div>
-                            <div className="mt-2 flex items-end justify-between gap-2"><p className="text-xs leading-5 text-muted-foreground">{item.risco?.action ?? "Consultar elegibilidade e completar os dados."}</p><span className="shrink-0 text-[10px] font-black uppercase text-muted-foreground">Ver detalhe →</span></div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
                 {turmaId && disciplinaId && (loadingExamSessions || examSessions.length > 0) && (
                   <div className="rounded-xl border border-border bg-card p-4 ">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1371,6 +1312,10 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                   compact={embedded}
                   initialData={data}
                   saveControl={saveControl}
+                  mobileSequential
+                  onMobileEditStart={() => setRaaExpanded(false)}
+                  confirmedProgressRows={confirmedProgressRows}
+                  mobileOffline={!online}
                   showCompleteness
                   onDataChange={setGradeDraft}
                   subtitle={`${disciplinaNome ?? "Disciplina"} • Trimestre ${trimestreSelecionado}`}
@@ -1385,6 +1330,102 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                   notaCorte={gradeCorte ?? 10}
                   readOnly={academicMode !== "CURRENT" || gradeMaxima === null}
                 />
+                {turmaId && disciplinaId && pauta.length > 0 && (
+                  <div className="rounded-xl border border-border bg-card">
+                    <button type="button" aria-expanded={raaExpanded} aria-controls={raaPanelId}
+                      onClick={() => setRaaExpanded(value => !value)}
+                      className="group flex min-h-11 w-full items-center gap-2 rounded-xl px-4 py-3 text-left text-sm font-semibold">
+                      <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-aria-expanded:rotate-180" />
+                      Ver situação do aluno
+                      {!loadingRaaRisks && raaRisksLoaded && !raaRisksError && raaRisks.length > 0 && (
+                        <span className="ml-2 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">{raaRisks.length} pendências</span>
+                      )}
+                    </button>
+                    <div id={raaPanelId} hidden={!raaExpanded} className="space-y-3 p-3 pt-0">
+                      <div className="rounded-xl border border-border bg-card p-4 ">
+                        <div>
+                          <p className="text-sm font-bold text-foreground">Análise RAA do aluno</p>
+                          <p className="mt-1 text-xs text-muted-foreground">Consulte a elegibilidade sem sair da turma ou da disciplina atual.</p>
+                        </div>
+                        <button type="button" aria-haspopup="dialog" aria-expanded={raaOpen} disabled={!pautaReady || loadingRaa || submittingReapreciacao} onClick={() => setRaaOpen(true)} className="mt-3 min-h-11 rounded-xl border border-border px-4 text-sm font-semibold">Consultar aluno</button>
+                        <PortalSheet open={raaOpen} busy={loadingRaa || submittingReapreciacao} inline={embedded} onClose={() => { if (submittingReapreciacao || (reapreciacaoMotivo.trim() && !window.confirm("Descartar pedido de reapreciação?"))) return; setReapreciacaoMotivo(""); setRaaOpen(false) }} title="Análise RAA do aluno" description={disciplinaNome ?? "Disciplina seleccionada"} size="expanded">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                          <label className="flex-1 text-xs font-semibold text-muted-foreground">Aluno<select value={raaStudentId} disabled={loadingRaa || submittingReapreciacao} onChange={(event) => { setRaaStudentId(event.target.value); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo("") }} className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-normal text-foreground"><option value="">Selecione um aluno</option>{pauta.map((student) => <option key={student.id} value={student.id}>{student.nome}</option>)}</select></label>
+                          <button type="button" onClick={() => void handleLoadRaaEligibility()} disabled={!raaStudentId || loadingRaa} className="min-h-11 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">{loadingRaa ? "A consultar..." : "Consultar elegibilidade"}</button>
+                        </div>
+                        {raaResult && (() => {
+                          const result = raaResult.canonical_result
+                          const formula = result?.regime?.formula_mfd
+                          const formulaText = formula && typeof formula === "object" ? Object.values(formula).find((value) => typeof value === "string" && value.includes("*")) : null
+                          const isPendingFormula = result?.status === "pendente_formula"
+                          const statusLabel = ({ aprovado: "Aprovado", reprovado: "Não aprovado", recurso: "Recurso previsto", reprovado_por_faltas: "Resultado por faltas", reprovado_por_indisciplina: "Situação em análise", pendente_formula: "Resultado em apuramento", pendente: "Em apuramento" } as Record<string, string>)[result?.status ?? raaResult.eligibility.status] ?? "Situação em análise"
+                          return <div className={`mt-3 rounded-xl border p-3 text-sm ${isPendingFormula ? "border-amber-200 bg-amber-50" : "border-border bg-muted"}`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-foreground">{statusLabel}</span>
+                              <span className="text-xs text-muted-foreground">{raaResult.facts.quantidade_negativas} negativa(s) · {raaResult.facts.percentual_presenca == null ? "frequência pendente" : `${raaResult.facts.percentual_presenca}% presença`}</span>
+                            </div>
+                            {isPendingFormula ? <><p className="mt-2 font-semibold text-amber-900">O resultado final aguarda as notas do exame.</p><p className="mt-1 text-xs text-amber-800">Confirma a sessão e lança as notas do exame.</p></> : <p className="mt-2 text-xs text-muted-foreground">{raaResult.next_action}</p>}
+                            {result?.regime?.codigo_regime && <details className="mt-3 rounded-xl border border-border bg-card p-3"><summary className="cursor-pointer text-xs font-semibold text-muted-foreground">Ver critérios do resultado</summary><p className="mt-2 text-xs text-muted-foreground">Regime: {result.regime.codigo_regime}{formulaText ? ` · Fórmula: ${formulaText}` : ""}</p></details>}
+                            {(result?.status === "reprovado" || raaResult.eligibility.status === "reprovado") && (
+                              <div className="mt-3 rounded-lg border border-rose-200 bg-card p-3">
+                                {reapreciacaoItem ? (
+                                  <div className="text-xs text-foreground">
+                                    <p className="font-black text-foreground">Reapreciação {reapreciacaoItem.estado.replace(/_/g, " ")}</p>
+                                    <p className="mt-1">Protocolo: <span className="font-mono font-bold">{reapreciacaoItem.protocolo_publico}</span></p>
+                                    <p className="mt-1">Prazo: {new Date(reapreciacaoItem.prazo_em).toLocaleString("pt-PT")}</p>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <p className="text-xs font-bold text-rose-800">Pode solicitar reapreciação deste resultado.</p>
+                                    <textarea value={reapreciacaoMotivo} onChange={(event) => setReapreciacaoMotivo(event.target.value)} rows={2} placeholder="Explique o motivo da reapreciação (mínimo 10 caracteres)." className="mt-2 w-full rounded-lg border border-rose-200 px-3 py-2 text-xs text-foreground outline-none focus:ring-2 focus:ring-rose-200" />
+                                    <button type="button" onClick={() => void handleRequestReapreciacao()} disabled={submittingReapreciacao || reapreciacaoMotivo.trim().length < 10} className="mt-2 rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground">{submittingReapreciacao ? "A registar…" : "Solicitar reapreciação"}</button>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        })()}
+                        </PortalSheet>
+                      </div>
+                    {(loadingRaaRisks || raaRisksLoaded || raaRisksError) && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 ">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-semibold text-foreground">Alunos que precisam de atenção</p>
+                            <p className="mt-1 text-xs text-muted-foreground">{raaViewerScope === "school_management" ? "Pendências desta turma e disciplina." : "Pendências nas tuas turmas e disciplinas."}</p>
+                          </div>
+                          <span className="rounded-full bg-card px-3 py-1 text-xs font-black text-amber-900" aria-live="polite">{loadingRaaRisks ? "A atualizar…" : raaRisksError ? "Ação necessária" : `${raaRisks.length} pendência(s)`}</span>
+                        </div>
+                        {raaRisksError ? (
+                          <div className="mt-3 rounded-lg border border-amber-200 bg-card p-3 text-sm text-foreground">
+                            <p>{raaRisksError}</p>
+                            <button type="button" onClick={() => setRaaRisksRetry((value) => value + 1)} className="mt-3 min-h-11 w-full rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white sm:w-auto">Tentar novamente</button>
+                          </div>
+                        ) : loadingRaaRisks ? (
+                          <div className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="A carregar riscos RAA">
+                            {[1, 2].map((item) => <div key={item} className="h-20 animate-pulse rounded-lg bg-card/80" />)}
+                          </div>
+                        ) : raaRisks.length === 0 ? (
+                          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+                            <p className="font-bold">Nenhum aluno exige atenção nesta turma e disciplina.</p>
+                            <p className="mt-1 text-xs text-emerald-800">Continue a completar notas e frequência; o painel será atualizado quando os dados mudarem.</p>
+                          </div>
+                        ) : (
+                          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                            {raaRisks.map((item) => (
+                              <button key={item.matricula_id} type="button" aria-label={`Ver elegibilidade de ${item.aluno_nome}`} disabled={!pautaReady || loadingRaa || submittingReapreciacao || !matriculaIds[item.aluno_id]} onClick={() => { setRaaOpen(true); setRaaStudentId(item.aluno_id); setRaaResult(null); setReapreciacaoItem(null); setReapreciacaoMotivo(""); void handleLoadRaaEligibility(item.aluno_id) }} className="min-h-20 rounded-lg border border-amber-200 bg-card p-3 text-left transition hover:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-1">
+                                <div className="flex items-start justify-between gap-2"><span className="min-w-0 break-words text-sm font-bold text-foreground">{item.aluno_nome}</span><span className="shrink-0 rounded-full bg-amber-50 px-2 py-1 text-[10px] font-black uppercase text-amber-800">{item.risco?.label ?? "Atenção"}</span></div>
+                                <div className="mt-2 flex items-end justify-between gap-2"><p className="text-xs leading-5 text-muted-foreground">{item.risco?.action ?? "Consultar elegibilidade e completar os dados."}</p><span className="shrink-0 text-[10px] font-black uppercase text-muted-foreground">Ver detalhe →</span></div>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
                   <button
                     type="button"
@@ -1395,7 +1436,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                     {completedScopes[completionKey] ? "Lançamento concluído" : completingGrades ? "A concluir..." : "Concluir lançamento"}
                   </button>
                   <span className="text-xs text-muted-foreground">
-                    {completedScopes[completionKey] ? "Pauta já concluída." : hasUnsavedGrades ? "Há notas por guardar." : !completionPreview.known ? "Componentes por confirmar; a conclusão será validada pelo servidor." : completionPreview.missing > 0 ? "Faltam " + completionPreview.missing + " notas obrigatórias em " + completionPreview.incomplete + " alunos. Utilize Próxima pendência na grelha." : "Todos os componentes preenchidos. A conclusão será validada pelo servidor."}
+                    {completedScopes[completionKey] ? "Pauta já concluída." : hasUnsavedGrades ? "Há notas por guardar." : !completionPreview.known ? "Ainda não foi possível confirmar os componentes." : completionPreview.missing > 0 ? "Faltam " + completionPreview.missing + " notas obrigatórias em " + completionPreview.incomplete + " alunos." : "Todas as notas obrigatórias preenchidas."}
                   </span>
                 </div>
               </div>

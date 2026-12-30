@@ -202,7 +202,7 @@ test("issued receipt preview requires an explicit, authorized and retry-safe pri
   assert.match(trigger, /Imprimir recibo/);
   assert.match(trigger, /onClick=\{\(\) => void requestPrint\(\)\}/);
   assert.match(trigger, /if \(locked.current\) return/);
-  assert.match(trigger, /pending.current \?\?= crypto.randomUUID/);
+  assert.match(trigger, /pending.current \?\?= createUuid\(\)/);
   assert.match(trigger, /if \(!response.ok[\s\S]*?window\.print\(\)/);
   assert.doesNotMatch(trigger, /useEffect/);
   assert.match(trigger, /print:hidden/);
@@ -252,7 +252,8 @@ test("full profile and Command Center share the same class correction and curren
   // there, not hidden only behind the "Matrícula" tab.
   assert.match(profile, /slotPerfil=\{\([\s\S]*?<CurrentYearEnrollmentPanel alunoId=\{alunoId\}/);
   assert.match(commandCenter, /slotPerfil=\{\([\s\S]*?<CurrentYearEnrollmentPanel[\s\S]*?alunoId=\{alunoId\}/);
-  assert.match(profile, /slotMatricula=\{pedagogical\?null:<CurrentYearEnrollmentPanel alunoId=\{alunoId\}/);
+  assert.match(profile, /slotMatricula=\{privateProjection\?[\s\S]*?<AcademicClassOrganization schoolId=\{resolvedEscolaId\} studentId=\{alunoId\}\/>[\s\S]*?:pedagogical\?null:<CurrentYearEnrollmentPanel alunoId=\{alunoId\}/);
+  assert.match(panel, /ClassOrganizationHistory schoolId=\{escolaId\} studentId=\{alunoId\}/);
   const action = source("components/aluno/RetificarMatriculaAction.tsx");
   assert.match(panel, /RetificarMatriculaAction/);
   assert.match(panel, /matricula-corrente\?escolaId=/);

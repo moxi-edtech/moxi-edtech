@@ -2,6 +2,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { supabaseServer } from "@/lib/supabaseServer";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { resolveAcademicYearContext } from "@/lib/academic-year/context";
 
@@ -29,6 +31,13 @@ export async function GET(request: Request) {
     if (!escolaId) {
       return NextResponse.json({ ok: false, error: "Escola não identificada" }, { status: 403 });
     }
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: supabase as any,
+      escolaId,
+      roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP, "admin_secretaria", "diretor"],
+    });
+    if (roleError) return roleError;
 
     const { searchParams } = new URL(request.url);
     const parsed = querySchema.safeParse({

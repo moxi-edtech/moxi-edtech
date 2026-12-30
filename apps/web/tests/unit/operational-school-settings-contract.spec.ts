@@ -32,7 +32,7 @@ test("intake distinguishes scheduled and partial openings", () => {
 
 test("exception approvals use the canonical transition and respect duration ceiling", () => {
   const route = source("app/api/secretaria/notas/reabertura/route.ts");
-  assert.match(route, /duracao_horas: z\.number\(\)\.int\(\)\.min\(1\)\.max\(24\)/);
+  assert.match(route, /validade: Validity\.optional\(\)/); assert.match(route, /resolveReopeningExpiry/);
   assert.match(route, /\.eq\("status", parsed\.data\.status === "EXPIRADO" \? "APROVADO" : "PENDENTE"\)/);
   const panel = source("components/escola/settings/ExcecoesPautaPanel.tsx");
   assert.match(panel, /NotasReaberturaPanel/);

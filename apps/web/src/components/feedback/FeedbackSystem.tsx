@@ -372,7 +372,7 @@ function ToastStack() {
 
   return (
     <>
-      <div className="fixed bottom-8 right-8 z-[9999] flex flex-col gap-3 items-end" aria-label="Notificações">
+      <div className="fixed bottom-8 right-8 max-lg:[body:has([data-balcao-barra-pagamento])_&]:bottom-36 z-[9999] flex flex-col gap-3 items-end" aria-label="Notificações">
         <AnimatePresence mode="popLayout">
           {toasts.filter(t=>!t.ambient).map(t=><ToastItem key={t.id} toast={t} onDismiss={()=>dismiss(t.id)}/>)}
         </AnimatePresence>

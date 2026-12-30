@@ -18,6 +18,6 @@ export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
  const input=parsed.data;
  const {data,error}=await (supabase as any).rpc("school_teacher_repair_v1",{p_escola_id:access.escolaId,p_year:input.year,p_action:input.action,
  p_kind:input.action==="repair"?input.kind:null,p_target:input.action==="repair"?input.target:null,p_owner:input.action==="repair"?input.owner:null,p_expected:input.action==="repair"?input.expected??null:null});
- if(error||!data?.ok)return NextResponse.json({ok:false,error:error?.code==="42501"?"Sem permissão.":error?.code==="40001"?"O vínculo mudou. Actualize as pendências.":"Não foi possível confirmar o vínculo com segurança."},{status:error?.code==="42501"?403:error?.code==="40001"?409:503});
+ if(error||!data?.ok)return NextResponse.json({ok:false,error:error?.code==="42501"?"Sem permissão.":["40001","PT409"].includes(error?.code??"")?"O vínculo mudou. Actualize as pendências.":"Não foi possível confirmar o vínculo com segurança."},{status:error?.code==="42501"?403:["40001","PT409"].includes(error?.code??"")?409:503});
  return NextResponse.json(data,{headers:{"Cache-Control":"no-store"}});
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { isKlasseStudentSearch } from "@/lib/alunos/student-search-mode";
+
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -1462,15 +1464,21 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
                 type="search"
                 aria-label="Pesquisar alunos"
                 value={q}
-                onChange={(event) => setQ(event.target.value)}
-                placeholder="Nome, número de login, processo…"
+                onChange={(event) => {
+                  if (isKlasseStudentSearch(event.target.value) !== isKlasseStudentSearch(q)) setItems([]);
+                  setQ(event.target.value);
+                }}
+                placeholder="Nome ou número do aluno…"
                 className="min-h-11 w-full rounded-xl border border-border bg-background py-2.5 pl-10 pr-10 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
               />
               {q && (
                 <button
                   type="button"
                   aria-label="Limpar pesquisa"
-                  onClick={() => setQ("")}
+                  onClick={() => {
+                    if (isKlasseStudentSearch(q)) setItems([]);
+                    setQ("");
+                  }}
                   className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <X size={13} />
@@ -1665,7 +1673,7 @@ export default function AlunosSecretariaPage({ escolaId }: { escolaId?: string |
                   items.map((aluno) => {
                     const isLead = aluno.origem === "candidatura";
                     const id = aluno.numero_processo
-                      ? `Proc. ${aluno.numero_processo}`
+                      ? `N.º ${aluno.numero_processo}`
                       : aluno.numero_processo_login
                         ? `Login ${aluno.numero_processo_login}`
                         : null;

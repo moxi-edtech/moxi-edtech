@@ -2,6 +2,9 @@ import React from "react";
 import { Document, Page, StyleSheet, Text, View, Image } from "@react-pdf/renderer";
 import type { CertificadoSnapshot as CertificadoSnapshotType } from "@/lib/documentos/certificadoSnapshot";
 import { clean } from "@/lib/documentos/snapshotUtils";
+import { RodapeDocumento } from "../RodapeDocumento";
+import { CabecalhoDocumento } from "../CabecalhoDocumento";
+import { localEmissaoValidado } from "@/lib/pdf/cabecalhoDocumento";
 
 export type CertificadoSnapshot = CertificadoSnapshotType;
 
@@ -9,7 +12,7 @@ const s = StyleSheet.create({
   page: {
     paddingTop: 24,
     paddingHorizontal: 22,
-    paddingBottom: 18,
+    paddingBottom: 46,
     fontSize: 9,
     fontFamily: "Times-Roman",
     backgroundColor: "#fff",
@@ -17,34 +20,10 @@ const s = StyleSheet.create({
   frame: {
     borderWidth: 1,
     borderColor: "#7c7c7c",
-    paddingTop: 54,
+    paddingTop: 20,
     paddingHorizontal: 18,
     paddingBottom: 12,
     minHeight: 605,
-  },
-  header: {
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  republicText: {
-    fontSize: 10,
-    fontFamily: "Times-Roman",
-  },
-  ministryText: {
-    fontSize: 10,
-    fontFamily: "Times-Bold",
-    marginTop: 1,
-  },
-  cycleText: {
-    fontSize: 8,
-    marginTop: 10,
-    textTransform: "uppercase",
-  },
-  title: {
-    marginTop: 10,
-    fontSize: 18,
-    fontFamily: "Times-Bold",
-    textTransform: "uppercase",
   },
   paragraph: {
     marginTop: 12,
@@ -155,12 +134,6 @@ const s = StyleSheet.create({
     textAlign: "center",
     lineHeight: 1.2,
   },
-  footerLine: {
-    marginTop: 6,
-    fontSize: 6.4,
-    textAlign: "center",
-    color: "#4b5563",
-  },
 });
 
 const MONTHS = [
@@ -264,13 +237,11 @@ function buildLegalParagraph(item: CertificadoSnapshot) {
 }
 
 function buildEmissionLine(item: CertificadoSnapshot) {
-  const local =
-    clean(item.escola_municipio) ??
-    clean(item.escola_provincia) ??
-    clean(item.provincia) ??
-    "Luanda";
+  // Local só da instituição e validado no catálogo territorial:
+  // nunca a província do aluno nem "Luanda" por omissão.
+  const local = localEmissaoValidado(item.escola_provincia, item.escola_municipio);
   const data = formatDateLong(item.data_emissao) ?? formatDateLong(new Date().toISOString()) ?? "—";
-  return `${local}, aos ${data}.`;
+  return local ? `${local}, aos ${data}.` : `Aos ${data}.`;
 }
 
 function buildValidationLine(item: CertificadoSnapshot) {
@@ -288,12 +259,22 @@ export function CertificadoBatchV1({ snapshots }: { snapshots: CertificadoSnapsh
       {snapshots.map((item, idx) => (
         <Page key={`${item.aluno_nome}-${idx}`} size="A4" style={s.page}>
           <View style={s.frame}>
-            <View style={s.header}>
-              <Text style={s.republicText}>REPÚBLICA DE ANGOLA</Text>
-              <Text style={s.ministryText}>MINISTÉRIO DA EDUCAÇÃO</Text>
-              <Text style={s.cycleText}>{buildHeaderSubtitle(item)}</Text>
-              <Text style={s.title}>CERTIFICADO</Text>
-            </View>
+            <CabecalhoDocumento
+              fonte="Times-Roman"
+              tutela="ministerio"
+              provincia={item.escola_provincia}
+              municipio={item.escola_municipio}
+              provinciaCodigo={item.escola_provincia_codigo}
+              municipioCodigo={item.escola_municipio_codigo}
+              escola={item.escola_nome}
+              documento="Certificado"
+              subtitulo={buildHeaderSubtitle(item)}
+              natureza="oficial"
+              contexto={[
+                { rotulo: "Ano lectivo", valor: item.ano_letivo },
+                { rotulo: "Aluno", valor: item.aluno_nome },
+              ]}
+            />
 
             <Text style={s.paragraph}>{buildMainParagraph(item)}</Text>
 
@@ -366,9 +347,13 @@ export function CertificadoBatchV1({ snapshots }: { snapshots: CertificadoSnapsh
             </View>
           </View>
 
-          <Text style={s.footerLine}>
-            Documento oficial emitido digitalmente pelo sistema KLASSE.
-          </Text>
+          <RodapeDocumento
+            escola={item.escola_nome}
+            documento="Certificado"
+            natureza="oficial"
+            emissao={formatDateLong(item.data_emissao)}
+            referencia={clean(item.hash_validacao)}
+          />
         </Page>
       ))}
     </Document>

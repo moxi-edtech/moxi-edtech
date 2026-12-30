@@ -3,6 +3,7 @@ import type { Database } from "~types/supabase";
 import { ACTIVE_MATRICULA_STATUSES } from "@/lib/matriculas/status";
 import { resolveAuthorizedStudentIds } from "@/lib/portalAlunoAuth";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
+import { resolveVerifiedUser } from "@/lib/auth/verified-user";
 
 export type AlunoContext = {
   userId: string;
@@ -16,8 +17,7 @@ export type AlunoContext = {
 
 export async function getAlunoContext() {
   const supabase = await supabaseRouteClient<Database>();
-  const { data: userRes } = await supabase.auth.getUser();
-  const user = userRes?.user;
+  const { user } = await resolveVerifiedUser(supabase as never);
   if (!user) return { supabase, ctx: null as null };
 
   let escolaId: string | null = null;

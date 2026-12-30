@@ -1,5 +1,5 @@
 const STATIC_CACHE = "klasse-static-v6";
-const DATA_CACHE = "klasse-data-v2";
+const DATA_CACHE = "klasse-data-v4";
 const OFFLINE_URL = "/offline.html";
 
 const STATIC_ASSETS = [
@@ -48,53 +48,19 @@ self.addEventListener("fetch", (event) => {
   // Recovery links and their navigations are never served from the offline cache.
   if (/^\/(reset-password|forgot-password|mudar-senha)\/?$/.test(url.pathname)) return;
 
-  // Attendance identity and roster must never be served from a shared URL cache.
-  if (url.pathname === "/api/professor/presencas" || /^\/api\/professor\/turmas\/[^/]+\/alunos$/.test(url.pathname)) return;
+  // Authenticated academic data (professor, aluno, secretaria) and public
+  // document validation are never served from a shared URL cache:
+  // cached responses would show a revoked assignment, another
+  // student's grades or a stale document state on a shared device.
+  // Network only for every API route.
+  if (url.pathname.startsWith("/api/")) return;
 
   // Bypass cache for hard refreshes (manual refresh or post-action refresh)
   if (request.cache === 'no-store' || request.cache === 'no-cache') {
     return;
   }
 
-  // 2. DATA STRATEGY: Stale-While-Revalidate (only for API student/public routes, plus safe professor routes)
-  const PROFESSOR_CACHED_ENDPOINTS = [
-    "/api/professor/atribuicoes",
-    "/api/professor/pauta",
-    "/api/professor/turmas", // matches turmas/[id]/alunos
-    "/api/professor/periodos"
-  ];
-
-  const isStudentOrPublicData = url.pathname.startsWith("/api/aluno/") || url.pathname.startsWith("/api/public/");
-  const isCachedProfessorData = PROFESSOR_CACHED_ENDPOINTS.some(path => url.pathname.startsWith(path));
-
-  if ((isStudentOrPublicData || isCachedProfessorData) && !url.pathname.includes("/perfil/senha")) {
-    event.respondWith(
-      caches.open(DATA_CACHE).then((cache) => {
-        return cache.match(request).then((cachedResponse) => {
-          const networkFetch = fetch(request).then((networkResponse) => {
-            if (networkResponse.status === 200 && networkResponse.type === 'basic') {
-              cache.put(request, networkResponse.clone());
-            }
-            return networkResponse;
-          });
-
-          if (cachedResponse) {
-            // Return cached response immediately, update cache in background silently
-            networkFetch.catch(() => {
-              // Fail silently on background fetch failure
-            });
-            return cachedResponse;
-          }
-
-          // Return network fetch directly if not in cache so it can throw network/offline errors
-          return networkFetch;
-        });
-      })
-    );
-    return;
-  }
-
-  // 3. STATIC STRATEGY: Cache First
+  // 2. STATIC STRATEGY: Cache First
   const isStatic = STATIC_PREFIXES.some(p => url.pathname.startsWith(p)) || 
                    STATIC_ASSETS.includes(url.pathname) ||
                    url.pathname.match(/\.(png|jpg|jpeg|svg|gif|webp|woff2?|ico)$/);
@@ -119,7 +85,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 4. NAVIGATION STRATEGY: Network First with Offline Fallback
+  // 3. NAVIGATION STRATEGY: Network First with Offline Fallback
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request).catch(() => {

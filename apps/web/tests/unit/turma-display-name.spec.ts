@@ -31,7 +31,8 @@ test("desktop, mobile and transfer list use the same human label", () => {
   assert.match(component, /<SecretaryCardView/);
   assert.match(cards, /const displayNome = formatTurmaNomeHumano\(\{\s*\.\.\.turma,\s*compact:/);
   assert.doesNotMatch(cards, /\{turma\.nome \?\? turma\.turma_codigo\}/);
-  assert.match(component, /const safeNome\s*= formatTurmaNomeHumano\(\{ \.\.\.turma, compact:/);
+  const table = readFileSync(new URL("../../src/components/secretaria/TurmaDirectoryTable.tsx", import.meta.url), "utf8");
+  assert.match(table, /const safeNome\s*= formatTurmaNomeHumano\(\{ \.\.\.turma, compact:/);
   assert.match(component, /formatTurmaNomeHumano\(selectedTurmaForTransfer\)/);
   assert.doesNotMatch(component, /\{turma\.nome \?\? turma\.turma_codigo\}/);
 });
@@ -44,14 +45,20 @@ test("compact labels omit metadata already shown in separate columns", () => {
 test("primary filters remain independent of the result page, class is server scoped and rows are measured", () => {
   const component = readFileSync(new URL("../../src/components/secretaria/TurmasListClient.tsx", import.meta.url), "utf8");
   const api = readFileSync(new URL("../../src/app/api/escolas/[id]/turmas/route.ts", import.meta.url), "utf8");
-  assert.match(component, /Mais filtros/);
+  const filters = readFileSync(new URL("../../src/components/secretaria/TurmaDirectoryFilters.tsx", import.meta.url), "utf8");
+  assert.match(component, /import FilterBar, .*from "\.\/TurmaDirectoryFilters"/);
+  assert.match(component, /<FilterBar\b/);
+  assert.match(filters, /Mais filtros/);
   assert.match(component, /loadCatalog\("\/cursos"\)/);
   assert.match(component, /loadCatalog\("\/classes"\)/);
   assert.match(component, /params\.set\("classe_id", filters\.classe\)/);
-  assert.match(api, /query\.eq\('classe_id', classeId\)/);
-  assert.match(api, /fallbackQuery\.eq\('classe_id', classeId\)/);
+  const reader = readFileSync(new URL("../../src/lib/academico/live-class-directory.ts", import.meta.url), "utf8");
+  assert.match(api, /readLiveClassDirectory\(supabase,/);
+  assert.match(reader, /query\.eq\("classe_id", o\.classeId\)/);
+  assert.doesNotMatch(reader, /vw_turmas_para_matricula/);
   assert.match(component, /measureRow=\{rowVirtualizer\.measureElement\}/);
-  assert.match(component, /whitespace-normal \[overflow-wrap:anywhere\]/);
+  const table = readFileSync(new URL("../../src/components/secretaria/TurmaDirectoryTable.tsx", import.meta.url), "utf8");
+  assert.match(table, /whitespace-normal \[overflow-wrap:anywhere\]/);
 });
 
 test("new turma form submits academic choices rather than a client-generated identifier", () => {
@@ -77,4 +84,35 @@ test("server validates school, academic context and class before building the tu
   assert.match(action, /buildTurmaCode\(\{ courseCode, classNum: classeNumeroNormalizado/);
   assert.match(action, /nomeTurma = .*classIdentity\.nome.*Turma.*letraNormalizada/);
   assert.match(action, /result\.error\?\.code === "23505"/);
+});
+
+test("official documents use human class identity for the primary title, actions and related views", () => {
+  const title = formatTurmaNomeHumano({
+    nome: "COMS-13-T-B", turma_codigo: "COMS-13-T-B",
+    curso_nome: "Comunicação Social", classe_nome: "13ª Classe", turno: "T",
+  });
+  assert.equal(title, "Comunicação Social — 13ª Classe — Turma B (Tarde)");
+  assert.equal(formatTurmaNomeHumano({ nome: "Turma Girassol", turma_codigo: "OEM-12-M-X", curso_nome: "Ciências" }), "Turma Girassol");
+
+  const read = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+  const register = read("components/secretaria/DocumentosOficiaisBatchClient.tsx");
+  assert.match(register, /const documentTurmaName = \(turma: TurmaItem\) => formatTurmaNomeHumano/);
+  assert.match(register, /curso_nome: turma\.curso === "—" \? null : turma\.curso/);
+  assert.match(register, /const displayName = documentTurmaName\(turma\)/);
+  assert.match(register, /font-bold text-foreground whitespace-normal[^>]*>\{displayName\}/);
+  assert.match(register, /aria-label=\{\x60Selecionar \$\{displayName\}\x60\}/);
+  assert.match(register, /turmaLabel:documentTurmaName\(turma\)/);
+  assert.match(register, /initialTurmaLabel=\{activeTurma \? documentTurmaName\(activeTurma\)/);
+  assert.match(register, /documentTurmaName\(t\)\} \$\{t\.turma_codigo/);
+  assert.doesNotMatch(register, /turma\.turma_codigo\s*\|\|\s*turma\.nome/);
+
+  for (const view of ["OfficialTrimesterPauta", "ActivityPautaPreview"]) {
+    const source = read("components/academico/" + view + ".tsx");
+    assert.match(source, /formatTurmaNomeHumano\(\{/);
+    assert.match(source, /curso:cursos!turmas_curso_id_fkey\(nome\),classe:classes!turmas_classe_id_fkey\(nome\)/);
+    assert.match(source, /curso_nome: turma\.curso\?\.nome, classe_nome: turma\.classe\?\.nome/);
+  }
+  const closing = read("components/academico/AcademicClosingReadinessWorkspace.tsx");
+  assert.match(closing, /formatTurmaNomeHumano\(found\)/);
+  assert.match(closing, /formatTurmaNomeHumano\(t\)/);
 });

@@ -74,7 +74,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const slotsQuery = supabase
       .from("horario_slots")
       .select("id, turno_id, ordem, inicio, fim, dia_semana, is_intervalo",{count:"exact"})
-      .eq("escola_id", escolaIdResolved)
+      .eq("escola_id", escolaIdResolved).is("retired_at",null)
       .order("dia_semana", { ascending: true })
       .order("ordem", { ascending: true });
 
@@ -98,7 +98,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return NextResponse.json({ok:false,code:"SLOTS_MISSING",error:"Configure os tempos lectivos do turno antes de gerar o horário."},{status:409});
     }
 
-    const slotIds = allSlots.map((slot) => slot.id);
 
     const {data: yearTurmas,count: turmaCount,error: yearTurmasError} = await supabase.from("turmas")
       .select("id",{count:"exact"}).eq("escola_id",escolaIdResolved).eq("ano_letivo_id",turmaRow.ano_letivo_id).order("id").limit(1000);
@@ -112,13 +111,24 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if(ve||vc!==(versions||[]).length) return NextResponse.json({ok:false,error:"Não foi possível verificar todas as versões."},{status:503});
       const ids=(versions||[]).map((v:{id:string})=>v.id);
       if(!ids.length)continue;
-      for(let j=0;j<slotIds.length;j+=50){
+      for(let j=0;j<ids.length;j+=50){
         const {data:rows,count:rc,error:re}=await supabase.from("quadro_horarios").select("slot_id,turma_id,disciplina_id,professor_id,sala_id",{count:"exact"})
-          .eq("escola_id",escolaIdResolved).in("versao_id",ids).in("slot_id",slotIds.slice(j,j+50)).limit(1000);
+          .eq("escola_id",escolaIdResolved).in("versao_id",ids.slice(j,j+50)).limit(1000);
         if(re||rc!==(rows||[]).length)return NextResponse.json({ok:false,error:"Não foi possível verificar todas as aulas publicadas."},{status:503});
         quadroRows.push(...(rows||[]));
       }
     }
+    // Historic reservations stay at their original physical times. The pool of
+    // candidate slots above is current only; the solver lookup includes both.
+    const currentIds=new Set(allSlots.map(s=>s.id));
+    const historicIds=[...new Set(quadroRows.map(r=>r.slot_id))].filter(id=>!currentIds.has(id));
+    for(let i=0;i<historicIds.length;i+=100){
+      const ids=historicIds.slice(i,i+100);
+      const {data:rows,error:err}=await supabase.from("horario_slots").select("id,turno_id,ordem,inicio,fim,dia_semana,is_intervalo").eq("escola_id",escolaIdResolved).in("id",ids);
+      if(err||rows?.length!==ids.length)return NextResponse.json({ok:false,error:"Não foi possível confirmar as reservas históricas."},{status:503});
+      allSlots.push(...rows.map((s:any)=>({id:s.id,day:s.dia_semana,ordem:s.ordem,start:s.inicio,end:s.fim,turno:s.turno_id,is_intervalo:Boolean(s.is_intervalo)})));
+    }
+
     if(body.current_items!==undefined){
       const ids=new Set<string>();
       for(const item of body.current_items){

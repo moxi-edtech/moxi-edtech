@@ -4,14 +4,18 @@ import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { requireRoleInSchool } from '@/lib/authz';
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles';
-import * as XLSX from 'xlsx';
+import { chavesDosMovimentos, lerExtracto } from '@/lib/financeiro/extracto-bancario';
 import crypto from 'crypto'; // Node.js crypto module
 import type { Database } from '~types/supabase';
 
 type FinanceiroTransacaoInsert = Database["public"]["Tables"]["financeiro_transacoes_importadas"]["Insert"];
-type ParsedRow = Array<string | number | null | undefined>;
-type ParsedRecord = Record<string, unknown>;
 const MAX_UPLOAD_SIZE_BYTES = 12 * 1024 * 1024; // 12MB
+// O tipo enviado pelo browser varia (CSV chega muitas vezes como Excel ou vazio).
+const TIPOS: Record<string, string> = {
+  csv: 'text/csv',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +42,7 @@ export async function POST(request: Request) {
     const formData = await request.formData();
     const file = formData.get('file') as File;
     const banco = formData.get('banco') as string;
-    const conta = formData.get('conta') as string;
+    const conta = String(formData.get('conta') ?? '').trim();
 
     if (!file) {
       return NextResponse.json({ error: 'Nenhum arquivo enviado.' }, { status: 400 });
@@ -56,19 +60,33 @@ export async function POST(request: Request) {
     }
 
     const fileBuffer = Buffer.from(await file.arrayBuffer());
+    const extensao = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (!TIPOS[extensao]) {
+      return NextResponse.json({ error: 'Use um ficheiro CSV, XLS ou XLSX.' }, { status: 400 });
+    }
+
+    // Ler antes de guardar: um ficheiro inválido não deixa registos.
+    const extracto = lerExtracto(fileBuffer, extensao);
+    if (!extracto.ok) {
+      return NextResponse.json({ error: extracto.erro }, { status: 422 });
+    }
+    if (extracto.movimentos.length === 0) {
+      return NextResponse.json({ error: 'O ficheiro não tem movimentos com data e valor.' }, { status: 422 });
+    }
+
     const importId = crypto.randomUUID();
-    const filePath = `${escolaId}/${importId}-${file.name}`;
+    const filePath = `${escolaId}/${importId}.${extensao}`;
 
     // 1. Salvar o arquivo original no Storage
     const { error: storageError } = await supabase.storage
       .from('conciliacao-extratos') // Nome do bucket
       .upload(filePath, fileBuffer, {
-        contentType: file.type,
+        contentType: TIPOS[extensao],
       });
 
     if (storageError) {
       console.error('Erro ao salvar arquivo no Storage:', storageError);
-      return NextResponse.json({ error: 'Falha ao salvar o arquivo do extrato.' }, { status: 500 });
+      return NextResponse.json({ error: 'Não foi possível guardar o ficheiro. Tente de novo.' }, { status: 500 });
     }
 
     // 2. Criar registro de controle do upload
@@ -90,7 +108,7 @@ export async function POST(request: Request) {
 
     if (uploadRecordError) {
       console.error('Erro ao criar registro de upload:', uploadRecordError);
-      return NextResponse.json({ error: 'Falha ao registrar o upload.' }, { status: 500 });
+      return NextResponse.json({ error: 'Não foi possível importar o extracto. Tente de novo.' }, { status: 500 });
     }
     
     // 3. Auditoria do Upload
@@ -109,75 +127,34 @@ export async function POST(request: Request) {
       console.warn('Falha ao criar log de auditoria para upload de extrato:', auditError);
     }
 
-    // --- Lógica de Parsing (mantida por enquanto) ---
-    const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
-    const sheetName = workbook.SheetNames[0];
-    const worksheet = workbook.Sheets[sheetName];
-    const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as ParsedRow[];
+    const chaves = chavesDosMovimentos(extracto.movimentos, banco, conta);
+    const linhas: FinanceiroTransacaoInsert[] = extracto.movimentos.map((m, i) => ({
+      escola_id: escolaId,
+      import_id: importId,
+      chave_movimento: chaves[i],
+      data: m.data,
+      descricao: m.descricao,
+      referencia: m.referencia,
+      valor: m.valor,
+      tipo: m.tipo,
+      banco,
+      conta,
+      status: 'pendente',
+      match_confianca: 0,
+      raw_data: m.original as FinanceiroTransacaoInsert['raw_data'],
+    }));
 
-    const transactionsToInsert: FinanceiroTransacaoInsert[] = [];
-
-    if (jsonData.length > 1) {
-      const headers = jsonData[0] as string[];
-      for (let i = 1; i < jsonData.length; i++) {
-        const row = jsonData[i] as ParsedRow;
-        if (row.length === 0 || row.every(cell => !cell)) continue;
-
-        const transactionRaw: ParsedRecord = {};
-        headers.forEach((header, index) => {
-          if (header) {
-            transactionRaw[header.trim().toLowerCase()] = row[index];
-          }
-        });
-
-        try {
-          const valorRaw = transactionRaw.valor ?? transactionRaw.amount ?? transactionRaw.montante ?? 0;
-          const valor = parseFloat(String(valorRaw).replace(',', '.') || '0');
-          const tipo = valor >= 0 ? 'credito' : 'debito';
-
-          const rawDate =
-            transactionRaw.data ??
-            transactionRaw.date ??
-            transactionRaw.dt ??
-            transactionRaw['data da transacao'];
-          let parsedDate;
-          if (rawDate) {
-            if (typeof rawDate === 'number') {
-              parsedDate = new Date(Math.round((rawDate - 25569) * 86400 * 1000));
-            } else {
-              parsedDate = new Date(rawDate as string);
-            }
-          }
-
-          transactionsToInsert.push({
-            escola_id: escolaId,
-            import_id: importId,
-            data: parsedDate ? parsedDate.toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-            descricao: String(transactionRaw.descricao ?? transactionRaw.description ?? transactionRaw.narrative ?? transactionRaw.detalhes ?? ''),
-            referencia: String(transactionRaw.referencia ?? transactionRaw.ref ?? transactionRaw.nr_doc ?? ''),
-            valor: valor,
-            tipo: tipo,
-            banco: banco,
-            conta: conta,
-            status: 'pendente',
-            match_confianca: 0,
-            raw_data: transactionRaw as Database["public"]["Tables"]["financeiro_transacoes_importadas"]["Insert"]["raw_data"],
-          });
-        } catch (parseError) {
-          console.warn(`⚠️ Erro ao processar linha do extrato: ${JSON.stringify(transactionRaw)}`, parseError);
-        }
-      }
+    // Movimentos já importados são ignorados pela base de dados.
+    let importados = 0;
+    let insertError: { message: string } | null = null;
+    for (let i = 0; i < linhas.length && !insertError; i += 500) {
+      const { data, error } = await supabase
+        .from('financeiro_transacoes_importadas')
+        .upsert(linhas.slice(i, i + 500), { onConflict: 'escola_id,chave_movimento', ignoreDuplicates: true })
+        .select('id');
+      insertError = error;
+      importados += data?.length ?? 0;
     }
-    
-    if (transactionsToInsert.length === 0) {
-      await supabase.from('conciliacao_uploads').update({ status: 'parsed', processed_at: new Date().toISOString() }).eq('id', importId);
-      return NextResponse.json({ ok: true, message: 'Nenhuma transação válida encontrada no arquivo.' });
-    }
-
-    const { data: insertedTransactions, error: insertError } = await supabase
-      .from('financeiro_transacoes_importadas')
-      .insert(transactionsToInsert)
-      .select();
 
     if (insertError) {
       await supabase.from('conciliacao_uploads').update({ status: 'error', error_details: insertError.message }).eq('id', importId);
@@ -188,10 +165,15 @@ export async function POST(request: Request) {
     // Atualiza o status do upload para 'parsed'
     await supabase.from('conciliacao_uploads').update({ status: 'parsed', processed_at: new Date().toISOString() }).eq('id', importId);
 
-    return NextResponse.json({ ok: true, transactions: insertedTransactions, importId: importId });
+    return NextResponse.json({
+      ok: true,
+      importId,
+      importados,
+      repetidos: linhas.length - importados,
+      linhasNaoLidas: extracto.linhasNaoLidas,
+    });
   } catch (e: unknown) {
     console.error('Erro no upload de extrato:', e);
-    const message = e instanceof Error ? e.message : 'Erro interno do servidor ao processar extrato.';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: 'Não foi possível importar o extracto. Tente de novo.' }, { status: 500 });
   }
 }

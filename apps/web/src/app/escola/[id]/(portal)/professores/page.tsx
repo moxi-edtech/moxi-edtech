@@ -343,7 +343,10 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
     setToast({ type, message })
   }, [])
 
-  const loadBootstrapData = useCallback(async () => {
+  // onlyProfessores reloads just the teacher list (assignments/load changed);
+// turmas and cursos are untouched by assignment writes, so bulk and modal
+// updates skip refetching them.
+  const loadBootstrapData = useCallback(async (onlyProfessores = false) => {
     if (!escolaId) return
     const epoch = ++bootstrapEpoch.current
     const loadTeachers = async () => {
@@ -367,12 +370,12 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
     }
     const [profItems, turmasRes, cursosRes] = await Promise.all([
       loadTeachers(),
-      academicScope ? Promise.resolve(null) : fetch(`/api/escolas/${escolaId}/turmas`, { cache: "no-store" }),
-      fetch(`/api/escolas/${escolaId}/cursos`, { cache: "no-store" }),
+      onlyProfessores || academicScope ? Promise.resolve(null) : fetch(`/api/escolas/${escolaId}/turmas`, { cache: "no-store" }),
+      onlyProfessores ? Promise.resolve(null) : fetch(`/api/escolas/${escolaId}/cursos`, { cache: "no-store" }),
     ])
 
     const turmasJson = await turmasRes?.json().catch(() => null)
-    const cursosJson = await cursosRes.json().catch(() => null)
+    const cursosJson = await cursosRes?.json().catch(() => null)
 
     if (epoch !== bootstrapEpoch.current) return
 
@@ -410,15 +413,17 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
         }))
       : []
 
-    const cursosList: { id: string; nome: string }[] = cursosRes.ok && Array.isArray(cursosJson?.data)
+    const cursosList: { id: string; nome: string }[] = cursosRes?.ok && Array.isArray(cursosJson?.data)
       ? cursosJson.data.map((c: any) => ({ id: c.id, nome: c.nome }))
       : []
 
     setProfessores(profs)
-    setTurmas(turmasList)
-    setTodasTurmas(turmasList)
-    setCursos(cursosList)
-    setCourseCountKnown(cursosRes.ok && Array.isArray(cursosJson?.data) && !cursosJson?.next_cursor)
+    if (!onlyProfessores) {
+      setTurmas(turmasList)
+      setTodasTurmas(turmasList)
+      setCursos(cursosList)
+      setCourseCountKnown(Boolean(cursosRes?.ok && Array.isArray(cursosJson?.data) && !cursosJson?.next_cursor))
+    }
   }, [escolaId, academicScope])
 
   // ── Load data ─────────────────────────────────────────────────────────────────
@@ -535,16 +540,32 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
   }, [atribTurmaId, escolaId])
 
   // ── Handlers ──────────────────────────────────────────────────────────────
-  const loadTurmaAssignments = async (turmaId: string) => {
+  const loadTurmaAssignments = async (turmaId: string): Promise<any[] | null> => {
     const epoch = ++assignmentRequestEpoch.current
     setTurmaAssignments(null)
-    if (!turmaId) return
+    if (!turmaId) return null
     try {
       const res = await fetch(`/api/escolas/${escolaId}/turmas/${turmaId}/disciplinas`, { cache: "no-store" })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok || !Array.isArray(json.items)) throw new Error(json?.error || "Falha ao carregar atribuições")
-      if (epoch === assignmentRequestEpoch.current) setTurmaAssignments(json.items.filter((item: any) => item.turma_id === turmaId))
-    } catch { if (epoch === assignmentRequestEpoch.current) setTurmaAssignments([]) }
+      const items = json.items.filter((item: any) => item.turma_id === turmaId)
+      if (epoch === assignmentRequestEpoch.current) setTurmaAssignments(items)
+      return items
+    } catch { if (epoch === assignmentRequestEpoch.current) setTurmaAssignments([]); return null }
+  }
+
+  const applyDisciplinasFromItems = (items: any[]) => {
+    setDisciplinas(
+      items
+        .map((d: any) => ({
+          cursoMatrizId: d.curso_matriz_id,
+          nome: d.disciplina?.nome ?? "Sem disciplina",
+          catalogoId: d.disciplina?.id ?? null,
+          professorNome: d.professor?.nome ?? null,
+          professorEmail: d.professor?.email ?? null,
+        }))
+        .filter((d: any) => Boolean(d.cursoMatrizId))
+    )
   }
 
   const handleSubmitAtribuir = async (e: React.FormEvent) => {
@@ -578,22 +599,10 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
       showToast("Atribuição salva com sucesso.", "success")
       setAtribDisciplinaId("")
       setReplaceAssignment(null)
-      await loadTurmaAssignments(atribTurmaId)
-      const refreshed = await fetch(`/api/escolas/${escolaId}/turmas/${atribTurmaId}/disciplinas`, { cache: "no-store" })
-      const refreshedJson = await refreshed.json().catch(() => null)
-      if (refreshed.ok && Array.isArray(refreshedJson?.items)) {
-        setDisciplinas(
-          refreshedJson.items
-            .map((d: any) => ({
-              cursoMatrizId: d.curso_matriz_id,
-              nome: d.disciplina?.nome ?? "Sem disciplina",
-              catalogoId: d.disciplina?.id ?? null,
-              professorNome: d.professor?.nome ?? null,
-              professorEmail: d.professor?.email ?? null,
-            }))
-            .filter((d: any) => Boolean(d.cursoMatrizId))
-        )
-      }
+      // One disciplinas read refreshes both the assignments table and the
+      // subject picker; previously the same endpoint was fetched twice.
+      const items = await loadTurmaAssignments(atribTurmaId)
+      if (items) applyDisciplinasFromItems(items)
     } catch (e) { showToast(e instanceof Error ? e.message : "Erro ao atribuir", "error") }
     finally { setAtribuindo(false) }
   }
@@ -624,7 +633,11 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
       showToast(`${json.atribuicoes_criadas} turma(s) atribuída(s) com sucesso.`, "success")
       setBulkDisciplinaId("")
       setBulkSelected([])
-      await loadBootstrapData()
+      await loadBootstrapData(true)
+      if (atribTurmaId && selected.some((t) => t.turma_id === atribTurmaId)) {
+        const items = await loadTurmaAssignments(atribTurmaId)
+        if (items) applyDisciplinasFromItems(items)
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Erro ao atribuir", "error")
     } finally {
@@ -1437,7 +1450,7 @@ function ProfessoresWorkspace({ escolaId, secretaria }: { escolaId: string; secr
           isOpen
           onClose={() => setQuickAssignTurmaId(null)}
           onUpdated={() => {
-            void loadBootstrapData()
+            void loadBootstrapData(true)
             if (atribTurmaId === quickAssignTurmaId) void loadTurmaAssignments(quickAssignTurmaId)
           }}
         />

@@ -47,7 +47,7 @@ export function GlobalSearch({ escolaId, placeholder, disabledText, portal, onAc
               ? disabledText || "Associe-se a uma escola para pesquisar"
               : placeholder || ((portal === "secretaria" || portal === "operacoes")
                 ? "Pesquisar aluno ou candidato..."
-                : "Buscar aluno (nome, processo, BI)...")
+                : "Nome ou número do aluno…")
           }
           className="w-full pl-10 pr-4 py-2 bg-muted border border-border rounded-xl text-sm text-foreground focus:bg-background focus:ring-2 focus:ring-ring/30 focus:border-ring transition-all outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
         />

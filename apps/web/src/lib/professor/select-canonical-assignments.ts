@@ -17,7 +17,60 @@ export type PublishedSubjectMatrix = {
   classe_id: string | null;
   disciplina_id: string | null;
   curso_curriculo_id: string | null;
+  ativo?: boolean | null;
 };
+
+/**
+ * Predicado canónico único do vínculo publicado: matriz activa, do curso e
+ * da classe da turma, pertencente a um currículo publicado do ano lectivo
+ * seleccionado. Selector, leitor de pautas e classificação de recusa usam
+ * esta mesma definição — nunca uma cópia local da regra.
+ */
+export function isCanonicalPublishedMatrix(
+  matrix: PublishedSubjectMatrix,
+  turma: { curso_id: string | null; classe_id: string | null },
+  publishedCurriculumIds: ReadonlySet<string>,
+): boolean {
+  return matrix.ativo !== false &&
+    matrix.curso_id === turma.curso_id &&
+    matrix.classe_id === turma.classe_id &&
+    matrix.curso_curriculo_id !== null &&
+    publishedCurriculumIds.has(matrix.curso_curriculo_id);
+}
+
+export type PublishedOffering = {
+  turma_disciplina_id: string;
+  curso_matriz_id: string;
+};
+
+/**
+ * Vínculos publicados de uma disciplina numa turma, pelo predicado canónico.
+ * Existência nunca concede acesso: quem autoriza é a atribuição canónica.
+ */
+export function selectPublishedOfferings(input: {
+  turma: { id: string; curso_id: string | null; classe_id: string | null };
+  disciplinaId: string;
+  publishedCurriculumIds: ReadonlySet<string>;
+  matrices: ReadonlyArray<PublishedSubjectMatrix>;
+  links: ReadonlyArray<{
+    id: string;
+    turma_id: string;
+    curso_matriz_id: string | null;
+  }>;
+}): PublishedOffering[] {
+  const validMatrices = new Set(
+    input.matrices
+      .filter((m) => m.disciplina_id === input.disciplinaId &&
+        isCanonicalPublishedMatrix(m, input.turma, input.publishedCurriculumIds))
+      .map((m) => m.id),
+  );
+  return input.links
+    .filter((l) => l.turma_id === input.turma.id && l.curso_matriz_id !== null && validMatrices.has(l.curso_matriz_id))
+    .map((l) => ({
+      turma_disciplina_id: l.id,
+      curso_matriz_id: l.curso_matriz_id as string,
+    }));
+}
 export type SubjectName = { id: string; nome: string | null };
 
 export type TeacherAcademicAssignment = {
@@ -50,9 +103,8 @@ export function selectTeacherCanonicalAssignments(scope: {
   for (const link of scope.links) {
     const turma = classes.get(link.turma_id);
     const matrix = matrices.get(link.curso_matriz_id);
-    if (!turma || !matrix || !matrix.disciplina_id || !matrix.curso_curriculo_id) continue;
-    if (turma.curso_id !== matrix.curso_id || turma.classe_id !== matrix.classe_id) continue;
-    if (!scope.publishedCurriculumIds.has(matrix.curso_curriculo_id)) continue;
+    if (!turma || !matrix || !matrix.disciplina_id) continue;
+    if (!isCanonicalPublishedMatrix(matrix, turma, scope.publishedCurriculumIds)) continue;
     const key = `${turma.id}:${matrix.disciplina_id}`;
     if (ambiguous.has(key)) continue;
     // Detect duplicate offerings before checking teacher ownership. A competing

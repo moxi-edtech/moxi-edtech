@@ -1,4 +1,5 @@
 import { notaParaExtensoPTAO } from "@/lib/academico/extenso";
+import { lerTerritorioEscola } from "./escolaTerritorio.server";
 import {
   clean,
   toNumber,
@@ -48,6 +49,8 @@ export type CertificadoSnapshot = {
   escola_codigo?: string | null;
   escola_municipio?: string | null;
   escola_provincia?: string | null;
+  escola_provincia_codigo?: string | null;
+  escola_municipio_codigo?: string | null;
   diretora_nome?: string | null;
   pai_nome?: string | null;
   mae_nome?: string | null;
@@ -398,6 +401,9 @@ export async function buildCertificadoSnapshot(params: {
     throw new Error("O certificado não contém classificações oficiais.");
   }
   const mediaFinal = normalizeOverallMedia(baseSnapshot.media_final);
+  // Território canónico actual da escola; snapshot histórico sem
+  // códigos não inventa local de emissão.
+  const territorio = await lerTerritorioEscola(supabase, escolaId);
 
   return {
     ...baseSnapshot,
@@ -409,6 +415,10 @@ export async function buildCertificadoSnapshot(params: {
     numero_sequencial: toNumber(baseSnapshot.numero_sequencial),
     data_emissao: clean(stringOrNull(baseSnapshot.data_emissao)) ?? new Date().toISOString().slice(0, 10),
     ciclo_designacao: getCycleLabel(currentClassNumber, clean(stringOrNull(baseSnapshot.classe_concluida))),
+    escola_provincia: territorio.provincia,
+    escola_municipio: territorio.municipio,
+    escola_provincia_codigo: territorio.provinciaCodigo,
+    escola_municipio_codigo: territorio.municipioCodigo,
     colunas,
     disciplinas,
   } satisfies CertificadoSnapshot;

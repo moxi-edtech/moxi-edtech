@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { selectTeacherAgendaRows } from '@/lib/professor/select-agenda-rows'
+import { linkJointAttendance } from '@/lib/professor/link-joint-attendance'
+import { groupTeacherAgendaOccurrences } from '@/lib/professor/group-agenda-occurrences'
 import { readTeacherAssignments, TeacherAssignmentReadError } from '@/lib/professor/read-teacher-assignments'
 import type { Database } from '~types/supabase'
 import { AcademicYearContextError, resolveAcademicYearContext } from '@/lib/academic-year/context'
 
 type QuadroRow = { slot_id: string | null; turma_id: string | null; disciplina_id: string | null; sala_id: string | null }
+// The incremental joint-lesson SQL is installed ahead of these generated types.
+type PublishedQuadroRow = QuadroRow & { versao_id: string; professor_id: string | null; aula_conjunta_turma_id: string | null }
 type SlotRow = { id: string; turno_id: string | null; ordem: number | null; inicio: string | null; fim: string | null; dia_semana: number | null; is_intervalo: boolean | null }
 type TurmaRow = { id: string; nome: string | null; sala: string | null }
 type SalaRow = { id: string; nome: string | null }
@@ -33,7 +37,7 @@ export async function GET(req: Request) {
     const allowedPairs = new Map(assignments.map(row => [`${row.turma.id}:${row.disciplina.id}`, row]))
     const allowedTurmaIds = [...new Set(assignments.map(row => row.turma.id))]
     const assignmentPayload = url.searchParams.get('include_assignments') === '1' ? { assignments } : {}
-    const empty = () => NextResponse.json({ ok: true, context: academicContext, items: [], ...assignmentPayload })
+    const empty = () => NextResponse.json({ ok: true, context: academicContext, items: [], occurrences: [], ...assignmentPayload })
     if (!professorId || !allowedTurmaIds.length) return empty()
 
     // Restrict official timetable versions before reading slots. A published
@@ -50,12 +54,13 @@ export async function GET(req: Request) {
     if (!versions.size) return empty()
     const { data, count: quadroCount, error: quadroErr } = await supabase
       .from('quadro_horarios')
-      .select('slot_id, turma_id, disciplina_id, sala_id, versao_id, professor_id', { count: 'exact' })
+      .select('slot_id, turma_id, disciplina_id, sala_id, versao_id, professor_id, aula_conjunta_turma_id', { count: 'exact' })
       .eq('escola_id', escolaId)
       .eq('professor_id', professorId)
       .in('versao_id', [...versions.keys()])
       .in('turma_id', allowedTurmaIds)
       .limit(1000)
+      .returns<PublishedQuadroRow[]>()
     if (quadroErr || quadroCount !== (data ?? []).length) throw new TeacherAssignmentReadError('Não foi possível confirmar os tempos lectivos.', 503)
     const quadroRows = selectTeacherAgendaRows(data ?? [], versions, allowedPairs, professorId)
 
@@ -99,13 +104,13 @@ export async function GET(req: Request) {
     const salaMap = new Map<string, string | null>()
     for (const s of ((salasRes as { data?: SalaRow[] }).data || [])) salaMap.set(s.id, s.nome ?? null)
 
-    const items = (quadroRows || [])
-      .map((row: QuadroRow) => {
-        if (!row.slot_id || !row.turma_id || !row.disciplina_id) return null
+    const entries = quadroRows
+      .flatMap(row => {
+        if (!row.slot_id || !row.turma_id || !row.disciplina_id || !row.professor_id) return []
         const slot = slotMap.get(row.slot_id)
         const assignment = allowedPairs.get(`${row.turma_id}:${row.disciplina_id}`)
-        if (!assignment || !turmaMap.has(row.turma_id) || !assignment.turma.nome || !assignment.disciplina.nome || !slot || slot.is_intervalo || !slot.inicio || !slot.fim) return null
-        return {
+        if (!assignment || !turmaMap.has(row.turma_id) || !assignment.turma.nome || !assignment.disciplina.nome || !slot || slot.is_intervalo || !slot.inicio || !slot.fim) return []
+        const item = {
           slot_id: row.slot_id,
           turma_id: row.turma_id,
           disciplina_id: row.disciplina_id,
@@ -121,10 +126,29 @@ export async function GET(req: Request) {
           fim: slot.fim,
           turno: slot.turno_id,
         }
+        return [{ item, professorId: row.professor_id, linkedTurmaId: row.aula_conjunta_turma_id }]
       })
-      .filter(Boolean)
 
-    return NextResponse.json({ ok: true, context: academicContext, items, ...assignmentPayload })
+    // Keep legacy attendance/activity consumers on one item per turma, while
+    // exposing one physical occurrence for consumers that can handle both groups.
+    const items = entries.map(({ item }) => item)
+    const grouped = groupTeacherAgendaOccurrences(entries)
+    // A legacy link can group the agenda without authorizing an occurrence
+    // for attendance. Only the signed-session canonical projection adds that action.
+    const jointRefs = grouped.some(row => row.kind === 'joint')
+      ? await (supabase as any).rpc('shared_attendance_agenda_refs_v1', { p_year: academicContext.anoLetivoId }).limit(1000)
+      : null
+    if (jointRefs?.error) {
+      console.warn({ event: 'academico.professor_agenda_joint_attendance_unavailable' })
+    }
+    const occurrences = linkJointAttendance(
+      grouped,
+      !jointRefs?.error && Array.isArray(jointRefs?.data) && jointRefs.data.length < 1000 ? jointRefs.data : [],
+    )
+    return NextResponse.json(
+      { ok: true, context: academicContext, items, occurrences, ...assignmentPayload },
+      { headers: { 'Cache-Control': 'private, no-store' } },
+    )
   } catch (err) {
     if (err instanceof AcademicYearContextError) {
       return NextResponse.json({ ok: false, error: err.code, message: err.message }, { status: err.status })

@@ -1,17 +1,17 @@
+import { timeoutSignal } from "../browser-compat";
 export type TimetableRoom = { id: string; nome: string; tipo: string | null; capacidade: number | null };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Load bounded pages without publishing a partial list. One deadline covers the whole read. */
 export async function fetchAllRooms(schoolId: string, signal?: AbortSignal, request: typeof fetch = fetch): Promise<TimetableRoom[]> {
-  const deadline = AbortSignal.timeout(15000);
-  const activeSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const activeSignal = timeoutSignal(15000, signal);
   const base = `/api/escolas/${encodeURIComponent(schoolId)}/salas`;
   const items: TimetableRoom[] = [];
   const seen = new Set<string>();
   let cursor: string | null = null;
   do {
-    activeSignal.throwIfAborted();
+    if (activeSignal.aborted) throw new Error("AbortError");
     const res = await request(cursor ? base + "?cursor=" + encodeURIComponent(cursor) : base, { cache: "no-store", signal: activeSignal });
     const page = await res.json();
     if (!res.ok || page?.ok !== true || !Array.isArray(page.items) || page.items.length > 50 ||
@@ -33,6 +33,6 @@ export async function fetchAllRooms(schoolId: string, signal?: AbortSignal, requ
     }
     cursor = next;
   } while (cursor !== null);
-  activeSignal.throwIfAborted();
+  if (activeSignal.aborted) throw new Error("AbortError");
   return items.sort((a, b) => a.nome.localeCompare(b.nome, "pt") || a.id.localeCompare(b.id));
 }

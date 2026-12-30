@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseServer } from "@/lib/supabaseServer";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 
@@ -25,6 +27,13 @@ export async function GET(req: Request) {
     const { data: userRes } = await s.auth.getUser();
     const escolaId = userRes?.user ? await resolveEscolaIdForUser(s, userRes.user.id) : null;
     if (!escolaId) return NextResponse.json({ ok: false, items: [] }, { status: 401 });
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: s as any,
+      escolaId,
+      roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP, "admin_secretaria", "diretor"],
+    });
+    if (roleError) return roleError;
 
     const url = new URL(req.url);
     const q = url.searchParams.get("q") || "";

@@ -95,6 +95,9 @@ export async function POST(req: Request) {
       }, { status: error.code === "42501" ? 403 : error.code === "P0001" ? 409 : 503 });
     }
 
+    // The database's existing unique receipt event dispatches the notice.
+    // A second client-side notification would duplicate delivery, and a receipt
+    // does not establish that a downloadable official document exists.
     return NextResponse.json({
       ok: true,
       already_completed: Boolean((data as any)?.already_completed),
@@ -155,13 +158,12 @@ export async function GET(req: Request) {
     if (periodError || periods?.length !== 1) {
       return NextResponse.json({ ok: false, error: "Trimestre ambíguo." }, { status: 409 });
     }
-    const { data, error } = await supabase.from("pauta_conclusoes")
-      .select("id").eq("escola_id", escolaId)
-      .eq("turma_disciplina_id", body.turma_disciplina_id)
-      .eq("periodo_letivo_id", periods[0].id).maybeSingle();
+    const { data, error } = await supabase.rpc("teacher_completion_v2", {
+      s: escolaId, tdid: body.turma_disciplina_id, pid: periods[0].id,
+    });
     if (error) return NextResponse.json({ ok: false, error: "Falha ao consultar a pauta." }, { status: 503 });
     return NextResponse.json(
-      { ok: true, already_completed: Boolean(data?.id) },
+      { ok: true, already_completed: data === true },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (cause) {

@@ -4,7 +4,8 @@ import { performance } from "node:perf_hooks";
 import { createRouteClient } from "@/lib/supabase/route-client";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { canManageEscolaResources } from "../permissions";
-import { applyKf2ListInvariants } from "@/lib/kf2";
+import { classDirectoryCursor, readLiveClassDirectory } from "@/lib/academico/live-class-directory";
+import { authorizeClassDirectoryRead } from "@/lib/escola/disciplinas";
 import { parseTurmaSearch } from "@/lib/ui/turma-search";
 import { validarCurriculoParaTurma } from "@/lib/academico/turma-gate";
 import { AcademicYearContextError, resolveAcademicYearContext } from "@/lib/academic-year/context";
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     const permsStart = shouldLog ? performance.now() : 0;
-    const allowed = await canManageEscolaResources(supabase as any, userEscolaId, user.id);
+    const { allowed } = await authorizeClassDirectoryRead(supabase as any, userEscolaId, user.id);
     if (shouldLog) log('perms', performance.now() - permsStart);
     if (!allowed) {
       if (shouldLog) log('total', performance.now() - totalStart);
@@ -104,171 +105,17 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ ok: false, error: 'Pesquisa inválida. Use até 80 caracteres.' }, { status: 400 });
     }
 
-    // 4. Query usando a view que resolve curso/classe
-    let query = supabase
-      .from('vw_turmas_para_matricula')
-      .select('id, turma_nome, turma_codigo, turno, sala, capacidade_maxima, curso_nome, classe_nome, status_validacao, ocupacao_atual, ultima_matricula, escola_id, curso_id, classe_id, session_id, ano_letivo')
-      .eq('escola_id', userEscolaId)
-      .eq('session_id', context.anoLetivoId)
-    
-    if (cursor) {
-      const [cursorNome, cursorId] = cursor.split(',');
-      if (cursorNome && cursorId) {
-        query = query.or(
-          `turma_nome.gt.${cursorNome},and(turma_nome.eq.${cursorNome},id.gt.${cursorId})`
-        );
-      }
+    try { classDirectoryCursor(cursor); } catch {
+      return NextResponse.json({ ok: false, error: "Cursor de turmas inválido." }, { status: 400 });
     }
-
-    query = applyKf2ListInvariants(query, {
-      limit,
-      order: [
-        { column: 'turma_nome', ascending: true },
-        { column: 'id', ascending: true },
-      ],
-    });
-
-    const normalizedTurno = turno && turno !== 'todos' ? normalizeTurno(turno) : null;
-    if (normalizedTurno) query = query.eq('turno', normalizedTurno);
-    if (cursoId) query = query.eq('curso_id', cursoId);
-    if (classeId) query = query.eq('classe_id', classeId);
-    if (status && status !== 'todos') query = query.eq('status_validacao', status);
-    if (search) {
-      const pattern = `%${search}%`;
-      query = query.or(`turma_nome.ilike.${pattern},turma_codigo.ilike.${pattern},curso_nome.ilike.${pattern},classe_nome.ilike.${pattern},sala.ilike.${pattern}`);
-    }
-
-    const isMissingColumn = (err: any) => {
-      const msg = err?.message as string | undefined
-      const code = err?.code as string | undefined
-      return code === '42703' || (msg && /column .* does not exist|does not exist/i.test(msg))
-    }
-    const isMissingView = (err: any) => {
-      const msg = err?.message as string | undefined
-      const code = err?.code as string | undefined
-      return code === '42P01' || (msg && /relation .* does not exist|does not exist/i.test(msg))
-    }
-    const isLegacyDependency = (err: any) => {
-      const msg = err?.message as string | undefined
-      return Boolean(msg && /escola_usuarios/i.test(msg))
-    }
-
-    let rows: any[] | null = null
     const queryStart = shouldLog ? performance.now() : 0;
-    const { data: viewRows, error } = await query;
+    const result = await readLiveClassDirectory(supabase, {
+      schoolId: userEscolaId, yearId: context.anoLetivoId, limit, cursor,
+      turno: turno && turno !== "todos" ? normalizeTurno(turno) : null,
+      cursoId, classeId, status, search,
+    });
     if (shouldLog) log('query', performance.now() - queryStart);
-
-    if (error) {
-      console.error("Erro na view vw_turmas_para_matricula:", error);
-      if (academicReadError(error)) throw error;
-      if (!(isMissingColumn(error) || isMissingView(error) || isLegacyDependency(error))) {
-        throw error;
-      }
-
-      let fallbackQuery = supabase
-        .from('turmas' as any)
-        .select('id, nome, turma_codigo, turno, sala, capacidade_maxima, status_validacao, escola_id, curso_id, classe_id, session_id, ano_letivo')
-        .eq('escola_id', userEscolaId)
-        .eq('session_id', context.anoLetivoId)
-
-      if (cursor) {
-        const [cursorNome, cursorId] = cursor.split(',');
-        if (cursorNome && cursorId) {
-          fallbackQuery = fallbackQuery.or(
-            `nome.gt.${cursorNome},and(nome.eq.${cursorNome},id.gt.${cursorId})`
-          );
-        }
-      }
-
-      fallbackQuery = applyKf2ListInvariants(fallbackQuery, {
-        limit,
-        order: [
-          { column: 'nome', ascending: true },
-          { column: 'id', ascending: true },
-        ],
-      })
-
-      if (normalizedTurno) fallbackQuery = fallbackQuery.eq('turno', normalizedTurno);
-      if (cursoId) fallbackQuery = fallbackQuery.eq('curso_id', cursoId);
-      if (classeId) fallbackQuery = fallbackQuery.eq('classe_id', classeId);
-      if (status && status !== 'todos') fallbackQuery = fallbackQuery.eq('status_validacao', status);
-      if (search) {
-        const pattern = `%${search}%`;
-        fallbackQuery = fallbackQuery.or(`nome.ilike.${pattern},turma_codigo.ilike.${pattern},sala.ilike.${pattern}`);
-      }
-
-      const fallbackStart = shouldLog ? performance.now() : 0;
-      const { data: fallbackRows, error: fallbackError } = await fallbackQuery
-      if (shouldLog) log('fallback.query', performance.now() - fallbackStart);
-      if (fallbackError) {
-        console.error('Erro no fallback de turmas:', fallbackError)
-        throw fallbackError
-      }
-
-      rows = (fallbackRows || []).map((t: any) => ({
-        id: t.id,
-        turma_nome: t.nome ?? null,
-        turma_codigo: t.turma_codigo ?? null,
-        turno: t.turno ?? null,
-        sala: t.sala ?? null,
-        capacidade_maxima: t.capacidade_maxima ?? null,
-        curso_nome: null,
-        classe_nome: null,
-        status_validacao: t.status_validacao ?? null,
-        ocupacao_atual: 0,
-        ultima_matricula: null,
-        escola_id: t.escola_id ?? escolaId,
-        curso_id: t.curso_id ?? null,
-        classe_id: t.classe_id ?? null,
-      }))
-    } else {
-      rows = viewRows as any[]
-    }
-
-    // Enriquecimento para o frontend exibir Curso/Classe corretamente
-    const items = (rows || []).map((t: any) => ({
-      ...t,
-      nome: t.turma_nome ?? 'Sem Nome',
-      turno: t.turno ?? 'sem_turno',
-      sala: t.sala ?? '',
-      capacidade_maxima: t.capacidade_maxima ?? 70,
-      curso_nome: t.curso_nome ?? '',
-      classe_nome: t.classe_nome ?? '',
-      status_validacao: t.status_validacao ?? 'ativo',
-      ocupacao_atual: t.ocupacao_atual ?? 0,
-      ultima_matricula: t.ultima_matricula ?? null,
-      turma_codigo: t.turma_codigo ?? '',
-    }));
-
-    const porTurnoMap: Record<string, number> = {};
-    let totalAlunos = 0;
-
-    items.forEach((t: any) => {
-      const key = String(t.turno || 'sem_turno')
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '');
-      porTurnoMap[key] = (porTurnoMap[key] || 0) + 1;
-      totalAlunos += Number(t.ocupacao_atual || 0);
-    });
-
-    const stats = {
-      totalTurmas: items.length,
-      totalAlunos,
-      porTurno: Object.entries(porTurnoMap).map(([turnoKey, total]) => ({ turno: turnoKey, total })),
-    };
-
-    const last = items[items.length - 1];
-    const nextCursor = items.length === limit && last ? `${last.nome},${last.id}` : null;
-
-    const response = NextResponse.json({
-      ok: true,
-      items,
-      total: items.length,
-      stats,
-      next_cursor: nextCursor,
-      context,
-    });
+    const response = NextResponse.json({ ...result, context }, { headers: { "Cache-Control": "private, no-store" } });
     if (shouldLog) log('total', performance.now() - totalStart);
     return response;
 

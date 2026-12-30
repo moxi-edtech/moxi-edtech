@@ -1,3 +1,4 @@
+import { createUuid } from "@/lib/browser-compat";
 import { createClient } from "@/lib/supabaseClient";
 import type { ImportAlunoDTO, ImportResult } from "@/types/importacao";
 import type { Json } from "~types/supabase";
@@ -105,7 +106,7 @@ export const processarImportacaoAlunos = async (
     throw new Error("O arquivo não contém alunos válidos ou as colunas estão erradas.");
   }
 
-  const importId = crypto.randomUUID();
+  const importId = createUuid();
 
   const { data, error } = await supabase.rpc("importar_alunos_v2", {
     p_escola_id: escolaId,
