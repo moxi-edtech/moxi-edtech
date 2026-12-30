@@ -77,6 +77,7 @@ export function createPostgresFiscalWorkStore(sql: postgres.Sql): FiscalWorkStor
         operationId: row.operation_id,
         idempotencyKey: row.idempotency_key,
         documentType: row.document_type,
+        empresaId: row.empresa_id,
         payload: row.request_payload,
       });
       return { connection, request };

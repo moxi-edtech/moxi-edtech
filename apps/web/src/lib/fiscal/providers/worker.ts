@@ -1,4 +1,5 @@
 import { FiscalProviderRegistry, FiscalResolutionError } from "./registry";
+import { parseSchoolM21Request } from "./school-m21";
 import type {
   FiscalConnection, FiscalDocumentType, FiscalIssueRequest, FiscalIssueResult, FiscalProvider,
   FiscalReconciliationResult, FiscalTenantContext,
@@ -94,10 +95,13 @@ export function parseSandboxIssueRequest(row: {
   readonly operationId: string;
   readonly idempotencyKey: string;
   readonly documentType: string;
+  readonly empresaId?: string;
   readonly payload: unknown;
 }): FiscalIssueRequest | null {
   const { payload } = row;
   if (!isRecord(payload) || !DOCUMENT_TYPES.includes(row.documentType as FiscalDocumentType)) return null;
+  // Versioned requests never fall back to the legacy simulated payment shape.
+  if (Object.prototype.hasOwnProperty.call(payload, "contractVersion")) return parseSchoolM21Request(row);
   const { issueDate, currency, customer, lines, expectedTotal, originalDocumentId } = payload;
   if (!text(issueDate, 10) || !ISO_DATE.test(issueDate) || currency !== "AOA") return null;
   if (!isRecord(customer) || !text(customer.name, 200)) return null;
@@ -141,18 +145,32 @@ async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-function fromIssueResult(result: FiscalIssueResult | FiscalReconciliationResult): FiscalCompletion {
+function fromIssueResult(
+  result: FiscalIssueResult | FiscalReconciliationResult,
+  request: FiscalIssueRequest | null,
+  mode: FiscalWorkMode,
+): FiscalCompletion {
   switch (result.status) {
-    case "issued":
+    case "issued": {
+      const doc = result.document;
+      // Only the sandbox mock is supported by this worker. A mismatched response
+      // may still imply issuance: reconcile rather than marking failed or retrying.
+      if (!request || !doc || doc.simulated !== true ||
+          !text(doc.externalDocumentId, 200) || !text(doc.documentNumber, 200) ||
+          doc.documentType !== request.documentType || doc.currency !== request.currency ||
+          doc.total !== request.expectedTotal) {
+        return { outcome: "unknown", errorCode: "PROVIDER_DOCUMENT_MISMATCH" };
+      }
       return {
         outcome: "issued",
-        externalDocumentId: result.document.externalDocumentId,
-        documentNumber: result.document.documentNumber,
+        externalDocumentId: doc.externalDocumentId,
+        documentNumber: doc.documentNumber,
       };
+    }
     case "rejected":
       return { outcome: "rejected", errorCode: result.code.slice(0, 64) || "PROVIDER_REJECTED" };
     case "not_found":
-      return { outcome: "not_found" };
+      return mode === "reconcile" ? { outcome: "not_found" } : { outcome: "unknown", errorCode: "PROVIDER_UNEXPECTED_NOT_FOUND" };
     default:
       // pending or unknown: the provider has not confirmed either way.
       return { outcome: "unknown", errorCode: "PROVIDER_" + result.status.toUpperCase() };
@@ -184,7 +202,7 @@ async function decide(
 
   if (lease.mode === "reconcile") {
     try {
-      return fromIssueResult(await withTimeout(provider.reconcile(context, lease.operationId), callTimeoutMs));
+      return fromIssueResult(await withTimeout(provider.reconcile(context, lease.operationId), callTimeoutMs), item.request?.operationId === lease.operationId ? item.request : null, "reconcile");
     } catch {
       // Reconciliation failed; the operation stays in reconcile mode.
       return { outcome: "retryable", errorCode: "RECONCILE_CALL_FAILED" };
@@ -196,7 +214,7 @@ async function decide(
     return { outcome: "rejected", errorCode: "INVALID_REQUEST_PAYLOAD" };
   }
   try {
-    return fromIssueResult(await withTimeout(provider.issue(context, request), callTimeoutMs));
+    return fromIssueResult(await withTimeout(provider.issue(context, request), callTimeoutMs), request, "issue");
   } catch {
     // The call started: issuance cannot be ruled out, so reconcile instead of retrying.
     return { outcome: "unknown", errorCode: "PROVIDER_CALL_FAILED" };

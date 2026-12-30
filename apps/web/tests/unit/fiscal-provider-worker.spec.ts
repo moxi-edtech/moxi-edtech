@@ -157,3 +157,111 @@ test("snapshot parser rejects floats, foreign currency and missing lines; identi
   assert.equal(parsed?.operationId, "op-1");
   assert.equal(parsed?.idempotencyKey, "key-1");
 });
+
+const m21Snapshot = {
+  contractVersion: "school-m21-v1", empresaId: "company-a",
+  eligibility: { legalBasis: "CIVA_ART12_1_L", recognitionReference: "synthetic-recognition", verified: true },
+  event: "service_performed_unpaid", previouslyInvoiced: false, issueDate: "2027-01-05", currency: "AOA",
+  customer: { name: "Encarregado QA", nif: null },
+  lines: [{ serviceKind: "tuition", serviceReference: "tuition-jan", classificationReference: "synthetic-rule",
+    description: "Propina Janeiro", quantity: "1", unitPrice: "5000.00" }],
+  expectedTotal: "5000.00", payment: null,
+};
+const schoolRow = { operationId: "school-op", idempotencyKey: "school-key", documentType: "FT", empresaId: "company-a" };
+
+test("M21 snapshot maps only explicitly classified and verified tuition to exempt FT", () => {
+  const request = parseSandboxIssueRequest({ ...schoolRow, payload: m21Snapshot });
+  assert.ok(request);
+  assert.equal(request.documentType, "FT");
+  assert.equal(request.lines[0].taxRate, "0");
+  assert.equal(request.lines[0].exemptionCode, "M21");
+  assert.equal(request.expectedTotal, "5000.00");
+});
+
+test("M21 snapshot permits FR only for simultaneous complete payment of an unbilled service", () => {
+  const paid = { ...m21Snapshot, event: "service_performed_and_fully_paid", payment: { reference: "payment-1", amount: "5000.00" } };
+  const row = { ...schoolRow, documentType: "FR" };
+  assert.equal(parseSandboxIssueRequest({ ...row, payload: paid })?.documentType, "FR");
+  assert.equal(parseSandboxIssueRequest({ ...schoolRow, payload: paid }), null);
+  assert.equal(parseSandboxIssueRequest({ ...row, payload: { ...paid, payment: { ...paid.payment, amount: "4999.99" } } }), null);
+  assert.equal(parseSandboxIssueRequest({ ...row, payload: { ...paid, previouslyInvoiced: true } }), null);
+  assert.equal(parseSandboxIssueRequest({ ...row, payload: { ...paid, payment: null } }), null);
+  for (const documentType of ["RC", "NC", "ND"]) {
+    assert.equal(parseSandboxIssueRequest({ ...row, documentType, payload: paid }), null);
+  }
+});
+
+test("M21 rejects unverified eligibility, cross-company data, other products, and caller tax overrides", () => {
+  const line = m21Snapshot.lines[0];
+  const legacyPayload = payload;
+  for (const payload of [
+    { ...m21Snapshot, eligibility: { ...m21Snapshot.eligibility, verified: false } },
+    { ...m21Snapshot, eligibility: { ...m21Snapshot.eligibility, recognitionReference: "" } },
+    { ...m21Snapshot, eligibility: { ...m21Snapshot.eligibility, legalBasis: "other" } },
+    { ...m21Snapshot, empresaId: "company-b" },
+    { ...m21Snapshot, lines: [{ ...line, serviceKind: "uniform" }] },
+    { ...m21Snapshot, lines: [{ ...line, serviceKind: "transport" }] },
+    { ...m21Snapshot, lines: [{ ...line, classificationReference: "" }] },
+    { ...m21Snapshot, lines: [{ ...line, exemptionCode: "M21" }] },
+    { ...m21Snapshot, lines: [{ ...line, taxRate: "14" }] },
+    { ...m21Snapshot, customer: { name: "Consumidor final", nif: null } },
+    { ...m21Snapshot, customer: { name: "Encarregado", nif: "999999999" } },
+    { ...m21Snapshot, issueDate: "2027-02-30" },
+    { ...m21Snapshot, contractVersion: "future-unknown" },
+    { ...legacyPayload, contractVersion: "school-m21-v1" },
+  ]) assert.equal(parseSandboxIssueRequest({ ...schoolRow, payload }), null);
+  assert.equal(parseSandboxIssueRequest({ ...schoolRow, empresaId: undefined, payload: m21Snapshot }), null);
+});
+
+test("M21 uses exact integer cents, rejects zero, floats, duplicates and mismatched totals", () => {
+  const line = m21Snapshot.lines[0];
+  const precise = { ...m21Snapshot, expectedTotal: "0.30", lines: [{ ...line, quantity: "3", unitPrice: "0.10" }] };
+  assert.equal(parseSandboxIssueRequest({ ...schoolRow, payload: precise })?.expectedTotal, "0.30");
+  for (const payload of [
+    { ...m21Snapshot, expectedTotal: "4999.99" },
+    { ...m21Snapshot, expectedTotal: 5000 },
+    { ...m21Snapshot, expectedTotal: "0.00", lines: [{ ...line, unitPrice: "0.00" }] },
+    { ...m21Snapshot, lines: [{ ...line, quantity: "0" }] },
+    { ...m21Snapshot, lines: [{ ...line, quantity: "1.5" }] },
+    { ...m21Snapshot, lines: [{ ...line, unitPrice: "5000.001" }] },
+    { ...m21Snapshot, expectedTotal: "10000.00", lines: [line, line] },
+  ]) assert.equal(parseSandboxIssueRequest({ ...schoolRow, payload }), null);
+});
+
+test("versioned M21 request traverses worker and preserves simulated issuance", async () => {
+  const request = parseSandboxIssueRequest({ ...schoolRow, payload: m21Snapshot });
+  assert.ok(request);
+  const store = new MemoryStore([lease(schoolRow.operationId)], new Map([[schoolRow.operationId, { connection, request }]]));
+  await processFiscalSandboxBatch({ store, registry: new FiscalProviderRegistry([new MockFiscalProvider()]), workerId: "w" });
+  assert.equal(only(store).outcome, "issued");
+});
+
+test("mismatched provider document is always unknown, in issue and reconcile modes", async () => {
+  const request = parseSandboxIssueRequest({ ...schoolRow, payload: m21Snapshot });
+  assert.ok(request);
+  const document = { externalDocumentId: "mock-x", documentNumber: "SIMULATION/x", documentType: "FT" as const,
+    currency: "AOA" as const, total: request.expectedTotal, simulated: true };
+  const variants = [
+    { ...document, total: "5000.01" },
+    { ...document, documentType: "FR" as const },
+    { ...document, currency: "USD" as "AOA" },
+    { ...document, simulated: false },
+    { ...document, externalDocumentId: "" },
+    { ...document, documentNumber: "" },
+  ];
+  for (const mode of ["issue", "reconcile"] as const) {
+    for (const variant of variants) {
+      const provider: FiscalProvider = {
+        code: "mock", environments: ["sandbox"], capabilities: ["issue", "reconcile"],
+        async healthCheck() { return { available: true }; },
+        async issue() { return { status: "issued", document: variant }; },
+        async reconcile() { return { status: "issued", document: variant }; },
+        async getDocument() { return null; },
+      };
+      const store = new MemoryStore([lease(schoolRow.operationId, mode)],
+        new Map([[schoolRow.operationId, { connection, request }]]));
+      await processFiscalSandboxBatch({ store, registry: new FiscalProviderRegistry([provider]), workerId: "w" });
+      assert.deepEqual(only(store), { outcome: "unknown", errorCode: "PROVIDER_DOCUMENT_MISMATCH" });
+    }
+  }
+});

@@ -162,3 +162,31 @@ test("dead operation: Super Admin confirms non-issuance, the worker issues once"
   assert.equal((await state(op)).status, "succeeded");
   assert.equal(await trail(op), "enqueued:0,claimed:1,dead:1,resolved:1,claimed:2,succeeded:2");
 });
+
+test("versioned M21 snapshot is bound to persisted company and cannot downgrade to legacy mock", { skip }, async () => {
+  const snapshot = {
+    contractVersion: "school-m21-v1", empresaId,
+    eligibility: { legalBasis: "CIVA_ART12_1_L", recognitionReference: "synthetic-recognition", verified: true },
+    event: "service_performed_and_fully_paid", previouslyInvoiced: false,
+    issueDate: "2027-01-05", currency: "AOA", customer: { name: "Encarregado QA", nif: null },
+    lines: [{ serviceKind: "tuition", serviceReference: "service-jan", classificationReference: "synthetic-rule",
+      description: "Propina Janeiro", quantity: "1", unitPrice: "5000.00" }],
+    expectedTotal: "5000.00", payment: { reference: "test-payment", amount: "5000.00" },
+  };
+  const good = await enqueue("it-m21-good", snapshot);
+  const wrongCompany = await enqueue("it-m21-other-company", { ...snapshot, empresaId: randomUUID() });
+  const badVersion = await enqueue("it-m21-bad-version", { ...payload, contractVersion: "unknown" });
+  const provider = new MockFiscalProvider();
+  const summary = await processFiscalSandboxBatch({
+    store: createPostgresFiscalWorkStore(sql), registry: new FiscalProviderRegistry([provider]), workerId: "it-worker",
+  });
+  assert.equal(summary.claimed, 3);
+  assert.equal(summary.outcomes.issued, 1);
+  assert.equal(summary.outcomes.rejected, 2);
+  assert.equal((await state(good)).status, "succeeded");
+  for (const bad of [wrongCompany, badVersion]) {
+    const row = await state(bad);
+    assert.deepEqual([row.status, row.last_error_code], ["failed", "INVALID_REQUEST_PAYLOAD"]);
+    assert.deepEqual(await provider.reconcile({ empresaId, connectionId, environment: "sandbox" }, bad), { status: "not_found" });
+  }
+});

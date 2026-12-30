@@ -48,3 +48,33 @@ Status: versioned proposal; no production application, no scheduler, no external
 ## Not covered (separate gates)
 
 Scheduler/Inngest activation, official documents and webhook events, credit notes and payment reversals, one issuer per school (native vs Plug) at activation, tax/exemption mapping, private credentials, real partner adapter, resolution history view for Super Admin, authenticated read projections, full migration-history replay and hosted advisors.
+
+## Incremento P0 — contrato escolar M21 (2026-12-30)
+
+`school-m21-v1` é um formato interno versionado, não o contrato da API Ulemo. O worker
+valida o snapshot imutável antes de chamar o mock; vincula `empresaId` ao row carregado
+pelo backend, exige referência de reconhecimento e classificação de cada serviço e mapeia
+somente a propina explicitamente elegível para `M21` (0%). O snapshot preserva as referências
+para auditoria. A mera presença de um indicador não comprova elegibilidade: o futuro
+produtor deve obter esses dados a partir de configuração aprovada e fontes financeiras
+canónicas, nunca de input arbitrário de um cliente. Referência: CIVA art. 12.º n.º 1 al. l)
+e [anexos da AGT](https://portaldoparceiro.minfin.gov.ao/doc-agt/doc-agt/2/anexos.html).
+
+- FT: prestação de serviço ainda não liquidada, sem factura anterior. FR: prestação e
+  liquidação integral simultâneas, sem factura anterior. Referência de pagamento e total
+  integral obrigatórios em FR. RC, NC, ND, adiantamentos, pagamentos parciais, serviços
+  acessórios, descontos e outros regimes estão deliberadamente fora deste primeiro contrato.
+- Quantidades inteiras positivas e cêntimos exactos (BigInt); não se inventa regra de
+  arredondamento para outros impostos. Cliente identificado, NIF facultativo no contrato
+  interno; a validação cadastral e as regras específicas do adquirente são gates futuros.
+- Versão desconhecida ou snapshot inválido nunca entra no parser de simulação legado.
+  O trigger de pagamentos existente continua produzindo apenas o formato legado **mock**;
+  não se atribui M21 a pagamentos antigos nem se altera nenhuma migração.
+- Respostas do mock com tipo, moeda, total, identificadores ou marca de simulação
+  divergentes são `unknown` (reconciliação, sem nova emissão automática). Aplica-se
+  também à recuperação após timeout. O resultado não substitui a prova de validação AGT.
+- A PR permanece sandbox-only: sem novo trigger, sem scheduler, sem migração hospedada,
+  sem fornecedor real, sem novos grants. O mapeamento FT/FR é uma política conservadora
+  para propina elegível, não uma cobertura de todo o regime. O próximo gate é implementar
+  produtor autenticado/tenant-bound com prova de serviço, não duplicação e elegibilidade,
+  obter contrato Ulemo e integrar documentos oficiais, série, validação AGT, NC e contingência.
