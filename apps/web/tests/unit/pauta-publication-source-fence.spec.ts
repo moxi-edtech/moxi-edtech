@@ -105,13 +105,23 @@ test("closed curricular gate keeps installed-schema publication paths; no error 
 });
 
 
-test("marked quarterly batch uses the verified actor for the invoker RPC, not privileged storage",()=>{
+test("marked quarterly batch uses the original verified actor for its exact RAA read, not privileged storage",()=>{
  const worker=read("src/inngest/functions/pautas-lote.ts");
  const batch=read("src/lib/pedagogico/pauta-lote-publication.ts");
  const builder=read("src/lib/pedagogico/pauta-geral.ts");
+ const reader=read("src/lib/pedagogico/raa-document-contract.ts");
+ const sql=read("../../supabase/ops/candidates/pedagogical_pauta_lote_raa_rows_v1.sql");
  assert.match(worker,/authorityClient:actorClient/);
- assert.match(batch,/buildPautaGeralPayload\(\{[^}]*markedDocumentClient:markedDocumentClient\?\?authorityClient\?\?null\}/);
- assert.match(builder,/loadMarkedDocumentRows\(markedDocumentClient === undefined \? supabase : markedDocumentClient,/);
+ assert.match(batch,/buildPautaGeralPayload\(\{[^}]*markedDocumentClient:authorityClient\?\?markedDocumentClient\?\?null,markedDocumentBatchScope:authorityClient\?\{jobId,periodId,actorId,token\}:undefined\}/);
+ assert.match(builder,/loadMarkedDocumentRows\(markedDocumentClient === undefined \? supabase : markedDocumentClient, escolaId, turmaId, \[\.\.\.marked\], matriculaIds, markedDocumentBatchScope\)/);
+ assert.match(reader,/batchScope\s*\? await supabase\.rpc\("pauta_lote_raa_rows_v1",[\s\S]*?p_job: batchScope\.jobId,[\s\S]*?p_actor: batchScope\.actorId, p_token: batchScope\.token,[\s\S]*?: await supabase\.rpc\("raa_document_period_rows_v1"/);
+ assert.match(sql,/auth\.role\(\) IS DISTINCT FROM 'authenticated'/);
+ assert.match(sql,/auth\.uid\(\) IS DISTINCT FROM p_actor/);
+ assert.match(sql,/internal\.pauta_lote_scope_v1\(p_job,p_school,p_turma,p_period,'trimestral',p_actor,false\)/);
+ assert.match(sql,/b\.resultado->>'token'=p_token::text/);
+ assert.match(sql,/RETURN QUERY SELECT \* FROM public\.raa_document_period_rows_v1\(p_school,p_turma,p_offerings,p_matriculas\)/);
+ assert.match(sql,/FROM PUBLIC,anon,authenticated,service_role/);
+ assert.match(sql,/GRANT EXECUTE ON FUNCTION public\.pauta_lote_raa_rows_v1\([^;]+\) TO authenticated;/);
  assert.match(batch,/supabase\.storage\.from\("pautas_oficiais_fechadas"\)\.upload/);
 });
 
