@@ -65,8 +65,7 @@ test("o detalhe tem navegação contextual e protege ações de decisão", () =>
   assert.match(inbox, /detailTab === 'resumo'/);
   assert.match(inbox, /detailTab === 'documentos'/);
   assert.match(inbox, /detailTab === 'historico'/);
-  assert.match(inbox, /title: 'Aprovar candidatura'/);
-  assert.match(inbox, /if \(!approved\) return/);
+  assert.match(inbox, /const approved = await pedir\([\s\S]{0,320}if \(approved === null\) return[\s\S]{0,160}admissoes\/approve/);
   assert.match(inbox, /Mais ações/);
   assert.match(inbox, /onClick=\{handleReject\}/);
   assert.match(inbox, /onClick=\{openPendenciasModal\}/);

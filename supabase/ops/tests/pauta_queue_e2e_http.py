@@ -351,6 +351,14 @@ denied(request_app(direct_download,foreign_cookie))
 print("PASS authenticated HTTP-only two-class official generation, persisted resume, PDF/ZIP checksums and tenant denial",flush=True)
 # Cancellation parity: the already authenticated DP route must request once,
 # finalize via the canonical service fence, and tolerate safe repeat calls.
+acl=sql("""SELECT has_table_privilege('service_role','public.audit_logs','INSERT'),
+ has_sequence_privilege('service_role','public.audit_logs_id_seq','USAGE'),
+ has_table_privilege('service_role','public.pautas_lote_jobs','UPDATE'),
+ has_table_privilege('service_role','public.pautas_lote_itens','UPDATE'),
+ has_table_privilege('anon','public.audit_logs','INSERT'),
+ has_table_privilege('authenticated','public.audit_logs','INSERT')""")
+assert acl=="t|t|t|t|f|f",("service audit ACL must match production; human raw INSERT remains denied",acl)
+print("PASS disposable service audit ACL parity, anonymous and authenticated audit writes remain denied",flush=True)
 cancel_candidate=Path(__file__).resolve().parents[1]/"candidates"/"pedagogical_document_cancel_idempotent_v1.sql"
 subprocess.check_call(["psql",db,"-X","-v","ON_ERROR_STOP=1","-f",str(cancel_candidate)])
 sql("NOTIFY pgrst,'reload schema'")

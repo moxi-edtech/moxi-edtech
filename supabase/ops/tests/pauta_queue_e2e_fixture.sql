@@ -182,5 +182,10 @@ INSERT INTO internal.boletim_refresh_state VALUES(true,0,0);
 GRANT SELECT ON public.escolas,public.classes,public.cursos,public.calendario_templates,public.calendario_template_items,public.calendarios_oficiais_anos,public.periodos_letivos TO authenticated;
 GRANT SELECT ON public.escolas,public.classes,public.cursos,public.disciplinas_catalogo,public.anos_letivos,public.periodos_letivos,public.turmas,public.curso_matriz,public.turma_disciplinas,public.alunos,public.matriculas,public.avaliacoes,public.notas,public.pautas_oficiais TO service_role;
 GRANT SELECT,UPDATE ON public.pautas_lote_jobs,public.pautas_lote_itens TO service_role;
+-- The base fixture revokes all audit access to prove raw user isolation.
+-- Match the installed production grants needed by the existing canonical
+-- SECURITY INVOKER cancellation finalizer; no human/anon grant or RLS change.
+GRANT INSERT ON public.audit_logs TO service_role;
+GRANT USAGE ON SEQUENCE public.audit_logs_id_seq TO service_role;
 NOTIFY pgrst,'reload schema';
 COMMIT;
