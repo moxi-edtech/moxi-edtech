@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {APP,AUTH,DB,ROLES,CLASS_FIXTURES} from "./homologacao_qa.mjs";
-import {PIN,FIXTURES,config,allowRequest,checkReport,checkUnsubscribed,assertPayment,assertDebtRestored,safeContact,superAdminReadTarget,sessionCookieEvidence,readResponseKind,fiscalPanelLocators,matchingFiscalPanelResponse,logoutQaSuperAdmin} from "./homologacao_fiscal_985.mjs";
+import {PIN,FIXTURES,config,allowRequest,checkReport,checkUnsubscribed,buildBaselinePayment,assertPayment,assertDebtRestored,safeContact,superAdminReadTarget,sessionCookieEvidence,readResponseKind,fiscalPanelLocators,matchingFiscalPanelResponse,logoutQaSuperAdmin} from "./homologacao_fiscal_985.mjs";
 
 const fakeId=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 const fakeSecret=Buffer.from(JSON.stringify({role:"anon",ref:"hjmcxqchhqrjxdwrootk"})).toString("base64url");
@@ -108,4 +108,20 @@ test("synthetic super-admin cleanup calls only canonical Auth local logout witho
  const access={"cf-access-client-id":"synthetic","cf-access-client-secret":"fake"};
  assert.equal(await logoutQaSuperAdmin(context,access),307);
  assert.deepEqual(events,[{url:AUTH+"/logout",options:{headers:access,maxRedirects:0,timeout:30000}},"disposed"]);
+});
+
+ test("baseline payment includes the pinned active academic year and rejects mismatched academic links",()=>{
+ for(const [n,f] of Object.entries(FIXTURES)){
+  const debt={id:fakeId(11),escola_id:f.school_id,aluno_id:f.student,matricula_id:f.matricula,ano_letivo:"2026",status:"pendente",valor_previsto:f.amount,valor_pago_total:0};
+  const mat={id:f.matricula,escola_id:f.school_id,aluno_id:f.student,session_id:f.academicYear,ano_letivo:2026};
+  const year={id:f.academicYear,escola_id:f.school_id,ano:2026,ativo:true};
+  const tag="qa-fiscal-12345678901-1-"+n;
+  const body=buildBaselinePayment(f,debt,mat,year,tag);
+  assert.equal(body.ano_letivo_id,f.academicYear);assert.equal(body.mensalidade_id,debt.id);assert.equal(body.aluno_id,f.student);assert.equal(body.meta.qa_fiscal_run,tag);assert.equal(body.fiscal_checkout,undefined);
+  const other=FIXTURES[n==="alfa"?"beta":"alfa"];
+  for(const changed of [{id:other.academicYear},{escola_id:other.school_id},{ativo:false},{ano:2025}])assert.throws(()=>buildBaselinePayment(f,debt,mat,{...year,...changed},tag),/BASELINE_ACADEMIC_SCOPE/);
+  for(const changed of [{session_id:other.academicYear},{aluno_id:other.student},{id:other.matricula}])assert.throws(()=>buildBaselinePayment(f,debt,{...mat,...changed},year,tag),/BASELINE_ACADEMIC_SCOPE/);
+  for(const changed of [{matricula_id:other.matricula},{ano_letivo:"2025"},{valor_pago_total:100}])assert.throws(()=>buildBaselinePayment(f,{...debt,...changed},mat,year,tag),/BASELINE_ACADEMIC_SCOPE/);
+  assert.throws(()=>buildBaselinePayment(f,debt,mat,year,"qa-fiscal-12345678901-1-"+(n==="alfa"?"beta":"alfa")),/BASELINE_ACADEMIC_SCOPE/);
+ }
 });
