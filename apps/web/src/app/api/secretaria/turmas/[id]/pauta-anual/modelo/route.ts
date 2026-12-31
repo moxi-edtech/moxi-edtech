@@ -7,6 +7,7 @@ import { buildPautaAnualModeloPayload, renderPautaAnualBuffer } from "@/lib/peda
 
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context"
 
+import { pautaContentDisposition, pautaFilename } from "@/lib/documentos/pauta-filename"
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 export const fetchCache = "force-no-store"
@@ -56,7 +57,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       "Content-Type": "application/pdf",
       "X-Klasse-Pdf-Template": "PautaAnualPdfLib",
       "X-Klasse-Pdf-Kind": "anual-modelo",
-      "Content-Disposition": `attachment; filename=Modelo_Pauta_Anual_${payload.metadata.turma}.pdf`,
+      "Content-Disposition": pautaContentDisposition(pautaFilename({nome:payload.metadata.turma}, "Modelo de Pauta Anual"), "attachment"),
     })
 
     return new NextResponse(pdfBuffer as any, { status: 200, headers })

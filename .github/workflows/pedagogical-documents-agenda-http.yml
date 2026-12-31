@@ -4,6 +4,8 @@ on:
     paths:
       - 'apps/web/tests/qa/pauta-trimestral-lote.ts'
       - 'apps/web/tests/unit/pauta-conference-download.spec.ts'
+      - 'apps/web/tests/unit/pauta-filename.spec.ts'
+      - 'apps/web/src/lib/documentos/pauta-filename*'
       - 'apps/web/src/lib/pedagogico/pauta-preview*'
       - 'apps/web/src/lib/pedagogico/raa-document-contract.ts'
       - 'apps/web/src/lib/pedagogico/pauta-lote-publication.ts'
@@ -49,7 +51,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Test conference PDF, scoped RAA readers and cancellation
-        run: pnpm exec tsx --test apps/web/tests/unit/pauta-conference-download.spec.ts apps/web/tests/unit/pauta-official-pending.spec.ts apps/web/tests/unit/raa-document-contract.spec.ts apps/web/tests/unit/pauta-cancel-contract.spec.ts apps/web/tests/unit/pauta-cancel-metadata.spec.ts
+        run: pnpm exec tsx --test apps/web/tests/unit/pauta-filename.spec.ts apps/web/tests/unit/pauta-conference-download.spec.ts apps/web/tests/unit/pauta-official-pending.spec.ts apps/web/tests/unit/raa-document-contract.spec.ts apps/web/tests/unit/pauta-cancel-contract.spec.ts apps/web/tests/unit/pauta-cancel-metadata.spec.ts
       - uses: supabase/setup-cli@v1
         with:
           version: 2.99.0

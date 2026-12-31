@@ -9,6 +9,8 @@ import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/esco
 import { readPedagogicalDocumentArtifact, streamPedagogicalDocument, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
 import { readNominalBatchKey } from "@/lib/documentos/rosterBatchPolicy"
 
+import { pautaContentDisposition } from "@/lib/documentos/pauta-filename"
+import { readPautaFilename } from "@/lib/documentos/pauta-filename.server"
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 export const fetchCache = "force-no-store"
@@ -46,7 +48,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         if(error||!pdf)return NextResponse.json({ok:false,error:"Documento indisponível"},{status:404})
         const bytes=Buffer.from(await pdf.arrayBuffer())
         if(createHash("sha256").update(bytes).digest("hex")!==partial.checksum)return NextResponse.json({ok:false,error:"Documento inválido"},{status:409})
-        return new Response(new Uint8Array(bytes),{headers:{"Content-Type":"application/pdf","Content-Disposition":'inline; filename="pauta_oficial.pdf"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'","Referrer-Policy":"no-referrer"}})
+        return new Response(new Uint8Array(bytes),{headers:{"Content-Type":"application/pdf","Content-Disposition":pautaContentDisposition(await readPautaFilename(supabase,escolaId,requestedTurma)),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'","Referrer-Policy":"no-referrer"}})
       }
       if(operation.pedagogical && !partialError)return NextResponse.json({ok:false,error:"Pauta indisponível para esta turma."},{status:404})
     }
@@ -95,7 +97,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       const { data: pdf, error: pdfError } = await supabase.storage
         .from("pautas_oficiais_fechadas").download(official.pdf_path).asStream()
       if (pdfError || !pdf) return NextResponse.json({ ok: false, error: "Não foi possível abrir o PDF" }, { status: 403 })
-      return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":"inline","Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'"}})
+      return new Response(pdf,{headers:{"Content-Type":"application/pdf","Content-Disposition":pautaContentDisposition(await readPautaFilename(supabase,escolaId,turma.data)),"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'"}})
     }
 
     if (!job.zip_path || job.status !== "SUCCESS" || job.cancel_requested_at) {
