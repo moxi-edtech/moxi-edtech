@@ -118,8 +118,10 @@ test("reprocessamento restaura nomes das turmas concluídas antes de refazer ZIP
   const worker = source("inngest/functions/pautas-lote.ts");
   assert.match(worker, /const missingTurmaIds = successItems/);
   assert.match(worker, /\.filter\(turmaId => !turmaMap\.has\(turmaId\)\)/);
-  assert.match(worker, /\.eq\("escola_id", escola_id\)\s*\.in\("id", missingTurmaIds\)/);
-  assert.match(worker, /previousTurmas\?\.length !== missingTurmaIds\.length/);
+  assert.match(worker, /const group = missingTurmaIds\.slice\(offset, offset \+ 200\)/);
+  assert.match(worker, /\.eq\("escola_id", escola_id\)\s*\.in\("id", group\)/);
+  assert.match(worker, /previousTurmas\?\.length !== group\.length/);
+  assert.match(worker, /previousTurmas\.some\(turma =>\s*turma\.session_id !== scopedYear \|\| turma\.ano_letivo_id !== scopedYear/);
   assert.ok(worker.indexOf("const missingTurmaIds") < worker.indexOf("for (const [index, item] of successItems.entries())"));
 });
 
