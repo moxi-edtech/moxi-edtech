@@ -143,6 +143,12 @@ export function fiscalPanelLocators(page,workspace){
   module:workspace.locator("section").filter({has:page.getByRole("heading",{name:"Módulo fiscal da escola",exact:true})})
  };
 }
+export function fiscalSchoolSelect(page,panel){
+ // The wrapping <label> also contains option text. getByLabel("Escola",
+ // {exact:true}) does not match it in Chromium. Locate the actual school
+ // select by its canonical empty option, independent of other select controls.
+ return panel.locator("select").filter({has:page.locator('option[value=""]').filter({hasText:/^Seleccionar escola$/})});
+}
 export function matchingFiscalPanelResponse(raw,endpoint,school){
  let u;try{u=new URL(raw);}catch{return false;}
  return [CENTRAL,MODULE].includes(endpoint)&&approvedSchool(school)&&u.origin===APP&&u.pathname===endpoint&&u.searchParams.get("escolaId")===school&&allowRequest(u.href,"GET","super_admin")==="access";
@@ -305,7 +311,8 @@ async function superAdminRead(browser,c){
   for(const [n,f] of Object.entries(FIXTURES)){
    for(const [label,panel,endpoint] of [["CENTRAL",central,CENTRAL],["MODULE",module,MODULE]]){
     phase="SELECT_"+n.toUpperCase()+"_"+label;console.log("QA_PHASE SA_"+phase);
-    const selector=panel.getByLabel("Escola",{exact:true});
+    const selector=fiscalSchoolSelect(sa.page,panel);
+    check(await selector.count()===1,"FISCAL_SCHOOL_SELECTOR_NOT_UNIQUE");
     const present=await selector.locator("option").evaluateAll((options,wanted)=>options.some(o=>o.value===wanted),f.school_id);
     check(present,"FISCAL_SCHOOL_OPTION_MISSING");
     const [response]=await Promise.all([
