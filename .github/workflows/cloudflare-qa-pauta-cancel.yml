@@ -1,0 +1,118 @@
+name: Homologação QA — lotes cancelados no Pedagógico
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cloudflare-qa-pauta-cancel.yml'
+      - 'scripts/ci/homologacao_pauta_cancel.mjs'
+      - 'scripts/ci/test_homologacao_pauta_cancel.mjs'
+  workflow_dispatch:
+    inputs:
+      confirm_read_only:
+        description: 'Certificar apenas os dois lotes cancelados da escola fictícia Estevão (sem escrita académica)'
+        type: boolean
+        default: false
+      confirm_active_versions:
+        description: 'Confirmei app activa 762a9e48-4d8e-4742-ac46-878f3cec5805 e auth 44fe61a1-0aaf-458d-81a8-6bbbb2bda999 na homologação'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'cloudflare-homologacao' || format('qa-pauta-cancel-contract-{0}', github.ref) }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - run: node --test scripts/ci/test_homologacao_pauta_cancel.mjs scripts/ci/test_homologacao_qa.mjs
+  preflight:
+    if: github.repository == 'moxi-edtech/moxi-edtech' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_read_only && inputs.confirm_active_versions))
+    needs: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify candidate and trusted main before using QA environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_MAIN: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::Cancel QA preflight failed at line $LINENO"' ERR
+          trusted_base=af1b1af0731ba31ff9083d659da955351fbc033d
+          deploy_base=481b6412dcca75996e7c61756cfd0016a8417441
+          candidate=599f61520f19fb4e0b15744804e7dec301560d69
+          checked_out="$(git rev-parse HEAD)"
+          actual_main="$(gh api repos/moxi-edtech/moxi-edtech/git/ref/heads/main --jq '.object.sha')"
+          printf 'Cancel QA checkout=%s expected=%s actual_main=%s\n' "$checked_out" "$EXPECTED_MAIN" "$actual_main"
+          test "$checked_out" = "$EXPECTED_MAIN"
+          test "$actual_main" = "$EXPECTED_MAIN"
+          if test "$GITHUB_EVENT_NAME" = pull_request; then
+            test "$EXPECTED_MAIN" = "$trusted_base"
+          else
+            test "$(git rev-list --count "$trusted_base..$EXPECTED_MAIN")" = 1
+            git merge-base --is-ancestor "$trusted_base" "$EXPECTED_MAIN"
+            expected_files="$(printf '%s\n' .github/workflows/cloudflare-qa-pauta-cancel.yml scripts/ci/homologacao_pauta_cancel.mjs scripts/ci/test_homologacao_pauta_cancel.mjs | sort)"
+            test "$(git diff --name-only "$trusted_base" "$EXPECTED_MAIN" | sort)" = "$expected_files"
+          fi
+          pr="$(gh api repos/moxi-edtech/moxi-edtech/pulls/982)"
+          jq '{state,base_ref:.base.ref,head_sha:.head.sha,head_repo:.head.repo.full_name}' <<< "$pr"
+          jq -e --arg head "$candidate" '(.state=="open" and .base.ref=="main" and .head.sha==$head and .head.repo.full_name=="moxi-edtech/moxi-edtech")' <<< "$pr" >/dev/null
+          unset pr
+          comparison="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$deploy_base...$candidate")"
+          jq -e --arg base "$deploy_base" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base)' <<< "$comparison" >/dev/null
+          unset comparison
+          record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
+          printf 'Cancel QA latest deployment %s\n' "$record"
+          test "$record" = "$(printf '52846199253\tcompleted\tsuccess')"
+          log="$(gh run view 52846199253 --repo moxi-edtech/moxi-edtech --log)"
+          [[ "$log" == *"Approved candidate verified: $candidate PR 982"* ]]
+          [[ "$log" == *"a8d17e52-207c-464b-8ddd-711334e1802d"* && "$log" == *"44fe61a1-0aaf-458d-81a8-6bbbb2bda999"* ]]
+          unset log
+          echo 'Cancel QA exact deployed candidate verified; active runtime identity operator-attested'
+  stage:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_read_only && inputs.confirm_active_versions
+    needs: [contract, preflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: cloudflare-homologacao-qa
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Install pinned Chromium without credentials
+        run: |
+          npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Certify existing cancelled jobs using the actual signed DP page
+        env:
+          KLASSE_CF_TARGET: homologacao
+          CONFIRM_READ_ONLY: ${{ inputs.confirm_read_only }}
+          CONFIRM_ACTIVE_VERSIONS: ${{ inputs.confirm_active_versions }}
+          STAGE_HEAD: '599f61520f19fb4e0b15744804e7dec301560d69'
+          STAGE_APP_VERSION: '762a9e48-4d8e-4742-ac46-878f3cec5805'
+          STAGE_AUTH_VERSION: '44fe61a1-0aaf-458d-81a8-6bbbb2bda999'
+          KLASSE_QA_EXPORT_DP_ACCOUNT_JSON: ${{ secrets.KLASSE_QA_EXPORT_DP_ACCOUNT_JSON }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_pauta_cancel.mjs
