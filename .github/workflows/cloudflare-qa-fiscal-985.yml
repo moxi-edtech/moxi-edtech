@@ -28,10 +28,6 @@ on:
         description: 'Versão nova activa do Worker Auth QA'
         type: string
         required: true
-      resume_sa:
-        description: 'Reutilizar as 24 leituras da corrida 53018167393 (só o mesmo QA exacto)'
-        type: boolean
-        default: false
       confirm_active_stage:
         description: 'Confirmei os dois Workers QA activos a 100% nas versões fixadas, flags sandbox e sem service role'
         type: boolean
@@ -81,14 +77,13 @@ jobs:
           STAGE_RUN: ${{ inputs.stage_run }}
           STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
           STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
-          RESUME_SA: ${{ inputs.resume_sa }}
         run: |
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
-          head=d8e5ef42725c5003840ee05b89b682b0ba8c0816
-          [[ "$STAGE_RUN" =~ ^[0-9]{10,14}$ && "$STAGE_RUN" -gt 52995312561 ]]
+          head=dcb89cffc4fc28cbbff11e4f1bd91d47d881897e
+          [[ "$STAGE_RUN" =~ ^[0-9]{10,14}$ && "$STAGE_RUN" -gt 53014388154 ]]
           for v in "$STAGE_APP_VERSION" "$STAGE_AUTH_VERSION"; do
-            [[ "$v" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && "$v" != bf45d642-c93f-4d72-9c5b-2a98c21ddbe5 && "$v" != 0568da1a-257c-4571-9f3a-4ec146bf8ec2 ]]
+            [[ "$v" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && "$v" != 7f3c5fba-bb9f-4096-99b8-a5a2eca625ee && "$v" != 4ec43fc1-4451-4e03-91e4-dd869c552de5 ]]
           done
           test "$STAGE_APP_VERSION" != "$STAGE_AUTH_VERSION"
           test "$(gh api repos/moxi-edtech/moxi-edtech/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
@@ -100,21 +95,6 @@ jobs:
           [[ "$log" == *"$STAGE_APP_VERSION"* && "$log" == *"$STAGE_AUTH_VERSION"* ]]
           [[ "$log" == *'Authenticated staging QA: 220/220 checks passed; failures=0'* ]]
           unset log
-          # Same active candidate, staging run and Workers; reuse only proved read-only scope.
-          if [[ "$RESUME_SA" == true ]]; then
-            test "$STAGE_RUN" = 53014388154
-            test "$STAGE_APP_VERSION" = 7f3c5fba-bb9f-4096-99b8-a5a2eca625ee
-            test "$STAGE_AUTH_VERSION" = 4ec43fc1-4451-4e03-91e4-dd869c552de5
-            previous="$(gh run view 53018167393 --job 164164629513 --repo moxi-edtech/moxi-edtech --log)"
-            for school in alfa beta; do
-              for check in 11_SECRETARIA_FISCAL_OWN_AND_FOREIGN_DENIED 10_PORTAL_CONTRACT_NO_PRIVATE_FIELDS_READ_ONLY 11_OTHER_PUPIL_AND_OTHER_SCHOOL_DENIED; do
-                [[ "$previous" == *"QA_PASS ${school}_${check}"* ]]
-              done
-            done
-            [[ "$previous" == *'QA_SA_TRANSPORT_COMPARE browser=200 request=200'* && "$previous" == *'QA_SA_FAILURE FISCAL_TAB QA_TIMEOUT'* ]]
-            [[ "$previous" != *'CLEANUP_DEBT_AND_REPORT_RESTORED'* ]]
-            unset previous
-          fi
       - name: Install pinned browser without credentials
         run: |
           npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
@@ -123,12 +103,12 @@ jobs:
         env:
           KLASSE_CF_TARGET: homologacao
           STAGE_PR: '985'
-          STAGE_HEAD: 'd8e5ef42725c5003840ee05b89b682b0ba8c0816'
+          STAGE_HEAD: 'dcb89cffc4fc28cbbff11e4f1bd91d47d881897e'
           STAGE_RUN: ${{ inputs.stage_run }}
           STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
           STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
           FISCAL_QA_RUN: ${{ inputs.confirm_fiscal_qa }}
-          FISCAL_QA_RESUME_SA: ${{ inputs.resume_sa }}
+          FISCAL_QA_RESUME_SA: 'false'
           FISCAL_QA_BASELINE: ${{ inputs.confirm_unsubscribed_payment_baseline }}
           QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
           KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
