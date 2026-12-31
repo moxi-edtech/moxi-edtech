@@ -149,6 +149,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
 }) {
   const navigation = usePortalDrawerNavigation()
   const read = navigation?.read
+  const drawerCache = navigation?.cache
   const frameActive = useContext(PortalFrameActiveContext)
   const visibleForPolling = useRef(frameActive);
   useLayoutEffect(() => { visibleForPolling.current = frameActive }, [frameActive])
@@ -195,9 +196,10 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const selectedPeriodReady = loadedPeriodScope === periodScope && periodosAtivos.includes(trimestreSelecionado)
   const [savingNow, setSavingNow] = useState(false)
   const [contextOpen, setContextOpen] = useState(false)
-  const [completingGrades, setCompletingGrades] = useState(false)
+  const [savingGradeBatch, setSavingGradeBatch] = useState(false)
   const [gradeDraft, setGradeDraft] = useState<StudentGradeRow[]>([])
-  const [completedScopes, setCompletedScopes] = useState<Record<string, boolean>>({})
+  const [completion, setCompletion] = useState<{ key: string; complete: boolean | null } | null>(null)
+  const [completionRevision, setCompletionRevision] = useState(0)
   const [reopenRequest, setReopenRequest] = useState<ReopenRequest | null>(null)
   const [reopenAuthorizedScope, setReopenAuthorizedScope] = useState<string | null>(null)
   const [reopenHistory, setReopenHistory] = useState<ReopenRequest[]>([])
@@ -715,85 +717,94 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     if (!configured) throw new Error("Componentes de avaliação indisponíveis. Actualize a pauta.")
     const payloads = configured.map(tipo=>({tipo,campo:gradeComponentFields[tipo]}))
 
-    for (const { tipo, campo } of payloads) {
-      if (raaScopeRef.current !== raaScope) throw new Error("O contexto da pauta mudou.")
-      const notas = rows.flatMap(row => {
-        const baseline = baselines.current.get(row.id)
-        if (!baseline || !baseline.versions || !Object.prototype.hasOwnProperty.call(baseline.versions, tipo)) {
-          gradeConflictRef.current = true; setGradeConflict(true)
-          throw new Error("GRADE_REVISION_REQUIRED: recarregue a pauta.")
-        }
-        return baseline.row[campo] === row[campo] ? [] : [{ aluno_id: row.id, matricula_id: baseline.matriculaId, valor: row[campo], expected: baseline.versions[tipo] }]
-      })
-      if (!notas.length) continue
-
-      const idempotencyKey = createIdempotencyKey(
-        `nota-${turmaId}-${disciplinaId}-${trimestre}-${tipo}-${Date.now()}`
-      )
-      const body = {
-        ano_letivo_id: anoLetivoId,
-        turma_id: turmaId,
-        disciplina_id: disciplinaId,
-        turma_disciplina_id: turmaDisciplinaId || undefined,
-        trimestre,
-        tipo_avaliacao: tipo,
-        disciplina_nome: disciplinaNome || undefined,
-        notas,
-      }
-
-      const request = {
-        url: "/api/professor/notas",
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "idempotency-key": idempotencyKey,
-        },
-        body: JSON.stringify(body),
-        type: "professor_notas",
-      }
-
-      let versions: Record<string, GradeRevision> | null = null
-      if (!online) {
-        // Preserve the original revision in the offline queue. A later stale
-        // edit will become an explicit 409 conflict, never overwrite silently.
-        await enqueueOfflineAction(request)
-      } else {
-        const res = await fetch(request.url, { method: request.method, headers: request.headers, body: request.body })
-        const json = await res.json().catch(() => null)
-        if (!res.ok || !json?.ok) {
-          if (res.status === 409 && /GRADE_CONFLICT|GRADE_REVISION_REQUIRED/.test(String(json?.error ?? ""))) {
+    setSavingGradeBatch(true)
+    try {
+      for (const { tipo, campo } of payloads) {
+        if (raaScopeRef.current !== raaScope) throw new Error("O contexto da pauta mudou.")
+        const notas = rows.flatMap(row => {
+          const baseline = baselines.current.get(row.id)
+          if (!baseline || !baseline.versions || !Object.prototype.hasOwnProperty.call(baseline.versions, tipo)) {
             gradeConflictRef.current = true; setGradeConflict(true)
+            throw new Error("GRADE_REVISION_REQUIRED: recarregue a pauta.")
           }
-          throw new Error(json?.error || "Falha ao salvar notas")
-        }
-        versions = json?.data?.versions ?? null
-        if (!versions || notas.some(nota => !versions?.[nota.matricula_id]?.id)) {
-          gradeConflictRef.current = true; setGradeConflict(true)
-          throw new Error("GRADE_REVISION_REQUIRED: confirme a gravação ao recarregar a pauta.")
-        }
-        navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
-      }
-      if (raaScopeRef.current !== raaScope) throw new Error("O contexto da pauta mudou.")
-      for (const nota of notas) {
-        const baseline = baselines.current.get(nota.aluno_id)!
-        baseline.row = { ...baseline.row, [campo]: nota.valor }
-        if (versions && baseline.versions) baseline.versions = { ...baseline.versions, [tipo]: versions[nota.matricula_id] }
-      }
-      const committed = new Map(notas.map(nota => [nota.aluno_id, nota.valor]))
-      // The offline queue is not an acknowledgement from the canonical writer.
-      if (versions) setConfirmedProgressRows(previous => previous.map(row =>
-        committed.has(row.id) ? { ...row, [campo]: committed.get(row.id)! } : row))
+          return baseline.row[campo] === row[campo] ? [] : [{ aluno_id: row.id, matricula_id: baseline.matriculaId, valor: row[campo], expected: baseline.versions[tipo] }]
+        })
+        if (!notas.length) continue
 
-      setPauta(previous => previous.map(row => committed.has(row.id) ? { ...row, [campo]: committed.get(row.id)! } : row))
+        const idempotencyKey = createIdempotencyKey(
+          `nota-${turmaId}-${disciplinaId}-${trimestre}-${tipo}-${Date.now()}`
+        )
+        const body = {
+          ano_letivo_id: anoLetivoId,
+          turma_id: turmaId,
+          disciplina_id: disciplinaId,
+          turma_disciplina_id: turmaDisciplinaId || undefined,
+          trimestre,
+          tipo_avaliacao: tipo,
+          disciplina_nome: disciplinaNome || undefined,
+          notas,
+        }
+
+        const request = {
+          url: "/api/professor/notas",
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "idempotency-key": idempotencyKey,
+          },
+          body: JSON.stringify(body),
+          type: "professor_notas",
+        }
+
+        let versions: Record<string, GradeRevision> | null = null
+        if (!online) {
+          // Preserve the original revision in the offline queue. A later stale
+          // edit will become an explicit 409 conflict, never overwrite silently.
+          await enqueueOfflineAction(request)
+        } else {
+          const res = await fetch(request.url, { method: request.method, headers: request.headers, body: request.body })
+          const json = await res.json().catch(() => null)
+          if (!res.ok || !json?.ok) {
+            if (res.status === 409 && /GRADE_CONFLICT|GRADE_REVISION_REQUIRED/.test(String(json?.error ?? ""))) {
+              gradeConflictRef.current = true; setGradeConflict(true)
+            }
+            throw new Error(json?.error || "Falha ao salvar notas")
+          }
+          versions = json?.data?.versions ?? null
+          if (!versions || notas.some(nota => !versions?.[nota.matricula_id]?.id)) {
+            gradeConflictRef.current = true; setGradeConflict(true)
+            throw new Error("GRADE_REVISION_REQUIRED: confirme a gravação ao recarregar a pauta.")
+          }
+          navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
+        }
+        if (raaScopeRef.current !== raaScope) throw new Error("O contexto da pauta mudou.")
+        for (const nota of notas) {
+          const baseline = baselines.current.get(nota.aluno_id)!
+          baseline.row = { ...baseline.row, [campo]: nota.valor }
+          if (versions && baseline.versions) baseline.versions = { ...baseline.versions, [tipo]: versions[nota.matricula_id] }
+        }
+        const committed = new Map(notas.map(nota => [nota.aluno_id, nota.valor]))
+        // The offline queue is not an acknowledgement from the canonical writer.
+        if (versions) setConfirmedProgressRows(previous => previous.map(row =>
+          committed.has(row.id) ? { ...row, [campo]: committed.get(row.id)! } : row))
+
+        setPauta(previous => previous.map(row => committed.has(row.id) ? { ...row, [campo]: committed.get(row.id)! } : row))
+      }
+
+      if (online) navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
+      setPauta((prev) =>
+        prev.map((row) => {
+          const updated = rows.find((candidate) => candidate.id === row.id)
+          return updated ? { ...row, ...updated, _status: "synced" } : row
+        })
+      )
+    } finally {
+      setSavingGradeBatch(false)
+      // Invalidate even when a response failed: a partial batch may have committed.
+      drawerCache?.invalidate(["/api/professor/notas/concluir"])
+      // A partial batch may have committed before an error. Re-read once.
+      setCompletionRevision(value => value + 1)
     }
-
-    if (online) navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
-    setPauta((prev) =>
-      prev.map((row) => {
-        const updated = rows.find((candidate) => candidate.id === row.id)
-        return updated ? { ...row, ...updated, _status: "synced" } : row
-      })
-    )
   }
 
   const handleSaveNow = async () => {
@@ -814,9 +825,14 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     }
   }
 
-  const completionKey = `${anoLetivoId}:${turmaDisciplinaId}:${trimestreSelecionado}`
+  const completionKey = `${anoLetivoId}:${turmaDisciplinaId}:${trimestreSelecionado}:${completionRevision}:${pautaReload}`
   useEffect(() => {
-    if (!anoLetivoId || !turmaId || !disciplinaId || !turmaDisciplinaId || !online || !selectedPeriodReady) return
+    setCompletion(null)
+    if (!online) {
+      drawerCache?.invalidate(["/api/professor/notas/concluir"])
+      return
+    }
+    if (!anoLetivoId || !turmaId || !disciplinaId || !turmaDisciplinaId || !pautaReady || savingGradeBatch || loading) return
     const controller = new AbortController()
     const params = new URLSearchParams({
       ano_letivo_id: anoLetivoId,
@@ -827,17 +843,16 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
     })
     const url = `/api/professor/notas/concluir?${params.toString()}`
     void (read ? read(url, { signal: controller.signal }) : fetch(url, { cache: "no-store", signal: controller.signal })).then(async (response) => {
-      if (!response.ok) return
+      if (!response.ok) throw new Error("Estado indisponível")
       const payload = await response.json()
-      if (payload?.ok && !controller.signal.aborted) {
-        setCompletedScopes((current) => ({
-          ...current,
-          [completionKey]: Boolean(payload.already_completed) || Boolean(current[completionKey]),
-        }))
+      if (!controller.signal.aborted) {
+        setCompletion({ key: completionKey, complete: payload?.ok && typeof payload.already_completed === "boolean" ? payload.already_completed : null })
       }
-    }).catch(() => undefined)
+    }).catch(() => {
+      if (!controller.signal.aborted) setCompletion({ key: completionKey, complete: null })
+    })
     return () => controller.abort()
-  }, [anoLetivoId, turmaId, disciplinaId, turmaDisciplinaId, trimestreSelecionado, online, completionKey, read, selectedPeriodReady])
+  }, [anoLetivoId, turmaId, disciplinaId, turmaDisciplinaId, trimestreSelecionado, online, completionKey, pautaReady, savingGradeBatch, loading, read, drawerCache])
   const hasUnsavedGrades = useMemo(() => {
     const persisted = new Map(pauta.map((row) => [row.id, row]))
     return gradeDraft.some((row) => {
@@ -847,53 +862,11 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   }, [gradeDraft, pauta])
 
   // Use persisted rows for conclusion; the grid separately previews local edits.
-  const completionPreview = useMemo(() => gradeCompleteness(pauta, gradeComponentes), [pauta, gradeComponentes])
+  const completionPreview = useMemo(() => gradeCompleteness(confirmedProgressRows, gradeComponentes), [confirmedProgressRows, gradeComponentes])
   const otherDraft = Boolean(requestReason.trim() || reapreciacaoMotivo.trim() || Object.values(examNotes).some(value => value.trim()))
-  const mutationBusy = savingNow || completingGrades || savingExam || requestingReopen || submittingReapreciacao || exporting
+  const mutationBusy = savingNow || savingGradeBatch || savingExam || requestingReopen || submittingReapreciacao || exporting
   const contextLocked = hasUnsavedGrades || otherDraft || mutationBusy || Boolean(navigation?.busy)
   usePortalDrawerGuard(hasUnsavedGrades || otherDraft, mutationBusy)
-
-  const handleCompleteGrades = async () => {
-    if (!turmaId || !disciplinaId || !turmaDisciplinaId || !anoLetivoId || !online) {
-      warning("É necessária uma ligação ativa e uma pauta selecionada.")
-      return
-    }
-    if (loading || savingNow || hasUnsavedGrades) {
-      warning("Guarde primeiro as alterações pendentes antes de concluir.")
-      return
-    }
-    if (!completionPreview.known) {warning("Componentes de avaliação indisponíveis. Actualize a pauta.");return}
-    if (completionPreview.missing > 0) {
-      warning("Ainda faltam " + completionPreview.missing + " notas obrigatórias. Consulte as pendências na grelha.")
-      return
-    }
-    setCompletingGrades(true)
-    try {
-      const response = await fetch("/api/professor/notas/concluir", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ano_letivo_id: anoLetivoId,
-          turma_id: turmaId,
-          disciplina_id: disciplinaId,
-          turma_disciplina_id: turmaDisciplinaId,
-          trimestre: trimestreSelecionado,
-        }),
-      })
-      const payload = await response.json().catch(() => null)
-      if (!response.ok || !payload?.ok) {
-        throw new Error(payload?.error ?? "Ainda existem notas por concluir nesta pauta.")
-      }
-      if (!payload.already_completed) navigation?.notifyChanged("/api/professor/pauta", "/api/professor/notas/concluir", "/api/academico/raa")
-      setCompletedScopes((current) => ({ ...current, [completionKey]: true }))
-      success(payload.already_completed ? "Lançamento já concluído" : "Lançamento concluído",
-        payload.already_completed ? "A Secretaria já foi informada." : "A Secretaria e o Admin foram informados.")
-    } catch (cause) {
-      toastError("Não foi possível concluir", cause instanceof Error ? cause.message : "Tente novamente.")
-    } finally {
-      setCompletingGrades(false)
-    }
-  }
 
   const handleExportMiniPauta = async () => {
     if (!turmaId || !disciplinaId || pauta.length === 0 || !anoLetivoId || loading || savingNow || hasUnsavedGrades || notasBloqueadas || exportInFlight.current) return
@@ -986,7 +959,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
 </>;
 
   return (
-    <PortalPullToRefresh onRefresh={() => { setLoading(true); setPautaReload(value => value + 1); }} busy={loading || loadingPeriodos || loadingAtribs} disabled={embedded || !selectedPeriodReady || !turmaId || !disciplinaId || contextLocked || contextOpen || reopenSheet || exportOpen || raaOpen || loadingRaa} className={embedded ? "min-w-0" : "min-h-screen bg-background"}>
+    <PortalPullToRefresh onRefresh={() => { drawerCache?.invalidate(["/api/professor/notas/concluir"]); setLoading(true); setPautaReload(value => value + 1); }} busy={loading || loadingPeriodos || loadingAtribs} disabled={embedded || !selectedPeriodReady || !turmaId || !disciplinaId || contextLocked || contextOpen || reopenSheet || exportOpen || raaOpen || loadingRaa} className={embedded ? "min-w-0" : "min-h-screen bg-background"}>
       <div className={embedded ? "min-w-0 space-y-4" : `${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-4 sm:space-y-6`}>
         {!embedded && <div>
           <DashboardHeader
@@ -1200,7 +1173,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
             <PortalSheet open={reopenSheet} busy={requestingReopen} inline={embedded} onClose={()=>{ if (requestingReopen || (requestReason.trim() && !window.confirm("Descartar pedido de reabertura?"))) return; setRequestReason(""); setReopenSheet(false) }} title="Solicitar reabertura" description={`${disciplinaNome ?? "Disciplina"} · ${trimestreSelecionado}.º trimestre`} size="expanded">
               <textarea aria-label="Motivo da reabertura" disabled={requestingReopen} value={requestReason} onChange={(event) => setRequestReason(event.target.value)} rows={3} placeholder="Explique por que precisa lançar ou corrigir esta nota." className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" /><button type="button" onClick={() => void handleRequestReopen()} disabled={requestingReopen || !anoLetivoId || requestReason.trim().length < 5} className="rounded-xl bg-amber px-4 py-2 font-bold text-white disabled:opacity-60">{requestingReopen ? "A enviar..." : "Solicitar reabertura"}</button>
             </PortalSheet>
-            {gradeConflict && <div role="alert" className="space-y-2 rounded-xl border border-border bg-card p-3 text-sm"><p className="font-semibold">A pauta foi alterada noutra sessão ou a revisão não está disponível.</p><p className="text-muted-foreground">As alterações locais não foram sobrescritas no servidor. Confere a versão actual antes de voltar a guardar.</p><button type="button" disabled={mutationBusy || Boolean(navigation?.busy)} onClick={() => { if (window.confirm("Recarregar a pauta e descartar as alterações locais ainda não guardadas?")) setPautaReload(value => value + 1) }} className="min-h-11 rounded-xl border border-border px-3 font-semibold text-primary">Recarregar pauta</button></div>}
+            {gradeConflict && <div role="alert" className="space-y-2 rounded-xl border border-border bg-card p-3 text-sm"><p className="font-semibold">A pauta foi alterada noutra sessão ou a revisão não está disponível.</p><p className="text-muted-foreground">As alterações locais não foram sobrescritas no servidor. Confere a versão actual antes de voltar a guardar.</p><button type="button" disabled={mutationBusy || Boolean(navigation?.busy)} onClick={() => { if (window.confirm("Recarregar a pauta e descartar as alterações locais ainda não guardadas?")) { drawerCache?.invalidate(["/api/professor/notas/concluir"]); setPautaReload(value => value + 1) } }} className="min-h-11 rounded-xl border border-border px-3 font-semibold text-primary">Recarregar pauta</button></div>}
             {loading ? (
               <div className="rounded-xl border border-border bg-card p-3 sm:p-4 animate-pulse space-y-2">
                 <div className="h-4 w-40 rounded-md bg-muted" />
@@ -1426,17 +1399,12 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
-                  <button
-                    type="button"
-                    onClick={() => void handleCompleteGrades()}
-                    disabled={!online || !turmaDisciplinaId || pauta.length === 0 || loading || notasBloqueadas || savingNow || completingGrades || hasUnsavedGrades || !completionPreview.known || completionPreview.missing > 0 || completedScopes[completionKey]}
-                    className="rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {completedScopes[completionKey] ? "Lançamento concluído" : completingGrades ? "A concluir..." : "Concluir lançamento"}
-                  </button>
+                <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
+                  <span className="text-sm font-semibold">
+                    {!online ? "Sem ligação" : hasUnsavedGrades || savingGradeBatch ? "Notas por guardar" : completion?.key !== completionKey ? "A verificar notas…" : completion.complete === true ? "Lançamento concluído" : completion.complete === null ? "Estado indisponível" : "Lançamento pendente"}
+                  </span>
                   <span className="text-xs text-muted-foreground">
-                    {completedScopes[completionKey] ? "Pauta já concluída." : hasUnsavedGrades ? "Há notas por guardar." : !completionPreview.known ? "Ainda não foi possível confirmar os componentes." : completionPreview.missing > 0 ? "Faltam " + completionPreview.missing + " notas obrigatórias em " + completionPreview.incomplete + " alunos." : "Todas as notas obrigatórias preenchidas."}
+                    {!online ? "O estado será confirmado quando a ligação voltar." : hasUnsavedGrades || savingGradeBatch ? "Guarde as alterações para verificar a conclusão." : completion?.key !== completionKey ? "" : completion.complete === true ? "Todas as avaliações obrigatórias estão preenchidas. A emissão oficial é uma operação separada." : completion.complete === null ? "Actualize a pauta para tentar novamente." : completionPreview.known && completionPreview.missing > 0 ? "Faltam " + completionPreview.missing + " notas obrigatórias na grelha." : "Actualize a pauta ou consulte a Secretaria para verificar as pendências."}
                   </span>
                 </div>
               </div>

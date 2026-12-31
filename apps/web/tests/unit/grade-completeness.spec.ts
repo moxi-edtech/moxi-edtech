@@ -31,9 +31,11 @@ test("pending navigation preserves roster order and backend remains final author
   assert.match(grid,/Próxima pendência/)
   assert.match(grid,/Provisória/)
   assert.match(grid,/Nota obrigatória em falta/)
-  assert.match(workspace,/gradeCompleteness\(pauta, gradeComponentes\)/)
+  assert.match(workspace,/gradeCompleteness\(confirmedProgressRows, gradeComponentes\)/)
   assert.match(workspace,/completionPreview.missing > 0/)
-  assert.match(workspace,/fetch\("\/api\/professor\/notas\/concluir"/)
+  assert.doesNotMatch(workspace,/fetch\("\/api\/professor\/notas\/concluir"/)
+  assert.match(workspace,/payload\.already_completed : null/)
+  assert.match(workspace,/completion\.complete === true/)
 })
 
 test("preview for MAC/NPT ignores legacy NPP and deduplicates PT aliases", () => {

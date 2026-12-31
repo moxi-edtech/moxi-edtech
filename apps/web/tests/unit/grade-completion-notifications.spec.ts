@@ -24,13 +24,18 @@ test("Saving professor grades never directly dispatches student notifications", 
   assert.doesNotMatch(api, /NOTA_LANCADA/);
 });
 
-test("Completion is explicit and independent of partial writes", () => {
+test("Operational completeness is read from the server; formal receipt remains explicit", () => {
   const page = web("components/professor/ProfessorGradesWorkspace.tsx");
   const api = web("app/api/professor/notas/concluir/route.ts");
-  assert.match(page, /Concluir lançamento/);
+  assert.match(page, /Lançamento concluído/);
+  assert.match(page, /A emissão oficial é uma operação separada/);
   assert.match(page, /hasUnsavedGrades/);
   assert.match(page, /!online/);
-  assert.match(page, /handleCompleteGrades/);
+  assert.doesNotMatch(page, /handleCompleteGrades|completedScopes/);
+  assert.match(page, /setCompletionRevision\(value => value \+ 1\)/);
+  assert.match(page, /payload\.already_completed : null/);
+  assert.match(page, /read \? read\(url, \{ signal: controller.signal \}\)/);
+  assert.match(page, /finally \{\s*setSavingGradeBatch\(false\)[\s\S]*?drawerCache\?\.invalidate\(\["\/api\/professor\/notas\/concluir"\]\)[\s\S]*?setCompletionRevision/);
   assert.match(api, /resolveProfessorAcademicContext/);
   assert.match(api, /assertAcademicYearEntity/);
   assert.match(api, /concluir_pauta_trimestral/);
