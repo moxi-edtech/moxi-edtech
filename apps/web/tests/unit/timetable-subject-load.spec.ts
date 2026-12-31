@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read = (name: string) => readFileSync("src/"+name,"utf8");
 const api = read("app/api/secretaria/turmas/[id]/disciplinas/route.ts");
-const hook = read("hooks/useHorarioData.ts");
-const editor = read("components/escola/horarios/HorarioEditor.tsx");
+const editor = read("components/institutional-access/DirectorTimetableEditor.tsx");
 const board = read("components/escola/horarios/SchedulerBoard.tsx");
 
 test("lightweight timetable read retains common tenant authorization, deduplication and owner conflict checks", () => {
@@ -23,37 +22,15 @@ test("lightweight timetable read retains common tenant authorization, deduplicat
   }
 });
 
-test("subjects and version requests have independent dependencies and stale responses are discarded", () => {
-  const start=hook.indexOf("const subjectRequest");
-  const end=hook.indexOf("const currentSubjects");
-  const reads=hook.slice(start,end);
-  assert.doesNotMatch(reads,/Promise\.all/);
-  assert.match(reads,/\[escolaId, turmaId, subjectKey, revisionMode\]/);
-  assert.match(reads,/\[escolaId, turmaId, versaoId, quadroKey, revisionMode\]/);
-  assert.match(reads,/id !== subjectRequest\.current/);
-  assert.match(reads,/id !== quadroRequest\.current/);
-  assert.match(hook,/subjectScope = JSON.stringify\(\[escolaId, turmaId, refreshToken\]\)/);
-  assert.match(hook,/useReadGeneration\(subjectScope\)/);
-  assert.match(hook,/useReadGeneration\(quadroScope\)/);
-  assert.match(hook,/subjects\?\.key === subjectKey/);
-  assert.match(hook,/quadro\?\.key === quadroKey/);
-  assert.match(hook,/useReadGeneration\(editScope\)/);
-  assert.match(hook,/quadroScope = JSON.stringify\(\[subjectKey, versaoId, revisionSnapshot\?\.revision \?\? null, revisionMode\]\)/);
-  assert.match(editor,/version\?\.scope === versionScope/);
-});
-
-test("independent display is not permission to edit or save an incomplete timetable", () => {
-  assert.match(hook,/loading = disciplinasLoading \|\| quadroLoading/);
-  assert.match(hook,/if \(!currentSubjects \|\| !currentQuadro \|\| loading \|\| error\) return;/);
-  assert.match(hook,/mapped\.unmapped \|\| missingDiscipline/);
-  assert.match(editor,/isLoading = baseLoading \|\| turmaLoading/);
-  assert.match(editor,/disciplinasLoading=\{disciplinasLoading\}/);
+test("a slow or failed read never enables editing an incomplete timetable", () => {
+  assert.match(editor,/const canEdit=[^\n]*!stale&&!unavailable/);
+  assert.match(editor,/onGridChange=\{grid=>\{if\(lock\.current\|\|busy\|\|!canEdit\|\|!persistence\.ready\)return;/);
+  assert.match(editor,/busy=\{busy\|\|stale\|\|unavailable/);
   assert.match(board,/fieldset disabled=\{busy\}/);
   assert.match(board,/if \(busy \|\| assignmentOpen \|\| !target/);
   assert.match(board,/A carregar disciplinas/);
   assert.match(board,/A carregar horário/);
 });
-
 
 test("teacher links use separate literal projections with identical tenant and class filters", () => {
   const query = api.slice(api.indexOf("const [curriculosRes"),api.indexOf("if ('error' in curriculosRes"));

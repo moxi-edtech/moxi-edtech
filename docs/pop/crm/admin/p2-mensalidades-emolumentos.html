@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>KLASSE · POP-P2-02 · Mensalidades e Emolumentos (Admin)</title>
+<title>KLASSE · POP-P2-02 · Taxas e propinas (Admin)</title>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0; -webkit-font-smoothing: antialiased;}
 
@@ -229,19 +229,19 @@ tr:nth-child(even) {
       </div>
       <div class="hd-badge">Procedimento Operacional · POP-P2-02</div>
     </div>
-    <div class="hd-title">Mensalidades e <span>Emolumentos</span><br>(Admin).</div>
+    <div class="hd-title">Taxas <span>e propinas</span><br>(Admin).</div>
     <div class="hd-sub">
-      <strong>Versão:</strong> 1.1.0 &nbsp;·&nbsp; 
-      <strong>Data:</strong> 2026-06-28 &nbsp;·&nbsp; 
-      <strong>Módulo:</strong> Admin da Escola &nbsp;·&nbsp; 
+      <strong>Versão:</strong> 1.2.0 &nbsp;·&nbsp;
+      <strong>Data:</strong> 2026-12-31 &nbsp;·&nbsp;
+      <strong>Módulo:</strong> Admin da Escola &nbsp;·&nbsp;
       <strong>Perfil Principal:</strong> admin_escola
     </div>
   </div>
 
   <div class="body">
-    <div class="sec-lbl">01 · Objetivo</div>
+    <div class="sec-lbl">01 · Objectivo</div>
     <div class="content-block">
-      <p>Padronizar o cadastro, manutenção de valores (propina e matrícula) e a gestão do catálogo geral de serviços e documentos cobráveis (emolumentos) no portal Admin.</p>
+      <p>Definir propinas, matrículas, rematrículas e vencimentos, e gerir os serviços e documentos cobrados pela escola.</p>
     </div>
 
     <div class="sec-lbl">02 · Quando usar</div>
@@ -265,180 +265,102 @@ tr:nth-child(even) {
     <div class="sec-lbl">04 · Pré-condições</div>
     <div class="content-block">
       <ul>
-        <li>Acesso ao menu <code>Admin &gt; Configurações &gt; Mensalidades</code>.</li>
-        <li>Escola correspondente selecionada no portal.</li>
-        <li>Tabelas financeiras e limites de emolumentos previamente autorizados pela direção.</li>
+        <li>Acesso a <code>Financeiro &gt; Taxas e propinas</code>.</li>
+        <li>Escola e ano lectivo correctos. Um ano em consulta não pode ser alterado.</li>
+        <li>Valores aprovados pela direcção.</li>
       </ul>
     </div>
 
-    <div class="sec-lbl">04.1 · Estado Fiel ao Código</div>
+    <div class="sec-lbl">04.1 · Estado fiel ao código</div>
     <div class="content-block">
       <ul>
-        <li>Validado contra a rota <code>/escola/[id]/admin/configuracoes/mensalidades</code> e o workspace canónico <code>MensalidadesPrecosWorkspace.tsx</code>.</li>
-        <li>A página exibe o título <strong>Tabela de Preços</strong> e incorpora as rotinas financeiras de forma embutida.</li>
-        <li>O catálogo exibe contadores de serviços ativos, itens com preço configurado e pendências de padrões; as ações reais da UI são: <code>Pré-configurar serviços</code>, <code>Novo serviço</code>, <code>Editar detalhes</code>, <code>Guardar</code> e <code>Grátis</code>.</li>
-        <li>O modal de cadastro é denominado <strong>Catálogo de Serviços</strong>, permitindo indicar o tipo (<code>Serviço</code> / <code>Documento</code>), <code>Código</code>, <code>Nome</code>, <code>Preço (Kz)</code>, <code>Status</code> e <code>Descrição</code>.</li>
-        <li>Mensagens de feedback da UI:
+        <li>Validado contra <code>MensalidadesPrecosWorkspace.tsx</code>, <code>PropinasPrecosClient.tsx</code> e <code>CatalogoTaxasClient.tsx</code>.</li>
+        <li>A página <strong>Taxas e propinas</strong> reúne:
           <ul>
-            <li>Criação/Edição do catálogo: <code>Serviço salvo com sucesso.</code></li>
-            <li>Preço rápido: <code>Preço actualizado.</code> ou <code>Serviço marcado como gratuito.</code></li>
+            <li><code>Propinas e matrículas</code>: preços, regras de cobrança e calendário.</li>
+            <li><code>Serviços e documentos</code>: catálogo de emolumentos.</li>
+            <li><code>Descontos e atrasos</code>: ver o guia POP-P2-01.</li>
           </ul>
         </li>
+        <li>Os endereços antigos de mensalidades e preços abrem esta página.</li>
       </ul>
     </div>
 
-    <div class="sec-lbl">05 · Procedimento A · Tabela de preços (propina e matrícula)</div>
+    <div class="sec-lbl">05 · Procedimento A · Propinas e matrículas</div>
     <div class="content-block">
       <ol>
-        <li>Navegar até <strong>Mensalidades & Emolumentos</strong>.</li>
-        <li>No card <strong>Tabela de Preços</strong>, abrir a seção <code>Nova Regra de Preço</code> ou clicar em <code>Editar Regra</code> sobre um item.</li>
-        <li>Definir o escopo da regra:
+        <li>Abrir <strong>Financeiro &gt; Taxas e propinas &gt; Propinas e matrículas</strong> e confirmar o ano lectivo.</li>
+        <li>Escolher <strong>Propinas</strong> ou <strong>Matrículas e rematrículas</strong>.</li>
+        <li>Para criar uma regra, clicar em <strong>Definir propina</strong> ou <strong>Definir taxa</strong> e escolher <code>Aplicar a</code>:
           <ul>
-            <li><code>Aplicar ao Curso</code> (selecionar curso específico ou "Todos").</li>
-            <li><code>Aplicar à Classe</code> (selecionar classe específica ou "Todas").</li>
+            <li><code>Uma classe</code></li>
+            <li><code>Um curso</code></li>
+            <li><code>Toda a escola</code></li>
           </ul>
         </li>
-        <li>Indicar os valores monetários:
-          <ul>
-            <li><code>Valor da Matrícula</code> (em Kz).</li>
-            <li><code>Mensalidade (Propina)</code> (em Kz).</li>
-          </ul>
-        </li>
-        <li>Salvar clicando em:
-          <ul>
-            <li><code>Criar Regra</code> (se novo cadastro).</li>
-            <li><code>Atualizar Regra</code> (se edição).</li>
-          </ul>
-        </li>
-        <li>Validar o toast de retorno: <code>Tabela salva com sucesso</code>.
-          <img class="step-print" src="prints/p2-financeiro-regras-precos.png" alt="Interface de Tabela de Preços">
-        </li>
-        <li>Verificar se o registro consta na lista de <strong>Regras Ativas</strong>.</li>
+        <li>Para mudar uma classe, clicar em <strong>Editar</strong>. Para várias, seleccioná-las e clicar em <strong>Definir para seleccionadas</strong>.</li>
+        <li>Preencher os valores e clicar em <strong>Guardar valores</strong>.</li>
+        <li>Se a propina for 0 Kz, clicar em <strong>Confirmar gratuidade</strong>.</li>
+        <li>Guardar preços não altera propinas já emitidas. Para as actualizar no ano actual, usar <strong>Actualizar propinas</strong> na classe.</li>
       </ol>
     </div>
 
-    <div class="sec-lbl">06 · Procedimento B · Simulação de preço final</div>
+    <div class="sec-lbl">06 · Procedimento B · Vencimento e verificação</div>
     <div class="content-block">
       <ol>
-        <li>No bloco <strong>Simulador de Preço Final</strong>, escolher o curso e a classe base desejados.</li>
-        <li>Verificar a resposta dos cálculos do simulador:
-          <ul>
-            <li>Valor final da mensalidade resolvida.</li>
-            <li>Valor final da matrícula resolvida.</li>
-            <li>A indicação de <code>Fonte</code> (identifica de qual regra específica ou genérica o valor foi herdado).</li>
-          </ul>
-        </li>
-        <li>Utilizar a simulação para certificar que a hierarquia e prioridade das regras financeiras estão operando conforme planejado.</li>
+        <li>Abrir <strong>Regras de cobrança</strong>.</li>
+        <li>Escolher <code>Mesmo vencimento para todas as classes</code> ou <code>Vencimento por classe ou curso</code>.</li>
+        <li>No vencimento comum, seleccionar o dia (1 a 28) e clicar em <strong>Guardar vencimento</strong>.</li>
+        <li>Marcar <code>Sem propina no ano</code> para encontrar classes sem preço.</li>
+        <li>Em cada classe, conferir se o preço é <code>Preço próprio</code> ou <code>Herdado no ano</code>. O preço da classe vale mais do que o do curso ou da escola.</li>
       </ol>
     </div>
 
-    <div class="sec-lbl">07 · Procedimento C · Catálogo de serviços e documentos</div>
+    <div class="sec-lbl">07 · Procedimento C · Serviços e documentos</div>
     <div class="content-block">
       <ol>
-        <li>No bloco <strong>Catálogo de Serviços & Documentos</strong>, clicar no botão <code>Pré-configurar serviços</code> para injetar automaticamente itens básicos faltantes, ou clicar em <code>Novo serviço</code> para inserir um emolumento avulso.</li>
-        <li>No modal <strong>Catálogo de Serviços</strong>, selecionar o <code>Tipo de item</code>:
-          <ul>
-            <li><code>Serviço</code></li>
-            <li><code>Documento</code></li>
-          </ul>
-        </li>
-        <li>Preencher as demais informações:
-          <ul>
-            <li><code>Código</code> único do item.</li>
-            <li><code>Nome</code> amigável.</li>
-            <li><code>Preço (Kz)</code> base.</li>
-            <li><code>Status</code> (marcar como <code>Ativo</code> ou <code>Inativo</code>).</li>
-            <li><code>Descrição</code> (breve detalhamento de uso).</li>
-          </ul>
-        </li>
-        <li><strong>Regra obrigatória para documentos:</strong> O campo <code>Código</code> deve, obrigatoriamente, iniciar com o prefixo <code>DOC_</code> (ex.: <code>DOC_CERTIDAO</code>).</li>
-        <li>Clicar no botão <strong>Salvar</strong>.
-          <img class="step-print" src="prints/p2-financeiro-catalogo-servicos.png" alt="Modal do Catálogo de Serviços e Documentos">
-        </li>
-        <li>Confirmar o aviso de conclusão: <code>Serviço salvo com sucesso.</code></li>
-      </ol>
-
-      <strong style="display: block; margin-top: 15px; margin-bottom: 5px;">C.1 Ajustar preço rápido de item existente:</strong>
-      <ol>
-        <li>Localizar o emolumento ou documento pretendido diretamente na grade.</li>
-        <li>Digitar o novo valor no campo <code>Preço</code> da linha.</li>
-        <li>Clicar no botão <strong>Guardar</strong>.</li>
-        <li>Caso o item não deva ser cobrado, clicar na opção <strong>Grátis</strong>.</li>
-        <li>Confirmar a mensagem do sistema: <code>Preço actualizado.</code> ou <code>Serviço marcado como gratuito.</code>.</li>
+        <li>Abrir <strong>Serviços e documentos</strong>.</li>
+        <li>Se faltarem itens habituais, clicar em <strong>Carregar Catálogo Padrão</strong>. Para um item próprio, clicar em <strong>Novo Serviço</strong>.</li>
+        <li>Escolher <code>Emolumento / Serviço</code> ou <code>Documento Oficial</code>.</li>
+        <li>Preencher código, nome, preço, estado e descrição. O código de um documento começa por <code>DOC_</code>.</li>
+        <li>Clicar em <strong>Guardar Serviço</strong> e confirmar <code>Serviço guardado com sucesso.</code></li>
+        <li>Para mudar só o preço, alterar o valor na lista e clicar em <strong>Guardar</strong>. Com vários preços alterados, usar <strong>Guardar Alterações</strong>.</li>
+        <li>Para não cobrar um item, clicar em <strong>Grátis</strong> e confirmar.</li>
+        <li>Para deixar de usar um serviço, clicar em <strong>Desativar serviço</strong>.</li>
       </ol>
     </div>
 
     <div class="sec-lbl">08 · Resultado esperado</div>
     <div class="content-block">
       <ul>
-        <li>Mensalidades e matrículas configuradas por classe e curso e validadas no simulador.</li>
-        <li>Catálogo de emolumentos alimentado com as taxas escolares (serviços e documentos <code>DOC_</code>).</li>
-        <li>Preços corrigidos ou desativados em tempo real na listagem.</li>
+        <li>Todas as classes com propina definida ou gratuidade confirmada.</li>
+        <li>Vencimento definido para o ano lectivo.</li>
+        <li>Serviços e documentos com o preço certo no balcão.</li>
       </ul>
     </div>
 
-    <div class="sec-lbl">09 · Erros comuns e correção</div>
+    <div class="sec-lbl">09 · Erros comuns e correcção</div>
     <div class="content-block">
       <table>
-        <thead>
-          <tr>
-            <th>Erro Observado</th>
-            <th>Causa Provável</th>
-            <th>Correção Imediata</th>
-            <th>Escalar Quando</th>
-          </tr>
-        </thead>
+        <thead><tr><th>Erro observado</th><th>Causa provável</th><th>Correcção imediata</th><th>Escalar quando</th></tr></thead>
         <tbody>
-          <tr>
-            <td>Erro ao carregar preços</td>
-            <td>Falha de comunicação temporária com as tabelas de preços no banco de dados</td>
-            <td>Recarregar a página e tentar abrir o módulo novamente</td>
-            <td>Se o erro persistir após múltiplas atualizações</td>
-          </tr>
-          <tr>
-            <td>Falha ao salvar preços</td>
-            <td>Parâmetros inconsistentes ou formato de valor incorreto</td>
-            <td>Revisar as casas decimais e os campos numéricos e reenviar</td>
-            <td>Se a gravação falhar mesmo com formato de dados correto</td>
-          </tr>
-          <tr>
-            <td>Código e nome são obrigatórios.</td>
-            <td>Preenchimento incompleto de campos chaves do modal de criação</td>
-            <td>Verificar se ambos os inputs estão preenchidos antes de salvar</td>
-            <td>Caso o bloqueio ocorra com ambos os campos preenchidos</td>
-          </tr>
-          <tr>
-            <td>Documentos devem usar prefixo DOC_.</td>
-            <td>Código inserido para tipo "Documento" não obedece à regra de governança</td>
-            <td>Corrigir o código de identificação adicionando <code>DOC_</code> no início</td>
-            <td>Se o erro persistir mesmo com o prefixo correto no input</td>
-          </tr>
-          <tr>
-            <td>Falha ao carregar serviços</td>
-            <td>API de catálogos indisponível no microsserviço</td>
-            <td>Fechar o modal, atualizar a página do portal e abrir novamente</td>
-            <td>Caso o grid de serviços avulsos permaneça vazio de forma recorrente</td>
-          </tr>
+          <tr><td><code>Não foi possível carregar o catálogo completo.</code></td><td>Falha temporária na leitura dos preços</td><td>Clicar em <strong>Actualizar</strong></td><td>O erro continuar</td></tr>
+          <tr><td><code>Já existe uma regra neste âmbito.</code></td><td>A classe, o curso ou a escola já tem preço</td><td>Clicar em <strong>Editar regra existente</strong></td><td>A regra existente não abrir</td></tr>
+          <tr><td><code>Verifique os valores e o dia de vencimento.</code></td><td>Valor ou dia inválido</td><td>Corrigir os campos</td><td>O erro continuar com valores válidos</td></tr>
+          <tr><td><code>Código e nome são obrigatórios.</code></td><td>Campos vazios</td><td>Preencher os dois</td><td>O erro continuar com ambos preenchidos</td></tr>
+          <tr><td><code>Documentos devem usar o prefixo DOC_.</code></td><td>Código de documento sem prefixo</td><td>Começar o código por <code>DOC_</code></td><td>Um código válido for recusado</td></tr>
+          <tr><td><code>Falha ao carregar serviços</code></td><td>Catálogo indisponível</td><td>Recarregar a página</td><td>O erro continuar</td></tr>
         </tbody>
       </table>
     </div>
 
-    <div class="sec-lbl">10 · Evidências Obrigatórias</div>
+    <div class="sec-lbl">10 · Evidências obrigatórias</div>
     <div class="content-block">
       <ul>
-        <li>Captura de tela exibindo a nova regra de preços cadastrada com sucesso.</li>
-        <div class="screenshot-placeholder">
-          <span>[Área para inserção de Captura de Tela: Tabela de Preços Ativos]</span>
-        </div>
-        <li>Captura de tela do formulário do simulador mostrando os valores calculados.</li>
-        <div class="screenshot-placeholder">
-          <span>[Área para inserção de Captura de Tela: Simulação de Preço de Curso/Classe]</span>
-        </div>
-        <li>Captura de tela do modal contendo o serviço ou documento criado.</li>
-        <div class="screenshot-placeholder">
-          <span>[Área para inserção de Captura de Tela: Cadastro de Item de Catálogo]</span>
-        </div>
-        <li>Nome do operador responsável e timestamp local.</li>
+        <li>Captura dos preços guardados.</li>
+        <li>Captura do vencimento definido.</li>
+        <li>Captura do serviço ou documento guardado.</li>
+        <li>Registo da data, hora e operador.</li>
       </ul>
     </div>
 
@@ -468,14 +390,14 @@ tr:nth-child(even) {
       </ul>
     </div>
 
-    <div class="sec-lbl">12 · Revisão e Versão</div>
+    <div class="sec-lbl">12 · Revisão e versão</div>
     <div class="content-block">
       <ul>
-        <li><strong>Última revisão:</strong> 2026-06-28</li>
-        <li><strong>Próxima revisão:</strong> 2026-07-12</li>
-        <li><strong>Mudanças desta versão:</strong> Alinhado com as ações e termos reais da tela de catálogo, preços rápidos e alertas do sistema.</li>
+        <li>Última revisão: 2026-12-31</li>
+        <li>Mudanças desta versão: ecrã único Taxas e propinas; passos e mensagens alinhados com a aplicação.</li>
       </ul>
     </div>
+
   </div>
 
   <div class="footer">

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { requireRoleInSchool } from '@/lib/authz';
+import { lerValor } from '@/lib/financeiro/extracto-bancario';
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
@@ -34,8 +35,8 @@ export async function GET(request: Request) {
       .from('vw_financeiro_extracto_repetidos')
       .select('chave_movimento, data, descricao, referencia, valor, banco, conta, ficheiro', { count: 'exact' })
       .eq('escola_id', a.escolaId);
-    const valor = /^[\d\s.,]+$/.test(q) ? Number(q.replace(/[\s.]/g, '').replace(',', '.')) : NaN;
-    if (Number.isFinite(valor)) query = query.in('valor', [valor, -valor]);
+    const valor = lerValor(q);
+    if (valor !== null) query = query.in('valor', [valor, -valor]);
     else if (q) query = query.ilike('descricao', `%${q.replace(/[\\%_]/g, '\\$&')}%`);
 
     const { data, count, error } = await query

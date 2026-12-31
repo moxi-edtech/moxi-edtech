@@ -2,8 +2,12 @@ import type { Metadata } from 'next'
 import { Manrope, Sora } from 'next/font/google'
 import type { ReactNode } from 'react'
 
+import { CampaignLinks } from './components/landing/CampaignLinks'
+import { GoogleAdsConsent } from './components/landing/GoogleAdsConsent'
 import { SchemaMarkup } from './components/landing/SchemaMarkup'
 
+import { adsBootstrap, adsTagId } from './lib/google-ads'
+import { SITE_URL, publicPages } from './data/seo'
 import './globals.css'
 
 const manrope = Manrope({
@@ -19,46 +23,17 @@ const sora = Sora({
 })
 
 export const metadata: Metadata = {
-  title: 'KLASSE — Gestão Escolar do Futuro',
-  description: 'Propinas controladas. Documentos prontos. Director com visibilidade real.',
-  keywords: [
-    'gestão escolar angola',
-    'sistema escolar angola',
-    'software escolar luanda',
-    'controlo propinas escola angola',
-    'documentos MED angola',
-    'matrícula digital angola',
-  ],
-  openGraph: {
-    title: 'KLASSE — Gestão Escolar do Futuro',
-    description: 'Propinas controladas. Documentos prontos. Director com visibilidade real.',
-    url: 'https://klasse.ao',
-    siteName: 'KLASSE',
-    locale: 'pt_AO',
-    type: 'website',
-    images: [
-      {
-        url: 'https://klasse.ao/og-image.png',
-        width: 1200,
-        height: 630,
-        alt: 'KLASSE — Gestão Escolar para Angola',
-      },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'KLASSE — Gestão Escolar do Futuro',
-    description: 'Propinas controladas. Documentos prontos. Director com visibilidade real.',
-    images: ['https://klasse.ao/og-image.png'],
-  },
-  robots: {
-    index: true,
-    follow: true,
-  },
-  alternates: {
-    canonical: 'https://klasse.ao',
-  },
+  metadataBase: new URL(SITE_URL),
+  title: publicPages['/'].title,
+  description: publicPages['/'].description,
+  robots: { index: true, follow: true },
 }
+
+const adsId = adsTagId(
+  process.env.NEXT_PUBLIC_GOOGLE_ADS_ID,
+  process.env.NEXT_PUBLIC_GOOGLE_ADS_DEMO_LABEL,
+  process.env.NEXT_PUBLIC_GOOGLE_ADS_DIAGNOSIS_LABEL,
+)
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -70,9 +45,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <link rel="icon" href="/logo-klasse.png" type="image/png" />
         <link rel="icon" href="/favicon.ico" sizes="any" />
         <SchemaMarkup />
+        {adsId ? <script dangerouslySetInnerHTML={{ __html: adsBootstrap(adsId) }} /> : null}
       </head>
       <body className={`${manrope.variable} ${sora.variable}`}>
         {children}
+        <CampaignLinks />
+        <GoogleAdsConsent />
       </body>
     </html>
   )

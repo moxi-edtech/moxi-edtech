@@ -52,6 +52,11 @@ export async function GET(req: Request) {
 
     turmasQuery = turmasQuery.eq("session_id", year.id)
 
+    // Operational list only; closed years retain the existing historical lookup.
+    if (year.status === "ACTIVE") {
+      turmasQuery = turmasQuery.or("status_validacao.is.null,status_validacao.neq.arquivado")
+    }
+
     turmasQuery = applyKf2ListInvariants(turmasQuery, {
       defaultLimit: 50,
       order: [{ column: 'nome', ascending: true }],

@@ -401,7 +401,7 @@ async function notificarRascunhosESucesso(params: {
       tipo: "importacao_pendencias_financeiras",
       titulo: `Importação com ${pendenciasFinanceiras} pendências financeiras`,
       mensagem: "Há alunos sem contexto financeiro. Revise preços e turmas ativas.",
-      link_acao: "/financeiro/configuracoes/precos",
+      link_acao: "/financeiro/tabelas-mensalidade",
     });
   }
 }

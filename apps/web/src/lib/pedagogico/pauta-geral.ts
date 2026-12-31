@@ -1,4 +1,4 @@
-import { readMarkedDocumentOffers, loadMarkedDocumentRows, raaDocumentKey } from "@/lib/pedagogico/raa-document-contract"
+import { readMarkedDocumentOffers, loadMarkedDocumentRows, raaDocumentKey, type RaaDocumentBatchScope } from "@/lib/pedagogico/raa-document-contract"
 import { Readable } from "node:stream"
 import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
 import type { SupabaseClient } from "@supabase/supabase-js"
@@ -19,6 +19,7 @@ import type {
 } from "@/lib/pedagogico/pauta-geral-types"
 import { renderPautaGeralPdf } from "@/lib/pedagogico/pauta-pdf"
 import { lerTerritorioEscola } from "@/lib/documentos/escolaTerritorio.server"
+import { previewTermMap, validatePreviewOfferings, type PautaPreviewData } from "@/lib/pedagogico/pauta-preview-projection"
 
 type Client = SupabaseClient<Database>
 
@@ -119,6 +120,8 @@ export async function buildPautaGeralPayload({
   periodoNumero,
   loadSelections,
   markedDocumentClient,
+  markedDocumentBatchScope,
+  conferenceProjection,
 }: {
   supabase: Client
   escolaId: string
@@ -127,6 +130,8 @@ export async function buildPautaGeralPayload({
   loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
   // undefined: interactive authenticated caller; null: batch without a verified actor.
   markedDocumentClient?: Client | null
+  markedDocumentBatchScope?: RaaDocumentBatchScope
+  conferenceProjection?: PautaPreviewData
 }): Promise<PautaGeralPayload> {
   const {
     metadata,
@@ -136,6 +141,7 @@ export async function buildPautaGeralPayload({
     classeId,
     matrizByDisciplina,
     anoLetivoNumero,
+    anoLetivoId,
   } = await buildPautaGeralBase({
     supabase,
     escolaId,
@@ -144,6 +150,7 @@ export async function buildPautaGeralPayload({
   })
   const turmaDisciplinaIds = Array.from(turmaDisciplinaToDisciplina.keys())
   const marked = await readMarkedDocumentOffers(supabase, escolaId, turmaId)
+  if (conferenceProjection) validatePreviewOfferings(conferenceProjection, turmaDisciplinaIds, marked)
   const markedBySubject = new Map<string,string>()
   for (const id of marked) {
     const subject = turmaDisciplinaToDisciplina.get(id)?.id
@@ -151,7 +158,6 @@ export async function buildPautaGeralPayload({
       throw new Error('RAA_DOCUMENT_OFFERING_AMBIGUOUS')
     markedBySubject.set(subject,id)
   }
-  const legacyOfferings = turmaDisciplinaIds.filter(id=>!marked.has(id))
   const modelosPorDisciplina = await resolveModelosPorDisciplina({
     supabase, escolaId, cursoId, classeId, periodoNumero,
     disciplinas: disciplinasBase, turmaDisciplinaToDisciplina, matrizByDisciplina,
@@ -161,36 +167,43 @@ export async function buildPautaGeralPayload({
     componentes: modelosPorDisciplina.get(disciplina.id)!.componentes,
   }))
 
+  let matriculaRows: any[]
+  if (conferenceProjection) matriculaRows = conferenceProjection.roster
+  else {
   let matriculasQuery = supabase
     .from("matriculas")
     .select(
       `
       id,
       numero_chamada,
-      alunos!inner (
+      alunos (
         id,
         nome,
         data_nascimento,
         sexo
       )
-    `
+    `, {count:"exact"}
     )
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId)
+    .eq("ativo", true)
+    .eq("session_id", anoLetivoId)
     .in("status", ACTIVE_MATRICULA_STATUSES)
     .order("numero_chamada", { ascending: true, nullsFirst: false })
 
-  matriculasQuery = applyKf2ListInvariants(matriculasQuery, { defaultLimit: 1000 })
+  matriculasQuery = applyKf2ListInvariants(matriculasQuery, { defaultLimit: 1000,maxLimit:1000,order:[{column:"numero_chamada",ascending:true,nullsFirst:false},{column:"id",ascending:true}] })
 
-  const { data: matriculas, error: matriculasError } = await matriculasQuery
+  const { data: matriculas, error: matriculasError, count: matriculasCount } = await matriculasQuery
   if (matriculasError) throw new Error(matriculasError.message)
 
-  const matriculaRows = (matriculas || []).filter((row: any) => row?.alunos)
+  if(!Array.isArray(matriculas)||!Number.isSafeInteger(matriculasCount)||matriculasCount!==matriculas.length||matriculas.some(row=>!row.alunos)) throw new Error("DOCUMENT_BATCH_ROSTER_SCOPE")
+  matriculaRows = matriculas
+  }
   const matriculaIds = matriculaRows.map((row: any) => row.id)
-  const curricularSelections = loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
+  const curricularSelections = conferenceProjection ? new Map<string,CurricularSelection>() : loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds)
 
-  if (marked.size && matriculaRows.length >= 1000) throw new Error('Turma excede o limite de emissão segura.')
-  const freshRows = await loadMarkedDocumentRows(markedDocumentClient === undefined ? supabase : markedDocumentClient, escolaId, turmaId, [...marked], matriculaIds)
+  if (!conferenceProjection && matriculaRows.length >= 1000) throw new Error('Turma excede o limite de emissão segura.')
+  const freshRows = conferenceProjection ? previewTermMap(conferenceProjection) : await loadMarkedDocumentRows(markedDocumentClient === undefined ? supabase : markedDocumentClient, escolaId, turmaId, [...marked], matriculaIds, markedDocumentBatchScope)
 
   const alunoInfo = new Map<
     string,
@@ -204,7 +217,7 @@ export async function buildPautaGeralPayload({
     alunoInfo.set(aluno.id, {
       numero,
       nome: aluno?.nome ?? "Sem nome",
-      idade: calculateAge(aluno?.data_nascimento ?? null),
+      idade: conferenceProjection ? aluno.idade ?? "-" : calculateAge(aluno?.data_nascimento ?? null),
       sexo: sexoRaw === "F" ? "F" : sexoRaw === "M" ? "M" : "-",
     })
   })
@@ -215,7 +228,13 @@ export async function buildPautaGeralPayload({
   // PT/NPT, isenção e MT apenas com todos os componentes — nunca
   // média parcial nem filtro fixo MAC/NPT.
   const notasPorDisciplina = new Map<string, DocumentGradeRow[]>()
-  if (matriculaIds.length > 0 && legacyOfferings.length > 0) {
+  if (conferenceProjection) {
+    for(const row of conferenceProjection.notes){
+      const subject=turmaDisciplinaToDisciplina.get(row.avaliacoes.turma_disciplina_id);
+      if(!subject) throw new Error("Âmbito inválido das notas da pauta.");
+      const rows=notasPorDisciplina.get(subject.id)??[]; rows.push(row); notasPorDisciplina.set(subject.id,rows);
+    }
+  } else if (matriculaIds.length > 0 && turmaDisciplinaIds.length > 0) {
     // A pauta completa não pode depender do limite implícito de 1.000 linhas
     // do PostgREST: 25 alunos × 8 disciplinas × 6 avaliações já o excede.
     // O join INNER filtra na base, não após a paginação. Ordem estável por PK.
@@ -230,7 +249,8 @@ export async function buildPautaGeralPayload({
         .select("id, valor, is_isento, matricula_id, avaliacoes!inner ( trimestre, tipo, turma_disciplina_id, ano_letivo )")
         .eq("escola_id", escolaId)
         .in("matricula_id", matriculaIds)
-        .in("avaliacoes.turma_disciplina_id", legacyOfferings)
+        .in("avaliacoes.turma_disciplina_id", turmaDisciplinaIds)
+        .eq("avaliacoes.trimestre", periodoNumero)
       if (anoLetivoNumero) notasQuery = notasQuery.eq("avaliacoes.ano_letivo", anoLetivoNumero)
       const { data: notasRows, error: notasError } = await notasQuery
         .order("id", { ascending: true })
@@ -247,6 +267,21 @@ export async function buildPautaGeralPayload({
         notasPorDisciplina.set(disciplina.id, rows)
       }
       if ((notasRows?.length ?? 0) < pageSize) break
+    }
+  }
+  // Only explicit exemptions for the selected term, not blank or zero marks.
+  // The marked RAA reader remains the source of numeric values and MT.
+  const exemptions = new Map<string, Set<string>>()
+  for (const [subject, rows] of notasPorDisciplina) {
+    for (const row of rows) {
+      const a=Array.isArray(row.avaliacoes) ? row.avaliacoes[0] : row.avaliacoes
+      if (row.is_isento!==true || a?.trimestre!==periodoNumero) continue
+      const raw=a.tipo?.trim().toUpperCase()
+      if (!raw) continue
+      const key=row.matricula_id+":"+subject
+      const codes=exemptions.get(key)??new Set<string>()
+      codes.add(raw==="PT"?"NPT":raw)
+      exemptions.set(key,codes)
     }
   }
   const termoPorDisciplina = new Map(
@@ -269,7 +304,7 @@ export async function buildPautaGeralPayload({
     let elegiveis = 0
     disciplinas.forEach((disciplina) => {
       const componentes = modelosPorDisciplina.get(disciplina.id)!.componentes
-      if (!documentSubjectEligible(curricularSelections, enrollmentId, disciplina.id)) {
+      if (!(conferenceProjection ? row.eligible_subjects.includes(disciplina.id) : documentSubjectEligible(curricularSelections, enrollmentId, disciplina.id))) {
         disciplinasNotas[disciplina.id] = {
           mac: "NF", npp: "NF", npt: "NF", mt: "NF",
           componentes: Object.fromEntries(componentes.map((codigo) => [codigo, "NF" as const])),
@@ -277,11 +312,13 @@ export async function buildPautaGeralPayload({
         return
       }
       elegiveis += 1
+      const isentoComponents=[...(exemptions.get(enrollmentId+":"+disciplina.id)??[])].filter(c=>componentes.includes(c))
       const offeringId = markedBySubject.get(disciplina.id)
       if (offeringId) {
         const fresh = freshRows.get(raaDocumentKey(enrollmentId, offeringId, periodoNumero))
         if (!fresh) throw new Error('RAA_DOCUMENT_SCOPE_INCOMPLETE')
         disciplinasNotas[disciplina.id] = {
+          isentoComponents,
           mac: valorOuTraco(fresh.mac), npt: valorOuTraco(fresh.npt), mt: valorOuTraco(fresh.mt),
           componentes: Object.fromEntries(componentes.map((codigo) => [
             codigo,
@@ -292,6 +329,7 @@ export async function buildPautaGeralPayload({
       }
       const term = termoPorDisciplina.get(disciplina.id)!(enrollmentId, periodoNumero as 1 | 2 | 3)
       disciplinasNotas[disciplina.id] = {
+        isentoComponents,
         mac: valorOuTraco(term.mac),
         npp: valorOuTraco(term.npp),
         npt: valorOuTraco(term.npt),
@@ -301,7 +339,7 @@ export async function buildPautaGeralPayload({
         ),
       }
     })
-    if (curricularSelections.size && elegiveis === 0) {
+    if ((conferenceProjection || curricularSelections.size) && elegiveis === 0) {
       throw new Error("Existe uma matrícula sem disciplinas elegíveis.")
     }
     return {
@@ -328,8 +366,8 @@ export async function renderPautaGeralStream(payload: PautaGeralPayload) {
 
 // Geração no servidor com pdf-lib (pauta-pdf): o React-PDF falha no
 // Worker em produção e o processador nativo está desactivado.
-export async function renderPautaGeralBuffer(payload: PautaGeralPayload) {
-  return Buffer.from(await renderPautaGeralPdf(payload))
+export async function renderPautaGeralBuffer(payload: PautaGeralPayload, verification?: import("./pauta-validation").PautaVerification | null) {
+  return Buffer.from(await renderPautaGeralPdf(payload, verification))
 }
 
 export async function buildPautaGeralModeloPayload({
@@ -399,7 +437,7 @@ async function buildPautaGeralBase({
 }) {
   const { data: turma } = await supabase
     .from("turmas")
-    .select("id, nome, curso_id, classe_id, ano_letivo, turno, diretor_turma_id, cursos(nome), classes(nome)")
+    .select("id, nome, curso_id, classe_id, ano_letivo, session_id, turno, diretor_turma_id, cursos(nome), classes(nome)")
     .eq("id", turmaId)
     .eq("escola_id", escolaId)
     .maybeSingle()
@@ -408,7 +446,7 @@ async function buildPautaGeralBase({
     throw new Error("Turma não encontrada")
   }
 
-  if (!turma.curso_id || !turma.classe_id) {
+  if (!turma.curso_id || !turma.classe_id || !turma.session_id) {
     throw new Error("Turma sem curso/classe associada")
   }
 
@@ -419,7 +457,7 @@ async function buildPautaGeralBase({
   const classeNome = (turma as any)?.classes?.nome ?? "—"
 
   const [{ data: escola }, territorio] = await Promise.all([
-    supabase.from("escolas").select("nome").eq("id", escolaId).maybeSingle(),
+    supabase.from("escolas").select("nome,logo_url").eq("id", escolaId).maybeSingle(),
     lerTerritorioEscola(supabase, escolaId),
   ])
 
@@ -444,7 +482,7 @@ async function buildPautaGeralBase({
   const { data: turmaDisciplinas, error: turmaDisciplinasError } = await supabase
     .from("turma_disciplinas")
     .select(
-      "id, curso_matriz_id, curso_matriz(id, escola_id, curso_id, classe_id, curso_curriculo_id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, disciplinas_catalogo(id, nome))"
+      "id, periodos_ativos, curso_matriz_id, curso_matriz(id, escola_id, curso_id, classe_id, curso_curriculo_id, disciplina_id, avaliacao_mode, avaliacao_modelo_id, avaliacao_disciplina_id, disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome))"
     )
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId)
@@ -456,7 +494,8 @@ async function buildPautaGeralBase({
   const { disciplinaMap, turmaDisciplinaToDisciplina, matrizByDisciplina } =
     indexPautaGeralOffers((turmaDisciplinas ?? []) as any[], { escolaId, cursoId, classeId })
 
-  const disciplinas = Array.from(disciplinaMap.values()).sort((a, b) => a.nome.localeCompare(b.nome))
+  const activeSubjects = new Set((turmaDisciplinas??[]).filter(row=>!row.periodos_ativos?.length||row.periodos_ativos.includes(periodoNumero)).map(row=>turmaDisciplinaToDisciplina.get(row.id)?.id))
+  const disciplinas = Array.from(disciplinaMap.values()).map(d=>({...d,avaliadaNoTrimestre:activeSubjects.has(d.id)})).sort((a, b) => a.nome.localeCompare(b.nome))
 
   return {
     metadata: {
@@ -467,6 +506,8 @@ async function buildPautaGeralBase({
       provinciaCodigo: territorio.provinciaCodigo,
       municipioCodigo: territorio.municipioCodigo,
       escola: escola?.nome ?? "",
+      escolaId,
+      logoUrl: escola?.logo_url ?? null,
       anoLectivo: turma.ano_letivo ? String(turma.ano_letivo) : "—",
       turma: turma.nome ?? "Turma",
       curso: cursoNome,
@@ -485,5 +526,6 @@ async function buildPautaGeralBase({
     classeId,
     matrizByDisciplina,
     anoLetivoNumero: turma.ano_letivo ? Number(turma.ano_letivo) : null,
+    anoLetivoId: turma.session_id,
   }
 }

@@ -1,77 +1,16 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { FadeIn } from '../FadeIn'
 
-import {
-  Users,
-  Wallet,
-  BookOpen,
-  ClipboardCheck,
-  CalendarCheck,
-  BarChart3,
-} from 'lucide-react'
-
-import { FadeIn, FadeInStagger } from '../FadeIn'
+import { ProductScenes } from './ProductScenes'
 
 export function ProductSection() {
-  const [isMobile, setIsMobile] = useState(false)
-  const [mobilePage, setMobilePage] = useState(0)
-
-  useEffect(() => {
-    const media = window.matchMedia('(max-width: 900px)')
-    const sync = () => setIsMobile(media.matches)
-    sync()
-    media.addEventListener('change', sync)
-    return () => media.removeEventListener('change', sync)
-  }, [])
-
-  const features = [
-    {
-      title: 'Fecho de caixa com mais controlo',
-      description:
-        'O operador declara primeiro. O sistema confere depois. Mais transparência para cada recebimento.',
-      icon: Wallet,
-    },
-    {
-      title: 'Documentos sem filas',
-      description:
-        'Declarações e documentos emitidos em lote, em segundos, sem repetir o mesmo trabalho na secretaria.',
-      icon: BookOpen,
-    },
-    {
-      title: 'Matrículas sem retrabalho',
-      description:
-        'Matrículas e rematrículas organizadas por turma, com os dados certos desde o primeiro registo.',
-      icon: Users,
-    },
-    {
-      title: 'Atrasos que aparecem cedo',
-      description:
-        'Veja quem está em dívida, organize as prioridades e aja antes que o problema cresça.',
-      icon: CalendarCheck,
-    },
-    {
-      title: 'O professor trabalha onde está',
-      description:
-        'Notas e presenças lançadas no telemóvel, no ritmo da aula e sem depender da secretaria.',
-      icon: ClipboardCheck,
-    },
-    {
-      title: 'Famílias com informação clara',
-      description:
-        'Notas, presenças e situação financeira no mesmo portal, sem mensagens espalhadas.',
-      icon: BarChart3,
-    },
-  ]
-
-  const visibleFeatures = isMobile ? features.slice(mobilePage * 3, mobilePage * 3 + 3) : features
-
   return (
     <section className="features z section-bg section-bg-product section-accent" id="produto">
       <div className="container">
         <FadeIn className="product-intro product-intro--slide">
-          <h2 className="sec-title product-title-main">Gestão académica e financeira</h2>
-          <p className="sec-sub">Organize matrículas, documentos escolares, avaliações e propinas no mesmo sistema.</p>
+          <h2 className="sec-title product-title-main">Gestão escolar, financeira e fiscal</h2>
+          <p className="sec-sub">Matrículas, avaliações, documentos escolares, propinas e facturação electrónica: uma visão integrada para a sua escola.</p>
         </FadeIn>
 
         <FadeIn className="product-film" direction="up">
@@ -99,52 +38,7 @@ export function ProductSection() {
           </div>
         </FadeIn>
 
-        <FadeInStagger className="product-showcase-grid">
-          {visibleFeatures.map((feature, index) => {
-            const Icon = feature.icon
-            const iconVariant = index % 2 === 0 ? 'product-showcase-icon--green' : 'product-showcase-icon--gold'
-
-            return (
-              <FadeIn
-                key={feature.title}
-                direction="up"
-                className="product-showcase-item"
-              >
-                <div className={`product-showcase-icon ${iconVariant}`}>
-                  <Icon aria-hidden="true" />
-                </div>
-                <h3 className="product-showcase-title">{feature.title}</h3>
-                <p className="product-showcase-desc">{feature.description}</p>
-                <span className="product-showcase-accent" />
-              </FadeIn>
-            )
-          })}
-        </FadeInStagger>
-        <div className="product-mobile-pager" role="tablist" aria-label="Páginas de funcionalidades">
-          <button
-            type="button"
-            className={`product-mobile-page${mobilePage === 0 ? ' is-active' : ''}`}
-            onClick={() => setMobilePage(0)}
-            aria-label="Ver funcionalidades 1 a 3"
-          />
-          <button
-            type="button"
-            className={`product-mobile-page${mobilePage === 1 ? ' is-active' : ''}`}
-            onClick={() => setMobilePage(1)}
-            aria-label="Ver funcionalidades 4 a 6"
-          />
-        </div>
-
-        <FadeInStagger className="product-highlight-row">
-          <FadeIn direction="up" className="product-highlight-card">
-            <h3>Conciliacao bancaria assistida</h3>
-            <p>Upload e matching automatico para fechar o ciclo financeiro com menos erro manual.</p>
-          </FadeIn>
-          <FadeIn direction="up" className="product-highlight-card">
-            <h3>Relatorios para a direcao</h3>
-            <p>Visao diaria do academico e financeiro para decisoes rapidas.</p>
-          </FadeIn>
-        </FadeInStagger>
+        <ProductScenes />
       </div>
     </section>
   )

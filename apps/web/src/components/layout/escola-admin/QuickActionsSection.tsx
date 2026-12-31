@@ -1,10 +1,9 @@
 // apps/web/src/components/layout/escola-admin/QuickActionsSection.tsx
 "use client";
 
-import { Suspense, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { ModalShell } from "@/components/ui/ModalShell";
-import { HorarioDataProvider } from "@/components/escola/horarios/HorarioDataProvider";
 import { Button } from "@/components/ui/Button";
 import { PlusCircle, UserPlus, FileText, Megaphone, Calendar, Table2, Wallet, ClipboardCheck } from "lucide-react";
 import type { SetupStatus } from "./setupStatus";
@@ -30,7 +29,6 @@ const PedagogicalGradeEntryModal = dynamic(() => import("@/components/academico/
 const ProvasModal = dynamic(() => import("@/components/provas/ProvasModal"), {ssr:false});
 const RecebimentosWorkspace = dynamic(() => import("@/components/financeiro/FilaValidacaoPagamentos").then(m => m.FilaValidacaoPagamentos), { ssr: false, loading: () => <WorkspaceLoading /> });
 const ScopedHorarioWorkspace = dynamic(() => import("@/components/institutional-access/DirectorTimetableModalWorkspace"), {ssr:false, loading: () => <WorkspaceLoading />});
-const HorarioWorkspace = dynamic(() => import("@/components/escola/horarios/HorarioEditor").then(m => m.HorarioEditor), { ssr: false, loading: () => <WorkspaceLoading /> });
 
 function WorkspaceLoading() {
   return <div role="status" aria-label="A carregar" className="h-40 rounded-xl bg-muted motion-safe:animate-pulse" />;
@@ -57,12 +55,10 @@ export default function QuickActionsSection({
   setupStatus,
   portalBase = "admin",
   academicActions,
-  scopedTimetable = false,
 }: {
   escolaId:    string;
   setupStatus?: SetupStatus;
   academicActions?: AcademicQuickAction[];
-  scopedTimetable?: boolean;
   portalBase?: "admin" | "operacoes";
 }) {
   const { escolaSlug } = useEscolaId();
@@ -232,8 +228,7 @@ export default function QuickActionsSection({
         onClose={closeOperationalModal}
         footer={closeWarning ? <div role="status" className="flex items-center justify-between gap-3 text-sm"><p>Conclua ou cancele a operação aberta antes de fechar.</p><Button type="button" variant="outline" onClick={() => setCloseWarning(false)}>Continuar</Button></div> : undefined}>
         {!academicActions && activeAction?.key === "recebimentos" && <RecebimentosWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} />}
-        {activeAction?.key === "horarios" && portalBase === "operacoes" && <ScopedHorarioWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef} advancedHref={!scopedTimetable?buildPortalHref(escolaParam,"/operacoes/horarios/quadro"):undefined}/>}
-        {activeAction?.key === "horarios" && portalBase !== "operacoes" && !scopedTimetable && <Suspense fallback={<WorkspaceLoading />}><HorarioDataProvider key={escolaId} escolaId={escolaId}><HorarioWorkspace escolaId={escolaId} dashboardModal closeGuardRef={closeGuardRef} /></HorarioDataProvider></Suspense>}
+        {activeAction?.key === "horarios" && <ScopedHorarioWorkspace key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef}/>}
       </ModalShell>
 
       {academicActions && activeAction?.key === "nota" && <PedagogicalGradeEntryModal schoolId={escolaId} onClose={closeOperationalModal} onRestoreFocus={()=>actionTriggerRef.current?.focus({preventScroll:true})}/>}

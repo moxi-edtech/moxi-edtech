@@ -2,21 +2,25 @@
 
 import type { ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
-import { useMemo, useState } from 'react'
-import { FooterSection } from '../components/landing/sections/FooterSection'
+import { useMemo, useState, useEffect } from 'react'
+import { commercialHref } from '../lib/commercial-attribution'
 import { MobileMenu } from '../components/landing/sections/MobileMenu'
 import { Navbar } from '../components/landing/sections/Navbar'
-import { footerLinks, navLinks } from '../data/landing'
+import { SiteFooter } from '../components/landing/sections/SiteFooter'
+import { navLinks } from '../data/landing'
 
 export function SiteShell({ children }: { children: ReactNode }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const pathname = usePathname()
+  const [demoHref,setDemoHref]=useState('/demonstracao')
+  const [diagnosisHref,setDiagnosisHref]=useState('/diagnostico')
+  useEffect(()=>{setDemoHref(commercialHref('/demonstracao',window.location.search));setDiagnosisHref(commercialHref('/diagnostico',window.location.search))},[pathname])
   const isDiagnosisPage = pathname === '/diagnostico'
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'https://app.klasse.ao'
-  const navPrimaryCta = { label: 'Começar agora', href: '/#onboarding' }
+  const navPrimaryCta = { label: 'Solicitar demonstração', href: demoHref }
   const navLinksWithHome = useMemo(
-    () => navLinks.map((link) => ({ ...link, href: link.href.startsWith('#') ? `/${link.href}` : link.href })),
-    []
+    () => navLinks.map((link) => ({ ...link, href: link.href === '/diagnostico' ? diagnosisHref : link.href.startsWith('#') ? `/${link.href}` : link.href })),
+    [diagnosisHref]
   )
 
   return (
@@ -38,7 +42,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
         {children}
       </main>
       <div className="relative z-10 mt-auto">
-        <FooterSection links={footerLinks} />
+        <SiteFooter />
       </div>
     </div>
   )

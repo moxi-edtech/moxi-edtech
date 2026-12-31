@@ -6,7 +6,8 @@ import { useBalcaoDraftForm } from "@/components/secretaria/command-center/Balca
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, Archive, Check, Edit3, ExternalLink, RefreshCw, Save } from "lucide-react";
-import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
+import { useToast } from "@/components/feedback/FeedbackSystem";
+import { useConfirmarNoLugar } from "@/components/ui/ConfirmarNoLugar";
 import { toContextualPortalPath } from "@/lib/navigation";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
 import type { BalcaoActionId } from "@/lib/balcao/action-registry";
@@ -2635,7 +2636,8 @@ export default function AdmissaoWizardClient({
 }) {
   const router = useRouter();
   const { success, error: toastError } = useToast();
-  const confirm = useConfirm();
+  const { pedir, cancelar, painel, aPedir } = useConfirmarNoLugar();
+  useEffect(() => cancelar, [cancelar]);
   const pathname = usePathname();
   const [step, setStep] = useState(1);
   const [candidaturaId, setCandidaturaId] = useState<string | null>(newCandidateOnly ? null : (initialCandidaturaId || null));
@@ -2805,15 +2807,15 @@ export default function AdmissaoWizardClient({
     router.push(next);
   };
 
-  const handleDeleteDraft = async (id: string) => {
+  const handleDeleteDraft = async (id: string, nome?: string | null) => {
     if (!isUuid(id)) return;
-    const ok = await confirm({
-      title: "Excluir rascunho",
-      message: "Tem certeza que deseja apagar este rascunho de admissão? Esta acção não pode ser desfeita.",
-      confirmLabel: "Excluir rascunho",
-      variant: "danger",
-    });
-    if (!ok) return;
+    const ok = await pedir({
+      titulo: nome ? `Apagar o rascunho de ${nome}?` : "Apagar este rascunho?",
+      mensagem: "Não é possível recuperá-lo.",
+      confirmar: "Apagar",
+      perigo: true,
+    }, id);
+    if (ok === null) return;
     try {
       const params = new URLSearchParams({ escolaId });
       const res = await fetch(`/api/secretaria/admissoes/rascunhos?${params.toString()}`, {
@@ -2837,13 +2839,13 @@ export default function AdmissaoWizardClient({
   };
 
   const handleDeleteAllDrafts = async () => {
-    const ok = await confirm({
-      title: "Excluir todos os rascunhos",
-      message: "Tem certeza que deseja apagar todos os rascunhos de admissão guardados no servidor? Esta acção é irreversível.",
-      confirmLabel: "Excluir tudo",
-      variant: "danger",
-    });
-    if (!ok) return;
+    const ok = await pedir({
+      titulo: "Apagar todos os rascunhos?",
+      mensagem: "Não é possível recuperá-los.",
+      confirmar: "Apagar todos",
+      perigo: true,
+    }, "todos");
+    if (ok === null) return;
     try {
       const params = new URLSearchParams({ escolaId });
       const res = await fetch(`/api/secretaria/admissoes/rascunhos?${params.toString()}`, {
@@ -2986,6 +2988,7 @@ export default function AdmissaoWizardClient({
           <button
             type="button"
             onClick={() => {
+              cancelar();
               setShowDrafts((prev) => !prev);
               if (!showDrafts) void loadDrafts();
             }}
@@ -3007,6 +3010,7 @@ export default function AdmissaoWizardClient({
                   </button>
                 )}
               </div>
+              {aPedir("todos") && <div className="mb-2 rounded-lg border border-border p-3">{painel("todos")}</div>}
               {draftsLoading && (
                 <p className="text-xs text-muted-foreground">A carregar rascunhos…</p>
               )}
@@ -3022,7 +3026,8 @@ export default function AdmissaoWizardClient({
                     key={item.id}
                     className="w-full rounded-lg border border-border px-3 py-2 text-xs"
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    {painel(item.id)}
+                    <div className={aPedir(item.id) ? "hidden" : "flex items-start justify-between gap-2"}>
                       <button
                         type="button"
                         onClick={() => handleResume(item.id)}
@@ -3037,7 +3042,7 @@ export default function AdmissaoWizardClient({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeleteDraft(item.id)}
+                        onClick={() => handleDeleteDraft(item.id, item.nome_candidato)}
                         className="text-[10px] font-semibold text-rose-600 hover:text-rose-700"
                       >
                         Limpar

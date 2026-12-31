@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { readEnv } from "@/lib/env";
+import { readEnv } from "./env";
 
 type SessionHandoffPayload = {
   access_token: string;
@@ -58,5 +58,35 @@ export function shouldUseSessionHandoff(destination: string, expectedBase: strin
     return destinationUrl.origin === expectedUrl.origin;
   } catch {
     return false;
+  }
+}
+
+/** Handoff only to the canonical K12 recovery page, never a requested return
+ * target. The existing App handoff installs the authenticated session cookie;
+ * rotation remains enforced by the shared middleware on every protected path.
+ */
+export function buildPasswordRotationHandoffUrl(input: {
+  productBase: string;
+  recoveryPath: string;
+  accessToken?: string;
+  refreshToken?: string;
+}): string | null {
+  if (!input.accessToken || !input.refreshToken || input.recoveryPath !== "/reset-password") {
+    return null;
+  }
+  try {
+    const base = new URL(input.productBase);
+    if (!["http:", "https:"].includes(base.protocol) || base.username || base.password) return null;
+    const destination = new URL(input.recoveryPath, base);
+    if (!shouldUseSessionHandoff(destination.toString(), base.toString())) return null;
+    const handoff = new URL("/api/auth/handoff", base);
+    handoff.searchParams.set("payload", createSessionHandoffPayload({
+      accessToken: input.accessToken,
+      refreshToken: input.refreshToken,
+      destination: destination.toString(),
+    }));
+    return handoff.toString();
+  } catch {
+    return null;
   }
 }

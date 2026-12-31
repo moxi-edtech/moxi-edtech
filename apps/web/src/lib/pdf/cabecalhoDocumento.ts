@@ -122,8 +122,25 @@ export function linhasCabecalhoDocumento(
   // Formato institucional centrado: República, Ministério, Governo
   // Provincial e Administração Municipal (esta só com designação
   // registada) quando a geografia da escola está validada.
+  // Modelo escolar de Benguela/Benguela confirmado pelo Complexo Escolar
+  // Privado Zinga (pauta final 2025/2026) e nomenclatura municipal
+  // documentada no Diário da República, II Série n.º 36, 15-03-2022,
+  // despacho 213/22: https://www.irsea.gov.ao/wp-content/uploads/2022/05/Instrutivo-n%C2%BA-2-22-Revis%C3%B5es-Parciais-das-Tarifas-e-RAR.pdf#page=13
+  // Só o par canónico confirmado pode adoptar estas linhas sectoriais.
+  // Não altera o catálogo de Administração Municipal nem as outras tutelas.
+  const tutelaEducacaoBenguela =
+    porCodigos.provinciaCodigo === "AOBLA16" &&
+    porCodigos.municipioCodigo === "AOBLA1601";
+
   const tutela =
-    dados.tutela === "ministerio"
+    dados.tutela === "ministerio" && tutelaEducacaoBenguela
+      ? [
+          "República de Angola",
+          "Ministério da Educação",
+          "Governo da Província de Benguela",
+          "Direcção Municipal da Educação de Benguela",
+        ]
+      : dados.tutela === "ministerio"
       ? [
           "República de Angola",
           "Ministério da Educação",

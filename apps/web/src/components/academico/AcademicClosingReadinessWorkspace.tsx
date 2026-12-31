@@ -26,7 +26,7 @@ import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { Progress } from "@/components/ui/Progress";
 import { Button } from "@/components/ui/Button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { formatTurmaDisplayName } from "@/utils/formatters";
+import { formatTurmaNomeHumano } from "@/utils/formatters";
 
 interface TurmaItem {
   id: string;
@@ -224,7 +224,7 @@ export default function AcademicClosingReadinessWorkspace({schoolId,academicOnly
   const currentTurmaLabel = useMemo(() => {
     const found = turmas.find((t) => t.id === selectedTurmaId);
     if (!found) return "";
-    return formatTurmaDisplayName({ nome: found.turma_nome, turno: found.turno });
+    return formatTurmaNomeHumano(found);
   }, [turmas, selectedTurmaId]);
 
   // Copy Reminder Message
@@ -297,7 +297,7 @@ export default function AcademicClosingReadinessWorkspace({schoolId,academicOnly
                 ) : (
                   turmas.map((t) => (
                     <option key={t.id} value={t.id}>
-                      {formatTurmaDisplayName({ nome: t.turma_nome, turno: t.turno })}
+                      {formatTurmaNomeHumano(t)}
                     </option>
                   ))
                 )}

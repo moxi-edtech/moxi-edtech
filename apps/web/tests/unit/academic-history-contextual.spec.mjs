@@ -83,7 +83,10 @@ test("Documentos históricos apenas consultam ou descarregam, sem lançar notas"
   assert.match(batch, /isHistoricalYear \? \(/);
   assert.match(batch, /Lista histórica PDF/);
   assert.match(batch, /Ver turma/);
-  assert.match(batch, /disabled=\{historicalGenerationBlocked \|\| \(hasPendencias && !isHistoricalYear\)\}/);
+  assert.match(batch, /const historicalGenerationBlocked = !canIssue \|\| \(isHistoricalYear && tipo !== "certificado"\)/);
+  assert.match(batch, /disabled=\{historicalGenerationBlocked \|\| turma\.alunos\s*===\s*0 \|\| \(hasPendencias && !isHistoricalYear && !allowPendingQuarterly\) \|\| !Number\.isSafeInteger\(turma\.pendencias\) \|\| turma\.pendencias<0\}/);
+  assert.match(batch, /if \(isHistoricalYear && tipo === "certificado"\) return filteredTurmas\.filter\(t\s*=>\s*t\.alunos\s*>\s*0\)/);
+  assert.match(batch, /isHistoricalYear && academicOnly \? <span>Consulta<\/span> : isHistoricalYear \? \(/);
 });
 
 test("Contexto académico e emissão documental respeitam escola explícita do portal", () => {

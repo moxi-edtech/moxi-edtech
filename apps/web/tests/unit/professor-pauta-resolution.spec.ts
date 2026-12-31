@@ -124,7 +124,7 @@ function makeDb(mutate?: (db: FakeDb) => void) {
   db.accessEscolas.add(E1)
   const turma = (id: string, escola = E1) => ({
     id, escola_id: escola, nome: id, curso_id: 'curso-1', classe_id: 'classe-10',
-    ano_letivo: 2026, ano_letivo_id: A1, session_id: A1, status_fecho: null,
+    ano_letivo: 2026, ano_letivo_id: A1, session_id: A1, status_fecho: null, status_validacao: 'ativo',
   })
   db.tables = {
     anos_letivos: [

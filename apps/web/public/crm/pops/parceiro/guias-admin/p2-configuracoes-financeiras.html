@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>KLASSE · POP-P2-01 · Políticas Financeiras de Cobrança (Admin)</title>
+<title>KLASSE · POP-P2-01 · Descontos e atrasos (Admin)</title>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0; -webkit-font-smoothing: antialiased;}
 
@@ -229,19 +229,19 @@ tr:nth-child(even) {
       </div>
       <div class="hd-badge">Procedimento Operacional · POP-P2-01</div>
     </div>
-    <div class="hd-title">Políticas Financeiras <span>de Cobrança</span><br>(Admin).</div>
+    <div class="hd-title">Descontos <span>e atrasos</span><br>(Admin).</div>
     <div class="hd-sub">
-      <strong>Versão:</strong> 1.1.0 &nbsp;·&nbsp; 
-      <strong>Data:</strong> 2026-06-28 &nbsp;·&nbsp; 
-      <strong>Módulo:</strong> Admin da Escola &nbsp;·&nbsp; 
+      <strong>Versão:</strong> 1.2.0 &nbsp;·&nbsp;
+      <strong>Data:</strong> 2026-12-31 &nbsp;·&nbsp;
+      <strong>Módulo:</strong> Admin da Escola &nbsp;·&nbsp;
       <strong>Perfil Principal:</strong> admin_escola
     </div>
   </div>
 
   <div class="body">
-    <div class="sec-lbl">01 · Objetivo</div>
+    <div class="sec-lbl">01 · Objectivo</div>
     <div class="content-block">
-      <p>Padronizar a definição e publicação das políticas financeiras globais da escola, abrangendo data de vencimento padrão, multas por atraso, juros diários (mora) e restrição/bloqueio automático de inadimplentes.</p>
+      <p>Definir a multa e os juros por atraso, o bloqueio do portal do aluno e o desconto para irmãos.</p>
     </div>
 
     <div class="sec-lbl">02 · Quando usar</div>
@@ -265,163 +265,127 @@ tr:nth-child(even) {
     <div class="sec-lbl">04 · Pré-condições</div>
     <div class="content-block">
       <ul>
-        <li>Acesso ao menu de <code>Admin &gt; Configurações &gt; Financeiro</code>.</li>
-        <li>Escola correta selecionada no contexto de administração.</li>
-        <li>Alinhamento prévio com a direção financeira sobre percentuais de juros, multas e políticas de bloqueio.</li>
+        <li>Acesso a <code>Financeiro &gt; Taxas e propinas &gt; Descontos e atrasos</code>.</li>
+        <li>Escola correcta seleccionada.</li>
+        <li>Percentagens e regra de bloqueio aprovadas pela direcção.</li>
       </ul>
     </div>
 
-    <div class="sec-lbl">04.1 · Estado Fiel ao Código</div>
+    <div class="sec-lbl">04.1 · Estado fiel ao código</div>
     <div class="content-block">
       <ul>
-        <li>Validado contra <code>apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/financeiro/page.tsx</code>.</li>
-        <li>A página exibe o título <strong>Financeiro · Políticas de Cobrança</strong> e carrega dados em tempo real via <code>GET /api/escola/{escola}/admin/configuracoes/financeiro</code> desabilitando cache (<code>cache: no-store</code>).</li>
-        <li>A interface expõe os blocos operacionais: <strong>Regras de Cobrança</strong>, <strong>Restrição Automática</strong> e um card informativo direcionando a <code>Mensalidades & Emolumentos</code>.</li>
-        <li>A ação de salvar consome a API de gravação e executa na sequência o commit transacional de setup (<code>POST /api/escola/{escola}/admin/setup/commit</code>) usando controle de idempotência (<code>Idempotency-Key</code>).</li>
-        <li>Mensagens do sistema na gravação:
+        <li>Validado contra <code>apps/web/src/components/financeiro/DescontosAtrasosClient.tsx</code>.</li>
+        <li>A secção fica em <code>Taxas e propinas</code>, ao lado de <code>Propinas e matrículas</code> e <code>Serviços e documentos</code>. Tem os blocos <strong>Atrasos</strong>, <strong>Desconto para irmãos</strong> e <strong>Famílias</strong>.</li>
+        <li>O dia de vencimento não se define aqui: fica em <code>Propinas e matrículas &gt; Regras de cobrança</code>.</li>
+        <li>Os endereços antigos da configuração financeira abrem esta secção.</li>
+        <li>Mensagens ao guardar:
           <ul>
-            <li>Toast flutuante inicial: <code>Aplicando regras financeiras...</code></li>
-            <li>Sucesso: <code>Política financeira atualizada.</code></li>
-            <li>Erro: <code>Erro ao salvar regras.</code></li>
+            <li>Em curso: <code>A guardar…</code></li>
+            <li>Sucesso: <code>Descontos e atrasos guardados.</code></li>
+            <li>Erro: a mensagem devolvida pelo sistema ou <code>Erro ao guardar regras.</code></li>
           </ul>
         </li>
       </ul>
     </div>
 
-    <div class="sec-lbl">05 · Procedimento A · Carregar configuração atual</div>
+    <div class="sec-lbl">05 · Procedimento A · Abrir a configuração actual</div>
     <div class="content-block">
       <ol>
-        <li>Navegar até o menu de <strong>Admin &gt; Configurações &gt; Financeiro</strong>.</li>
-        <li>Confirmar o título da página: <strong>Financeiro · Políticas de Cobrança</strong>.</li>
-        <li>Aguardar que o formulário seja preenchido por completo (sem a mensagem de feedback <code>Carregando dados financeiros...</code>).
-          <img class="step-print" src="../../Admin/prints/p2-financeiro-politicas-cobranca.png" alt="Interface Financeiro - Políticas de Cobrança">
-        </li>
-        <li>Revisar com atenção as regras correntes antes de realizar qualquer modificação nos campos.</li>
+        <li>Abrir <strong>Financeiro &gt; Taxas e propinas</strong>.</li>
+        <li>Escolher <strong>Descontos e atrasos</strong>.</li>
+        <li>Esperar que os valores apareçam e revê-los antes de alterar.</li>
       </ol>
     </div>
 
-    <div class="sec-lbl">06 · Procedimento B · Ajustar regras de cobrança</div>
+    <div class="sec-lbl">06 · Procedimento B · Multa, juros e desconto</div>
     <div class="content-block">
       <ol>
-        <li>No bloco <strong>Regras de Cobrança</strong>, atualizar as variáveis financeiras:
+        <li>No bloco <strong>Atrasos</strong>, indicar:
           <ul>
-            <li><code>Dia de Vencimento Padrão</code> (selecionar uma das opções: 1, 5, 10, 15, 20, 25, 30).</li>
-            <li><code>Multa por Atraso (%)</code> (informar a porcentagem simples).</li>
-            <li><code>Juros Diários (Mora)</code> (configurar a fração percentual de juros diários).</li>
+            <li><code>Multa por atraso</code>: percentagem geral da escola, cobrada uma vez.</li>
+            <li><code>Juros por dia</code>: percentagem somada em cada dia de atraso.</li>
           </ul>
         </li>
-        <li>Confirmar se os percentuais preenchidos estão corretos e alinhados com o contrato do ano corrente.</li>
-      </ol>
-    </div>
-
-    <div class="sec-lbl">07 · Procedimento C · Definir política de inadimplência</div>
-    <div class="content-block">
-      <ol>
-        <li>No bloco <strong>Restrição Automática</strong>, posicionar o toggle de <code>bloquear inadimplentes</code> na posição desejada (Ativo / Inativo).
-          <img class="step-print" src="../../Admin/prints/p2-financeiro-restricao-automatica.png" alt="Bloco de Restrição Automática">
+        <li>No bloco <strong>Desconto para irmãos</strong>, indicar a percentagem para:
+          <ul>
+            <li><code>2 filhos</code></li>
+            <li><code>3 ou mais filhos</code></li>
+          </ul>
         </li>
-        <li>Quando o bloqueio for ativado, orientar os operadores e secretaria de que alunos com mais de 30 dias de atraso financeiro terão acesso restrito a funcionalidades selecionadas no portal do aluno.</li>
-        <li>Garantir que a ativação da restrição automática possui respaldo nas políticas internas contratuais da instituição.</li>
+        <li>Confirmar que os valores estão de acordo com o contrato da escola.</li>
       </ol>
     </div>
 
-    <div class="sec-lbl">08 · Procedimento D · Salvar e publicar</div>
+    <div class="sec-lbl">07 · Procedimento C · Bloqueio e famílias</div>
     <div class="content-block">
       <ol>
-        <li>Clicar no botão <strong>Salvar</strong> na interface do formulário financeiro.</li>
-        <li>Validar a exibição da mensagem de sincronização: <code>Aplicando regras financeiras...</code>.</li>
-        <li>Confirmar a conclusão do processo pelo toast final de sucesso: <code>Política financeira atualizada.</code>.</li>
-        <li>Para assegurar a gravação, atualizar a página manualmente e confirmar se os novos valores permanecem preenchidos nos campos.</li>
+        <li>Para restringir o acesso, marcar <code>Bloquear o portal do aluno após 30 dias de atraso</code> e avisar a secretaria.</li>
+        <li>No bloco <strong>Famílias</strong>, clicar em <strong>Associar aluno</strong>. Só os irmãos associados recebem o desconto.</li>
+        <li>Pesquisar pelo nome do aluno, ou pelo nome ou telefone do encarregado, e seleccionar o aluno.</li>
+        <li>Escolher uma família existente ou <code>Nova família</code>. Se aparecerem possíveis irmãos, conferir o parentesco antes de os incluir.</li>
+        <li>Marcar a confirmação e clicar em <strong>Associar</strong>.</li>
+        <li>Para retirar um aluno, clicar em <strong>Remover</strong> e confirmar. O desconto é recalculado.</li>
+      </ol>
+    </div>
+
+    <div class="sec-lbl">08 · Procedimento D · Guardar</div>
+    <div class="content-block">
+      <ol>
+        <li>Rever o quadro <code>O que muda ao guardar</code>.</li>
+        <li>Se a mudança aumentar encargos ou restringir o acesso, marcar a confirmação.</li>
+        <li>Clicar em <strong>Guardar</strong> e esperar por <code>Descontos e atrasos guardados.</code></li>
+        <li>Reabrir a secção e confirmar que os valores ficaram.</li>
       </ol>
     </div>
 
     <div class="sec-lbl">09 · Resultado esperado</div>
     <div class="content-block">
       <ul>
-        <li>Configurações financeiras de juros, multas e vencimento atualizadas com sucesso no banco de dados.</li>
-        <li>Políticas de restrição de acesso por inadimplência aplicadas conforme diretriz estabelecida.</li>
-        <li>Conclusão do commit do setup sem gerar incidentes.</li>
+        <li>Multa, juros, bloqueio e descontos guardados.</li>
+        <li>Irmãos associados à família certa.</li>
+        <li>Pagamentos já registados sem alteração. As propinas por pagar podem ser recalculadas.</li>
       </ul>
     </div>
 
-    <div class="sec-lbl">10 · Erros comuns e correção</div>
+    <div class="sec-lbl">10 · Erros comuns e correcção</div>
     <div class="content-block">
       <table>
-        <thead>
-          <tr>
-            <th>Erro Observado</th>
-            <th>Causa Provável</th>
-            <th>Correção Imediata</th>
-            <th>Escalar Quando</th>
-          </tr>
-        </thead>
+        <thead><tr><th>Erro observado</th><th>Causa provável</th><th>Correcção imediata</th><th>Escalar quando</th></tr></thead>
         <tbody>
-          <tr>
-            <td>Erro ao salvar regras.</td>
-            <td>Falha interna na requisição de gravação ou na etapa de commit do setup no backend</td>
-            <td>Verificar conexões locais, reexecutar o clique de salvamento e aguardar o toast</td>
-            <td>Caso o erro de salvamento ocorra consecutivamente por mais de 3 tentativas</td>
-          </tr>
-          <tr>
-            <td>Endpoint financeiro indisponível</td>
-            <td>Incompatibilidade temporária de comunicação com o microsserviço de finanças</td>
-            <td>Recarregar a página e tentar novamente após 2 minutos</td>
-            <td>Caso o erro de indisponibilidade de rota persista após nova autenticação</td>
-          </tr>
-          <tr>
-            <td>Valores voltam ao padrão após refresh</td>
-            <td>O commit final transacional falhou, resultando em rollback da gravação</td>
-            <td>Reexecutar a gravação e certificar-se de aguardar o toast de sucesso completa</td>
-            <td>Caso os dados cadastrados não fixem na tela após atualização forçada</td>
-          </tr>
+          <tr><td><code>Erro ao guardar regras.</code></td><td>Falha ao gravar ou ao concluir a configuração</td><td>Repetir e verificar a ligação</td><td>O erro repetir</td></tr>
+          <tr><td>O botão <strong>Guardar</strong> não fica disponível</td><td>Nada mudou, um valor não é válido ou falta a confirmação</td><td>Rever os valores e marcar a confirmação</td><td>Continuar indisponível com tudo preenchido</td></tr>
+          <tr><td>Os valores não carregam</td><td>Serviço indisponível</td><td>Clicar em <code>Tentar novamente</code></td><td>O erro continuar</td></tr>
         </tbody>
       </table>
     </div>
 
-    <div class="sec-lbl">11 · Evidências Obrigatórias</div>
+    <div class="sec-lbl">11 · Evidências obrigatórias</div>
     <div class="content-block">
       <ul>
-        <li>Captura de tela das regras de cobrança preenchidas e salvas (vencimento, multa, juros).</li>
-        <div class="screenshot-placeholder">
-          <span>[Área para inserção de Captura de Tela: Painel Financeiro Homologado]</span>
-        </div>
-        <li>Captura de tela exibindo o estado do toggle de inadimplência (Ativo / Inativo).</li>
-        <div class="screenshot-placeholder">
-          <span>[Área para inserção de Captura de Tela: Toggle de Restrição Automática]</span>
-        </div>
-        <li>Dados do operador responsável e timestamp da ação.</li>
+        <li>Captura das percentagens guardadas.</li>
+        <li>Captura da opção de bloqueio do portal.</li>
+        <li>Registo da data, hora e operador.</li>
       </ul>
     </div>
 
-    <div class="sec-lbl">12 · Referência Técnica (Fiel ao Código)</div>
+    <div class="sec-lbl">12 · Referência técnica (fiel ao código)</div>
     <div class="content-block">
       <ul>
-        <li><strong>Carregamento Inicial:</strong>
-          <ul>
-            <li><code>GET /api/escola/{escola}/admin/configuracoes/financeiro</code> (Com controle <code>cache: no-store</code>)</li>
-          </ul>
-        </li>
-        <li style="margin-top: 10px;"><strong>Salvamento das Regras:</strong>
-          <ul>
-            <li><code>POST /api/escola/{escola}/admin/configuracoes/financeiro</code></li>
-          </ul>
-        </li>
-        <li style="margin-top: 10px;"><strong>Commit de Configurações:</strong>
-          <ul>
-            <li><code>POST /api/escola/{escola}/admin/setup/commit</code> (Com envio obrigatório de <code>Idempotency-Key</code> no header)</li>
-          </ul>
-        </li>
+        <li>Ler: <code>GET /api/escola/{escola}/admin/configuracoes/financeiro</code> (<code>cache: no-store</code>)</li>
+        <li>Guardar: <code>POST /api/escola/{escola}/admin/configuracoes/financeiro</code></li>
+        <li>Concluir: <code>POST /api/escola/{escola}/admin/setup/commit</code> com <code>Idempotency-Key</code></li>
+        <li>Famílias: <code>/api/escola/{escola}/admin/financeiro/agregados-familiares</code></li>
       </ul>
     </div>
 
-    <div class="sec-lbl">13 · Revisão e Versão</div>
+    <div class="sec-lbl">13 · Revisão e versão</div>
     <div class="content-block">
       <ul>
-        <li><strong>Última revisão:</strong> 2026-06-28</li>
-        <li><strong>Próxima revisão:</strong> 2026-07-12</li>
-        <li><strong>Mudanças desta versão:</strong> Validado contra código fonte real e documentados blocos, mensagens de toast e endpoints reais.</li>
+        <li>Última revisão: 2026-12-31</li>
+        <li>Mudanças desta versão: a página separada de políticas foi eliminada; a configuração passou para Taxas e propinas.</li>
       </ul>
     </div>
+
   </div>
 
   <div class="footer">

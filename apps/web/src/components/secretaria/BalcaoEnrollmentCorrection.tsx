@@ -29,6 +29,7 @@ type Impact = {
   requer_confirmacao_historico: boolean;
   requer_conciliacao_academica: boolean;
   vagas_restantes: number;
+  course_reconciliation?: {revision:string;session_id:string;equivalent_count:number;history_only_count:number;finance_count:number;conclusions_count:number;grades:{discipline_name:string;component:string;disposition:string}[]};
 };
 
 const endpoint = (id: string) =>
@@ -104,6 +105,15 @@ export function BalcaoEnrollmentCorrection({
         const body = await res.json().catch(() => ({}));
         if (!res.ok || typeof body.allow !== "boolean")
           throw new Error(body.error || "Não foi possível verificar a alteração.");
+        const from=options.items.find(item=>item.id===options.turma_atual_id);
+        const to=options.items.find(item=>item.id===selected);
+        if(body.requer_conciliacao_academica===true && from?.curso_id && to?.curso_id &&
+          from.curso_id!==to.curso_id && from.classe_num!=null && from.classe_num===to.classe_num){
+          const reviewed=await fetch(url+"&reconcile_course=1",{cache:"no-store",signal:controller.signal});
+          const plan=await reviewed.json().catch(()=>({}));
+          if(reviewed.ok && typeof plan.allow==="boolean" && plan.course_reconciliation?.session_id===anoLetivoId)
+            return plan as Impact;
+        }
         return body as Impact;
       })
       .then((data) => { if (!controller.signal.aborted) setImpact(data); })
@@ -113,7 +123,7 @@ export function BalcaoEnrollmentCorrection({
       })
       .finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
-  }, [open, selected, options, matriculaId]);
+  }, [open, selected, options, matriculaId, anoLetivoId]);
 
   const current = options?.items.find((item) => item.id === options.turma_atual_id);
   const target = options?.items.find((item) => item.id === selected);
@@ -137,6 +147,7 @@ export function BalcaoEnrollmentCorrection({
           ano_letivo_id: anoLetivoId,
           motivo: motivo.trim(),
           confirmar_historico: confirmHistory,
+          ...(impact?.course_reconciliation ? {course_transfer_revision:impact.course_reconciliation.revision} : {}),
         }),
       });
       const body = await response.json().catch(() => ({}));
@@ -205,12 +216,24 @@ export function BalcaoEnrollmentCorrection({
           {impact?.avisos?.map((item) => (
             <p key={item} className="text-xs text-muted-foreground">{item}</p>
           ))}
+          {impact?.course_reconciliation && (
+            <div className="space-y-2 rounded-lg border border-border bg-background p-3 text-xs" role="status">
+              <p className="font-semibold text-foreground">Mudança de curso com avaliações</p>
+              <p>{impact.course_reconciliation.equivalent_count} avaliações aproveitadas · {impact.course_reconciliation.history_only_count} no histórico</p>
+              <p>{impact.course_reconciliation.finance_count} mensalidades preservadas · {impact.course_reconciliation.conclusions_count} mini-pautas a revalidar</p>
+              <ul className="space-y-1">
+                {Array.from(new Map(impact.course_reconciliation.grades.map(g=>[
+                  g.discipline_name+" "+g.disposition,g
+                ])).values()).map(g=><li key={g.discipline_name+g.disposition}>{g.discipline_name}: {g.disposition==="equivalent"?"Aproveitar":g.disposition==="history_only"?"Preservar no histórico":"Requer revisão"}</li>)}
+              </ul>
+            </div>
+          )}
           {impact?.requer_confirmacao_historico && (
             <label className="flex items-start gap-2 text-xs text-foreground">
               <input type="checkbox" checked={confirmHistory}
                 onChange={(event) => setConfirmHistory(event.target.checked)}
                 disabled={saving} className="mt-0.5 accent-amber" />
-              Preservar os pagamentos e documentos já registados
+              {impact.course_reconciliation ? "Aproveitar as avaliações equivalentes, preservar o histórico e manter as mensalidades" : "Preservar os pagamentos e documentos já registados"}
             </label>
           )}
           {target && (
@@ -225,7 +248,7 @@ export function BalcaoEnrollmentCorrection({
           <button type="button" onClick={() => void save()} disabled={!ready}
             className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-amber px-4 py-2 text-xs font-semibold text-white hover:brightness-95 disabled:opacity-50">
             <Check className="h-4 w-4" aria-hidden="true" />
-            {saving ? "A guardar…" : "Confirmar correção"}
+            {saving ? "A guardar…" : impact?.course_reconciliation ? "Confirmar mudança de curso" : "Confirmar correção"}
           </button>
         </section>
       )}

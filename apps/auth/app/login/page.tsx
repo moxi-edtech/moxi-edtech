@@ -1,6 +1,7 @@
 "use client";
 import { motion } from "framer-motion";
 import LoginForm from "./LoginForm";
+import { isPautaNotesTarget } from "@/lib/resolveTenantRoute";
 import { use, Suspense } from "react";
 
 type SearchParams = Promise<{ redirect?: string }>;
@@ -8,6 +9,15 @@ type SearchParams = Promise<{ redirect?: string }>;
 function LoginContent({ searchParams }: { searchParams: SearchParams }) {
   const params = use(searchParams);
   const redirectTo = normalizeReturnTo(params.redirect);
+  let pautaNotes=false;
+  try { pautaNotes=isPautaNotesTarget(new URL(redirectTo || "/", "https://app.klasse.ao")); } catch { /* Keep the normal login. */ }
+  if(pautaNotes) return (
+    <main className="grid min-h-[100svh] place-items-center bg-[#073b2c] px-4 py-6 md:bg-white">
+      <section className="w-full max-w-[380px]">
+        <LoginForm redirectTo={redirectTo} pautaNotes />
+      </section>
+    </main>
+  );
 
   return (
     <div className="relative min-h-[100svh] w-full overflow-x-hidden overflow-y-auto bg-[#073b2c]">

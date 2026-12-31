@@ -538,3 +538,6 @@ async function main(){
  }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error("Joint QA stopped: "+(e instanceof QA?e.code:"SAFE_STOP_TRANSPORT_OR_UI"));process.exitCode=1;});
+
+// Reuse the existing narrow authenticated fixture setup; the one-shot scenario remains unchanged.
+export { StageRead, browserSession, closeBrowserSession, createClass, versions };

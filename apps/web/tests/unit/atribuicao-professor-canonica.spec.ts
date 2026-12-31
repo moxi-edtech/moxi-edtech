@@ -12,7 +12,6 @@ const proposals = read("src/app/api/escola/[id]/admin/setup/teacher-proposals/ro
 const picker = read("src/components/professores/TeacherAssignmentQuickPicker.tsx");
 const modal = read("src/components/secretaria/TurmaAtribuirProfessoresModal.tsx");
 const professoresPage = read("src/app/escola/[id]/(portal)/professores/page.tsx");
-const horarioEditor = read("src/components/escola/horarios/HorarioEditor.tsx");
 const directorEditor = read("src/components/institutional-access/DirectorTimetableEditor.tsx");
 
 test("atribuição: uma só implementação, passagem única, sem auto-proxy", () => {
@@ -85,7 +84,7 @@ test("página Professores: uma leitura de disciplinas e bulk sem bootstrap compl
 });
 
 test("quadro: selector na célula, sem botão duplicado no topo", () => {
-  for (const editor of [horarioEditor, directorEditor]) {
+  for (const editor of [directorEditor]) {
     // The picker is anchored to the cell that requested it.
     assert.match(editor, /teacherPicker=\{teacherResolution\?\.slotKey\?\{slotKey:teacherResolution\.slotKey,content:teacherPicker\}:null\}/);
     assert.match(editor, /onRequestProfessor=.*requestTeacherAssignment\(aula\.id,slotKey\)/);

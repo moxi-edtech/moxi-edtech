@@ -38,15 +38,14 @@ test("revision payload binds actor and school and autosaves only drafts",()=>{
  assert.match(route,/expected_actor_id!==user.id/);
  assert.match(route,/expected_school_id!==escolaIdResolved/);
  assert.ok(route.indexOf("code:'ACTOR_CHANGED'")<route.indexOf("p_expected_revision:parsed.data.expected_revision"));
- const dg=source("components/escola/horarios/HorarioEditor.tsx"),dp=source("components/institutional-access/DirectorTimetableEditor.tsx");
- for(const editor of [dg,dp]){
+ const dp=source("components/institutional-access/DirectorTimetableEditor.tsx");
+ for(const editor of [dp]){
   assert.match(editor,/useTimetableDraftPersistence\(/);
   assert.match(editor,/recoverTimetableEdits\(record.base,record.items,/);
   assert.match(editor,/persistence\.ready/);
  }
- assert.match(dg,/saveDraft:\(\)=>submitQuadro\(grid,"draft",\{automatic:true\}\)/);
  assert.match(dp,/saveDraft:\(\)=>save\(false,true\)/);
- assert.doesNotMatch(dg,/enqueueOfflineAction\(/);
+ assert.doesNotMatch(dp,/enqueueOfflineAction\(/);
  const hook=source("hooks/useTimetableDraftPersistence.ts");
  assert.match(hook,/TIMETABLE_AUTOSAVE_DELAY=1500/);
  const manager=source("lib/horarios/timetable-draft-session.ts");

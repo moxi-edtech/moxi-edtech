@@ -72,6 +72,14 @@ const nextConfig = {
         destination: "/escola/:id/operacoes/academico/:path*",
         permanent: false,
       },
+      // Um só ecrã de preços e regras: os endereços antigos abrem Taxas e propinas.
+      ...["admin", "operacoes"].flatMap((portal) => [
+        { source: `/escola/:id/${portal}/configuracoes/financeiro`, destination: "/escola/:id/operacoes/financeiro/tabelas-mensalidade?view=descontos", permanent: false },
+        { source: `/escola/:id/${portal}/configuracoes/mensalidades`, destination: "/escola/:id/operacoes/financeiro/tabelas-mensalidade", permanent: false },
+      ]),
+      { source: "/escola/:id/financeiro/configuracoes/precos", destination: "/escola/:id/financeiro/tabelas-mensalidade", permanent: false },
+      { source: "/escola/:id/operacoes/financeiro/configuracoes/precos", destination: "/escola/:id/operacoes/financeiro/tabelas-mensalidade", permanent: false },
+      { source: "/financeiro/configuracoes/precos", destination: "/financeiro/tabelas-mensalidade", permanent: false },
       { source: "/escola/:id/admin/relatorios", destination: "/escola/:id/operacoes/relatorios", permanent: false },
       ...[
         "alunos",

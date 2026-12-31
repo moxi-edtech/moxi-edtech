@@ -15,6 +15,7 @@ type Props = {
   /** novo: apenas para estilos básicos */
   variant?: 'ghost' | 'solid'
   size?: 'sm' | 'md' | 'lg'
+  confirmMessage?: string
 }
 
 export default function SignOutButton({
@@ -24,6 +25,7 @@ export default function SignOutButton({
   redirectTo = '/',
   variant = 'ghost',
   size = 'sm',
+  confirmMessage,
 }: Props) {
   const supabase = createClient()
   const [loading, setLoading] = useState(false)
@@ -44,6 +46,7 @@ export default function SignOutButton({
     try {
       setLoading(true)
       setLogoutError(false)
+      if (confirmMessage && !window.confirm(confirmMessage)) return
       // Logging out intentionally clears shared-device data. Never imply that
       // a local-only timetable can be recovered after this explicit purge.
       const pending=await Promise.all([hasPendingTimetableDrafts(),hasPendingAttendanceWork()]).then(results=>results.some(Boolean)).catch(()=>true)

@@ -1,0 +1,49 @@
+/* O <main> das páginas internas já traz um espaço largo no topo; aqui o painel sobe para perto do menu. */
+.page { margin-top: clamp(-64px, -4vw, -16px); color: var(--t1); }
+
+.scene { display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr); align-items: center; overflow: hidden; border-radius: 12px; }
+.copy { position: relative; z-index: 2; padding: clamp(32px, 4.6vw, 60px); padding-right: 0; }
+.copy h1, .copy h2 { font-family: var(--font-sora), sans-serif; font-weight: 800; letter-spacing: -.025em; text-wrap: balance; }
+.copy h1 { font-size: clamp(32px, 3.7vw, 50px); line-height: 1.08; }
+.copy h2 { font-size: clamp(28px, 3vw, 40px); line-height: 1.1; }
+.copy p { max-width: 42ch; margin-top: 18px; font-size: clamp(16px, 1.3vw, 18px); font-weight: 500; line-height: 1.55; }
+.copy p strong { display: block; margin-bottom: 8px; font-size: 1.2em; font-weight: 800; line-height: 1.35; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+
+/* O fundo de cada cena tem a cor do painel, por isso não há moldura à volta da imagem. */
+.media { position: relative; }
+.media img, .media video { display: block; width: 100%; height: auto; }
+/* Os aparelhos saem pela base do painel; a impressora entra pelo topo. */
+.dark .media { align-self: end; }
+.light .media { align-self: start; }
+.dark { background: var(--dk); color: var(--s1); }
+.fiscal { background: #0C2D24; color: var(--s1); }
+.gold { background: #FFB41C; }
+.light { background: #DFEEE3; }
+.dark .copy p, .fiscal .copy p { color: rgba(255, 253, 247, .86); }
+.dark .copy p strong, .fiscal .copy p strong { color: var(--gold-light); }
+.dark .actions :global(.btn-p), .fiscal .actions :global(.btn-p) { background: var(--gold); color: var(--t1); }
+.dark .actions :global(.btn-s), .fiscal .actions :global(.btn-s) { border-color: rgba(255, 253, 247, .5); background: transparent; color: var(--s1); }
+.gold .actions :global(.btn-s) { border-color: var(--t1); background: transparent; color: var(--t1); }
+.dark .media, .gold .media, .light .media { -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%); mask-image: linear-gradient(90deg, transparent, #000 9%); }
+.scene a:focus-visible, .replay:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+.replay { position: absolute; right: 16px; bottom: 16px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 7px; background: var(--s1); color: var(--t1); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.note { margin-top: 12px; font-size: 14px; color: var(--t2); }
+
+.section { margin-top: clamp(56px, 8vw, 104px); }
+.section > h2 { max-width: 20ch; font-family: var(--font-sora), sans-serif; font-size: clamp(28px, 3.4vw, 44px); font-weight: 800; line-height: 1.1; letter-spacing: -.025em; text-wrap: balance; }
+.rows { margin-top: clamp(24px, 3vw, 40px); list-style: none; border-top: 1px solid var(--bd); }
+.rows li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 6px clamp(32px, 6vw, 88px); padding: clamp(20px, 2.2vw, 30px) 0; border-bottom: 1px solid var(--bd); }
+.rows h3 { font-family: var(--font-sora), sans-serif; font-size: clamp(20px, 1.9vw, 25px); font-weight: 700; line-height: 1.25; letter-spacing: -.01em; }
+.rows p, .text p { max-width: 58ch; font-size: 17px; font-weight: 500; line-height: 1.6; color: var(--t2); }
+.rows a, .text p a { color: var(--g); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.text { margin-top: 18px; }
+.text p + p { margin-top: 14px; }
+
+@media (max-width: 900px) {
+  .scene { grid-template-columns: minmax(0, 1fr); }
+  .copy { padding: 32px 24px 12px; }
+  .dark .media, .gold .media, .light .media { -webkit-mask-image: linear-gradient(transparent, #000 9%); mask-image: linear-gradient(transparent, #000 9%); }
+  .replay { position: static; margin: 0 24px 24px; }
+  .rows li { grid-template-columns: minmax(0, 1fr); }
+}

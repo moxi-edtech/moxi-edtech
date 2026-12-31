@@ -24,7 +24,7 @@ test("portal do aluno mostra bolsa SSOT e nunca transforma isento em pendente", 
 });
 
 test("isenções são créditos, não pagamentos e não criam recibos artificiais", () => {
-  assert.match(apiAluno, /m\.referencia_tabela === "pagamentos"/);
+  assert.match(apiAluno, /totalPagoReal = totalPagoNoLivro\(ledgerMovimentos\)/);
   assert.match(apiAluno, /total_pago: totalPagoReal/);
   assert.match(portal, /Sem novo recibo de pagamento/);
   assert.match(portal, /item\.recibo_id/);
@@ -81,7 +81,7 @@ test("bolsa percentual: barra e campo exacto partilham estado; a RPC calcula o v
   assert.match(gestao, /aria-valuetext=/);
   assert.match(gestao, /onChange=\{e => setPercentagem\(e.target.value\)\}/);
   assert.match(gestao, /percentagem: taxa/);
-  assert.match(gestao, /O valor definitivo é calculado e validado no servidor/);
+  assert.match(gestao, /Valores estimados; o final aparece ao confirmar/);
   assert.match(apiGestao, /klasse_definir_bolsa_parcial/);
   assert.match(apiGestao, /p_percentagem: parsed.data.percentagem/);
 });

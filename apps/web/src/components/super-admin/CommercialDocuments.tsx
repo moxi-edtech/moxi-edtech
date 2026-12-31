@@ -30,16 +30,18 @@ export default function CommercialDocuments({leadId,onChanged,onEditing,onBusy}:
  const root=useRef<HTMLElement>(null),lock=useRef(false),draft=useRef(false),generation=useRef(0),refreshing=useRef(false);
  useWorkspaceGuard("crm-documents",busy,!!reason.trim());
  const endpoint="/api/super-admin/crm/leads/"+encodeURIComponent(leadId)+"/documents";
- const load=useCallback(async(silent=false)=>{
-  if(silent&&(lock.current||draft.current||refreshing.current))return;
+ const readController=useRef<AbortController|null>(null);
+ const load=useCallback(async(silent=false,committed=false)=>{
+  if(silent&&!committed&&(lock.current||draft.current||refreshing.current))return;
+  readController.current?.abort();const ctrl=new AbortController();readController.current=ctrl;
   const g=++generation.current;refreshing.current=true;if(!silent)setLoading(true);
-  try{const r=await fetch(endpoint+"?page="+page,{cache:"no-store"});const p=await r.json();if(g!==generation.current)return;
+  try{const r=await fetch(endpoint+"?page="+page,{cache:"no-store",signal:ctrl.signal});const p=await r.json();if(g!==generation.current)return;
    if(!r.ok){if(!silent||[401,403,404].includes(r.status))setData(null);throw Error(p.error||"Não foi possível carregar.");}
    setData(p);setError("");
   }catch(e){if(g===generation.current)setError(e instanceof Error?e.message:"Não foi possível carregar.");}
   finally{if(g===generation.current){refreshing.current=false;if(!silent)setLoading(false);}}
  },[endpoint,page]);
- useEffect(()=>{setPreview(null);void load();return()=>{generation.current++;refreshing.current=false;};},[load]);
+ useEffect(()=>{setPreview(null);void load();return()=>{readController.current?.abort();generation.current++;refreshing.current=false;};},[load]);
  useCrmVisibleRefresh(root,()=>void load(true));
  useEffect(()=>()=>{onEditing(false);onBusy(false);},[onEditing,onBusy]);
  function clearDraft(){draft.current=false;setCorrection(null);setReason("");onEditing(false);}
@@ -47,16 +49,16 @@ export default function CommercialDocuments({leadId,onChanged,onEditing,onBusy}:
   if(!data||data.archived||data.status==="cancelado"||lock.current)return;
   if(status==="rejeitado"&&(data.status==="activo"||reason.trim().length<2))return;
   if(status==="aprovado"&&!window.confirm("Validar este documento?"))return;
-  lock.current=true;++generation.current;refreshing.current=false;setBusy(true);onBusy(true);setError("");setNotice("");
+  lock.current=true;readController.current?.abort();++generation.current;refreshing.current=false;setBusy(true);onBusy(true);setError("");setNotice("");
   try{
    const r=await fetch(url(doc.id)+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status,onboarding_id:data.requestId,updated_at:doc.updated_at,...(status==="rejeitado"?{rejection_reason:reason.trim()}: {})})});
    const p=await r.json();if(!r.ok||!p.ok)throw Error(p.error||"Não foi possível rever.");
-   clearDraft();setNotice(status==="aprovado"?"Documento validado.":"Correcção solicitada à escola.");await load();onChanged();
+   clearDraft();setNotice(status==="aprovado"?"Documento validado.":"Correcção solicitada à escola.");await load(true,true);onChanged();
   }catch(e){setError(e instanceof Error?e.message:"Não foi possível rever.");}
   finally{lock.current=false;setBusy(false);onBusy(false);}
  }
  return <section ref={root} className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 text-sm" aria-label="Documentos recebidos">
-  <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold text-foreground">Documentos recebidos</h3><p className="text-xs text-muted-foreground">{data?data.total+" envios · mais recentes primeiro":"Histórico de envios"}</p></div><button type="button" className={secondary} disabled={busy||!!correction} onClick={()=>void load()}><RefreshCw size={16}/> Actualizar</button></div>
+  <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold text-foreground">Documentos recebidos</h3><p className="text-xs text-muted-foreground">{data?data.total+" envios · mais recentes primeiro":"Histórico de envios"}</p></div><button type="button" className={secondary} disabled={busy||!!correction} onClick={()=>void load(!!data)}><RefreshCw size={16}/> Actualizar</button></div>
   {error&&<p role="alert" className="break-words text-sm text-rose-700 dark:text-rose-300">{error}</p>}{notice&&<p role="status" className="text-sm text-klasse-green">{notice}</p>}
   {loading?<p role="status">A carregar documentos…</p>:data&&!data.documents.length?<p className="text-muted-foreground">Ainda não há ficheiros enviados.</p>:data?.documents.map(doc=>{
    const canReview=!data.archived&&data.status!=="cancelado"&&(documentPending(doc.status)||doc.status==="pendencia_cliente");

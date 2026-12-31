@@ -57,10 +57,10 @@ test("student switch is not offered when enrollment does not target the selected
 test("modal and standalone workspace wire a protected student-switch callback", () => {
   assert.match(modal, /onSwitchStudent=\{switchingStudent \? undefined : handleSwitchStudent\}/);
   assert.match(page, /onSwitchStudent=\{handleSwitchStudent\}/);
-  assert.match(modal, /window\.confirm\(/);
+  assert.match(modal, /await podeSair\("Trocar sem guardar"\)/);
   assert.match(modal, /useCommandCenterStudent\(\s*selectedStudent\.id, academicYearId, selectedStudent\.label/);
   assert.match(modal, /currentStudent = studentContext\?\.id === selectedStudent\.id/);
-  assert.match(modal, /setActiveAction\("desk"\); \/\/ reset all student-bound panels/);
+  assert.match(modal, /setActiveAction\(accoes \? "payment" : "desk"\); \/\/ reset all student-bound panels/);
   assert.match(modal, /studentRequestRef\.current \+= 1/);
   // The scoped workspace rekeys on the student AND refresh revision so a
   // completed mutation invalidates stale read panels without leaking state.

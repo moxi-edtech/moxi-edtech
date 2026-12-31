@@ -6,7 +6,7 @@ const configuredClients=new WeakSet<object>();
 export function createClient(){
  const client=createBrowserClient();
  const params=new URLSearchParams(window.location.search);
- if(params.get("module")!=="turmas"||configuredClients.has(client))return client;
+ if(!["turmas","quadro","horario-secretaria","horarios-pendentes"].includes(params.get("module")??"")||configuredClients.has(client))return client;
  configuredClients.add(client);
  const subscribe=client.auth.onAuthStateChange.bind(client.auth);
  const actorId="00000000-0000-4000-8000-000000000006";

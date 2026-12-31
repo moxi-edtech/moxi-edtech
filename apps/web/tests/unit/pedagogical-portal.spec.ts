@@ -9,7 +9,7 @@ const src=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8
 test("Pedagógico removes administrative domains and keeps existing academic modules",()=>{
  const items=sidebarConfig.admin!.flatMap(item=>[item,...(item.children??[])]);
  for(const item of items)assert.doesNotMatch(item.href,/financeiro|fecho-diario|admissoes|rematricula|funcionarios|comunicacao|assinatura|\/ai\//);
- for(const label of ["Currículos","Central de provas","Gestão de notas","Mapa de aproveitamento"])assert.ok(items.some(i=>i.label===label),label);
+ for(const label of ["Currículos","Central de provas","Gestão de notas","Mapa de aproveitamento","Documentos","Pautas"])assert.ok(items.some(i=>i.label===label),label);
 });
 test("pedagogical dashboard reads only academic projection before operations query branch",()=>{
  const data=src("components/layout/escola-admin/EscolaAdminDashboardData.tsx");
@@ -119,6 +119,8 @@ test("exact pedagogical menu projects canonical general-direction items without 
  }
  assert.equal(pedagogicalActiveHref("s","docencia"),"/escola/s/operacoes/professores");
  for(const area of ["turmas","professores","horarios","notas","provas","curriculo","reaberturas"])assert.ok(all.some(i=>i.href===pedagogicalActiveHref("s",area)),area);
+ const withDocs=pedagogicalNavigation({...authority,capabilities:[...authority.capabilities,"documents.academic.read"]},"s","u",true);
+ assert.ok(withDocs.find(i=>i.label==="Documentos")?.children?.some(c=>c.label==="Pautas"&&c.href==="/escola/s/operacoes/documentos-oficiais"));
  assert.equal(pedagogicalNavigation(authority,"other","u",true).length,0);
  assert.equal(pedagogicalNavigation(authority,"s","other",true).length,0);
  assert.equal(pedagogicalNavigation({...authority,membershipRole:"admin_financeiro"},"s","u",true).length,0);

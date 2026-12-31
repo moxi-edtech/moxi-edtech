@@ -166,9 +166,10 @@ async function scenario({browser,accounts,key,access,n,run,foreignTx=null}){
    // The authenticated transaction request originates from its hydrated effect.
    const [page,hydrated]=await Promise.all([sec.page.goto(APP+"/escola/"+s.slug+"/financeiro/conciliacao",{waitUntil:"domcontentloaded"}),sec.page.waitForResponse(x=>x.url().startsWith(APP+"/api/financeiro/conciliacao/transacoes?")&&x.request().method()==="GET"&&x.status()===200,{timeout:30000})]);
    need(page?.status()===200&&hydrated.ok(),"CONCILIATION_PAGE");
-   step("upload-heading");await sec.page.getByRole("heading",{name:"Importar extrato bancário",exact:true}).waitFor({state:"visible",timeout:15000});
-   step("bank-select");await sec.page.getByRole("button",{name:"BAI",exact:true}).click({timeout:15000});step("account-fill");await sec.page.getByPlaceholder("Número da conta",{exact:true}).fill(uiTag,{timeout:15000});
-   step("file-select-and-response");sec.allowUpload(uiTag,25000);const [uiResponse]=await Promise.all([sec.page.waitForResponse(x=>x.url()===APP+UP&&x.request().method()==="POST",{timeout:45000}),sec.page.locator('input[type="file"][accept*=".csv"]').setInputFiles({name:uiTag+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(uiTag,25000))},{timeout:15000})]);
+   step("upload-heading");await sec.page.getByRole("button",{name:"Importar extracto",exact:true}).click({timeout:15000});await sec.page.getByRole("heading",{name:"Importar extracto",exact:true}).waitFor({state:"visible",timeout:15000});
+   step("bank-select");await sec.page.getByLabel("Banco",{exact:true}).selectOption("BAI",{timeout:15000});step("account-fill");await sec.page.getByPlaceholder("Número da conta",{exact:true}).fill(uiTag,{timeout:15000});
+   step("file-select-and-response");await sec.page.locator('input[type="file"][accept*=".csv"]').setInputFiles({name:uiTag+".csv",mimeType:"text/csv",buffer:Buffer.from(csvFor(uiTag,25000))},{timeout:15000});
+   sec.allowUpload(uiTag,25000);const [uiResponse]=await Promise.all([sec.page.waitForResponse(x=>x.url()===APP+UP&&x.request().method()==="POST",{timeout:45000}),sec.page.getByRole("button",{name:"Importar",exact:true}).click({timeout:15000})]);
    step("ui-upload-result");const uploaded=ok({status:uiResponse.status(),body:await uiResponse.json()},"UPLOAD_UI");need(uploaded.importados===1&&uploaded.repetidos===0,"UPLOAD_COUNT");
    step("ui-upload-visible");await sec.page.getByText(uiTag,{exact:false}).first().waitFor({state:"visible",timeout:15000});
    const uiRow=one((await trans()).filter(x=>x.referencia===uiTag),"UI_PARSE_ROW");need(Number(uiRow.valor)===25000&&String(uiRow.data).slice(0,10)==="2026-12-10","UI_PARSE_PERSISTED");uiProven=true;check(n,"01 browser upload and UI confirmation");

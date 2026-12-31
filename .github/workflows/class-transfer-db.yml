@@ -4,6 +4,20 @@ on:
     paths:
       - 'supabase/migrations/20261016124216_audit_safe_class_transfer_20261016.sql'
       - 'supabase/ops/tests/class_transfer_*'
+      - 'supabase/ops/tests/class_organization_document_gate_*'
+      - 'supabase/ops/tests/class_organization_assessment_gate_*'
+      - 'supabase/ops/tests/class_organization_writer_*'
+      - 'supabase/ops/tests/class_organization_browser_page.tsx'
+      - 'supabase/ops/tests/class_correction_*'
+      - 'supabase/ops/candidates/class_correction_archive_v1*.sql'
+      - 'supabase/ops/candidates/pedagogical_class_organization_20261227.sql'
+      - 'supabase/ops/candidates/course_transfer_equivalence_plan_v1.sql'
+      - 'supabase/ops/candidates/course_transfer_equivalence_write_v1.sql'
+      - 'supabase/migration_candidates/raa_general_period_contract_v1.sql'
+      - 'supabase/migration_candidates/raa_quarterly_instrument_contract_v1.sql'
+      - 'supabase/migration_candidates/curriculum_assessment_impact_v1.sql'
+      - 'supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql'
+      - 'supabase/ops/candidates/pauta_official_pending_v1.sql'
       - '.github/workflows/class-transfer-db.yml'
 permissions:
   contents: read
@@ -35,3 +49,124 @@ jobs:
           psql "$PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_transfer_regression.sql
       - name: Race two independent PostgreSQL connections for last seat
         run: bash supabase/ops/tests/class_transfer_concurrency.sh
+      - name: Class organization — immutable partial and active document guard
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE class_organization_documents'
+          DOC_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/class_organization_documents
+          psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_document_gate_bootstrap.sql
+          sed -n '/^-- Begin exact isolated-test helper\.$/,/^-- End exact isolated-test helper\.$/p' supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql > /tmp/class-organization-document-gate.sql
+          test -s /tmp/class-organization-document-gate.sql
+          psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f /tmp/class-organization-document-gate.sql
+          # Exercise the exact #952 archive path reader, not a duplicate implementation.
+          sed -n '/^CREATE FUNCTION public.pauta_lote_partial_paths_v1(/,/^GRANT EXECUTE ON FUNCTION public.pauta_lote_partial_paths_v1/p' supabase/ops/candidates/pauta_official_pending_v1.sql > /tmp/class-organization-archive-reader.sql
+          test -s /tmp/class-organization-archive-reader.sql
+          psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f /tmp/class-organization-archive-reader.sql
+          psql "$DOC_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_document_gate_regression.sql
+
+      - name: Class organization — only canonical missing destination assessments
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE class_organization_assessments'
+          ASS_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/class_organization_assessments
+          psql "$ASS_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_assessment_gate_bootstrap.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION internal.curriculum_assessment_scale_v1(/,/^REVOKE ALL ON FUNCTION internal.curriculum_assessment_scale_v1/p' supabase/migration_candidates/curriculum_assessment_impact_v1.sql > /tmp/assessment-scale.sql
+          sed -n '/^CREATE FUNCTION internal.raa_general_period_components_v1(/,/^REVOKE ALL ON FUNCTION internal.raa_general_period_components_v1/p' supabase/migration_candidates/raa_general_period_contract_v1.sql > /tmp/assessment-general.sql
+          sed -n '/^CREATE FUNCTION internal.raa_quarterly_instrument_codes_v1(/,/^REVOKE ALL ON FUNCTION internal.raa_quarterly_instrument_codes_v1/p' supabase/migration_candidates/raa_quarterly_instrument_contract_v1.sql > /tmp/assessment-quarterly.sql
+          sed -n '/^-- Begin isolated assessment preparation planner\.$/,/^-- End isolated assessment preparation planner\.$/p' supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql > /tmp/assessment-plan.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION internal.course_transfer_grade_map_v1(/,/^REVOKE ALL ON FUNCTION internal.course_transfer_grade_map_v1/p' supabase/ops/candidates/course_transfer_equivalence_plan_v1.sql > /tmp/assessment-grade-map.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION internal.course_transfer_plan_v1(/,/^REVOKE ALL ON FUNCTION internal.course_transfer_plan_v1/p' supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql > /tmp/assessment-transfer-plan.sql
+          for file in /tmp/assessment-scale.sql /tmp/assessment-general.sql /tmp/assessment-quarterly.sql /tmp/assessment-plan.sql /tmp/assessment-grade-map.sql /tmp/assessment-transfer-plan.sql; do
+            test -s "$file"
+            psql "$ASS_PGURL" -v ON_ERROR_STOP=1 -f "$file"
+          done
+          psql "$ASS_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_assessment_gate_regression.sql
+
+      - name: Class organization — full scoped writer in reduced PG17 fixture
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE class_organization_writer'
+          WRITER_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/class_organization_writer
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_assessment_gate_bootstrap.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_writer_fixture.sql
+          BASE=supabase/ops/candidates/pedagogical_class_organization_20261227.sql
+          RECON=supabase/ops/candidates/pedagogical_class_organization_reconciliation_20261227.sql
+          PLAN=supabase/ops/candidates/course_transfer_equivalence_plan_v1.sql
+          LEGACY=supabase/ops/candidates/course_transfer_equivalence_write_v1.sql
+          sed -n '/^ALTER TABLE klasse_presence_private.institutional_staff_rollout/,/^CREATE OR REPLACE FUNCTION public.transferir_aluno_turma/p' "$BASE" | sed '$d' >/tmp/class-writer-authority.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION public.turma_transfer_academic_evidence_v1/,/^CREATE OR REPLACE FUNCTION public.retificar_classe_matricula/p' "$BASE" | sed '$d' >/tmp/class-writer-evidence.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION internal.course_transfer_actor_v1(/,/^REVOKE ALL ON FUNCTION internal.course_transfer_actor_v1/p' "$PLAN" >/tmp/class-writer-actor.sql
+          sed -n '/^CREATE TABLE IF NOT EXISTS internal.course_transfer_reviews_v1(/,/^-- School management/p' "$LEGACY" | sed '$d' >/tmp/class-writer-archive.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION internal.course_transfer_plan_v1(/,/^COMMIT;/p' "$RECON" | sed '$d' >/tmp/class-writer-exact.sql
+          for file in /tmp/assessment-scale.sql /tmp/assessment-general.sql /tmp/assessment-quarterly.sql /tmp/assessment-plan.sql /tmp/assessment-grade-map.sql /tmp/class-writer-authority.sql /tmp/class-writer-evidence.sql /tmp/class-organization-document-gate.sql /tmp/class-writer-actor.sql /tmp/class-writer-archive.sql /tmp/class-writer-exact.sql; do
+            test -s "$file"
+            psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f "$file"
+          done
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON FUNCTION public.klasse_class_organization_preview_v1(uuid,uuid,uuid,uuid,uuid,text), public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean), public.reconcile_course_transfer_v1(uuid,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.klasse_class_organization_preview_v1(uuid,uuid,uuid,uuid,uuid,text), public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean), public.reconcile_course_transfer_v1(uuid,uuid,uuid,text,text) TO authenticated'
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_writer_regression.sql
+          WRITER_PGURL="$WRITER_PGURL" bash supabase/ops/tests/class_organization_writer_concurrency.sh
+
+      - name: Class correction — archive grades, move, reopen reports, undo script
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE class_correction'
+          export CORRECTION_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/class_correction
+          BASE=supabase/ops/candidates/pedagogical_class_organization_20261227.sql
+          LEGACY=supabase/ops/candidates/course_transfer_equivalence_write_v1.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION public.retificar_classe_matricula(/,/^\$function\$/p' "$BASE" >/tmp/correction-writer.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION public.concluir_pauta_trimestral(/,/^\$function\$/p' "$LEGACY" >/tmp/correction-report.sql
+          echo ';' >>/tmp/correction-report.sql
+          sed -n '/^CREATE OR REPLACE FUNCTION internal.course_transfer_revalidation_allowed_v1(/,/^REVOKE ALL ON FUNCTION internal.course_transfer_revalidation/p' "$LEGACY" >/tmp/correction-revalidation.sql
+          echo 'DROP FUNCTION public.retificar_classe_matricula(uuid,uuid,text,boolean); DROP FUNCTION public.concluir_pauta_trimestral(uuid,uuid,uuid);' >/tmp/correction-stubs.sql
+          for file in supabase/ops/tests/class_organization_assessment_gate_bootstrap.sql /tmp/assessment-scale.sql /tmp/assessment-general.sql /tmp/assessment-quarterly.sql /tmp/assessment-plan.sql /tmp/assessment-grade-map.sql supabase/ops/tests/class_organization_writer_fixture.sql /tmp/class-writer-authority.sql /tmp/class-writer-evidence.sql /tmp/class-organization-document-gate.sql /tmp/class-writer-actor.sql /tmp/class-writer-archive.sql /tmp/class-writer-exact.sql supabase/ops/tests/class_correction_fixture.sql /tmp/correction-stubs.sql /tmp/correction-writer.sql /tmp/correction-report.sql /tmp/correction-revalidation.sql supabase/ops/candidates/class_correction_archive_v1.sql supabase/ops/tests/class_correction_regression.sql; do
+            test -s "$file"
+            psql "$CORRECTION_PGURL" -v ON_ERROR_STOP=1 -f "$file"
+          done
+          bash supabase/ops/tests/class_correction_concurrency.sh
+          psql "$CORRECTION_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/class_correction_archive_v1_rollback.sql
+
+  signed-http-writer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.99.0
+      - name: Start isolated local PG17 and real GoTrue
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/class-organization-http"
+          cd "$RUNNER_TEMP/class-organization-http"
+          supabase init
+          sed -i -E 's/^major_version = [0-9]+/major_version = 17/' supabase/config.toml
+          supabase start --exclude edge-runtime
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install pinned local Chromium
+        run: |
+          npm --prefix "$RUNNER_TEMP/class-browser" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/class-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Four actor sessions, exact writer via PostgREST and actual Next browser
+        working-directory: ${{ runner.temp }}/class-organization-http
+        run: python3 "$GITHUB_WORKSPACE/supabase/ops/tests/class_organization_writer_http.py"
+      - name: Safe local app diagnostics
+        if: failure()
+        run: |
+          python3 - <<'PYCODE'
+          import os,re,pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"class-next.log"
+          if p.exists():
+              for line in p.read_text(errors="replace").splitlines()[-200:]:
+                  for pattern in (r"Module not found: Can't resolve '[^']+'",r"Error: [A-Z_]{5,100}",r" (?:GET|POST) /(?:api|qa-class-organization)[a-zA-Z0-9_./-]*(?:\?[^ ]+)? [0-9]{3}"):
+                      match=re.search(pattern,line)
+                      if match: print(match.group(0).split("?")[0])
+          PYCODE
+      - name: Stop disposable services
+        if: always()
+        working-directory: ${{ runner.temp }}/class-organization-http
+        run: supabase stop --no-backup

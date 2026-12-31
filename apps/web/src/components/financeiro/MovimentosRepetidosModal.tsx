@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import { formatarValor } from "@/lib/financeiro/movimentos-extracto";
+import { formatDate } from "@/lib/formatters";
 
 type Repetido = {
   chave_movimento: string;
@@ -16,7 +18,6 @@ type Repetido = {
 };
 
 const URL_REPETIDOS = "/api/financeiro/conciliacao/repetidos";
-const formatKz = (v: number) => `${v.toLocaleString("pt-AO", { maximumFractionDigits: 2 })} Kz`;
 
 export function MovimentosRepetidosModal({ onClose, onRecuperado }: { onClose: () => void; onRecuperado: () => void }) {
   const { success, error } = useToast();
@@ -89,7 +90,7 @@ export function MovimentosRepetidosModal({ onClose, onRecuperado }: { onClose: (
             setInicio(0);
             setQ(e.target.value);
           }}
-          className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none focus:border-amber focus:ring-4 focus:ring-amber/20"
+          className="min-h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none focus:border-klasse-gold focus:ring-4 focus:ring-klasse-gold/20"
         />
         {estado === "falhou" ? (
           <div role="alert" className="space-y-3 py-6 text-center text-sm text-foreground">
@@ -97,7 +98,7 @@ export function MovimentosRepetidosModal({ onClose, onRecuperado }: { onClose: (
             <button type="button" onClick={() => setTentativa((n) => n + 1)} className={botao}>Tentar novamente</button>
           </div>
         ) : estado === "a_carregar" && inicio === 0 && items.length === 0 ? (
-          <p role="status" className="py-6 text-center text-sm text-muted-foreground">A carregar...</p>
+          <p role="status" className="py-6 text-center text-sm text-muted-foreground">A carregar…</p>
         ) : items.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">{q ? "Nada encontrado." : "Nenhum movimento marcado como repetido."}</p>
         ) : (
@@ -107,12 +108,12 @@ export function MovimentosRepetidosModal({ onClose, onRecuperado }: { onClose: (
                 <span className="min-w-0 flex-1 basis-40">
                   <span className="block break-words text-sm font-medium text-foreground">{m.descricao || "Sem descrição"}</span>
                   <span className="block break-words text-xs text-muted-foreground">
-                    {[m.data.split("-").reverse().join("/"), m.banco, m.conta, m.referencia, m.ficheiro].filter(Boolean).join(" · ")}
+                    {[formatDate(m.data), m.banco, m.conta, m.referencia, m.ficheiro].filter(Boolean).join(" · ")}
                   </span>
                 </span>
-                <span className="shrink-0 text-sm font-semibold text-foreground">{formatKz(m.valor)}</span>
+                <span className="shrink-0 text-sm font-semibold text-foreground">{formatarValor(m.valor)}</span>
                 <button type="button" disabled={aGuardar !== null} onClick={() => recuperar(m.chave_movimento)} className={botao}>
-                  {aGuardar === m.chave_movimento ? "A importar..." : "É novo"}
+                  {aGuardar === m.chave_movimento ? "A importar…" : "É novo"}
                 </button>
               </li>
             ))}

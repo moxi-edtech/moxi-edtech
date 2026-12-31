@@ -58,10 +58,11 @@ export async function readTeacherAssignments(
 
   const { data: classes, count: classCount, error: classesError } = await supabase
     .from('turmas')
-    .select('id, nome, curso_id, classe_id, status_fecho', { count: 'exact' })
+    .select('id, nome, curso_id, classe_id, status_fecho, status_validacao', { count: 'exact' })
     .eq('escola_id', escolaId)
     .eq('ano_letivo_id', academicContext.anoLetivoId)
     .eq('session_id', academicContext.anoLetivoId)
+    .eq('status_validacao', 'ativo')
     .in('id', candidateTurmaIds)
     .limit(1000)
   if (classesError || classCount !== (classes ?? []).length) throw new TeacherAssignmentReadError('Não foi possível consultar as turmas deste ano.', 503)
@@ -150,9 +151,9 @@ export async function resolveProfessorAcademicContext({
   allowAssessmentSubject?: boolean
 }): Promise<ProfessorAcademicContext | null> {
   const { data: turma, error } = await supabase.from("turmas")
-    .select("id, ano_letivo_id, session_id").eq("id", turmaId).eq("escola_id", escolaId).maybeSingle()
+    .select("id, ano_letivo_id, session_id, status_validacao").eq("id", turmaId).eq("escola_id", escolaId).maybeSingle()
   if (error) throw error
-  if (!turma?.ano_letivo_id || turma.session_id !== turma.ano_letivo_id ||
+  if (!turma?.ano_letivo_id || turma.status_validacao !== 'ativo' || turma.session_id !== turma.ano_letivo_id ||
       (anoLetivoId && turma.ano_letivo_id !== anoLetivoId)) return null
 
   if (requireActiveYear) {

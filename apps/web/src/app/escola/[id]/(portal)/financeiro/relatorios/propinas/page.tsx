@@ -1,4 +1,5 @@
 "use client";
+import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useState, useMemo } from "react";
@@ -142,12 +143,12 @@ export default function Page() {
   return (
     <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
       <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Relatório de Propinas</h1>
-          <p className="text-sm text-muted-foreground">Resumo mensal e ranking por turma</p>
-        </div>
+      <DashboardHeader title="Propinas" contextualFinancialNavigation breadcrumbs={[
+        { label: "Relatórios", href: `/escola/${escolaId}/financeiro/relatorios` },
+        { label: "Propinas" },
+      ]} />
         <div className="flex items-center gap-2 text-sm">
-          <label className="text-muted-foreground">Sessão Acadêmica</label>
+          <label className="text-muted-foreground">Ano lectivo</label>
           <select
               value={selectedSession}
               onChange={(e) => setSelectedSession(e.target.value)}
@@ -163,64 +164,64 @@ export default function Page() {
       </div>
 
       {loading && (
-        <div className="p-4 bg-card rounded-xl shadow border text-muted-foreground">Carregando…</div>
+        <div className="p-4 bg-card rounded-xl shadow-sm border border-border text-muted-foreground">A carregar…</div>
       )}
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded text-rose-700 text-sm">{error}</div>
+        <div className="rounded-xl border border-border bg-card p-4 text-sm text-destructive">{error}</div>
       )}
 
       {!loading && !error && (
         <>
-          <div className="bg-card rounded-xl shadow border p-4 overflow-x-auto">
-            <h2 className="text-base font-semibold mb-3">Série mensal ({anoLetivoAtivo})</h2>
+          <div className="bg-card rounded-xl shadow-sm border border-border p-4 overflow-x-auto">
+            <h2 className="text-base font-semibold mb-3">Por mês</h2>
             <table className="min-w-full text-sm align-middle">
               <thead>
                 <tr className="text-left text-muted-foreground border-b">
-                  <th className="py-2 pr-4">Competência</th>
+                  <th className="py-2 pr-4">Mês</th>
                   <th className="py-2 pr-4 text-right">Previsto</th>
                   <th className="py-2 pr-4 text-right">Pago</th>
                   <th className="py-2 pr-4 text-right">Adiantado</th>
                   <th className="py-2 pr-4 text-right">Parciais</th>
-                  <th className="py-2 pr-4 text-right">Saldo parcial</th>
+                  <th className="py-2 pr-4 text-right">Falta pagar</th>
                   <th className="py-2 pr-4 text-right">Em atraso</th>
-                  <th className="py-2 pr-4 text-right">Inadimplência %</th>
+                  <th className="py-2 pr-4 text-right">Em atraso (%)</th>
                 </tr>
               </thead>
               <tbody>
                 {mensal.map((m) => (
                   <tr key={`${m.ano}-${m.mes}`} className="border-b last:border-b-0">
                     <td className="py-2 pr-4">{m.labelMes}</td>
-                    <td className="py-2 pr-4 text-right">{m.totalPrevisto.toLocaleString()}</td>
-                    <td className="py-2 pr-4 text-right">{m.totalPago.toLocaleString()}</td>
-                    <td className="py-2 pr-4 text-right">{m.totalPagoAdiantado.toLocaleString()}</td>
+                    <td className="py-2 pr-4 text-right">{m.totalPrevisto.toLocaleString("pt-AO")}</td>
+                    <td className="py-2 pr-4 text-right">{m.totalPago.toLocaleString("pt-AO")}</td>
+                    <td className="py-2 pr-4 text-right">{m.totalPagoAdiantado.toLocaleString("pt-AO")}</td>
                     <td className="py-2 pr-4 text-right">{m.qtdParciais}</td>
-                    <td className="py-2 pr-4 text-right">{m.totalParcialEmAberto.toLocaleString()}</td>
-                    <td className="py-2 pr-4 text-right">{m.totalEmAtraso.toLocaleString()}</td>
+                    <td className="py-2 pr-4 text-right">{m.totalParcialEmAberto.toLocaleString("pt-AO")}</td>
+                    <td className="py-2 pr-4 text-right">{m.totalEmAtraso.toLocaleString("pt-AO")}</td>
                     <td className="py-2 pr-4 text-right">{m.inadimplenciaPct.toFixed(1)}%</td>
                   </tr>
                 ))}
                 {mensal.length === 0 && (
-                  <tr><td className="py-4 text-muted-foreground" colSpan={8}>Sem dados para o ano letivo de {anoLetivoAtivo}.</td></tr>
+                  <tr><td className="py-4 text-muted-foreground" colSpan={8}>Sem dados para este ano lectivo.</td></tr>
                 )}
               </tbody>
             </table>
           </div>
 
-          <div className="bg-card rounded-xl shadow border p-4 overflow-x-auto">
-            <h2 className="text-base font-semibold mb-3">Ranking por turma ({anoLetivoAtivo})</h2>
+          <div className="bg-card rounded-xl shadow-sm border border-border p-4 overflow-x-auto">
+            <h2 className="text-base font-semibold mb-3">Por turma</h2>
             <table className="min-w-full text-sm align-middle">
               <thead>
                 <tr className="text-left text-muted-foreground border-b">
                   <th className="py-2 pr-4">Turma</th>
                   <th className="py-2 pr-4">Classe</th>
                   <th className="py-2 pr-4">Turno</th>
-                  <th className="py-2 pr-4 text-right">Mensalidades</th>
+                  <th className="py-2 pr-4 text-right">Propinas</th>
                   <th className="py-2 pr-4 text-right">Em atraso</th>
                   <th className="py-2 pr-4 text-right">Adiantadas</th>
                   <th className="py-2 pr-4 text-right">Parciais</th>
-                  <th className="py-2 pr-4 text-right">Total atraso</th>
-                  <th className="py-2 pr-4 text-right">Saldo parcial</th>
-                  <th className="py-2 pr-4 text-right">Inadimplência %</th>
+                  <th className="py-2 pr-4 text-right">Valor em atraso</th>
+                  <th className="py-2 pr-4 text-right">Falta pagar</th>
+                  <th className="py-2 pr-4 text-right">Em atraso (%)</th>
                 </tr>
               </thead>
               <tbody>
@@ -233,13 +234,13 @@ export default function Page() {
                     <td className="py-2 pr-4 text-right">{t.qtdEmAtraso}</td>
                     <td className="py-2 pr-4 text-right">{t.qtdPagasAdiantadas}</td>
                     <td className="py-2 pr-4 text-right">{t.qtdParciais}</td>
-                    <td className="py-2 pr-4 text-right">{t.totalEmAtraso.toLocaleString()}</td>
-                    <td className="py-2 pr-4 text-right">{t.totalParcialEmAberto.toLocaleString()}</td>
+                    <td className="py-2 pr-4 text-right">{t.totalEmAtraso.toLocaleString("pt-AO")}</td>
+                    <td className="py-2 pr-4 text-right">{t.totalParcialEmAberto.toLocaleString("pt-AO")}</td>
                     <td className="py-2 pr-4 text-right">{t.inadimplenciaPct.toFixed(1)}%</td>
                   </tr>
                 ))}
                 {porTurma.length === 0 && (
-                  <tr><td className="py-4 text-muted-foreground" colSpan={9}>Sem dados para o ano letivo de {anoLetivoAtivo}.</td></tr>
+                  <tr><td className="py-4 text-muted-foreground" colSpan={10}>Sem dados para este ano lectivo.</td></tr>
                 )}
               </tbody>
             </table>

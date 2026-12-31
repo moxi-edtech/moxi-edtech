@@ -154,59 +154,34 @@ export function timetablePublicationLine(input: {
   return "Nunca publicado · sem rascunho guardado";
 }
 
-function nameList(ids: readonly string[], names: ReadonlyMap<string, string>): string {
-  const known = ids.map((id) => names.get(id)).filter((name): name is string => Boolean(name));
-  if (known.length !== ids.length) return `${ids.length}`;
-  const shown = known.slice(0, 8);
-  return shown.join(", ") + (known.length > shown.length ? ` e mais ${known.length - shown.length}` : "");
-}
+const plural = (total: number, one: string, many: string) => `${total} ${total === 1 ? one : many}`;
 
 /**
- * Lines for the publication confirmation sheet. Everything here is either
- * computed from the local diff or declared as server-checked; nothing is
- * presented as verified when only the server can verify it.
+ * Publication sheet: one summary line, then only what still needs attention.
+ * Nothing is presented as verified; the server rechecks every conflict.
  */
 export function timetablePublicationImpactLines(input: {
   diff: TimetablePublicationDiff | null;
-  subjectNames?: ReadonlyMap<string, string>;
-  teacherNames?: ReadonlyMap<string, string>;
   conflicts?: number;
   pending?: readonly string[];
-  serverValidated?: boolean;
 }): string[] {
+  const { diff } = input;
   const lines: string[] = [];
-  const diff = input.diff;
   if (!diff) {
-    lines.push("Não foi possível comparar com a versão publicada. Reveja o quadro antes de publicar.");
-  } else if (diff.firstPublication) {
-    lines.push(
-      `Primeira publicação: ${diff.totalNext} tempo(s) ficam disponíveis para professores e alunos.`,
-    );
-  } else if (diff.added + diff.removed + diff.changed === 0) {
-    lines.push("Sem diferenças face à versão publicada.");
+    lines.push("Não foi possível comparar com o horário publicado.");
   } else {
-    lines.push(
-      `Face à versão publicada: ${diff.changed} tempo(s) alterado(s), ${diff.added} adicionado(s), ${diff.removed} removido(s).`,
-    );
+    const changes = diff.firstPublication ? [] : [
+      diff.changed ? plural(diff.changed, "alterado", "alterados") : "",
+      diff.added ? plural(diff.added, "adicionado", "adicionados") : "",
+      diff.removed ? plural(diff.removed, "retirado", "retirados") : "",
+    ].filter(Boolean);
+    lines.push([
+      plural(diff.totalNext, "tempo", "tempos"),
+      ...(diff.firstPublication ? [] : [changes.join(", ") || "sem alterações"]),
+      diff.withoutTeacher ? `${diff.withoutTeacher} sem professor` : "todos com professor",
+    ].join(" · "));
   }
-  if (diff && diff.subjectsAffected.length) {
-    const list = nameList(diff.subjectsAffected, input.subjectNames ?? new Map());
-    lines.push(`Disciplinas afectadas: ${list}.`);
-  }
-  if (diff && diff.teachersAffected.length) {
-    const list = nameList(diff.teachersAffected, input.teacherNames ?? new Map());
-    lines.push(`Professores afectados: ${list}.`);
-  }
-  if (diff) lines.push(`Tempos sem professor: ${diff.withoutTeacher}.`);
-  if (input.conflicts) lines.push(`Conflitos por resolver: ${input.conflicts}.`);
-  for (const pending of input.pending ?? []) lines.push(pending);
-  lines.push(
-    input.serverValidated
-      ? "Validação do servidor concluída sem conflitos neste momento. Ao publicar, o servidor volta a verificar os conflitos com outras turmas; se houver conflito, a publicação é recusada e o horário publicado não muda."
-      : "Os conflitos com outras turmas são verificados pelo servidor ao publicar. Se houver conflito, a publicação é recusada e o horário publicado não muda.",
-  );
-  lines.push(
-    "Depois de publicado, não é possível retirar o horário pela interface. Para corrigir, publique uma nova versão.",
-  );
+  if (input.conflicts) lines.push(`${plural(input.conflicts, "conflito", "conflitos")} por resolver`);
+  lines.push(...(input.pending ?? []));
   return lines;
 }
