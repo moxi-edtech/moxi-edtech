@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {APP,AUTH,DB,ROLES,CLASS_FIXTURES} from "./homologacao_qa.mjs";
-import {PIN,FIXTURES,config,allowRequest,checkReport,checkUnsubscribed,assertPayment,assertDebtRestored,safeContact} from "./homologacao_fiscal_985.mjs";
+import {PIN,FIXTURES,config,allowRequest,checkReport,checkUnsubscribed,assertPayment,assertDebtRestored,safeContact,superAdminReadTarget,sessionCookieEvidence,readResponseKind} from "./homologacao_fiscal_985.mjs";
 
 const fakeId=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 const fakeSecret=Buffer.from(JSON.stringify({role:"anon",ref:"hjmcxqchhqrjxdwrootk"})).toString("base64url");
@@ -61,4 +61,26 @@ test("refuse real or externally contactable learner",()=>{
  const f=FIXTURES.alfa,base={id:f.student,escola_id:f.school_id,email:"qa.alfa.aluno@classe.invalid"};
  assert.doesNotThrow(()=>safeContact(base,f));
  for(const x of [{id:f.other},{escola_id:FIXTURES.beta.school_id},{email:"external@example.com"},{telefone:"999"},{encarregado_email:"real@example.com"}])assert.throws(()=>safeContact({...base,...x},f),/NON_SYNTHETIC_CONTACT/);
+});
+
+test("super-admin browser transport is exact same-origin QA fiscal GET only",()=>{
+ const central=APP+"/api/super-admin/fiscal/central?escolaId="+FIXTURES.alfa.school_id;
+ const module=APP+"/api/super-admin/fiscal/modulo?escolaId="+FIXTURES.beta.school_id+"&from=2026-12-31&to=2026-12-31";
+ assert.ok(superAdminReadTarget(central));assert.ok(superAdminReadTarget(module));
+ for(const url of [DB+"/auth/v1/user",APP+"/api/super-admin/health/escolas-meta",central+"&unexpected=1",central.replace(FIXTURES.alfa.school_id,fakeId(99)),central.replace(APP,"https://app.klasse.ao"),central.replace("https://","https://user:pass@"),"not-url"])assert.equal(superAdminReadTarget(url),false);
+});
+test("session diagnostics expose only QA auth-cookie counts, not values",()=>{
+ const base="sb-"+new URL(DB).hostname.split(".")[0]+"-auth-token";
+ const result=sessionCookieEvidence([{name:base+".0",secure:true,value:"must-not-log"},{name:base+".1",secure:true,value:"must-not-log"},{name:base+"-code-verifier",secure:true,value:"must-not-log"},{name:"CF_Authorization",secure:true,value:"must-not-log"},{name:"sb-prod-auth-token",secure:true,value:"must-not-log"}]);
+ assert.deepEqual(result,{sessionCookies:2,secureCount:2});
+ assert.deepEqual(sessionCookieEvidence([]),{sessionCookies:0,secureCount:0});
+ assert.ok(!JSON.stringify(result).includes("must-not-log"));
+});
+test("401 provenance classifies only an allowlisted response marker, never raw response",()=>{
+ assert.equal(readResponseKind(401,"application/json",{error:"Não autenticado"}),"APP_SESSION_401");
+ assert.equal(readResponseKind(401,"application/json",{error:"UNAUTHENTICATED"}),"APP_MIDDLEWARE_401");
+ assert.equal(readResponseKind(401,"text/html",null),"OTHER_NONJSON_401");
+ assert.equal(readResponseKind(401,"application/json",{error:"private detail"}),"OTHER_JSON_401");
+ assert.equal(readResponseKind(200,"application/json",{ok:true}),"APP_OK");
+ assert.equal(readResponseKind(403,"application/json",{error:"private detail"}),"FORBIDDEN");
 });

@@ -144,7 +144,42 @@ function appUrl(relative){
  check(typeof relative==="string"&&relative.startsWith("/api/")&&!relative.startsWith("//"),"HTTP_PATH");
  const u=new URL(relative,APP);check(u.origin===APP&&!u.username&&!u.password,"HTTP_ORIGIN");return u;
 }
-async function http(session,relative,{method="GET",body,key}={}){
+// Only the two already-allowlisted, synthetic, read-only fiscal calls can use
+// the real browser transport. Never copy cookies or CF Access credentials into JS.
+export function superAdminReadTarget(raw){
+ let u;try{u=new URL(raw);}catch{return false;}
+ return u.origin===APP&&[CENTRAL,MODULE].includes(u.pathname)&&allowRequest(u.href,"GET","super_admin")==="access";
+}
+export function sessionCookieEvidence(cookies){
+ const base="sb-"+new URL(DB).hostname.split(".")[0]+"-auth-token";
+ const valid=cookies.filter(c=>c.name===base||c.name.startsWith(base+".")&&/^\d+$/.test(c.name.slice(base.length+1)));
+ return {sessionCookies:valid.length,secureCount:valid.filter(c=>c.secure).length};
+}
+export function readResponseKind(status,contentType,body){
+ if(status===401){
+  if(body?.error==="Não autenticado")return "APP_SESSION_401";
+  if(body?.error==="UNAUTHENTICATED")return "APP_MIDDLEWARE_401";
+  return /json/i.test(contentType??"")?"OTHER_JSON_401":"OTHER_NONJSON_401";
+ }
+ if(status===403)return "FORBIDDEN";
+ return status===200&&body?.ok===true?"APP_OK":"OTHER_RESPONSE";
+}
+async function saBrowserRead(session,relative){
+ const u=appUrl(relative);
+ check(session.role==="super_admin"&&superAdminReadTarget(u.href),"SA_BROWSER_READ_SCOPE");
+ check(new URL(session.page.url()).origin===APP,"SA_BROWSER_READ_ORIGIN");
+ const start=Date.now();
+ // The browser sends its own cookies; context.route supplies Access headers
+ // on the exact staging origin. No redirect to an unapproved host.
+ const result=await session.page.evaluate(async url=>{
+  if(location.origin!==new URL(url).origin)throw new Error("SA_BROWSER_READ_ORIGIN");
+  const r=await fetch(url,{method:"GET",mode:"same-origin",credentials:"same-origin",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(30000)});
+  return {status:r.status,contentType:r.headers.get("content-type")??"",body:await r.json().catch(()=>null)};
+ },u.href);
+ console.log("QA_SA_BROWSER_HTTP "+result.status+" "+(Date.now()-start)+"ms "+readResponseKind(result.status,result.contentType,result.body));
+ return {status:result.status,body:result.body};
+}
+async function http(session,relative,{method="GET",body,key,transport="browser"}={}){
  const u=appUrl(relative);
  const allowedGet=[CENTRAL,MODULE,"/api/aluno/financeiro","/api/financeiro/conciliacao/propinas"];
  const deniedPost=[CENTRAL,MODULE];
@@ -156,9 +191,14 @@ async function http(session,relative,{method="GET",body,key}={}){
   check(f&&u.searchParams.get("escola_id")===f.school_id&&body?.aluno_id===f.student&&id(body.mensalidade_id)&&body.valor===f.amount&&body.metodo==="cash"&&body.reference===key&&body.meta?.qa_fiscal_run===key,"HTTP_PAYMENT_SCOPE");
  }
  if(permittedWrite&&u.pathname!==PAYMENT)check(id(u.pathname.split("/")[4])&&body?.motivo==="Estorno de teste QA "+key.slice(0,-8)&&key.endsWith("-reverse"),"HTTP_REVERSAL_SCOPE");
+ if(session.role==="super_admin"&&method==="GET"&&transport==="browser")return saBrowserRead(session,relative);
  const start=Date.now();
  const r=await session.context.request.fetch(u.href,{method,data:body,headers:{...session.access,...(key?{"Idempotency-Key":key}:{})},maxRedirects:0,timeout:30000});
- try{console.log("QA_HTTP "+method+" "+r.status()+" "+(Date.now()-start)+"ms");return {status:r.status(),body:await r.json().catch(()=>null)};}finally{await r.dispose();}
+ try{
+  const body=await r.json().catch(()=>null);
+  console.log("QA_HTTP "+method+" "+r.status()+" "+(Date.now()-start)+"ms"+(session.role==="super_admin"?" "+readResponseKind(r.status(),r.headers()["content-type"],body):""));
+  return {status:r.status(),body};
+ }finally{await r.dispose();}
 }
 const ok=(r,code)=>{check(r.status===200&&r.body?.ok===true,code+"_HTTP_"+r.status);return r.body;};
 const denied=(r,code)=>check([403,404].includes(r.status)&&r.body?.ok!==true,code+"_HTTP_"+r.status);
@@ -202,8 +242,18 @@ async function superAdminRead(browser,c){
  sa.page.on("pageerror",onError);
  try{
   console.log("QA_PHASE SA_API_READ");
+  // Navigation completion alone is not an authenticated-session assertion.
+  await sa.page.waitForLoadState("domcontentloaded",{timeout:30000});
+  const cookieEvidence=sessionCookieEvidence(await sa.context.cookies(APP+CENTRAL));
+  console.log("QA_SA_SESSION_COOKIE_COUNT "+cookieEvidence.sessionCookies+" secure="+cookieEvidence.secureCount);
+  // Compare the same GET over two transports; no write or retry can result.
+  const url=centralPath(FIXTURES.alfa);
+  const browserProof=await http(sa,url);
+  const directProof=await http(sa,url,{transport:"request"});
+  console.log("QA_SA_TRANSPORT_COMPARE browser="+browserProof.status+" request="+directProof.status);
+  ok(browserProof,"SA_BROWSER_SESSION");
   for(const [n,f] of Object.entries(FIXTURES)){
-   const a=ok(await http(sa,centralPath(f)),"CENTRAL_READ").data;
+   const a=ok(n==="alfa"?browserProof:await http(sa,centralPath(f)),"CENTRAL_READ").data;
    const b=ok(await http(sa,modulePath(f)),"MODULE_READ").data;
    checkUnsubscribed(a,b);
    print(n+"_02_SUPERADMIN_API_CONTROL_UNSUBSCRIBED");
@@ -235,7 +285,8 @@ async function superAdminRead(browser,c){
    await module.getByText("Escola sem vínculo fiscal primário.",{exact:false}).waitFor({state:"visible",timeout:30000});
    print(n+"_02_SUPERADMIN_FISCAL_HYDRATED_CONTROL_UNSUBSCRIBED");
   }
-  await sa.page.goto("about:blank");
+  // Retain the authenticated app origin for later fiscal read snapshots.
+  // Business mutations remain blocked by the route policy.
   return sa;
  }catch(e){
   console.log("QA_SA_FAILURE "+phase+" "+failureCode(e)+" chunk_errors="+errors.chunk+" other_errors="+errors.other);
