@@ -77,7 +77,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
-          fetch-depth: 5
+          fetch-depth: 6
           persist-credentials: false
       - name: Establish exact test-only main and prior failed run before QA credentials
         env:
@@ -90,6 +90,7 @@ jobs:
           cancel_base=3726eaf6ab6121d1fe3f05606a6532f719549bcc
           trusted_base=9a140a700faf4f4c75f76d94ba5a66c3e4141385
           resume_base=f1dc0bb6af29862668f7290588ba7a290c93daf8
+          renewal_base=0bb6824fd43fb2f9668aadc4ea0f42c702ebd737
           checked_out="$(git rev-parse HEAD)"
           actual_main="$(gh api repos/moxi-edtech/moxi-edtech/git/ref/heads/main --jq '.object.sha')"
           printf 'QA resume checkout=%s expected=%s actual_main=%s\n' "$checked_out" "$EXPECTED_MAIN" "$actual_main"
@@ -106,13 +107,17 @@ jobs:
           git merge-base --is-ancestor "$trusted_base" "$resume_base"
           resume_files="$(printf '%s\n' "$cancel_files" .github/workflows/cloudflare-qa-pauta-qr.yml scripts/ci/homologacao_pauta_qr.mjs scripts/ci/test_homologacao_pauta_qr.mjs | sort)"
           test "$(git diff --name-only "$trusted_base" "$resume_base" | sort)" = "$resume_files"
+          test "$(git rev-list --count "$resume_base..$renewal_base")" = 1
+          git merge-base --is-ancestor "$resume_base" "$renewal_base"
+          renew_files="$(printf '%s\n' "$cancel_files" .github/workflows/cloudflare-qa-pauta-qr.yml | sort)"
+          test "$(git diff --name-only "$resume_base" "$renewal_base" | sort)" = "$renew_files"
           if test "$GITHUB_EVENT_NAME" = pull_request; then
-            test "$EXPECTED_MAIN" = "$resume_base"
+            test "$EXPECTED_MAIN" = "$renewal_base"
           else
-            test "$(git rev-list --count "$resume_base..$EXPECTED_MAIN")" = 1
-            git merge-base --is-ancestor "$resume_base" "$EXPECTED_MAIN"
-            renew_files="$(printf '%s\n' "$cancel_files" .github/workflows/cloudflare-qa-pauta-qr.yml | sort)"
-            test "$(git diff --name-only "$resume_base" "$EXPECTED_MAIN" | sort)" = "$renew_files"
+            test "$(git rev-list --count "$renewal_base..$EXPECTED_MAIN")" = 1
+            git merge-base --is-ancestor "$renewal_base" "$EXPECTED_MAIN"
+            final_files="$(printf '%s\n' .github/workflows/cloudflare-qa-pauta-qr.yml scripts/ci/homologacao_pauta_qr.mjs scripts/ci/test_homologacao_pauta_qr.mjs | sort)"
+            test "$(git diff --name-only "$renewal_base" "$EXPECTED_MAIN" | sort)" = "$final_files"
             test "$GITHUB_RUN_ATTEMPT" = 1
           fi
           base_pr="$(gh api repos/moxi-edtech/moxi-edtech/pulls/982)"
@@ -126,14 +131,24 @@ jobs:
           done
           if grep -Eq '(^|[[:space:]])(QA_PHASE 23_GRADES_AND_DEADLINE_RESTORED|QA_PASS QR_COMPLETE_PARTIAL_ABSENT_TENANT_LOGIN_DEBT)$' <<< "$log"; then exit 1; fi
           unset log
-          echo 'QA resume prior registration and nonacademic failure evidence verified'
+          prior="$(gh api repos/moxi-edtech/moxi-edtech/actions/runs/52945885168 --jq '[.head_sha,.status,.conclusion]|@tsv')"
+          test "$prior" = "$(printf '%s\tcompleted\tfailure' "$renewal_base")"
+          log="$(gh run view 52945885168 --job 163923594578 --repo moxi-edtech/moxi-edtech --log)"
+          # Both reissues succeeded, then R reached the App recovery URL
+          # without an App cookie; no rotation or academic write followed.
+          for marker in 'QA_PHASE EXACT_SYNTHETIC_REISSUE_R_NO_ACADEMIC_CHANGE' 'QA_PHASE EXACT_SYNTHETIC_REISSUE_P_NO_ACADEMIC_CHANGE' 'QA_PHASE TWO_EXISTING_SYNTHETIC_PUPILS_REISSUED_ONLY' 'QA_STOP PUPIL_SESSION_COOKIE_MISSING'; do
+            grep -Eq "(^|[[:space:]])$marker$" <<< "$log"
+          done
+          if grep -Eq '(^|[[:space:]])(QA_PHASE EXACT_PROCESS_LOGIN_AND_ROTATION_[RP]|QA_PHASE DEADLINE_RESTORED|QA_PHASE 23_GRADES_AND_DEADLINE_RESTORED|QA_PHASE PARTIAL_EXPORT_NOT_PUBLISHED|QA_PASS QR_COMPLETE_PARTIAL_ABSENT_TENANT_LOGIN_DEBT)$' <<< "$log"; then exit 1; fi
+          unset log
+          echo 'QA resume both original registration and latest pre-academic failure evidence verified'
       - name: Verify one-time dispatch, exact transport candidate and deployed versions
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_MAIN: ${{ github.sha }}
-          STAGE_PR: '996'
-          STAGE_HEAD: '7257fab0a9128fff3229af7d9780099ff7ac5058'
+          STAGE_PR: '999'
+          STAGE_HEAD: 'a1c417cfdf75711906fa3cc035923211b53d5032'
           STAGE_RUN: ${{ inputs.stage_run }}
           STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
           STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
@@ -145,8 +160,8 @@ jobs:
           set -euo pipefail
           trap 'echo "::error::QA transport pin failed at line $LINENO"' ERR
           # Exact reviewed transport candidate; any later head must be re-certified.
-          approved_pr=996
-          approved_head=7257fab0a9128fff3229af7d9780099ff7ac5058
+          approved_pr=999
+          approved_head=a1c417cfdf75711906fa3cc035923211b53d5032
           test "$STAGE_PR" = "$approved_pr"
           test "$STAGE_HEAD" = "$approved_head"
           [[ "$STAGE_PR" =~ ^[0-9]{3,6}$ && "$STAGE_HEAD" =~ ^[0-9a-f]{40}$ && "$STAGE_RUN" =~ ^[0-9]{8,16}$ ]]
@@ -160,37 +175,41 @@ jobs:
           test "$STAGE_ACTIVE_APP_VERSION" != a8d17e52-207c-464b-8ddd-711334e1802d
           test "$STAGE_ACTIVE_APP_VERSION" != 762a9e48-4d8e-4742-ac46-878f3cec5805
           test "$STAGE_ACTIVE_AUTH_VERSION" != 44fe61a1-0aaf-458d-81a8-6bbbb2bda999
+          # Refuse the previous transport deployment and its post-binding versions.
+          for v in "$STAGE_APP_VERSION" "$STAGE_AUTH_VERSION" "$STAGE_ACTIVE_APP_VERSION" "$STAGE_ACTIVE_AUTH_VERSION"; do
+            case "$v" in dd5ef00e-ee8d-4306-95cd-6ca401c4933c|a57ac427-e6e5-4c88-86a6-ccbb7a55d91b|fd86e489-1332-4f92-8118-368eae0c26aa|68fcf6bc-fac4-4594-ba89-41c03c6cd305) exit 1;; esac
+          done
           test "$CONFIRM_TRANSPORT_PARITY" = true
           test "$CONFIRM_AUDIT_SQL_QA" = true
-          # Cancellation was certified on the original #982 stage runtime
-          # before the transport deploy; the #996 comparison below proves
-          # that no cancellation product or SQL path changed since.
-          cancel_proof="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-qa-pauta-cancel.yml/runs?branch=main&event=workflow_dispatch&per_page=1')"
-          cancel_run="$(jq -er --arg main "$EXPECTED_MAIN" '.workflow_runs[0] | select(.head_sha==$main and .status=="completed" and .conclusion=="success") | .id' <<< "$cancel_proof")"
-          [[ "$cancel_run" =~ ^[0-9]{8,16}$ ]]
+          # Exact archived proof from the current trusted main BEFORE this
+          # test-only update; never redo the DP credential renewal.
+          cancel_run=52944381913
+          cancel_job=163918486149
+          cancel_proof="$(gh api "repos/moxi-edtech/moxi-edtech/actions/runs/$cancel_run")"
+          jq -e '(.head_sha=="0bb6824fd43fb2f9668aadc4ea0f42c702ebd737" and .status=="completed" and .conclusion=="success" and .event=="workflow_dispatch")' <<< "$cancel_proof" >/dev/null
           unset cancel_proof
           cancel_jobs="$(gh api "repos/moxi-edtech/moxi-edtech/actions/runs/$cancel_run/jobs?per_page=100")"
-          cancel_job="$(jq -er '[.jobs[] | select(.name=="stage" and .status=="completed" and .conclusion=="success")] | select(length==1) | .[0].id' <<< "$cancel_jobs")"
-          [[ "$cancel_job" =~ ^[0-9]{8,16}$ ]]
+          jq -e --argjson job "$cancel_job" '[.jobs[] | select(.name=="stage" and .status=="completed" and .conclusion=="success")] | (length==1 and .[0].id==$job)' <<< "$cancel_jobs" >/dev/null
           unset cancel_jobs
           cancel_log="$(gh run view "$cancel_run" --job "$cancel_job" --repo moxi-edtech/moxi-edtech --log)"
-          for marker in 'QA_RENEWAL_DIRECT_AUTH_VERIFIED_AND_LOGGED_OUT' 'PASS synthetic DP authenticated in the fixed school' 'PASS authenticated DP list carries authoritative cancellation metadata and no download URL for both existing fixtures' 'PASS real signed DP browser: both Cancelado rows and neutral banner; no false failure, retry, resume, ZIP or print'; do
+          for marker in 'QA_RENEWAL_EXACT_USER_VERIFIED' 'QA_RENEWAL_PASSWORD_UPDATED_ONCE' 'QA_RENEWAL_DIRECT_AUTH_VERIFIED_AND_LOGGED_OUT' 'PASS synthetic DP authenticated in the fixed school' 'PASS authenticated DP list carries authoritative cancellation metadata and no download URL for both existing fixtures' 'PASS real signed DP browser: both Cancelado rows and neutral banner; no false failure, retry, resume, ZIP or print'; do
             grep -Eq "(^|[[:space:]])$marker$" <<< "$cancel_log"
           done
           unset cancel_log
-          printf 'QA resume cancellation UI evidence confirmed: %s\n' "$cancel_run"
+          printf 'QA resume archived cancellation UI evidence confirmed: %s\n' "$cancel_run"
           # The previous failure was before grades. Permit exactly ONE newly
           # dispatched run following it, and no job retries, even if no notes
           # were written (password issuance itself is not replayable).
           records="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-qa-pauta-qr.yml/runs?branch=main&event=workflow_dispatch&per_page=2')"
-          jq -e --argjson current "$GITHUB_RUN_ID" '(.workflow_runs|length==2) and (.workflow_runs[0].id==$current) and (.workflow_runs[1].id==52936375074)' <<< "$records" >/dev/null
+          jq -e --argjson current "$GITHUB_RUN_ID" '(.workflow_runs|length==2) and (.workflow_runs[0].id==$current) and (.workflow_runs[1].id==52945885168)' <<< "$records" >/dev/null
           unset records
           pr="$(gh api "repos/moxi-edtech/moxi-edtech/pulls/$STAGE_PR")"
           jq '{state,draft,base_ref:.base.ref,head_sha:.head.sha}' <<< "$pr"
           jq -e --arg head "$STAGE_HEAD" '(.state=="open" and .draft==false and .base.ref=="main" and .head.sha==$head and .head.repo.full_name=="moxi-edtech/moxi-edtech")' <<< "$pr" >/dev/null
           unset pr
           original=599f61520f19fb4e0b15744804e7dec301560d69
-          compare="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$original...$STAGE_HEAD")"
+          transport_base=7257fab0a9128fff3229af7d9780099ff7ac5058
+          compare="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$original...$transport_base")"
           jq -e --arg base "$original" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base)' <<< "$compare" >/dev/null
           test_files="$(printf '%s\n' .github/workflows/cloudflare-qa-pauta-cancel.yml .github/workflows/cloudflare-qa-pauta-qr.yml scripts/ci/homologacao_pauta_cancel.mjs scripts/ci/homologacao_pauta_qr.mjs scripts/ci/homologacao_pauta_qr_registration.mjs scripts/ci/test_homologacao_pauta_cancel.mjs scripts/ci/test_homologacao_pauta_qr.mjs | sort)"
           transport_files="$(printf '%s\n' '.github/workflows/pauta-aluno-snapshot-pg17.yml' '.github/workflows/pauta-public-validation-pg17.yml' 'apps/auth/app/login/actions.ts' 'apps/auth/lib/cloudflare-workers.d.ts' 'apps/auth/lib/qaIdentifierTransport.ts' 'apps/auth/tests/unit/qaIdentifierTransport.spec.ts' 'apps/web/src/app/api/jobs/auth-admin/route.ts' 'apps/web/src/lib/auth/qaIdentifierGuard.ts' 'apps/web/tests/unit/qa-identifier-guard.spec.ts' 'docs/qa/QA_PRIVATE_IDENTIFIER_RESOLVER.md' 'scripts/ci/qa_identifier_binding_workerd.mjs' 'supabase/ops/candidates/pauta_direct_partial_audit_v1.sql' 'supabase/ops/tests/pauta_direct_partial_assert.sql' | sort)"
@@ -201,9 +220,36 @@ jobs:
           # version; no arbitrary change can hide in its allowlisted pathname.
           while IFS= read -r p; do
             inherited="$(gh api "repos/moxi-edtech/moxi-edtech/contents/$p?ref=3726eaf6ab6121d1fe3f05606a6532f719549bcc" --jq '.sha')"
+            in_candidate="$(gh api "repos/moxi-edtech/moxi-edtech/contents/$p?ref=$transport_base" --jq '.sha')"
+            test "$inherited" = "$in_candidate"
+          done <<< "$test_files"
+          # The final candidate is descended from the exact transport and
+          # current main, with only the measured release/auth paths.
+          compare="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$transport_base...$STAGE_HEAD")"
+          jq -e --arg base "$transport_base" '(.status=="ahead" and .behind_by==0 and .ahead_by==15 and .merge_base_commit.sha==$base)' <<< "$compare" >/dev/null
+          delta_files="$(printf '%s\n' '.github/workflows/cloudflare-qa-pauta-cancel.yml' '.github/workflows/cloudflare-qa-pauta-qr.yml' '.github/workflows/pedagogical-documents-agenda-http.yml' 'apps/auth/app/redirect/page.tsx' 'apps/auth/lib/sessionHandoff.ts' 'apps/web/src/app/api/auth/handoff/route.ts' 'apps/web/src/app/api/escola/documentos/download/route.ts' 'apps/web/src/app/api/secretaria/documentos-oficiais/lote/[id]/download/route.ts' 'apps/web/src/app/api/secretaria/operacoes-academicas/arquivo/pauta/[id]/route.ts' 'apps/web/src/app/api/secretaria/turmas/[id]/pauta-anual/modelo/route.ts' 'apps/web/src/app/api/secretaria/turmas/[id]/pauta-anual/route.ts' 'apps/web/src/app/api/secretaria/turmas/[id]/pauta-geral/modelo/route.ts' 'apps/web/src/app/api/secretaria/turmas/[id]/pauta-geral/route.ts' 'apps/web/src/inngest/functions/pautas-lote.ts' 'apps/web/src/lib/documentos/pauta-filename.server.ts' 'apps/web/src/lib/documentos/pauta-filename.ts' 'apps/web/src/lib/pdf/documentTemplate.ts' 'apps/web/src/lib/pedagogico/pauta-pdf.ts' 'apps/web/tests/qa/pauta-trimestral-lote.ts' 'apps/web/tests/unit/password-rotation-guard.spec.ts' 'apps/web/tests/unit/pauta-filename.spec.ts' 'apps/web/tests/unit/pauta-official-pending.spec.ts' 'apps/web/tests/unit/pauta-pdf-servidor.spec.ts' 'apps/web/tests/unit/pauta-public-validation.spec.ts' 'apps/web/tests/unit/roster-export-batch.spec.ts' 'scripts/ci/homologacao_pauta_cancel.mjs' 'scripts/ci/homologacao_pauta_qr.mjs' 'scripts/ci/test_homologacao_pauta_cancel.mjs' 'scripts/ci/test_homologacao_pauta_qr.mjs' 'scripts/ci/test_pauta_qr_raster.py' 'supabase/ops/tests/pauta_queue_e2e_http.py' | sort)"
+          test "$(jq -r '.files[].filename' <<< "$compare" | sort)" = "$delta_files"
+          unset compare
+          release_base=0bb6824fd43fb2f9668aadc4ea0f42c702ebd737
+          compare="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$release_base...$STAGE_HEAD")"
+          jq -e --arg base "$release_base" '(.status=="ahead" and .behind_by==0 and .ahead_by==51 and .merge_base_commit.sha==$base)' <<< "$compare" >/dev/null
+          release_files="$(printf '%s\n' '.github/workflows/pauta-aluno-snapshot-pg17.yml' '.github/workflows/pauta-public-validation-pg17.yml' '.github/workflows/pedagogical-documents-agenda-http.yml' 'apps/auth/app/login/LoginForm.tsx' 'apps/auth/app/login/actions.ts' 'apps/auth/app/login/page.tsx' 'apps/auth/app/redirect/page.tsx' 'apps/auth/lib/cloudflare-workers.d.ts' 'apps/auth/lib/qaIdentifierTransport.ts' 'apps/auth/lib/resolveTenantRoute.ts' 'apps/auth/lib/sessionHandoff.ts' 'apps/auth/tests/unit/qaIdentifierTransport.spec.ts' 'apps/auth/tests/unit/resolveTenantRoute.spec.ts' 'apps/web/src/app/api/auth/handoff/route.ts' 'apps/web/src/app/api/escola/documentos/download/route.ts' 'apps/web/src/app/api/jobs/auth-admin/route.ts' 'apps/web/src/app/api/public/documentos/pauta/[publicId]/route.ts' 'apps/web/src/app/api/secretaria/documentos-oficiais/lote/[id]/download/route.ts' 'apps/web/src/app/api/secretaria/documentos-oficiais/lote/reprocess/route.ts' 'apps/web/src/app/api/secretaria/documentos-oficiais/lote/route.ts' 'apps/web/src/app/api/secretaria/operacoes-academicas/arquivo/pauta/[id]/route.ts' 'apps/web/src/app/api/secretaria/turmas/[id]/pauta-anual/modelo/route.ts' 'apps/web/src/app/api/secretaria/turmas/[id]/pauta-anual/route.ts' 'apps/web/src/app/api/secretaria/turmas/[id]/pauta-geral/modelo/route.ts' 'apps/web/src/app/api/secretaria/turmas/[id]/pauta-geral/route.ts' 'apps/web/src/app/documentos/pauta/[publicId]/PautaValidationCard.tsx' 'apps/web/src/app/documentos/pauta/[publicId]/notas/StudentPautaCard.tsx' 'apps/web/src/app/documentos/pauta/[publicId]/notas/page.tsx' 'apps/web/src/app/documentos/pauta/[publicId]/page.tsx' 'apps/web/src/components/providers/AppRouteProviders.tsx' 'apps/web/src/components/secretaria/DocumentosOficiaisBatchClient.tsx' 'apps/web/src/inngest/functions/pautas-lote.ts' 'apps/web/src/lib/auth/qaIdentifierGuard.ts' 'apps/web/src/lib/documentos/pauta-filename.server.ts' 'apps/web/src/lib/documentos/pauta-filename.ts' 'apps/web/src/lib/pdf/documentTemplate.ts' 'apps/web/src/lib/pedagogico/balcao-pauta-publication.ts' 'apps/web/src/lib/pedagogico/pauta-aluno-snapshot.ts' 'apps/web/src/lib/pedagogico/pauta-anual.ts' 'apps/web/src/lib/pedagogico/pauta-geral.ts' 'apps/web/src/lib/pedagogico/pauta-lote-publication.ts' 'apps/web/src/lib/pedagogico/pauta-pdf.ts' 'apps/web/src/lib/pedagogico/pauta-validation.ts' 'apps/web/src/lib/pedagogico/pauta-verification-path.ts' 'apps/web/src/lib/pedagogico/public-pauta-validation.ts' 'apps/web/src/middleware.ts' 'apps/web/tests/qa/pauta-aluno-mobile.tsx' 'apps/web/tests/qa/pauta-qr-mobile.tsx' 'apps/web/tests/qa/pauta-trimestral-lote.ts' 'apps/web/tests/qa/tsconfig.pauta-qr-mobile.json' 'apps/web/tests/unit/password-rotation-guard.spec.ts' 'apps/web/tests/unit/pauta-aluno-snapshot.spec.ts' 'apps/web/tests/unit/pauta-cancel-metadata.spec.ts' 'apps/web/tests/unit/pauta-filename.spec.ts' 'apps/web/tests/unit/pauta-official-pending.spec.ts' 'apps/web/tests/unit/pauta-pdf-servidor.spec.ts' 'apps/web/tests/unit/pauta-public-validation.spec.ts' 'apps/web/tests/unit/pauta-qr-session.spec.ts' 'apps/web/tests/unit/qa-identifier-guard.spec.ts' 'apps/web/tests/unit/roster-export-batch.spec.ts' 'docs/qa/PAUTA_QR_CONSULTA_ALUNO.md' 'docs/qa/PAUTA_QR_VALIDACAO_PUBLICA.md' 'docs/qa/QA_PRIVATE_IDENTIFIER_RESOLVER.md' 'scripts/ci/qa_identifier_binding_workerd.mjs' 'scripts/ci/test_pauta_qr_raster.py' 'supabase/ops/candidates/pauta_aluno_snapshot_v1.sql' 'supabase/ops/candidates/pauta_direct_partial_audit_v1.sql' 'supabase/ops/candidates/pauta_direct_partial_v1.sql' 'supabase/ops/candidates/pauta_public_validation_v1.sql' 'supabase/ops/candidates/pedagogical_document_cancel_metadata_v1.sql' 'supabase/ops/tests/pauta_aluno_snapshot_assert.sql' 'supabase/ops/tests/pauta_aluno_snapshot_concurrency.py' 'supabase/ops/tests/pauta_aluno_snapshot_fixture.sql' 'supabase/ops/tests/pauta_aluno_snapshot_submit_fixture.sql' 'supabase/ops/tests/pauta_direct_partial_assert.sql' 'supabase/ops/tests/pauta_direct_partial_authority_fixture.sql' 'supabase/ops/tests/pauta_public_validation_assert.sql' 'supabase/ops/tests/pauta_public_validation_fixture.sql' 'supabase/ops/tests/pauta_queue_e2e_cancelled_ui.mjs' 'supabase/ops/tests/pauta_queue_e2e_http.py' 'supabase/ops/tests/prepare_pauta_queue_e2e.py' | sort)"
+          test "$(jq -r '.files[].filename' <<< "$compare" | sort)" = "$release_files"
+          unset compare
+          # Candidate's inherited test blobs equal the exact pre-update main;
+          # the three new runner files are reviewed separately on main.
+          while IFS= read -r p; do
+            inherited="$(gh api "repos/moxi-edtech/moxi-edtech/contents/$p?ref=$release_base" --jq '.sha')"
             in_candidate="$(gh api "repos/moxi-edtech/moxi-edtech/contents/$p?ref=$STAGE_HEAD" --jq '.sha')"
             test "$inherited" = "$in_candidate"
           done <<< "$test_files"
+          # Explicitly verify the last four reviewed rotation/cookie changes.
+          rotation_base=6e214085f26d291ba87082d5eafba078c907c852
+          compare="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$rotation_base...$STAGE_HEAD")"
+          jq -e --arg base "$rotation_base" '(.status=="ahead" and .behind_by==0 and .ahead_by==1 and .merge_base_commit.sha==$base)' <<< "$compare" >/dev/null
+          rotation_files="$(printf '%s\n' 'apps/auth/app/redirect/page.tsx' 'apps/auth/lib/sessionHandoff.ts' 'apps/web/src/app/api/auth/handoff/route.ts' 'apps/web/tests/unit/password-rotation-guard.spec.ts' | sort)"
+          test "$(jq -r '.files[].filename' <<< "$compare" | sort)" = "$rotation_files"
+          unset compare
           record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
           test "$record" = "$(printf '%s\tcompleted\tsuccess' "$STAGE_RUN")"
           log="$(gh run view "$STAGE_RUN" --repo moxi-edtech/moxi-edtech --log)"
@@ -237,8 +283,8 @@ jobs:
           KLASSE_CF_TARGET: homologacao
           BASE_QR_HEAD: '599f61520f19fb4e0b15744804e7dec301560d69'
           EXPECTED_MAIN: ${{ github.sha }}
-          STAGE_PR: '996'
-          STAGE_HEAD: '7257fab0a9128fff3229af7d9780099ff7ac5058'
+          STAGE_PR: '999'
+          STAGE_HEAD: 'a1c417cfdf75711906fa3cc035923211b53d5032'
           STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
           STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
           STAGE_ACTIVE_APP_VERSION: ${{ inputs.stage_active_app_version }}
