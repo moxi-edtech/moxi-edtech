@@ -415,3 +415,57 @@ test("handoff clears obsolete cookies first; live single- and multi-chunk sessio
     Object.assign(process.env, before);
   }
 });
+
+test("global profiles without a tenant transfer the session to the actual QA App handler", async (t) => {
+  const { buildGlobalAdminSessionHandoffUrl } = await import("../../../auth/lib/sessionHandoff");
+  const { GET } = await import("../../src/app/api/auth/handoff/route");
+  const { decodeSessionHandoffPayload } = await import("../../src/lib/auth/sessionHandoff");
+  const app = "https://klasse-app-homologacao.fornet069.workers.dev";
+  const auth = "https://klasse-auth-homologacao.fornet069.workers.dev";
+  const project = "hjmcxqchhqrjxdwrootk";
+  const before = { ...process.env };
+  t.mock.method(console, "info", () => {});
+  try {
+    process.env.KLASSE_SESSION_HANDOFF_SECRET = "synthetic-global-admin-handoff-test";
+    process.env.SUPABASE_URL = "https://" + project + ".supabase.co";
+    process.env.KLASSE_COOKIE_DOMAIN = new URL(app).hostname;
+    process.env.KLASSE_AUTH_COOKIE_DOMAIN = new URL(app).hostname;
+    const accessToken = "header." + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now()/1000) + 600 })).toString("base64url") + ".signature";
+    const refreshToken = "synthetic-global-admin-refresh";
+    const destination = app + "/super-admin/cobrancas?tab=fiscal";
+    const params = { productBase: app, destination, accessToken, refreshToken };
+    const url = buildGlobalAdminSessionHandoffUrl(params);
+    assert.ok(url);
+    const handoff = new URL(url);
+    assert.equal(handoff.origin, app);
+    assert.equal(handoff.pathname, "/api/auth/handoff");
+    const payload = decodeSessionHandoffPayload(handoff.searchParams.get("payload")!);
+    assert.equal(payload?.destination, destination);
+    assert.equal(payload?.access_token, accessToken);
+    assert.equal(payload?.refresh_token, refreshToken);
+    const response = await GET(new Request(url));
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get("location"), destination);
+    const installed = response.headers.getSetCookie().find(c => c.startsWith("sb-" + project + "-auth-token=base64-"));
+    assert.ok(installed);
+    assert.match(installed, /;\s*Domain=klasse-app-homologacao\.fornet069\.workers\.dev/i);
+    assert.doesNotMatch(installed, /klasse-auth-homologacao/);
+    assert.ok(buildGlobalAdminSessionHandoffUrl({...params,destination:app+"/super-admin"}));
+    for (const target of [auth+"/super-admin", "https://other.invalid/super-admin", app+"/escola/qa/aluno", app+"/super-administrator", "//other.invalid/super-admin", app.replace("https://","https://user:pw@")+"/super-admin"]) {
+      assert.equal(buildGlobalAdminSessionHandoffUrl({...params,destination:target}),null);
+    }
+    assert.equal(buildGlobalAdminSessionHandoffUrl({...params,accessToken:undefined}),null);
+    assert.equal(buildGlobalAdminSessionHandoffUrl({...params,refreshToken:undefined}),null);
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    Object.assign(process.env,before);
+  }
+});
+test("global redirect does not skip App handoff when membership list is empty", () => {
+  const page = readFileSync(new URL("../../../auth/app/redirect/page.tsx", import.meta.url), "utf8");
+  const branch = page.slice(page.indexOf("if (tenants.length === 0 && globalRole)"),page.indexOf("if (tenants.length === 0) {",page.indexOf("if (tenants.length === 0 && globalRole)")));
+  assert.match(branch,/buildGlobalAdminSessionHandoffUrl\(\{[\s\S]*?accessToken: session\?\.access_token,[\s\S]*?refreshToken: session\?\.refresh_token/);
+  assert.match(branch,/if \(!globalHandoff\) redirect\(buildLogoutRecoveryUrl\(loginSuffix\)\)/);
+  assert.match(branch,/redirect\(globalHandoff\)/);
+  assert.doesNotMatch(branch,/redirect\(destination\)/);
+});
