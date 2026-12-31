@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {APP,AUTH,DB,ROLES,CLASS_FIXTURES} from "./homologacao_qa.mjs";
-import {PIN,FIXTURES,config,allowRequest,checkReport,checkUnsubscribed,buildBaselinePayment,assertReceiptDocument,assertPayment,assertDebtRestored,safeContact,superAdminReadTarget,sessionCookieEvidence,readResponseKind,fiscalPanelLocators,matchingFiscalPanelResponse,logoutQaSuperAdmin} from "./homologacao_fiscal_985.mjs";
+import {PIN,FIXTURES,PAYMENT_FIXTURES,assertFirstInstalment,config,allowRequest,checkReport,checkUnsubscribed,buildBaselinePayment,assertReceiptDocument,assertPayment,assertDebtRestored,safeContact,superAdminReadTarget,sessionCookieEvidence,readResponseKind,fiscalPanelLocators,matchingFiscalPanelResponse,logoutQaSuperAdmin} from "./homologacao_fiscal_985.mjs";
 
 const fakeId=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 const fakeSecret=Buffer.from(JSON.stringify({role:"anon",ref:"hjmcxqchhqrjxdwrootk"})).toString("base64url");
@@ -51,7 +51,7 @@ test("baseline refuses binding, real provider, subscription, worker or existing 
  const c=central();c.plugs[1].installed=true;assert.throws(()=>checkUnsubscribed(c,reports()),/NON_MOCK_PROVIDER_PRESENT/);
 });
 test("cleanup only reverses exact tagged synthetic payment and checks exact original debt",()=>{
- const f=FIXTURES.alfa,d={id:fakeId(1),escola_id:f.school_id,aluno_id:f.student,status:"pendente",valor_previsto:25000,valor_pago_total:0};
+ const f=PAYMENT_FIXTURES.alfa,d={id:fakeId(1),escola_id:f.school_id,aluno_id:f.student,status:"pendente",valor_previsto:25000,valor_pago_total:0};
  const row={id:fakeId(2),escola_id:f.school_id,aluno_id:f.student,mensalidade_id:d.id,meta:{idempotency_key:"qa-fiscal-1-1-alfa"},valor_pago:25000,metodo:"cash",fiscal_documento_id:null};
  assert.equal(assertPayment(row,f,d,row.meta.idempotency_key),row);
  for(const p of [{escola_id:FIXTURES.beta.school_id},{aluno_id:f.other},{mensalidade_id:fakeId(3)},{meta:{}},{valor_pago:1},{metodo:"transfer"},{fiscal_documento_id:fakeId(5)}])assert.throws(()=>assertPayment({...row,...p},f,d,row.meta.idempotency_key),/PAYMENT_SCOPE/);
@@ -108,27 +108,40 @@ test("synthetic super-admin cleanup calls only canonical Auth local logout witho
 });
 
  test("baseline payment includes the pinned active academic year and rejects mismatched academic links",()=>{
- for(const [n,f] of Object.entries(FIXTURES)){
-  const debt={id:f.receiptDebt,escola_id:f.school_id,aluno_id:f.student,matricula_id:f.matricula,ano_letivo:"2026",status:"pendente",valor_previsto:f.amount,valor_pago_total:0};
+ for(const [n,f] of Object.entries(PAYMENT_FIXTURES)){
+  const debt={id:f.receiptDebt,escola_id:f.school_id,aluno_id:f.student,matricula_id:f.matricula,ano_letivo:"2026",ano_referencia:f.year,mes_referencia:f.month,status:"pendente",valor_previsto:f.amount,valor_pago_total:0};
   const mat={id:f.matricula,escola_id:f.school_id,aluno_id:f.student,session_id:f.academicYear,ano_letivo:2026};
   const year={id:f.academicYear,escola_id:f.school_id,ano:2026,ativo:true};
   const tag="qa-fiscal-12345678901-1-"+n;
   const body=buildBaselinePayment(f,debt,mat,year,tag);
   assert.equal(body.ano_letivo_id,f.academicYear);assert.equal(body.mensalidade_id,debt.id);assert.equal(body.aluno_id,f.student);assert.equal(body.meta.qa_fiscal_run,tag);assert.equal(body.fiscal_checkout,undefined);
-  const other=FIXTURES[n==="alfa"?"beta":"alfa"];
+  const other=PAYMENT_FIXTURES[n==="alfa"?"beta":"alfa"];
   for(const changed of [{id:other.academicYear},{escola_id:other.school_id},{ativo:false},{ano:2025}])assert.throws(()=>buildBaselinePayment(f,debt,mat,{...year,...changed},tag),/BASELINE_ACADEMIC_SCOPE/);
   for(const changed of [{session_id:other.academicYear},{aluno_id:other.student},{id:other.matricula}])assert.throws(()=>buildBaselinePayment(f,debt,{...mat,...changed},year,tag),/BASELINE_ACADEMIC_SCOPE/);
-  for(const changed of [{id:other.receiptDebt},{matricula_id:other.matricula},{ano_letivo:"2025"},{valor_pago_total:100}])assert.throws(()=>buildBaselinePayment(f,{...debt,...changed},mat,year,tag),/BASELINE_ACADEMIC_SCOPE/);
+  for(const changed of [{id:other.receiptDebt},{matricula_id:other.matricula},{ano_letivo:"2025"},{mes_referencia:11},{valor_pago_total:100}])assert.throws(()=>buildBaselinePayment(f,{...debt,...changed},mat,year,tag),/BASELINE_ACADEMIC_SCOPE/);
   assert.throws(()=>buildBaselinePayment(f,debt,mat,year,"qa-fiscal-12345678901-1-"+(n==="alfa"?"beta":"alfa")),/BASELINE_ACADEMIC_SCOPE/);
  }
 });
 
  test("new operational receipt is linked, numbered, reconciled and revoked only in exact scope",()=>{
- const f=FIXTURES.alfa,p={id:fakeId(1)},hash="a".repeat(64);
- const d={id:fakeId(2),public_id:fakeId(3),escola_id:f.school_id,aluno_id:f.student,mensalidade_id:f.receiptDebt,tipo:"recibo",numero_sequencial:7,hash_validacao:hash,revoked_at:null,dados_snapshot:{numero_sequencial:7,hash_validacao:hash,mensalidade_id:f.receiptDebt,aluno_id:f.student,tipo_comprovativo:"pagamento",pagamentos_ids:[p.id],itens_pagamento:[{descricao:"Propina - 11/2026",valor:f.amount}],valor_pago:f.amount}};
+ const f=PAYMENT_FIXTURES.alfa,p={id:fakeId(1)},hash="a".repeat(64);
+ const d={id:fakeId(2),public_id:fakeId(3),escola_id:f.school_id,aluno_id:f.student,mensalidade_id:f.receiptDebt,tipo:"recibo",numero_sequencial:7,hash_validacao:hash,revoked_at:null,dados_snapshot:{numero_sequencial:7,hash_validacao:hash,mensalidade_id:f.receiptDebt,aluno_id:f.student,tipo_comprovativo:"pagamento",pagamentos_ids:[p.id],itens_pagamento:[{descricao:"Propina - 09/2026",valor:f.amount}],valor_pago:f.amount}};
  assert.equal(assertReceiptDocument(d,f,p),d);
  assert.throws(()=>assertReceiptDocument({...d,escola_id:FIXTURES.beta.school_id},f,p),/OPERATIONAL_DOCUMENT_SCOPE/);
  assert.throws(()=>assertReceiptDocument({...d,dados_snapshot:{...d.dados_snapshot,pagamentos_ids:[fakeId(4)]}},f,p),/OPERATIONAL_DOCUMENT_SCOPE/);
  assert.throws(()=>assertReceiptDocument(d,f,p,true),/OPERATIONAL_DOCUMENT_SCOPE/);
  assert.ok(assertReceiptDocument({...d,revoked_at:"2026-12-31T20:31:00Z"},f,p,true));
+});
+test("only exact untouched synthetic first instalment, never a later debt or portal pupil",()=>{
+ for(const [n,f] of Object.entries(PAYMENT_FIXTURES)){
+  const target={id:f.receiptDebt,escola_id:f.school_id,aluno_id:f.student,ano_referencia:2026,mes_referencia:9};
+  const subsequent={...target,id:fakeId(11),mes_referencia:10};
+  assert.notEqual(f.student,FIXTURES[n].student);
+  assert.doesNotThrow(()=>assertFirstInstalment(f,[subsequent,target]));
+  assert.throws(()=>assertFirstInstalment(f,[target,{...subsequent,mes_referencia:8}]),/BASELINE_NOT_FIRST_INSTALMENT/);
+  assert.throws(()=>assertFirstInstalment(f,[target,{...subsequent,mes_referencia:9}]),/BASELINE_NOT_FIRST_INSTALMENT/);
+  assert.throws(()=>assertFirstInstalment(f,[target,{...subsequent,aluno_id:FIXTURES[n].student}]),/BASELINE_DEBT_HISTORY_SCOPE/);
+  assert.throws(()=>assertFirstInstalment(f,[subsequent]),/BASELINE_FIRST_DEBT_MISSING/);
+  assert.throws(()=>assertFirstInstalment(FIXTURES[n],[target]),/BASELINE_DEBT_HISTORY_SCOPE/);
+ }
 });
