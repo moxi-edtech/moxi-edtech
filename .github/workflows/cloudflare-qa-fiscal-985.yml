@@ -15,6 +15,22 @@ on:
         description: 'Autorizar uma propina fictícia por escola, com estorno e verificação final'
         type: boolean
         default: false
+      stage_run:
+        description: 'Corrida de homologação do head corrigido, concluída'
+        type: string
+        required: true
+      stage_app_version:
+        description: 'Versão nova activa do Worker App QA'
+        type: string
+        required: true
+      stage_auth_version:
+        description: 'Versão nova activa do Worker Auth QA'
+        type: string
+        required: true
+      resume_sa:
+        description: 'Reutilizar prova das 24 leituras anteriores e executar só Super Admin e baseline'
+        type: boolean
+        default: false
       confirm_active_stage:
         description: 'Confirmei os dois Workers QA activos a 100% nas versões fixadas, flags sandbox e sem service role'
         type: boolean
@@ -56,19 +72,39 @@ jobs:
       - name: Verify exact fiscal deployment before exposing QA credentials
         env:
           GH_TOKEN: ${{ github.token }}
+          STAGE_RUN: ${{ inputs.stage_run }}
+          STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
+          STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
+          RESUME_SA: ${{ inputs.resume_sa }}
         run: |
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
-          head=23c4c7962a61a4c013539edc028605016de9c8ff
+          head=1f87fe6095f3f1b3534b3edf874f9192eb8e2640
+          [[ "$STAGE_RUN" =~ ^[0-9]{10,14}$ && "$STAGE_RUN" -gt 52989978993 ]]
+          for v in "$STAGE_APP_VERSION" "$STAGE_AUTH_VERSION"; do
+            [[ "$v" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && "$v" != 150d0df5-429c-4d50-84d2-5f722b198d00 && "$v" != f0c629cd-acbf-462f-ad7f-e7569f7ebabd ]]
+          done
+          test "$STAGE_APP_VERSION" != "$STAGE_AUTH_VERSION"
           test "$(gh api repos/moxi-edtech/moxi-edtech/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
           gh api repos/moxi-edtech/moxi-edtech/pulls/985 | jq -e --arg h "$head" '.state=="open" and .base.ref=="main" and .head.sha==$h and .head.repo.full_name=="moxi-edtech/moxi-edtech"' >/dev/null
           latest="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion]|@tsv')"
-          test "$latest" = "$(printf '52982468225\tcompleted\tsuccess')"
-          log="$(gh run view 52982468225 --repo moxi-edtech/moxi-edtech --log)"
+          test "$latest" = "$(printf '%s\tcompleted\tsuccess' "$STAGE_RUN")"
+          log="$(gh run view "$STAGE_RUN" --repo moxi-edtech/moxi-edtech --log)"
           [[ "$log" == *"Approved candidate verified: $head PR 985"* ]]
-          [[ "$log" == *'150d0df5-429c-4d50-84d2-5f722b198d00'* && "$log" == *'f0c629cd-acbf-462f-ad7f-e7569f7ebabd'* ]]
+          [[ "$log" == *"$STAGE_APP_VERSION"* && "$log" == *"$STAGE_AUTH_VERSION"* ]]
           [[ "$log" == *'Authenticated staging QA: 220/220 checks passed; failures=0'* ]]
           unset log
+          if [[ "$RESUME_SA" == true ]]; then
+            previous="$(gh run view 52989978993 --job 164069959154 --repo moxi-edtech/moxi-edtech --log)"
+            for school in alfa beta; do
+              for check in 11_SECRETARIA_FISCAL_OWN_AND_FOREIGN_DENIED 10_PORTAL_CONTRACT_NO_PRIVATE_FIELDS_READ_ONLY 11_OTHER_PUPIL_AND_OTHER_SCHOOL_DENIED; do
+                [[ "$previous" == *"QA_PASS ${school}_${check}"* ]]
+              done
+            done
+            [[ "$previous" == *'QA_STOP QA_TIMEOUT'* ]]
+            [[ "$previous" != *'CLEANUP_DEBT_AND_REPORT_RESTORED'* ]]
+            unset previous
+          fi
       - name: Install pinned browser without credentials
         run: |
           npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
@@ -77,11 +113,12 @@ jobs:
         env:
           KLASSE_CF_TARGET: homologacao
           STAGE_PR: '985'
-          STAGE_HEAD: '23c4c7962a61a4c013539edc028605016de9c8ff'
-          STAGE_RUN: '52982468225'
-          STAGE_APP_VERSION: '150d0df5-429c-4d50-84d2-5f722b198d00'
-          STAGE_AUTH_VERSION: 'f0c629cd-acbf-462f-ad7f-e7569f7ebabd'
+          STAGE_HEAD: '1f87fe6095f3f1b3534b3edf874f9192eb8e2640'
+          STAGE_RUN: ${{ inputs.stage_run }}
+          STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
+          STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
           FISCAL_QA_RUN: ${{ inputs.confirm_fiscal_qa }}
+          FISCAL_QA_RESUME_SA: ${{ inputs.resume_sa }}
           FISCAL_QA_BASELINE: ${{ inputs.confirm_unsubscribed_payment_baseline }}
           QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
           KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}

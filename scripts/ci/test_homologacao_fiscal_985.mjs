@@ -9,16 +9,17 @@ function env(){
  let i=0;
  const accounts=Object.fromEntries(Object.entries(FIXTURES).map(([n,f])=>[n,{school_id:f.school_id,slug:f.slug,student_id:f.student,class_ids:Object.keys(CLASS_FIXTURES[n]),accounts:Object.fromEntries(ROLES.map(role=>[role,{email:"qa."+n+"."+role+"@classe.invalid",password:"synthetic-unused-"+(++i)}]))}]));
  return {GITHUB_REPOSITORY:"moxi-edtech/moxi-edtech",GITHUB_REF:"refs/heads/main",GITHUB_EVENT_NAME:"workflow_dispatch",KLASSE_CF_TARGET:"homologacao",
- FISCAL_QA_RUN:"true",STAGE_PR:PIN.pr,STAGE_HEAD:PIN.head,STAGE_RUN:PIN.run,STAGE_APP_VERSION:PIN.app,STAGE_AUTH_VERSION:PIN.auth,GITHUB_RUN_ID:"123",GITHUB_RUN_ATTEMPT:"1",
+ FISCAL_QA_RUN:"true",STAGE_PR:PIN.pr,STAGE_HEAD:PIN.head,STAGE_RUN:"52999999999",STAGE_APP_VERSION:fakeId(98),STAGE_AUTH_VERSION:fakeId(99),GITHUB_RUN_ID:"123",GITHUB_RUN_ATTEMPT:"1",
  KLASSE_QA_ACCOUNTS_JSON:JSON.stringify(accounts),KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID:"fake",KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET:"fake",QA_PUBLIC_SUPABASE_KEY:"fake."+fakeSecret+".fake"};
 }
 test("only exact protected main dispatch, pin, QA project and synthetic pupils",()=>{
  assert.ok(config(env()));
- for(const patch of [{GITHUB_REF:"refs/heads/feature"},{GITHUB_EVENT_NAME:"pull_request"},{KLASSE_CF_TARGET:"production"},{FISCAL_QA_RUN:"false"},{STAGE_PR:"984"},{STAGE_RUN:"123"},{STAGE_HEAD:"f".repeat(40)},{STAGE_APP_VERSION:fakeId(1)},{STAGE_AUTH_VERSION:fakeId(2)},{CLOUDFLARE_API_TOKEN:"x"},{SUPABASE_SERVICE_ROLE_KEY:"x"},{GITHUB_RUN_ID:"1; date"}])assert.throws(()=>config({...env(),...patch}));
+ for(const patch of [{GITHUB_REF:"refs/heads/feature"},{GITHUB_EVENT_NAME:"pull_request"},{KLASSE_CF_TARGET:"production"},{FISCAL_QA_RUN:"false"},{STAGE_PR:"984"},{STAGE_RUN:"123"},{STAGE_HEAD:"f".repeat(40)},{STAGE_APP_VERSION:PIN.priorApp},{STAGE_AUTH_VERSION:PIN.priorAuth},{STAGE_APP_VERSION:fakeId(99)},{STAGE_AUTH_VERSION:"latest"},{STAGE_RUN:PIN.priorRun},{CLOUDFLARE_API_TOKEN:"x"},{SUPABASE_SERVICE_ROLE_KEY:"x"},{GITHUB_RUN_ID:"1; date"}])assert.throws(()=>config({...env(),...patch}));
  const e=env(),a=JSON.parse(e.KLASSE_QA_ACCOUNTS_JSON);a.alfa.student_id=fakeId(10);assert.throws(()=>config({...e,KLASSE_QA_ACCOUNTS_JSON:JSON.stringify(a)}));
 });
 test("writes opt-in requires exact synthetic SA secret, no credential printed",()=>{
  assert.throws(()=>config({...env(),FISCAL_QA_BASELINE:"true"}),/BASELINE_REQUIRES_SUPERADMIN/);
+ assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true"}),/RESUME_REQUIRES_SUPERADMIN/);
  const sa={email:"qa.fiscal.superadmin@classe.invalid",password:"fictional-credential"};
  assert.ok(config({...env(),FISCAL_QA_BASELINE:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa)}).baseline);
  for(const bad of [{...sa,email:"person@example.com"},{...sa,password:"short"},{...sa,role:"service_role"}])assert.throws(()=>config({...env(),FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(bad)}),/SUPERADMIN_ACCOUNT_INVALID/);

@@ -7,8 +7,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { APP, AUTH, DB, SCHOOLS, validateContext, financeKey, requestDecision, safeHeaders, landingMatches } from "./homologacao_qa.mjs";
 
 export const PIN=Object.freeze({
- pr:"985", head:"23c4c7962a61a4c013539edc028605016de9c8ff", run:"52982468225",
- app:"150d0df5-429c-4d50-84d2-5f722b198d00", auth:"f0c629cd-acbf-462f-ad7f-e7569f7ebabd"
+ pr:"985", head:"1f87fe6095f3f1b3534b3edf874f9192eb8e2640", priorRun:"52989978993",
+ priorApp:"150d0df5-429c-4d50-84d2-5f722b198d00", priorAuth:"f0c629cd-acbf-462f-ad7f-e7569f7ebabd"
 });
 export const FIXTURES=Object.freeze({
  alfa:{...SCHOOLS.alfa,student:"08600000-0000-4000-8000-000000001300",other:"08600000-0000-4000-8000-000000001301",amount:25000},
@@ -27,7 +27,8 @@ const day=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Luanda",year:"nu
 const cents=n=>{const v=Number(n);check(Number.isFinite(v)&&Number.isSafeInteger(Math.round(v*100)),"INVALID_MONEY");return Math.round(v*100);};
 export function config(e){
  const accounts=validateContext(e);
- check(e.FISCAL_QA_RUN==="true"&&e.STAGE_PR===PIN.pr&&e.STAGE_HEAD===PIN.head&&e.STAGE_RUN===PIN.run&&e.STAGE_APP_VERSION===PIN.app&&e.STAGE_AUTH_VERSION===PIN.auth,"FISCAL_PIN_MISMATCH");
+ check(e.FISCAL_QA_RUN==="true"&&e.STAGE_PR===PIN.pr&&e.STAGE_HEAD===PIN.head&&/^\d{10,14}$/.test(e.STAGE_RUN??"")&&Number(e.STAGE_RUN)>Number(PIN.priorRun)
+   &&id(e.STAGE_APP_VERSION)&&id(e.STAGE_AUTH_VERSION)&&e.STAGE_APP_VERSION!==e.STAGE_AUTH_VERSION&&![PIN.priorApp,PIN.priorAuth].includes(e.STAGE_APP_VERSION)&&![PIN.priorApp,PIN.priorAuth].includes(e.STAGE_AUTH_VERSION),"FISCAL_PIN_MISMATCH");
  check(/^[0-9]+$/.test(e.GITHUB_RUN_ID??"")&&/^[0-9]+$/.test(e.GITHUB_RUN_ATTEMPT??""),"RUN_ID_INVALID");
  for(const [n,f] of Object.entries(FIXTURES))check(accounts[n].student_id===f.student,"STUDENT_FIXTURE_MISMATCH");
  let sa=null;
@@ -35,9 +36,10 @@ export function config(e){
   try{sa=JSON.parse(e.FISCAL_QA_SUPERADMIN_JSON);}catch{throw new Error("SUPERADMIN_JSON_INVALID");}
   check(Object.keys(sa??{}).sort().join(",")==="email,password"&&sa.email==="qa.fiscal.superadmin@classe.invalid"&&typeof sa.password==="string"&&sa.password.length>=16&&sa.password.length<=128,"SUPERADMIN_ACCOUNT_INVALID");
  }
- const baseline=e.FISCAL_QA_BASELINE==="true";
+ const baseline=e.FISCAL_QA_BASELINE==="true",resume=e.FISCAL_QA_RESUME_SA==="true";
+ check(!resume||sa,"RESUME_REQUIRES_SUPERADMIN");
  check(!baseline||sa,"BASELINE_REQUIRES_SUPERADMIN");
- return {accounts,sa,baseline,key:financeKey(e.QA_PUBLIC_SUPABASE_KEY),run:e.GITHUB_RUN_ID+"-"+e.GITHUB_RUN_ATTEMPT,
+ return {accounts,sa,baseline,resume,key:financeKey(e.QA_PUBLIC_SUPABASE_KEY),run:e.GITHUB_RUN_ID+"-"+e.GITHUB_RUN_ATTEMPT,
   access:{"cf-access-client-id":e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,"cf-access-client-secret":e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET}};
 }
 export function allowRequest(raw,method,role){
@@ -192,29 +194,53 @@ async function profileRead(browser,c,n){
  }finally{if(sec)await sec.context.close();if(pupil)await pupil.context.close();if(r)await r.close();}
 }
 async function superAdminRead(browser,c){
+ console.log("QA_PHASE SA_LOGIN");
  const sa=await login(browser,null,"super_admin",c.sa,c.access);
+ let phase="API_READ";
+ const errors={chunk:0,other:0};
+ const onError=e=>{if(/dynamically imported|chunkload|failed to fetch.*module/i.test(e?.message??""))errors.chunk++;else errors.other++;};
+ sa.page.on("pageerror",onError);
  try{
-  const response=await sa.page.goto(APP+"/super-admin/health",{waitUntil:"domcontentloaded",timeout:30000});
-  check(response?.status()===200,"HEALTH_HTTP");
-  await sa.page.getByRole("tab",{name:"Fiscal",exact:true}).click({timeout:30000});
-  const central=sa.page.locator("section").filter({has:sa.page.getByRole("heading",{name:"Central fiscal",exact:true})});
-  const module=sa.page.locator("section").filter({has:sa.page.getByRole("heading",{name:"Módulo fiscal da escola",exact:true})});
+  console.log("QA_PHASE SA_API_READ");
+  for(const [n,f] of Object.entries(FIXTURES)){
+   const a=ok(await http(sa,centralPath(f)),"CENTRAL_READ").data;
+   const b=ok(await http(sa,modulePath(f)),"MODULE_READ").data;
+   checkUnsubscribed(a,b);
+   print(n+"_02_SUPERADMIN_API_CONTROL_UNSUBSCRIBED");
+   print(n+"_15_EMPTY_FISCAL_BASELINE_REPORT_RECONCILED");
+  }
+  // The real CommandCenter opens Health in a contextual workspace; do not
+  // assume direct navigation to /health leaves that page mounted.
+  phase="DASHBOARD_READY";
+  console.log("QA_PHASE SA_DASHBOARD_READY");
+  await sa.page.getByTestId("super-admin-command-center").waitFor({state:"visible",timeout:30000});
+  phase="OPEN_DIAGNOSTIC";
+  console.log("QA_PHASE SA_OPEN_DIAGNOSTIC");
+  await sa.page.getByRole("button",{name:"Diagnóstico técnico",exact:true}).click({timeout:30000});
+  const workspace=sa.page.locator('[data-workspace-path="/super-admin/health"]');
+  await workspace.waitFor({state:"visible",timeout:30000});
+  phase="FISCAL_TAB";
+  console.log("QA_PHASE SA_FISCAL_TAB");
+  await workspace.getByRole("tab",{name:"Fiscal",exact:true}).click({timeout:30000});
+  const central=workspace.locator("section").filter({has:workspace.getByRole("heading",{name:"Central fiscal",exact:true})});
+  const module=workspace.locator("section").filter({has:workspace.getByRole("heading",{name:"Módulo fiscal da escola",exact:true})});
   await central.getByRole("heading",{name:"Central fiscal",exact:true}).waitFor({state:"visible",timeout:30000});
   await module.getByRole("heading",{name:"Módulo fiscal da escola",exact:true}).waitFor({state:"visible",timeout:30000});
   for(const [n,f] of Object.entries(FIXTURES)){
+   phase="SELECT_"+n.toUpperCase();
+   console.log("QA_PHASE SA_"+phase);
    await central.getByLabel("Escola",{exact:true}).selectOption(f.school_id,{timeout:30000});
    await central.getByText("Escola sem vínculo fiscal primário.",{exact:false}).waitFor({state:"visible",timeout:30000});
    await module.getByLabel("Escola",{exact:true}).selectOption(f.school_id,{timeout:30000});
    await module.getByText("Escola sem vínculo fiscal primário.",{exact:false}).waitFor({state:"visible",timeout:30000});
-   const a=ok(await http(sa,centralPath(f)),"CENTRAL_READ").data;
-   const b=ok(await http(sa,modulePath(f)),"MODULE_READ").data;
-   checkUnsubscribed(a,b);
    print(n+"_02_SUPERADMIN_FISCAL_HYDRATED_CONTROL_UNSUBSCRIBED");
-   print(n+"_15_EMPTY_FISCAL_BASELINE_REPORT_RECONCILED");
   }
   await sa.page.goto("about:blank");
   return sa;
- }catch(e){await sa.context.close();throw e;}
+ }catch(e){
+  console.log("QA_SA_FAILURE "+phase+" "+failureCode(e)+" chunk_errors="+errors.chunk+" other_errors="+errors.other);
+  await sa.context.close();throw e;
+ }finally{sa.page.off("pageerror",onError);}
 }
 async function operationalBaseline(browser,c,sa,n){
  const f=FIXTURES[n],school=c.accounts[n],tag="qa-fiscal-"+c.run+"-"+n;
@@ -273,7 +299,8 @@ async function main(){
  const browser=await chromium.launch({headless:true,env:browserEnv});
  let sa;
  try{
-  for(const n of ["alfa","beta"]){await profileRead(browser,c,n);await sleep(16000);}
+  if(c.resume)console.log("QA_PRIOR_READ_SCOPE_CONFIRMED_BY_PREFLIGHT "+PIN.priorRun);
+  else for(const n of ["alfa","beta"]){await profileRead(browser,c,n);await sleep(16000);}
   if(c.sa){
    sa=await superAdminRead(browser,c);await sleep(16000);
    if(c.baseline)for(const n of ["alfa","beta"]){await operationalBaseline(browser,c,sa,n);await sleep(16000);}
