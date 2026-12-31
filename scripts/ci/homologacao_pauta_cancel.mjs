@@ -18,6 +18,58 @@ const PAGE="/escola/"+SCHOOL.slug+"/direccao?"+new URLSearchParams({area:"docume
 class QaFailure extends Error {constructor(code){super(code);this.code=code;}}
 const require=(ok,code)=>{if(!ok)throw new QaFailure(code);};
 
+// The historical dedicated account was stored separately from the Alfa/Beta
+// roster secret. Accept only explicit credential records with this fixed
+// synthetic email; any optional institutional metadata must match exactly.
+// Diagnostic codes contain only a known schema/key vocabulary, never values.
+const USER_ID="3b85b538-3224-434a-ab95-3800556c56ec";
+const EMAIL_KEYS=["email","identifier","login","username"];
+const PASS_KEYS=["password","senha"];
+const SCOPE=Object.freeze({
+ school_id:SCHOOL.school_id,schoolId:SCHOOL.school_id,escola_id:SCHOOL.school_id,escolaId:SCHOOL.school_id,
+ slug:SCHOOL.slug,school_slug:SCHOOL.slug,escola_slug:SCHOOL.slug,
+ role:ROLE,papel:ROLE,tenant_type:"k12",tenantType:"k12",user_id:USER_ID,userId:USER_ID,profile_id:USER_ID,profileId:USER_ID
+});
+const WRAPPERS=["account","accounts",ROLE];
+const KEYS=new Set([...EMAIL_KEYS,...PASS_KEYS,...Object.keys(SCOPE),...WRAPPERS]);
+const object=x=>x&&Object.getPrototypeOf(x)===Object.prototype;
+function accountFailure(code,node,category){
+ const keys=object(node)?Object.keys(node):[];
+ const known=keys.filter(k=>KEYS.has(k)).sort().join("_")||"none";
+ const unknown=keys.filter(k=>!KEYS.has(k)).length;
+ throw new QaFailure("WRONG_QA_ACCOUNT_"+code+"_"+category+"_KEYS_"+known+"_UNKNOWN_"+unknown);
+}
+function validateScope(node,allowed,category){
+ if(!object(node))accountFailure("OBJECT",node,category);
+ for(const key of Object.keys(node)){
+  if(!allowed.includes(key)&&!Object.hasOwn(SCOPE,key))accountFailure("SCHEMA",node,category);
+  if(Object.hasOwn(SCOPE,key)&&node[key]!==SCOPE[key])accountFailure("SCOPE",node,category);
+ }
+}
+export function parseExportAccount(raw){
+ let root;try{root=JSON.parse(raw);}catch{throw new QaFailure("INVALID_ACCOUNT_JSON");}
+ if(!object(root))accountFailure("OBJECT",root,"ROOT");
+ const wrappers=WRAPPERS.filter(k=>Object.hasOwn(root,k));
+ let node=root,category="DIRECT";
+ if(wrappers.length){
+  if(wrappers.length!==1)accountFailure("WRAPPER",root,"ROOT");
+  const wrapper=wrappers[0];
+  validateScope(root,[wrapper],"WRAPPER");
+  if(wrapper==="accounts"){
+   if(!object(root.accounts)||Object.keys(root.accounts).length!==1||!Object.hasOwn(root.accounts,ROLE))accountFailure("ROLE_KEY",root.accounts,"ACCOUNTS");
+   node=root.accounts[ROLE];category="ACCOUNTS_DP";
+  }else{node=root[wrapper];category=wrapper==="account"?"ACCOUNT":"ROLE_DP";}
+ }
+ validateScope(node,[...EMAIL_KEYS,...PASS_KEYS],category);
+ const emailKeys=EMAIL_KEYS.filter(k=>Object.hasOwn(node,k)),passKeys=PASS_KEYS.filter(k=>Object.hasOwn(node,k));
+ if(emailKeys.length!==1||passKeys.length!==1)accountFailure("CREDENTIAL_KEYS",node,category);
+ const email=node[emailKeys[0]],password=node[passKeys[0]];
+ if(typeof email!=="string"||email.trim().toLowerCase()!==EMAIL)accountFailure("IDENTITY",node,category);
+ // Existing KLASSE Word@4Digits passwords can be eight characters. We
+ // never reset, print, transform or substitute a password in this proof.
+ if(typeof password!=="string"||password.length<8||password.length>128)accountFailure("PASSWORD_SIZE",node,category);
+ return {email:EMAIL,password};
+}
 export function validate(env){
  require(env.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&env.GITHUB_REF==="refs/heads/main"&&
   env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.KLASSE_CF_TARGET==="homologacao"&&
@@ -25,10 +77,7 @@ export function validate(env){
  require(env.STAGE_HEAD===PINS.head&&env.STAGE_APP_VERSION===PINS.app&&env.STAGE_AUTH_VERSION===PINS.auth,"WRONG_CANDIDATE");
  require(!env.SUPABASE_SERVICE_ROLE_KEY&&!env.QA_REGISTRATION_SERVICE_KEY&&!env.CLOUDFLARE_API_TOKEN&&!env.STAGE_CF_API_TOKEN&&!env.DEBUG&&!env.PWDEBUG,"UNEXPECTED_PRIVILEGED_OR_DEBUG_CONTEXT");
  require(env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID&&env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET,"ACCESS_MISSING");
- let account;try{account=JSON.parse(env.KLASSE_QA_EXPORT_DP_ACCOUNT_JSON);}catch{throw new QaFailure("INVALID_ACCOUNT_JSON");}
- require(account&&Object.getPrototypeOf(account)===Object.prototype&&Object.keys(account).sort().join(",")==="email,password"&&account.email===EMAIL&&
- typeof account.password==="string"&&account.password.length>=12&&account.password.length<=128,"WRONG_QA_ACCOUNT");
- return account;
+ return parseExportAccount(env.KLASSE_QA_EXPORT_DP_ACCOUNT_JSON);
 }
 
 // Reuse the canonical allowlist, and additionally pin institutional URL scope.

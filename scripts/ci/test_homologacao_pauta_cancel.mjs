@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {APP,AUTH,DB} from "./homologacao_qa.mjs";
-import {SCHOOL,YEAR,JOBS,PINS,validate,decide,verifyMetadata} from "./homologacao_pauta_cancel.mjs";
+import {SCHOOL,YEAR,JOBS,PINS,validate,parseExportAccount,decide,verifyMetadata} from "./homologacao_pauta_cancel.mjs";
 
 const email="qa.exportacao.dp@classe.invalid",password="synthetic-test-password";
 const env={
@@ -17,6 +17,17 @@ test("fixed staging only and exact synthetic account",()=>{
  }
  for(const raw of ["not-json",JSON.stringify({email:"other@classe.invalid",password}),JSON.stringify({email,password,role:"admin"}),JSON.stringify({email,password:"short"})]){
   assert.throws(()=>validate({...env,KLASSE_QA_EXPORT_DP_ACCOUNT_JSON:raw}));
+ }
+});
+test("legacy dedicated QA shapes with fixed identity/scope and friendly password",()=>{
+ const short="Mel@1234",account={email,password:short};
+ for(const record of [account,{email,senha:short},{identifier:email,password:short},{login:email,senha:short},{username:email,password:short},{...account,school_id:SCHOOL.school_id,slug:SCHOOL.slug,role:"diretor_pedagogico"},{school_id:SCHOOL.school_id,slug:SCHOOL.slug,account},{papel:"diretor_pedagogico",diretor_pedagogico:account},{schoolId:SCHOOL.school_id,accounts:{diretor_pedagogico:account}}]){
+  assert.deepEqual(parseExportAccount(JSON.stringify(record)),{email,password:short});
+ }
+ for(const record of [{...account,school_id:"other"},{...account,role:"admin"},{...account,user_id:"other"},{...account,identifier:email},{...account,senha:short},{email,password:"short"},{account,email,password:short},{accounts:{diretor_pedagogico:account,admin:account}},{"private-untrusted-key":short,email,password:short}, {email:"different@classe.invalid",password:short}]){
+  let err;try{parseExportAccount(JSON.stringify(record));}catch(e){err=e;}
+  assert.ok(err);assert.match(err.code,/^WRONG_QA_ACCOUNT/);
+  assert(!err.code.includes(short)&&!err.code.includes(email)&&!err.code.includes("private-untrusted-key")&&!err.code.includes("different@classe.invalid"));
  }
 });
 test("real fixture scope and no download or business writes",()=>{
