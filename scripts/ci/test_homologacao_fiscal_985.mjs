@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {APP,AUTH,DB,ROLES,CLASS_FIXTURES} from "./homologacao_qa.mjs";
-import {PIN,FIXTURES,config,allowRequest,checkReport,checkUnsubscribed,buildBaselinePayment,assertPayment,assertDebtRestored,safeContact,superAdminReadTarget,sessionCookieEvidence,readResponseKind,fiscalPanelLocators,matchingFiscalPanelResponse,logoutQaSuperAdmin} from "./homologacao_fiscal_985.mjs";
+import {PIN,FIXTURES,config,allowRequest,checkReport,checkUnsubscribed,buildBaselinePayment,assertReceiptDocument,assertPayment,assertDebtRestored,safeContact,superAdminReadTarget,sessionCookieEvidence,readResponseKind,fiscalPanelLocators,matchingFiscalPanelResponse,logoutQaSuperAdmin} from "./homologacao_fiscal_985.mjs";
 
 const fakeId=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 const fakeSecret=Buffer.from(JSON.stringify({role:"anon",ref:"hjmcxqchhqrjxdwrootk"})).toString("base64url");
@@ -9,7 +9,7 @@ function env(){
  let i=0;
  const accounts=Object.fromEntries(Object.entries(FIXTURES).map(([n,f])=>[n,{school_id:f.school_id,slug:f.slug,student_id:f.student,class_ids:Object.keys(CLASS_FIXTURES[n]),accounts:Object.fromEntries(ROLES.map(role=>[role,{email:"qa."+n+"."+role+"@classe.invalid",password:"synthetic-unused-"+(++i)}]))}]));
  return {GITHUB_REPOSITORY:"moxi-edtech/moxi-edtech",GITHUB_REF:"refs/heads/main",GITHUB_EVENT_NAME:"workflow_dispatch",KLASSE_CF_TARGET:"homologacao",
- FISCAL_QA_RUN:"true",STAGE_PR:PIN.pr,STAGE_HEAD:PIN.head,STAGE_RUN:"52999999999",STAGE_APP_VERSION:fakeId(98),STAGE_AUTH_VERSION:fakeId(99),GITHUB_RUN_ID:"123",GITHUB_RUN_ATTEMPT:"1",
+ FISCAL_QA_RUN:"true",STAGE_PR:PIN.pr,STAGE_HEAD:PIN.head,STAGE_RUN:"53099999999",STAGE_APP_VERSION:fakeId(98),STAGE_AUTH_VERSION:fakeId(99),GITHUB_RUN_ID:"123",GITHUB_RUN_ATTEMPT:"1",
  KLASSE_QA_ACCOUNTS_JSON:JSON.stringify(accounts),KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID:"fake",KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET:"fake",QA_PUBLIC_SUPABASE_KEY:"fake."+fakeSecret+".fake"};
 }
 test("only exact protected main dispatch, pin, QA project and synthetic pupils",()=>{
@@ -19,13 +19,10 @@ test("only exact protected main dispatch, pin, QA project and synthetic pupils",
 });
 test("writes opt-in requires exact synthetic SA secret, no credential printed",()=>{
  assert.throws(()=>config({...env(),FISCAL_QA_BASELINE:"true"}),/BASELINE_REQUIRES_SUPERADMIN/);
- assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true"}),/RESUME_REQUIRES_SUPERADMIN/);
+ assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true"}),/RESUME_NOT_ALLOWED_NEW_CANDIDATE/);
  const sa={email:"qa.fiscal.superadmin@classe.invalid",password:"fictional-credential"};
  assert.ok(config({...env(),FISCAL_QA_BASELINE:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa)}).baseline);
- assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa)}),/RESUME_WRONG_STAGE/);
- const resume={...env(),FISCAL_QA_RESUME_SA:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa),STAGE_RUN:PIN.readProofStage,STAGE_APP_VERSION:PIN.readProofApp,STAGE_AUTH_VERSION:PIN.readProofAuth};
- assert.equal(config(resume).resume,true);
- for(const patch of [{STAGE_RUN:"53099999999"},{STAGE_APP_VERSION:fakeId(94)},{STAGE_AUTH_VERSION:fakeId(95)}])assert.throws(()=>config({...resume,...patch}),/RESUME_WRONG_STAGE/);
+ assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa)}),/RESUME_NOT_ALLOWED_NEW_CANDIDATE/);
  for(const bad of [{...sa,email:"person@example.com"},{...sa,password:"short"},{...sa,role:"service_role"}])assert.throws(()=>config({...env(),FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(bad)}),/SUPERADMIN_ACCOUNT_INVALID/);
 });
 test("browser network restricts fiscal queries to exact QA scopes and permits only two audited health RPC reads",()=>{
@@ -112,7 +109,7 @@ test("synthetic super-admin cleanup calls only canonical Auth local logout witho
 
  test("baseline payment includes the pinned active academic year and rejects mismatched academic links",()=>{
  for(const [n,f] of Object.entries(FIXTURES)){
-  const debt={id:fakeId(11),escola_id:f.school_id,aluno_id:f.student,matricula_id:f.matricula,ano_letivo:"2026",status:"pendente",valor_previsto:f.amount,valor_pago_total:0};
+  const debt={id:f.receiptDebt,escola_id:f.school_id,aluno_id:f.student,matricula_id:f.matricula,ano_letivo:"2026",status:"pendente",valor_previsto:f.amount,valor_pago_total:0};
   const mat={id:f.matricula,escola_id:f.school_id,aluno_id:f.student,session_id:f.academicYear,ano_letivo:2026};
   const year={id:f.academicYear,escola_id:f.school_id,ano:2026,ativo:true};
   const tag="qa-fiscal-12345678901-1-"+n;
@@ -121,7 +118,17 @@ test("synthetic super-admin cleanup calls only canonical Auth local logout witho
   const other=FIXTURES[n==="alfa"?"beta":"alfa"];
   for(const changed of [{id:other.academicYear},{escola_id:other.school_id},{ativo:false},{ano:2025}])assert.throws(()=>buildBaselinePayment(f,debt,mat,{...year,...changed},tag),/BASELINE_ACADEMIC_SCOPE/);
   for(const changed of [{session_id:other.academicYear},{aluno_id:other.student},{id:other.matricula}])assert.throws(()=>buildBaselinePayment(f,debt,{...mat,...changed},year,tag),/BASELINE_ACADEMIC_SCOPE/);
-  for(const changed of [{matricula_id:other.matricula},{ano_letivo:"2025"},{valor_pago_total:100}])assert.throws(()=>buildBaselinePayment(f,{...debt,...changed},mat,year,tag),/BASELINE_ACADEMIC_SCOPE/);
+  for(const changed of [{id:other.receiptDebt},{matricula_id:other.matricula},{ano_letivo:"2025"},{valor_pago_total:100}])assert.throws(()=>buildBaselinePayment(f,{...debt,...changed},mat,year,tag),/BASELINE_ACADEMIC_SCOPE/);
   assert.throws(()=>buildBaselinePayment(f,debt,mat,year,"qa-fiscal-12345678901-1-"+(n==="alfa"?"beta":"alfa")),/BASELINE_ACADEMIC_SCOPE/);
  }
+});
+
+ test("new operational receipt is linked, numbered, reconciled and revoked only in exact scope",()=>{
+ const f=FIXTURES.alfa,p={id:fakeId(1)},hash="a".repeat(64);
+ const d={id:fakeId(2),public_id:fakeId(3),escola_id:f.school_id,aluno_id:f.student,mensalidade_id:f.receiptDebt,tipo:"recibo",numero_sequencial:7,hash_validacao:hash,revoked_at:null,dados_snapshot:{numero_sequencial:7,hash_validacao:hash,mensalidade_id:f.receiptDebt,aluno_id:f.student,tipo_comprovativo:"pagamento",pagamentos_ids:[p.id],itens_pagamento:[{descricao:"Propina - 11/2026",valor:f.amount}],valor_pago:f.amount}};
+ assert.equal(assertReceiptDocument(d,f,p),d);
+ assert.throws(()=>assertReceiptDocument({...d,escola_id:FIXTURES.beta.school_id},f,p),/OPERATIONAL_DOCUMENT_SCOPE/);
+ assert.throws(()=>assertReceiptDocument({...d,dados_snapshot:{...d.dados_snapshot,pagamentos_ids:[fakeId(4)]}},f,p),/OPERATIONAL_DOCUMENT_SCOPE/);
+ assert.throws(()=>assertReceiptDocument(d,f,p,true),/OPERATIONAL_DOCUMENT_SCOPE/);
+ assert.ok(assertReceiptDocument({...d,revoked_at:"2026-12-31T20:31:00Z"},f,p,true));
 });
