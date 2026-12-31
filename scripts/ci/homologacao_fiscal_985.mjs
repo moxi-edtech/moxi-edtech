@@ -12,8 +12,8 @@ export const PIN=Object.freeze({
  readProofRun:"53018167393",readProofStage:"53014388154",readProofApp:"7f3c5fba-bb9f-4096-99b8-a5a2eca625ee",readProofAuth:"4ec43fc1-4451-4e03-91e4-dd869c552de5"
 });
 export const FIXTURES=Object.freeze({
- alfa:{...SCHOOLS.alfa,student:"08600000-0000-4000-8000-000000001300",other:"08600000-0000-4000-8000-000000001301",amount:25000},
- beta:{...SCHOOLS.beta,student:"08600000-0000-4000-8000-000000002300",other:"08600000-0000-4000-8000-000000002301",amount:35000}
+ alfa:{...SCHOOLS.alfa,student:"08600000-0000-4000-8000-000000001300",other:"08600000-0000-4000-8000-000000001301",amount:25000,matricula:"08600000-0000-4000-8000-000000001400",academicYear:"610d003e-3a7e-444e-a7b5-245fc8a8edad"},
+ beta:{...SCHOOLS.beta,student:"08600000-0000-4000-8000-000000002300",other:"08600000-0000-4000-8000-000000002301",amount:35000,matricula:"08600000-0000-4000-8000-000000002400",academicYear:"fb45935f-5caf-4526-8ec4-ea987f48bd0d"}
 });
 const CENTRAL="/api/super-admin/fiscal/central";
 const MODULE="/api/super-admin/fiscal/modulo";
@@ -77,6 +77,16 @@ export function checkUnsubscribed(central,module){
  check(Array.isArray(central.plugs)&&central.plugs.some(p=>p.code==="mock"&&p.state==="sandbox"&&p.installed===true)&&central.plugs.every(p=>p.code==="mock"||p.installed===false),"NON_MOCK_PROVIDER_PRESENT");
  return checkReport(module);
 }
+export function buildBaselinePayment(f,debt,matricula,year,tag){
+ // The normal Balcão write requires an explicit, active school academic year.
+ // Require the pinned synthetic pupil's debt and matrícula to agree with it.
+ check(Object.values(FIXTURES).includes(f)&&owns(f,debt)&&id(debt.id)&&debt.matricula_id===f.matricula&&String(debt.ano_letivo)==="2026"
+   &&owns(f,matricula)&&matricula.id===f.matricula&&matricula.session_id===f.academicYear&&String(matricula.ano_letivo)==="2026"
+   &&year?.escola_id===f.school_id&&year.id===f.academicYear&&year.ativo===true&&String(year.ano)==="2026"
+   &&debt.status==="pendente"&&cents(debt.valor_pago_total??0)===0&&cents(debt.valor_previsto)===cents(f.amount)
+   &&/^qa-fiscal-\d+-\d+-(alfa|beta)$/.test(tag)&&tag.endsWith(f===FIXTURES.alfa?"-alfa":"-beta"),"BASELINE_ACADEMIC_SCOPE");
+ return {aluno_id:f.student,mensalidade_id:debt.id,ano_letivo_id:year.id,valor:f.amount,metodo:"cash",reference:tag,meta:{qa_fiscal_run:tag}};
+}
 export function assertPayment(row,f,debt,tag){
  check(owns(f,row)&&row.mensalidade_id===debt.id&&row.meta?.idempotency_key===tag&&cents(row.valor_pago)===cents(f.amount)&&row.metodo==="cash"&&id(row.id)&&row.fiscal_documento_id===null,"PAYMENT_SCOPE");
  return row;
@@ -97,7 +107,7 @@ function failureCode(e){
  const m=e?.message??"";
  return /^[A-Z][A-Z_0-9]{2,100}$/.test(m)?m:e?.name==="TimeoutError"?"QA_TIMEOUT":"UNEXPECTED_QA_FAILURE";
 }
-const readTables=new Set(["escola_users","alunos","mensalidades","pagamentos"]);
+const readTables=new Set(["escola_users","alunos","mensalidades","pagamentos","matriculas","anos_letivos"]);
 class Reader{
  constructor(key,f){this.key=key;this.f=f;}
  async req(rel,post){
@@ -217,7 +227,7 @@ async function http(session,relative,{method="GET",body,key,transport="browser"}
  if(deniedPost.includes(u.pathname))check(approvedSchool(u.searchParams.get("escolaId")??body?.escolaId),"HTTP_SCHOOL_SCOPE");
  if(permittedWrite&&u.pathname===PAYMENT){
   const f=Object.values(FIXTURES).find(x=>x.school_id===session.school?.school_id);
-  check(f&&u.searchParams.get("escola_id")===f.school_id&&body?.aluno_id===f.student&&id(body.mensalidade_id)&&body.valor===f.amount&&body.metodo==="cash"&&body.reference===key&&body.meta?.qa_fiscal_run===key,"HTTP_PAYMENT_SCOPE");
+  check(f&&u.searchParams.get("escola_id")===f.school_id&&body?.aluno_id===f.student&&id(body.mensalidade_id)&&body.ano_letivo_id===f.academicYear&&Object.keys(body).sort().join(",")==="aluno_id,ano_letivo_id,mensalidade_id,meta,metodo,reference,valor"&&Object.keys(body.meta??{}).join(",")==="qa_fiscal_run"&&body.valor===f.amount&&body.metodo==="cash"&&body.reference===key&&body.meta?.qa_fiscal_run===key,"HTTP_PAYMENT_SCOPE");
  }
  if(permittedWrite&&u.pathname!==PAYMENT)check(id(u.pathname.split("/")[4])&&body?.motivo==="Estorno de teste QA "+key.slice(0,-8)&&key.endsWith("-reverse"),"HTTP_REVERSAL_SCOPE");
  if(session.role==="super_admin"&&method==="GET"&&transport==="browser")return saBrowserRead(session,relative);
@@ -336,7 +346,7 @@ async function superAdminRead(browser,c){
 async function operationalBaseline(browser,c,sa,n){
  const f=FIXTURES[n],school=c.accounts[n],tag="qa-fiscal-"+c.run+"-"+n;
  const reader=new Reader(c.key,f);let sec,debt,before,attempted=false,receipt;
- const select="id,aluno_id,escola_id,status,valor_previsto,valor_pago_total";
+ const select="id,aluno_id,escola_id,status,valor_previsto,valor_pago_total,matricula_id,ano_letivo";
  const debtRead=async()=>one(await reader.read("mensalidades",select,{id:"eq."+debt.id}),"DEBT_READ");
  const payRows=async()=>reader.read("pagamentos","id,escola_id,aluno_id,mensalidade_id,status,valor_pago,metodo,meta,fiscal_documento_id",{aluno_id:"eq."+f.student,meta:"cs."+JSON.stringify({idempotency_key:tag})});
  const snapshot=async()=>checkUnsubscribed(ok(await http(sa,centralPath(f)),"CENTRAL_READ").data,ok(await http(sa,modulePath(f)),"MODULE_READ").data);
@@ -350,10 +360,19 @@ async function operationalBaseline(browser,c,sa,n){
   debt=one(await reader.read("mensalidades",select,{id:"eq."+ds[0].id}),"DEBT_MISSING");
   check(owns(f,debt)&&debt.status==="pendente"&&cents(debt.valor_pago_total??0)===0&&cents(debt.valor_previsto)===cents(f.amount),"DEBT_PRECONDITION");
   check((await payRows()).length===0,"TAG_ALREADY_EXISTS");
+  check(debt.matricula_id===f.matricula,"BASELINE_MATRICULA_PIN");
+  const matricula=one(await reader.read("matriculas","id,escola_id,aluno_id,session_id,ano_letivo",{id:"eq."+f.matricula,aluno_id:"eq."+f.student}),"BASELINE_MATRICULA_READ");
+  const year=one(await reader.read("anos_letivos","id,escola_id,ano,ativo",{id:"eq."+f.academicYear,ativo:"eq.true"}),"BASELINE_YEAR_READ");
+  const body=buildBaselinePayment(f,debt,matricula,year,tag);
+  print(n+"_BASELINE_ACADEMIC_SCOPE");
   attempted=true;
-  const body={aluno_id:f.student,mensalidade_id:debt.id,valor:f.amount,metodo:"cash",reference:tag,meta:{qa_fiscal_run:tag}};
   // Exact replay, not an automatic retry after timeout.
-  const first=ok(await http(sec,PAYMENT+"?escola_id="+f.school_id,{method:"POST",body,key:tag}),"BASELINE_PAYMENT");
+  const response=await http(sec,PAYMENT+"?escola_id="+f.school_id,{method:"POST",body,key:tag});
+  if(response.status!==200){
+   const code=response.body?.code;
+   console.log("QA_BASELINE_REJECTION "+(["ACADEMIC_YEAR_REQUIRED","ACADEMIC_YEAR_NOT_FOUND","ACADEMIC_YEAR_CLOSED","ACADEMIC_ENTITY_NOT_FOUND","MONTH_OUTSIDE_ACADEMIC_YEAR","CROSS_YEAR_ENTITY_MISMATCH","IDEMPOTENCY_KEY_CONFLICT","FISCAL_CHECKOUT_CONFLICT"].includes(code)?code:"OTHER"));
+  }
+  const first=ok(response,"BASELINE_PAYMENT");
   const row=assertPayment(one(await payRows(),"PAYMENT_UNIQUE"),f,debt,tag);
   check(row.status==="settled"&&first.data?.id===row.id&&first.recibo?.ok===true&&id(first.recibo?.doc_id)&&first.fiscal?.ok===false,"OPERATIONAL_RECEIPT");
   receipt=first.recibo.doc_id;
