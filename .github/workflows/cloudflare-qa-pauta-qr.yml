@@ -5,10 +5,15 @@ on:
       - '.github/workflows/cloudflare-qa-pauta-qr.yml'
       - 'scripts/ci/homologacao_pauta_qr.mjs'
       - 'scripts/ci/test_homologacao_pauta_qr.mjs'
+      - 'scripts/ci/homologacao_pauta_qr_registration.mjs'
   workflow_dispatch:
     inputs:
       confirm_qr:
-        description: 'Criar uma única vez duas turmas/alunos fictícios Alfa; emitir documentos de teste'
+        description: 'Retomar exclusivamente turma/aluno R existente e preparar P fictício; emitir documentos de teste'
+        type: boolean
+        default: false
+      confirm_qr_resume:
+        description: 'Autorizar primeiro provisionamento apenas dos dois eventos QR R/P fictícios, sem fila geral'
         type: boolean
         default: false
       allow_temporary_qa_deadline:
@@ -57,7 +62,7 @@ jobs:
           node-version: 24.21.0
       - run: node --test scripts/ci/test_homologacao_pauta_qr.mjs scripts/ci/test_homologacao_qa.mjs
   stage:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_qr && inputs.allow_temporary_qa_deadline && inputs.confirm_active_same_code
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_qr && inputs.confirm_qr_resume && inputs.allow_temporary_qa_deadline && inputs.confirm_active_same_code
     needs: contract
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -95,8 +100,15 @@ jobs:
           pr="$(gh api repos/moxi-edtech/moxi-edtech/pulls/982)"
           jq -e --arg head "$STAGE_HEAD" --arg base "$GITHUB_SHA" '(.state=="open" and .base.ref=="main" and .base.sha==$base and .head.sha==$head and .head.repo.full_name=="moxi-edtech/moxi-edtech" and .mergeable==true)' <<< "$pr" >/dev/null
           unset pr
-          comparison="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$GITHUB_SHA...$STAGE_HEAD")"
-          jq -e --arg base "$GITHUB_SHA" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base)' <<< "$comparison" >/dev/null
+          # The deployed candidate is pinned. Main may advance ONLY via this
+          # test-only recovery commit; any product change requires a new stage.
+          deployed_base=481b6412dcca75996e7c61756cfd0016a8417441
+          test "$STAGE_HEAD" = 599f61520f19fb4e0b15744804e7dec301560d69
+          main_delta="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$deployed_base...$GITHUB_SHA")"
+          jq -e --arg base "$deployed_base" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base and .total_commits==1 and ([.files[].filename]|sort)==([".github/workflows/cloudflare-qa-pauta-qr.yml","scripts/ci/homologacao_pauta_qr.mjs","scripts/ci/homologacao_pauta_qr_registration.mjs","scripts/ci/test_homologacao_pauta_qr.mjs"]|sort))' <<< "$main_delta" >/dev/null
+          unset main_delta
+          comparison="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$deployed_base...$STAGE_HEAD")"
+          jq -e --arg base "$deployed_base" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base)' <<< "$comparison" >/dev/null
           unset comparison
           record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
           test "$record" = "$(printf '%s\tcompleted\tsuccess' "$STAGE_RUN")"
@@ -115,6 +127,35 @@ jobs:
           "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
           sudo apt-get update -qq
           sudo apt-get install -y -qq poppler-utils zbar-tools
+      - name: Verify the dedicated QA registration secret exists before any write
+        env:
+          QA_REGISTRATION_SERVICE_KEY: ${{ secrets.KLASSE_QA_REGISTRATION_SERVICE_KEY }}
+          KLASSE_CF_TARGET: homologacao
+          CONFIRM_QR_RESUME: ${{ inputs.confirm_qr_resume }}
+        run: node --input-type=module -e 'import {validateProvisionEnv} from "./scripts/ci/homologacao_pauta_qr_registration.mjs"; validateProvisionEnv(process.env)'
+      - name: Read existing R and create P once using the canonical staff APIs
+        env:
+          KLASSE_CF_TARGET: homologacao
+          STAGE_PR: '982'
+          STAGE_HEAD: ${{ inputs.stage_head }}
+          STAGE_ACTIVE_APP_VERSION: ${{ inputs.stage_active_app_version }}
+          CONFIRM_ACTIVE_SAME_CODE: ${{ inputs.confirm_active_same_code }}
+          STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
+          STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
+          CONFIRM_QR: ${{ inputs.confirm_qr }}
+          ALLOW_TEMPORARY_QA_DEADLINE: ${{ inputs.allow_temporary_qa_deadline }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+          QA_QR_PHASE: prepare
+        run: node scripts/ci/homologacao_pauta_qr.mjs
+      - name: Process only the two first-registration events (no mail/WhatsApp)
+        env:
+          QA_REGISTRATION_SERVICE_KEY: ${{ secrets.KLASSE_QA_REGISTRATION_SERVICE_KEY }}
+          KLASSE_CF_TARGET: homologacao
+          CONFIRM_QR_RESUME: ${{ inputs.confirm_qr_resume }}
+        run: node scripts/ci/homologacao_pauta_qr_registration.mjs
       - name: Prove real PDFs, publication and own student notes on fixed synthetic scope
         env:
           KLASSE_CF_TARGET: homologacao
@@ -130,4 +171,5 @@ jobs:
           KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+          QA_QR_PHASE: run
         run: node scripts/ci/homologacao_pauta_qr.mjs
