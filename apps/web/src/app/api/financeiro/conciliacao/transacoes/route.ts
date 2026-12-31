@@ -46,8 +46,9 @@ export async function GET(request: Request) {
 
     const q = limparPesquisa(textoPesquisa);
     if (q) {
+      // As saídas guardam-se negativas; quem pesquisa escreve só o número.
       const valor = lerValor(textoPesquisa);
-      query = query.or([`descricao.ilike.%${q}%`, `referencia.ilike.%${q}%`, ...(valor === null ? [] : [`valor.eq.${Math.abs(valor)}`])].join(','));
+      query = query.or([`descricao.ilike.%${q}%`, `referencia.ilike.%${q}%`, ...(valor === null ? [] : [`valor.in.(${valor},${-valor})`])].join(','));
     }
 
     query = query.order('data', { ascending: false }).order('id', { ascending: true });

@@ -5,6 +5,7 @@ import { Search, Upload } from "lucide-react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { ConciliarTransacaoModal } from "@/components/financeiro/ConciliarTransacaoModal";
 import { ImportarExtractoModal } from "@/components/financeiro/ImportarExtractoModal";
+import { MovimentosRepetidosModal } from "@/components/financeiro/MovimentosRepetidosModal";
 import { Button } from "@/components/ui/Button";
 import { OperationalTableEmptyState, OperationalTableErrorState, OperationalTablePagination, OperationalTableSkeleton } from "@/components/ui/OperationalTableStates";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -29,6 +30,7 @@ export function ConciliacaoBancaria() {
   const [aGuardar, setAGuardar] = useState<string | null>(null);
   const [aConciliar, setAConciliar] = useState<MovimentoExtractoLinha | null>(null);
   const [aImportar, setAImportar] = useState(false);
+  const [aVerRepetidos, setAVerRepetidos] = useState(false);
 
   const recarregar = useCallback(() => setVersao((n) => n + 1), []);
   const url = urlMovimentos(vista, q, pagina);
@@ -97,6 +99,7 @@ export function ConciliacaoBancaria() {
           <input type="search" value={texto} onChange={(e) => { setTexto(e.target.value); setPagina(1); }} placeholder="Descrição, referência ou valor"
             className="h-10 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" />
         </label>
+        {podeOperar && vista === "ignorados" ? <Button type="button" variant="outline" onClick={() => setAVerRepetidos(true)}>Rever repetidos</Button> : null}
         {podeOperar ? botaoImportar : null}
       </div>
 
@@ -160,6 +163,7 @@ export function ConciliacaoBancaria() {
           onImportado={() => { setAImportar(false); setTexto(""); escolherVista("por-conciliar"); recarregar(); }}
         />
       ) : null}
+      {aVerRepetidos ? <MovimentosRepetidosModal onClose={() => setAVerRepetidos(false)} onRecuperado={recarregar} /> : null}
       {aConciliar ? (
         <ConciliarTransacaoModal
           key={aConciliar.id}

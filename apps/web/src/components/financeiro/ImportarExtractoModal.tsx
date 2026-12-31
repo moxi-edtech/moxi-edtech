@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { FileSpreadsheet, Upload } from "lucide-react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import { ConfirmarRepetidosModal, type MovimentoEmDuvida } from "@/components/financeiro/ConfirmarRepetidosModal";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { ModalShell } from "@/components/ui/ModalShell";
@@ -19,6 +20,7 @@ export function ImportarExtractoModal({ onClose, onImportado }: { onClose: () =>
   const [ficheiro, setFicheiro] = useState<File | null>(null);
   const [aImportar, setAImportar] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [duvidas, setDuvidas] = useState<{ estado: string; movimentos: MovimentoEmDuvida[] } | null>(null);
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop: ([aceite]) => {
@@ -34,7 +36,7 @@ export function ImportarExtractoModal({ onClose, onImportado }: { onClose: () =>
     disabled: aImportar,
   });
 
-  const importar = async () => {
+  const importar = async (decisao?: { estado: string; novos: number[] }) => {
     if (!ficheiro || !banco || aImportar) return;
     setAImportar(true);
     setErro(null);
@@ -43,8 +45,13 @@ export function ImportarExtractoModal({ onClose, onImportado }: { onClose: () =>
       corpo.append("file", ficheiro);
       corpo.append("banco", banco);
       if (conta.trim()) corpo.append("conta", conta.trim());
+      if (decisao) corpo.append("decisao", JSON.stringify(decisao));
       const response = await fetch("/api/financeiro/conciliacao/upload", { method: "POST", body: corpo, cache: "no-store" });
       const result = await response.json().catch(() => ({}));
+      if (response.status === 409 && Array.isArray(result.duvidas)) {
+        setDuvidas({ estado: result.estado, movimentos: result.duvidas });
+        return;
+      }
       if (!response.ok || result.ok !== true) {
         setErro(response.status === 403 ? "Sem permissão para importar." : typeof result.error === "string" ? result.error : "Não foi possível importar o extracto.");
         return;
@@ -59,6 +66,19 @@ export function ImportarExtractoModal({ onClose, onImportado }: { onClose: () =>
     }
   };
 
+  if (duvidas) {
+    return (
+      <ConfirmarRepetidosModal
+        key={duvidas.estado}
+        movimentos={duvidas.movimentos}
+        aGuardar={aImportar}
+        erro={erro}
+        onClose={() => { setDuvidas(null); setErro(null); }}
+        onConfirm={(novos) => void importar({ estado: duvidas.estado, novos })}
+      />
+    );
+  }
+
   return (
     <ModalShell
       open
@@ -68,7 +88,7 @@ export function ImportarExtractoModal({ onClose, onImportado }: { onClose: () =>
       surfaceClassName="sm:max-w-xl"
       footer={
         <div className="flex justify-end">
-          <Button type="button" onClick={importar} disabled={!ficheiro || !banco || aImportar}>
+          <Button type="button" onClick={() => void importar()} disabled={!ficheiro || !banco || aImportar}>
             {aImportar ? "A importar…" : "Importar"}
           </Button>
         </div>

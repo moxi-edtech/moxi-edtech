@@ -55,6 +55,7 @@ test("a lista exige cargo, filtra a escola e pagina em ordem estável", () => {
   assert.match(route, /\.eq\('escola_id', escolaId\)/);
   assert.match(route, /order\('data'.*order\('id'/);
   assert.ok(MOVIMENTOS_POR_PAGINA <= 50);
+  assert.match(route, /valor\.in\.\(\$\{valor\},\$\{-valor\}\)/, "as saídas são negativas");
 });
 
 test("a leitura das propinas exige cargo antes de consultar", () => {
