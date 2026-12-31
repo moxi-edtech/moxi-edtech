@@ -1,3 +1,4 @@
+import {opaqueStagePublicKey, verifyOpaqueStagePublicKey} from "./stage-public-key.mjs";
 // Publication certification, permanently isolated X/Y fixtures in Alfa.
 // A normal published baseline is established once. Each run changes it via
 // the real Secretaria UI, then restores the same effective boards via the
@@ -70,8 +71,9 @@ export function intentDiagnostic(scope, actual, expected, used=false){
 function validate(e){
  need(e.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&e.GITHUB_REF==="refs/heads/main"&&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.KLASSE_CF_TARGET==="homologacao"&&e.CONFIRM_PUBLISH_WRITE==="true","WRONG_QA_CONTEXT");
  need(!e.CLOUDFLARE_API_TOKEN&&!e.STAGE_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY,"PRIVILEGED_CREDENTIAL");
- const publicKey=e.QA_PUBLIC_SUPABASE_KEY;let c;try{c=JSON.parse(Buffer.from(publicKey.split(".")[1],"base64url").toString("utf8"));}catch{throw new Qa("INVALID_STAGE_KEY");}
- need(c.role==="anon"&&c.ref==="hjmcxqchhqrjxdwrootk"&&c.exp>Date.now()/1000&&e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID&&e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET,"WRONG_STAGE_KEY_OR_ACCESS");
+ const publicKey=e.QA_PUBLIC_SUPABASE_KEY;if(!opaqueStagePublicKey(publicKey)){let c;try{c=JSON.parse(Buffer.from(publicKey.split(".")[1],"base64url").toString("utf8"));}catch{throw new Qa("INVALID_STAGE_KEY");}
+ need(c.role==="anon"&&c.ref==="hjmcxqchhqrjxdwrootk"&&c.exp>Date.now()/1000,"WRONG_STAGE_KEY_OR_ACCESS");}
+ need(e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID&&e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET,"WRONG_STAGE_KEY_OR_ACCESS");
  return {publicKey,accounts:parseAccounts(e.KLASSE_QA_ACCOUNTS_JSON)};
 }
 async function reply(res,code){try{const b=await res.json().catch(()=>null);need(res.status()===200&&b?.ok===true,code+"_HTTP_"+res.status());return b;}finally{await res.dispose();}}
@@ -255,6 +257,7 @@ async function main(){
  for(const k of ["DEBUG","PWDEBUG","KLASSE_QA_ACCOUNTS_JSON","QA_PUBLIC_SUPABASE_KEY","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET"])delete process.env[k];
  const {chromium}=await import(pathToFileURL(path.join(process.env.RUNNER_TEMP,"klasse-qa/node_modules/playwright/index.mjs")).href);
  const browser=await chromium.launch({headless:true,env:Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(?:TOKEN|SECRET|PASSWORD|CREDENTIAL|KEY)$/i.test(k)))});
+ await verifyOpaqueStagePublicKey(env.publicKey);
  const reader=new StageRead(F,env.publicKey);let fx,s,baselineReady=false;
  try{
   await reader.login(school.accounts.admin_escola);await sleep(16000);fx=await fixture(browser,reader,school,access);await sleep(16000);

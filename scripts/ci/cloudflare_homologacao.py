@@ -141,17 +141,27 @@ def build_env():
     require(all(os.environ.get(k) == v for k, v in expected.items()), "Unexpected staging build environment")
     require(not any(os.environ.get(k) for k in ("CLOUDFLARE_API_TOKEN", "STAGE_CF_API_TOKEN",
            "STAGE_ACCESS_CLIENT_SECRET", *PROHIBITED)), "Deployment credentials must not enter build")
-    try:
-        key = os.environ["NEXT_PUBLIC_SUPABASE_ANON_KEY"]
-        encoded = key.split(".")[1]
-        jwt = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
-    except (KeyError, ValueError, IndexError):
-        raise RuntimeError("Expected staging public legacy anon key") from None
-    require(jwt.get("ref") == PROJECT and jwt.get("role") == "anon", "Not the staging anon key")
+    key = os.environ.get("NEXT_PUBLIC_SUPABASE_ANON_KEY", "")
+    opaque = re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{20,}", key) is not None
+    if not opaque:
+        try:
+            encoded = key.split(".")[1]
+            jwt = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+        except (ValueError, IndexError):
+            raise RuntimeError("Expected staging public API key") from None
+        require(jwt.get("ref") == PROJECT and jwt.get("role") == "anon", "Not the staging anon key")
     # Verify the supplied public key against the staging endpoint, never production.
     req = urllib.request.Request(expected["NEXT_PUBLIC_SUPABASE_URL"]+"/auth/v1/health",headers={"apikey":key})
-    with urllib.request.build_opener(shared.NoRedirect()).open(req,timeout=20) as resp:
+    opener = urllib.request.build_opener(shared.NoRedirect())
+    with opener.open(req,timeout=20) as resp:
         require(resp.status == 200, "Staging Supabase public key rejected")
+    if opaque:
+        # The selected project must actually enforce the API-key boundary.
+        try:
+            with opener.open(urllib.request.Request(req.full_url),timeout=20):
+                raise RuntimeError("Stage gateway accepted no API key")
+        except urllib.error.HTTPError as error:
+            require(error.code == 401, "Stage gateway did not reject missing API key")
     print("Stage build configuration verified")
 
 def safe_name(name):

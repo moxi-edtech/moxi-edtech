@@ -129,9 +129,30 @@ while read -r commit; do
     elif [[ "$path" == "apps/web/tests/unit/setup-teacher-proposals.spec.ts" ]]; then
       fixture_allowlist='^[0-9]+:[[:space:]]*assert\.doesNotMatch\(preview,/service_role\|\\\.insert\\\(\|\\\.update\\\(/\);[[:space:]]*$'
     fi
+    # Independent structured credential check. No line-based allowlist can
+    # suppress an actual credential, and output never contains its value.
+    git show "${commit}:${path}" >"$tmpdir/blob"
+    python3 - "$tmpdir/blob" <<'PY_CHECK' >"$tmpdir/structured.txt"
+import base64, json, re, sys
+content = open(sys.argv[1], "rb").read().decode("utf-8", errors="ignore")
+for number, line in enumerate(content.splitlines(), 1):
+    if re.search(r"sb_secret_[A-Za-z0-9_-]{20,}", line):
+        print(f"{number}: opaque backend credential")
+    for token in re.finditer(r"(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{12,})\.([A-Za-z0-9_-]{12,})\.[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])", line):
+        try:
+            part = token.group(2)
+            claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        except (ValueError, UnicodeError):
+            continue
+        if isinstance(claims, dict) and claims.get("role") == "service_role" and claims.get("iss") == "supabase":
+            print(f"{number}: legacy privileged API credential")
+PY_CHECK
+    while IFS= read -r finding; do
+      printf '%s:%s:%s\n' "$commit" "$path" "$finding" >>"$matches_file"
+    done <"$tmpdir/structured.txt"
     if git show "${commit}:${path}" | LC_ALL=C grep -nE "$SECRET_REGEX" | LC_ALL=C grep -Ev "$ALLOWLIST_REGEX" | LC_ALL=C grep -Ev "$fixture_allowlist" >"$tmpdir/current.txt"; then
       while read -r line; do
-        printf '%s:%s:%s\n' "$commit" "$path" "$line" >>"$matches_file"
+        printf '%s:%s:%s: possible credential\n' "$commit" "$path" "${line%%:*}" >>"$matches_file"
       done <"$tmpdir/current.txt"
     fi
   done < <(changed_paths "$commit")

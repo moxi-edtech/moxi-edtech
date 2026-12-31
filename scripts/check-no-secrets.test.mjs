@@ -11,7 +11,14 @@ const workflow = readFileSync(join(root, path), 'utf8');
 const urls = workflow.split('\n').filter((line) => line.trim().startsWith('PGURL:'));
 assert.equal(urls.length, 2);
 const line = urls[0];
+const syntheticJwt = [
+  Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url'),
+  Buffer.from(JSON.stringify({ iss: 'supabase', role: 'service' + '_role', ref: 'fixture-only' })).toString('base64url'),
+  'x'.repeat(43),
+].join('.');
 const cases = [
+  ['JWT literal on named env line', 'docs/fixture.env', 'SUPABASE_SERVICE_ROLE_KEY=' + syntheticJwt, false],
+  ['opaque literal on named env line', 'docs/fixture.env', 'SUPABASE_SERVICE_ROLE_KEY=sb_' + 'secret_' + 'x'.repeat(40), false],
   ['academic disposable service', path, line, true],
   ['actions disposable service', path, urls[1], true],
   ['different password', path, line.replace('postgres:postgres@', 'postgres:synthetic@'), false],
@@ -83,6 +90,11 @@ for (const [name, file, content, allowed] of cases) {
       const sha = git(['rev-parse', 'HEAD']);
       const result = spawnSync('bash', [join(dir, 'scripts/check-no-secrets.sh')], { cwd: dir, encoding: 'utf8', input: `refs/heads/fixture ${sha} refs/heads/fixture ${'0'.repeat(40)}\n` });
       assert.equal(result.status, allowed ? 0 : 1, name);
+      if (!allowed) {
+        assert.ok(!result.stderr.includes(syntheticJwt), 'never print JWT');
+        assert.ok(!result.stderr.includes('sb_' + 'secret_' + 'x'.repeat(40)), 'never print opaque key');
+        assert.ok(!result.stderr.includes('ghp_' + 'x'.repeat(36)), 'never print token');
+      }
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }

@@ -1,3 +1,4 @@
+import {publicOnlyHeaders, verifyOpaqueStagePublicKey} from "./stage-public-key.mjs";
 // Trusted main only, synthetic Alfa/Beta. No service role, direct DML, real contacts,
 // candidate source or arbitrary targets. Business changes use canonical HTTP routes.
 import {pathToFileURL} from "node:url";
@@ -47,7 +48,7 @@ class Reader{
   const url=new URL(relative,DB);need(url.origin===DB&&relative.startsWith("/")&&!relative.startsWith("//"),"DB_ORIGIN");
   need(method==="GET"&&(url.pathname==="/auth/v1/user"||url.pathname.startsWith("/rest/v1/")&&readTables.has(url.pathname.split("/").at(-1)))||method==="POST"&&["/auth/v1/token?grant_type=password","/auth/v1/logout?scope=local"].includes(relative),"DB_OPERATION");
   need(this.token||relative==="/auth/v1/token?grant_type=password","NO_TOKEN");
-  const resp=await fetch(url,{method,redirect:"error",headers:{apikey:this.key,Authorization:"Bearer "+(this.token??this.key),"content-type":"application/json",Prefer:"count=exact"},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
+  const resp=await fetch(url,{method,redirect:"error",headers:{...publicOnlyHeaders(this.key,this.token),"content-type":"application/json",Prefer:"count=exact"},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(25000)});
   need(resp.ok,"DB_HTTP_"+resp.status);
   if(relative.startsWith("/auth/v1/logout"))return null;
   const data=await resp.json();
@@ -474,6 +475,7 @@ async function retestReceipt({browser,accounts,key,access,n,run}){
 
 async function main(){
  const env=validate(process.env),access={"cf-access-client-id":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,"cf-access-client-secret":process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET};
+ await verifyOpaqueStagePublicKey(env.key);
  const run=process.env.GITHUB_RUN_ID+"-"+process.env.GITHUB_RUN_ATTEMPT;marker(run,"alfa");const residual=process.env.FINANCE_RESIDUAL_QA==="true";
  for(const k of ["KLASSE_QA_ACCOUNTS_JSON","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID","KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET","DEBUG","PWDEBUG"])delete process.env[k];
  const browserEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/(TOKEN|SECRET|PASSWORD|CREDENTIAL|KEY)$/i.test(k)));
