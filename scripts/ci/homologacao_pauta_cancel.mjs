@@ -39,10 +39,11 @@ function accountFailure(code,node,category){
  const unknown=keys.filter(k=>!KEYS.has(k)).length;
  throw new QaFailure("WRONG_QA_ACCOUNT_"+code+"_"+category+"_KEYS_"+known+"_UNKNOWN_"+unknown);
 }
-function validateScope(node,allowed,category){
+function validateScope(node,allowed,category,ignoreOneMetadata=false){
  if(!object(node))accountFailure("OBJECT",node,category);
+ const unknown=Object.keys(node).filter(key=>!allowed.includes(key)&&!Object.hasOwn(SCOPE,key));
+ if(unknown.length>(ignoreOneMetadata?1:0))accountFailure("SCHEMA",node,category);
  for(const key of Object.keys(node)){
-  if(!allowed.includes(key)&&!Object.hasOwn(SCOPE,key))accountFailure("SCHEMA",node,category);
   if(Object.hasOwn(SCOPE,key)&&node[key]!==SCOPE[key])accountFailure("SCOPE",node,category);
  }
 }
@@ -60,7 +61,10 @@ export function parseExportAccount(raw){
    node=root.accounts[ROLE];category="ACCOUNTS_DP";
   }else{node=root[wrapper];category=wrapper==="account"?"ACCOUNT":"ROLE_DP";}
  }
- validateScope(node,[...EMAIL_KEYS,...PASS_KEYS],category);
+ // Only the known direct email/password shape may carry one opaque extra
+ // metadata field. Never read, interpret, forward or log that field.
+ const directExact=category==="DIRECT"&&Object.hasOwn(node,"email")&&Object.hasOwn(node,"password");
+ validateScope(node,[...EMAIL_KEYS,...PASS_KEYS],category,directExact);
  const emailKeys=EMAIL_KEYS.filter(k=>Object.hasOwn(node,k)),passKeys=PASS_KEYS.filter(k=>Object.hasOwn(node,k));
  if(emailKeys.length!==1||passKeys.length!==1)accountFailure("CREDENTIAL_KEYS",node,category);
  const email=node[emailKeys[0]],password=node[passKeys[0]];
@@ -69,6 +73,33 @@ export function parseExportAccount(raw){
  // never reset, print, transform or substitute a password in this proof.
  if(typeof password!=="string"||password.length<8||password.length>128)accountFailure("PASSWORD_SIZE",node,category);
  return {email:EMAIL,password};
+}
+// Check the session issued by the real staging auth service, then require
+// the actual authenticated school route and canonical protected list below.
+// Cookie parsing itself does not establish authenticity; the real protected
+// route/list validates the session server-side.
+export function verifySession(cookies,now=Date.now()/1000){
+ const name="sb-hjmcxqchhqrjxdwrootk-auth-token";
+ const entries=cookies.filter(c=>c.name===name||c.name.startsWith(name+"."));
+ require(entries.length>0&&entries.length<=10,"SESSION_COOKIE_MISSING");
+ let value;
+ if(entries.length===1&&entries[0].name===name)value=entries[0].value;
+ else{
+  require(entries.every(c=>/^\.\d+$/.test(c.name.slice(name.length))),"SESSION_COOKIE_CHUNKS");
+  const sorted=entries.slice().sort((a,b)=>Number(a.name.slice(name.length+1))-Number(b.name.slice(name.length+1)));
+  require(sorted.every((c,i)=>c.name===name+"."+i),"SESSION_COOKIE_CHUNKS");
+  value=sorted.map(c=>c.value).join("");
+ }
+ let jwt;
+ try{
+  const encoded=decodeURIComponent(value);
+  require(encoded.startsWith("base64-")&&encoded.length<40000,"SESSION_COOKIE_FORMAT");
+  const session=JSON.parse(Buffer.from(encoded.slice(7),"base64url").toString());
+  const parts=session.access_token.split(".");
+  require(parts.length===3,"SESSION_COOKIE_FORMAT");
+  jwt=JSON.parse(Buffer.from(parts[1],"base64url").toString());
+ }catch{throw new QaFailure("SESSION_COOKIE_FORMAT");}
+ require(jwt.iss===DB+"/auth/v1"&&jwt.role==="authenticated"&&jwt.sub===USER_ID&&jwt.email===EMAIL&&jwt.app_metadata?.role===ROLE&&jwt.exp>now&&typeof jwt.session_id==="string","SESSION_IDENTITY_MISMATCH");
 }
 export function validate(env){
  require(env.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&env.GITHUB_REF==="refs/heads/main"&&
@@ -134,6 +165,7 @@ async function prove(){
     await page.locator('input[name="password"]').fill(account.password,{timeout:15000});
     await Promise.all([page.waitForURL(u=>landingMatches(u.href,SCHOOL,ROLE),{timeout:90000}),page.getByRole("button",{name:"Entrar no portal",exact:true}).click({timeout:15000})]);
     require(landingMatches(page.url(),SCHOOL,ROLE),"WRONG_ROLE_OR_SCHOOL");
+    verifySession(await context.cookies([APP]));
     console.log("PASS synthetic DP authenticated in the fixed school");
     phase="metadata";
     // Observe the canonical list response that the actual documents page reads.
@@ -180,3 +212,4 @@ async function prove(){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  prove().catch(error=>{console.error("Pauta cancel QA stopped: "+(error instanceof QaFailure?error.code:"UNEXPECTED_QA_FAILURE"));process.exitCode=1;});
 }
+

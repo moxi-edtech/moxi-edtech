@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {APP,AUTH,DB} from "./homologacao_qa.mjs";
-import {SCHOOL,YEAR,JOBS,PINS,validate,parseExportAccount,decide,verifyMetadata} from "./homologacao_pauta_cancel.mjs";
+import {SCHOOL,YEAR,JOBS,PINS,validate,parseExportAccount,decide,verifyMetadata,verifySession} from "./homologacao_pauta_cancel.mjs";
 
 const email="qa.exportacao.dp@classe.invalid",password="synthetic-test-password";
 const env={
@@ -21,10 +21,10 @@ test("fixed staging only and exact synthetic account",()=>{
 });
 test("legacy dedicated QA shapes with fixed identity/scope and friendly password",()=>{
  const short="Mel@1234",account={email,password:short};
- for(const record of [account,{email,senha:short},{identifier:email,password:short},{login:email,senha:short},{username:email,password:short},{...account,school_id:SCHOOL.school_id,slug:SCHOOL.slug,role:"diretor_pedagogico"},{school_id:SCHOOL.school_id,slug:SCHOOL.slug,account},{papel:"diretor_pedagogico",diretor_pedagogico:account},{schoolId:SCHOOL.school_id,accounts:{diretor_pedagogico:account}}]){
+ for(const record of [account,{email,senha:short},{identifier:email,password:short},{login:email,senha:short},{username:email,password:short},{...account,school_id:SCHOOL.school_id,slug:SCHOOL.slug,role:"diretor_pedagogico"},{...account,"private-untrusted-key":{email:"different@classe.invalid",password:"ignored",url:"https://example.invalid"}},{...account,"private-untrusted-key":"opaque"},{school_id:SCHOOL.school_id,slug:SCHOOL.slug,account},{papel:"diretor_pedagogico",diretor_pedagogico:account},{schoolId:SCHOOL.school_id,accounts:{diretor_pedagogico:account}}]){
   assert.deepEqual(parseExportAccount(JSON.stringify(record)),{email,password:short});
  }
- for(const record of [{...account,school_id:"other"},{...account,role:"admin"},{...account,user_id:"other"},{...account,identifier:email},{...account,senha:short},{email,password:"short"},{account,email,password:short},{accounts:{diretor_pedagogico:account,admin:account}},{"private-untrusted-key":short,email,password:short}, {email:"different@classe.invalid",password:short}]){
+ for(const record of [{...account,school_id:"other"},{...account,role:"admin"},{...account,user_id:"other"},{...account,identifier:email},{...account,senha:short},{email,password:"short"},{account,email,password:short},{accounts:{diretor_pedagogico:account,admin:account}},{"private-untrusted-key":short,"another-private":short,email,password:short}, {account:{...account,"private-untrusted-key":short}}, {identifier:email,password:short,"private-untrusted-key":short}, {...account,"private-untrusted-key":short,role:"admin"}, {email:"different@classe.invalid",password:short}]){
   let err;try{parseExportAccount(JSON.stringify(record));}catch(e){err=e;}
   assert.ok(err);assert.match(err.code,/^WRONG_QA_ACCOUNT/);
   assert(!err.code.includes(short)&&!err.code.includes(email)&&!err.code.includes("private-untrusted-key")&&!err.code.includes("different@classe.invalid"));
@@ -46,4 +46,18 @@ test("only both cancelled jobs with matching immutable counters and no ZIP pass"
  for(const alteration of [data=>data.items.reverse(),data=>data.items.pop(),data=>data.items.push(data.items[0]),data=>data.items[0].cancel_requested_at=null,data=>data.items[0].cancel_requested_at="bad",data=>data.items[0].download_url="/download",data=>data.items[0].ano_letivo_id="other",data=>data.items[0].success_count=1,data=>data.items[0].processed=0,data=>data.items[0].status="SUCCESS",data=>data.ok=false]){
   const data=jobData();alteration(data);assert.throws(()=>verifyMetadata(data));
  }
+});
+
+
+test("fixed authenticated session claims; no raw session in failure",()=>{
+ const name="sb-hjmcxqchhqrjxdwrootk-auth-token", now=100;
+ const claims={iss:DB+"/auth/v1",role:"authenticated",sub:"3b85b538-3224-434a-ab95-3800556c56ec",email,app_metadata:{role:"diretor_pedagogico"},exp:101,session_id:"synthetic"};
+ const cookie=(c)=>({name,value:"base64-"+Buffer.from(JSON.stringify({access_token:"header."+Buffer.from(JSON.stringify(c)).toString("base64url")+".signature"})).toString("base64url")});
+ const valid=cookie(claims);
+ verifySession([valid],now);
+ verifySession([{name:name+".1",value:valid.value.slice(40)},{name:name+".0",value:valid.value.slice(0,40)}],now);
+ for(const c of [{...claims,email:"other@classe.invalid"},{...claims,sub:"other"},{...claims,role:"service_role"},{...claims,app_metadata:{role:"admin"}},{...claims,iss:"https://other.invalid/auth/v1"},{...claims,exp:now}]){
+  assert.throws(()=>verifySession([cookie(c)],now),{message:"SESSION_IDENTITY_MISMATCH"});
+ }
+ assert.throws(()=>verifySession([{name:name+".1",value:valid.value}],now));
 });
