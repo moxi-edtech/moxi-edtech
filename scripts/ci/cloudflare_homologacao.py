@@ -381,35 +381,37 @@ def tooling_contract(archive):
     # manifest must be the previously built exact consolidated QA candidate.
     require(os.environ.get("GITHUB_EVENT_NAME")=="pull_request"
         and os.environ.get("GITHUB_REPOSITORY")==REPO
-        and os.environ.get("GITHUB_HEAD_REF")=="fix/qa-stage-api-origin-exact-confirmation",
+        and os.environ.get("GITHUB_HEAD_REF") in {"fix/qa-stage-api-origin-exact-confirmation","fix/qa-api-origin-fiscal-985"},
         "Not the exact unprivileged QA tooling PR contract")
     require(not any(os.environ.get(k) for k in ("STAGE_CF_API_TOKEN","CLOUDFLARE_API_TOKEN",
         "STAGE_ACCESS_CLIENT_ID","STAGE_ACCESS_CLIENT_SECRET","GH_TOKEN","CLOUDFLARE_API_KEY","CF_API_TOKEN")),
         "Credential present in QA tooling PR contract")
-    unpack_for_head(archive,stage_cli.HEAD)
+    unpack_for_head(archive,stage_cli.FISCAL_HEAD if os.environ.get("GITHUB_HEAD_REF")=="fix/qa-api-origin-fiscal-985" else stage_cli.HEAD)
     unprivileged_tooling()
 
-def approved_worker(app, version, expected_app_version):
+def approved_worker(app, version, expected_app_version, head):
     return stage_cli.verify_baseline(app,version,expected_app_version,
         cf("/workers/scripts/"+WORKERS[app]+"/versions/"+version),
-        cf("/workers/services/"+WORKERS[app]))
+        cf("/workers/services/"+WORKERS[app]),head=head)
 
-def verify_approved_dispatch(e):
+def verify_approved_dispatch(e,head):
     # Only one fresh, explicitly approved dispatch following the exact prior
-    # two-attempt abort. No retries or unrelated immediate predecessors.
-    prior=gh("/actions/runs/52949677658")
-    require(prior.get("run_attempt")==2 and prior.get("status")=="completed"
+    # recorded abort. No retries or unrelated immediate predecessors.
+    require(head in {stage_cli.HEAD,stage_cli.FISCAL_HEAD},"Unexpected approval head")
+    prior_id,prior_attempt=(52978196825,1) if head==stage_cli.FISCAL_HEAD else (52949677658,2)
+    prior=gh("/actions/runs/"+str(prior_id))
+    require(prior.get("run_attempt")==prior_attempt and prior.get("status")=="completed"
         and prior.get("conclusion")=="failure" and prior.get("event")=="workflow_dispatch",
         "Expected prior stage deployment abort missing")
     runs=gh("/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=2").get("workflow_runs",[])
     require(len(runs)==2 and str(runs[0].get("id"))==e.get("GITHUB_RUN_ID")
-        and runs[1].get("id")==52949677658,"API-origin approval has already been dispatched or stage history changed")
+        and runs[1].get("id")==prior_id,"API-origin approval has already been dispatched or stage history changed")
 
 def deploy():
     head,pr=context()
     e=os.environ
     override=stage_cli.approval(e,head,pr)
-    if override:verify_approved_dispatch(e)
+    if override:verify_approved_dispatch(e,head)
     require(re.fullmatch(r"[1-9][0-9]*",e.get("GITHUB_RUN_ID","")) and re.fullmatch(r"[1-9][0-9]*",e.get("GITHUB_RUN_ATTEMPT","")),"Missing release run identity")
     require(e.get("CLOUDFLARE_ACCOUNT_ID")==ACCOUNT and TOKEN_ID.fullmatch(e.get("STAGE_CF_TOKEN_ID",""))
             and e.get("STAGE_CF_API_TOKEN") and not e.get("CLOUDFLARE_API_TOKEN"),"Stage deployment credential missing or contaminated")
@@ -429,7 +431,7 @@ def deploy():
         old_bindings[app]=bindings(app,old[worker][0]["version_id"])
         smoke(app,True) # require the existing Access perimeter; allow recovery from broken application health
         if override:
-            interactive[app]=approved_worker(app,old[worker][0]["version_id"],e["STAGE_EXPECTED_QA_APP_VERSION"])
+            interactive[app]=approved_worker(app,old[worker][0]["version_id"],e["STAGE_EXPECTED_QA_APP_VERSION"],head)
     try:
         for app,worker in WORKERS.items():
             candidate()
@@ -440,9 +442,9 @@ def deploy():
             message="GitHub homologacao "+head+" "+os.environ["GITHUB_RUN_ID"]+"."+os.environ["GITHUB_RUN_ATTEMPT"]
             command=stage_cli.command(app,["workers","versions","create","--prebuilt","--message",message])
             if interactive.get(app):
-                require(approved_worker(app,old[worker][0]["version_id"],e["STAGE_EXPECTED_QA_APP_VERSION"]),
+                require(approved_worker(app,old[worker][0]["version_id"],e["STAGE_EXPECTED_QA_APP_VERSION"],head),
                         "Stage API-origin source changed before confirmation")
-                result=stage_cli.interactive_upload(ROOT,app,command,cli_env)
+                result=stage_cli.interactive_upload(ROOT,app,command,cli_env,head=head)
             else:
                 result=subprocess.run(command,cwd=ROOT,env=cli_env,stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,text=True,stdin=subprocess.DEVNULL,check=False)
