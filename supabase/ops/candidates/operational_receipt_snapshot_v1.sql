@@ -92,6 +92,7 @@ DECLARE
   v_scope_school uuid;
   v_scope_student uuid;
   v_evidence jsonb;
+  v_numero_sequencial bigint;
 BEGIN
   v_user_id := auth.uid();
   IF v_user_id IS NULL THEN
@@ -198,12 +199,15 @@ BEGIN
 
   v_hash_validacao := encode(sha256(random()::text::bytea), 'hex');
 
+  SELECT public.next_documento_numero(v_m.escola_id) INTO v_numero_sequencial;
+
   -- Inserir Documento Emitido com Snapshot enriquecido
   INSERT INTO public.documentos_emitidos (
-    escola_id, aluno_id, mensalidade_id, tipo, dados_snapshot, created_by, hash_validacao
+    escola_id, aluno_id, mensalidade_id, numero_sequencial, tipo, dados_snapshot, created_by, hash_validacao
   ) VALUES (
-    v_m.escola_id, v_m.aluno_id, v_m.id, 'recibo',
+    v_m.escola_id, v_m.aluno_id, v_m.id, v_numero_sequencial, 'recibo',
     jsonb_build_object(
+      'numero_sequencial', v_numero_sequencial,
       'mensalidade_id', v_m.id,
       'aluno_id', v_m.aluno_id,
       'escola_nome', (SELECT e.nome FROM public.escolas e WHERE e.id=v_m.escola_id),
