@@ -1,5 +1,7 @@
 # Handoff — Módulo fiscal (PR #985) para o Codex e o Dot
 
+> **Estado histórico, não instrução vigente.** Em 31/12 às 23:12 UTC, #985 foi integrada e publicada com fiscal desligado e apenas dois SQL operacionais aplicados. Consultar o [handoff vigente e backlog](FISCAL_MODULE_HANDOFF_2026-12-31.md) antes de agir. O conteúdo anterior permanece abaixo como registo.
+
 **Actualização:** 2026-12-31 (UTC) · **Branch:** `claude/fiscal-module-completion` · **Revisão original:** `1576a7535`
 
 **NO-GO para merge e produção.** O SQL do módulo está só em homologação. A aplicação ainda não foi publicada lá. Só o fornecedor simulado pode emitir.
