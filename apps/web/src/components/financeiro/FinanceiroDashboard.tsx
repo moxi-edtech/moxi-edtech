@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, BarChart3, CalendarRange, FileCheck2, HandCoins, Layers, Radar, Scale, TrendingUp, UsersRound, Wallet } from "lucide-react";
+import { AlertTriangle, BarChart3, CalendarRange, FileCheck2, HandCoins, Layers, MessageCircle, Radar, Scale, TrendingUp, UsersRound, Wallet } from "lucide-react";
 import { EstadoVitalBanner } from "@/components/layout/escola-admin/EstadoVitalBanner";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
@@ -12,6 +12,9 @@ import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import { FinanceiroAlerts } from "@/components/financeiro/FinanceiroAlerts";
 import { MissingPricingAlert } from "@/components/financeiro/MissingPricingAlert";
 import { formatKwanza, SCHOOL_TIME_ZONE } from "@/lib/formatters";
+import { AbrirReciboButton } from "@/components/financeiro/AbrirReciboButton";
+import { useCobrancaAluno } from "@/components/financeiro/useCobrancaAluno";
+import { Button } from "@/components/ui/Button";
 import type { EcraFinanceiro } from "@/lib/financeiro/ecras-modais";
 import type { PainelFinanceiro } from "@/lib/financeiro/painel";
 
@@ -27,6 +30,8 @@ export function FinanceiroDashboard({ escolaId, painel }: Props) {
   const { ano, caixaDia, divida } = painel;
   const modais = useFinanceiroModais();
   const abre = (ecra: EcraFinanceiro) => ({ onClick: () => modais?.abrir(ecra), dialogOpen: modais?.actual === ecra });
+  const verAluno = (id: string | null) => id ? () => modais?.abrirAluno(id) : undefined;
+  const cobranca = useCobrancaAluno({ escolaId, anoLetivoId: ano?.id, onRecebido: () => router.refresh() });
 
   return (
     <>
@@ -64,13 +69,27 @@ export function FinanceiroDashboard({ escolaId, painel }: Props) {
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <Lista titulo="Pagamentos de hoje" dados={painel.pagamentos} vazio="Ainda não há pagamentos hoje.">
           {(pagamento) => (
-            <Linha key={pagamento.id} nome={pagamento.aluno_nome} detalhe={`${pagamento.metodo ?? "—"} · ${pagamento.status ?? "—"} · ${hora(pagamento.created_at)}`} valor={formatKwanza(pagamento.valor_pago)} />
+            <Linha key={pagamento.id} nome={pagamento.aluno_nome} detalhe={`${pagamento.metodo ?? "—"} · ${pagamento.status ?? "—"} · ${hora(pagamento.created_at)}`} valor={formatKwanza(pagamento.valor_pago)} onAbrir={verAluno(pagamento.aluno_id)}>
+              {pagamento.propinaComRecibo
+                ? <AbrirReciboButton mensalidadeId={pagamento.propinaComRecibo} alunoNome={pagamento.aluno_nome ?? "aluno"} />
+                : pagamento.aluno_id && <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={verAluno(pagamento.aluno_id)} aria-label={`Extracto de ${pagamento.aluno_nome ?? "aluno"}`}>Extracto</Button>}
+            </Linha>
           )}
         </Lista>
         <Lista titulo="Maiores atrasos" dados={painel.devedores} vazio="Sem propinas em atraso.">
-          {(aluno) => (
-            <Linha key={aluno.aluno_id} onAbrir={() => modais?.abrirAluno(aluno.aluno_id)} nome={aluno.aluno_nome} detalhe={`${aluno.dias_em_atraso} ${aluno.dias_em_atraso === 1 ? "dia" : "dias"} em atraso`} valor={formatKwanza(aluno.valor_em_atraso)} />
-          )}
+          {(item) => {
+            const aluno = { id: item.aluno_id, nome: item.aluno_nome, valorEmAtraso: item.valor_em_atraso };
+            return (
+              <Linha key={aluno.id} nome={aluno.nome} detalhe={`${item.dias_em_atraso} ${item.dias_em_atraso === 1 ? "dia" : "dias"} em atraso`} valor={formatKwanza(aluno.valorEmAtraso)} onAbrir={verAluno(aluno.id)}>
+                <Button type="button" variant="outline" size="sm" disabled={cobranca.aAvisar === aluno.id} onClick={() => void cobranca.avisar(aluno)} aria-label={`Avisar o encarregado de ${aluno.nome}`}>
+                  <MessageCircle /> {cobranca.aAvisar === aluno.id ? "A enviar…" : "Avisar"}
+                </Button>
+                <Button type="button" tone="gold" size="sm" disabled={cobranca.aReceber === aluno.id} onClick={() => void cobranca.receber(aluno)} aria-label={`Receber de ${aluno.nome}`}>
+                  {cobranca.aReceber === aluno.id ? "A abrir…" : "Receber"}
+                </Button>
+              </Linha>
+            );
+          }}
         </Lista>
       </div>
 
@@ -82,6 +101,8 @@ export function FinanceiroDashboard({ escolaId, painel }: Props) {
           <AcaoRapidaCard dashboardCompact icon={<BarChart3 />} label="Relatórios" {...abre("relatorios")} />
         </div>
       </Bloco>
+
+      {cobranca.modalPagamento}
     </>
   );
 }
@@ -111,16 +132,18 @@ function Lista<T>({ titulo, dados, vazio, children }: { titulo: string; dados: T
   );
 }
 
-function Linha({ nome, detalhe, valor, onAbrir }: { nome: string | null; detalhe: string; valor: string; onAbrir?: () => void }) {
-  const conteudo = (
-    <>
-      <span className="min-w-0">
-        <span className="block truncate text-sm font-medium text-foreground">{nome || "Aluno não identificado"}</span>
-        <span className="block truncate text-xs text-muted-foreground">{detalhe}</span>
-      </span>
+function Linha({ nome, detalhe, valor, onAbrir, children }: { nome: string | null; detalhe: string; valor: string; onAbrir?: () => void; children?: ReactNode }) {
+  const rotulo = nome || "Aluno não identificado";
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3">
+      <div className="min-w-0 flex-1 basis-40">
+        {onAbrir
+          ? <button type="button" aria-haspopup="dialog" title="Ver extracto" onClick={onAbrir} className="block max-w-full truncate rounded text-left text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{rotulo}</button>
+          : <p className="truncate text-sm font-medium text-foreground">{rotulo}</p>}
+        <p className="truncate text-xs text-muted-foreground">{detalhe}</p>
+      </div>
       <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">{valor}</span>
-    </>
+      <div className="flex shrink-0 items-center justify-end gap-2 empty:hidden">{children}</div>
+    </li>
   );
-  const classe = "flex items-center justify-between gap-4 px-5 py-3";
-  return <li>{onAbrir ? <button type="button" aria-haspopup="dialog" onClick={onAbrir} className={`${classe} w-full text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}>{conteudo}</button> : <div className={classe}>{conteudo}</div>}</li>;
 }

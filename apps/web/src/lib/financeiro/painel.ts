@@ -64,6 +64,27 @@ async function readDivida(supabase: SupabaseClient<any>, escolaId: string, anoLe
   return { total: Number(data?.total_inadimplente ?? 0), alunos: Number(data?.alunos_inadimplentes ?? 0) };
 }
 
+/** Pagamentos do dia com a propina que já tem recibo: só a que está paga por inteiro. */
+async function readPagamentosDia(supabase: SupabaseClient<any>, escolaId: string, dia: string) {
+  const pagamentos = await readPagamentosRecentes(supabase, escolaId, dia, 6);
+  if (pagamentos.length === 0) return [];
+  // Sem esta leitura a lista continua a aparecer; só o recibo fica por oferecer.
+  const recibos = await optionalDashboardRead(async () => {
+    const { data: ligados, error } = await supabase.from("pagamentos").select("id, mensalidade_id")
+      .eq("escola_id", escolaId).eq("status", "settled").in("id", pagamentos.map((item) => item.id))
+      .not("mensalidade_id", "is", null).order("id").limit(6);
+    if (error) throw error;
+    if (!ligados?.length) return new Map<string, string>();
+    const { data: pagas, error: pagasError } = await supabase.from("mensalidades").select("id")
+      .eq("escola_id", escolaId).eq("status", "pago").in("id", ligados.map((item) => item.mensalidade_id))
+      .order("id").limit(6);
+    if (pagasError) throw pagasError;
+    const comRecibo = new Set((pagas ?? []).map((item) => item.id));
+    return new Map<string, string>(ligados.filter((item) => comRecibo.has(item.mensalidade_id)).map((item) => [item.id, item.mensalidade_id]));
+  });
+  return pagamentos.map((item) => ({ ...item, propinaComRecibo: recibos?.get(item.id) ?? null }));
+}
+
 /**
  * Leitura única do painel. Quem chama já autorizou a sessão e a escola.
  * Cada bloco falha sozinho: `null` significa indisponível, nunca zero.
@@ -80,7 +101,7 @@ export async function readPainelFinanceiro(supabase: SupabaseClient<any>, escola
     optionalDashboardRead(() => readCaixaMes(supabase, escolaId, mes)),
     ano ? optionalDashboardRead(() => readPrevistoMes(supabase, escolaId, ano.id, mes)) : null,
     ano ? optionalDashboardRead(() => readDivida(supabase, escolaId, ano.id)) : null,
-    optionalDashboardRead(() => readPagamentosRecentes(supabase, escolaId, dia, 6)),
+    optionalDashboardRead(() => readPagamentosDia(supabase, escolaId, dia)),
     ano ? optionalDashboardRead(async () => (await readInadimplenciaTop(supabase, escolaId, ano.id, 6))?.data ?? null) : null,
     optionalDashboardRead(async () => {
       const { data, error } = await supabase.from("notifications")

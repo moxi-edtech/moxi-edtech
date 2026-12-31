@@ -68,3 +68,13 @@ test("cada destino do painel tem um só cartão", () => {
   const destinos = [...dashboard.matchAll(/abre\("([^"]+)"\)/g)].map((item) => item[1]!);
   assert.deepEqual(destinos, [...new Set(destinos)]);
 });
+
+test("as listas do painel têm acções e reutilizam o caminho de Cobranças", () => {
+  assert.match(dashboard, /cobranca\.receber\(aluno\)/);
+  assert.match(dashboard, /cobranca\.avisar\(aluno\)/);
+  assert.match(dashboard, /propinaComRecibo\s*\? <AbrirReciboButton[\s\S]*?>Extracto<\/Button>/);
+  const carteira = src("app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient.tsx");
+  assert.match(carteira, /useCobrancaAluno\(/);
+  assert.doesNotMatch(carteira, /whatsapp\/bulk|ModalPagamentoRapido/);
+  assert.match(painel, /from\("mensalidades"\)[\s\S]*?\.eq\("status", "pago"\)/);
+});

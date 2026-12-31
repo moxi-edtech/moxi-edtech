@@ -12,11 +12,10 @@ import {
   Search,
   UsersRound,
 } from "lucide-react";
-import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
 import { Button } from "@/components/ui/Button";
 import { buildFinancialWorkspaceHref } from "@/lib/navigation";
 import { FinanceSmsButton } from "@/components/klasse-connect/FinanceSmsButton";
-import { ModalPagamentoRapido } from "@/components/secretaria/ModalPagamentoRapido";
+import { useCobrancaAluno } from "@/components/financeiro/useCobrancaAluno";
 
 type FinancialStatus = "sem_lancamentos" | "regular" | "pendente" | "atrasado";
 type RiskStatus = "sem_risco" | "recente" | "atencao" | "critico";
@@ -66,22 +65,6 @@ type PortfolioResponse = {
 
 type TurmaOption = { id: string; nome: string };
 
-type MensalidadePendente = {
-  id: string;
-  alunoId: string;
-  alunoNome: string | null;
-  mesReferencia: number | null;
-  anoReferencia: number | null;
-  valor: number;
-  dataVencimento: string | null;
-  status: "pendente" | "atrasada";
-};
-
-type PagamentoFlow = {
-  aluno: PortfolioItem;
-  mensalidades: MensalidadePendente[];
-};
-
 const currency = new Intl.NumberFormat("pt-AO", {
   style: "currency",
   currency: "AOA",
@@ -116,8 +99,6 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
     router.push(buildFinancialWorkspaceHref(escolaId, path, pathname, anoLetivoId));
   };
 
-  const confirm = useConfirm();
-  const { error: showError, success, warning } = useToast();
   const [smsEnabled,setSmsEnabled]=useState(false);
   const [items, setItems] = useState<PortfolioItem[]>([]);
   const [turmas, setTurmas] = useState<TurmaOption[]>([]);
@@ -132,9 +113,6 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [expandedAlunoId, setExpandedAlunoId] = useState<string | null>(null);
-  const [sendingWhatsappAlunoId, setSendingWhatsappAlunoId] = useState<string | null>(null);
-  const [loadingPaymentAlunoId, setLoadingPaymentAlunoId] = useState<string | null>(null);
-  const [paymentFlow, setPaymentFlow] = useState<PagamentoFlow | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -219,97 +197,15 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
     return () => controller.abort();
   }, [loadPortfolio]);
 
+  const cobranca = useCobrancaAluno({ escolaId: schoolId ?? escolaId, anoLetivoId, onRecebido: () => void loadPortfolio() });
+  const executar = (accao: "avisar" | "receber", item: PortfolioItem) => {
+    if (readOnly) return;
+    void cobranca[accao]({ id: item.aluno_id, nome: item.nome_aluno, turma: item.nome_turma, valorEmAtraso: Number(item.valor_em_atraso) });
+  };
+
   const updateStatus = (nextStatus: "todos" | FinancialStatus) => {
     setStatus(nextStatus);
     setPage(1);
-  };
-
-  const handleCobrarWhatsapp = async (item: PortfolioItem) => {
-    if (readOnly) return;
-    if (!escolaId) {
-      showError("Erro", "Não foi possível identificar a escola.");
-      return;
-    }
-    if (Number(item.valor_em_atraso) <= 0) {
-      warning("Sem valor em atraso", "Este aluno não possui propinas em atraso.");
-      return;
-    }
-
-    const accepted = await confirm({
-      title: "Cobrança via WhatsApp",
-      message: `Enviar um aviso de cobrança ao encarregado de ${item.nome_aluno}?`,
-      confirmLabel: "Enviar cobrança",
-    });
-    if (!accepted) return;
-
-    setSendingWhatsappAlunoId(item.aluno_id);
-    try {
-      const response = await fetch(
-        `/api/escola/${encodeURIComponent(escolaId)}/admin/comunicacao/whatsapp/bulk`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          cache: "no-store",
-          body: JSON.stringify({
-            messageType: "finance_charge",
-            ano_letivo_id: anoLetivoId || undefined,
-            title: "Aviso de propina",
-            body: `Prezado(a) encarregado(a), lembramos que existe uma propina em atraso de ${item.nome_aluno}, no valor de ${currency.format(Number(item.valor_em_atraso))}. Agradecemos a regularização.`,
-            filters: { alunoIds: [item.aluno_id] },
-            expectedCount: 1,
-          }),
-        }
-      );
-      const payload = (await response.json()) as { ok?: boolean; error?: string; data?: { created?: number; requiresApproval?: boolean } };
-      if (!response.ok || !payload.ok || !payload.data?.created) {
-        throw new Error(payload.error || "Não foi possível enviar a cobrança.");
-      }
-      success("Cobrança registada", payload.data?.requiresApproval ? "O aviso aguarda aprovação." : "O aviso está na fila de envio.");
-    } catch (sendError) {
-      showError("Falha no envio", (sendError as Error).message);
-    } finally {
-      setSendingWhatsappAlunoId(null);
-    }
-  };
-
-  const handleRegistarPagamento = async (aluno: PortfolioItem) => {
-    if (readOnly) return;
-    if (!escolaId) {
-      showError("Erro", "Não foi possível identificar a escola.");
-      return;
-    }
-
-    setLoadingPaymentAlunoId(aluno.aluno_id);
-    try {
-      const queryParams = new URLSearchParams({
-        alunoId: aluno.aluno_id,
-        escola_id: schoolId ?? escolaId,
-      });
-      if (anoLetivoId) queryParams.set("ano_letivo_id", anoLetivoId);
-      const response = await fetch(`/api/financeiro/mensalidades?${queryParams.toString()}`, {
-        cache: "no-store",
-      });
-      const payload = (await response.json()) as MensalidadePendente[] | { error?: string };
-      if (!response.ok || !Array.isArray(payload)) {
-        throw new Error(
-          (!Array.isArray(payload) && payload.error) || "Não foi possível carregar as propinas."
-        );
-      }
-
-      const pendentes = payload.filter(
-        (mensalidade) =>
-          mensalidade.status === "pendente" || mensalidade.status === "atrasada"
-      );
-      if (pendentes.length === 0) {
-        warning("Sem propinas pendentes", "Não existe uma propina disponível para registar.");
-        return;
-      }
-      setPaymentFlow({ aluno, mensalidades: pendentes });
-    } catch (paymentError) {
-      showError("Erro ao preparar pagamento", (paymentError as Error).message);
-    } finally {
-      setLoadingPaymentAlunoId(null);
-    }
   };
 
   return (
@@ -445,23 +341,23 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
                       {Number(item.valor_em_atraso) > 0 ? (
                         <button
                           type="button"
-                          disabled={sendingWhatsappAlunoId === item.aluno_id}
-                          onClick={() => void handleCobrarWhatsapp(item)}
+                          disabled={cobranca.aAvisar === item.aluno_id}
+                          onClick={() => executar("avisar", item)}
                           className="inline-flex items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:cursor-wait disabled:opacity-60"
                         >
                           <MessageCircle className="h-4 w-4" />
-                          {sendingWhatsappAlunoId === item.aluno_id ? "A enviar…" : "Avisar"}
+                          {cobranca.aAvisar === item.aluno_id ? "A enviar…" : "Avisar"}
                         </button>
                       ) : null}
                       {smsEnabled && escolaId && Number(item.valor_em_atraso) > 0 && <FinanceSmsButton school={item.escola_id} matricula={item.matricula_id} phone={item.telefone} />}
 {Number(item.valor_em_aberto) > 0 && <button
                         type="button"
-                        disabled={loadingPaymentAlunoId === item.aluno_id}
-                        onClick={() => void handleRegistarPagamento(item)}
+                        disabled={cobranca.aReceber === item.aluno_id}
+                        onClick={() => executar("receber", item)}
                         className="inline-flex items-center justify-center gap-2 rounded-lg bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95"
                       >
                         <CircleDollarSign className="h-4 w-4" />
-                        {loadingPaymentAlunoId === item.aluno_id ? "A abrir…" : "Receber"}
+                        {cobranca.aReceber === item.aluno_id ? "A abrir…" : "Receber"}
                       </button>}
                     </div>}
                   </div>
@@ -502,34 +398,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
         </div>
       </section>
 
-      {!readOnly && paymentFlow && escolaId ? (
-        <ModalPagamentoRapido
-          key={`${paymentFlow.aluno.aluno_id}-${paymentFlow.mensalidades.map((item) => item.id).join("-")}`}
-          open
-          onClose={() => {
-            setPaymentFlow(null);
-          }}
-          escolaId={schoolId ?? escolaId}
-          anoLetivoId={anoLetivoId}
-          aluno={{
-            id: paymentFlow.aluno.aluno_id,
-            nome: paymentFlow.aluno.nome_aluno,
-            turma: paymentFlow.aluno.nome_turma || undefined,
-          }}
-          mensalidade={null}
-          mensalidades={paymentFlow.mensalidades.map((mensalidade) => ({
-            id: mensalidade.id,
-            mes: Number(mensalidade.mesReferencia || 0),
-            ano: Number(mensalidade.anoReferencia || 0),
-            valor: Number(mensalidade.valor || 0),
-            vencimento: mensalidade.dataVencimento || undefined,
-            status: mensalidade.status,
-          }))}
-          onSuccess={() => {
-            void loadPortfolio();
-          }}
-        />
-      ) : null}
+      {!readOnly && cobranca.modalPagamento}
     </div>
   );
 }
