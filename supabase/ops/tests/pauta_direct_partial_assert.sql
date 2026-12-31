@@ -19,7 +19,7 @@ END $$;
 RESET ROLE;
 -- The first partial publication and its retry must emit exactly one audit
 -- event with the same full reason/result evidence as the definitive path.
-DO $ DECLARE evidence jsonb; expected jsonb; BEGIN
+DO $$ DECLARE evidence jsonb; expected jsonb; BEGIN
  SELECT resultado INTO STRICT expected FROM public.balcao_academic_operacoes WHERE chave='91111111-1111-4111-8111-111111111111';
  SELECT details INTO STRICT evidence FROM public.audit_logs WHERE action='BALCAO_PAUTA_OFFICIAL_WITH_PENDING'
    AND details->>'chave'='91111111-1111-4111-8111-111111111111'
@@ -29,8 +29,8 @@ DO $ DECLARE evidence jsonb; expected jsonb; BEGIN
  IF evidence IS DISTINCT FROM jsonb_build_object('chave','91111111-1111-4111-8111-111111111111'::uuid,'publicado_para_alunos',false,'motivo','QA synthetic official edition','resultado',expected) THEN
    RAISE EXCEPTION 'PARTIAL_AUDIT_EVIDENCE_WRONG';
  END IF;
-END $;
-DO $ BEGIN
+END $$;
+DO $$ BEGIN
  IF (SELECT status FROM public.pautas_oficiais WHERE id='66666666-6666-4666-8666-666666666668')<>'PENDING'
  OR (SELECT pdf_path FROM public.pautas_oficiais WHERE id='66666666-6666-4666-8666-666666666668')<>'' THEN RAISE EXCEPTION 'PARTIAL_POISONED_CANONICAL'; END IF;
 END $$;
@@ -73,21 +73,21 @@ DO $$ DECLARE d jsonb; BEGIN
 END $$;
 -- Confirm a second time while the publication still exists. Both responses
 -- must be byte-for-byte equivalent as jsonb, with no new audit row.
-DO $ DECLARE d jsonb; BEGIN
+DO $$ DECLARE d jsonb; BEGIN
  d:=public.qa_direct_confirm('91111111-1111-4111-8111-111111111112','51111111-1111-4111-8111-111111111112');
  IF d IS DISTINCT FROM current_setting('qa.explicit_initial')::jsonb THEN RAISE EXCEPTION 'EXPLICIT_PARTIAL_RETRY_CHANGED'; END IF;
-END $;
+END $$;
 RESET ROLE;
-DO $ DECLARE evidence jsonb; expected jsonb; BEGIN
+DO $$ DECLARE evidence jsonb; expected jsonb; BEGIN
  SELECT resultado INTO STRICT expected FROM public.balcao_academic_operacoes WHERE chave='91111111-1111-4111-8111-111111111112';
  SELECT details INTO STRICT evidence FROM public.audit_logs WHERE action='BALCAO_PAUTA_OFFICIAL_WITH_PENDING'
    AND details->>'chave'='91111111-1111-4111-8111-111111111112';
  IF evidence IS DISTINCT FROM jsonb_build_object('chave','91111111-1111-4111-8111-111111111112'::uuid,'publicado_para_alunos',true,'motivo','QA synthetic official edition','resultado',expected) THEN
    RAISE EXCEPTION 'EXPLICIT_PARTIAL_AUDIT_EVIDENCE_WRONG';
  END IF;
-END $;
+END $$;
 SET ROLE anon;
-DO $ DECLARE d jsonb; BEGIN
+DO $$ DECLARE d jsonb; BEGIN
  d:=public.pauta_validacao_publica_v1('parcial','91111111-1111-4111-8111-111111111112',public.qa_direct_proof('parcial','91111111-1111-4111-8111-111111111112','51111111-1111-4111-8111-111111111112'));
  IF d IS NULL OR d->>'publicado_para_alunos'<>'true' OR d::text LIKE '%Matemática%' THEN RAISE EXCEPTION 'EXPLICIT_PARTIAL_VERIFY_FLAG'; END IF;
 END $$;
@@ -132,13 +132,13 @@ DO $$ DECLARE d jsonb; BEGIN
  d:=public.qa_direct_confirm('91111111-1111-4111-8111-111111111113','51111111-1111-4111-8111-111111111113');
  IF d->>'status'<>'SUCCESS' OR d->>'partial'='true' THEN RAISE EXCEPTION 'COMPLETE_NOT_CONFIRMED'; END IF;
  IF public.qa_direct_confirm('91111111-1111-4111-8111-111111111113','51111111-1111-4111-8111-111111111113') IS DISTINCT FROM d THEN RAISE EXCEPTION 'COMPLETE_RETRY_CHANGED'; END IF;
-END $;
+END $$;
 RESET ROLE;
-DO $ DECLARE evidence jsonb; expected jsonb; BEGIN
+DO $$ DECLARE evidence jsonb; expected jsonb; BEGIN
  SELECT resultado INTO STRICT expected FROM public.balcao_academic_operacoes WHERE chave='91111111-1111-4111-8111-111111111113';
  SELECT details INTO STRICT evidence FROM public.audit_logs WHERE action='BALCAO_PAUTA_SUCCESS' AND details->>'chave'='91111111-1111-4111-8111-111111111113';
  IF evidence IS DISTINCT FROM jsonb_build_object('chave','91111111-1111-4111-8111-111111111113'::uuid,'motivo','QA synthetic official edition','resultado',expected) THEN RAISE EXCEPTION 'DEFINITIVE_AUDIT_CHANGED'; END IF;
-END $;
+END $$;
 SET ROLE anon;
 DO $$ BEGIN
  IF public.pauta_validacao_publica_v1('parcial','91111111-1111-4111-8111-111111111112',public.qa_direct_proof('parcial','91111111-1111-4111-8111-111111111112','51111111-1111-4111-8111-111111111112')) IS NOT NULL THEN RAISE EXCEPTION 'OLD_PARTIAL_NOT_SUPERSEDED'; END IF;
