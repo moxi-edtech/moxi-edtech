@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify candidate and trusted main before using QA environment
         env:
@@ -54,7 +54,8 @@ jobs:
         run: |
           set -euo pipefail
           trap 'echo "::error::Cancel QA preflight failed at line $LINENO"' ERR
-          trusted_base=af1b1af0731ba31ff9083d659da955351fbc033d
+          previous_base=af1b1af0731ba31ff9083d659da955351fbc033d
+          trusted_base=3726eaf6ab6121d1fe3f05606a6532f719549bcc
           deploy_base=481b6412dcca75996e7c61756cfd0016a8417441
           candidate=599f61520f19fb4e0b15744804e7dec301560d69
           checked_out="$(git rev-parse HEAD)"
@@ -62,6 +63,16 @@ jobs:
           printf 'Cancel QA checkout=%s expected=%s actual_main=%s\n' "$checked_out" "$EXPECTED_MAIN" "$actual_main"
           test "$checked_out" = "$EXPECTED_MAIN"
           test "$actual_main" = "$EXPECTED_MAIN"
+          test "$(git rev-list --count "$previous_base..$trusted_base")" = 1
+          git merge-base --is-ancestor "$previous_base" "$trusted_base"
+          initial_files="$(printf '%s\n' .github/workflows/cloudflare-qa-pauta-cancel.yml scripts/ci/homologacao_pauta_cancel.mjs scripts/ci/test_homologacao_pauta_cancel.mjs | sort)"
+          test "$(git diff --name-only "$previous_base" "$trusted_base" | sort)" = "$initial_files"
+          prior="$(gh api repos/moxi-edtech/moxi-edtech/actions/runs/52938148917 --jq '[.head_sha,.status,.conclusion]|@tsv')"
+          test "$prior" = "$(printf '%s\tcompleted\tfailure' "$trusted_base")"
+          prior_log="$(gh run view 52938148917 --repo moxi-edtech/moxi-edtech --log)"
+          [[ "$prior_log" == *"Pauta cancel QA stopped: WRONG_QA_ACCOUNT"* ]]
+          [[ "$prior_log" != *"PASS synthetic DP authenticated in the fixed school"* ]]
+          unset prior_log
           if test "$GITHUB_EVENT_NAME" = pull_request; then
             test "$EXPECTED_MAIN" = "$trusted_base"
           else
