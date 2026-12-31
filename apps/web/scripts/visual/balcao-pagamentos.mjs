@@ -65,6 +65,7 @@ function servidor(opcoes = {}) {
     estado.pedidos.push(`${req.method()} ${p}`);
     const json = (body, status = 200) => route.fulfill({ status, json: body, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } });
     if (req.method() === "OPTIONS") return json({});
+    if (p.startsWith("/api/financeiro/conciliacao/")) return conciliacao(estado, req, url, json);
     if (p.includes("/rpc/get_aluno_dossier")) {
       if (estado.falharSaldo) return json({ message: "indisponível" }, 500);
       return json({ aluno: { id: aluno, nome: "Aluno Sintético" }, perfil: { nome_completo: "Aluno Sintético", numero_processo: "2026/0001" },
@@ -178,6 +179,36 @@ function servidor(opcoes = {}) {
     return json({ ok: false, error: "Não simulado" }, 404);
   };
   return estado;
+}
+
+/** Extracto sintético com estado: 26 entradas e 1 saída, para haver segunda página. */
+function conciliacao(estado, req, url, json) {
+  const acto = url.pathname.split("/").pop();
+  estado.movimentos ??= estado.extractoVazio ? [] : [
+    { id: uuid(700), data: "2026-12-10", descricao: "Transferência recebida", referencia: "TRF-001", valor: 10000, tipo: "credito", banco: "BAI", status: "pendente" },
+    ...Array.from({ length: 25 }, (_, i) => ({ id: uuid(701 + i), data: "2026-12-09", descricao: `Depósito ${i + 1}`, referencia: `DEP-${i + 1}`, valor: 12500.5, tipo: "credito", banco: "BAI", status: "pendente" })),
+    { id: uuid(799), data: "2026-12-08", descricao: "Comissão bancária", referencia: "", valor: 350, tipo: "debito", banco: "BAI", status: "pendente" },
+  ];
+  if (acto === "transacoes") {
+    if (estado.falharMovimentos) return json({ ok: false, error: "x" }, 500);
+    const f = Object.fromEntries(url.searchParams);
+    const lista = estado.movimentos.filter((m) => m.status === f.status && (!f.tipo || m.tipo === f.tipo) && (!f.q || m.descricao.toLowerCase().includes(f.q.toLowerCase())));
+    return json({ ok: true, total: lista.length, podeOperar: !estado.soConsulta, transactions: lista.slice((f.pagina - 1) * 25, f.pagina * 25) });
+  }
+  if (acto === "propinas") return json({ ok: true, propinas: estado.mensalidades.filter((m) => m.pago < m.valor).map((m) => ({ id: m.id, mes: m.mes, ano: m.ano, saldo: m.valor - m.pago })) });
+  if (acto === "upload") {
+    if (estado.recusarExtracto) return json({ error: "O ficheiro não tem movimentos com data e valor." }, 422);
+    estado.movimentos.push({ id: uuid(800), data: "2026-12-11", descricao: "Importado agora", referencia: "", valor: 5000, tipo: "credito", banco: "BFA", status: "pendente" });
+    return json({ ok: true, importados: 1, repetidos: 0, linhasNaoLidas: [] });
+  }
+  const body = req.postDataJSON();
+  const m = estado.movimentos.find((x) => x.id === body.transacaoId);
+  if (acto === "ignorar") { m.status = body.ignorar ? "ignorado" : "pendente"; return json({ ok: true, status: m.status }); }
+  assert.equal(acto, "confirmar");
+  const propina = estado.mensalidades.find((x) => x.id === body.mensalidadeId);
+  assert.equal(propina.valor - propina.pago, m.valor, "só concilia o saldo exacto");
+  propina.pago = propina.valor; m.status = "conciliado";
+  return json({ ok: true });
 }
 
 async function abrir(superficie, viewport, opcoes = {}) {
@@ -833,6 +864,70 @@ const cenarios = {
     assert.ok(!srv.pedidos.some((p) => p.includes("/dossier")), "não lê a ficha académica");
     assert.deepEqual(ui.nativos, []);
     await ui.fechar();
+  },
+
+  async "Conciliação: importar, conciliar, ignorar e repor"(v) {
+    const ui = await abrir("conciliacao", v, { extractoVazio: true, recusarExtracto: true, falharMovimentos: true });
+    const { page, srv } = ui;
+    await page.getByText("Não foi possível carregar os movimentos").waitFor();
+    assert.equal(await page.getByText("Nada por conciliar.").count(), 0, "uma falha não é uma lista vazia");
+    srv.falharMovimentos = false;
+    await page.getByRole("button", { name: "Tentar novamente" }).click();
+    await page.getByText("Nada por conciliar.").waitFor();
+    await page.getByRole("button", { name: "Importar extracto" }).click();
+    const importar = page.getByRole("button", { name: "Importar", exact: true });
+    await page.locator('input[type="file"]').setInputFiles({ name: "extracto.csv", mimeType: "text/csv", buffer: Buffer.from("data;valor") });
+    await page.getByText("extracto.csv").waitFor();
+    assert.ok(await importar.isDisabled(), "sem banco não importa");
+    await page.getByLabel("Banco", { exact: true }).selectOption("BFA");
+    await importar.click();
+    await page.getByText("O ficheiro não tem movimentos com data e valor.").waitFor();
+    await ui.foto("23-conciliacao-importar");
+    srv.recusarExtracto = false;
+    await importar.click();
+    await page.getByRole("cell", { name: /Importado agora/ }).waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    await ui.fechar();
+
+    const cheio = await abrir("conciliacao", v, { pesquisaComAtendido: true });
+    const p = cheio.page;
+    const linha = (texto) => p.getByRole("row", { name: texto });
+    await linha(/Transferência recebida/).waitFor();
+    await p.getByText("1–25 de 26 resultados").waitFor();
+    await cheio.foto("24-conciliacao-lista");
+    await p.getByRole("button", { name: "Seguinte" }).click();
+    await linha(/Depósito 25/).getByRole("button", { name: "Ignorar" }).click();
+    await linha(/Transferência recebida/).waitFor();
+    await p.getByRole("button", { name: "Ignorados" }).click();
+    await linha(/Depósito 25/).getByRole("button", { name: "Repor" }).click();
+    await p.getByText("Nenhum movimento ignorado.").waitFor();
+    await p.getByRole("button", { name: "Saídas" }).click();
+    await linha(/Comissão bancária/).waitFor();
+    assert.equal(await p.getByRole("button", { name: /^(Conciliar|Ignorar)$/ }).count(), 0, "uma saída não se concilia");
+    await p.getByRole("button", { name: "Por conciliar" }).click();
+
+    const escolherAluno = async () => { await p.getByPlaceholder(/Nome, processo/).fill("aluno"); await p.getByText("7.ª A").first().click(); };
+    await linha(/Depósito 1 /).getByRole("button", { name: "Conciliar" }).click();
+    await escolherAluno();
+    await p.getByText(/A propina mais antiga é de/).waitFor();
+    const confirmar = p.getByRole("dialog").getByRole("button", { name: "Conciliar", exact: true });
+    assert.ok(await confirmar.isDisabled(), "valor diferente não se concilia");
+    await cheio.foto("25-conciliacao-valor-diferente");
+    await p.getByRole("button", { name: "Fechar" }).first().click();
+    await linha(/Transferência recebida/).getByRole("button", { name: "Conciliar" }).click();
+    await escolherAluno();
+    await p.getByText("Propina de Setembro de 2026").waitFor();
+    await cheio.foto("26-conciliacao-propina");
+    await confirmar.click();
+    await linha(/Transferência recebida/).waitFor({ state: "detached" });
+    await p.getByRole("button", { name: "Conciliados" }).click();
+    await linha(/Transferência recebida/).waitFor();
+    await cheio.fechar();
+
+    const consulta = await abrir("conciliacao", v, { soConsulta: true });
+    await consulta.page.getByRole("row", { name: /Transferência recebida/ }).waitFor();
+    assert.equal(await consulta.page.getByRole("button", { name: /^(Conciliar|Ignorar|Importar extracto)$/ }).count(), 0, "quem só consulta não vê acções");
+    await consulta.fechar();
   },
 
   async "Pedagógico e Direcção académica: sem operações financeiras"(v) {
