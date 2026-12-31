@@ -11,6 +11,7 @@ import {
   UserRound,
   GraduationCap,
   UserPlus,
+  ReceiptText,
 } from "lucide-react";
 
 import {
@@ -27,6 +28,7 @@ const ACTION_ICONS = {
   enrollment: UserPlus,
   profile: UserRound,
   grade: GraduationCap,
+  statement: ReceiptText,
 } as const;
 
 export function CommandCenterActionBar({
@@ -37,6 +39,7 @@ export function CommandCenterActionBar({
   pendingActions = [],
   onOpenRoster,
   rosterActive = false,
+  actions,
 }: {
   value: BalcaoActionId;
   onChange: (actionId: BalcaoActionId) => void;
@@ -45,6 +48,8 @@ export function CommandCenterActionBar({
   pendingActions?: ReadonlyArray<BalcaoActionId>;
   onOpenRoster?: () => void;
   rosterActive?: boolean;
+  /** Sem valor, todas as operações da Secretaria. */
+  actions?: ReadonlyArray<BalcaoActionId>;
 }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
@@ -69,7 +74,7 @@ export function CommandCenterActionBar({
         ref={scrollerRef}
         className="flex min-w-0 flex-wrap gap-1 rounded-xl bg-muted p-1 max-lg:flex-nowrap max-lg:overflow-x-auto"
       >
-        {getBalcaoWorkspaceActions()
+        {getBalcaoWorkspaceActions(actions)
           .filter((action) => hasStudent || !action.requiresStudent)
           .map((action) => {
           const Icon = ACTION_ICONS[action.id as keyof typeof ACTION_ICONS];

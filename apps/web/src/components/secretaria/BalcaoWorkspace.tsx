@@ -12,7 +12,7 @@ import type { BalcaoDraftSummary } from "@/components/secretaria/command-center/
 import { CommandCenterShell } from "@/components/secretaria/command-center/CommandCenterShell";
 import { CommandCenterStudentPicker } from "@/components/secretaria/command-center/CommandCenterStudentPicker";
 import { useCommandCenterStudent } from "@/components/secretaria/command-center/useCommandCenterStudent";
-import type { BalcaoActionId } from "@/lib/balcao/action-registry";
+import { FINANCEIRO_BALCAO_ACTION_IDS, type BalcaoActionId } from "@/lib/balcao/action-registry";
 
 const CommandCenterStudentDossier = dynamic(() => import("@/components/secretaria/command-center/CommandCenterStudentDossier").then(m=>m.CommandCenterStudentDossier), {ssr:false,loading:()=> <p role="status" className="text-sm text-muted-foreground">A carregar ficha académica…</p>});
 
@@ -28,6 +28,8 @@ type Props = {
   poloScope?: string;
   aluno: Student;
   actionId?: BalcaoActionId;
+  /** O Financeiro usa o mesmo atendimento, só com Pagar e Extracto. */
+  area?: "financeiro";
   onClose?: () => void;
   onSuccess?: () => void;
 };
@@ -39,12 +41,15 @@ function ScopedBalcaoWorkspace({
   poloScope = "-",
   aluno,
   actionId = "desk",
+  area,
   onClose,
   onSuccess,
 }: Props) {
+  const accoes = area === "financeiro" ? FINANCEIRO_BALCAO_ACTION_IDS : undefined;
+  const inicial: BalcaoActionId = accoes && !accoes.includes(actionId) ? "payment" : actionId;
   // Selecionar "Nova matrícula" muda a operação, nunca o aluno em atendimento.
   const [selectedStudent, setSelectedStudent] = useState<Student>(aluno);
-  const [activeAction, setActiveAction] = useState<BalcaoActionId>(actionId);
+  const [activeAction, setActiveAction] = useState<BalcaoActionId>(inicial);
   // Após uma operação gravada no servidor, invalidar apenas o painel de leitura.
   const { markNavigationStart } = useBalcaoTelemetry(activeAction);
   const [refreshRevision, setRefreshRevision] = useState(0);
@@ -105,14 +110,14 @@ function ScopedBalcaoWorkspace({
   }, [escolaId, open]);
 
   const handleActionChange = useCallback(async (next: BalcaoActionId) => {
-    if (next === activeAction || submittingRef.current) return;
+    if (next === activeAction || submittingRef.current || (accoes && !accoes.includes(next))) return;
     if (activeAction === "enrollment" && !completedEnrollmentRef.current && enrollmentDirty &&
       (!await podeSair() || submittingRef.current)) return;
     if (next === "enrollment") completedEnrollmentRef.current = false;
     markNavigationStart();
     setSwitchingStudent(false);
     setActiveAction(next);
-  }, [activeAction, enrollmentDirty, markNavigationStart, podeSair]);
+  }, [accoes, activeAction, enrollmentDirty, markNavigationStart, podeSair]);
 
   const handleSwitchStudent = useCallback(() => {
     if (activeAction === "enrollment" || submittingRef.current) return;
@@ -133,9 +138,9 @@ function ScopedBalcaoWorkspace({
     completedEnrollmentRef.current = false;
     hasUnsavedWorkRef.current = false;
     setSelectedStudent(next);
-    setActiveAction("desk"); // reset all student-bound panels and drafts
+    setActiveAction(accoes ? "payment" : "desk"); // reset all student-bound panels and drafts
     setSwitchingStudent(false);
-  }, [selectedStudent.id, podeSair]);
+  }, [accoes, selectedStudent.id, podeSair]);
 
   const handleClose = useCallback(async () => {
     if (submittingRef.current) return;
@@ -186,6 +191,7 @@ function ScopedBalcaoWorkspace({
       student={{ ...selectedStudent, subtitle: currentStudent ? subtitle : null }}
       activeAction={activeAction}
       onActionChange={handleActionChange}
+      actions={accoes}
       pendingActions={pendingActions}
       shortcuts={shortcuts}
       onSwitchStudent={switchingStudent ? undefined : handleSwitchStudent}
@@ -194,6 +200,7 @@ function ScopedBalcaoWorkspace({
     >
       {switchingStudent && (
         <CommandCenterStudentPicker
+          escolaId={escolaId}
           currentAlunoId={selectedStudent.id}
           onSelect={handleStudentPicked}
           onCancel={() => setSwitchingStudent(false)}
@@ -211,6 +218,7 @@ function ScopedBalcaoWorkspace({
           turmaId={currentStudent?.turmaId ?? null}
           turmaLabel={currentStudent?.turma ?? null}
           actionId={activeAction}
+          soFinanceiro={Boolean(accoes)}
           // Actualiza os dados sem remontar: o recibo e a selecção ficam no ecrã.
           refreshRevision={refreshRevision}
           onActionChange={handleActionChange}
@@ -235,6 +243,7 @@ function ScopedBalcaoWorkspace({
               turmaId={currentStudent?.turmaId ?? null}
               turmaLabel={currentStudent?.turma ?? null}
               actionId={panelAction}
+              soFinanceiro={Boolean(accoes)}
               visible={panelAction === activeAction && !switchingStudent}
               refreshRevision={refreshRevision}
               onActionChange={handleActionChange}
@@ -262,7 +271,7 @@ function AcademicBalcaoWorkspace({open,escolaId,userScope,aluno,academicYearId,v
 }
 export function BalcaoWorkspace(props: Props) {
   const key = [props.userScope ?? "-", props.escolaId, props.poloScope ?? "-", props.aluno.id, props.aluno.label,
-    props.actionId ?? "desk",props.academicOnly?"academic":"operations",props.academicYearId??"-",props.variant??"modal"].join(":");
+    props.actionId ?? "desk",props.area??"-",props.academicOnly?"academic":"operations",props.academicYearId??"-",props.variant??"modal"].join(":");
   return props.academicOnly ? <AcademicBalcaoWorkspace key={key} {...props}/> : <ScopedBalcaoWorkspace key={key} {...props} />;
 }
 

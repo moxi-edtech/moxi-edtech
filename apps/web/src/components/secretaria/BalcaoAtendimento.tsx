@@ -25,7 +25,6 @@ import { buildContextualPortalHref, getEscolaParamFromPath } from "@/lib/navigat
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
 
 import { useToast } from "@/components/feedback/FeedbackSystem";
-import { useDebounce } from "@/hooks/useDebounce";
 import { createClient } from "@/lib/supabaseClient";
 import { useRematriculaBalcao, type RematriculaCardState, type RematriculaPaymentItem } from "@/hooks/useRematriculaBalcao";
 import { useRematriculaMensalidadesDestino } from "@/hooks/useRematriculaMensalidadesDestino";
@@ -42,6 +41,7 @@ import { PagamentoDividaModal } from "@/components/secretaria/PagamentoDividaMod
 import { BalcaoBarraPagamento, COLUNA_PAGAMENTO_FIXA } from "@/components/secretaria/BalcaoBarraPagamento";
 import { reconciliarItensComSaldo } from "@/lib/balcao/reconciliar-selecao";
 import { getTipoDocumentoFromCodigo } from "@/lib/documentos/identificacao";
+import { usePesquisaAlunos } from "@/hooks/usePesquisaAlunos";
 import { OmniSearchInput } from "@/components/secretaria/OmniSearchInput";
 import { isTipoDocumentoEmitivel } from "@/lib/documentos/printUrl";
 import { abrirParaImpressao } from "@/lib/documentos/emissaoClient";
@@ -70,6 +70,8 @@ export interface BalcaoAtendimentoProps {
   view?: BalcaoView;
   visible?: boolean;
   refreshRevision?: number;
+  /** Sem o separador Documento, Pagar mostra também os serviços que não passam pela emissão. */
+  soFinanceiro?: boolean;
   onNavigateAction?: (actionId: BalcaoActionId) => void;
   onAlunoSelected?: (aluno: AlunoDossier | null) => void;
   /** Chamado após um pagamento concluído com sucesso. A página usa-o para
@@ -224,55 +226,6 @@ function getUnlockedMensalidadeIds(mensalidades: Mensalidade[], selectedIds: str
   return unlocked;
 }
 
-function useAlunoSearch() {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [alunosEncontrados, setAlunosEncontrados] = useState<AlunoDossier[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const debouncedTerm = useDebounce(searchTerm, 400);
-  const abortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    const query = debouncedTerm.trim();
-    if (!query) {
-      setAlunosEncontrados([]);
-      setIsSearching(false);
-      abortRef.current?.abort();
-      return;
-    }
-
-    setIsSearching(true);
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    fetch(`/api/secretaria/balcao/alunos/search?query=${encodeURIComponent(query)}`, {
-      signal: controller.signal,
-      cache: "no-store",
-    })
-      .then((response) => response.json().catch(() => ({})))
-      .then((json) => {
-        if (!controller.signal.aborted) {
-          setAlunosEncontrados(json?.ok && Array.isArray(json.alunos) ? json.alunos : []);
-        }
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        if (!controller.signal.aborted) setAlunosEncontrados([]);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsSearching(false);
-      });
-
-    return () => controller.abort();
-  }, [debouncedTerm]);
-
-  const clear = useCallback(() => {
-    setSearchTerm("");
-    setAlunosEncontrados([]);
-  }, []);
-
-  return { searchTerm, setSearchTerm, alunosEncontrados, isSearching, clear };
-}
 
 function useAlunoDossier(escolaId: string, academicYearId: string | null) {
   const [aluno, setAluno] = useState<AlunoDossier | null>(null);
@@ -1385,6 +1338,7 @@ function Catalogo({
   onRematricula,
   onRegularize,
   regularizando = false,
+  soFinanceiro = false,
 }: {
   mensalidades: Mensalidade[];
   servicos: Servico[];
@@ -1426,6 +1380,7 @@ function Catalogo({
   onRegularize: () => void;
   /** O painel de pagamento está a regularizar a dívida vencida. */
   regularizando?: boolean;
+  soFinanceiro?: boolean;
 }) {
   const assistHost=useOperationalResolution();
   const pathname=usePathname();
@@ -1452,8 +1407,10 @@ function Catalogo({
     [servicos],
   );
   const extras = useMemo(
-    () => servicos.filter((s) => !isServicoRematricula(s) && !isDocServico(s)),
-    [servicos],
+    // Os documentos cobram-se no pedido da Secretaria: cobrados aqui, não ficariam libertados.
+    () => servicos.filter((s) => !isServicoRematricula(s) &&
+      (!isDocServico(s) || (soFinanceiro && !isTipoDocumentoEmitivel(getDocTipo(s))))),
+    [servicos, soFinanceiro],
   );
 
   const servicoBtnCls = (busy: boolean) =>
@@ -2775,6 +2732,7 @@ export default function BalcaoAtendimento({
   view = "all",
   visible = true,
   refreshRevision = 0,
+  soFinanceiro = false,
   onNavigateAction,
   onAlunoSelected,
   onPagamentoConcluido,
@@ -2800,7 +2758,7 @@ export default function BalcaoAtendimento({
 
   const effectiveAcademicYearId = academicYearId ?? contextAcademicYearId;
 
-  const search = useAlunoSearch();
+  const search = usePesquisaAlunos(escolaId);
   const dossier = useAlunoDossier(escolaId, effectiveAcademicYearId);
   const lastRevisionRef = useRef(refreshRevision);
   const [refreshingRevision, setRefreshingRevision] = useState(false);
@@ -2950,7 +2908,7 @@ export default function BalcaoAtendimento({
       dossier.clear();
       return;
     }
-    search.clear();
+    search.limpar();
     void dossier.load(selectedAlunoId, { reutilizar: true });
   }, [selectedAlunoId, effectiveAcademicYearId]);
 
@@ -3010,28 +2968,11 @@ export default function BalcaoAtendimento({
     checkout.setReceiptNotice(null);
     setItensRematricula([]);
     dossier.clear();
-    search.clear();
+    search.limpar();
     setSearchListOpen(false);
     setSearchActiveIndex(-1);
     setSearchOpen(true);
   };
-
-  // A busca devolve `turma`/`bi_numero`/`total_em_atraso`; o dossiê usa outros
-  // nomes. O adaptador concentra essa diferença aqui em vez de a espalhar pelo
-  // componente partilhado.
-  const resultadosBusca = useMemo(
-    () =>
-      search.alunosEncontrados.map((a) => ({
-        id: a.id,
-        nome: a.nome,
-        numero_processo: a.numero_processo,
-        bi_numero: a.bi_numero ?? null,
-        turma_atual: a.turma ?? a.turma_codigo ?? null,
-        total_em_atraso: a.total_em_atraso ?? null,
-        foto_url: a.foto_url ?? null,
-      })),
-    [search.alunosEncontrados]
-  );
 
   const handleAdicionarMensalidade = useCallback(
     (m: Mensalidade) => {
@@ -3161,13 +3102,15 @@ export default function BalcaoAtendimento({
             className={view === "reenrollment" ? "mb-4 rounded-2xl border border-border bg-card p-3 sm:p-4" : "mb-6 rounded-2xl border border-border bg-card p-4 shadow-xs"}
           >
             <OmniSearchInput
-              query={search.searchTerm}
-              setQuery={search.setSearchTerm}
-              results={resultadosBusca}
-              loading={search.isSearching}
+              query={search.query}
+              setQuery={search.setQuery}
+              results={search.results}
+              loading={search.loading}
+              error={search.error}
+              onRetry={search.repetir}
               onSelect={(aluno) => {
                 handleSelectAluno(aluno.id);
-                search.clear();
+                search.limpar();
                 setSearchListOpen(false);
                 setSearchActiveIndex(-1);
               }}
@@ -3343,6 +3286,7 @@ export default function BalcaoAtendimento({
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
                 {view === "all" ? <AlunoCard aluno={dossier.aluno} onTrocarAluno={handleTrocarAluno} /> : null}
                 <Catalogo
+                  soFinanceiro={soFinanceiro}
                   view={view === "all" ? "all" : view}
                   mensalidades={dossier.mensalidades}
                   servicos={servicos}

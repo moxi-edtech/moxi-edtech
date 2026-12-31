@@ -1,7 +1,8 @@
 "use client";
 
 import type { RefObject } from "react";
-import { CheckCircle, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
+import { formatKwanza } from "@/lib/formatters";
 
 /**
  * Caixa de busca de alunos com navegação por teclado.
@@ -34,22 +35,11 @@ const cx = (...classes: Array<string | false | null | undefined>) =>
   classes.filter(Boolean).join(" ");
 
 function statusBadge(totalEmAtraso?: number | null) {
+  // Sem valor, a dívida não foi lida: não se afirma que está em dia.
   if (totalEmAtraso == null) return null;
-
-  if (Number(totalEmAtraso ?? 0) > 0) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
-        <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-        Inadimplente
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-      <CheckCircle className="h-3 w-3" />
-      Regular
-    </span>
-  );
+  return Number(totalEmAtraso) > 0
+    ? <span className="text-sm font-semibold tabular-nums text-destructive">Deve {formatKwanza(Number(totalEmAtraso))}</span>
+    : <span className="text-xs font-medium text-muted-foreground">Em dia</span>;
 }
 
 export function OmniSearchInput<T extends OmniSearchAluno>({
@@ -57,6 +47,8 @@ export function OmniSearchInput<T extends OmniSearchAluno>({
   setQuery,
   results,
   loading,
+  error = null,
+  onRetry,
   onSelect,
   open,
   setOpen,
@@ -71,6 +63,9 @@ export function OmniSearchInput<T extends OmniSearchAluno>({
   setQuery: (value: string) => void;
   results: T[];
   loading: boolean;
+  /** Falha da pesquisa; nunca se confunde com "sem resultados". */
+  error?: string | null;
+  onRetry?: () => void;
   onSelect: (aluno: T) => void;
   open: boolean;
   setOpen: (value: boolean) => void;
@@ -83,18 +78,23 @@ export function OmniSearchInput<T extends OmniSearchAluno>({
 }) {
   const sizeStyles = size === "lg" ? "h-12 text-base md:text-lg" : "h-10 text-sm";
 
+  // O primeiro resultado fica realçado: é o que o Enter abre.
+  const realce = results.length > 0 ? Math.min(Math.max(activeIndex, 0), results.length - 1) : -1;
+  const pesquisavel = query.trim().length >= 2;
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (!open || results.length === 0) return;
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex(activeIndex + 1 >= results.length ? 0 : activeIndex + 1);
+      setActiveIndex(realce + 1 >= results.length ? 0 : realce + 1);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex(activeIndex <= 0 ? results.length - 1 : activeIndex - 1);
+      setActiveIndex(realce <= 0 ? results.length - 1 : realce - 1);
     } else if (event.key === "Enter") {
-      if (activeIndex >= 0 && results[activeIndex]) {
+      if (realce >= 0 && results[realce]) {
         event.preventDefault();
-        onSelect(results[activeIndex]);
+        onSelect(results[realce]);
       }
     } else if (event.key === "Escape") {
       setOpen(false);
@@ -141,7 +141,7 @@ export function OmniSearchInput<T extends OmniSearchAluno>({
       {open && results.length > 0 && (
         <div className="absolute z-40 mt-2 max-h-80 w-full overflow-y-auto rounded-xl border border-border bg-card shadow-sm">
           {results.map((aluno, index) => {
-            const isActive = index === activeIndex;
+            const isActive = index === realce;
             return (
               <button
                 key={aluno.aluno_id ?? aluno.id}
@@ -181,9 +181,15 @@ export function OmniSearchInput<T extends OmniSearchAluno>({
         </div>
       )}
 
-      {open && query && results.length === 0 && !loading && (
-        <div className="absolute z-40 mt-2 w-full rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground shadow-sm">
-          Nenhum estudante encontrado.
+      {open && pesquisavel && results.length === 0 && (
+        <div role={error ? "alert" : "status"}
+          className="absolute z-40 mt-2 flex w-full flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground shadow-sm">
+          {error ?? (loading ? "A pesquisar…" : "Nenhum aluno encontrado.")}
+          {error && onRetry ? (
+            <button type="button" onClick={onRetry} className="rounded font-semibold text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Tentar novamente
+            </button>
+          ) : null}
         </div>
       )}
     </div>

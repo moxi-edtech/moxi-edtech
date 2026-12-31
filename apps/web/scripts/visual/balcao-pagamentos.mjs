@@ -77,6 +77,10 @@ function servidor(opcoes = {}) {
     if (p === "/rest/v1/servicos_escola") return json([
       { id: uuid(201), codigo: "SERV_UNIFORME", nome: "Uniforme", descricao: null, valor_base: 4500 },
       { id: uuid(202), codigo: "SERV_TRANSPORTE", nome: "Transporte", descricao: null, valor_base: 3000 },
+      ...(estado.pesquisaComAtendido ? [
+        { id: uuid(203), codigo: "SERV_COPIA", nome: "Cópia de documentos", descricao: null, valor_base: 2000 },
+        { id: uuid(204), codigo: "DOC_DECLARACAO_FREQ", nome: "Declaração de frequência", descricao: null, valor_base: 1500 },
+      ] : []),
     ]);
     if (p.startsWith("/rest/v1/")) return json([]);
     if (p === "/api/secretaria/pagamentos/processar") {
@@ -156,7 +160,18 @@ function servidor(opcoes = {}) {
         return json({ ok: true, items: estado.rascunhos });
       }
     }
-    if (p === "/api/secretaria/balcao/alunos/search") return json({ ok: true, alunos: [{ id: uuid(499), nome: "Outro Aluno", label: "Outro Aluno", numero_processo: "2026/0002" }] });
+    if (p === "/api/secretaria/balcao/alunos/search") {
+      if (estado.falharPesquisa) return json({ ok: false, error: "indisponível" }, 500);
+      if (url.searchParams.get("query") === "ninguém") return json({ ok: true, alunos: [] });
+      return json({ ok: true, alunos: [
+        ...(estado.pesquisaComAtendido ? [{ id: aluno, nome: "Aluno Sintético", numero_processo: "2026/0001", turma: "7.ª A", total_em_atraso: 30000 }] : []),
+        { id: uuid(499), nome: "Outro Aluno", label: "Outro Aluno", numero_processo: "2026/0002", turma: "8.ª B", total_em_atraso: estado.pesquisaComAtendido ? null : 0 }] });
+    }
+    if (p === `/api/financeiro/alunos/${aluno}/extrato`) {
+      if (estado.falharExtrato) return json({ ok: false }, 500);
+      return json({ ok: true, extrato: { alunoNome: "Aluno Sintético", propinas: estado.mensalidades.map((m) => ({ id: m.id, mes: m.mes, ano: m.ano, vencimento: m.vencimento, valor: m.valor, saldo: m.valor - m.pago,
+        estado: m.pago >= m.valor ? "pago" : m.ano < 2099 ? "atraso" : "aberto", pagamentoId: m.pago >= m.valor ? m.id : null })) } });
+    }
     if (p === "/api/academic-context") return json({ ok: true, context: { anoLetivoId: ano } });
     if (p === "/api/secretaria/balcao/rematriculas/status") return json({ ok: true, status: vencidas().length ? "DEBT_BLOCKED" : "TARGET_YEAR_NOT_CONFIGURED", service: null, debt: null, pedido: null, comprovante: null, ano_letivo: null });
     if (p === `/api/secretaria/alunos/${aluno}`) return json({ ok: true, item: { id: aluno, nome: "Aluno Sintético", numero_processo: "2026/0001" } });
@@ -757,6 +772,66 @@ const cenarios = {
     await ui.page.getByRole("button", { name: /^Situação académica/ }).click();
     await ui.page.waitForTimeout(600);
     assert.ok(situacao().some((p) => p.endsWith("get_aluno_dossier_contextual")), "saldo relido depois de pagar");
+    await ui.fechar();
+  },
+
+  async "Financeiro: pesquisa clara e balcão só com Pagar e Extracto"(v) {
+    const ui = await abrir("financeiro", v, { bloquearPopups: true, pesquisaComAtendido: true, falharPesquisa: true, falharExtrato: true });
+    const { page, srv } = ui;
+    const pesquisa = page.getByPlaceholder(/Digite o nome/);
+    const nenhum = page.getByText("Nenhum aluno encontrado.");
+    await pesquisa.fill("a");
+    await page.waitForTimeout(500);
+    assert.equal(await nenhum.count(), 0, "uma letra ainda não é uma pesquisa");
+    await pesquisa.fill("aluno");
+    assert.equal(await nenhum.count(), 0, "não responde antes do servidor");
+    await page.getByText("Não foi possível pesquisar.").waitFor();
+    assert.equal(await nenhum.count(), 0, "uma falha não é ausência de alunos");
+    srv.falharPesquisa = false;
+    await page.getByRole("button", { name: "Tentar novamente" }).click();
+    await page.getByText("7.ª A").waitFor();
+    await page.getByText(/Deve 30.000/).waitFor();
+    assert.equal(await page.getByText("Em dia").count(), 0, "dívida por ler não é estar em dia");
+    await ui.foto("20-financeiro-pesquisa");
+    await pesquisa.fill("ninguém");
+    await nenhum.waitFor();
+    await pesquisa.fill("aluno");
+    await page.getByText("7.ª A").waitFor();
+    await pesquisa.press("Enter");
+
+    await ui.pronto();
+    const separadores = await page.locator("button[aria-pressed][aria-label]").evaluateAll((n) => n.map((b) => b.getAttribute("aria-label")).filter((l) => !/talhos/.test(l)));
+    assert.deepEqual(separadores, ["Pagar", "Extracto"]);
+    assert.equal(await page.getByRole("button", { name: /Listas de turmas|matrícula/i }).count(), 0);
+    await ui.item(/Cópia de documentos/).waitFor();
+    assert.equal(await page.getByRole("button", { name: /Declaração de frequência/ }).count(), 0, "o documento cobra-se no pedido da Secretaria");
+    await ui.item(/Uniforme/).click();
+    await ui.foto("21-financeiro-pagar");
+
+    const extracto = page.getByRole("button", { name: "Extracto", exact: true });
+    await extracto.click();
+    await page.getByText("Não foi possível carregar o extracto.").waitFor();
+    srv.falharExtrato = false;
+    await page.getByRole("button", { name: "Tentar novamente" }).filter({ visible: true }).click();
+    await page.getByRole("cell", { name: /setembro 2026/i }).waitFor();
+    await semJanelas(ui, 1);
+    await ui.foto("22-financeiro-extracto");
+    await page.getByRole("button", { name: "Receber", exact: true }).first().click();
+    assert.match(await page.locator("#payment-checkout").innerText(), /Uniforme/, "ir ao extracto não perde a cobrança");
+
+    await page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.pagarDivida().click();
+    await page.locator("#payment-debt").getByText("Sem mensalidades em atraso.").waitFor();
+    await extracto.click();
+    await page.getByRole("cell", { name: "Pago", exact: true }).first().waitFor();
+    assert.equal(await page.getByRole("cell", { name: "Pago", exact: true }).count(), 3);
+    await page.getByRole("button", { name: "Reverter" }).first().click();
+    await semJanelas(ui, 1);
+    await page.getByLabel("Motivo da reversão").fill("aluno errado");
+    await page.getByRole("button", { name: "Confirmar reversão" }).click();
+    await page.getByRole("cell", { name: "Em atraso", exact: true }).waitFor();
+    assert.ok(!srv.pedidos.some((p) => p.includes("/dossier")), "não lê a ficha académica");
+    assert.deepEqual(ui.nativos, []);
     await ui.fechar();
   },
 

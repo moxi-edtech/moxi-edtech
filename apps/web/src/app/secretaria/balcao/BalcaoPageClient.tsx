@@ -18,7 +18,7 @@ import { CommandCenterShell } from "@/components/secretaria/command-center/Comma
 import { useCommandCenterStudent } from "@/components/secretaria/command-center/useCommandCenterStudent";
 import { ResumoCaixaSecretaria } from "@/components/secretaria/ResumoCaixaSecretaria";
 import {
-  BALCAO_ACTION_REGISTRY,
+  BALCAO_WORKSPACE_ACTION_IDS,
   type BalcaoActionId,
 } from "@/lib/balcao/action-registry";
 import { ACADEMIC_YEAR_PARAM } from "@/lib/academic-year/context";
@@ -31,7 +31,7 @@ const CurtumeHistoricalExceptionDesk = dynamic(
 );
 
 function parseAction(value: string | null): BalcaoActionId {
-  return value && value in BALCAO_ACTION_REGISTRY
+  return value && (BALCAO_WORKSPACE_ACTION_IDS as string[]).includes(value)
     ? value as BalcaoActionId
     : "desk";
 }
