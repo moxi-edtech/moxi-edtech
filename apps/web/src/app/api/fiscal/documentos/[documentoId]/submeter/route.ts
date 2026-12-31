@@ -127,6 +127,8 @@ export async function POST(
         motivo: body.motivo,
         metadata: body.metadata ?? {},
         status_documento: documento.status,
+        // Internal record only: KLASSE has no transmission to the tax authority.
+        transmitido_agt: false,
       } as Json,
     };
 
@@ -166,6 +168,7 @@ export async function POST(
       {
         ok: true,
         data: event,
+        transmitido_agt: false,
         request_id: requestId,
       },
       { status: 201 }

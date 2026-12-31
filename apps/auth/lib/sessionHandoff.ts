@@ -90,3 +90,34 @@ export function buildPasswordRotationHandoffUrl(input: {
     return null;
   }
 }
+
+/** Global profiles have no school selection to install the App-side session.
+ * Use the same encrypted, expiring transfer as ordinary tenant selection.
+ * Only a canonical same-origin Super Admin page is eligible; never transport
+ * tokens to an external host or to an arbitrary return target.
+ */
+export function buildGlobalAdminSessionHandoffUrl(input: {
+  productBase: string;
+  destination: string;
+  accessToken?: string;
+  refreshToken?: string;
+}): string | null {
+  if (!input.accessToken || !input.refreshToken) return null;
+  try {
+    const base = new URL(input.productBase);
+    const destination = new URL(input.destination);
+    if (!["http:", "https:"].includes(base.protocol) ||
+        base.username || base.password || destination.username || destination.password ||
+        !shouldUseSessionHandoff(destination.toString(), base.toString()) ||
+        !/^\/super-admin(?:\/|$)/.test(destination.pathname)) return null;
+    const handoff = new URL("/api/auth/handoff", base);
+    handoff.searchParams.set("payload", createSessionHandoffPayload({
+      accessToken: input.accessToken,
+      refreshToken: input.refreshToken,
+      destination: destination.toString(),
+    }));
+    return handoff.toString();
+  } catch {
+    return null;
+  }
+}

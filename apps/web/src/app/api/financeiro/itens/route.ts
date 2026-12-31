@@ -1,25 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseServer } from '@/lib/supabaseServer'
 import { applyKf2ListInvariants } from '@/lib/kf2'
-
-async function resolveEscolaId(
-  s: Awaited<ReturnType<typeof supabaseServer>>,
-  userId: string
-) {
-  const { data: prof } = await s
-    .from('profiles' as any)
-    .select('current_escola_id, escola_id')
-    .eq('user_id', userId)
-    .limit(1)
-  let escolaId = ((prof?.[0] as any)?.current_escola_id || (prof?.[0] as any)?.escola_id) as
-    | string
-    | undefined
-  if (!escolaId) {
-    const { data: vinc } = await s.from('escola_users').select('escola_id').eq('user_id', userId).limit(1)
-    escolaId = (vinc?.[0] as any)?.escola_id as string | undefined
-  }
-  return escolaId
-}
+import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 
 export async function GET(req: Request) {
   try {
@@ -28,7 +10,7 @@ export async function GET(req: Request) {
     const user = userRes?.user
     if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
 
-    const escolaId = await resolveEscolaId(s, user.id)
+    const escolaId = await resolveEscolaIdForUser(s as any, user.id)
     if (!escolaId) return NextResponse.json({ ok: true, items: [] })
 
     const url = new URL(req.url)
@@ -61,7 +43,7 @@ export async function POST(req: Request) {
     const user = userRes?.user
     if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
 
-    const escolaId = await resolveEscolaId(s, user.id)
+    const escolaId = await resolveEscolaIdForUser(s as any, user.id)
     if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
 
     const body = await req.json().catch(() => ({}))
@@ -96,7 +78,7 @@ export async function PUT(req: Request) {
     const user = userRes?.user
     if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
 
-    const escolaId = await resolveEscolaId(s, user.id)
+    const escolaId = await resolveEscolaIdForUser(s as any, user.id)
     if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
 
     const body = await req.json().catch(() => ({}))
@@ -141,7 +123,7 @@ export async function DELETE(req: Request) {
     const user = userRes?.user
     if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
 
-    const escolaId = await resolveEscolaId(s, user.id)
+    const escolaId = await resolveEscolaIdForUser(s as any, user.id)
     if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
 
     const url = new URL(req.url)

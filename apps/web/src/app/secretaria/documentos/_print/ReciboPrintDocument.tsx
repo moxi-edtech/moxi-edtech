@@ -1,5 +1,6 @@
 import ReceiptPrintTrigger from "@/app/secretaria/documentos/_print/ReceiptPrintTrigger";
 import { getDocumentoEmitido } from "@/app/secretaria/documentos/_print/getDocumento";
+import { loadReceiptFiscalNote } from "@/lib/fiscal/receiptFiscalNote.server";
 import styles from "@/app/secretaria/documentos/_print/print.module.css";
 import { ReciboPagamentoDuasVias } from "@/components/financeiro/ReciboPagamentoCompacto";
 import { formatReceiptDate } from "@/lib/financeiro/receiptDate";
@@ -103,6 +104,8 @@ export async function ReciboPrintDocument({
   const classeNome = getSnapshotString(snapshot.classe_nome, fallbackClasseNome ?? "—");
   const cursoNome = getSnapshotString(snapshot.curso_nome, fallbackCursoNome ?? "");
 
+  const notaFiscal = await loadReceiptFiscalNote(doc.id);
+
   return (
     <div className={`min-h-screen ${styles.printRoot} text-slate-900`}>
       <ReceiptPrintTrigger docId={doc.id} initialCount={Number(doc.print_count ?? 0)} requireStudentOwnership={requireStudentOwnership} />
@@ -129,6 +132,7 @@ export async function ReciboPrintDocument({
           titularConta={dadosPagamento?.titular_conta ?? null}
           iban={dadosPagamento?.iban ?? null}
           kwikChave={dadosPagamento?.kwik_chave ?? null}
+          notaFiscal={notaFiscal}
         />
       </div>
     </div>

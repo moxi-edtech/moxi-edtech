@@ -2,6 +2,7 @@ import { KMSClient, SignCommand } from "@aws-sdk/client-kms";
 import postgres from "postgres";
 
 import { inngest } from "@/inngest/client";
+import { taxColumns, type FiscalTaxClassification } from "@/lib/fiscal/taxClassification";
 
 type ReprocessEvent = {
   job_id: string;
@@ -163,6 +164,8 @@ async function emitAndSign(params: {
   invoiceDate: string;
   valor: number;
   descricao: string;
+  /** No producer states it yet, so these links stay failed with the reason instead of being taxed at a guess. */
+  imposto?: FiscalTaxClassification;
 }): Promise<FinalizeResult> {
   const cliente = {
     nome: CONSUMIDOR_FINAL_NOME,
@@ -180,7 +183,7 @@ async function emitAndSign(params: {
       product_number_code: "SERV_INTEGRADO_1",
       quantidade: 1,
       preco_unit: Number(params.valor.toFixed(2)),
-      taxa_iva: 14,
+      ...taxColumns(params.imposto),
     },
   ];
 

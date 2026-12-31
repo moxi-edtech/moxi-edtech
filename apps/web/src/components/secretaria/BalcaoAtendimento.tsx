@@ -25,6 +25,8 @@ import { buildContextualPortalHref, getEscolaParamFromPath } from "@/lib/navigat
 import { useOperationalResolution } from "@/components/escola/settings/OperationalResolutionHost";
 
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import { AcquirerSelectionField } from "@/components/fiscal/AcquirerSelectionField";
+import type { AcquirerSelection, SavedAcquirer } from "@/lib/fiscal/providers/acquirer-selection";
 import { createClient } from "@/lib/supabaseClient";
 import { useRematriculaBalcao, type RematriculaCardState, type RematriculaPaymentItem } from "@/hooks/useRematriculaBalcao";
 import { useRematriculaMensalidadesDestino } from "@/hooks/useRematriculaMensalidadesDestino";
@@ -50,6 +52,7 @@ import { isOverdueRematriculaDebt } from "@/lib/rematricula/debt";
 import { trazerParaVista } from "@/components/ui/operacao-no-contexto";
 import { BalcaoLeituraContext, guardarPartilhada, lerPartilhada } from "@/components/secretaria/command-center/BalcaoLeituraPartilhada";
 import { resolveCheckoutPaymentState } from "@/lib/financeiro/checkout-payment-state";
+import { canReleaseRejectedCheckout } from "@/lib/financeiro/checkout-recovery";
 import { getBalcaoReceiptPaymentId, resolveBalcaoReceipt, type BalcaoReceiptStatus } from "@/lib/financeiro/balcao-receipt-status";
 import { findIssuedOperationalReceiptByPayment } from "@/lib/financeiro/recover-receipt-after-payment";
 import type { BalcaoActionId, BalcaoFocusAction } from "@/lib/balcao/action-registry";
@@ -690,7 +693,32 @@ function useCheckout({
     setRecoveringReceipt(false);
     return () => { receiptRecovery.current?.abort(); receiptRecovery.current = null; };
   }, [receiptNotice, receiptScope]);
-  const checkoutRequestRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const checkoutRequestRef = useRef<{ fingerprint: string; key: string; fiscal: boolean; attempts: number } | null>(null);
+  const submittingRef = useRef(false);
+  const [fiscalContext, setFiscalContext] = useState<{ scope: string; saved: SavedAcquirer[]; status: "enabled" | "disabled" | "unavailable" } | null>(null);
+  const [fiscalSelection, setFiscalSelection] = useState<{ scope: string; selection: AcquirerSelection | null } | null>(null);
+  const fiscalOptIn = process.env.NEXT_PUBLIC_FISCAL_ACQUIRER_SANDBOX === "1";
+  const fiscalEnabled = fiscalContext?.scope === receiptScope && fiscalContext.status === "enabled";
+  const fiscalBlocked = fiscalOptIn && Boolean(aluno?.id) &&
+    (fiscalContext?.scope !== receiptScope || fiscalContext.status === "unavailable");
+  const acquirer = fiscalSelection?.scope === receiptScope ? fiscalSelection.selection : null;
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_FISCAL_ACQUIRER_SANDBOX !== "1" || !aluno?.id) return;
+    let cancelled = false;
+    const client = createClient();
+    void (async () => {
+      const { data, error: fiscalError } = await (client as any).rpc("fiscal_acquirer_read_sandbox", {
+        p_escola: escolaId, p_aluno: aluno.id,
+      });
+      if (!cancelled) {
+        const status = !fiscalError && data ? "enabled"
+          : fiscalError?.message === "FISCAL_ACQUIRER_SANDBOX_DISABLED" ? "disabled" : "unavailable";
+        setFiscalContext({ scope: receiptScope, status, saved: status === "enabled" && data.default ? [data.default] : [] });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [escolaId, aluno?.id, receiptScope]);
+  const selectAcquirer = (selection: AcquirerSelection | null) => setFiscalSelection({ scope: receiptScope, selection });
   // Serviços que emitem documento e acabaram de ser pagos. O carrinho é limpo no
   // sucesso, e sem isto o item pago desaparecia do ecrã sem forma de emitir o
   // documento — que é exactamente o que faltava ao pagar uma declaração.
@@ -699,7 +727,12 @@ function useCheckout({
   const { success, error } = useToast();
 
   const checkout = useCallback(async (): Promise<boolean> => {
-    if (!aluno || !carrinho.prontoParaPagar) return false;
+    if (!aluno || !carrinho.prontoParaPagar || submittingRef.current) return false;
+    if (fiscalBlocked) { error("Não foi possível confirmar o contexto fiscal. Reabra o atendimento."); return false; }
+    if (fiscalEnabled && !acquirer) {
+      error("Seleccione o adquirente fiscal antes de confirmar.");
+      return false;
+    }
     // Um rascunho antigo ainda pode conter serviços documentais no carrinho.
     // Não permitir um segundo checkout para o mesmo serviço. O operador
     // remove o item e processa-o na Central, preservando os restantes itens.
@@ -711,6 +744,7 @@ function useCheckout({
     }
     receiptRecovery.current?.abort();
     setReceiptNotice(null);
+    submittingRef.current = true;
     setIsSubmitting(true);
 
     try {
@@ -723,25 +757,39 @@ function useCheckout({
         detalhes: carrinho.detalhes,
         itens: carrinho.itens,
       };
-      const fingerprint = JSON.stringify(checkoutPayload);
+      const fingerprint = JSON.stringify([checkoutPayload, acquirer]);
+      if (checkoutRequestRef.current?.fiscal && checkoutRequestRef.current.fingerprint !== fingerprint) {
+        error("Existe um checkout fiscal por confirmar. Retome os dados originais antes de iniciar outro pagamento.");
+        return false;
+      }
       if (!checkoutRequestRef.current || checkoutRequestRef.current.fingerprint !== fingerprint) {
         checkoutRequestRef.current = {
           fingerprint,
           key: crypto.randomUUID(),
+          fiscal: Boolean(acquirer),
+          attempts: 0,
         };
       }
 
+      const attempt = checkoutRequestRef.current;
+      attempt.attempts += 1;
       const response = await fetch("/api/secretaria/pagamentos/processar", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Idempotency-Key": checkoutRequestRef.current.key,
         },
-        body: JSON.stringify(checkoutPayload),
+        body: JSON.stringify({
+          ...checkoutPayload,
+          ...(acquirer ? { fiscal_checkout: { checkoutKey: checkoutRequestRef.current.key, selection: acquirer } } : {}),
+        }),
       });
 
       const json = await response.json().catch(() => ({}));
       if (!response.ok || !json.ok) {
+        if (attempt.fiscal && checkoutRequestRef.current === attempt && canReleaseRejectedCheckout(attempt, response.status, json)) {
+          checkoutRequestRef.current = null;
+        }
         if (json.code === "MONTH_OUTSIDE_ACADEMIC_YEAR" && json.context?.turma_id) {
           const item = carrinho.itens.find(
             (candidate): candidate is Mensalidade => candidate.tipo === "mensalidade" && candidate.turma_id === json.context.turma_id,
@@ -814,9 +862,10 @@ function useCheckout({
       error(err instanceof Error ? err.message : "Nao foi possivel concluir o pagamento.");
       return false;
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
-  }, [aluno, carrinho, escolaId, academicYearId, receiptScope, onSuccess, success, error]);
+  }, [aluno, carrinho, escolaId, academicYearId, receiptScope, onSuccess, success, error, fiscalEnabled, fiscalBlocked, acquirer]);
 
   const recoverReceipt = async () => {
     const notice = receiptNotice;
@@ -868,6 +917,12 @@ function useCheckout({
 
   return {
     isSubmitting,
+    fiscalEnabled,
+    fiscalBlocked,
+    fiscalSaved: fiscalContext?.scope === receiptScope ? fiscalContext.saved : [],
+    acquirer,
+    selectAcquirer,
+    fiscalScope: receiptScope,
     printQueue,
     setPrintQueue,
     confirmedReceipt,
@@ -2523,8 +2578,13 @@ function CarrinhoPanel({
           </div>
         )}
 
+        {checkout.fiscalBlocked && <p className="text-sm text-muted-foreground">Contexto fiscal a verificar ou indisponível. Reabra o atendimento se persistir.</p>}
+        {checkout.fiscalEnabled && mode !== "document" && (
+          <AcquirerSelectionField key={checkout.fiscalScope} saved={checkout.fiscalSaved}
+            disabled={checkout.isSubmitting} onChange={checkout.selectAcquirer} />
+        )}
         <button
-          disabled={!prontoParaPagar || checkout.isSubmitting}
+          disabled={!prontoParaPagar || checkout.isSubmitting || checkout.fiscalBlocked || (checkout.fiscalEnabled && !checkout.acquirer)}
           onClick={() => void checkout.checkout()}
           title={prontoParaPagar ? "Finalizar (Ctrl/Cmd + Enter)" : undefined}
           className={`${mode === "payment" ? "hidden lg:flex" : "flex"} w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold transition-all ${

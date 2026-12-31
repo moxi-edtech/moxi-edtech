@@ -5,7 +5,7 @@
 `POST /api/fiscal/documentos`
 `POST /api/fiscal/documentos/{documentoId}/rectificar`
 `POST /api/fiscal/documentos/{documentoId}/anular`
-`POST /api/fiscal/documentos/{documentoId}/submeter`
+`POST /api/fiscal/documentos/{documentoId}/submeter` (registo interno; não transmite à AGT)
 `GET /api/fiscal/documentos/{documentoId}/pdf`
 `POST /api/fiscal/saft/export`
 `GET /api/fiscal/compliance/status`
@@ -63,7 +63,8 @@ Operar emissão e ciclo de vida fiscal no padrão híbrido do KLASSE:
   "itens": [
     {
       "descricao": "Mensalidade Março",
-      "valor": 25000
+      "valor": 25000,
+      "taxa_iva": 14
     }
   ]
 }
@@ -75,7 +76,8 @@ Operar emissão e ciclo de vida fiscal no padrão híbrido do KLASSE:
 - A API nunca expõe `serie_id` como argumento público.
 - A API aceita dois formatos de payload em `POST /api/fiscal/documentos`:
   - formato legado completo (`empresa_id`, `prefixo_serie`, `cliente`, `invoice_date`, etc.);
-  - formato canónico UI (`ano_fiscal`, `tipo_documento`, `cliente_nome`, `itens[{descricao,valor}]`).
+  - formato canónico UI (`ano_fiscal`, `tipo_documento`, `cliente_nome`, `itens[{descricao,valor,taxa_iva}]`).
+    `taxa_iva` = 0 exige `tax_exemption_code` e `tax_exemption_reason`; sem classificação a resposta é 422 `FISCAL_TAX_CLASSIFICATION_REQUIRED`.
 - No formato canónico UI, o backend normaliza internamente para o contrato fiscal completo e resolve `empresa_id` pelo contexto do utilizador.
 - A lookup semântica usa:
   - `empresa_id`

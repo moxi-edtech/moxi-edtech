@@ -4,6 +4,7 @@ import { FormEvent, useMemo, useState } from "react";
 import { Loader2, Plus, X } from "lucide-react";
 
 import { useToast } from "@/components/feedback/FeedbackSystem";
+import { fieldControlClass, fieldFocusClass } from "@/components/ui/fieldStyles";
 import type { EmissaoPayload, FiscalDoc, TipoDocumento } from "@/components/fiscal/types";
 
 type FiscalEmissaoModalProps = {
@@ -31,6 +32,9 @@ type ApiResponse = {
 type ItemState = {
   descricao: string;
   valor: string;
+  taxa: string;
+  isencaoCodigo: string;
+  isencaoMotivo: string;
 };
 
 const DOCUMENT_TYPE_OPTIONS: Array<{ value: TipoDocumento; label: string }> = [
@@ -46,7 +50,14 @@ const DOCUMENT_TYPE_OPTIONS: Array<{ value: TipoDocumento; label: string }> = [
 ];
 
 function defaultItem(): ItemState {
-  return { descricao: "", valor: "" };
+  return { descricao: "", valor: "", taxa: "", isencaoCodigo: "", isencaoMotivo: "" };
+}
+
+/** The rate is always typed by who issues; an empty or exempt-without-code item cannot be sent. */
+function taxInvalid(item: ItemState) {
+  const rate = Number(item.taxa);
+  if (item.taxa.trim() === "" || !Number.isFinite(rate) || rate < 0 || rate > 100) return true;
+  return rate === 0 && (!item.isencaoCodigo.trim() || !item.isencaoMotivo.trim());
 }
 
 export function FiscalEmissaoModal({ onClose, onCreated }: FiscalEmissaoModalProps) {
@@ -72,7 +83,7 @@ export function FiscalEmissaoModal({ onClose, onCreated }: FiscalEmissaoModalPro
     if (itens.length === 0) return true;
     if (requiresDocumentoOrigem && documentoOrigemId.trim().length === 0) return true;
     if (requiresRectificaDocumento && rectificaDocumentoId.trim().length === 0) return true;
-    return itens.some((item) => item.descricao.trim().length < 2 || Number(item.valor) <= 0);
+    return itens.some((item) => item.descricao.trim().length < 2 || Number(item.valor) <= 0 || taxInvalid(item));
   }, [
     anoFiscal,
     clienteNome,
@@ -105,6 +116,10 @@ export function FiscalEmissaoModal({ onClose, onCreated }: FiscalEmissaoModalPro
       itens: itens.map((item) => ({
         descricao: item.descricao.trim(),
         valor: Number(item.valor),
+        taxa_iva: Number(item.taxa),
+        ...(Number(item.taxa) === 0
+          ? { tax_exemption_code: item.isencaoCodigo.trim(), tax_exemption_reason: item.isencaoMotivo.trim() }
+          : {}),
       })),
     };
 
@@ -278,7 +293,7 @@ export function FiscalEmissaoModal({ onClose, onCreated }: FiscalEmissaoModalPro
 
               <div className="space-y-2">
                 {itens.map((item, index) => (
-                  <div key={`${index}-${item.descricao}`} className="grid gap-2 sm:grid-cols-[1fr_180px_42px]">
+                  <div key={index} className="grid gap-2 sm:grid-cols-[1fr_150px_90px_42px]">
                     <input
                       type="text"
                       value={item.descricao}
@@ -295,6 +310,17 @@ export function FiscalEmissaoModal({ onClose, onCreated }: FiscalEmissaoModalPro
                       placeholder="Valor AOA"
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#1F6B3B] focus:ring-2 focus:ring-[#1F6B3B]/20"
                     />
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.01"
+                      value={item.taxa}
+                      onChange={(event) => updateItem(index, { taxa: event.target.value })}
+                      placeholder="IVA %"
+                      aria-label="Taxa de IVA (%)"
+                      className={`${fieldControlClass} ${fieldFocusClass}`}
+                    />
                     <button
                       type="button"
                       onClick={() => removeItem(index)}
@@ -304,6 +330,28 @@ export function FiscalEmissaoModal({ onClose, onCreated }: FiscalEmissaoModalPro
                     >
                       <X className="mx-auto h-4 w-4" />
                     </button>
+                    {item.taxa.trim() !== "" && Number(item.taxa) === 0 ? (
+                      <div className="grid gap-2 sm:col-span-4 sm:grid-cols-[150px_1fr]">
+                        <input
+                          type="text"
+                          maxLength={64}
+                          value={item.isencaoCodigo}
+                          onChange={(event) => updateItem(index, { isencaoCodigo: event.target.value })}
+                          placeholder="Código de isenção"
+                          aria-label="Código de isenção"
+                          className={`${fieldControlClass} ${fieldFocusClass}`}
+                        />
+                        <input
+                          type="text"
+                          maxLength={500}
+                          value={item.isencaoMotivo}
+                          onChange={(event) => updateItem(index, { isencaoMotivo: event.target.value })}
+                          placeholder="Motivo da isenção"
+                          aria-label="Motivo da isenção"
+                          className={`${fieldControlClass} ${fieldFocusClass}`}
+                        />
+                      </div>
+                    ) : null}
                   </div>
                 ))}
               </div>
