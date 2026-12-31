@@ -7,7 +7,7 @@ BEGIN
  IF EXISTS (SELECT 1 FROM (VALUES
   ('internal.operational_month_receipt_evidence_v1(uuid,uuid,uuid)','1f7cc2b6547779ca5c28aadacd77cec0'),
   ('internal.operational_receipt_items_complete_v1(jsonb)','a6b6b5eb91867b8e29f50636c0271636'),
-  ('public._emitir_recibo_operacional_internal(uuid)','739fcb14687b836b0d417c78e4af8638'),
+  ('public._emitir_recibo_operacional_internal(uuid)','b52735d86f0dc0a0b30c9b488d41f561'),
   ('public.emitir_recibo_system(uuid)','311892f45a8553dd86f5032d0bebb835'),
   ('public._emitir_recibo_servicos_operacional_internal(uuid)','f0c3ff2084a9a2149f7be033dfc40bf3'),
   ('internal.issue_operational_batch_receipt(uuid,uuid)','008d91a48f10d1856ffc5f9d74c72755'),
