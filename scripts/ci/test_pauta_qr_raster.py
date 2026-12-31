@@ -69,6 +69,11 @@ def validate(pdf):
             logo_x, logo_y = (WIDTH/2,HEIGHT-60) if annual else (50,HEIGHT-32)
             assert any(pixel(logo_x+x,logo_y+y)<220 for x in range(-15,16,5) for y in range(-10,11,5)), (pdf.name,i,"logo")
             if not annual:
+                # Enlarged logo uses free space in the side lane, not rows.
+                assert any(pixel(50+x,HEIGHT-73+y)<220 for x in range(-15,16,5) for y in range(-2,3)), (pdf.name,i,"A4 logo still too small")
+            if not annual:
+                for phrase in ("Aponta a câmara","para consultar","as tuas notas."):
+                    assert phrase in text, (pdf.name,i,"missing instruction",phrase)
                 # Every report (including continuation) keeps the full signatures,
                 # common footer, actual grade headings and no truncated MAC.
                 for label in ("MAC","NPT","MT","Local e Data:", "O(A) Director(a) de Turma",
@@ -78,6 +83,8 @@ def validate(pdf):
                 if "tecnico" in pdf.stem or pdf.stem=="a4-nomes-longos":
                     assert "NPP" in text, (pdf.name,i,"missing NPP")
 
+            else:
+                assert "Aponta a câmara" not in text, (pdf.name,i,"annual consultation must not be promised")
             # Decode the whole page with ZBar, not merely compare expected modules.
             # Exact dummy URL, no navigation or external request.
             for dpi in (300,150,100):
