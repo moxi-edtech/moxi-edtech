@@ -10,6 +10,7 @@ const termRowSchema = z.object({
   mfd_percurso: z.number().finite().nullable(),
 })
 export type RaaDocumentTerm = z.infer<typeof termRowSchema>
+export type RaaDocumentBatchScope = { jobId: string; periodId: string; actorId: string; token: string }
 export const raaDocumentKey = (enrollment: string, offering: string, term: number) =>
   enrollment + ":" + offering + ":" + term
 
@@ -56,7 +57,7 @@ export async function needsMarkedQuarterlyActor(
  * Explicitly reject truncation, duplicated rows and unexpected identities. */
 export async function loadMarkedDocumentRows(
   supabase: any, escolaId: string, turmaId: string,
-  offerings: readonly string[], enrollments: readonly string[],
+  offerings: readonly string[], enrollments: readonly string[], batchScope?: RaaDocumentBatchScope,
 ): Promise<Map<string, RaaDocumentTerm>> {
   const result = new Map<string, RaaDocumentTerm>()
   if (new Set(offerings).size !== offerings.length || new Set(enrollments).size !== enrollments.length)
@@ -68,10 +69,18 @@ export async function loadMarkedDocumentRows(
     const offerBatch = offerings.slice(i, i + 8)
     for (let j = 0; j < enrollments.length; j += 25) {
       const enrollmentBatch = enrollments.slice(j, j + 25)
-      const { data, error } = await supabase.rpc("raa_document_period_rows_v1", {
-        p_escola_id: escolaId, p_turma_id: turmaId,
-        p_offerings: offerBatch, p_matriculas: enrollmentBatch,
-      })
+      // The direct reader remains subject to raw RLS. Only the active batch
+      // reservation uses the scoped reader; it revalidates the signed actor.
+      const { data, error } = batchScope
+        ? await supabase.rpc("pauta_lote_raa_rows_v1", {
+            p_job: batchScope.jobId, p_school: escolaId, p_turma: turmaId,
+            p_period: batchScope.periodId, p_actor: batchScope.actorId, p_token: batchScope.token,
+            p_offerings: offerBatch, p_matriculas: enrollmentBatch,
+          })
+        : await supabase.rpc("raa_document_period_rows_v1", {
+            p_escola_id: escolaId, p_turma_id: turmaId,
+            p_offerings: offerBatch, p_matriculas: enrollmentBatch,
+          })
       if (error) throw new Error("RAA_DOCUMENT_FRESH_READ_FAILED: " + (error.message ?? ""))
       const rows = z.array(termRowSchema).parse(data)
       if (rows.length !== offerBatch.length * enrollmentBatch.length * 3)

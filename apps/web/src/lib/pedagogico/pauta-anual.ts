@@ -1,3 +1,4 @@
+import type { PautaPreviewData } from "@/lib/pedagogico/pauta-preview-projection"
 import { assertLegacyDocumentContract } from "@/lib/pedagogico/raa-document-contract"
 import { Readable } from "node:stream"
 import { loadDocumentCurricularSelections, documentSubjectEligible, type CurricularSelection } from "@/lib/academico/matricula-curricular"
@@ -61,11 +62,13 @@ export async function buildPautaAnualPayload({
   escolaId,
   turmaId,
   loadSelections,
+  conferenceProjection,
 }: {
   supabase: Client
   escolaId: string
   turmaId: string
   loadSelections?: (ids: string[]) => Promise<Map<string, CurricularSelection>>
+  conferenceProjection?: PautaPreviewData
 }): Promise<PautaAnualPayload> {
   const { metadata, disciplinas, cursoId, classeId, matrizSample } = await buildPautaAnualBase({
     supabase,
@@ -83,6 +86,8 @@ export async function buildPautaAnualPayload({
   const transitionRules = resolveTransitionRules(
     modelo.regras as Record<string, unknown>
   )
+  const matriculaRows: any[] = conferenceProjection ? [...conferenceProjection.roster] : []
+  if (!conferenceProjection) {
   let matriculasQuery = supabase
     .from("matriculas")
     .select(
@@ -104,7 +109,6 @@ export async function buildPautaAnualPayload({
 
   // Official output must include every enrolment, including classes exceeding
   // a single REST page. Fail explicitly rather than emitting a truncated pauta.
-  const matriculaRows: any[] = []
   for (let offset = 0; ; offset += 50) {
     const { data, error } = await matriculasQuery.order("id", { ascending: true }).range(offset, offset + 49)
     if (error) throw new Error(error.message)
@@ -112,8 +116,9 @@ export async function buildPautaAnualPayload({
     if ((data?.length ?? 0) < 50) break
     if (offset >= 9950) throw new Error("Turma excede o limite de emissão síncrona. Solicite emissão em lote.")
   }
+  }
   const matriculaIds = matriculaRows.map((row: any) => row.id)
-  const curricularSelections = loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds, true)
+  const curricularSelections = conferenceProjection ? new Map<string,CurricularSelection>() : loadSelections ? await loadSelections(matriculaIds) : await loadDocumentCurricularSelections(supabase, escolaId, matriculaIds, true)
 
   const alunoInfo = new Map<
     string,
@@ -126,14 +131,14 @@ export async function buildPautaAnualPayload({
     alunoInfo.set(aluno.id, {
       numero,
       nome: aluno?.nome ?? "Sem nome",
-      idade: calculateAge(aluno?.data_nascimento ?? null),
+      idade: conferenceProjection ? aluno.idade ?? "-" : calculateAge(aluno?.data_nascimento ?? null),
       sexo: sexoRaw === "F" ? "F" : "M",
     })
   })
 
   const regime = await resolveRegimeAcademico(supabase, turmaId)
   if (regime.nivel_ensino === "eja" && regime.escala === "qualitativa") {
-    if ([...curricularSelections.values()].some(s=>s.revision)) throw new Error("Selecção curricular EJA ainda indisponível para emissão oficial.")
+    if (conferenceProjection?.has_curricular_choices || [...curricularSelections.values()].some(s=>s.revision)) throw new Error("Selecção curricular EJA ainda indisponível para emissão oficial.")
     const alunos: PautaAnualAlunoRow[] = []
     // Bounded concurrency: this is an official class document, not a dashboard.
     for (let offset = 0; offset < matriculaRows.length; offset += 5) {
@@ -162,7 +167,7 @@ export async function buildPautaAnualPayload({
   const boletimByAlunoDisc = new Map<string, { t1: number | null; t2: number | null; t3: number | null }>()
 
   if (matriculaIds.length > 0 && disciplinaIds.length > 0) {
-    const { data: boletimRows, error: boletimError } = await supabase
+    const { data: boletimRows, error: boletimError } = conferenceProjection ? {data:conferenceProjection.boletim,error:null} : await supabase
       .from("vw_boletim_por_matricula")
       .select("matricula_id, disciplina_id, trimestre, nota_final")
       .eq("turma_id", turmaId)
@@ -189,7 +194,7 @@ export async function buildPautaAnualPayload({
     const mfds: Array<number | "-"> = []
 
     disciplinas.forEach((disciplina) => {
-      if (!documentSubjectEligible(curricularSelections,row.id,disciplina.id)) {
+      if (!(conferenceProjection ? row.eligible_subjects.includes(disciplina.id) : documentSubjectEligible(curricularSelections,row.id,disciplina.id))) {
         disciplinasNotas[disciplina.id]={mt1:"NF",mt2:"NF",mt3:"NF",mfd:"NF"}
         return
       }
@@ -234,8 +239,8 @@ export async function renderPautaAnualStream(payload: PautaAnualPayload) {
 
 // Geração no servidor com pdf-lib (pauta-pdf): o React-PDF falha no
 // Worker em produção e o processador nativo está desactivado.
-export async function renderPautaAnualBuffer(payload: PautaAnualPayload) {
-  return Buffer.from(await renderPautaAnualPdf(payload))
+export async function renderPautaAnualBuffer(payload: PautaAnualPayload, verification?: import("./pauta-validation").PautaVerification | null) {
+  return Buffer.from(await renderPautaAnualPdf(payload, verification))
 }
 
 export async function buildPautaAnualModeloPayload({
@@ -317,7 +322,7 @@ async function buildPautaAnualBase({
 
   const { data: escola } = await supabase
     .from("escolas")
-    .select("nome")
+    .select("nome,logo_url")
     .eq("id", escolaId)
     .maybeSingle()
 
@@ -342,7 +347,7 @@ async function buildPautaAnualBase({
   const { data: turmaDisciplinas } = await supabase
     .from("turma_disciplinas")
     .select(
-      "id, conta_para_media_med, curso_matriz_id, curso_matriz(disciplina_id, disciplinas_catalogo(id, nome))"
+      "id, conta_para_media_med, curso_matriz_id, curso_matriz(disciplina_id, disciplinas_catalogo!curso_matriz_disciplina_id_fkey(id, nome))"
     )
     .eq("escola_id", escolaId)
     .eq("turma_id", turmaId)
@@ -384,6 +389,8 @@ async function buildPautaAnualBase({
     metadata: {
       provincia: "—",
       escola: escola?.nome ?? "Escola",
+      escolaId,
+      logoUrl: escola?.logo_url ?? null,
       anoLectivo: turma.ano_letivo ? String(turma.ano_letivo) : "—",
       turma: turma.nome ?? "Turma",
       curso: cursoNome,

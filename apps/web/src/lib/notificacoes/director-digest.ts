@@ -1,5 +1,5 @@
 import type { SetupGradeLaunchSnapshot } from "../setupStateContract";
-import { gradeLaunchDaysToDeadline } from "../assist/grade-launch";
+import { academicDaysToDeadline, academicSubject } from "./academic-email-report";
 import { formatTurmaNomeCompleto, type ProfessorPendencia } from "./professor-digest";
 
 /**
@@ -21,6 +21,7 @@ export type DirectorDigestPlan = {
   send: boolean;
   reason: "gate_off" | "opt_out" | "sem_pendencias" | "fora_da_janela" | "enviar";
   idempotencyKey: string | null;
+  legacyIdempotencyKey: string | null;
   subject: string | null;
   text: string | null;
 };
@@ -35,17 +36,21 @@ export function planDirectorDigest(args: {
   /** Dia da semana Luanda 0=domingo..6=sábado, para cadência semanal (segunda). */
   weekdayLuanda: number;
   dashboardUrl?: string | null;
+  prorrogado?: boolean;
+  prazoOfertaEspecifica?: boolean;
   /** Pendências por pauta (mesmo snapshot) para nomear quem falta e onde. */
   pendencias?: readonly ProfessorPendencia[];
+  alunosUnicosSemNotasPorProfessor?: Readonly<Record<string, number | null>> | null;
+  turmasPorConcluir?: number | null;
 }): DirectorDigestPlan {
   const no = (reason: DirectorDigestPlan["reason"]): DirectorDigestPlan =>
-    ({ send: false, reason, idempotencyKey: null, subject: null, text: null });
+    ({ send: false, reason, idempotencyKey: null, legacyIdempotencyKey: null, subject: null, text: null });
   if (!args.gateEnabled) return no("gate_off");
   if (!args.preference?.enabled) return no("opt_out");
   const gl = args.gradeLaunch;
   const pending = gl ? gl.por_concluir + gl.notas_pendentes : 0;
   if (!gl || pending <= 0) return no("sem_pendencias");
-  const days = gradeLaunchDaysToDeadline(gl.prazo_efectivo_em, args.todayLuanda);
+  const days = academicDaysToDeadline(gl.prazo_efectivo_em, args.todayLuanda);
   const cadence = args.preference.cadence;
   if (cadence === "semanal" && args.weekdayLuanda !== 1) return no("fora_da_janela");
   if (cadence === "alerta_prazo" && (days === null || days > 7)) return no("fora_da_janela");
@@ -54,7 +59,10 @@ export function planDirectorDigest(args: {
   const marco = cadence === "alerta_prazo"
     ? (days !== null && days < 0 ? "expirado" : days === 0 ? "hoje" : days !== null && days <= 1 ? "1d" : days !== null && days <= 3 ? "3d" : "7d")
     : args.todayLuanda;
-  const idempotencyKey = `director-digest:${args.escolaId}:${args.destinatarioId}:${gl.trimestre}:${cadence}:${marco}`;
+  const legacyIdempotencyKey = `director-digest:${args.escolaId}:${args.destinatarioId}:${gl.trimestre}:${cadence}:${marco}`;
+  const idempotencyKey = gl.periodo_id
+    ? `director-digest:${args.escolaId}:${args.destinatarioId}:${gl.periodo_id}:${cadence}:${marco}`
+    : legacyIdempotencyKey;
   const prazo = days === null ? ""
     : days < 0 ? ` O prazo terminou há ${-days} ${-days === 1 ? "dia" : "dias"}.`
     : days === 0 ? " O prazo termina hoje."
@@ -71,33 +79,48 @@ export function planDirectorDigest(args: {
     lista.push(pend);
     porProfessor.set(pend.professorId, lista);
   }
-  const detalhe = [...porProfessor.values()]
-    .sort((a, b) => (b.length - a.length)
-      || (a[0].professorNome ?? "").localeCompare(b[0].professorNome ?? ""))
+  const ordenados = [...porProfessor.values()]
+    .sort((a, b) => ((args.alunosUnicosSemNotasPorProfessor?.[b[0].professorId] ?? -1)
+        - (args.alunosUnicosSemNotasPorProfessor?.[a[0].professorId] ?? -1))
+      || (b.length - a.length)
+      || (a[0].professorNome ?? "").localeCompare(b[0].professorNome ?? ""));
+  const restantesProfessores = Math.max(0, ordenados.length - 5);
+  const detalhe = ordenados.slice(0, 5)
     .map((lista) => {
       const nome = lista[0].professorNome?.trim() || "Professor sem nome registado";
       const turmas = [...new Set(lista.map((pend) => formatTurmaNomeCompleto(pend)))];
       const turmasLabel = turmas.length <= 4
         ? turmas.join("; ")
         : `${turmas.slice(0, 4).join("; ")}; e mais ${turmas.length - 4} ${turmas.length - 4 === 1 ? "turma" : "turmas"}`;
-      const comAlunos = lista.every((pend) => typeof pend.alunosSemNotas === "number");
-      const alunos = comAlunos
-        ? lista.reduce((sum, pend) => sum + (pend.alunosSemNotas ?? 0), 0)
-        : null;
+      const alunos = args.alunosUnicosSemNotasPorProfessor?.[lista[0].professorId] ?? null;
       return `- ${nome}: ${lista.length} ${lista.length === 1 ? "pauta" : "pautas"} por concluir` +
-        (alunos !== null ? `, ${alunos} ${alunos === 1 ? "aluno sem notas" : "alunos sem notas"} no conjunto das pautas` : "") +
+        (alunos !== null ? `, ${alunos} ${alunos === 1 ? "aluno com notas por lançar" : "alunos com notas por lançar"}, sem repetir alunos` : "") +
         `\n  Turmas: ${turmasLabel}`;
     });
   return {
     send: true,
     reason: "enviar",
     idempotencyKey,
-    subject: `KLASSE — Notas do ${gl.trimestre}.º trimestre: ${pending} ${pending === 1 ? "pauta por concluir" : "pautas por concluir"}`,
+    legacyIdempotencyKey,
+    subject: academicSubject({
+      audience: "direccao",
+      trimestre: gl.trimestre,
+      pautasPorConcluir: pending,
+      turmasPorConcluir: args.turmasPorConcluir,
+      prazoEfectivoEm: gl.prazo_efectivo_em,
+      todayLuanda: args.todayLuanda,
+      prorrogado: args.prorrogado,
+      prazoOfertaEspecifica: args.prazoOfertaEspecifica,
+    }),
     text: [
       `Conclusão das notas do ${gl.trimestre}.º trimestre: ${gl.concluidas} concluídas, ${pending} por concluir.${professores}${prazo}`,
-      ...(detalhe.length ? ["Quem falta:", ...detalhe,
-        "«Alunos sem notas» são os alunos com pelo menos um componente obrigatório por lançar em cada pauta."] : []),
+      ...(detalhe.length ? ["Quem falta (prioritários):", ...detalhe,
+        ...(restantesProfessores > 0
+          ? [`E mais ${restantesProfessores} ${restantesProfessores === 1 ? "professor" : "professores"} por terminar — veja a lista completa no portal.`]
+          : []),
+        "Alunos com notas por lançar: alunos distintos com pelo menos uma nota obrigatória por lançar nas pautas avaliáveis."] : []),
       args.dashboardUrl ? `Ver quem falta: ${args.dashboardUrl}` : null,
     ].filter(Boolean).join("\n\n"),
   };
 }
+

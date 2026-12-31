@@ -1,0 +1,100 @@
+.scenes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.scene {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  color: var(--t1);
+}
+
+.copy { position: relative; z-index: 2; }
+.copy h3 {
+  font-family: var(--font-sora), sans-serif;
+  font-size: clamp(26px, 2.6vw, 36px);
+  font-weight: 800;
+  line-height: 1.1;
+  margin: 0 0 14px;
+}
+.copy p {
+  max-width: 44ch;
+  margin: 0 0 24px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+.action {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--dk);
+  color: var(--s1);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform .2s;
+}
+.action:hover { transform: translateY(-1px); }
+.action:focus-visible, .link:focus-visible { outline: 3px solid var(--g); outline-offset: 3px; }
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--g);
+  font-size: 14px;
+  font-weight: 800;
+  text-underline-offset: 4px;
+}
+
+/* O fundo dos vídeos tem a cor do cartão; a máscara esconde qualquer diferença nas margens. */
+.video { display: block; width: 100%; height: auto; }
+
+.cash {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr);
+  align-items: center;
+  background: var(--dk);
+  color: var(--s1);
+}
+.cash .copy { padding: clamp(28px, 4.5vw, 60px); padding-right: 0; }
+.cash .copy h3 { font-size: clamp(30px, 3.6vw, 48px); }
+.cash .copy p { color: var(--dkt2); }
+.cash .action { background: var(--gold); color: var(--t1); }
+.cash .action:focus-visible { outline-color: var(--s1); }
+.cash .video {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%);
+  mask-image: linear-gradient(90deg, transparent, #000 9%);
+}
+
+.documents, .invoice { display: flex; flex-direction: column; justify-content: space-between; }
+.documents .copy, .invoice .copy { padding: clamp(28px, 3.4vw, 44px); padding-bottom: 0; }
+.documents { background: var(--gold); }
+/* A impressora entra pelo topo do cartão, por isso o vídeo vem antes do texto. */
+.invoice { flex-direction: column-reverse; background: var(--gx); }
+.invoice .copy { padding-top: 0; padding-bottom: clamp(28px, 3.4vw, 44px); }
+.documents .video { margin-top: -28px; }
+.documents .video {
+  -webkit-mask-image: linear-gradient(transparent, #000 12%);
+  mask-image: linear-gradient(transparent, #000 12%);
+}
+
+.note { grid-column: 1 / -1; margin: 0; font-size: 13px; font-weight: 600; color: var(--t2); }
+
+@media (max-width: 900px) {
+  .scenes, .cash { grid-template-columns: minmax(0, 1fr); }
+  .cash .copy { padding-right: clamp(28px, 4.5vw, 60px); padding-bottom: 0; }
+  .cash .video { -webkit-mask-image: linear-gradient(transparent, #000 9%); mask-image: linear-gradient(transparent, #000 9%); }
+}
+
+@media (max-width: 560px) {
+  .cash .copy, .documents .copy { padding: 28px 22px 0; }
+  .invoice .copy { padding: 0 22px 28px; }
+  .cash .video { width: 118%; max-width: none; margin-left: -7%; }
+}

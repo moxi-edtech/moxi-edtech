@@ -16,7 +16,7 @@ const relativePaths = [
   "migracao/MatriculasEmMassa.tsx",
   "financeiro/ExtratoActions.tsx",
   "financeiro/MissingPricingAlert.tsx",
-  "financeiro/PricingConfigurationModal.tsx",
+  "financeiro/DescontosAtrasosClient.tsx",
   "financeiro/ReverterPagamentoButton.tsx",
   "escola-admin/AlunosListClient.tsx",
   "feedback/FeedbackSystem.tsx",

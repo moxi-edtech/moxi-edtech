@@ -1,6 +1,7 @@
 // Authenticated QA for the two synthetic schools only. No business writes.
 import {pathToFileURL} from "node:url";
 import path from "node:path";
+import {mkdir} from "node:fs/promises";
 import {setTimeout as sleep} from "node:timers/promises";
 
 export const APP="https://klasse-app-homologacao.fornet069.workers.dev";
@@ -17,6 +18,18 @@ export const CLASS_FIXTURES={
 export const ROLES=["diretor","diretor_pedagogico","admin_financeiro","admin_escola","secretaria","professor","aluno"];
 const DIRECTORS=new Set(["diretor","diretor_pedagogico","admin_financeiro"]);
 const STAFF=new Set([...DIRECTORS,"admin_escola","secretaria"]);
+// The Director Geral can have either diretor or admin_financeiro membership.
+export function consolidatedJointSlotCandidate(stagePr){return stagePr==="896"||stagePr==="910"||stagePr==="917";}
+export function jointSlotEnabled(role,stagePr){return role==="diretor"||role==="diretor_pedagogico"||(consolidatedJointSlotCandidate(stagePr)&&(role==="secretaria"||role==="admin_financeiro"));}
+// Only the institutional Direcção host exposes data-timetable-selected.
+// admin_financeiro uses the ordinary workspace, like Secretaria.
+export function usesDirectorTimetableHost(role){return role==="diretor"||role==="diretor_pedagogico";}
+// AppShell in the ordinary portal can attempt receipt badge server actions
+// during opening. Guard still aborts every POST; this only classifies the
+// already-blocked page request. No API writes or post-click attempts allowed.
+export function blockedOpeningPageAction(role,phase,method,matched){
+ return (role==="secretaria"||role==="admin_financeiro")&&phase==="open-workspace"&&method==="POST"&&matched?.kind==="page"&&matched.route==="quadro";
+}
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const SHA=/^[0-9a-f]{40}$/;
 const exactKeys=(obj,mandatory,optional=[])=>obj&&typeof obj==="object"&&!Array.isArray(obj)
@@ -64,6 +77,7 @@ export function validateContext(e){
  require(e.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&e.GITHUB_REF==="refs/heads/main"
   &&e.GITHUB_EVENT_NAME==="workflow_dispatch"&&e.KLASSE_CF_TARGET==="homologacao","UNAUTHORIZED_QA_CONTEXT");
  require(SHA.test(e.STAGE_HEAD??"")&&validId(e.STAGE_APP_VERSION)&&validId(e.STAGE_AUTH_VERSION),"UNVERIFIED_DEPLOYMENT_IDENTITY");
+ require(e.KLASSE_QA_JOINT_SLOT!=="true"||["887","896","910","917"].includes(e.STAGE_PR),"JOINT_SLOT_WRONG_CANDIDATE");
  require(!e.CLOUDFLARE_API_TOKEN&&!e.STAGE_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY,"PRIVILEGED_QA_CREDENTIAL_PRESENT");
  require(e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID&&e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET,"ACCESS_SMOKE_CREDENTIALS_MISSING");
  return parseAccounts(e.KLASSE_QA_ACCOUNTS_JSON);
@@ -285,6 +299,68 @@ async function login(page,school,role,account){
  ]);
  require(landingMatches(page.url(),school,role),"WRONG_ROLE_OR_SCHOOL_LANDING");
 }
+// DirectorTeacherAssignmentWorkspace starts on nonvirtualized cards and links
+// by ?turma=<id>. The Financeiro TurmasListClient starts on the virtualized
+// table and uses the ordinary /turmas/<id> details route.
+export function directoryLinkSelector(id,role="admin_financeiro"){
+ require(validId(id),"INVALID_DIRECTORY_FIXTURE");
+ require(["diretor","diretor_pedagogico","admin_financeiro"].includes(role),"INVALID_DIRECTORY_ROLE");
+ return role==="admin_financeiro"?'a[aria-label^="Consultar "][href$="/'+id+'"]':'a[aria-label^="Consultar "][href*="turma='+id+'"]';
+}
+export function qaReadRoute(rawUrl,method){
+ let u;try{u=new URL(rawUrl);}catch{return null;}
+ if(method!=="GET"||u.origin!==APP||!u.pathname.startsWith("/api/"))return null;
+ if(/\/horarios\/quadro$/.test(u.pathname))return "editor";
+ if(/\/horarios\/overview$/.test(u.pathname))return "overview";
+ if(/\/horarios\/aulas-partilhadas$/.test(u.pathname))return "joint";
+ if(/\/turmas$/.test(u.pathname))return "directory";
+ if(/\/turmas\/financeiro$/.test(u.pathname))return "finance";
+ if(/\/turmas\/stats-pedagogicos$/.test(u.pathname))return "pedagogic";
+ return null;
+}
+function observeQaReads(page){
+ const tracked=new Map(),summary={};
+ const request=req=>{const k=qaReadRoute(req.url(),req.method());if(!k)return;const row=summary[k]??={started:0,completed:0,failed:0,httpError:0,maxDurationMs:0};row.started++;tracked.set(req,{k,t:Date.now()});};
+ const finish=async(req,failed)=>{const v=tracked.get(req);if(!v)return;tracked.delete(req);const row=summary[v.k];row.maxDurationMs=Math.max(row.maxDurationMs,Date.now()-v.t);
+ if(failed){row.failed++;return;}row.completed++;const res=await req.response().catch(()=>null);if(res&&res.status()>=400)row.httpError++;};
+ const complete=req=>void finish(req,false),failed=req=>void finish(req,true);
+ page.on("request",request);page.on("requestfinished",complete);page.on("requestfailed",failed);
+ return {report:()=>Object.fromEntries(Object.entries(summary).map(([k,v])=>[k,{...v,pending:v.started-v.completed-v.failed}])),stop:()=>{page.off("request",request);page.off("requestfinished",complete);page.off("requestfailed",failed);}};
+}
+// Record the bounded, read-only retry separately from the eventual active state.
+export async function activateDirectoryCards(cards,active,report=console.log){
+ if(await active.count()){report("DIRECTORY_CARD_TOGGLE already-active");return;}
+ await cards.click({timeout:15000});
+ try{await active.waitFor({state:"visible",timeout:5000});report("DIRECTORY_CARD_TOGGLE first-attempt-active");}
+ catch{
+  if(!(await active.count())){report("DIRECTORY_CARD_TOGGLE second-attempt-needed");await cards.click({timeout:10000});}
+  else report("DIRECTORY_CARD_TOGGLE first-attempt-delayed");
+ }
+}
+async function certifyDirectoryUi(page,school,role){
+ const reads=observeQaReads(page);let stage="PAGE";
+ try{
+  await positivePage(page,school,"/operacoes/turmas");
+  const cards=page.getByRole("button",{name:"Cartões",exact:true});
+  const active=cards.and(page.locator('[aria-pressed="true"]'));
+  if(role==="admin_financeiro"){
+   stage="TABLE";await page.getByRole("table").first().waitFor({state:"visible",timeout:15000});
+   // The catalog is disabled while loading. Wait for real client readiness;
+   // only if the first read-only toggle is lost, retry once.
+   stage="CARD_TOGGLE";const catalog=page.getByLabel("Curso / Nível");
+   await catalog.and(page.locator(":enabled")).waitFor({state:"visible",timeout:15000});
+   await activateDirectoryCards(cards,active,event=>console.log(event+" "+role+" "+school.slug));
+  }
+  stage="CARDS_ACTIVE";await active.waitFor({state:"visible",timeout:15000});
+  stage="BASELINE_LINKS";for(const id of school.class_ids){
+   const link=page.locator(directoryLinkSelector(id,role));await link.waitFor({state:"visible",timeout:15000});
+   require(await link.count()===1,"DIRECTORY_BASELINE_LINK_DUPLICATE");
+   // Verify the parsed query identity, not a substring if academic route.
+   if(role!=="admin_financeiro")require(new URL(await link.getAttribute("href"),APP).searchParams.get("turma")===id,"DIRECTORY_BASELINE_LINK_ID");
+  }
+ }catch(e){console.log("DIRECTORY_UI_DIAGNOSTIC "+role+" "+stage+" "+JSON.stringify(reads.report()));if(e instanceof QaFailure)throw e;throw new QaFailure("DIRECTORY_UI_"+stage);}
+ finally{reads.stop();}
+}
 async function positivePage(page,school,suffix,expectedNames=[]){
  const response=await page.goto(APP+scopedPath(school,suffix),{waitUntil:"domcontentloaded",timeout:30000});
  statusCode(response?.status()??0,[200]);
@@ -309,6 +385,196 @@ async function checked(results,identity,label,op){
  try{await op();logCheck(results,identity,label,true);}
  catch(e){logCheck(results,identity,label,false,e instanceof QaFailure?e.code:"BROWSER_OR_TRANSPORT_FAILURE");}
 }
+// Fixed permanent, synthetic Alfa classes from the timetable QA fixture.
+// No mutation permitted by the shared browser request guard.
+export const JOINT_SLOT_FIXTURES={origin:"4b0872d9-9823-4eb7-9ec1-65fd1e803697",linked:"1aff0640-403b-4fa2-befa-6123becde003",eligible:"de088696-60e1-4616-86d5-e5e233c07242",incompatible:"4b2e909e-a471-448c-a6b1-010af47719e3"};
+// Browser server actions use POST against the page, even for a read such as
+// the Secretaria's receipt badge. We still block every such POST. Only APIs
+// count as timetable writes; unexpected page POSTs remain separate failures.
+export function jointSlotRequestKind(rawUrl,method){
+ let url;try{url=new URL(rawUrl);}catch{return null;}
+ if(url.origin!==APP||["GET","HEAD","OPTIONS"].includes(method)||!url.pathname.includes("/horarios/"))return null;
+ const match=url.pathname.match(/\/horarios\/(quadro|aulas-partilhadas|overview|slots|tempos-especiais|cargas|ocupacao|salas)(?:\/|$)/);
+ return {kind:url.pathname.startsWith("/api/")?"api":"page",route:match?.[1]??"other"};
+}
+export function jointSlotBrowserError(message){
+ const text=String(message??"");
+ const react=text.match(/Minified React error #(\d{1,4})\b/i);
+ if(react)return "REACT_"+react[1];
+ if(/hydrat|server rendered HTML/i.test(text))return "HYDRATION";
+ if(/chunk|dynamically imported module|module script/i.test(text))return "MODULE_LOAD";
+ if(/Content Security Policy|Refused to execute/i.test(text))return "CSP";
+ if(/TypeError|is not a function|Cannot read properties/i.test(text))return "TYPE_ERROR";
+ if(/ReferenceError/i.test(text))return "REFERENCE_ERROR";
+ if(/SyntaxError/i.test(text))return "SYNTAX_ERROR";
+ if(/ERR_BLOCKED_BY_CLIENT|blockedbyclient/i.test(text))return "BLOCKED_BY_CLIENT";
+ return "OTHER";
+}
+async function certifyJointSlotUx(page,context,school,yearId,role,access,width){
+ require(school.school_id===SCHOOLS.alfa.school_id&&validId(yearId),"JOINT_SLOT_SCOPE_MISMATCH");
+ const snapshots=async()=>{
+   const keys=Object.values(JOINT_SLOT_FIXTURES);
+   const records=[];
+   for(const turma of keys){
+     const read=await get(context,`/api/escolas/${school.school_id}/horarios/quadro?`+new URLSearchParams({editor:"1",turma_id:turma,ano_letivo_id:yearId}),access);
+     statusCode(read.status,[200]);require(read.body?.ok===true&&read.body.data?.official_id&&!read.body.data?.draft_id&&read.body.data?.school_id===school.school_id,"JOINT_SLOT_FIXTURE_UNAVAILABLE");
+     records.push([turma,read.body.data.revision,read.body.data.items]);
+   }
+   return JSON.stringify(records);
+ };
+ const before=await snapshots();
+ const roster=await get(context,rosterPath(school),access);
+ statusCode(roster.status,[200]);
+ require(roster.body?.items?.some(t=>t.id===JOINT_SLOT_FIXTURES.origin),"JOINT_SLOT_ORIGIN_NOT_IN_ROSTER");
+ const step=async(code,op)=>{try{return await op();}catch(e){if(e instanceof QaFailure)throw e;throw new QaFailure(code);}};
+ const proofDir=path.join(process.env.RUNNER_TEMP,"klasse-qa-slot-proof");
+ await mkdir(proofDir,{recursive:true});
+ let writes=0,pageAttempts=0,unexpectedPageAttempts=0,phase="open-workspace";
+ const observe=req=>{
+   const method=req.method(),matched=jointSlotRequestKind(req.url(),method);
+   if(!matched)return;
+   if(matched.kind==="api")writes++;
+   else{
+     pageAttempts++;
+     if(!blockedOpeningPageAction(role,phase,method,matched))unexpectedPageAttempts++;
+   }
+   console.log("JOINT_SLOT_NON_READ "+role+" "+width+" "+phase+" "+method+" "+matched.kind+"/"+matched.route);
+ };
+ // Log bounded categories, never raw messages, payloads, URLs or secrets.
+ const readDiagnostics=observeQaReads(page);
+ let diagnostics=0;
+ const diagnose=(source,message)=>{
+   if(diagnostics++<25)console.log("JOINT_SLOT_BROWSER "+role+" "+width+" "+phase+" "+source+" "+jointSlotBrowserError(message));
+ };
+ const pageError=e=>diagnose("pageerror",e?.message);
+ const consoleError=m=>{if(m.type()==="error")diagnose("console",m.text());};
+ const requestFailed=req=>{
+   if(req.resourceType()==="script")diagnose("script-failed",req.failure()?.errorText);
+ };
+ const scriptResponse=res=>{
+   if(res.request().resourceType()==="script"&&res.status()>=400&&diagnostics++<25)
+     console.log("JOINT_SLOT_BROWSER "+role+" "+width+" "+phase+" script-response HTTP_"+res.status());
+ };
+ page.on("request",observe);
+ page.on("pageerror",pageError);page.on("console",consoleError);page.on("requestfailed",requestFailed);page.on("response",scriptResponse);
+ try{
+  await page.setViewportSize({width,height:900});
+  const consolidated=consolidatedJointSlotCandidate(process.env.STAGE_PR);
+  await step("JOINT_SLOT_OPEN_WORKSPACE",()=>positivePage(page,school,role==="secretaria"?"/horarios/quadro":"/operacoes/horarios/quadro"));
+  // Wait for the actual loaded roster, not only the mounted/hydrated shell.
+  // This filter is absent in the error or loading branch of HorariosWorkspace.
+  const workspace=page.locator('[data-timetable-ready="true"]');
+  if(consolidated){
+    await step("JOINT_SLOT_WORKSPACE_NOT_HYDRATED",()=>workspace.waitFor({state:"visible",timeout:30000}));
+    try{await step("JOINT_SLOT_ROSTER_NOT_READY",()=>workspace.getByLabel("Estado do horário",{exact:true}).waitFor({state:"visible",timeout:30000}));}
+    catch(e){console.log("JOINT_SLOT_ROSTER_DIAGNOSTIC "+role+" "+width+" "+JSON.stringify({loading:await workspace.getByRole("status").filter({hasText:"A carregar turmas…"}).count(),error:await workspace.getByRole("alert").count(),rows:await workspace.locator("[data-timetable-class]:visible").count(),reads:readDiagnostics.report()}));throw e;}
+  }
+  // At narrow viewport the class list is an article, not a table row.
+  const row=page.locator(`[data-timetable-class="${JOINT_SLOT_FIXTURES.origin}"]:visible`);
+  await step("JOINT_SLOT_ORIGIN_NOT_VISIBLE",()=>row.waitFor({state:"visible",timeout:30000}));
+  require(await row.count()===1,"JOINT_SLOT_ORIGIN_NOT_UNIQUE");
+  const originText=await row.textContent();
+  require(/Turma S\b/.test(originText??"")&&/Econ[oó]m.*Jur[ií]dic/i.test(originText??""),"JOINT_SLOT_ORIGIN_LABEL_INCOMPLETE");
+  if(consolidated){
+    await step("JOINT_SLOT_WORKSPACE_NOT_HYDRATED",()=>page.locator('[data-timetable-ready="true"] [data-timetable-class="'+JOINT_SLOT_FIXTURES.origin+'"]:visible').waitFor({state:"visible",timeout:30000}));
+    require(await row.getByRole("button",{name:"Editar horário",exact:true}).isEnabled(),"JOINT_SLOT_EDIT_ACTION_NOT_ENABLED");
+    console.log("JOINT_SLOT_INTERACTIVE "+role+" "+width+" true");
+  }
+  phase="open-editor";
+  await step("JOINT_SLOT_EDIT_ACTION_UNAVAILABLE",()=>row.getByRole("button",{name:"Editar horário",exact:true}).click({timeout:15000}));
+  if(consolidated&&usesDirectorTimetableHost(role)){
+    phase="select-class";
+    await step("JOINT_SLOT_HOST_SELECTION_NOT_CHANGED",()=>page.locator('[data-timetable-selected="'+JOINT_SLOT_FIXTURES.origin+'"]').waitFor({state:"attached",timeout:15000}));
+    console.log("JOINT_SLOT_CLASS_SELECTED "+role+" "+width+" true");
+  }
+  const editor=consolidated?page.getByRole("dialog"):page;
+  if(consolidated){
+    phase="mount-dialog";
+    await step("JOINT_SLOT_EDITOR_NOT_VISIBLE",()=>editor.waitFor({timeout:20000}));
+    if(!usesDirectorTimetableHost(role)){
+      // Ordinary workspace selection is proven by the full class title of
+      // the dialog, followed by the exact slot + linked peers below.
+      await step("JOINT_SLOT_DIALOG_WRONG_CLASS",()=>editor.getByRole("heading",{name:/Turma S\b.*Econ[oó]m.*Jur[ií]dic|Econ[oó]m.*Jur[ií]dic.*Turma S\b/i}).waitFor({state:"visible",timeout:15000}));
+    }
+    console.log("JOINT_SLOT_DIALOG_MOUNTED "+role+" "+width+" true");
+  }
+  phase="map";
+  const map=editor.locator("summary").filter({hasText:/Mapa de aulas conjuntas/});
+  await step("JOINT_SLOT_MAP_NOT_VISIBLE",()=>map.waitFor({timeout:20000}));
+  await step("JOINT_SLOT_MAP_LINK_LABEL_INCOMPLETE",()=>map.filter({hasText:/Turma T\b/}).filter({hasText:/Ciências Humanas/i}).waitFor({timeout:15000}));
+  const mapLabel=await map.textContent();
+  require(/Turma T\b/.test(mapLabel??"")&&/Ciências Humanas/i.test(mapLabel??""),"JOINT_SLOT_MAP_LINK_LABEL_INCOMPLETE");
+  if(consolidated){
+    phase="shared-time-option";
+    const tools=editor.locator("summary").filter({hasText:/^Ferramentas$/});
+    await step("JOINT_SLOT_TOOLS_NOT_VISIBLE",()=>tools.click({timeout:15000}));
+    const shared=editor.locator("summary").filter({hasText:/^Hora partilhada com outra turma$/});
+    await step("JOINT_SLOT_SHARED_TIME_NOT_VISIBLE",()=>shared.waitFor({timeout:20000}));
+    await step("JOINT_SLOT_SHARED_TIME_OPEN",()=>shared.click({timeout:10000}));
+    const peerOptions=editor.getByLabel("Partilhar com").locator("option");
+    await step("JOINT_SLOT_SHARED_TIME_PEER_NOT_VISIBLE",()=>peerOptions.filter({hasText:/Turma U\b/}).waitFor({state:"attached",timeout:10000}));
+    require(await peerOptions.filter({hasText:/Turma U\b/}).count()===1,"JOINT_SLOT_SHARED_TIME_PEER_DUPLICATE");
+    await shared.click();await tools.click();
+  }
+  phase="mode";
+  if(width===390){
+    await step("JOINT_SLOT_DAY_MODE_UNAVAILABLE",()=>editor.getByRole("button",{name:"Por dia",exact:true}).click({timeout:10000}));
+    await step("JOINT_SLOT_FRIDAY_UNAVAILABLE",()=>editor.getByRole("button",{name:"Sexta",exact:true}).click({timeout:10000}));
+  }else await step("JOINT_SLOT_WEEK_MODE_UNAVAILABLE",()=>editor.getByRole("button",{name:"Semana",exact:true}).click({timeout:10000}));
+  const slot=editor.getByRole("group",{name:/Sexta.*10:10.*10:55.*História/});
+  await step("JOINT_SLOT_TIME_NOT_VISIBLE",()=>slot.waitFor({timeout:15000}));
+  const slotKey=await slot.getAttribute("data-timetable-slot");
+  require(!!slotKey,"JOINT_SLOT_KEY_MISSING");
+  phase="open-slot";
+  const menu=slot.getByRole("button",{name:/^Acções da aula/});
+  if(consolidated&&await menu.count())await step("JOINT_SLOT_MENU_UNAVAILABLE",()=>menu.click({timeout:10000}));
+  const trigger=(consolidated&&width!==390?editor:slot).getByRole("button",{name:"Juntar com outra turma",exact:true});
+  await step("JOINT_SLOT_JOIN_ACTION_UNAVAILABLE",()=>trigger.click({timeout:10000}));
+  const panel=editor.getByRole("region",{name:"Juntar com outra turma",exact:true});
+  await step("JOINT_SLOT_PANEL_NOT_VISIBLE",()=>panel.waitFor({timeout:15000}));
+  require(await panel.evaluate(el=>el.closest("[data-joint-context]")?.getAttribute("data-joint-context"))===slotKey,"JOINT_SLOT_PANEL_NOT_ATTACHED");
+  if(width===390)require(await panel.evaluate(el=>el.closest("[data-timetable-slot]")?.getAttribute("data-timetable-slot"))===slotKey,"JOINT_SLOT_MOBILE_NOT_IN_CELL");
+  const eligible=panel.getByRole(consolidated?"checkbox":"button",{name:/(?=.*Turma U\b)(?=.*Econ[oó]m.*Jur[ií]dic)/i});
+  try{await step("JOINT_SLOT_COMPATIBLE_PEER_NOT_VISIBLE",()=>eligible.waitFor({timeout:30000}));}catch(e){
+   const state={loading:await panel.getByText(/A procurar turmas com/).count(),error:await panel.getByText("Não foi possível carregar as turmas.",{exact:true}).count(),empty:await panel.getByText("Nenhuma outra turma compatível neste tempo.",{exact:true}).count(),options:await panel.getByRole(consolidated?"checkbox":"button",{name:/Turma/}).count()};
+   console.log("JOINT_SLOT_PEER_DIAGNOSTIC "+role+" "+width+" "+JSON.stringify({state,reads:readDiagnostics.report()}));throw e;
+  }
+  require(await panel.getByRole(consolidated?"checkbox":"button",{name:/Turma [QT]/}).count()===0,"JOINT_SLOT_INCOMPATIBLE_VISIBLE");
+  require(await panel.getByText("Ver outras turmas",{exact:true}).count()===0,"JOINT_SLOT_GENERIC_ROSTER_VISIBLE");
+  if(consolidated)require(await panel.getByText(/Turma Q\b/).count()===0,"JOINT_SLOT_BLOCKED_LABEL_VISIBLE");
+  phase="select-peer";
+  await step("JOINT_SLOT_PEER_SELECTION_FAILED",()=>consolidated?eligible.check({timeout:15000}):eligible.click({timeout:15000}));
+  await step("JOINT_SLOT_CONTEXT_TEXT_MISSING",()=>panel.getByText(/História · Sexta · 10:10\s*[–-]\s*10:55/).first().waitFor({timeout:15000}));
+  await panel.screenshot({path:path.join(proofDir,`${role}-${width}.png`),animations:"disabled"});
+  phase="close-panel";
+  await panel.getByRole("button",{name:"Fechar",exact:true}).click();
+  await panel.waitFor({state:"hidden"});
+  await page.waitForFunction(key=>document.activeElement?.closest("button[data-joint-slot]")?.getAttribute("data-joint-slot")===key,slotKey,{timeout:5000});
+  phase="verify-revisions";
+  const unchanged=await snapshots()===before;
+  console.log("JOINT_SLOT_REVISIONS "+role+" "+width+" "+(unchanged?"unchanged":"changed")+" apiAttempts="+writes+" pageAttempts="+pageAttempts);
+  require(unchanged,"JOINT_SLOT_PREVIEW_CHANGED_REVISION");
+  require(writes===0,"JOINT_SLOT_PREVIEW_ATTEMPTED_WRITE");
+  require(unexpectedPageAttempts===0,"JOINT_SLOT_UNEXPECTED_PAGE_ACTION");
+ }catch(e){
+   console.log("JOINT_SLOT_READ_DIAGNOSTIC "+role+" "+width+" "+phase+" "+JSON.stringify(readDiagnostics.report()));
+   // Capture only the synthetic school's authenticated timetable, never login or any other host.
+   const u=new URL(page.url());
+   if(u.origin===APP&&u.pathname.startsWith("/escola/")&&(u.pathname.includes(school.slug)||u.pathname.includes(school.school_id)))await page.screenshot({path:path.join(proofDir,`${role}-${width}-failed.png`),animations:"disabled"}).catch(()=>{});
+   throw e;
+ }finally{
+   readDiagnostics.stop();page.off("request",observe);page.off("pageerror",pageError);page.off("console",consoleError);page.off("requestfailed",requestFailed);page.off("response",scriptResponse);
+   await page.setViewportSize({width:1280,height:900});
+ }
+}
+// One authenticated browser context, but no background dashboard/tab requests
+// competing with independently measured API reads. Closing a page preserves
+// the context's cookies and origin storage. Keep all checks and HTTP budgets.
+export async function withQaPage(context,op,pause=()=>sleep(2000)){
+ const page=await context.newPage();
+ try{return await op(page);}
+ finally{await page.close();await pause();}
+}
 async function runRole(browser,results,schoolName,school,foreign,role,access,assignmentEvidence,finance){
  const identity=schoolName+"/"+role;
  const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1280,height:900},acceptDownloads:false});
@@ -320,9 +586,10 @@ async function runRole(browser,results,schoolName,school,foreign,role,access,ass
   });
   // Read-only QA does not need Realtime or websocket subscriptions.
   await context.routeWebSocket("**/*",ws=>ws.close());
-  const page=await context.newPage();
   let logged=false;
-  await checked(results,identity,"login",async()=>{await login(page,school,role,school.accounts[role]);logged=true;});
+  await checked(results,identity,"login",async()=>{
+   await withQaPage(context,page=>login(page,school,role,school.accounts[role]));logged=true;
+  });
   if(!logged)return;
   if(STAFF.has(role)){
    let yearId=null,rosterNames=[];
@@ -336,11 +603,15 @@ async function runRole(browser,results,schoolName,school,foreign,role,access,ass
     const res=await get(context,gradePath(school),access);
     statusCode(res.status,[200]);assertGradeSummary(res.body,school);
    });
+   if(process.env.KLASSE_QA_JOINT_SLOT==="true"&&schoolName==="alfa"&&jointSlotEnabled(role,process.env.STAGE_PR)){
+     for(const width of [1280,390])await checked(results,identity,"joint-slot-context-"+width,()=>withQaPage(context,page=>certifyJointSlotUx(page,context,school,yearId,role,access,width)));
+   }
    if(DIRECTORS.has(role)){
-    await checked(results,identity,"own-timetable-page",()=>positivePage(page,school,"/operacoes/horarios/quadro"));
+    await checked(results,identity,"own-timetable-page",()=>withQaPage(context,page=>positivePage(page,school,"/operacoes/horarios/quadro")));
+
     await checked(results,identity,"own-class-directory",async()=>{
      require(rosterNames.length===school.class_ids.length,"OWN_CLASS_BASELINE_UNAVAILABLE");
-     await positivePage(page,school,"/operacoes/turmas",rosterNames);
+     await withQaPage(context,page=>certifyDirectoryUi(page,school,role));
     });
     if(role==="admin_financeiro"){
      await checked(results,identity,"own-class-directory-pagination-count-search",async()=>{

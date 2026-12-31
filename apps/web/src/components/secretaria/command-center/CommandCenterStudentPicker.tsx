@@ -1,67 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { OmniSearchInput, type OmniSearchAluno } from "@/components/secretaria/OmniSearchInput";
-import { useDebounce } from "@/hooks/useDebounce";
-
-type StudentSearchResult = OmniSearchAluno & { nome?: string | null };
+import { OmniSearchInput } from "@/components/secretaria/OmniSearchInput";
+import { MIN_LETRAS_PESQUISA, usePesquisaAlunos } from "@/hooks/usePesquisaAlunos";
 
 export function CommandCenterStudentPicker({
+  escolaId,
   currentAlunoId,
   onSelect,
   onCancel,
 }: {
+  escolaId: string;
   currentAlunoId: string;
   onSelect: (student: { id: string; label: string }) => void;
   onCancel: () => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<StudentSearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { query, setQuery, results: encontrados, loading, error, repetir } = usePesquisaAlunos(escolaId);
   const [open, setOpen] = useState(true);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const search = useDebounce(query.trim(), 300);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setResults([]);
-    setError(null);
-    if (search.length < 2) {
-      setLoading(false);
-      return () => controller.abort();
-    }
-    setLoading(true);
-    const params = new URLSearchParams({ query: search });
-    void fetch("/api/secretaria/balcao/alunos/search?" + params.toString(), {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => ({
-        response,
-        payload: await response.json().catch(() => ({})),
-      }))
-      .then(({ response, payload }) => {
-        if (controller.signal.aborted) return;
-        if (!response.ok || payload?.ok !== true || !Array.isArray(payload.alunos)) {
-          throw new Error(payload?.error || "Não foi possível pesquisar os alunos.");
-        }
-        const nextResults = (payload.alunos as StudentSearchResult[]).filter(
-          (student) => typeof student.id === "string" && student.id !== currentAlunoId,
-        );
-        setResults(nextResults);
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Falha na pesquisa.");
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [currentAlunoId, search]);
+  const results = useMemo(() => encontrados.filter((student) => student.id !== currentAlunoId), [encontrados, currentAlunoId]);
 
   return (
     <section aria-label="Trocar aluno em atendimento" className="mx-auto max-w-2xl space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
@@ -86,6 +44,8 @@ export function CommandCenterStudentPicker({
         setQuery={setQuery}
         results={results}
         loading={loading}
+        error={error}
+        onRetry={repetir}
         onSelect={(student) => onSelect({ id: student.id, label: student.nome?.trim() || "Aluno" })}
         open={open}
         setOpen={setOpen}
@@ -95,8 +55,7 @@ export function CommandCenterStudentPicker({
         size="lg"
         autoFocus
       />
-      {error ? <p role="alert" className="text-xs text-rose-700">{error}</p> : null}
-      {query.trim().length < 2 ? (
+      {query.trim().length < MIN_LETRAS_PESQUISA ? (
         <p className="text-xs text-muted-foreground">Introduza pelo menos duas letras para encontrar outro aluno.</p>
       ) : null}
     </section>

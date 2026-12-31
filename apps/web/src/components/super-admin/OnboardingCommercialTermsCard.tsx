@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { commercialPlans, commercialTermsSchema, readCommercialTerms, type CommercialTerms } from "@/lib/crm/onboarding-commercial-terms";
 
@@ -24,6 +24,17 @@ export function OnboardingCommercialTermsCard({ id, updatedAt, financeiro, publi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const editBase=useRef<{updatedAt:string|null}|null>(null);
+  const basePlan=typeof initialPlan==="string"&&Object.prototype.hasOwnProperty.call(commercialPlans,initialPlan)?initialPlan:"";
+  const baseMonthly=String(shown?.mensalidade_kz??""),baseFee=String(shown?.taxa_ativacao_kz??current.taxa_ativacao??"");
+  const baseCharge=Number(shown?.taxa_ativacao_kz??0)>0,baseTrial=String(shown?.dias_teste??0);
+  const baseStart=shown?.calendario_contrato?.inicio??"",baseMonths=String(shown?.calendario_contrato?.meses??12),baseDue=shown?.calendario_contrato?.primeiro_vencimento??"";
+  useEffect(()=>{
+    if(editBase.current)return;
+    setPlan(basePlan);setMonthly(baseMonthly);setFee(baseFee);setChargeFee(baseCharge);setTrial(baseTrial);
+    setContractStart(baseStart);setContractMonths(baseMonths);setFirstDue(baseDue);
+  },[updatedAt,basePlan,baseMonthly,baseFee,baseCharge,baseTrial,baseStart,baseMonths,baseDue]);
+
   async function save(terms: CommercialTerms | null) {
     if (busy || disabled) return;
     setError("");
@@ -31,13 +42,14 @@ export function OnboardingCommercialTermsCard({ id, updatedAt, financeiro, publi
     try {
       const response = await fetch(`/api/super-admin/onboarding/${id}/condicoes`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ updated_at: updatedAt, condicoes: terms }),
+        body: JSON.stringify({ updated_at: editBase.current ? editBase.current.updatedAt : updatedAt, condicoes: terms }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.updated_at) {
         setError(result?.error || "Não foi possível guardar. Tenta novamente.");
         return;
       }
+      editBase.current=null;
       onSaved(result);
       toast.success(terms ? "Condições visíveis para a escola." : "Condições ocultadas da escola.");
     } catch {
@@ -62,7 +74,7 @@ export function OnboardingCommercialTermsCard({ id, updatedAt, financeiro, publi
   }
 
   return (
-    <form className="space-y-3 rounded-xl border border-border bg-card p-4" onSubmit={publish}>
+    <form className="space-y-3 rounded-xl border border-border bg-card p-4" onSubmit={publish} onChange={()=>{editBase.current??={updatedAt};}}>
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <h4 className="text-sm font-semibold text-foreground">Condições comerciais</h4>
         <span className="text-xs text-muted-foreground">{shown ? "Visíveis para a escola" : "Ainda não visíveis"}</span>

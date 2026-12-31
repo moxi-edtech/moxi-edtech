@@ -18,6 +18,14 @@ export type GlobalDashboardData = {
   financeiro?: number;
 };
 
+/** Optional dashboard readers must never throw before the allSettled boundary.
+ * Authorization is established before these factories run; missing server-only
+ * credentials make individual indicators unavailable, not the whole workspace.
+ */
+export async function deferDashboardRead<T>(read: () => T): Promise<Awaited<T>> {
+  return await read();
+}
+
 export function exactCount(result: { count: number | null; error: unknown } | undefined): number | undefined {
   const count = result?.count;
   return !result?.error && typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : undefined;

@@ -64,7 +64,7 @@ test("selected pedagogical class shares the timetable state without mounting the
  assert.match(host,/timetableStateLabels\[timetable.state\]/);
  assert.match(host,/<TurmaAtribuirProfessoresModal/);
  assert.match(host,/permissions=\{assignmentPermissions\}/);
- assert.doesNotMatch(host,/<HorarioEditor|\/api\/secretaria\/professores/);
+ assert.doesNotMatch(host,/<TimetableWorkspace|\/api\/secretaria\/professores/);
  assert.match(reader,/escolaIdResolved===escolaId && await hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.read'\)/);
  const post=reader.slice(reader.indexOf("export async function POST"),reader.indexOf("export async function DELETE"));
  assert.match(post,/hasPedagogicalCapability\(supabase,escolaIdResolved,'schedules.publish_initial',user.id\)/);

@@ -4,7 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 
-assert os.environ.get("PGDATABASE") == "setup_resolution_fixture"
+assert os.environ.get("PGDATABASE") in ("setup_resolution_fixture", "setup_resolution_shared_draft_fixture")
 assert os.environ.get("PGHOST") in {"127.0.0.1", "localhost"}
 psql = ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1"]
 s = "a7000000-0000-4000-8000-000000000001"
@@ -41,6 +41,9 @@ set_config('fixture.role','{role}',false),set_config('fixture.live','true',false
 
 
 fixture = Path(__file__).with_name("pedagogical_shared_lesson_write_assert.sql").read_text()
+setup = Path(__file__).with_name("pedagogical_shared_lesson_setup.sql").read_text()
+assert fixture.count("\\ir pedagogical_shared_lesson_setup.sql") == 1, "test setup include changed"
+fixture = fixture.replace("\\ir pedagogical_shared_lesson_setup.sql", setup)
 prefix, marker, _ = fixture.partition(" plan:=jsonb_build_array(")
 assert marker, "test fixture changed"
 ok(f"""{prefix}

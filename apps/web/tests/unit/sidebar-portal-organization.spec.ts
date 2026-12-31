@@ -7,7 +7,7 @@ const expected = {
   admin: [
     ["", "Dashboard"],
     ["Gestão escolar", "Alunos", "Turmas", "Professores"],
-    ["Académico", "Currículos", "Horários", "Académico", "Virada do ano letivo", "Central de provas"],
+    ["Académico", "Currículos", "Horários", "Académico", "Virada do ano letivo", "Central de provas", "Documentos"],
     ["Gestão", "Mapa de aproveitamento", "Configurações pedagógicas"],
   ],
   secretaria: [

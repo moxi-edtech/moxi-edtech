@@ -32,7 +32,6 @@ test("authorized surfaces derive a typed assist context by exact segments", () =
     ["operacoes/configuracoes/calendario", "academic"],
     ["operacoes/configuracoes/turmas", "classes"],
     ["operacoes/configuracoes/estrutura", "classes"],
-    ["operacoes/configuracoes/financeiro", "finance"],
     ["operacoes/configuracoes/identidade", "finance"],
     // Admin (portal pedagógico)
     ["admin/dashboard", "dashboard"],
@@ -42,7 +41,6 @@ test("authorized surfaces derive a typed assist context by exact segments", () =
     ["admin/notas", "evaluation"],
     ["admin/configuracoes/avaliacao", "evaluation"],
     ["admin/configuracoes/calendario", "academic"],
-    ["admin/configuracoes/financeiro", "finance"],
     // Secretaria (sem kinds financeiros, mesmo em recebimentos)
     ["secretaria", "secretaria"],
     ["secretaria/dashboard", "secretaria"],
@@ -57,7 +55,6 @@ test("authorized surfaces derive a typed assist context by exact segments", () =
     ["financeiro/dashboard", "finance"],
     ["financeiro/tabelas-mensalidade", "finance"],
     ["financeiro/cobrancas", "finance"],
-    ["financeiro/configuracoes/precos", "finance"],
     // Módulos partilhados
     ["professores", "teachers"],
     ["turmas", "classes"],

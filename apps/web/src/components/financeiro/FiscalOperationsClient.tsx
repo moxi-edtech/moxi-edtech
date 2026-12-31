@@ -35,7 +35,7 @@ function toMonthEndDate(value: Date) {
 function actionLabel(action: ActionKind) {
   if (action === "rectificar") return "Rectificar";
   if (action === "anular") return "Anular";
-  return "Submeter";
+  return "Registar envio";
 }
 
 export function FiscalOperationsClient({ empresaId }: FiscalOperationsClientProps) {
@@ -118,7 +118,11 @@ export function FiscalOperationsClient({ empresaId }: FiscalOperationsClientProp
         );
         return;
       }
-      success(`${actionLabel(action)} executado com sucesso.`);
+      success(
+        action === "submeter"
+          ? "Registo interno criado. O documento não foi transmitido à AGT."
+          : `${actionLabel(action)} executado com sucesso.`
+      );
     } catch (err: any) {
       error(`Erro ao ${action}`, err.message || "Erro inesperado.");
     } finally {
@@ -223,7 +227,7 @@ export function FiscalOperationsClient({ empresaId }: FiscalOperationsClientProp
               onClick={() => setAction("submeter")}
               size="sm"
             >
-              <Send className="h-3.5 w-3.5" /> Submeter
+              <Send className="h-3.5 w-3.5" /> Registar envio
             </Button>
             <Button
               type="button"
@@ -244,6 +248,11 @@ export function FiscalOperationsClient({ empresaId }: FiscalOperationsClientProp
               <FileX2 className="h-3.5 w-3.5" /> Anular
             </Button>
           </div>
+          {action === "submeter" ? (
+            <p className="text-xs text-muted-foreground">
+              Cria apenas um registo interno. A transmissão à AGT ainda não está disponível no KLASSE.
+            </p>
+          ) : null}
           <Button onClick={runDocAction} disabled={loadingAction} tone="slate" className="w-full">
             {loadingAction ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             Executar {actionLabel(action)}

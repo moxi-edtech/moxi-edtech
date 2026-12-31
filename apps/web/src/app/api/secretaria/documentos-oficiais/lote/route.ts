@@ -4,7 +4,7 @@ import { z } from "zod"
 import { supabaseServerTyped } from "@/lib/supabaseServer"
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser"
 import { authorizePedagogicalOperation, authorizeTurmasManage } from "@/lib/escola/disciplinas"
-import { dispatchPedagogicalDocuments, documentRpcError, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
+import { dispatchPedagogicalDocuments, directQuarterlyTransportAvailable, documentRpcError, PedagogicalDocumentError } from "@/lib/institutional-access/documents.server"
 import { readPedagogicalBackendContract } from "@/lib/institutional-access/backend-contract.server"
 import { inngest } from "@/inngest/client"
 import { requireFeature } from "@/lib/plan/requireFeature"
@@ -24,6 +24,7 @@ export const fetchCache = "force-no-store"
 
 const Body = z.object({
   escola_id: z.string().uuid().optional(),
+  quarterly_request_id: z.string().uuid().optional(),
   turma_ids: z.array(z.string().uuid()).min(1).refine(uniqueTurmaIds, "Turmas duplicadas não são permitidas"),
   tipo: z.enum(["trimestral", "anual", "boletim_trimestral", "certificado", "lista_nominal", "attendance"]),
   periodo_letivo_id: z.string().uuid().optional(),
@@ -75,6 +76,7 @@ export async function GET(req: Request) {
         id:j.id,tipo:j.tipo,documento_tipo:j.documento_tipo,ano_letivo_id:j.ano_letivo_id,
         periodo_letivo_id:j.periodo_letivo_id,status:j.status,total_turmas:j.total_turmas,
         processed:j.processed,success_count:j.success_count,failed_count:j.failed_count,created_at:j.created_at,
+        cancel_requested_at:j.cancel_requested_at??null,
         download_url:j.download_available===true?`/api/secretaria/documentos-oficiais/lote/${j.id}/download`:null,itens:(Array.isArray(j.itens)?j.itens:[]).slice(0,50).map((i:any)=>({turma_id:i.turma_id,status:i.status})),
       }))},{headers:{"Cache-Control":"private, no-store"}});
     }
@@ -261,16 +263,22 @@ export async function POST(req: Request) {
     }
 
     const sortedTurmas = [...parsed.data.turma_ids].sort()
+    const quarterlyRequest = parsed.data.tipo === "trimestral" ? parsed.data.quarterly_request_id : undefined
+    if (quarterlyRequest) {
+      const { curricularSelectionEnabled } = await import("@/lib/academico/matricula-curricular")
+      if (!curricularSelectionEnabled()) return NextResponse.json({ok:false,error:"A emissão trimestral actualizável ainda não está disponível neste ambiente."},{status:409})
+    }
     if(operation.pedagogical){
       if(!["trimestral","anual","boletim_trimestral","certificado"].includes(parsed.data.tipo)||parsed.data.is_album||parsed.data.include_all_status)
         return NextResponse.json({ok:false,error:"Opções não autorizadas para a emissão académica."},{status:403})
-      const {data,error}=await (supabase as any).rpc("klasse_pedagogical_document_job_v1",{
+      const {data,error}=await (supabase as any).rpc(quarterlyRequest ? "klasse_pedagogical_quarterly_job_v1" : "klasse_pedagogical_document_job_v1",{
         p_school:escolaId,p_year:academicContext.anoLetivoId,p_tipo:parsed.data.tipo,p_period:effectivePeriodoLetivoId,p_turmas:sortedTurmas,
+        ...(quarterlyRequest ? {p_request:quarterlyRequest} : {}),
       })
       if(error)documentRpcError(error)
       const job=await dispatchPedagogicalDocuments(supabase,escolaId,user.id,data)
       if(job.status==="FAILED")return NextResponse.json({ok:false,error:"Reprocesse o lote anterior.",job_id:job.job_id,code:"REPROCESS_REQUIRED"},{status:409})
-      return NextResponse.json({ok:true,job_id:job.job_id,reused:job.reused??false},{status:202})
+      return NextResponse.json({ok:true,job_id:job.job_id,reused:job.reused??false,direct_process:job.direct_process},{status:202})
     }
     const documentoTipo = resolveDocumentoTipo(parsed.data.tipo)
     const idempotencyKey = parsed.data.tipo === "lista_nominal"
@@ -283,7 +291,7 @@ export async function POST(req: Request) {
           isAlbum: parsed.data.is_album ?? false,
           includeAllStatus: parsed.data.include_all_status ?? false,
         }, sortedTurmas)
-      : `${user.id}:${documentoTipo}:${effectivePeriodoLetivoId ?? "none"}:${parsed.data.month ?? "any"}:${parsed.data.is_album ? "album" : "standard"}:${parsed.data.mode ?? "auto"}:${parsed.data.include_all_status ? "todos" : "padrao"}:${academicContext.anoLetivoId}:${sortedTurmas.join(",")}`
+      : `${user.id}:${documentoTipo}:${effectivePeriodoLetivoId ?? "none"}:${parsed.data.month ?? "any"}:${parsed.data.is_album ? "album" : "standard"}:${parsed.data.mode ?? "auto"}:${parsed.data.include_all_status ? "todos" : "padrao"}:${academicContext.anoLetivoId}:${sortedTurmas.join(",")}${quarterlyRequest ? ":quarterly:" + quarterlyRequest : ""}`
 
     const { data: existingByKey } = await supabase
       .from("pautas_lote_jobs")
@@ -300,7 +308,7 @@ export async function POST(req: Request) {
           job_id: existingByKey.id, code: "REPROCESS_REQUIRED",
         }, { status: 409 });
       }
-      return NextResponse.json({ ok: true, job_id: existingByKey.id, reused: true }, { status: 202 })
+      return NextResponse.json({ ok: true, job_id: existingByKey.id, reused: true, direct_process: parsed.data.tipo==="trimestral"&&existingByKey.status==="PROCESSING"&&await directQuarterlyTransportAvailable(escolaId,existingByKey.id) }, { status: 202 })
     }
 
     // Uma consulta por pedido (não por hora/poll): protege o plano gratuito.
@@ -389,7 +397,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: itensError.message }, { status: 500 })
     }
 
-    await inngest.send({
+    const directProcess=parsed.data.tipo==="trimestral"&&await directQuarterlyTransportAvailable(escolaId,job.id)
+    if(!directProcess)await inngest.send({
       name: "docs/pautas-lote.requested",
       data: {
         job_id: job.id,
@@ -426,7 +435,7 @@ export async function POST(req: Request) {
       },
     }).catch(() => null)
 
-    return NextResponse.json({ ok: true, job_id: job.id }, { status: 202 })
+    return NextResponse.json({ ok: true, job_id: job.id, direct_process:directProcess }, { status: 202 })
   } catch (e) {
     if(e instanceof PedagogicalDocumentError)return NextResponse.json({ok:false,error:e.message},{status:e.status})
     if (e instanceof CanonicalPeriodReadError) {

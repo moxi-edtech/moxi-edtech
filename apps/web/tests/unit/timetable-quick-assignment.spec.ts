@@ -27,9 +27,9 @@ test("quick assignment uses existing initial proposal and guarded replacement co
  assert.throws(()=>quickAssignmentRequest(scope,unassigned,"not-eligible"),/já não está disponível/);
  assert.deepEqual(quickAssignmentRequest({...scope,canReplace:true},assigned,"u"),{url:"/api/escolas/school/professores/trocar-atribuicao",body:{turma_id:"class",curso_matriz_id:"bio",professor_anterior_id:"old",professor_novo_user_id:"u"}});
 });
-test("both timetable editors mount the compact picker; full class assignment remains outside schedules",()=>{
+test("the timetable editor mounts the compact picker; full class assignment remains outside schedules",()=>{
  const source=(p:string)=>readFileSync(new URL("../../src/"+p,import.meta.url),"utf8");
- for(const editor of [source("components/escola/horarios/HorarioEditor.tsx"),source("components/institutional-access/DirectorTimetableEditor.tsx")]){
+ for(const editor of [source("components/institutional-access/DirectorTimetableEditor.tsx")]){
   assert.match(editor,/<TeacherAssignmentQuickPicker/);
   assert.match(editor,/onRequestProfessor=\{!?canResolveTeachers/);
   assert.doesNotMatch(editor,/onTeachers=\{/);

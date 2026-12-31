@@ -20,14 +20,16 @@ test("legacy admin academic projection derives from verified K12 membership, not
  assert.match(page,/role==="admin" && isPedagogicalDossierRole\(member\?\.papel,member\?\.tenant_type\)/);
  assert.match(page,/if\(!pedagogical\)\{[\s\S]*?requireRoleInSchool/);
  assert.match(page,/slotFinanceiro=\{pedagogical\?null:/);
- assert.match(page,/slotMatricula=\{pedagogical\?null:/);
+ assert.match(page,/slotMatricula=\{privateProjection\?[\s\S]*?<AcademicClassOrganization schoolId=\{resolvedEscolaId\} studentId=\{alunoId\}\/>[\s\S]*?:pedagogical\?null:<CurrentYearEnrollmentPanel/);
  assert.match(page,/slotDocumentos=\{pedagogical\?null:/);
  assert.match(page,/!pedagogical&&smsFeature/);
  assert.match(page,/!pedagogical && canManageBolsa/);
 });
-test("direct query-tab cannot re-open administrative slots",()=>{
+test("direct query-tab opens only the scoped academic enrollment slot, never administrative slots",()=>{
  const tabs=src("components/aluno/DossierTabs.tsx");
- assert.match(tabs,/visibleTabs=tabs.filter\(tab=>!pedagogical\|\|\["perfil","historico","historico_transitado","frequencia","notas"\]/);
+ assert.match(tabs,/visibleTabs=tabs.filter\(tab=>!pedagogical\|\|\(tab.id==="matricula"&&Boolean\(slotMatricula\)\)\|\|\["perfil","historico","historico_transitado","frequencia","notas"\]/);
+ assert.match(tabs,/requestedTab === "matricula" && Boolean\(slotMatricula\)/);
+ assert.match(tabs,/visibleTabs.some\(tab=>tab.id===active\)\?active:"perfil"/);
  assert.match(tabs,/slots\[visibleActive\]/);
  assert.match(src("components/aluno/DossierHeader.tsx"),/!pedagogical && <DossierAcoes/);
  assert.match(src("components/aluno/DossierSeccoes.tsx"),/pedagogical \? renderValue\(p.responsavel_tel\)/);

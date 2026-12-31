@@ -37,7 +37,7 @@ export function DossierTabs({
 }) {
   const searchParams = useSearchParams();
   const requestedTab = searchParams?.get("tab");
-  const initialTab: DossierTab = requestedTab === "notas" && slotNotas ? "notas" : (!pedagogical || requestedTab === "historico" || requestedTab === "historico_transitado") && (requestedTab === "matricula" || requestedTab === "financeiro" || requestedTab === "historico" || requestedTab === "historico_transitado" || requestedTab === "documentos")
+  const initialTab: DossierTab = requestedTab === "notas" && slotNotas ? "notas" : (!pedagogical || (requestedTab === "matricula" && Boolean(slotMatricula)) || requestedTab === "historico" || requestedTab === "historico_transitado") && (requestedTab === "matricula" || requestedTab === "financeiro" || requestedTab === "historico" || requestedTab === "historico_transitado" || requestedTab === "documentos")
     ? requestedTab
     : "perfil";
   const [active, setActive] = useState<DossierTab>(initialTab);
@@ -62,7 +62,7 @@ export function DossierTabs({
     ...(slotFrequencia ? [{id:"frequencia" as const,label:"Frequência",icon:<CalendarCheck size={13}/>}]:[]),
   ] as const;
 
-  const visibleTabs=tabs.filter(tab=>!pedagogical||["perfil","historico","historico_transitado","frequencia","notas"].includes(tab.id)).filter(tab=>!privateProjection||tab.id!=="historico_transitado");
+  const visibleTabs=tabs.filter(tab=>!pedagogical||(tab.id==="matricula"&&Boolean(slotMatricula))||["perfil","historico","historico_transitado","frequencia","notas"].includes(tab.id)).filter(tab=>!privateProjection||tab.id!=="historico_transitado");
   const visibleActive=visibleTabs.some(tab=>tab.id===active)?active:"perfil";
 
   return (

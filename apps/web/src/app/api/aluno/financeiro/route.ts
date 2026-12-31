@@ -1,4 +1,5 @@
 // @kf2 allow-scan
+import { totalPagoNoLivro } from "@/lib/aluno/total-pago-livro";
 import { NextResponse } from "next/server";
 import { loadLegacyCompetencies } from "@/lib/financeiro/legacy-competencies";
 import { angolaDate } from "@/lib/financeiro/payment-priority";
@@ -177,16 +178,23 @@ export async function GET(request: Request) {
     const ledgerMovimentos = (movimentos ?? []) as FinanceiroLedgerMovimento[];
     const totalDebitos = ledgerMovimentos.filter((m) => m.tipo === "debito").reduce((a, b) => a + Number(b.valor), 0) || 0;
     const totalCreditos = ledgerMovimentos.filter((m) => m.tipo === "credito").reduce((a, b) => a + Number(b.valor), 0) || 0;
-    // Créditos de isenção não são dinheiro recebido. Apenas lançamentos
-    // liquidados e referenciados na tabela pagamentos contam como "Total pago".
-    const totalPagoReal = ledgerMovimentos
-      .filter((m) => m.tipo === "credito" && m.referencia_tabela === "pagamentos" && m.tipo_evento === "liquidado")
-      .reduce((total, m) => total + Number(m.valor), 0);
+    // Créditos de isenção não são dinheiro recebido. Apenas pagamentos
+    // liquidados contam como "Total pago", descontados os que foram estornados.
+    const totalPagoReal = totalPagoNoLivro(ledgerMovimentos);
     const saldoConsolidado = totalDebitos - totalCreditos;
+
+    // Sandbox only. The function authorizes the student again and never returns the purchaser's identity.
+    // null = could not be read; the rest of the finance page does not depend on it.
+    let documentosFiscais: { documentos_fiscais?: Json | null } = {};
+    if (process.env.FISCAL_PORTAL_SANDBOX === "1") {
+      const { data, error } = await (supabase as any).rpc("fiscal_portal_documents_sandbox", { p_escola: ctx.escolaId, p_aluno: alunoId });
+      documentosFiscais = { documentos_fiscais: error ? null : data };
+    }
 
     return NextResponse.json({
       ok: true,
       mensalidades: rows,
+      ...documentosFiscais,
       competencias_legadas: competenciasLegadas,
       ano_letivo_atual: anoAtivo?.ano ?? null,
       bolsas: (matriculasBolsa ?? []).map(m => ({

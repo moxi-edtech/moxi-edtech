@@ -75,7 +75,6 @@ escola (C) — o ganho está em A/B à volta dela e em resolver C no lugar.
 | Hub `configuracoes` | A | Hub configura, Estado diagnostica, Assist resolve no lugar (decisão David 2026-12-15, codificada na #713; PendencyOverview adoptado no Estado pós-#707) |
 | `avaliacao-frequencia` | A | Stub órfão → **redirect para Avaliação e notas (esta passada)** |
 | `seguranca` | D | Stub «em breve» → **redirect para Avançado (esta passada)**; políticas reais são backend |
-| `financeiro/configuracoes/precos` | A | Redirect compatível; cliente morto removido na #708 |
 | `financeiro/tabelas-mensalidade` | C | Preçário canónico com herança/bulk/preview |
 | `financeiro/cobrancas` | B | Gerar a partir de preços/vencimento definidos; mostrar vencimento antes de gerar por fechar |
 | `financeiro/fiscal` | D | Sem estado fiscal autoritativo para Ativação da Escola (etapa fixa) |

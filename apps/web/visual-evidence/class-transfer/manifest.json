@@ -1,0 +1,92 @@
+[
+  {
+    "width": 360,
+    "height": 640,
+    "zoom": 1,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-360x640-100.png"
+  },
+  {
+    "width": 360,
+    "height": 640,
+    "zoom": 1.25,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-360x640-125.png"
+  },
+  {
+    "width": 360,
+    "height": 640,
+    "zoom": 1.5,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-360x640-150.png"
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "zoom": 1,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-390x844-100.png"
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "zoom": 1.25,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-390x844-125.png"
+  },
+  {
+    "width": 390,
+    "height": 844,
+    "zoom": 1.5,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-390x844-150.png"
+  },
+  {
+    "width": 768,
+    "height": 1024,
+    "zoom": 1,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-768x1024-100.png"
+  },
+  {
+    "width": 768,
+    "height": 1024,
+    "zoom": 1.25,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-768x1024-125.png"
+  },
+  {
+    "width": 768,
+    "height": 1024,
+    "zoom": 1.5,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-768x1024-150.png"
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "zoom": 1,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-1366x768-100.png"
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "zoom": 1.25,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-1366x768-125.png"
+  },
+  {
+    "width": 1366,
+    "height": 768,
+    "zoom": 1.5,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-1366x768-150.png"
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "zoom": 1,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-1920x1080-100.png"
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "zoom": 1.25,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-1920x1080-125.png"
+  },
+  {
+    "width": 1920,
+    "height": 1080,
+    "zoom": 1.5,
+    "file": "apps/web/visual-evidence/class-transfer/transfer-1920x1080-150.png"
+  }
+]

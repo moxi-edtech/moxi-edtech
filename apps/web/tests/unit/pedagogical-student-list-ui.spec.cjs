@@ -83,3 +83,24 @@ test("student route and entry points retain fresh authority and refuse personal 
  assert.ok(route.includes("Voltar aos alunos"));
  assert.ok(!route.includes("if(showStudent&&(!academicSearch||!studentId))notFound()"));
 });
+
+test("class detail embeds the canonical directory with an immutable year and class",()=>{
+ const turma="20000000-0000-4000-8000-000000000001";
+ const year="30000000-0000-4000-8000-000000000001";
+ const html=renderToStaticMarkup(React.createElement(Component,{escolaId:school,academicOnly:true,embedded:true,
+   initialAlunos:[{...row,turma_id:turma,status_matricula:"ativo"}],fixedAcademicRoster:{turmaId:turma,yearId:year}}));
+ assert.match(html,/Alunos matriculados nesta turma/);
+ assert.match(html,/Aluno de teste/);
+ assert.match(html,new RegExp("turma_id="+turma));
+ assert.match(html,new RegExp("ano_letivo_id="+year));
+ assert.match(html,/status_matricula=ativo/);
+ assert.doesNotMatch(html,/>Filtros<|Limpar tudo|Ano lectivo dos alunos|Situação Financeira|PRIVATE-/);
+ const directory=fs.readFileSync(path.join(root,"components/escola-admin/AlunosListClient.tsx"),"utf8");
+ assert.match(directory,/if \(rosterTurmaId && rosterYearId\) \{\s*url.searchParams.set\("turma_id", rosterTurmaId\);\s*url.searchParams.set\("ano_letivo_id", rosterYearId\);\s*url.searchParams.set\("status_matricula", "ativo"\);/);
+ assert.match(directory,/academicYearId=\{rosterYearId\|\|filtros.ano_letivo_id\|\|undefined\}/);
+ const workspace=fs.readFileSync(path.join(root,"components/institutional-access/DirectorTeacherAssignmentWorkspace.tsx"),"utf8");
+ assert.match(workspace,/area==="turmas"&&turma&&classStudentScope&&\(classStudentScope.available\?/);
+ assert.match(workspace,/fixedAcademicRoster=\{\{turmaId:turma.id,yearId\}\}/);
+ const route=fs.readFileSync(path.join(root,"app/escola/[id]/direccao/page.tsx"),"utf8");
+ assert.match(route,/classStudentScope=\{exactPedagogical\?\{userId:authority.userId,available:academicSearch\}:undefined\}/);
+});

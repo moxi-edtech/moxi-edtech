@@ -3,20 +3,21 @@ import { supabaseServer } from '@/lib/supabaseServer'
 import { requireRoleInSchool } from '@/lib/authz'
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
+import { limparPesquisa, pesquisarPagamentos } from '@/lib/financeiro/pesquisa-pagamentos'
 import type { Database } from '~types/supabase'
 
 type PagamentoRow = Database['public']['Tables']['pagamentos']['Row']
 
-export async function GET(req: Request) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const s = await supabaseServer()
     const url = new URL(req.url)
     const format = (url.searchParams.get('format') || 'csv').toLowerCase()
-    const q = url.searchParams.get('q') || ''
+    const q = limparPesquisa(url.searchParams.get('q'))
     const days = url.searchParams.get('days') || '30'
 
     const { data: userRes } = await s.auth.getUser()
-    const escolaId = userRes?.user ? await resolveEscolaIdForUser(s, userRes.user.id) : null
+    const escolaId = userRes?.user ? await resolveEscolaIdForUser(s, userRes.user.id, (await params).id) : null
     if (!escolaId) {
       return NextResponse.json([])
     }
@@ -34,26 +35,17 @@ export async function GET(req: Request) {
       const dt = new Date(); dt.setDate(dt.getDate() - d); return dt.toISOString()
     })()
 
-    let query = s
+    const consultaBase = () => s
       .from('pagamentos')
       .select('id, status, valor_pago, metodo, referencia, created_at')
       .eq('escola_id', escolaId)
       .gte('created_at', since)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(5000)
 
-    if (q) {
-      const uuidRe = /^[0-9a-fA-F-]{36}$/
-      if (uuidRe.test(q)) {
-        query = query.eq('id', q)
-      } else {
-        query = query.or(`status.ilike.%${q}%,metodo.ilike.%${q}%,referencia.ilike.%${q}%`)
-      }
-    }
-
-    const { data, error } = await query
-    const rows = (data ?? []) as PagamentoRow[]
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    const { data: rows, error, demasiadoAmpla } = await pesquisarPagamentos<PagamentoRow>(s, escolaId, q, 5000, consultaBase)
+    if (error) return NextResponse.json({ error }, { status: demasiadoAmpla ? 400 : 500 })
 
     const ts = new Date().toISOString().replace(/[:.]/g, '-')
     if (format === 'json') {

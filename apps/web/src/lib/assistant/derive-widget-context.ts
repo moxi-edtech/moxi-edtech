@@ -106,7 +106,7 @@ const OPERATIONAL_ASSIST_ROUTES: ReadonlyArray<readonly [RegExp, OperationalAssi
   [new RegExp(String.raw`${ESCOLA}/(?:avaliacoes|operacoes/notas|admin/notas|operacoes/provas|admin/provas|secretaria/provas|operacoes/academico/calendario-avaliacoes|admin/operacoes-academicas/calendario-avaliacoes|secretaria/operacoes-academicas/calendario-avaliacoes|${CONFIG}/avaliacao|admin/configuracoes/avaliacao-frequencia)/?$`), "evaluation"],
   // Financeiro: preços, início financeiro e dados bancários (IBAN vive em
   // configuracoes/identidade — ver FINANCE_IBAN_MISSING em setupStateClient).
-  [new RegExp(String.raw`${ESCOLA}/(?:operacoes/financeiro(?:/(?:tabelas-mensalidade|cobrancas|recebimentos))?|operacoes/radar|operacoes/fecho-diario|financeiro(?:/(?:dashboard|tabelas-mensalidade|cobrancas|recebimentos|configuracoes/precos))?|${CONFIG}/(?:financeiro|mensalidades|identidade))/?$`), "finance"],
+  [new RegExp(String.raw`${ESCOLA}/(?:operacoes/financeiro(?:/(?:tabelas-mensalidade|cobrancas|recebimentos))?|operacoes/radar|operacoes/fecho-diario|financeiro(?:/(?:dashboard|tabelas-mensalidade|cobrancas|recebimentos))?|${CONFIG}/identidade)/?$`), "finance"],
   // Académico e calendário escolar.
   [new RegExp(String.raw`${ESCOLA}/(?:operacoes/academico|operacoes/operacoes-academicas|admin/operacoes-academicas|secretaria/operacoes-academicas|operacoes/calendario|admin/calendario|secretaria/calendario|${CONFIG}/calendario)/?$`), "academic"],
   // Secretaria e balcão de matrículas (funcionalmente secretaria, mesmo sob

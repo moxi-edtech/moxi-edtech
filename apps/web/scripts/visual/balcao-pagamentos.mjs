@@ -1,0 +1,1045 @@
+/**
+ * Fluxos completos de pagamento nos balcões, com os componentes reais e um
+ * servidor sintético com estado. Nenhum pedido sai do browser.
+ *
+ *   vite --config apps/web/visual-harness/vite.config.mjs --port 6006
+ *   node apps/web/scripts/visual/balcao-pagamentos.mjs
+ */
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+
+const mod = process.env.PLAYWRIGHT_MODULE || "playwright";
+const { chromium } = await import(mod.startsWith("/") ? pathToFileURL(mod).href : mod);
+const base = process.env.STORYBOOK_BASE_URL || "http://127.0.0.1:6006";
+const dir = process.env.EVIDENCE_DIR || "apps/web/visual-evidence/balcao-pagamentos";
+await mkdir(dir, { recursive: true });
+
+const escola = "00000000-0000-4000-8000-000000000402";
+const aluno = "00000000-0000-4000-8000-000000000401";
+const ano = "00000000-0000-4000-8000-000000000404";
+const matricula = "00000000-0000-4000-8000-000000000021";
+const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const viewports = { desktop: { width: 1366, height: 768 }, mobile: { width: 390, height: 844 } };
+const browser = await chromium.launch();
+
+function servidor(opcoes = {}) {
+  const meses = [[9, 2026, "2026-10-05"], [10, 2026, "2026-11-05"], [11, 2026, "2026-12-05"], [6, 2099, "2099-06-10"], [7, 2099, "2099-07-10"]];
+  const estado = {
+    mensalidades: meses.map(([mes, a, vencimento], i) => ({ id: uuid(100 + i), mes, ano: a, valor: 10000, pago: 0, vencimento, recibo_id: null })),
+    pagamentos: [], porChave: new Map(), posts: [], pedidos: [], falharSaldo: false, ...opcoes,
+  };
+  const vencidas = () => estado.mensalidades.filter((m) => m.ano < 2099 && m.pago < m.valor);
+  const financeiro = () => ({
+    total_em_atraso: vencidas().reduce((t, m) => t + m.valor - m.pago, 0),
+    total_pago: estado.pagamentos.filter((p) => p.status === "settled").reduce((t, p) => t + p.valor, 0),
+    mensalidades: estado.mensalidades.map((m) => ({ ...m, status: m.pago >= m.valor ? "pago" : m.pago > 0 ? "pago_parcial" : "pendente" })),
+  });
+  const processar = (body, chave) => {
+    const impressao = JSON.stringify(body);
+    const anterior = estado.porChave.get(chave);
+    if (anterior) return anterior.impressao === impressao
+      ? { status: 200, json: { ...anterior.json, idempotent: true } }
+      : { status: 409, json: { ok: false, code: "IDEMPOTENCY_KEY_CONFLICT", error: "Chave usada com outro checkout." } };
+    if (estado.recusar) return { status: 403, json: { ok: false, error: "Sem permissão para registar pagamentos." } };
+    const status = body.metodo_pagamento === "tpa" && estado.tpaPendente ? "pending" : "settled";
+    const valor = body.itens.reduce((t, i) => t + i.preco, 0);
+    if (status === "settled") for (const item of body.itens) {
+      const m = estado.mensalidades.find((x) => x.id === item.id);
+      if (m) { assert.ok(item.preco <= m.valor - m.pago, "nunca cobrar acima do saldo"); m.pago += item.preco; }
+    }
+    const id = uuid(900 + estado.pagamentos.length);
+    const ultimo = estado.mensalidades.find((m) => m.id === body.itens.at(-1).id);
+    const comRecibo = status === "settled" && (!ultimo || ultimo.pago >= ultimo.valor);
+    if (comRecibo && ultimo) ultimo.recibo_id = id;
+    estado.pagamentos.push({ id, valor, status, comRecibo });
+    const json = { ok: true, data: { id, status }, pagamentos: [{ id, status }],
+      recibo: comRecibo ? { ok: true, doc_id: id, print_url: `/secretaria/documentos/${id}/recibo/print` } : { ok: false, error: "Recibo não aplicável" } };
+    estado.porChave.set(chave, { impressao, json });
+    return { status: 200, json };
+  };
+  estado.responder = async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const p = url.pathname;
+    estado.pedidos.push(`${req.method()} ${p}`);
+    const json = (body, status = 200) => route.fulfill({ status, json: body, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } });
+    if (req.method() === "OPTIONS") return json({});
+    if (p.startsWith("/api/financeiro/conciliacao/")) return conciliacao(estado, req, url, json);
+    if (p.includes("/rpc/get_aluno_dossier")) {
+      if (estado.falharSaldo) return json({ message: "indisponível" }, 500);
+      return json({ aluno: { id: aluno, nome: "Aluno Sintético" }, perfil: { nome_completo: "Aluno Sintético", numero_processo: "2026/0001" },
+        matricula_ativa: { id: matricula, turma_id: uuid(11), turma_codigo: "7.ª A", classe: "7.ª Classe" }, historico: [], financeiro: financeiro() });
+    }
+    if (p === "/rest/v1/anos_letivos") return json({ ano: 2026 });
+    if (p === "/rest/v1/matriculas") return json({ id: matricula, ano_letivo: 2025, status: "ativo", turma_id: uuid(11) });
+    if (p === "/rest/v1/mensalidades") return json(estado.mensalidades.map((m) => ({ id: m.id, matricula_id: matricula, turma_id: uuid(11), ano_letivo: 2026 })));
+    if (p === "/rest/v1/turmas") return json([{ id: uuid(11), nome: "7.ª A", turma_codigo: "7.ª A" }]);
+    if (p === "/rest/v1/servicos_escola") return json([
+      { id: uuid(201), codigo: "SERV_UNIFORME", nome: "Uniforme", descricao: null, valor_base: 4500 },
+      { id: uuid(202), codigo: "SERV_TRANSPORTE", nome: "Transporte", descricao: null, valor_base: 3000 },
+      ...(estado.pesquisaComAtendido ? [
+        { id: uuid(203), codigo: "SERV_COPIA", nome: "Cópia de documentos", descricao: null, valor_base: 2000 },
+        { id: uuid(204), codigo: "DOC_DECLARACAO_FREQ", nome: "Declaração de frequência", descricao: null, valor_base: 1500 },
+      ] : []),
+    ]);
+    if (p.startsWith("/rest/v1/")) return json([]);
+    if (p === "/api/secretaria/pagamentos/processar") {
+      const chave = req.headers()["idempotency-key"];
+      assert.ok(chave, "todo o checkout leva Idempotency-Key");
+      const body = req.postDataJSON();
+      estado.posts.push({ chave, body });
+      const r = processar(body, chave);
+      await new Promise((ok) => setTimeout(ok, 120));
+      if (estado.perderResposta) { estado.perderResposta = false; return route.abort("connectionreset"); }
+      return json(r.json, r.status);
+    }
+    if (p.endsWith("/reverter")) {
+      const m = estado.mensalidades.find((x) => p.includes(x.id));
+      estado.reversoes = [...(estado.reversoes ?? []), req.postDataJSON().motivo];
+      m.pago = 0;
+      return json({ ok: true });
+    }
+    if (p.endsWith("/recibos")) return json({ ok: true, nextOffset: null, nextPaymentOffset: null,
+      recibos: estado.pagamentos.filter((x) => x.comRecibo).map((x, i) => ({ id: x.id, label: "Mensalidade", description: "Recibo sintético", amount: x.valor, number: i + 1, emittedAt: "2026-12-30T10:00:00Z" })),
+      pagamentos: estado.pagamentos.filter((x) => x.status === "settled").map((x) => ({ id: x.id, registeredAt: "2026-12-30T10:00:00Z", amount: x.valor, kind: "mensalidade" })) });
+    if (p.endsWith("/dossier")) {
+      const academicOnly = url.searchParams.get("context") === "academic";
+      const f = financeiro();
+      const mensalidades = f.mensalidades.map((m) => ({ ...m, saldo: m.valor - m.pago, pago_em: m.pago ? "2026-12-30" : null, pagamento_reversivel_id: m.pago ? m.id : null, atrasada: m.ano < 2099 && m.pago < m.valor }));
+      return json({ ok: true, academicOnly, canReadGrades: false, canReadAttendance: false, servicos: academicOnly ? [] : [
+        { id: "s1", pagamento_id: uuid(301), protocolo: "PRT-1", nome: "Declaração", valor: 1500, status: "pendente", estado_label: "Pendente", mensagem_estado: "Aguarda pagamento.", proximo_passo: "Confirmar o pagamento.", data: "2026-12-01", acao: null, servico_codigo: null },
+        { id: "s2", pagamento_id: uuid(302), protocolo: "PRT-2", nome: "Cartão", valor: 2000, status: "pago", estado_label: "Pago", mensagem_estado: "Concluído.", proximo_passo: "Nenhum.", data: "2026-10-01", acao: null, servico_codigo: null },
+      ], aluno: { id: aluno, perfil: { nome: "Aluno Sintético", status: "ativo", numero_processo: "2026/0001", escola_id: escola }, historico: [], matricula_atual: null, pendencias: [],
+        financeiro: academicOnly ? { total_em_atraso: 0, total_pago: 0, situacao: "em_dia", mensalidades: [], mensalidades_pendentes: [], mensalidades_atrasadas: [] }
+          : { ...f, situacao: f.total_em_atraso > 0 ? "inadimplente" : "em_dia", mensalidades, mensalidades_pendentes: mensalidades.filter((m) => m.saldo > 0), mensalidades_atrasadas: mensalidades.filter((m) => m.atrasada) } } });
+    }
+    if (p.endsWith("/matricula-corrente")) {
+      const nova = (estado.transferencias ?? 0) > 0;
+      return json({ ok: true, estado: "ativa", canRectifyClass: true, anoLetivo: { id: ano, ano: 2026, label: "2026/2027" }, matricula: { id: matricula, status: "ativo", turmaId: uuid(nova ? 13 : 11), turmaNome: nova ? "8.ª A" : "7.ª A", classeNome: nova ? "8.ª Classe" : "7.ª Classe", ano: 2026, anoLetivoId: ano, origemId: null } });
+    }
+    if (p.endsWith("/academico/organizacao-turmas")) {
+      const q = url.searchParams;
+      if (q.get("ready")) return json({ ok: true, ready: true, course_ready: true });
+      if (req.method() === "POST") {
+        estado.transferencias = (estado.transferencias ?? 0) + 1;
+        estado.correcao = req.postDataJSON();
+        if (estado.perderResposta) { estado.perderResposta = false; return route.abort(); }
+        return json({ ok: true, transferred: 1 });
+      }
+      if (q.has("history") || !q.has("kind")) return json({ ok: true, items: [] });
+      const aplicada = (estado.transferencias ?? 0) > 0;
+      const contexto = { ok: true, matricula_id: matricula, turma_atual_id: aplicada ? estado.correcao.target : uuid(11), ano_letivo_id: ano, ano_letivo: 2026 };
+      const alvo = q.get("target");
+      if (alvo) return json({ ...contexto, allow: alvo !== uuid(14), revision: "a".repeat(32), blockers: alvo === uuid(14) ? ["A nova classe não tem propina definida. O Financeiro tem de a definir em Preços."] : [], vagas_restantes: 5, mudanca_turno: false,
+        ...(q.get("kind") === "correction" ? { summary: { notes_count: 4, disciplines: ["História", "Matemática"], reports_source: 2, reports_target: 1, fees_paid: 2, fees_open: 9, fees_review: 0, fee_old: 25000, fee_new: 31000 } } : {}) });
+      const turma = (n, nome, classe, kind, curso_nome = "Ensino Geral") => ({ id: uuid(n), nome, turma_codigo: null, turno: "M", ano_letivo: 2026, curso_nome, classe_nome: `${classe}.ª Classe`, classe_num: classe, vagas: 5, kind });
+      return json({ ...contexto, items: [
+        turma(11, "7.ª A", 7, aplicada ? "correction" : "current"), turma(12, "7.ª B", 7, "individual"), turma(13, "8.ª A", 8, "correction"), turma(14, "9.ª A", 9, "correction"), turma(15, "7.ª C", 7, "course_denied", "Outro Curso"),
+      ] });
+    }
+    if (p === "/api/financeiro/cobrancas/resumo") return json({ ok: false }, 500);
+    if (p === "/api/financeiro/radar") return devedores(estado, url, json);
+    if (p.startsWith("/api/secretaria/admissoes/")) {
+      estado.candidatos ??= [["Ana Teste", "submetida"], ["Beto Teste", "submetida"]].map(([nome_candidato, status], i) => ({ id: uuid(601 + i), escola_id: escola, nome_candidato, status, created_at: "2026-12-20T10:00:00Z", updated_at: "2026-12-20T10:00:00Z", dados_candidato: {}, pendencias_historico: [] }));
+      estado.rascunhos ??= [{ id: uuid(701), nome_candidato: "Rascunho Um", status: "rascunho" }, { id: uuid(702), nome_candidato: "Rascunho Dois", status: "rascunho" }];
+      estado.decisoes ??= [];
+      const accao = p.split("/").at(-1);
+      if (accao === "radar") return json({ ok: true, counts: {}, items: estado.candidatos, meta: {} });
+      if (accao === "lead") return json({ ok: true, item: estado.candidatos.find((c) => c.id === url.searchParams.get("id")) });
+      const novo = { archive: "arquivada", reject: "rejeitada", approve: "aprovada" }[accao];
+      if (novo) {
+        const body = req.postDataJSON();
+        estado.decisoes.push({ accao, ...body });
+        estado.candidatos.find((c) => c.id === body.candidatura_id).status = novo;
+        return json({ ok: true, status: novo });
+      }
+      if (accao === "rascunhos") {
+        if (req.method() === "DELETE") {
+          const body = req.postDataJSON();
+          estado.decisoes.push({ accao, ...body });
+          estado.rascunhos = body.all ? [] : estado.rascunhos.filter((r) => r.id !== body.id);
+        }
+        return json({ ok: true, items: estado.rascunhos });
+      }
+    }
+    if (p === "/api/secretaria/balcao/alunos/search") {
+      if (estado.falharPesquisa) return json({ ok: false, error: "indisponível" }, 500);
+      if (url.searchParams.get("query") === "ninguém") return json({ ok: true, alunos: [] });
+      return json({ ok: true, alunos: [
+        ...(estado.pesquisaComAtendido ? [{ id: aluno, nome: "Aluno Sintético", numero_processo: "2026/0001", turma: "7.ª A", total_em_atraso: 30000 }] : []),
+        { id: uuid(499), nome: "Outro Aluno", label: "Outro Aluno", numero_processo: "2026/0002", turma: "8.ª B", total_em_atraso: estado.pesquisaComAtendido ? null : 0 }] });
+    }
+    if (p === `/api/financeiro/alunos/${aluno}/extrato`) {
+      if (estado.falharExtrato) return json({ ok: false }, 500);
+      return json({ ok: true, extrato: { alunoNome: "Aluno Sintético", propinas: estado.mensalidades.map((m) => ({ id: m.id, mes: m.mes, ano: m.ano, vencimento: m.vencimento, valor: m.valor, saldo: m.valor - m.pago,
+        estado: m.pago >= m.valor ? "pago" : m.ano < 2099 ? "atraso" : "aberto", pagamentoId: m.pago >= m.valor ? m.id : null })) } });
+    }
+    if (p === "/api/academic-context") return json({ ok: true, context: { anoLetivoId: ano } });
+    if (p === "/api/secretaria/balcao/rematriculas/status") return json({ ok: true, status: vencidas().length ? "DEBT_BLOCKED" : "TARGET_YEAR_NOT_CONFIGURED", service: null, debt: null, pedido: null, comprovante: null, ano_letivo: null });
+    if (p === `/api/secretaria/alunos/${aluno}`) return json({ ok: true, item: { id: aluno, nome: "Aluno Sintético", numero_processo: "2026/0001" } });
+    return json({ ok: false, error: "Não simulado" }, 404);
+  };
+  return estado;
+}
+
+/** 120 alunos em atraso, em páginas de 50: o 120.º só aparece por pesquisa ou depois de «Ver mais». */
+function devedores(estado, url, json) {
+  const q = (url.searchParams.get("q") ?? "").toLowerCase();
+  const inicio = Number(url.searchParams.get("inicio") ?? 0);
+  if ((q || inicio) && estado.falharPesquisa) return json({ ok: false }, 500);
+  const todos = Array.from({ length: 120 }, (_, i) => ({
+    aluno_id: uuid(1000 + i), nome_aluno: `Devedor ${String(i + 1).padStart(3, "0")}`, responsavel: `Encarregado ${i + 1}`, telefone: "923000000", nome_turma: "7.ª A",
+    valor_em_atraso: 50000 - i * 100, dias_em_atraso: 40, status_risco: "critico", mensalidades: [], score_prioridade: 50,
+  })).filter((d) => !q || `${d.nome_aluno} ${d.responsavel}`.toLowerCase().includes(q));
+  const items = todos.slice(inicio, inicio + 50);
+  return json({ ok: true, items, total_alunos: todos.length, proximo: inicio + 50 < todos.length ? inicio + 50 : null });
+}
+
+/** Extracto sintético com estado: 26 entradas e 1 saída, para haver segunda página. */
+function conciliacao(estado, req, url, json) {
+  const acto = url.pathname.split("/").pop();
+  estado.movimentos ??= estado.extractoVazio ? [] : [
+    { id: uuid(700), data: "2026-12-10", descricao: "Transferência recebida", referencia: "TRF-001", valor: 10000, tipo: "credito", banco: "BAI", status: "pendente" },
+    ...Array.from({ length: 25 }, (_, i) => ({ id: uuid(701 + i), data: "2026-12-09", descricao: `Depósito ${i + 1}`, referencia: `DEP-${i + 1}`, valor: 12500.5, tipo: "credito", banco: "BAI", status: "pendente" })),
+    { id: uuid(799), data: "2026-12-08", descricao: "Comissão bancária", referencia: "", valor: -350, tipo: "debito", banco: "BAI", status: "pendente" },
+  ];
+  if (acto === "transacoes") {
+    if (estado.falharMovimentos) return json({ ok: false, error: "x" }, 500);
+    const f = Object.fromEntries(url.searchParams);
+    const lista = estado.movimentos.filter((m) => m.status === f.status && (!f.tipo || m.tipo === f.tipo) && (!f.q || m.descricao.toLowerCase().includes(f.q.toLowerCase())));
+    return json({ ok: true, total: lista.length, podeOperar: !estado.soConsulta, transactions: lista.slice((f.pagina - 1) * 25, f.pagina * 25) });
+  }
+  if (acto === "repetidos") {
+    if (req.method() === "GET") return json({ ok: true, items: estado.repetidos ?? [], total: estado.repetidos?.length ?? 0 });
+    assert.equal(req.postDataJSON().chave, "k:2");
+    estado.repetidos = [];
+    return json({ ok: true });
+  }
+  if (acto === "propinas") return json({ ok: true, propinas: estado.mensalidades.filter((m) => m.pago < m.valor).map((m) => ({ id: m.id, mes: m.mes, ano: m.ano, saldo: m.valor - m.pago })) });
+  if (acto === "upload") {
+    const decisao = req.headers()["x-decisao"];
+    if (estado.extractoParecido && !decisao) return json({ error: "x", estado: "v1", duvidas: [
+      { linha: 2, data: "2026-12-10", descricao: "Transferência recebida", referencia: "TRF-001", valor: 10000, saldo: 50000, saldo_igual: true },
+      { linha: 3, data: "2026-12-10", descricao: "Transferência recebida", referencia: "TRF-001", valor: 10000, saldo: 60000, saldo_igual: false }] }, 409);
+    if (estado.extractoParecido) { assert.deepEqual(JSON.parse(decisao), { estado: "v1", novos: [3] }); estado.repetidos = [{ chave_movimento: "k:2", data: "2026-12-10", descricao: "Marcado como repetido", referencia: "", valor: 10000, banco: "BFA", conta: null, ficheiro: "extracto.csv" }]; }
+    if (estado.recusarExtracto) return json({ error: "O ficheiro não tem movimentos com data e valor." }, 422);
+    estado.movimentos.push({ id: uuid(800), data: "2026-12-11", descricao: "Importado agora", referencia: "", valor: 5000, tipo: "credito", banco: "BFA", status: "pendente" });
+    return json({ ok: true, importados: 1, repetidos: 0, linhasNaoLidas: [] });
+  }
+  const body = req.postDataJSON();
+  const m = estado.movimentos.find((x) => x.id === body.transacaoId);
+  if (acto === "ignorar") { m.status = body.ignorar ? "ignorado" : "pendente"; return json({ ok: true, status: m.status }); }
+  assert.equal(acto, "confirmar");
+  const propina = estado.mensalidades.find((x) => x.id === body.mensalidadeId);
+  assert.equal(propina.valor - propina.pago, m.valor, "só concilia o saldo exacto");
+  propina.pago = propina.valor; m.status = "conciliado";
+  return json({ ok: true });
+}
+
+async function abrir(superficie, viewport, opcoes = {}) {
+  const context = await browser.newContext({ viewport: viewports[viewport], deviceScaleFactor: 2, hasTouch: viewport === "mobile", isMobile: viewport === "mobile" });
+  const srv = servidor(opcoes);
+  await context.route(/fixture\.invalid|\/api\//, srv.responder);
+  await context.route(/\/recibo\/print/, (route) => route.fulfill({ contentType: "text/html", body: "<p>Recibo sintético</p>" }));
+  // O Playwright não mostra o corpo de um envio com ficheiro; a escolha segue também num cabeçalho.
+  if (opcoes.extractoParecido) await context.addInitScript(() => {
+    const original = window.fetch;
+    window.fetch = (url, init) => original(url, init?.body instanceof FormData && init.body.has("decisao") ? { ...init, headers: { "x-decisao": init.body.get("decisao") } } : init);
+  });
+  if (opcoes.bloquearPopups) await context.addInitScript(() => { window.open = () => null; });
+  const page = await context.newPage();
+  const erros = [];
+  page.on("pageerror", (e) => erros.push(e.message));
+  const nativos = [];
+  page.on("dialog", (d) => { nativos.push(d.type()); void d.accept(); });
+  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}) };
+  await page.goto(`${base}/balcao-pagamentos.html?${new URLSearchParams(query)}`);
+  const movel = viewport === "mobile";
+  const barra = page.locator("[data-balcao-barra-pagamento]");
+  const ui = {
+    page, srv, movel, barra, nativos,
+    pronto: () => page.getByText("Dados financeiros atualizados").first().waitFor(),
+    item: (nome) => page.getByRole("button", { name: nome }).first(),
+    confirmar: () => movel ? barra.getByRole("button") : page.locator("#payment-checkout").getByRole("button", { name: /Confirmar pagamento/ }),
+    pagarDivida: () => movel ? barra.getByRole("button") : page.locator("#payment-debt").getByRole("button", { name: /Liquidar saldo|Registar pagamento/ }),
+    metodo: (nome) => page.locator("#payment-checkout").getByRole("button", { name: nome }).click(),
+    foto: (nome) => page.screenshot({ path: `${dir}/${viewport}-${nome}.png` }),
+    // Marca o nó real: se o balcão remontar, a marca desaparece.
+    marcar: () => page.locator('h2:has-text("O que será pago agora?")').evaluate((n) => { n.__marca = true; }),
+    intacto: () => page.locator('h2:has-text("O que será pago agora?")').evaluate((n) => n.__marca === true),
+    async fechar() { assert.deepEqual(erros, [], "sem erros de execução"); await context.close(); },
+  };
+  return ui;
+}
+
+/** O total e a confirmação estão no ecrã, por cima de tudo, em qualquer scroll. */
+async function barraSempreAcessivel(ui) {
+  const deslizar = (f) => ui.page.evaluate((f) => {
+    const modal = document.querySelector("[data-balcao-workspace-modal] .overflow-y-auto");
+    const alvo = modal ?? document.scrollingElement;
+    alvo.scrollTo({ top: (alvo.scrollHeight - alvo.clientHeight) * f, behavior: "instant" });
+  }, f);
+  for (const f of [0, 0.5, 1]) {
+    await deslizar(f);
+    await ui.page.waitForTimeout(80);
+    const ok = await ui.barra.evaluate((n) => {
+      const r = n.getBoundingClientRect();
+      const topo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return r.top >= 0 && r.bottom <= innerHeight + 1 && n.contains(topo);
+    });
+    assert.ok(ok, `barra acessível com scroll ${f}`);
+  }
+  await deslizar(0);
+  const largura = await ui.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(largura <= 0, "sem deslize horizontal");
+}
+
+/** Nunca há uma janela sobre outra: só o próprio balcão, se abrir em modal. */
+async function semJanelas(ui, maximo) {
+  const abertas = await ui.page.locator('[role="dialog"], [role="alertdialog"], [aria-modal="true"]').count();
+  assert.ok(abertas <= maximo, `janelas abertas: ${abertas}`);
+}
+
+/** O resultado do pagamento está à vista sem o operador ter de deslizar. */
+async function aVista(ui, alvo) {
+  await ui.page.waitForTimeout(700);
+  const ok = await alvo.evaluate((n) => {
+    const r = n.getBoundingClientRect();
+    const topo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return Boolean(topo && (n.contains(topo) || topo.contains(n)));
+  });
+  assert.ok(ok, "resultado do pagamento à vista");
+}
+
+const cenarios = {
+  async "checkout: recibo e saldo no contexto"(v, superficie = "secretaria-modal") {
+    const ui = await abrir(superficie, v);
+    await ui.pronto();
+    await ui.marcar();
+    if (ui.movel) await barraSempreAcessivel(ui);
+    await ui.item(/set.*2026/i).click();
+    await ui.item(/Uniforme/).click();
+    await ui.metodo("Numerário");
+    if (ui.movel) assert.match(await ui.barra.innerText(), /14\s?500[\s\S]*Numerário/);
+    await ui.foto(`${superficie}-1-seleccao`);
+    await ui.confirmar().dblclick();
+    await ui.page.locator("#payment-checkout").getByText("Continuam").waitFor();
+    assert.equal(ui.srv.posts.length, 1, "um clique duplo é uma só cobrança");
+    assert.ok(await ui.intacto(), "o balcão não remonta");
+    const recibo = (ui.movel ? ui.barra : ui.page.locator("#payment-checkout")).getByRole("link", { name: "Abrir recibo" });
+    await recibo.waitFor();
+    await aVista(ui, recibo);
+    assert.match(await ui.page.locator("#payment-checkout").innerText(), /Continuam 20\s?000/);
+    assert.equal(await ui.page.getByRole("button", { name: /set.*2026/i }).count(), 0, "a mensalidade paga sai da lista");
+    await ui.foto(`${superficie}-2-pago`);
+    await ui.fechar();
+  },
+  "sem identidade: também não remonta": (v) => cenarios["checkout: recibo e saldo no contexto"](v, "sem-identidade"),
+  "página da Secretaria": (v) => cenarios["checkout: recibo e saldo no contexto"](v, "secretaria-pagina"),
+
+  async "regularização parcial preserva a selecção"(v) {
+    const ui = await abrir("secretaria-modal", v, { bloquearPopups: true });
+    await ui.pronto();
+    await ui.item(/set.*2026/i).click();
+    await ui.item(/out.*2026/i).click();
+    await ui.item(/Transporte/).click();
+    await ui.marcar();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    const painel = ui.page.locator("#payment-debt");
+    await painel.waitFor();
+    assert.equal(await ui.page.getByRole("dialog").count(), 1, "sem segundo modal");
+    assert.ok(await ui.page.getByText("Emolumentos e serviços").isVisible(), "a lista continua visível");
+    await painel.getByLabel("Valor a pagar agora").fill("15000");
+    await ui.page.waitForTimeout(500);
+    if (ui.movel) await barraSempreAcessivel(ui);
+    await ui.foto("3-regularizar");
+    // Voltar e reabrir não perde o que foi escrito.
+    await painel.getByRole("button", { name: /Voltar à selecção \(3\)/ }).click();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    assert.equal(await painel.getByLabel("Valor a pagar agora").inputValue(), "15000");
+    await ui.pagarDivida().click();
+    await painel.getByText(/Continuam 15\s?000/).waitFor();
+    assert.equal(ui.srv.posts[0].body.itens.length, 2);
+    await aVista(ui, painel.getByText("Pagamento confirmado"));
+    await ui.foto("4-regularizado-parcial");
+    await painel.getByRole("button", { name: /Voltar à selecção \(2\)/ }).last().click();
+    const carrinho = await ui.page.locator("#payment-checkout").innerText();
+    assert.match(carrinho, /out[\s\S]*5\s?000[\s\S]*Transporte[\s\S]*3\s?000/i, "o saldo parcial substitui o valor antigo");
+    assert.doesNotMatch(carrinho, /set.*2026/i, "a mensalidade paga sai da selecção");
+    assert.ok(await ui.intacto());
+    await ui.fechar();
+  },
+
+  async "regularização total mantém o recibo com popups bloqueados"(v) {
+    const ui = await abrir("secretaria-modal", v, { bloquearPopups: true });
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.pagarDivida().dblclick();
+    const painel = ui.page.locator("#payment-debt");
+    await painel.getByText("Sem mensalidades em atraso.").waitFor();
+    assert.ok(await painel.getByRole("link", { name: /Abrir recibo/ }).isVisible());
+    assert.equal(ui.srv.posts.length, 1);
+    await aVista(ui, painel.getByText("Pagamento confirmado"));
+    await ui.foto("5-regularizado-total");
+    await ui.fechar();
+  },
+
+  async "resposta perdida: repetir não cobra duas vezes"(v) {
+    const ui = await abrir("secretaria-modal", v, { perderResposta: true });
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    const painel = ui.page.locator("#payment-debt");
+    await ui.pagarDivida().click();
+    await painel.getByRole("alert").waitFor();
+    await painel.getByRole("button", { name: /Voltar/ }).click();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.pagarDivida().click();
+    await painel.getByText("Pagamento confirmado").waitFor();
+    assert.equal(ui.srv.posts.length, 2);
+    assert.equal(ui.srv.posts[0].chave, ui.srv.posts[1].chave, "mesma chave depois de fechar e reabrir");
+    assert.equal(ui.srv.pagamentos.length, 1, "um só pagamento");
+    await ui.fechar();
+  },
+
+  async "resposta perdida e valor alterado: relê o saldo antes de cobrar"(v) {
+    const ui = await abrir("secretaria-modal", v, { perderResposta: true });
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    const painel = ui.page.locator("#payment-debt");
+    await painel.getByLabel("Valor a pagar agora").fill("10000");
+    await ui.pagarDivida().click();
+    await painel.getByRole("alert").waitFor();
+    await painel.getByLabel("Valor a pagar agora").fill("5000");
+    await ui.pagarDivida().click();
+    await painel.getByText("já tinha sido registada").waitFor();
+    assert.equal(ui.srv.pagamentos.length, 1);
+    assert.equal(await painel.getByLabel("Valor a pagar agora").inputValue(), "20000", "valor acompanha o saldo real");
+    await ui.fechar();
+  },
+
+  async "saldo por confirmar: não permite repetir, permite reler"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    ui.srv.falharSaldo = true;
+    await ui.pagarDivida().click();
+    const painel = ui.page.locator("#payment-debt");
+    await painel.getByText("ainda não foi confirmado").waitFor();
+    assert.equal(await painel.getByRole("button", { name: /Liquidar|Registar/ }).count(), 0);
+    assert.ok(await painel.getByRole("link", { name: /Abrir recibo/ }).isEnabled());
+    ui.srv.falharSaldo = false;
+    await painel.getByRole("button", { name: "Confirmar saldo" }).click();
+    await painel.getByText("Sem mensalidades em atraso.").waitFor();
+    assert.equal(ui.srv.posts.length, 1, "reler o saldo nunca cobra");
+    await ui.fechar();
+  },
+
+  async "TPA por validar não aparece como pago"(v) {
+    const ui = await abrir("secretaria-modal", v, { tpaPendente: true });
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    const painel = ui.page.locator("#payment-debt");
+    await painel.getByRole("button", { name: "TPA" }).click();
+    assert.ok(await ui.pagarDivida().isDisabled(), "TPA exige referência");
+    await painel.getByLabel(/Referência/).fill("TPA-1");
+    await ui.pagarDivida().click();
+    await painel.getByText("aguarda validação").waitFor();
+    assert.equal(await painel.getByText("Pagamento confirmado").count(), 0);
+    await painel.getByText(/Continuam 30\s?000/).waitFor();
+    await ui.fechar();
+  },
+
+  async "recusa do servidor: nada muda e a selecção fica"(v) {
+    const ui = await abrir("secretaria-modal", v, { recusar: true });
+    await ui.pronto();
+    await ui.item(/Uniforme/).click();
+    await ui.metodo("Numerário");
+    await ui.confirmar().click();
+    await ui.page.getByText("Sem permissão para registar pagamentos.").first().waitFor();
+    assert.match(await ui.page.locator("#payment-checkout").innerText(), /Uniforme/);
+    assert.equal(ui.srv.pagamentos.length, 0);
+    await ui.fechar();
+  },
+
+  async "atalho não cobra a partir de outro separador"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    await ui.pronto();
+    await ui.item(/Uniforme/).click();
+    await ui.metodo("Numerário");
+    await ui.page.getByRole("button", { name: /^Visão geral/ }).click();
+    await ui.page.keyboard.press("Control+Enter");
+    await ui.page.waitForTimeout(300);
+    assert.equal(ui.srv.posts.length, 0);
+    await ui.page.getByRole("button", { name: /^Pagar/ }).click();
+    assert.match(await ui.page.locator("#payment-checkout").innerText(), /Uniforme/, "selecção preservada");
+    await ui.fechar();
+  },
+
+  async "Situação académica: dívida em linha, à frente do balcão"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: /^Situação académica/ }).click();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).last().click();
+    const painel = ui.page.locator("#payment-debt");
+    await painel.waitFor();
+    assert.equal(await ui.page.getByRole("dialog").count(), 1);
+    await ui.page.waitForTimeout(600);
+    await ui.pagarDivida().click();
+    await painel.getByText("Sem mensalidades em atraso.").waitFor();
+    await ui.foto("6-situacao-academica");
+    await ui.fechar();
+  },
+
+  async "ficha: pendências e recibos à vista"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: /^Perfil/ }).click();
+    await ui.page.getByRole("button", { name: /^Financeiro/ }).click();
+    const pendencias = ui.page.getByRole("region", { name: "Pendências" });
+    assert.match(await pendencias.innerText(), /Pendências \(4\)/);
+    const recibos = ui.page.getByRole("region", { name: "Histórico de recibos" });
+    await recibos.getByText("Ainda não existem recibos").waitFor();
+    await ui.foto("7-ficha-financeiro");
+    // Pagar a partir da ficha e voltar: o recibo novo já lá está.
+    await ui.page.getByRole("button", { name: "Regularizar em Pagamentos" }).click();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.pagarDivida().click();
+    await ui.page.locator("#payment-debt").getByText("Sem mensalidades em atraso.").waitFor();
+    await ui.page.getByRole("button", { name: /^Perfil/ }).click();
+    await recibos.getByRole("link", { name: /Reimprimir/ }).waitFor();
+    assert.match(await pendencias.innerText(), /Pendências \(1\)/);
+    const largura = await ui.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(largura <= 0, "sem deslize horizontal");
+    await ui.foto("8-ficha-actualizada");
+    await ui.fechar();
+  },
+
+  async "Matrícula no Pedagógico: operações no próprio separador"(v) {
+    for (const superficie of ["pedagogico", "direccao"]) {
+      const ui = await abrir(superficie, v);
+      await ui.page.getByRole("button", { name: "Matrícula", exact: true }).click();
+      const abrirCorrecao = ui.page.getByRole("button", { name: "Corrigir matrícula", exact: true });
+      const dialogo = ui.page.getByRole("region", { name: "Corrigir matrícula", exact: true });
+      await abrirCorrecao.click();
+      await semJanelas(ui, superficie === "pedagogico" ? 1 : 0);
+      const lista = dialogo.getByLabel("Turma certa");
+      await lista.waitFor();
+      await aVista(ui, dialogo.getByRole("heading", { name: "Corrigir matrícula" }));
+      assert.equal(await lista.locator("option").count(), 5, "a turma actual não é destino");
+      await ui.page.keyboard.press("Escape");
+      await dialogo.waitFor({ state: "detached" });
+      await abrirCorrecao.evaluate((n) => { n.__marca = true; });
+      await abrirCorrecao.click();
+      const guardar = dialogo.getByRole("button", { name: "Corrigir matrícula", exact: true });
+      await lista.selectOption(uuid(15));
+      await dialogo.getByText(/é feita pela Direcção/).waitFor();
+      assert.ok(await guardar.isDisabled());
+      await lista.selectOption(uuid(14));
+      await dialogo.getByText(/não tem propina definida/).waitFor();
+      assert.ok(await guardar.isDisabled());
+      await ui.foto(`10-${superficie}-correcao-bloqueada`);
+      await lista.selectOption(uuid(13));
+      await dialogo.getByText(/4 notas da turma actual saem da pauta e ficam no histórico/).waitFor();
+      await dialogo.getByText(/9 propinas por pagar passam de/).waitFor();
+      await dialogo.getByLabel("Motivo").fill("Matriculado na classe errada");
+      assert.ok(await guardar.isDisabled(), "sem confirmação não grava");
+      await dialogo.getByLabel(/Confirmo a mudança/).check();
+      await ui.foto(`10-${superficie}-correcao-prevista`);
+      // A resposta perde-se depois de gravar: a releitura reconhece a mudança e não repete.
+      ui.srv.perderResposta = superficie === "pedagogico";
+      await guardar.click();
+      await ui.page.getByText("Matrícula corrigida.").waitFor();
+      await ui.page.waitForTimeout(500);
+      assert.ok(await ui.page.getByText("Matrícula corrigida.").isVisible(), "a confirmação não desaparece");
+      assert.ok(await abrirCorrecao.evaluate((n) => n.__marca === true), "a ficha não remonta");
+      assert.equal(ui.srv.transferencias, 1);
+      assert.equal(ui.srv.correcao.kind, "correction");
+      assert.equal(ui.srv.correcao.confirm, true);
+      await ui.foto(`11-${superficie}-actualizada`);
+      await ui.fechar();
+    }
+  },
+
+  async "Matrícula na Secretaria: corrigir a classe actualiza a ficha no lugar"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: /^Perfil/ }).click();
+    const abrirCorrecao = ui.page.getByRole("button", { name: "Corrigir matrícula", exact: true }).first();
+    await abrirCorrecao.evaluate((n) => { n.__marca = true; });
+    await abrirCorrecao.click();
+    const dialogo = ui.page.getByRole("region", { name: "Corrigir matrícula", exact: true });
+    await dialogo.getByLabel("Turma certa").selectOption(uuid(13));
+    await dialogo.getByLabel("Motivo").fill("Matriculado na classe errada");
+    await dialogo.getByLabel(/Confirmo a mudança/).check();
+    await ui.foto("12-secretaria-correcao");
+    await dialogo.getByRole("button", { name: "Corrigir matrícula", exact: true }).click();
+    await ui.page.getByText("Matrícula corrigida.").first().waitFor();
+    await ui.page.getByText(/8\.ª Classe/).first().waitFor();
+    assert.ok(await abrirCorrecao.evaluate((n) => n.__marca === true), "o painel não remonta");
+    assert.equal(ui.srv.transferencias, 1);
+    await ui.foto("13-secretaria-corrigida");
+    await ui.fechar();
+  },
+
+  async "listas de turmas trocam a vista, sem janela nem perda"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    await ui.pronto();
+    await ui.item(/Uniforme/).click();
+    const painel = ui.page.locator("#payment-checkout");
+    await painel.evaluate((n) => { n.__marca = true; });
+    for (const sair of ["Escape", "Voltar"]) {
+      await ui.page.getByRole("button", { name: "Listas de turmas" }).click();
+      await ui.page.getByRole("region", { name: "Listas de turmas" }).waitFor();
+      await semJanelas(ui, 1);
+      assert.equal(await painel.isVisible(), false);
+      await ui.foto("12-listas");
+      if (sair === "Escape") await ui.page.keyboard.press("Escape");
+      else await ui.page.getByRole("button", { name: "Voltar ao atendimento" }).click();
+      await painel.waitFor();
+      assert.ok(await painel.evaluate((n) => n.__marca === true), "o atendimento não remonta");
+      assert.match(await painel.innerText(), /Uniforme/);
+    }
+    await ui.fechar();
+  },
+
+  async "reverter na ficha: motivo na linha e releitura só do necessário"(v) {
+    const ui = await abrir("secretaria-modal", v, { bloquearPopups: true });
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.pagarDivida().click();
+    await ui.page.locator("#payment-debt").getByText("Sem mensalidades em atraso.").waitFor();
+    await ui.page.getByRole("button", { name: /^Perfil/ }).click();
+    await ui.page.getByRole("button", { name: /^Financeiro/ }).click();
+    await ui.page.locator("summary", { hasText: "mensalidades" }).first().click();
+    const resumo = ui.page.getByRole("region", { name: "Resumo financeiro" });
+    await resumo.evaluate((n) => { n.__marca = true; });
+    await ui.page.getByRole("button", { name: "Reverter", exact: true }).first().click();
+    await semJanelas(ui, 1);
+    await ui.page.getByLabel("Motivo da reversão").fill("Pagamento no aluno errado");
+    await ui.foto("13-reverter");
+    await ui.page.getByRole("button", { name: "Confirmar reversão" }).click();
+    await resumo.getByText(/10\s?000/).first().waitFor();
+    assert.equal(ui.srv.reversoes.length, 1);
+    assert.ok(await resumo.evaluate((n) => n.__marca === true), "a ficha não remonta");
+    // O separador Pagar, retido, também passa a mostrar a dívida reposta.
+    await ui.page.getByRole("button", { name: /^Pagar/ }).click();
+    await ui.page.getByText(/1 mensalidade[^s].*10\s?000/).first().waitFor();
+    await ui.fechar();
+  },
+
+  async "admissões: decisões confirmadas no lugar"(v) {
+    const ui = await abrir("admissoes", v);
+    const { page, srv } = ui;
+    const escolher = async (nome) => {
+      const voltar = page.getByRole("button", { name: "← Voltar às candidaturas" });
+      if (await voltar.isVisible()) await voltar.click();
+      await page.getByText(nome).first().click();
+      await page.getByText("Mais ações").waitFor();
+    };
+    const mais = async (nome) => { await page.getByText("Mais ações").click(); await page.getByRole("button", { name: nome }).click(); };
+    const pergunta = (nome) => page.getByRole("form", { name: nome });
+    await escolher("Ana Teste");
+
+    // Cancelar e Escape não gravam nem fecham o balcão.
+    await mais("Arquivar candidatura");
+    await semJanelas(ui, 1);
+    await aVista(ui, pergunta(/Arquivar/).getByRole("button", { name: "Arquivar candidatura" }));
+    await ui.foto("14-admissoes-arquivar");
+    await pergunta(/Arquivar/).getByRole("button", { name: "Cancelar" }).click();
+    await mais("Rejeitar candidatura");
+    await page.keyboard.press("Escape");
+    await pergunta(/Rejeitar/).waitFor({ state: "detached" });
+    assert.notEqual(await page.title(), "balcão fechado", "Escape só fecha a pergunta");
+    assert.deepEqual(srv.decisoes, []);
+
+    // A pergunta de um candidato não passa para o seguinte.
+    await mais("Rejeitar candidatura");
+    await escolher("Beto Teste");
+    assert.equal(await page.getByRole("form", { name: /Rejeitar/ }).count(), 0);
+    assert.deepEqual(srv.decisoes, []);
+
+    await mais("Rejeitar candidatura");
+    const rejeitar = pergunta(/Beto Teste/);
+    const botao = rejeitar.getByRole("button", { name: "Rejeitar candidatura" });
+    assert.ok(await botao.isDisabled(), "sem motivo não rejeita");
+    await rejeitar.getByLabel("Motivo").fill("  Vaga ocupada ");
+    await ui.foto("15-admissoes-rejeitar");
+    await botao.dblclick();
+    await page.getByText("Candidatura rejeitada").first().waitFor();
+    assert.deepEqual(srv.decisoes, [{ accao: "reject", candidatura_id: uuid(602), motivo: "Vaga ocupada" }]);
+
+    // O motivo do arquivo é opcional.
+    await escolher("Ana Teste");
+    await mais("Arquivar candidatura");
+    await pergunta(/Arquivar/).getByRole("button", { name: "Arquivar candidatura" }).click();
+    await page.getByText("Candidatura arquivada").first().waitFor();
+    assert.deepEqual(srv.decisoes[1], { accao: "archive", candidatura_id: uuid(601) });
+    await semJanelas(ui, 1);
+    await ui.fechar();
+  },
+
+  async "admissões: aprovar no lugar"(v) {
+    const ui = await abrir("admissoes", v);
+    const { page, srv } = ui;
+    await page.getByText("Ana Teste").first().click();
+    await page.getByRole("tab", { name: "Documentos" }).click();
+    await page.getByRole("button", { name: /^Aprovar/ }).click();
+    const form = page.getByRole("form", { name: /Aprovar a candidatura de Ana Teste/ });
+    await semJanelas(ui, 1);
+    await ui.foto("16-admissoes-aprovar");
+    assert.deepEqual(srv.decisoes, []);
+    await form.getByRole("button", { name: "Aprovar candidatura" }).click();
+    await page.getByText("Candidatura aprovada").first().waitFor();
+    assert.equal(srv.decisoes.length, 1);
+    await ui.fechar();
+  },
+
+  async "nova matrícula: apagar rascunho na própria linha"(v) {
+    const ui = await abrir("nova-matricula", v);
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: "Retomar rascunho" }).click();
+    await page.getByRole("button", { name: "Limpar", exact: true }).first().click();
+    const form = page.getByRole("form", { name: "Apagar o rascunho de Rascunho Um?" });
+    await semJanelas(ui, 1);
+    await ui.foto("17-rascunho");
+    await page.keyboard.press("Escape");
+    await form.waitFor({ state: "detached" });
+    assert.notEqual(await page.title(), "balcão fechado");
+    assert.deepEqual(srv.decisoes, []);
+    await page.getByRole("button", { name: "Limpar", exact: true }).first().click();
+    await form.getByRole("button", { name: "Apagar", exact: true }).click();
+    await page.getByText("Rascunho Um").first().waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Limpar tudo" }).click();
+    await page.getByRole("form", { name: "Apagar todos os rascunhos?" }).getByRole("button", { name: "Apagar todos" }).click();
+    await page.getByText("Nenhum rascunho encontrado.").waitFor();
+    assert.deepEqual(srv.decisoes, [{ accao: "rascunhos", id: uuid(701) }, { accao: "rascunhos", all: true }]);
+    await ui.fechar();
+  },
+
+  async "sair com alterações: pergunta no balcão, sem aviso do browser"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    const { page } = ui;
+    const saida = page.locator("[data-balcao-saida]");
+    const fechar = () => page.getByRole("button", { name: "Fechar central de atendimento" }).last().click();
+    const continuar = () => saida.getByRole("button", { name: "Continuar aqui" }).click();
+    await ui.pronto();
+    await ui.item(/Uniforme/).click();
+    await ui.marcar();
+    await fechar();
+    await semJanelas(ui, 1);
+    await aVista(ui, saida.getByRole("button", { name: "Sair sem guardar" }));
+    await ui.foto("18-sair");
+    await continuar();
+    await fechar();
+    await page.keyboard.press("Escape");
+    await saida.waitFor({ state: "detached" });
+    assert.notEqual(await page.title(), "balcão fechado");
+
+    // Pesquisar outro aluno e desistir devolve o atendimento intacto.
+    await page.getByRole("button", { name: /Trocar aluno em/ }).click();
+    const pesquisa = page.getByPlaceholder(/Buscar|Pesquisar/i).filter({ visible: true }).first();
+    await pesquisa.fill("Outro");
+    assert.equal(await ui.barra.filter({ visible: true }).count(), 0, "a barra não tapa a pesquisa");
+    await page.getByText("Outro Aluno", { exact: true }).first().click();
+    await saida.getByText("Há alterações por guardar.").waitFor();
+    await ui.foto("19-trocar");
+    await continuar();
+    await page.getByRole("button", { name: /Voltar|Cancelar/ }).filter({ visible: true }).first().click();
+    assert.ok(await ui.intacto(), "o atendimento não remonta");
+    assert.match(await page.locator("#payment-checkout").innerText(), /Uniforme/);
+
+    await fechar();
+    await saida.getByRole("button", { name: "Sair sem guardar" }).click();
+    await page.waitForFunction(() => document.title === "balcão fechado");
+    assert.deepEqual(ui.nativos, []);
+    await ui.fechar();
+  },
+
+  async "botão Voltar do browser: pergunta e respeita a resposta"(v) {
+    const ui = await abrir("secretaria-pagina", v);
+    const { page } = ui;
+    await ui.pronto();
+    // Rota anterior e balcão como duas entradas do mesmo documento.
+    await page.evaluate(() => { const url = location.href; history.replaceState({}, "", "/rota-anterior"); history.pushState({}, "", url); });
+    const url = page.url();
+    await ui.item(/Uniforme/).click();
+    await page.waitForFunction(() => history.state?.__balcaoProtectedHistory === true);
+    const saida = page.locator("[data-balcao-saida]");
+    for (let i = 0; i < 3; i += 1) {
+      await page.evaluate(() => history.back());
+      await saida.getByRole("button", { name: "Continuar aqui" }).click();
+      await saida.waitFor({ state: "detached" });
+      await page.waitForTimeout(150);
+      assert.equal(await saida.count(), 0, "não repete a pergunta sozinha");
+      assert.equal(page.url(), url);
+    }
+    assert.match(await page.locator("#payment-checkout").innerText(), /Uniforme/);
+    await page.evaluate(() => history.back());
+    await saida.getByRole("button", { name: "Sair sem guardar" }).click();
+    await page.waitForFunction(() => location.pathname === "/rota-anterior");
+    assert.deepEqual(ui.nativos, []);
+    await ui.fechar();
+  },
+
+  async "recarregar: o browser só avisa com um pagamento a meio"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    const { page } = ui;
+    await ui.pronto();
+    await ui.item(/Uniforme/).click();
+    await page.reload();
+    await ui.pronto();
+    assert.deepEqual(ui.nativos, [], "sem aviso com alterações por guardar");
+    await ui.item(/Uniforme/).click();
+    await ui.metodo("Numerário");
+    let libertar;
+    const espera = new Promise((ok) => { libertar = ok; });
+    await page.route("**/pagamentos/processar", async (route) => { await espera; await route.abort().catch(() => {}); });
+    await ui.confirmar().click();
+    await page.waitForTimeout(200);
+    await page.reload();
+    libertar();
+    assert.deepEqual(ui.nativos, ["beforeunload"]);
+    await ui.fechar();
+  },
+
+  async "fluidez: sem remontar nem recarregar o que já está aberto"(v) {
+    const ui = await abrir("secretaria-modal", v, { bloquearPopups: true });
+    await ui.pronto();
+    await ui.page.waitForTimeout(500);
+    const desde = () => { const n = ui.srv.pedidos.length; return () => ui.srv.pedidos.slice(n).filter((p) => !p.startsWith("OPTIONS")); };
+    assert.ok(!ui.srv.pedidos.some((p) => p.includes("audit_logs")), "histórico fechado não é carregado");
+    const painel = ui.page.locator("#payment-checkout");
+    await painel.evaluate((n) => { n.__marca = true; });
+    const alternar = desde();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.page.locator("#payment-debt").getByRole("button", { name: /Voltar/ }).first().click();
+    assert.ok(await painel.evaluate((n) => n.__marca === true), "o painel de pagamento não é reconstruído");
+    await ui.page.getByRole("button", { name: /^Visão geral/ }).click();
+    await ui.page.getByRole("button", { name: /^Pagar/ }).click();
+    await ui.page.waitForTimeout(400);
+    const visaoGeral = alternar().filter((p) => /anos_letivos|get_aluno_dossier|servicos_escola/.test(p));
+    assert.deepEqual(visaoGeral, [], "abrir outro separador do mesmo aluno não carrega tudo de novo");
+    const pagar = desde();
+    await ui.page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.pagarDivida().click();
+    await ui.page.locator("#payment-debt").getByText("Sem mensalidades em atraso.").waitFor();
+    await ui.page.waitForTimeout(500);
+    const pedidos = pagar();
+    for (const [nome, maximo] of [["processar", 1], ["get_aluno_dossier_contextual", 1], ["anos_letivos", 0], ["servicos_escola", 0], ["audit_logs", 0], ["/dossier", 0]]) {
+      assert.ok(pedidos.filter((p) => p.endsWith(nome)).length <= maximo, `${nome}: no máximo ${maximo} depois de pagar`);
+    }
+    // Um pagamento anula a leitura partilhada: um separador novo vai ao servidor.
+    const situacao = desde();
+    await ui.page.getByRole("button", { name: /^Situação académica/ }).click();
+    await ui.page.waitForTimeout(600);
+    assert.ok(situacao().some((p) => p.endsWith("get_aluno_dossier_contextual")), "saldo relido depois de pagar");
+    await ui.fechar();
+  },
+
+  async "Financeiro: pesquisa clara e balcão só com Pagar e Extracto"(v) {
+    const ui = await abrir("financeiro", v, { bloquearPopups: true, pesquisaComAtendido: true, falharPesquisa: true, falharExtrato: true });
+    const { page, srv } = ui;
+    const pesquisa = page.getByPlaceholder(/Digite o nome/);
+    const nenhum = page.getByText("Nenhum aluno encontrado.");
+    await pesquisa.fill("a");
+    await page.waitForTimeout(500);
+    assert.equal(await nenhum.count(), 0, "uma letra ainda não é uma pesquisa");
+    await pesquisa.fill("aluno");
+    assert.equal(await nenhum.count(), 0, "não responde antes do servidor");
+    await page.getByText("Não foi possível pesquisar.").waitFor();
+    assert.equal(await nenhum.count(), 0, "uma falha não é ausência de alunos");
+    srv.falharPesquisa = false;
+    await page.getByRole("button", { name: "Tentar novamente" }).click();
+    await page.getByText("7.ª A").waitFor();
+    await page.getByText(/Deve 30.000/).waitFor();
+    assert.equal(await page.getByText("Em dia").count(), 0, "dívida por ler não é estar em dia");
+    await ui.foto("20-financeiro-pesquisa");
+    await pesquisa.fill("ninguém");
+    await nenhum.waitFor();
+    await pesquisa.fill("aluno");
+    await page.getByText("7.ª A").waitFor();
+    await pesquisa.press("Enter");
+
+    await ui.pronto();
+    const separadores = await page.locator("button[aria-pressed][aria-label]").evaluateAll((n) => n.map((b) => b.getAttribute("aria-label")).filter((l) => !/talhos/.test(l)));
+    assert.deepEqual(separadores, ["Pagar", "Extracto"]);
+    assert.equal(await page.getByRole("button", { name: /Listas de turmas|matrícula/i }).count(), 0);
+    await ui.item(/Cópia de documentos/).waitFor();
+    assert.equal(await page.getByRole("button", { name: /Declaração de frequência/ }).count(), 0, "o documento cobra-se no pedido da Secretaria");
+    await ui.item(/Uniforme/).click();
+    await ui.foto("21-financeiro-pagar");
+
+    const extracto = page.getByRole("button", { name: "Extracto", exact: true });
+    await extracto.click();
+    await page.getByText("Não foi possível carregar o extracto.").waitFor();
+    srv.falharExtrato = false;
+    await page.getByRole("button", { name: "Tentar novamente" }).filter({ visible: true }).click();
+    await page.getByRole("cell", { name: /setembro 2026/i }).waitFor();
+    await semJanelas(ui, 1);
+    await ui.foto("22-financeiro-extracto");
+    await page.getByRole("button", { name: "Receber", exact: true }).first().click();
+    assert.match(await page.locator("#payment-checkout").innerText(), /Uniforme/, "ir ao extracto não perde a cobrança");
+
+    await page.getByRole("button", { name: "Regularizar dívida" }).click();
+    await ui.pagarDivida().click();
+    await page.locator("#payment-debt").getByText("Sem mensalidades em atraso.").waitFor();
+    await extracto.click();
+    await page.getByRole("cell", { name: "Pago", exact: true }).first().waitFor();
+    assert.equal(await page.getByRole("cell", { name: "Pago", exact: true }).count(), 3);
+    await page.getByRole("button", { name: "Reverter" }).first().click();
+    await semJanelas(ui, 1);
+    await page.getByLabel("Motivo da reversão").fill("aluno errado");
+    await page.getByRole("button", { name: "Confirmar reversão" }).click();
+    await page.getByRole("cell", { name: "Em atraso", exact: true }).waitFor();
+    assert.ok(!srv.pedidos.some((p) => p.includes("/dossier")), "não lê a ficha académica");
+    assert.deepEqual(ui.nativos, []);
+    await ui.fechar();
+  },
+
+  async "Conciliação: importar, conciliar, ignorar e repor"(v) {
+    const ui = await abrir("conciliacao", v, { extractoVazio: true, recusarExtracto: true, falharMovimentos: true });
+    const { page, srv } = ui;
+    await page.getByText("Não foi possível carregar os movimentos").waitFor();
+    assert.equal(await page.getByText("Nada por conciliar.").count(), 0, "uma falha não é uma lista vazia");
+    srv.falharMovimentos = false;
+    await page.getByRole("button", { name: "Tentar novamente" }).click();
+    await page.getByText("Nada por conciliar.").waitFor();
+    await page.getByRole("button", { name: "Importar extracto" }).click();
+    const importar = page.getByRole("button", { name: "Importar", exact: true });
+    await page.locator('input[type="file"]').setInputFiles({ name: "extracto.csv", mimeType: "text/csv", buffer: Buffer.from("data;valor") });
+    await page.getByText("extracto.csv").waitFor();
+    assert.ok(await importar.isDisabled(), "sem banco não importa");
+    await page.getByLabel("Banco", { exact: true }).selectOption("BFA");
+    await importar.click();
+    await page.getByText("O ficheiro não tem movimentos com data e valor.").waitFor();
+    await ui.foto("23-conciliacao-importar");
+    srv.recusarExtracto = false;
+    await importar.click();
+    await page.getByRole("cell", { name: /Importado agora/ }).waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    await ui.fechar();
+
+    const cheio = await abrir("conciliacao", v, { pesquisaComAtendido: true });
+    const p = cheio.page;
+    const linha = (texto) => p.getByRole("row", { name: texto });
+    await linha(/Transferência recebida/).waitFor();
+    await p.getByText("1–25 de 26 resultados").waitFor();
+    await cheio.foto("24-conciliacao-lista");
+    await p.getByRole("button", { name: "Seguinte" }).click();
+    await linha(/Depósito 25/).getByRole("button", { name: "Ignorar" }).click();
+    await linha(/Transferência recebida/).waitFor();
+    await p.getByRole("button", { name: "Ignorados" }).click();
+    await linha(/Depósito 25/).getByRole("button", { name: "Repor" }).click();
+    await p.getByText("Nenhum movimento ignorado.").waitFor();
+    await p.getByRole("button", { name: "Saídas" }).click();
+    await linha(/Comissão bancária/).waitFor();
+    assert.equal(await p.getByRole("button", { name: /^(Conciliar|Ignorar)$/ }).count(), 0, "uma saída não se concilia");
+    await p.getByRole("button", { name: "Por conciliar" }).click();
+
+    const escolherAluno = async () => { await p.getByPlaceholder(/Nome, processo/).fill("aluno"); await p.getByText("7.ª A").first().click(); };
+    await linha(/Depósito 1 /).getByRole("button", { name: "Conciliar" }).click();
+    await escolherAluno();
+    await p.getByText(/A propina mais antiga é de/).waitFor();
+    const confirmar = p.getByRole("dialog").getByRole("button", { name: "Conciliar", exact: true });
+    assert.ok(await confirmar.isDisabled(), "valor diferente não se concilia");
+    await cheio.foto("25-conciliacao-valor-diferente");
+    await p.getByRole("button", { name: "Fechar" }).first().click();
+    await linha(/Transferência recebida/).getByRole("button", { name: "Conciliar" }).click();
+    await escolherAluno();
+    await p.getByText("Propina de Setembro de 2026").waitFor();
+    await cheio.foto("26-conciliacao-propina");
+    await confirmar.click();
+    await linha(/Transferência recebida/).waitFor({ state: "detached" });
+    await p.getByRole("button", { name: "Conciliados" }).click();
+    await linha(/Transferência recebida/).waitFor();
+    await cheio.fechar();
+
+    const consulta = await abrir("conciliacao", v, { soConsulta: true });
+    await consulta.page.getByRole("row", { name: /Transferência recebida/ }).waitFor();
+    assert.equal(await consulta.page.getByRole("button", { name: /^(Conciliar|Ignorar|Importar extracto)$/ }).count(), 0, "quem só consulta não vê acções");
+    await consulta.fechar();
+  },
+
+  async "Conciliação: movimentos parecidos perguntam antes de gravar"(v) {
+    const ui = await abrir("conciliacao", v, { extractoVazio: true, extractoParecido: true });
+    const { page } = ui;
+    await page.getByRole("button", { name: "Importar extracto" }).click();
+    await page.locator('input[type="file"]').setInputFiles({ name: "extracto.csv", mimeType: "text/csv", buffer: Buffer.from("data;valor") });
+    await page.getByLabel("Banco", { exact: true }).selectOption("BFA");
+    const importar = page.getByRole("button", { name: "Importar", exact: true });
+    await importar.click();
+    await page.getByRole("heading", { name: "Movimentos parecidos" }).waitFor();
+    await page.getByRole("button", { name: "Fechar" }).click();
+    await page.getByText("extracto.csv").waitFor();
+    assert.equal(await page.getByLabel("Banco", { exact: true }).inputValue(), "BFA", "voltar atrás não perde o que foi escolhido");
+    await importar.click();
+    await page.getByRole("checkbox", { name: /diferente/ }).check();
+    await ui.foto("27-conciliacao-parecidos");
+    await page.getByRole("button", { name: "Importar 1 novo" }).click();
+    await page.getByRole("cell", { name: /Importado agora/ }).waitFor();
+    await page.getByRole("button", { name: "Ignorados" }).click();
+    await page.getByRole("button", { name: "Rever repetidos" }).click();
+    await page.getByText("Marcado como repetido").waitFor();
+    await ui.foto("28-conciliacao-repetidos");
+    await page.getByRole("button", { name: "É novo" }).click();
+    await page.getByText("Nenhum movimento marcado como repetido.").waitFor();
+    await ui.fechar();
+  },
+
+  async "Avisos de cobrança: chegam a todos os alunos em atraso"(v) {
+    const ui = await abrir("cobrancas", v, { falharPesquisa: true });
+    const { page, srv } = ui;
+    const pesquisa = page.getByRole("searchbox");
+    const linha = (nome) => page.getByRole("row", { name: new RegExp(nome) });
+    await page.getByText("50 de 120 alunos em atraso").waitFor();
+    await page.getByRole("checkbox", { name: "Seleccionar Devedor 001" }).check();
+    await ui.foto("29-cobrancas");
+    await pesquisa.fill("Devedor 120");
+    await page.getByText("Não foi possível pesquisar. Tente novamente.").waitFor();
+    srv.falharPesquisa = false;
+    await pesquisa.fill("Encarregado 120");
+    await linha("Devedor 120").waitFor();
+    await ui.foto("30-cobrancas-pesquisa");
+    await pesquisa.fill("Ninguém");
+    await page.getByText("Nenhum aluno encontrado.").waitFor();
+    await pesquisa.fill("");
+    await page.getByText("1 aluno seleccionado").waitFor();
+    await page.getByRole("button", { name: "Ver mais" }).click();
+    await page.getByText("100 de 120 alunos em atraso").waitFor();
+    await page.getByRole("button", { name: "Ver mais" }).click();
+    await page.getByText("120 alunos em atraso", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("checkbox", { name: /^Seleccionar Devedor/ }).count(), 120, "todos uma vez, sem repetidos");
+    assert.equal(await page.getByRole("button", { name: "Ver mais" }).count(), 0);
+    await ui.fechar();
+  },
+
+  async "Pedagógico e Direcção académica: sem operações financeiras"(v) {
+    for (const superficie of ["pedagogico", "direccao"]) {
+      const ui = await abrir(superficie, v);
+      await ui.page.getByRole("button", { name: "Perfil académico" }).waitFor();
+      assert.equal(await ui.page.getByRole("button", { name: /Financeiro|Pagar|Regularizar/ }).count(), 0);
+      assert.equal(await ui.barra.count(), 0);
+      assert.ok(!ui.srv.pedidos.some((p) => /pagamentos|recibos|servicos_escola|get_aluno_dossier/.test(p)), "sem leituras financeiras");
+      await ui.foto(`9-${superficie}`);
+      await ui.fechar();
+    }
+  },
+};
+
+const tarefas = Object.keys(cenarios).flatMap((nome) => Object.keys(viewports).map((v) => ({ nome, v })))
+  .filter(({ nome, v }) => !process.env.SO || `${v} ${nome}`.includes(process.env.SO));
+let falhas = 0;
+await Promise.all(Array.from({ length: 4 }, async () => {
+  for (let t = tarefas.shift(); t; t = tarefas.shift()) {
+    try {
+      await cenarios[t.nome](t.v);
+      console.log(`ok    ${t.v} · ${t.nome}`);
+    } catch (e) {
+      falhas += 1;
+      console.log(`FALHA ${t.v} · ${t.nome}\n      ${String(e.message).slice(0, 700)}`);
+    }
+  }
+}));
+await browser.close();
+process.exitCode = falhas ? 1 : 0;

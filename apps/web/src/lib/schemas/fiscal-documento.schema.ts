@@ -26,6 +26,10 @@ export const fiscalDocumentoItemSchema = z.object({
 export const fiscalDocumentoUiItemSchema = z.object({
   descricao: z.string().trim().min(1).max(500),
   valor: z.coerce.number().positive(),
+  // Optional here so that a missing classification gets its own error, not a generic one.
+  taxa_iva: z.number().min(0).max(100).optional(),
+  tax_exemption_code: z.string().trim().min(1).max(64).optional(),
+  tax_exemption_reason: z.string().trim().min(1).max(500).optional(),
 });
 
 export const fiscalDocumentoClienteSchema = z.object({

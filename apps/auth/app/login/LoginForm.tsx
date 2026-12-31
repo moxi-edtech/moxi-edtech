@@ -4,22 +4,22 @@ import { useFormStatus } from "react-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { loginAction } from "./actions";
 
-type Props = { redirectTo: string };
+type Props = { redirectTo: string; pautaNotes?: boolean };
 
-function SubmitButton() {
+function SubmitButton({pautaNotes}: {pautaNotes?: boolean}) {
   const { pending } = useFormStatus();
   return (
     <button
       type="submit"
       disabled={pending}
-      className="mt-5 h-[54px] w-full rounded-2xl bg-[#073b2c] px-4 text-[15px] font-bold text-white shadow-[0_18px_42px_rgba(7,59,44,0.24)] transition hover:bg-[#0d4b38] hover:shadow-[0_20px_48px_rgba(7,59,44,0.28)] active:translate-y-px focus:outline-none focus:ring-4 focus:ring-[#073b2c]/15 disabled:cursor-not-allowed disabled:opacity-60 md:mt-6 md:h-[58px]"
+      className={`mt-5 h-[54px] w-full rounded-2xl ${pautaNotes?"bg-klasse-green":"bg-[#073b2c]"} px-4 text-[15px] font-bold text-white shadow-[0_18px_42px_rgba(7,59,44,0.24)] transition hover:bg-[#0d4b38] hover:shadow-[0_20px_48px_rgba(7,59,44,0.28)] active:translate-y-px focus:outline-none focus:ring-4 focus:ring-[#073b2c]/15 disabled:cursor-not-allowed disabled:opacity-60 md:mt-6 md:h-[58px]`}
     >
-      {pending ? "Entrando..." : "Entrar no portal"}
+      {pending ? "Entrando..." : pautaNotes ? "Consultar as minhas notas" : "Entrar no portal"}
     </button>
   );
 }
 
-export default function LoginForm({ redirectTo }: Props) {
+export default function LoginForm({ redirectTo, pautaNotes }: Props) {
   const [state, formAction] = useActionState(loginAction, { ok: true, message: "" });
   const [showPassword, setShowPassword] = useState(false);
 
@@ -43,23 +43,24 @@ export default function LoginForm({ redirectTo }: Props) {
         </span>
       </div>
 
+      {pautaNotes?<h1 className="mb-4 text-xl font-bold text-white md:text-[#073b2c]">As minhas notas</h1>:null}
       <form action={formAction} className="space-y-4 sm:space-y-5" suppressHydrationWarning>
         <input type="hidden" name="redirect_to" value={redirectTo} />
 
         <div>
           <label className="text-xs font-bold uppercase tracking-[0.08em] text-white/90 md:text-[#17211d]/70">
-            Identificador de acesso
+            {pautaNotes ? "N.º de aluno ou e-mail" : "Identificador de acesso"}
           </label>
           <input
             name="identifier"
             type="text"
             autoComplete="username"
             required
-            placeholder="Email ou número de processo"
+            placeholder={pautaNotes ? "Número de aluno ou e-mail" : "Email ou número de processo"}
             suppressHydrationWarning
             className="mt-2 h-12 w-full rounded-[13px] border border-white/80 bg-white/90 px-4 text-[15px] font-medium text-[#17211d] shadow-[inset_0_1px_0_rgba(255,255,255,0.82)] outline-none transition placeholder:font-normal placeholder:text-[#17211d]/45 focus:border-white focus:ring-4 focus:ring-white/25 md:h-14 md:rounded-[14px] md:border-[#073b2c]/15 md:bg-white/85 md:placeholder:text-[#17211d]/35 md:focus:border-[#073b2c]/45 md:focus:ring-[#073b2c]/8"
           />
-          <p className="mt-2 text-xs text-white/75 md:text-[#17211d]/50">Alunos podem usar o número de processo.</p>
+          {!pautaNotes?<p className="mt-2 text-xs text-white/75 md:text-[#17211d]/50">Alunos podem usar o número de processo.</p>:null}
         </div>
 
         <div>
@@ -109,7 +110,7 @@ export default function LoginForm({ redirectTo }: Props) {
           </a>
         </div>
 
-        <SubmitButton />
+        <SubmitButton pautaNotes={pautaNotes} />
       </form>
     </div>
   );

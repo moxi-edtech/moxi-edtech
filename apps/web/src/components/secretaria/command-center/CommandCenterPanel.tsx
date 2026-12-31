@@ -32,6 +32,11 @@ const PautaRapidaModal = dynamic(() => import("@/components/secretaria/PautaRapi
   loading: () => <p role="status" className="p-5 text-sm text-muted-foreground">A abrir lançamento de notas...</p>,
 });
 
+const ExtratoBalcao = dynamic(() => import("@/components/financeiro/ExtratoBalcao").then(m => m.ExtratoBalcao), {
+  ssr: false,
+  loading: () => <p role="status" className="p-5 text-sm text-muted-foreground">A abrir o extracto...</p>,
+});
+
 type Props = {
   escolaId: string;
   draftScope?: string | null;
@@ -43,6 +48,8 @@ type Props = {
   refreshRevision?: number;
   inModal?: boolean;
   returnTo?: string | null;
+  /** Balcão do Financeiro: cobra e consulta, sem levar a operações da Secretaria. */
+  soFinanceiro?: boolean;
   onActionChange: (actionId: BalcaoActionId) => void;
   onAlunoSelected?: (aluno: AlunoDossier | null) => void;
   onSuccess?: (alunoId?: string) => void;
@@ -59,6 +66,7 @@ export function CommandCenterPanel({
   refreshRevision = 0,
   inModal = false,
   returnTo = null,
+  soFinanceiro = false,
   onActionChange,
   onAlunoSelected,
   onSuccess,
@@ -103,6 +111,19 @@ export function CommandCenterPanel({
     );
   }
 
+  if (action.panel === "statement") {
+    return (
+      <ExtratoBalcao
+        key={alunoId}
+        escolaId={escolaId}
+        alunoId={alunoId}
+        refreshRevision={refreshRevision}
+        onReceber={() => onActionChange("payment")}
+        onAlterado={onSuccess ? () => onSuccess() : undefined}
+      />
+    );
+  }
+
   if (action.panel === "profile") {
     return (
       <section className="min-w-0 space-y-3" aria-label="Perfil integral do aluno">
@@ -111,6 +132,8 @@ export function CommandCenterPanel({
           escolaId={escolaId}
           alunoId={alunoId}
           refreshKey={profileRefreshKey + refreshRevision}
+          onPagar={() => onActionChange("payment")}
+          onFinanceiroAlterado={onSuccess ? () => onSuccess() : undefined}
         />
         <details className="group min-w-0 rounded-xl border border-border bg-card">
           <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber sm:px-5">
@@ -148,7 +171,8 @@ export function CommandCenterPanel({
       refreshRevision={refreshRevision}
       focusAction={action.focusAction ?? null}
       returnTo={returnTo}
-      onNavigateAction={onActionChange}
+      soFinanceiro={soFinanceiro}
+      onNavigateAction={soFinanceiro ? undefined : onActionChange}
       onAlunoSelected={onAlunoSelected}
       onPagamentoConcluido={onSuccess}
     />

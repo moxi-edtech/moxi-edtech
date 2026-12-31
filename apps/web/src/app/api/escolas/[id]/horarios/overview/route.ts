@@ -2,7 +2,7 @@ import { hasPedagogicalCapability, readInstitutionalAuthority } from "@/lib/inst
 import { NextResponse } from "next/server";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { authorizeTimetableManage, authorizeTeacherManage } from "@/lib/escola/disciplinas";
+import { authorizeTimetableManage, authorizeTeacherManage, authorizePedagogicalManage } from "@/lib/escola/disciplinas";
 import { timetablePublicationState } from "@/lib/horarios/timetable-publication-state";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +37,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     copyScope={curso_id:target.curso_id,classe_id:target.classe_id,turno:target.turno};
   }
   let rosterQuery = supabase.from("turmas")
-    .select("id, nome, turma_codigo, turma_code, turno, sala, classe_id, curso_id, ano_letivo_id, ano_letivo, session_id, classe:classe_id(nome), curso:curso_id(nome)", { count: "exact" })
+    .select("id, nome, turma_codigo, turma_code, turno, sala, classe_id, curso_id, ano_letivo_id, ano_letivo, session_id, updated_at, classe:classe_id(nome), curso:curso_id(nome)", { count: "exact" })
     .eq("escola_id", escolaId).eq("ano_letivo_id", year.id).eq("session_id",year.id).eq("ano_letivo",year.ano).eq("status_validacao", "ativo").eq("status_fecho","ABERTO")
     .order("nome").order("id").limit(1000);
   if(copyScope&&copyFor)rosterQuery=rosterQuery.eq("curso_id",copyScope.curso_id).eq("classe_id",copyScope.classe_id).eq("turno",copyScope.turno).neq("id",copyFor);
@@ -67,9 +67,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   }));
   const authority=await readInstitutionalAuthority(supabase,escolaId,auth.user.id);
   const exactDP=authority?.membershipRole==="diretor_pedagogico";
-  const assign=exactDP?authority.capabilities.includes("teachers.assign"):Boolean((await authorizeTeacherManage(supabase,escolaId,auth.user.id)).allowed);
+  const [teachers,loads]=exactDP?[null,null]:await Promise.all([authorizeTeacherManage(supabase,escolaId,auth.user.id),authorizePedagogicalManage(supabase,escolaId,auth.user.id)]);
+  const assign=exactDP?authority.capabilities.includes("teachers.assign"):teachers?.allowed===true;
+  const fillLoads=loads?.allowed===true;
   const replace=exactDP?authority.capabilities.includes("teachers.replace"):assign;
   const canEdit=exactDP?authority.capabilities.includes("schedules.manage"):legacy?.allowed===true;
   const canManageCurriculum=exactDP?authority.capabilities.includes("curriculum.manage"):legacy?.allowed===true;
-  return NextResponse.json({ ok: true, permissions:{assign,replace,canEdit,canManageCurriculum,syncTimetable:exactDP&&authority.capabilities.includes("schedules.sync_assignments")}, items:copyFor?items.filter(t=>t.horario_status==="publicado"):items, year }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ ok: true, permissions:{assign,fillLoads,replace,canEdit,canManageCurriculum,syncTimetable:exactDP&&authority.capabilities.includes("schedules.sync_assignments")}, items:copyFor?items.filter(t=>t.horario_status==="publicado"):items, year }, { headers: { "Cache-Control": "no-store" } });
 }

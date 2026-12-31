@@ -3,7 +3,9 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { normalizeSmsGuardianPhone, smsFinanceContactVersion } from "@/lib/klasse-connect/communication-view";
-import { Plus, X } from "lucide-react";
+import { Send } from "lucide-react";
+import { Button } from "@/components/ui/Button";
+import { ModalShell } from "@/components/ui/ModalShell";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import RadarInadimplenciaActive, {
   type RadarEntry,
@@ -33,13 +35,17 @@ type TemplateMensagem = {
   corpo: string;
 };
 
+const ESTADO_AVISO: Record<string, string> = {
+  rascunho: "Rascunho", agendada: "Agendado", enviando: "A enviar", concluida: "Concluído", pausada: "Em pausa",
+};
+
 // --- HELPERS ESTÁTICOS (Fora do render) ---
 const getCanalNome = (canal: string) => {
   const canais: Record<string, string> = {
     whatsapp: "WhatsApp",
     sms: "SMS",
     email: "Email",
-    push: "Push",
+    push: "Portal do aluno",
   };
   return canais[canal] || canal;
 };
@@ -134,17 +140,17 @@ export default function SistemaCobrancas() {
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (writeBlockedByAcademicYear) {
-      error("Ano letivo em modo de consulta", "As campanhas de cobrança estão bloqueadas neste ano.");
+      error("Ano letivo em modo de consulta", "Só pode enviar avisos no ano lectivo actual.");
       return;
     }
     
     if (!novaCampanha.nome || !novaCampanha.canal) {
-      error("Título e canal são obrigatórios.");
+      error("Indique o nome e o canal.");
       return;
     }
     
     if (selecionadosRadar.length === 0) {
-      error("Selecione pelo menos um aluno no radar para criar a campanha.");
+      error("Seleccione pelo menos um aluno.");
       return;
     }
 
@@ -194,7 +200,7 @@ export default function SistemaCobrancas() {
         throw new Error(json?.error || json?.message || "Erro ao criar campanha.");
       }
 
-      success(sms ? "Cobranças registadas na fila de SMS." : "Campanha registada. O envio ainda não foi confirmado.");
+      success(sms ? "Cobranças registadas na fila de SMS." : "Aviso registado. O envio ainda não foi confirmado.");
       campaignRequest.current=null;
       setMostrarCriarCampanha(false);
       
@@ -224,141 +230,74 @@ export default function SistemaCobrancas() {
       <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
         
         {/* HEADER */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <DashboardHeader
-              title="Sistema de Cobranças"
-              description="Acompanhe cobranças, prepare lembretes e campanhas."
-              breadcrumbs={[
-                { label: "Início", href: `/escola/${escolaId}` },
-                { label: secretaria ? "Secretaria" : "Financeiro", href: buildContextualPortalHref(escolaId, secretaria ? "/secretaria" : "/financeiro", pathname) },
-                { label: "Radar" },
-              ]}
-            />
-          </div>
-          <button
-            onClick={() => setMostrarCriarCampanha(true)}
-            disabled={writeBlockedByAcademicYear}
-            title={writeBlockedByAcademicYear ? "Edição bloqueada no ano histórico" : undefined}
-            className="flex items-center gap-2 rounded-xl bg-emerald px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-emerald/90 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus className="h-4 w-4" />
-            Nova Campanha
-          </button>
-        </div>
-
-        <nav
-          aria-label="Vistas de cobranças"
-          className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2 shadow-sm"
-        >
-          <Link href={buildFinancialWorkspaceHref(escolaId, "cobrancas", pathname, academicYearId)} className="rounded-xl px-3 py-2 text-sm font-semibold text-muted-foreground hover:bg-muted">Cobranças</Link>
-          <span
-            aria-current="page"
-            className="rounded-xl bg-klasse-gold px-3 py-2 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"
-          >
-            Inadimplência
-          </span>
-          <Link
-            href={buildFinancialWorkspaceHref(escolaId, "turmas-alunos", pathname, academicYearId)}
-            className="rounded-xl px-3 py-2 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            Alunos e turmas
-          </Link>
-        </nav>
-
-        {/* CONTEÚDO */}
-        <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
-          {/* COLUNA ESQUERDA - Radar (Ocupa 2/3 em telas grandes) */}
-          <div className="lg:col-span-2 space-y-6">
-            <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
-              <div className="mb-4">
-                <h2 className="font-semibold text-lg text-foreground">Radar de Inadimplência</h2>
-                <p className="text-sm text-muted-foreground">
-                  Selecione alunos em atraso para criar campanhas de cobrança.
-                </p>
-              </div>
-            <RadarInadimplenciaActive
-              onSelectionChange={setSelecionadosRadar}
-              disableActions={writeBlockedByAcademicYear}
-              schoolId={escolaId}
-            />
+        <DashboardHeader
+          title="Avisos de cobrança"
+          largeDesktopTitle
+          contextualFinancialNavigation
+          breadcrumbs={[
+            { label: secretaria ? "Secretaria" : "Financeiro", href: buildContextualPortalHref(escolaId, secretaria ? "/secretaria" : "/financeiro", pathname) },
+            { label: "Avisos de cobrança" },
+          ]}
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline" size="lg">
+                <Link href={buildFinancialWorkspaceHref(escolaId, "cobrancas", pathname, academicYearId)}>Cobranças</Link>
+              </Button>
+              <Button asChild variant="outline" size="lg">
+                <Link href={buildFinancialWorkspaceHref(escolaId, "turmas-alunos", pathname, academicYearId)}>Ver por turma</Link>
+              </Button>
+              <Button
+                type="button"
+                size="lg"
+                onClick={() => setMostrarCriarCampanha(true)}
+                disabled={writeBlockedByAcademicYear || selecionadosRadar.length === 0}
+                title={writeBlockedByAcademicYear ? "Só no ano lectivo actual" : selecionadosRadar.length === 0 ? "Seleccione os alunos a avisar" : undefined}
+              >
+                <Send /> {selecionadosRadar.length > 0 ? `Avisar ${selecionadosRadar.length} ${selecionadosRadar.length === 1 ? "aluno" : "alunos"}` : "Avisar alunos"}
+              </Button>
             </div>
-          </div>
+          }
+        />
 
-          {/* COLUNA DIREITA - Sidebar de Status */}
-          <div className="space-y-6">
-            
-            {/* Box de Seleção Atual */}
-            <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-              <h3 className="font-semibold text-sm text-foreground mb-2 uppercase tracking-wide">
-                Público Alvo
-              </h3>
-              <p className="text-sm text-muted-foreground">
-                {selecionadosRadar.length > 0 ? (
-                  <span className="font-medium text-emerald">
-                    {selecionadosRadar.length} aluno(s) selecionado(s)
-                  </span>
-                ) : (
-                  "Nenhum aluno selecionado."
-                )}
-              </p>
-            </div>
-
-            {/* Lista de Campanhas */}
-            <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-              <h3 className="font-semibold text-sm text-foreground mb-4 uppercase tracking-wide">
-                Últimas Campanhas
-              </h3>
-              {loadingCampanhas ? (
-                <p className="text-sm text-muted-foreground">A carregar...</p>
-              ) : campanhas.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Nenhuma campanha encontrada.</p>
-              ) : (
-                <ul className="space-y-3">
-                  {campanhas.slice(0, 5).map((c) => (
-                    <li key={c.id} className="flex flex-col p-3 rounded-xl border border-border bg-muted">
-                      <div className="flex justify-between items-start mb-1">
-                        <span className="font-semibold text-sm truncate">{c.nome}</span>
-                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-muted-foreground/15 text-muted-foreground">
-                          {c.status}
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center text-xs text-muted-foreground">
-                        <span>{getCanalNome(c.canal)}</span>
-                        <span>{c.created_at ? new Date(c.created_at).toLocaleDateString() : "-"}</span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
+        <section aria-label="Alunos em atraso">
+          <RadarInadimplenciaActive
+            onSelectionChange={setSelecionadosRadar}
+            disableActions={writeBlockedByAcademicYear}
+            schoolId={escolaId}
+          />
         </section>
+
+        {!loadingCampanhas && campanhas.length > 0 && (
+          <section aria-label="Últimos avisos" className="rounded-xl border border-border bg-card shadow-sm">
+            <h2 className="border-b border-border px-5 py-4 text-base font-semibold text-foreground">Últimos avisos</h2>
+            <ul className="divide-y divide-border">
+              {campanhas.slice(0, 5).map((c) => (
+                <li key={c.id} className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium text-foreground">{c.nome}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {getCanalNome(c.canal)}{c.created_at ? ` · ${new Date(c.created_at).toLocaleDateString("pt-AO")}` : ""}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{ESTADO_AVISO[c.status] ?? "Em preparação"}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* MODAL NOVA CAMPANHA */}
         {mostrarCriarCampanha && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-klasse-dark/40 backdrop-blur-sm p-4">
-            <div className="bg-card rounded-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200 border border-border shadow-xl">
-              <div className="flex justify-between items-center p-5 border-b border-border bg-muted/50">
-                <h2 className="text-lg font-bold text-foreground">Nova Campanha</h2>
-                <button 
-                  onClick={() => setMostrarCriarCampanha(false)}
-                  className="text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <form onSubmit={handleCreateSubmit} className="p-5 space-y-5">
+          <ModalShell open title="Avisar encarregados" onClose={() => setMostrarCriarCampanha(false)} closeDisabled={submitting}>
+              <form onSubmit={handleCreateSubmit} className="space-y-5">
                 <div>
-                  <label className="block text-sm font-semibold text-foreground mb-1.5">Título da Campanha</label>
+                  <label className="block text-sm font-semibold text-foreground mb-1.5">Nome do aviso</label>
                   <input
                     type="text"
                     value={novaCampanha.nome}
                     onChange={(e) => setNovaCampanha({ ...novaCampanha, nome: e.target.value })}
                     className="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm outline-none transition-all focus:border-amber focus:ring-4 focus:ring-amber/20"
-                    placeholder="Ex: Cobrança Mensalidade Março"
+                    placeholder="Ex.: Propina de Março"
                     required
                   />
                 </div>
@@ -375,18 +314,18 @@ export default function SistemaCobrancas() {
                       <option value="whatsapp">WhatsApp</option>
                       <option value="sms" disabled={!selecionadosRadar.length || selecionadosRadar.some(entry=>!entry.smsTarget || !normalizeSmsGuardianPhone(entry.telefone))}>SMS</option>
                       <option value="email">Email</option>
-                      <option value="push">Push</option>
+                      <option value="push">Portal do aluno</option>
                     </select>
                   </div>
 
                   {novaCampanha.canal==="sms" ? <p className="text-sm">KLASSE: consulte a situação financeira no portal da escola.</p> : <div>
-                    <label className="block text-sm font-semibold text-foreground mb-1.5">Template</label>
+                    <label className="block text-sm font-semibold text-foreground mb-1.5">Mensagem</label>
                     <select
                       value={novaCampanha.template_id ?? ""}
                       onChange={(e) => setNovaCampanha({ ...novaCampanha, template_id: e.target.value })}
                       className="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm outline-none transition-all focus:border-amber focus:ring-4 focus:ring-amber/20"
                     >
-                      <option value="">Selecione...</option>
+                      <option value="">Seleccione</option>
                       {templates.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.nome}
@@ -396,24 +335,18 @@ export default function SistemaCobrancas() {
                   </div>}
                 </div>
 
-                {novaCampanha.canal==="sms" && <p className="text-xs text-muted-foreground">{selecionadosRadar.length} {selecionadosRadar.length === 1 ? "aluno" : "alunos"} · contactos autorizados</p>}
+                {novaCampanha.canal==="sms" && <p className="text-xs text-muted-foreground">{selecionadosRadar.length} {selecionadosRadar.length === 1 ? "aluno" : "alunos"}</p>}
                 <div className="pt-2">
                   <button
                     type="submit"
                     disabled={submitting || writeBlockedByAcademicYear}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald px-4 py-3 text-sm font-bold text-white transition-all hover:bg-emerald/90 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {submitting ? "A registar…" : novaCampanha.canal==="sms" ? "Enviar SMS" : "Criar campanha"}
+                    {submitting ? "A registar…" : novaCampanha.canal==="sms" ? "Enviar SMS" : "Enviar aviso"}
                   </button>
-                  {selecionadosRadar.length === 0 && (
-                    <p className="text-center text-xs text-rose-600 mt-2 font-medium">
-                      Aviso: Selecione alunos no radar antes de disparar.
-                    </p>
-                  )}
                 </div>
               </form>
-            </div>
-          </div>
+          </ModalShell>
         )}
       </div>
     </div>

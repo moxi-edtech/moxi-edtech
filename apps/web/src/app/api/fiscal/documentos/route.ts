@@ -3,6 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { requireFiscalAccessByCompanyOrSchool } from "@/lib/server/fiscalAccess";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
+import {
+  FISCAL_TAX_CLASSIFICATION_REQUIRED,
+  taxColumns,
+  type FiscalTaxClassification,
+} from "@/lib/fiscal/taxClassification";
 import { recordAuditServer } from "@/lib/audit";
 import {
   type PostFiscalDocumentoRequestInput,
@@ -253,6 +258,28 @@ function normalizePostInput({
     };
   }
 
+  let taxes: ReturnType<typeof taxColumns>[];
+  try {
+    taxes = input.itens.map((item) =>
+      taxColumns(
+        item.taxa_iva === undefined
+          ? null
+          : ({
+              taxaIva: item.taxa_iva,
+              exemptionCode: item.tax_exemption_code,
+              exemptionReason: item.tax_exemption_reason,
+            } as FiscalTaxClassification)
+      )
+    );
+  } catch {
+    return {
+      ok: false,
+      status: 422,
+      code: FISCAL_TAX_CLASSIFICATION_REQUIRED,
+      message: "Indique a taxa de IVA de cada item. A taxa 0% exige código e motivo de isenção.",
+    };
+  }
+
   const today = new Date().toISOString().slice(0, 10);
   return {
     ok: true,
@@ -280,7 +307,7 @@ function normalizePostInput({
         descricao: item.descricao,
         quantidade: 1,
         preco_unit: item.valor,
-        taxa_iva: 14,
+        ...taxes[index],
       })),
       metadata: {
         ...(input.metadata ?? {}),

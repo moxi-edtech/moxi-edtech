@@ -1,4 +1,5 @@
 "use client";
+import { FiscalDocumentsSection, type PortalFiscalDocument } from "@/components/aluno/FiscalDocumentsSection";
 import { PortalPullToRefresh } from "@/components/portal/ui/PortalPullToRefresh";
 
 
@@ -62,6 +63,7 @@ type ApiResponse = {
   };
   comprovativo_status?: ComprovativoStatus;
   dados_pagamento?: DadosPagamento | null;
+  documentos_fiscais?: PortalFiscalDocument[] | null;
 };
 const PORTAL_GATEWAY_ENABLED = process.env.NEXT_PUBLIC_KLASSE_PORTAL_GATEWAY_ENABLED === "true";
 const money = new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 });
@@ -105,6 +107,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
   const [resumo, setResumo] = useState<ApiResponse["resumo"] | null>(null);
   const [comprovativoStatus, setComprovativoStatus] = useState<ComprovativoStatus | null>(null);
   const [dadosPagamento, setDadosPagamento] = useState<DadosPagamento | null>(null);
+  const [documentosFiscais, setDocumentosFiscais] = useState<ApiResponse["documentos_fiscais"]>(undefined);
   const [servicos, setServicos] = useState<AlunoServicoFinanceiro[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -163,6 +166,7 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
       setResumo(json.resumo ?? null);
       setComprovativoStatus(json.comprovativo_status ?? null);
       setDadosPagamento(json.dados_pagamento ?? null);
+      setDocumentosFiscais(json.documentos_fiscais);
       setServicos(json.servicos ?? []);
       scopeReady.current = query;
       setLoadedQuery(query);
@@ -468,6 +472,8 @@ function FinanceiroScope({ studentId, onOpenDocuments }: { studentId: string | n
           )}
         </section>
       </div>
+
+      {!loading && documentosFiscais !== undefined && <FiscalDocumentsSection documents={documentosFiscais} studentId={studentId} />}
 
       <section className="min-w-0 rounded-xl border border-border bg-card p-3 sm:p-4">
         <div className="mb-4 flex items-center justify-between">

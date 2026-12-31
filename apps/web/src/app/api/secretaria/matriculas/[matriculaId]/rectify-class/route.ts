@@ -8,8 +8,58 @@ import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYear
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-const Schema = z.object({ turma_id: z.string().uuid(), motivo: z.string().trim().min(10).max(300), ano_letivo_id: z.string().uuid(), confirmar_historico: z.boolean().default(false) });
+const Schema = z.object({ turma_id: z.string().uuid(), motivo: z.string().trim().min(10).max(300), ano_letivo_id: z.string().uuid(), confirmar_historico: z.boolean().default(false), course_transfer_revision: z.string().regex(/^[a-f0-9]{32}$/).optional() });
 const roles: Role[] = ["secretaria", "admin_secretaria", "admin_secretario", "admin_financeiro", "admin", "admin_escola", "staff_admin", "diretor"];
+
+// Separate reviewed course-transfer action; the ordinary correction context
+// and its historic-evidence guard remain unchanged.
+const courseRoles: Role[] = ["diretor", "diretor_pedagogico", "admin", "admin_escola", "staff_admin", "admin_financeiro"];
+const courseBlockerMessages: Record<string,string> = {
+ ofertas_curriculares_incompletas:"As ofertas curriculares da origem ou do destino requerem verificação.",
+ outros_vinculos_academicos:"Existem actividades, ofertas ou avaliações específicas que exigem conciliação.",
+ processo_academico_em_curso:"Existe um processo académico activo. Conclua ou reveja-o antes de mudar o curso.",
+ fecho_academico_em_curso:"O fecho académico está em processamento. Aguarde a conclusão.",
+ processo_financeiro_em_curso:"Há uma pendência financeira ou pedido de pagamento em curso.",
+ historico_financeiro_protegido:"Existem mensalidades com pagamentos, documentos ou outros registos protegidos. Reveja com o Financeiro antes de mudar o curso.",
+ documento_academico_emitido:"Existe um documento académico válido que exige revisão antes da mudança de curso.",
+  destino_sem_vagas:"A turma de destino não tem vagas.",
+  historico_adicional_requer_revisao:"Há outros registos académicos que exigem revisão.",
+  pauta_oficial_ou_lote_existente:"Existe uma pauta oficial ou emissão em curso.",
+  notas_sem_vinculo_ou_sem_evidencia:"Não foi possível validar a origem das avaliações.",
+  equivalencias_ambiguas:"Há avaliações sem correspondência inequívoca.",
+  periodo_fechado_ou_invalido:"O prazo terminou. Solicite a reabertura à Direcção.",
+  matriz_destino_nao_publicada:"A matriz de destino não está publicada.",
+  matriz_origem_nao_reconciliada:"O vínculo curricular de origem necessita de revisão.",
+};
+async function courseContext() {
+  const supabase=await supabaseServerTyped<any>();
+  const {data:{user}}=await supabase.auth.getUser();
+  if(!user)return {error:NextResponse.json({ok:false,error:"Não autenticado"},{status:401})};
+  const escolaId=await resolveEscolaIdForUser(supabase,user.id);
+  if(!escolaId)return {error:NextResponse.json({ok:false,error:"Sem autorização"},{status:403})};
+  const {error}=await requireRoleInSchool({supabase,escolaId,roles:courseRoles});
+  if(error)return {error};
+  return {supabase,user,escolaId};
+}
+async function previewCourse(matriculaId:string,target:string) {
+  const ctx=await courseContext();
+  if(ctx.error)return ctx.error;
+  const {data,error}=await ctx.supabase.rpc("preview_course_transfer_v1",{p_escola_id:ctx.escolaId,p_matricula_id:matriculaId,p_turma_destino_id:target});
+  if(error)return NextResponse.json({ok:false,error:error.code==="42501"?"Sem autorização para a mudança de curso.":error.message},{status:error.code==="42501"?403:409});
+  if(!data || data.matricula_id!==matriculaId || data.turma_destino_id!==target || !Array.isArray(data.blockers)||!Array.isArray(data.grades)||typeof data.revision!=="string")
+    return NextResponse.json({ok:false,error:"Prévia indisponível. Tente novamente."},{status:409});
+  return NextResponse.json({
+    allow:data.blockers.length===0,
+    blockers:data.blockers.map((x:string)=>courseBlockerMessages[x]??"A alteração requer revisão."),
+    avisos:["As notas equivalentes mantêm o valor original. As restantes ficam no histórico; as mensalidades não serão duplicadas."],
+    requer_confirmacao_historico:true,requer_conciliacao_academica:true,
+    lotada:data.blockers.includes('destino_sem_vagas'),vagas_restantes:data.vagas_restantes,mudanca_turno:data.mudanca_turno,
+    financeiro:{altera_valor:false,valor_antigo:0,valor_novo:0,diferenca:0,mensagem:'Os títulos serão preservados; qualquer alteração de valores impede a operação.'},
+    course_reconciliation:{revision:data.revision,session_id:data.session_id,equivalent_count:data.equivalent_count,history_only_count:data.history_only_count,
+      finance_count:data.finance_count,conclusions_count:data.conclusions_count,
+      grades:data.grades.map((g:any)=>({discipline_name:g.discipline_name,component:g.component,disposition:g.disposition}))},
+  },{headers:{"Cache-Control":"private, no-store"}});
+}
 
 async function context(matriculaId: string) {
   const supabase = await supabaseServerTyped<any>();
@@ -85,6 +135,12 @@ export async function GET(request:Request,{params}:{params:Promise<{matriculaId:
   const { matriculaId } = await params;
   if (!z.string().uuid().safeParse(matriculaId).success)
     return NextResponse.json({ok:false,error:"Matrícula inválida."},{status:400});
+  const search=new URL(request.url).searchParams;
+  if(search.get("reconcile_course")==="1"){
+    const target=search.get("target_turma_id");
+    if(!z.string().uuid().safeParse(target).success)return NextResponse.json({ok:false,error:"Turma inválida."},{status:400});
+    return previewCourse(matriculaId,target!);
+  }
   const ctx = await context(matriculaId);
   if (ctx.error) return ctx.error;
   const { supabase, matricula, escolaId } = ctx;
@@ -121,6 +177,18 @@ export async function GET(request:Request,{params}:{params:Promise<{matriculaId:
 export async function PUT(request:Request,{params}:{params:Promise<{matriculaId:string}>}) {
  try { const {matriculaId}=await params; const parsed=Schema.safeParse(await request.json());
  if(!parsed.success)return NextResponse.json({ok:false,error:parsed.error.issues[0]?.message},{status:400});
+ if(parsed.data.course_transfer_revision){
+   if(!parsed.data.confirmar_historico)return NextResponse.json({ok:false,error:"Confirme a preservação das notas e mensalidades."},{status:409});
+   const course=await courseContext();if(course.error)return course.error;
+   const year=await resolveAcademicYearContext(course.supabase,{userId:course.user!.id,requestedAcademicYearId:parsed.data.ano_letivo_id,operation:"WRITE"});
+   if(year.escolaId!==course.escolaId)return NextResponse.json({ok:false,error:"Sem autorização"},{status:403});
+   const {data,error}=await course.supabase.rpc("reconcile_course_transfer_v1",{
+     p_escola_id:course.escolaId,p_matricula_id:matriculaId,p_turma_destino_id:parsed.data.turma_id,
+     p_revision:parsed.data.course_transfer_revision,p_motivo:parsed.data.motivo});
+   if(error)return NextResponse.json({ok:false,code:error.code,error:error.code==="42501"?"Sem autorização para a mudança de curso.":error.message},{status:error.code==="42501"?403:409});
+   if(!data?.ok||data.matricula_id!==matriculaId||data.turma_destino_id!==parsed.data.turma_id)return NextResponse.json({ok:false,error:"Resultado não confirmado."},{status:409});
+   return NextResponse.json(data,{headers:{"Cache-Control":"private, no-store"}});
+ }
  const ctx=await context(matriculaId);if(ctx.error)return ctx.error;
  if (!ctx.matricula || !ctx.matricula.session_id || ctx.matricula.session_id !== parsed.data.ano_letivo_id) {
    return NextResponse.json({ok:false,code:"ENROLLMENT_STALE",error:"A sessão da matrícula mudou; atualize a situação."},{status:409});

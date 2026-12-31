@@ -62,10 +62,13 @@ async function main() {
   process.chdir(process.argv[2])
   const pdf = await renderPautaGeralPdf(payloadGeral(60))
   const parsed = await PDFDocument.load(pdf)
-  assert.equal(parsed.getPageCount(), 4)
+  assert.equal(parsed.getPageCount(), 2)
+  const dense = await PDFDocument.load(await renderPautaGeralPdf(payloadGeral(56)))
+  assert.equal(dense.getPageCount(), 1)
+  assert.deepEqual(dense.getPage(0).getSize(), { width: 841.89, height: 595.28 })
   for (const page of parsed.getPages()) {
-    assert.ok(Math.abs(page.getWidth() - 1190.55) < 1)
-    assert.ok(Math.abs(page.getHeight() - 841.89) < 1)
+    assert.ok(Math.abs(page.getWidth() - 841.89) < 1)
+    assert.ok(Math.abs(page.getHeight() - 595.28) < 1)
   }
   const manifest = JSON.stringify({ synthetic: true, files: [
     { name: 'turma.pdf', sha256: createHash('sha256').update(pdf).digest('hex') },
@@ -78,6 +81,6 @@ async function main() {
   zip.append(Buffer.from(pdf), { name: 'turma.pdf' })
   zip.append(manifest, { name: 'manifest.json' })
   await Promise.all([finished(output), zip.finalize()])
-  console.log('Rendered 60 × 14 (mixed MAC/NPT + MAC/NPP/NPT) on 4 A3 pages and archived with SHA-256 manifest')
+  console.log('Rendered 60 × 14 (mixed MAC/NPT + MAC/NPP/NPT) on 2 A4 landscape pages (56 × 14 fits one A4) and archived with SHA-256 manifest')
 }
 main().catch((err) => { console.error(err); process.exitCode = 1 })

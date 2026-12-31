@@ -3,6 +3,7 @@ import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { requireRoleInSchool } from "@/lib/authz";
 import { applyKf2ListInvariants } from "@/lib/kf2";
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
+import { limparPesquisa } from "@/lib/financeiro/pesquisa-pagamentos";
 import { todayLuanda } from "@/lib/secretaria/expediente";
 import {
   AcademicYearContextError,
@@ -11,8 +12,8 @@ import {
 
 export const dynamic = "force-dynamic";
 
-// Alunos por consulta, da maior dívida para a menor. Com até 11 propinas cada, cabe numa resposta.
-const MAX_ALUNOS = 80;
+// Alunos por página, da maior dívida para a menor.
+const ALUNOS_POR_PAGINA = 50;
 
 function parseMonthRange(monthRef: string) {
   const match = monthRef.match(/^(\d{4})-(\d{2})$/);
@@ -52,6 +53,11 @@ export async function GET(req: Request) {
     const mesRef = searchParams.get("mes_ref");
     const turmaId = searchParams.get("turma_id");
     const classeId = searchParams.get("classe_id");
+    const pesquisa = limparPesquisa(searchParams.get("q"));
+    const inicio = Number(searchParams.get("inicio") ?? 0);
+    if (!Number.isSafeInteger(inicio) || inicio < 0) {
+      return NextResponse.json({ ok: false, error: "Parâmetros inválidos" }, { status: 400 });
+    }
     const context = await resolveAcademicYearContext(s as any, {
       userId: user.id,
       requestedAcademicYearId,
@@ -81,6 +87,8 @@ export async function GET(req: Request) {
     // letivo é aplicado abaixo; não usamos uma lista gigante de IDs de mensalidade,
     // que pode ultrapassar o limite da URL do PostgREST e resultar em 400.
     let propinasDoAno: Set<string> | null = null;
+    let totalAlunos: number | null = null;
+    let proximo: number | null = null;
     let query = s
       .from("vw_radar_inadimplencia")
       .select(
@@ -116,16 +124,36 @@ export async function GET(req: Request) {
         tieBreakerColumn: "mensalidade_id",
       });
     } else {
-      const { data: devedores, error: devedoresError } = await (s as any)
+      let porEncarregado: string[] = [];
+      if (pesquisa) {
+        const { data: encarregados, error: encarregadosError } = await s
+          .from("vw_radar_inadimplencia")
+          .select("aluno_id")
+          .eq("escola_id", escolaId)
+          .ilike("responsavel", `%${pesquisa}%`)
+          .order("aluno_id")
+          .limit(500);
+        if (encarregadosError) throw encarregadosError;
+        porEncarregado = [...new Set((encarregados ?? []).flatMap((row) => row.aluno_id ?? []))].slice(0, ALUNOS_POR_PAGINA);
+      }
+      let lista = (s as any)
         .from("vw_financeiro_inadimplencia_top_ano")
-        .select("aluno_id")
+        .select("aluno_id", { count: "exact" })
         .eq("escola_id", escolaId)
-        .eq("ano_letivo_id", context.anoLetivoId)
+        .eq("ano_letivo_id", context.anoLetivoId);
+      if (pesquisa) {
+        lista = porEncarregado.length
+          ? lista.or(`aluno_nome.ilike.%${pesquisa}%,aluno_id.in.(${porEncarregado.join(",")})`)
+          : lista.ilike("aluno_nome", `%${pesquisa}%`);
+      }
+      const { data: devedores, error: devedoresError, count } = await lista
         .order("valor_em_atraso", { ascending: false })
         .order("aluno_id")
-        .limit(MAX_ALUNOS);
+        .range(inicio, inicio + ALUNOS_POR_PAGINA - 1);
       if (devedoresError) throw devedoresError;
       const alunos = (devedores ?? []).map((row: any) => row.aluno_id as string);
+      totalAlunos = count ?? null;
+      proximo = totalAlunos !== null && inicio + alunos.length < totalAlunos && alunos.length > 0 ? inicio + alunos.length : null;
       // O ano da propina é o da matrícula, como no painel: há propinas que vencem antes de o ano começar.
       const { data: propinas, error: propinasError } = await s
         .from("mensalidades")
@@ -349,6 +377,8 @@ export async function GET(req: Request) {
         fim: monthRange?.end ?? academicYearRow.data_fim,
       },
       items: ordered,
+      total_alunos: totalAlunos,
+      proximo,
     });
   } catch (err) {
     if (err instanceof AcademicYearContextError) {

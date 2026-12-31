@@ -49,10 +49,22 @@ export function documentRpcError(error:{code?:string}|null|undefined):never{
  throw new PedagogicalDocumentError(code==="42501"?403:code==="22023"?400:code==="23505"||code==="23514"||code==="55000"?409:503,
   code==="42501"?"Sem competência ou âmbito para este documento.":code==="55000"?"O documento ainda não está disponível.":"Não foi possível confirmar a operação de documentos.");
 }
+/** Enable the emergency browser-driven transport only after its exact database
+ * contract exists. Legacy environments continue using the original dispatch. */
+export async function directQuarterlyTransportAvailable(schoolId:string,jobId:string){
+ const {curricularSelectionEnabled}=await import("@/lib/academico/matricula-curricular");
+ if(!curricularSelectionEnabled())return false;
+ const {supabaseServerRole}=await import("@/lib/supabaseServerRole");
+ const {error}=await supabaseServerRole<any>().rpc("pautas_lote_http_mode_v1",{p_job:jobId,p_school:schoolId});
+ if(error?.code==="PGRST202")return false;
+ if(error)throw new PedagogicalDocumentError(503,"Não foi possível confirmar o processamento de documentos.");
+ return true;
+}
 export async function dispatchPedagogicalDocuments(db:SupabaseClient<any>,schoolId:string,actorId:string,result:unknown){
  const parsed=reservation.safeParse(result);
  if(!parsed.success)throw new PedagogicalDocumentError(503,"A reserva de documentos devolveu um contrato inválido.");
  const job=parsed.data;
+ if(job.dispatch && job.tipo==="trimestral" && await directQuarterlyTransportAvailable(schoolId,job.job_id)) return {...job,direct_process:true as const};
  if(job.dispatch){
   const {data:{session}}=await db.auth.getSession();
   if(!session?.access_token)throw new PedagogicalDocumentError(401,"A sessão de emissão expirou.");
@@ -61,5 +73,5 @@ export async function dispatchPedagogicalDocuments(db:SupabaseClient<any>,school
    turma_ids:job.turma_ids,tipo:job.tipo,documento_tipo:job.documento_tipo,periodo_letivo_id:job.periodo_letivo_id,
   }});
  }
- return job;
+ return {...job,direct_process:false as const};
 }

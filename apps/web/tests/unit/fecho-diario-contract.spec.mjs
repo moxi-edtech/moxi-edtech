@@ -151,18 +151,18 @@ test("daily-close shortcut is inside quick actions and modal uses a non-translat
 
 test("operations quick actions mount canonical receipts and timetable workspaces only in wide modals",()=>{
  const quick=src("components/layout/escola-admin/QuickActionsSection.tsx");
- const timetable=src("components/escola/horarios/HorarioEditor.tsx");
+ const timetable=src("components/institutional-access/DirectorTimetableModalWorkspace.tsx");
  const receipts=src("components/financeiro/FilaValidacaoPagamentos.tsx");
  assert.match(quick,/key: "recebimentos",\s*label: "Recebimentos",\s*opensModal: true/);
  assert.match(quick,/key: "horarios",\s*label: "Quadro de Horários",\s*opensModal: true/);
  assert.match(quick,/onClick=\{action.opensModal \? \(\) => launchAction\(action\) : undefined\}/);
  assert.match(quick,/<ModalShell open=\{Boolean\(operationalModal\)\} size="wide"/);
  assert.match(quick,/<RecebimentosWorkspace key=\{escolaId\} escolaId=\{escolaId\} closeGuardRef=\{closeGuardRef\}/);
- assert.match(quick,/<HorarioDataProvider key=\{escolaId\} escolaId=\{escolaId\}><HorarioWorkspace escolaId=\{escolaId\} dashboardModal closeGuardRef=\{closeGuardRef\}/);
+ assert.match(quick,/activeAction\?\.key === "horarios" && <ScopedHorarioWorkspace key=\{escolaId\} escolaId=\{escolaId\} closeGuardRef=\{closeGuardRef\}/);
  assert.match(quick,/if \(closeGuardRef.current\?\.\(\)\)/);
- assert.match(timetable,/if \(embedded \|\| dashboardModal\) return;/);
- assert.match(timetable,/if \(embedded && nextTurmaId === null\) \{ onClose\?\.\(\); return; \}/);
- assert.match(timetable,/closeGuardRef.current = \(\) => Boolean\(turmaId \|\| showWizard/);
+ assert.match(timetable,/if\(guard\.current\?\.\(\)\)\{setCloseWarning\(true\);return;\}/);
+ assert.match(timetable,/if\(next===null&&onClose\)\{onClose\(\);return;\}/);
+ assert.match(timetable,/guard\.current=\(\)=>setupBusy;/);
  assert.match(receipts,/closeGuardRef.current = \(\) => decisionLock.current \|\| Boolean\(approvalTarget\)/);
  assert.match(receipts,/if \(!pagamento \|\| decisionLock.current\) return;/);
  assert.match(receipts,/finally \{\s*decisionLock.current = false;/);
@@ -222,8 +222,10 @@ test("finance dashboard takes users directly to the authorised daily cash view",
  const dashboard=src("app/escola/[id]/(portal)/financeiro/page.tsx");
  const route=src("app/escola/[id]/(portal)/financeiro/fecho-diario/page.tsx");
  const ui=src("components/secretaria/ExpedienteWorkspace.tsx");
- assert.match(dashboard,/actions=\{\s*escolaId \?/);
- assert.match(dashboard,/href=\{\x60\/escola\/\$\{encodeURIComponent\(escolaParam\)\}\/financeiro\/fecho-diario\x60\}[\s\S]*?> Conferir caixa/);
+ const painel=src("components/financeiro/FinanceiroDashboard.tsx");
+ assert.match(dashboard,/<FinanceiroDashboard/);
+ assert.match(painel,/value="Por declarar"[^\n]*abre\("fecho-diario"\)/);
+ assert.match(painel,/<ExpedienteDashboardCard escolaId=\{escolaId\} portal="financeiro"/);
  assert.match(route,/const access=await expedienteAccess\(id\);\s*if\(!access.ok\)redirect\("\/redirect"\)/);
  assert.match(route,/portal="financeiro"/);
  assert.match(ui,/portal==="secretaria"\?"detail":"cash"/);

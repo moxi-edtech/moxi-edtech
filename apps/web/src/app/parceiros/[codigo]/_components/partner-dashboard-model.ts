@@ -278,8 +278,8 @@ export const PARTNER_CONTEXTUAL_POPS: PartnerPopGuide[] = [
   {
     id: "p2-politicas-financeiras",
     phase: "financeiro",
-    title: "Políticas financeiras",
-    summary: "Configurar cobrança, restrição automática e parâmetros financeiros da escola.",
+    title: "Descontos e atrasos",
+    summary: "Definir multa, juros, bloqueio do portal e desconto para irmãos.",
     href: "/crm/pops/parceiro/guias-admin/p2-configuracoes-financeiras.html",
     code: "POP-P2-01",
     status: "actual",
@@ -287,7 +287,7 @@ export const PARTNER_CONTEXTUAL_POPS: PartnerPopGuide[] = [
   {
     id: "p2-mensalidades",
     phase: "financeiro",
-    title: "Mensalidades e emolumentos",
+    title: "Taxas e propinas",
     summary: "Configurar propinas, matrícula, serviços e documentos cobráveis.",
     href: "/crm/pops/parceiro/guias-admin/p2-mensalidades-emolumentos.html",
     code: "POP-P2-02",

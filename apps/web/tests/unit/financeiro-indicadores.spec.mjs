@@ -1,30 +1,34 @@
-// Contrato das leituras. A soma do dia está em supabase/ops/tests/financeiro_caixa_dia.sql.
+// Contrato das leituras de atrasos e saldos.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 
-const src = (p) => readFileSync(new URL(`../../src/${p}`, import.meta.url), 'utf8');
-const rotas = ['dashboard/resumo', 'dashboard/saldo-consolidado', 'inadimplencia/top', 'pagamentos/recentes'].map((p) => src(`app/api/financeiro/${p}/route.ts`));
-const painel = src('app/escola/[id]/(portal)/financeiro/page.tsx');
+const url = (p) => new URL(`../../src/${p}`, import.meta.url);
+const src = (p) => readFileSync(url(p), 'utf8');
 
-test('indicadores não descarregam movimentos nem propinas para somar', () => {
-  for (const rota of rotas) {
-    assert.doesNotMatch(rota, /from\("(financeiro_ledger|mensalidades|matriculas|pagamentos)"\)/);
-    assert.match(rota, /acessoLeituraFinanceira\(request\)/);
+test('os indicadores têm uma só fonte: as rotas antigas do painel não voltam', () => {
+  for (const rota of ['dashboard/resumo', 'inadimplencia/top', 'pagamentos/recentes']) {
+    assert.equal(existsSync(url(`app/api/financeiro/${rota}/route.ts`)), false, rota);
   }
-  assert.doesNotMatch(painel, /pagamentosRecentes\.reduce|atrasos\.length \|\| null/);
+  const saldo = src('app/api/financeiro/dashboard/saldo-consolidado/route.ts');
+  assert.match(saldo, /acessoLeituraFinanceira\(request\)/);
+  assert.doesNotMatch(saldo, /from\("(financeiro_ledger|mensalidades|matriculas|pagamentos)"\)/);
 });
 
-test('falha de leitura nunca vira zero', () => {
-  assert.doesNotMatch(painel, /fallback/);
-  assert.match(painel, /n == null \? INDISPONIVEL/);
+test('falha de leitura nunca vira lista vazia', () => {
   assert.doesNotMatch(src('app/api/financeiro/relatorios/pagamentos-status/route.ts'), /retornado vazio/);
+  const radar = src('app/api/financeiro/radar/route.ts');
+  assert.match(radar, /if \(roleError\) return roleError;/);
+  assert.match(radar, /if \(devedoresError\) throw devedoresError;/);
 });
 
-test('atrasos contam alunos e não a lista curta; pendentes não são descontos', () => {
-  assert.match(painel, /badge: resumo\?\.alunos_inadimplentes/);
-  assert.doesNotMatch(painel, /Descontos \/ Pendências/);
-  const radar = src('app/financeiro/_components/RadarInadimplenciaActive.tsx');
-  assert.match(radar, /\/api\/financeiro\/dashboard\/resumo/);
-  assert.doesNotMatch(radar, /dados\.reduce/);
+test('avisos de cobrança chegam a todos os alunos em atraso, por páginas de 50', () => {
+  const rota = src('app/api/financeiro/radar/route.ts');
+  assert.match(rota, /const ALUNOS_POR_PAGINA = 50;/);
+  assert.match(rota, /count: "exact"/);
+  assert.match(rota, /\.order\("valor_em_atraso", \{ ascending: false \}\)\s*\.order\("aluno_id"\)\s*\.range\(/);
+  assert.match(rota, /limparPesquisa\(searchParams\.get\("q"\)\)/);
+  const ecra = src('app/financeiro/_components/RadarInadimplenciaActive.tsx');
+  assert.match(ecra, /buscarMais\(\{ q: termo \}/);
+  assert.match(ecra, /Ver mais/);
 });

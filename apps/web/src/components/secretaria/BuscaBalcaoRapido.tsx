@@ -1,85 +1,38 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useDebounce } from "@/hooks/useDebounce";
+import { useRef, useState } from "react";
+import { usePesquisaAlunos } from "@/hooks/usePesquisaAlunos";
 import { BalcaoWorkspace } from "@/components/secretaria/BalcaoWorkspace";
-import { OmniSearchInput } from "@/components/secretaria/OmniSearchInput";
+import { OmniSearchInput, type OmniSearchAluno } from "@/components/secretaria/OmniSearchInput";
 import type { BalcaoActionId } from "@/lib/balcao/action-registry";
-
-type AlunoResult = {
-  id: string;
-  aluno_id?: string | null;
-  nome?: string | null;
-  bi_numero?: string | null;
-  telefone_responsavel?: string | null;
-  numero_processo?: string | null;
-  turma_atual?: string | null;
-  total_em_atraso?: number | null;
-};
 
 export function BuscaBalcaoRapido({
   escolaId,
   initialAction = "desk",
   inline = false,
+  area,
+  userScope,
   onSuccess,
 }: {
   escolaId: string | null;
   initialAction?: BalcaoActionId;
   inline?: boolean;
+  area?: "financeiro";
+  /** Quem está a atender; com ele, mudar de separador não perde o que está seleccionado. */
+  userScope?: string | null;
   onSuccess?: () => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [resultados, setResultados] = useState<AlunoResult[]>([]);
-  const [carregando, setCarregando] = useState(false);
+  const { query, setQuery, results, loading, error, limpar, repetir } = usePesquisaAlunos(escolaId);
   const [mostrarResultados, setMostrarResultados] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const [alunoSelecionado, setAlunoSelecionado] = useState<AlunoResult | null>(null);
+  const [alunoSelecionado, setAlunoSelecionado] = useState<OmniSearchAluno | null>(null);
   const [workspaceVisible, setWorkspaceVisible] = useState(false);
-  const debouncedQuery = useDebounce(query.trim(), 300);
   const idleInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    let active = true;
-
-    const load = async () => {
-      if (!debouncedQuery || debouncedQuery.length < 2) {
-        if (active) {
-          setResultados([]);
-          setCarregando(false);
-        }
-        return;
-      }
-
-      setCarregando(true);
-      try {
-        const params = new URLSearchParams({ query: debouncedQuery });
-        const res = await fetch(`/api/secretaria/balcao/alunos/search?${params.toString()}`, {
-          cache: "no-store",
-        });
-        const data = await res.json().catch(() => ({}));
-        const rows = (data.alunos || []) as AlunoResult[];
-        if (active) setResultados(rows);
-      } catch (error) {
-        if (active) setResultados([]);
-        console.error("Erro na busca:", error);
-      } finally {
-        if (active) setCarregando(false);
-      }
-    };
-
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [debouncedQuery]);
-
-  const results = useMemo(() => resultados.slice(0, 20), [resultados]);
-
-  const handleSelect = (aluno: AlunoResult) => {
+  const handleSelect = (aluno: OmniSearchAluno) => {
     setAlunoSelecionado(aluno);
     setWorkspaceVisible(true);
-    setQuery("");
-    setResultados([]);
+    limpar();
     setMostrarResultados(false);
     setActiveIndex(-1);
   };
@@ -87,8 +40,7 @@ export function BuscaBalcaoRapido({
   const handleCloseWorkspace = () => {
     setWorkspaceVisible(false);
     setAlunoSelecionado(null);
-    setQuery("");
-    setResultados([]);
+    limpar();
     setActiveIndex(-1);
     window.setTimeout(() => idleInputRef.current?.focus(), 0);
   };
@@ -102,7 +54,9 @@ export function BuscaBalcaoRapido({
           query={query}
           setQuery={setQuery}
           results={results}
-          loading={carregando}
+          loading={loading}
+          error={error}
+          onRetry={repetir}
           onSelect={handleSelect}
           open={mostrarResultados}
           setOpen={setMostrarResultados}
@@ -131,6 +85,8 @@ export function BuscaBalcaoRapido({
             label: alunoSelecionado.nome || "Aluno",
           }}
           actionId={initialAction}
+          area={area}
+          userScope={userScope}
           onClose={handleCloseWorkspace}
           onSuccess={onSuccess}
         />

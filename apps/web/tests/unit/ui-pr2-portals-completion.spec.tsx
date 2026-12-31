@@ -1,6 +1,6 @@
 import * as React from "react";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProfessorIntervencoesSkeleton, ProfessorAtividadeDetalheSkeleton } from "../../src/components/professor/ProfessorLoadingSkeletons";
@@ -67,10 +67,11 @@ test("financial workspace uses a single class-first pricing experience", () => {
   assert.match(pricing, /<CalendarioCobrancaClient/);
   const reprice = code("components/financeiro/ReaplicarPrecoModal.tsx");
   assert.match(reprice, /token:preview\?\.token/);
-  const policy = code("app/escola/[id]/(portal)/admin/configuracoes/financeiro/page.tsx");
-  assert.match(policy, /Descontos e famílias/);
-  assert.match(policy, /Atrasos e acesso/);
-  assert.match(policy, /saveDisabled=\{saving \|\| loading \|\| !!loadError/);
+  const policy = code("components/financeiro/DescontosAtrasosClient.tsx");
+  assert.match(policy, /Desconto para irmãos/);
+  assert.match(policy, /Bloquear o portal do aluno/);
+  assert.match(policy, /disabled=\{saving \|\| !dirty \|\| !valid \|\| !policyConfirmed\}/);
+  assert.match(policy, /if \(loadError\) return/);
   const policyRoute = code("app/api/escola/[id]/admin/configuracoes/financeiro/route.ts");
   assert.doesNotMatch(policyRoute, /valor_mensalidade:\s*0/);
   assert.doesNotMatch(policyRoute, /valor_matricula:\s*0/);
@@ -104,11 +105,9 @@ test("pricing and catalogue share a canonical workspace; old routes redirect",()
  const workspace=code("app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx");
  assert.match(workspace,/<CatalogoTaxasClient/);
  assert.match(workspace,/canManageCatalog/);
- for(const portal of ["admin","operacoes"]){
-  const alias=code("app/escola/[id]/(portal)/"+portal+"/configuracoes/mensalidades/page.tsx");
-  assert.match(alias,/redirect\(/);assert.match(alias,/financeiro\/tabelas-mensalidade/);
-  assert.doesNotMatch(alias,/PrecosClient/);
- }
+ assert.match(workspace,/<DescontosAtrasosClient/);
+ for(const path of ["admin/configuracoes/financeiro","operacoes/configuracoes/financeiro","admin/configuracoes/mensalidades","operacoes/configuracoes/mensalidades","financeiro/configuracoes/precos"])
+  assert.equal(existsSync(new URL("../../src/app/escola/[id]/(portal)/"+path+"/page.tsx",import.meta.url)),false,path);
  const catalog=code("components/financeiro/CatalogoTaxasClient.tsx");
  assert.doesNotMatch(catalog,/Math\.max\(0, Number/);
  assert.match(catalog,/failed\.push/);

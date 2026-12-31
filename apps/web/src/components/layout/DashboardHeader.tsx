@@ -30,7 +30,7 @@ export function DashboardHeader({
     <div className="space-y-2">
       {/* Breadcrumbs */}
       {breadcrumbs && breadcrumbs.length > 0 && (
-        <nav className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
+        <nav className="klasse-dashboard-breadcrumbs flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
           {breadcrumbs.map((bc, idx) => (
             <span key={idx} className="flex items-center gap-1">
               {bc.href ? (

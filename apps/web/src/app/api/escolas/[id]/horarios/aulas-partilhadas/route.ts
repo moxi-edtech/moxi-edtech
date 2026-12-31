@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { sharedLessonAdoptionReceipt, sharedLessonAdoptionRequestSchema, verifiedAdoptionPreview, sharedLessonCancelSeparationReceipt, sharedLessonCancelSeparationSchema, sharedLessonReadMatchesOrigin, sharedLessonReadReceiptSchema, sharedLessonReadSchema, sharedLessonReceiptSchema, sharedLessonRpcArgs, sharedLessonWriteFailure, sharedLessonWriteSchema } from "@/lib/horarios/shared-lesson-write";
 import { matchSharedLessonSeparationPreview, sharedLessonSeparationPreviewQuery } from "@/lib/horarios/shared-lesson-separation-preview";
+import { jointDraftReceiptSchema, jointDraftRequestSchema, jointDraftRpc, jointDraftStateSchema } from "@/lib/horarios/shared-lesson-draft";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 
@@ -20,6 +21,19 @@ export async function GET(request: Request, context: {params: Promise<{id:string
     const school = await resolveEscolaIdForUser(db,auth.data.user.id,id,id);
     if (!school) return fail(403,"SHARED_LESSON_FORBIDDEN","Sem permissão para aceder a esta escola.");
     const params = new URL(request.url).searchParams;
+    if (params.get("acao") === "rascunho") {
+      const turma = params.get("turma_id") ?? "", year = params.get("ano_letivo_id") ?? "";
+      const isUuid = (value: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+      if (!isUuid(turma) || !isUuid(year)) return fail(400,"SHARED_LESSON_INVALID","Escolha a turma.");
+      const {data,error}=await db.rpc("pedagogical_shared_lesson_draft_read_v1",{p_school:school,p_year:year,p_turma:turma});
+      if (error) {
+        const failure=sharedLessonWriteFailure(error.code,error.message);
+        return fail(failure.status,failure.code,failure.status>=500?"Não foi possível consultar as turmas juntas.":failure.error);
+      }
+      const state=jointDraftStateSchema.safeParse(data);
+      if (!state.success) return fail(502,"SHARED_LESSON_UNCONFIRMED","Não foi possível consultar as turmas juntas.");
+      return NextResponse.json({ok:true,data:state.data},{headers});
+    }
     if (params.get("acao") === "prever_separacao") {
       const parsed = sharedLessonSeparationPreviewQuery.safeParse({
         ano_letivo_id:params.get("ano_letivo_id"),grupo_id:params.get("grupo_id"),
@@ -125,6 +139,26 @@ export async function POST(request: Request, context: {params: Promise<{id:strin
       if (!receipt)
         return fail(409,"SHARED_LESSON_UNCONFIRMED","Não foi possível confirmar o cancelamento. Reabra o quadro para verificar o estado.");
       return NextResponse.json({ok:true,data:receipt},{headers});
+    }
+
+    if (input && typeof input === "object" && "acao" in input && String(input.acao).startsWith("rascunho_")) {
+      const parsed = jointDraftRequestSchema.safeParse(input);
+      if (!parsed.success) return fail(400,"SHARED_LESSON_INVALID","Reveja as turmas e a sala.");
+      const body = parsed.data;
+      if (body.expected_school_id !== school || body.expected_actor_id !== auth.data.user.id)
+        return fail(409,"SHARED_LESSON_CONTEXT_CHANGED","A escola ou a sessão mudou. Reabra o quadro.");
+      // Todas as turmas ficam guardadas, ou nenhuma: uma só transacção.
+      const call = jointDraftRpc(school,body);
+      const { data, error } = await db.rpc(call.name,call.args);
+      if (error) {
+        const failure = sharedLessonWriteFailure(error.code,error.message);
+        if (failure.status >= 500) console.error("shared lesson draft", {code:error.code});
+        return fail(failure.status,failure.code,failure.code==="SHARED_LESSON_CONFLICT"
+          ?(body.acao==="rascunho_publicar"?"Nada foi publicado. O professor ou a sala já está ocupado noutra turma a uma destas horas.":"Nada foi alterado. O horário de uma destas turmas não permite esta aula."):failure.error);
+      }
+      const receipt = jointDraftReceiptSchema.safeParse(data);
+      if (!receipt.success) return fail(502,"SHARED_LESSON_UNCONFIRMED","Não foi possível confirmar. Reabra o quadro antes de repetir.");
+      return NextResponse.json({ok:true,data:receipt.data},{headers});
     }
 
     const parsed = sharedLessonWriteSchema.safeParse(input);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial} from "./homologacao_qa.mjs";
+import {certifyFinanceTables,financeKey,FINANCE_TABLE_ROLES,APP,AUTH,DB,SCHOOLS,ROLES,CLASS_FIXTURES,parseAccounts,validateContext,requestDecision,safeHeaders,landingMatches,assertRoster,assertGradeSummary,assertJointProposal,assertDirectoryPage,certifyClassDirectory,assertAssignmentRead,denial,jointSlotRequestKind,jointSlotBrowserError,withQaPage,directoryLinkSelector,qaReadRoute,activateDirectoryCards,jointSlotEnabled,consolidatedJointSlotCandidate,usesDirectorTimetableHost,blockedOpeningPageAction} from "./homologacao_qa.mjs";
 const id=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 function fixture(){
  let n=0;
@@ -36,6 +36,12 @@ test("reject execution outside exact protected staging context or with deploymen
  STAGE_HEAD:"a".repeat(40),STAGE_APP_VERSION:id(90),STAGE_AUTH_VERSION:id(91),
  KLASSE_QA_ACCOUNTS_JSON:JSON.stringify(fixture()),KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID:"fake",KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET:"fake"};
  assert.ok(validateContext(good));
+ assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"887"}));
+ assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"896"}));
+ assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"910"}));
+ assert.ok(validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"917"}));
+ assert.throws(()=>validateContext({...good,KLASSE_QA_JOINT_SLOT:"true",STAGE_PR:"789"}),/JOINT_SLOT_WRONG_CANDIDATE/);
+ assert.throws(()=>validateContext({...good,KLASSE_QA_JOINT_SLOT:"true"}),/JOINT_SLOT_WRONG_CANDIDATE/);
  for(const modified of [{GITHUB_REF:"refs/heads/test"},{GITHUB_EVENT_NAME:"pull_request"},{KLASSE_CF_TARGET:"production"},{STAGE_APP_VERSION:"latest"},{STAGE_CF_API_TOKEN:"fake"},
   {SUPABASE_SERVICE_ROLE_KEY:"fake"},{KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET:""}])assert.throws(()=>validateContext({...good,...modified}));
 });
@@ -200,4 +206,75 @@ test("an empty table is reported as not proven and never as a pass",async()=>{
  const {results,failed}=await financeRun(correct,{payments:false});
  assert.deepEqual(failed,[]);
  assert.deepEqual(results.filter(r=>r[1].startsWith("pagamentos")).map(r=>r[1]),["pagamentos-readable"]);
+});
+
+test("joint preview distinguishes a page server action from a timetable API write without authorizing either",()=>{
+ const page=APP+"/escola/klasse-homologacao-alfa/horarios/quadro";
+ const api=APP+"/api/escolas/"+SCHOOLS.alfa.school_id+"/horarios/quadro";
+ assert.deepEqual(jointSlotRequestKind(page,"POST"),{kind:"page",route:"quadro"});
+ assert.deepEqual(jointSlotRequestKind(api,"POST"),{kind:"api",route:"quadro"});
+ assert.equal(jointSlotRequestKind(api,"GET"),null);
+ assert.equal(jointSlotRequestKind("https://elsewhere.invalid/horarios/quadro","POST"),null);
+ assert.equal(requestDecision(page,"POST"),"deny");
+ assert.equal(requestDecision(api,"POST"),"deny");
+ assert.equal(jointSlotBrowserError("Minified React error #418; private URL"),"REACT_418");
+ assert.equal(jointSlotBrowserError("Cannot read properties of undefined"),"TYPE_ERROR");
+ assert.equal(jointSlotBrowserError("arbitrary secret"),"OTHER");
+});
+
+test("each measured UI operation closes its page on success and failure, preserving its browser context",async()=>{
+ const events=[];
+ const context={newPage:async()=>{events.push("new");return {close:async()=>events.push("close")};}};
+ const pause=async()=>events.push("drain");
+ assert.equal(await withQaPage(context,async()=>{events.push("read");return 42;},pause),42);
+ await assert.rejects(withQaPage(context,async()=>{events.push("error");throw Error("test failure");},pause),/test failure/);
+ assert.deepEqual(events,["new","read","close","drain","new","error","close","drain"]);
+});
+
+test("directory uses exact fixture identity; read diagnostics expose fixed endpoint categories only",()=>{
+ assert.equal(directoryLinkSelector(id(1)), 'a[aria-label^="Consultar "][href$="/'+id(1)+'"]');
+ assert.equal(directoryLinkSelector(id(1),"diretor"),'a[aria-label^="Consultar "][href*="turma='+id(1)+'"]');
+ assert.equal(directoryLinkSelector(id(1),"diretor_pedagogico"),directoryLinkSelector(id(1),"diretor"));
+ assert.throws(()=>directoryLinkSelector(id(1),"professor"),/INVALID_DIRECTORY_ROLE/);
+ assert.throws(()=>directoryLinkSelector('"><secret>'),/INVALID_DIRECTORY_FIXTURE/);
+ assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/horarios/quadro?secret=never","GET"),"editor");
+ assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/horarios/aulas-partilhadas","GET"),"joint");
+ assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/turmas","GET"),"directory");
+ assert.equal(qaReadRoute(APP+"/api/escolas/"+id(1)+"/turmas","POST"),null);
+ assert.equal(qaReadRoute("https://app.klasse.ao/api/escolas/"+id(1)+"/turmas","GET"),null);
+});
+
+test("consolidated joint slot regression includes both Director Geral memberships",()=>{
+ for(const stagePr of ["896","910","917"]){
+  assert.equal(consolidatedJointSlotCandidate(stagePr),true);
+  for(const role of ["diretor","diretor_pedagogico","admin_financeiro","secretaria"])assert.equal(jointSlotEnabled(role,stagePr),true,role);
+  for(const role of ["admin_escola","professor","aluno"])assert.equal(jointSlotEnabled(role,stagePr),false,role);
+ }
+ for(const stagePr of ["887","789","999",undefined])assert.equal(consolidatedJointSlotCandidate(stagePr),false);
+ assert.equal(jointSlotEnabled("admin_financeiro","887"),false);
+});
+test("logs the second read-only card click only when really needed",async()=>{
+ for(const scenario of ["already","first","delayed","retry"]){
+  let clicks=0,checks=0;const events=[];
+  const cards={click:async()=>{clicks++;}};
+  const active={count:async()=>{checks++;return scenario==="already"||scenario==="delayed"&&checks>1?1:0;},waitFor:async()=>{if(scenario==="delayed"||scenario==="retry")throw Error("simulated delay");}};
+  await activateDirectoryCards(cards,active,event=>events.push(event));
+  assert.equal(clicks,scenario==="already"?0:scenario==="retry"?2:1);
+  assert.deepEqual(events,["DIRECTORY_CARD_TOGGLE "+({already:"already-active",first:"first-attempt-active",delayed:"first-attempt-delayed",retry:"second-attempt-needed"}[scenario])]);
+ }
+});
+
+
+test("director host marker and ordinary portal opening POST classification are role-specific",()=>{
+ for(const role of ["diretor","diretor_pedagogico"])assert.equal(usesDirectorTimetableHost(role),true);
+ for(const role of ["admin_financeiro","secretaria","admin_escola","professor"])assert.equal(usesDirectorTimetableHost(role),false);
+ const page={kind:"page",route:"quadro"},api={kind:"api",route:"quadro"};
+ for(const role of ["admin_financeiro","secretaria"]){
+  assert.equal(blockedOpeningPageAction(role,"open-workspace","POST",page),true);
+  for(const phase of ["open-editor","select-class","map","verify-revisions"])assert.equal(blockedOpeningPageAction(role,phase,"POST",page),false);
+  assert.equal(blockedOpeningPageAction(role,"open-workspace","POST",api),false);
+  assert.equal(blockedOpeningPageAction(role,"open-workspace","PATCH",page),false);
+  assert.equal(blockedOpeningPageAction(role,"open-workspace","POST",{kind:"page",route:"aulas-partilhadas"}),false);
+ }
+ for(const role of ["diretor","diretor_pedagogico","professor"])assert.equal(blockedOpeningPageAction(role,"open-workspace","POST",page),false);
 });

@@ -71,6 +71,6 @@ test("leaving enrollment unmounts its form without losing other student tabs", (
   assert.match(workspace, /const \[selectedStudent, setSelectedStudent\] = useState<Student>\(aluno\)/);
   assert.match(workspace, /setActiveAction\(next\)/);
   assert.match(workspace, /const enrollmentDirty = Boolean\(actionDraftStatuses\.enrollment\?\.dirty\)/);
-  assert.match(workspace, /!enrollmentDirty/);
+  assert.match(workspace, /activeAction === "enrollment" && !completedEnrollmentRef\.current && enrollmentDirty &&\s*\(!await podeSair\(\)/);
   assert.match(workspace, /const otherTabsDirty = Object\.entries\(actionDraftStatuses\)/);
 });
