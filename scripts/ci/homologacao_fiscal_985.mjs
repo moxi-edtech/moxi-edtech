@@ -7,8 +7,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { APP, AUTH, DB, SCHOOLS, validateContext, financeKey, requestDecision, safeHeaders, landingMatches } from "./homologacao_qa.mjs";
 
 export const PIN=Object.freeze({
- pr:"985", head:"1f87fe6095f3f1b3534b3edf874f9192eb8e2640", priorRun:"52989978993",
- priorApp:"150d0df5-429c-4d50-84d2-5f722b198d00", priorAuth:"f0c629cd-acbf-462f-ad7f-e7569f7ebabd"
+ pr:"985", head:"d8e5ef42725c5003840ee05b89b682b0ba8c0816", priorRun:"52995312561",
+ priorApp:"bf45d642-c93f-4d72-9c5b-2a98c21ddbe5", priorAuth:"0568da1a-257c-4571-9f3a-4ec146bf8ec2"
 });
 export const FIXTURES=Object.freeze({
  alfa:{...SCHOOLS.alfa,student:"08600000-0000-4000-8000-000000001300",other:"08600000-0000-4000-8000-000000001301",amount:25000},
@@ -37,7 +37,7 @@ export function config(e){
   check(Object.keys(sa??{}).sort().join(",")==="email,password"&&sa.email==="qa.fiscal.superadmin@classe.invalid"&&typeof sa.password==="string"&&sa.password.length>=16&&sa.password.length<=128,"SUPERADMIN_ACCOUNT_INVALID");
  }
  const baseline=e.FISCAL_QA_BASELINE==="true",resume=e.FISCAL_QA_RESUME_SA==="true";
- check(!resume||sa,"RESUME_REQUIRES_SUPERADMIN");
+ check(!resume,"FRESH_AUTH_REQUIRED");
  check(!baseline||sa,"BASELINE_REQUIRES_SUPERADMIN");
  return {accounts,sa,baseline,resume,key:financeKey(e.QA_PUBLIC_SUPABASE_KEY),run:e.GITHUB_RUN_ID+"-"+e.GITHUB_RUN_ATTEMPT,
   access:{"cf-access-client-id":e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,"cf-access-client-secret":e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET}};
@@ -350,8 +350,7 @@ async function main(){
  const browser=await chromium.launch({headless:true,env:browserEnv});
  let sa;
  try{
-  if(c.resume)console.log("QA_PRIOR_READ_SCOPE_CONFIRMED_BY_PREFLIGHT "+PIN.priorRun);
-  else for(const n of ["alfa","beta"]){await profileRead(browser,c,n);await sleep(16000);}
+  for(const n of ["alfa","beta"]){await profileRead(browser,c,n);await sleep(16000);}
   if(c.sa){
    sa=await superAdminRead(browser,c);await sleep(16000);
    if(c.baseline)for(const n of ["alfa","beta"]){await operationalBaseline(browser,c,sa,n);await sleep(16000);}
