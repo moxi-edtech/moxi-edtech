@@ -1,5 +1,3 @@
-import { ClipboardCheck } from "lucide-react";
-import { FinancialPortalLink as Link } from "@/components/layout/FinancialPortalLink";
 import { GerarMensalidadesDialog } from "@/app/financeiro/_components/GerarMensalidadesDialog";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { ExtratoAlunoFinanceiro } from "@/components/financeiro/ExtratoAlunoFinanceiro";
@@ -40,17 +38,7 @@ export default async function FinanceiroDashboardPage({
         largeDesktopTitle
         description="Recebimentos e cobranças do dia"
         actions={
-          escolaId ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={`/escola/${encodeURIComponent(escolaParam)}/financeiro/fecho-diario`}
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-foreground hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <ClipboardCheck aria-hidden="true" className="h-4 w-4" /> Conferir caixa
-              </Link>
-              {painel?.ano?.activo ? <GerarMensalidadesDialog /> : null}
-            </div>
-          ) : null
+          escolaId && painel?.ano?.activo ? <GerarMensalidadesDialog /> : null
         }
       />
       {escolaId && painel ? (

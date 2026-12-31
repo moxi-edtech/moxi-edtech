@@ -9,7 +9,7 @@ const dashboard = src("components/financeiro/FinanceiroDashboard.tsx");
 const page = src("app/escola/[id]/(portal)/financeiro/page.tsx");
 
 test("o painel financeiro segue a ordem dos outros portais", () => {
-  const ordem = ["<EstadoVitalBanner", 'titulo="Hoje"', 'titulo="Visão geral do financeiro"', "<BuscaBalcaoRapido", 'titulo="Ações rápidas"', 'titulo="Gestão"'].map((parte) => dashboard.indexOf(parte));
+  const ordem = ["<EstadoVitalBanner", 'titulo="Hoje"', 'titulo="Visão geral do financeiro"', "<BuscaBalcaoRapido", 'titulo="Ações rápidas"'].map((parte) => dashboard.indexOf(parte));
   assert.ok(ordem.every((posicao) => posicao > 0));
   assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b));
 });
@@ -62,4 +62,9 @@ test("os links do Financeiro resolvem para o ecrã certo e os restantes navegam"
   assert.deepEqual(ecraDoLink(base), { tipo: "painel" });
   for (const href of [`${base}/pagamentos/export?format=csv`, `${base}/recebimentos?candidatura=1`, `${base}/historico`, "/escola/escola-x/secretaria/alunos", "/api/financeiro/pagamentos", "?q=1", "#topo", "https://exemplo.test/financeiro", "//exemplo.test/financeiro"])
     assert.equal(ecraDoLink(href), null, href);
+});
+
+test("cada destino do painel tem um só cartão", () => {
+  const destinos = [...dashboard.matchAll(/abre\("([^"]+)"\)/g)].map((item) => item[1]!);
+  assert.deepEqual(destinos, [...new Set(destinos)]);
 });

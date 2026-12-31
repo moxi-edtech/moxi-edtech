@@ -21,7 +21,7 @@ const hora = (value: string | null) => value
   ? new Date(value).toLocaleTimeString("pt-AO", { timeZone: SCHOOL_TIME_ZONE, hour: "2-digit", minute: "2-digit" })
   : "—";
 
-/** Mesma ordem da Secretaria e da Direcção: estado, hoje, visão geral, atendimento, ações e gestão. */
+/** Mesma ordem da Secretaria e da Direcção: estado, hoje, visão geral, atendimento e ações. Cada destino tem um só cartão. */
 export function FinanceiroDashboard({ escolaId, painel }: Props) {
   const router = useRouter();
   const { ano, caixaDia, divida } = painel;
@@ -40,7 +40,7 @@ export function FinanceiroDashboard({ escolaId, painel }: Props) {
         <div className="operations-kpi-grid grid">
           {caixaDia && caixaDia.total === null
             ? <OperationalMetricCard label="Caixa de hoje" value="Por declarar" icon={Wallet} {...abre("fecho-diario")} />
-            : <OperationalMetricCard label="Recebido hoje" value={caixaDia ? formatKwanza(caixaDia.total) : null} icon={Wallet} {...abre("historico")} />}
+            : <OperationalMetricCard label="Recebido hoje" value={caixaDia ? formatKwanza(caixaDia.total) : null} icon={Wallet} />}
           <OperationalMetricCard label="Pagamentos" value={caixaDia?.quantidade} icon={HandCoins} {...abre("historico")} />
           <OperationalMetricCard label="Por validar" value={painel.porValidar} icon={FileCheck2} needsAttention={(painel.porValidar ?? 0) > 0} {...abre("recebimentos")} />
           <OperationalMetricCard label="Por conciliar" value={painel.porConciliar} icon={Scale} needsAttention={(painel.porConciliar ?? 0) > 0} {...abre("conciliacao")} />
@@ -50,9 +50,9 @@ export function FinanceiroDashboard({ escolaId, painel }: Props) {
       <Bloco titulo="Visão geral do financeiro" nota={ano ? `Ano lectivo ${ano.ano}/${ano.ano + 1}` : undefined}>
         <div className="operations-kpi-grid grid">
           <OperationalMetricCard label="Recebido no mês" value={painel.recebidoMes === null ? null : formatKwanza(painel.recebidoMes)} icon={TrendingUp} {...abre("relatorios/mensal-escolar")} />
-          <OperationalMetricCard label="Propinas previstas no mês" value={painel.previstoMes === null ? null : formatKwanza(painel.previstoMes)} icon={CalendarRange} {...abre("relatorios/mensal-escolar")} />
+          <OperationalMetricCard label="Propinas previstas no mês" value={painel.previstoMes === null ? null : formatKwanza(painel.previstoMes)} icon={CalendarRange} />
           <OperationalMetricCard label="Em atraso" value={divida ? formatKwanza(divida.total) : null} icon={AlertTriangle} critical={(divida?.total ?? 0) > 0} {...abre("cobrancas")} />
-          <OperationalMetricCard label="Alunos em atraso" value={divida?.alunos} icon={UsersRound} critical={(divida?.alunos ?? 0) > 0} {...abre("cobrancas")} />
+          <OperationalMetricCard label="Alunos em atraso" value={divida?.alunos} icon={UsersRound} critical={(divida?.alunos ?? 0) > 0} />
         </div>
       </Bloco>
 
@@ -62,12 +62,12 @@ export function FinanceiroDashboard({ escolaId, painel }: Props) {
       </section>
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
-        <Lista titulo="Pagamentos de hoje" onAbrir={() => modais?.abrir("historico")} dados={painel.pagamentos} vazio="Ainda não há pagamentos hoje.">
+        <Lista titulo="Pagamentos de hoje" dados={painel.pagamentos} vazio="Ainda não há pagamentos hoje.">
           {(pagamento) => (
             <Linha key={pagamento.id} nome={pagamento.aluno_nome} detalhe={`${pagamento.metodo ?? "—"} · ${pagamento.status ?? "—"} · ${hora(pagamento.created_at)}`} valor={formatKwanza(pagamento.valor_pago)} />
           )}
         </Lista>
-        <Lista titulo="Maiores atrasos" onAbrir={() => modais?.abrir("cobrancas")} dados={painel.devedores} vazio="Sem propinas em atraso.">
+        <Lista titulo="Maiores atrasos" dados={painel.devedores} vazio="Sem propinas em atraso.">
           {(aluno) => (
             <Linha key={aluno.aluno_id} onAbrir={() => modais?.abrirAluno(aluno.aluno_id)} nome={aluno.aluno_nome} detalhe={`${aluno.dias_em_atraso} ${aluno.dias_em_atraso === 1 ? "dia" : "dias"} em atraso`} valor={formatKwanza(aluno.valor_em_atraso)} />
           )}
@@ -77,16 +77,7 @@ export function FinanceiroDashboard({ escolaId, painel }: Props) {
       <Bloco titulo="Ações rápidas">
         <div className="operations-actions-grid grid">
           <ExpedienteDashboardCard escolaId={escolaId} portal="financeiro" />
-          <AcaoRapidaCard dashboardCompact icon={<FileCheck2 />} label="Validar comprovativos" {...abre("recebimentos")} />
-          <AcaoRapidaCard dashboardCompact icon={<HandCoins />} label="Cobranças" {...abre("cobrancas")} />
-          <AcaoRapidaCard dashboardCompact icon={<Scale />} label="Conciliação bancária" {...abre("conciliacao")} />
-        </div>
-      </Bloco>
-
-      <Bloco titulo="Gestão">
-        <div className="operations-actions-grid grid">
           <AcaoRapidaCard dashboardCompact icon={<Layers />} label="Taxas e propinas" {...abre("tabelas-mensalidade")} />
-          <AcaoRapidaCard dashboardCompact icon={<UsersRound />} label="Turmas e alunos" {...abre("turmas-alunos")} />
           <AcaoRapidaCard dashboardCompact icon={<Radar />} label="Avisos de cobrança" {...abre("radar")} />
           <AcaoRapidaCard dashboardCompact icon={<BarChart3 />} label="Relatórios" {...abre("relatorios")} />
         </div>
@@ -107,13 +98,10 @@ function Bloco({ titulo, nota, children }: { titulo: string; nota?: string; chil
   );
 }
 
-function Lista<T>({ titulo, onAbrir, dados, vazio, children }: { titulo: string; onAbrir: () => void; dados: T[] | null; vazio: string; children: (item: T) => ReactNode }) {
+function Lista<T>({ titulo, dados, vazio, children }: { titulo: string; dados: T[] | null; vazio: string; children: (item: T) => ReactNode }) {
   return (
     <section aria-label={titulo} className="min-w-0 rounded-xl border border-border bg-card shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-        <h2 className="text-base font-semibold text-foreground">{titulo}</h2>
-        <button type="button" aria-haspopup="dialog" onClick={onAbrir} className="text-sm font-medium text-foreground underline-offset-4 hover:underline">Ver todos</button>
-      </div>
+      <h2 className="border-b border-border px-5 py-4 text-base font-semibold text-foreground">{titulo}</h2>
       {dados === null
         ? <p role="status" className="px-5 py-8 text-center text-sm text-muted-foreground">Dados indisponíveis. Actualize a página.</p>
         : dados.length === 0
