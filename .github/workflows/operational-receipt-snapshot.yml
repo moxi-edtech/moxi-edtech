@@ -2,7 +2,7 @@ name: Operational Receipt Snapshot · PG17
 on:
   pull_request:
     paths:
-      - 'supabase/ops/candidates/operational_receipt_snapshot_v1.sql'
+      - 'supabase/ops/candidates/operational_receipt_snapshot_v1*.sql'
       - 'supabase/ops/tests/operational_receipt_snapshot_*.sql'
       - 'apps/web/src/lib/financeiro/operational-receipt-result.ts'
       - 'apps/web/tests/unit/operational-receipt-result.spec.ts'
@@ -50,3 +50,11 @@ jobs:
           wait "$issuer"
           test "$(psql -Atc "SELECT count(*) FROM public.documentos_emitidos WHERE mensalidade_id='00000000-0000-0000-0000-000000000007' AND revoked_at IS NULL")" = 0
           test "$(psql -Atc "SELECT public.emitir_recibo_system('00000000-0000-0000-0000-000000000007')->>'ok'")" = false
+      - name: Exact rollback preserves issued evidence
+        run: |
+          before="$(psql -Atc "SELECT md5(coalesce(string_agg(id::text || dados_snapshot::text || coalesce(revoked_at::text,''),',' ORDER BY id),'')) FROM public.documentos_emitidos")"
+          psql -v ON_ERROR_STOP=1 -f supabase/ops/candidates/operational_receipt_snapshot_v1_rollback.sql
+          after="$(psql -Atc "SELECT md5(coalesce(string_agg(id::text || dados_snapshot::text || coalesce(revoked_at::text,''),',' ORDER BY id),'')) FROM public.documentos_emitidos")"
+          test "$before" = "$after"
+          test "$(psql -Atc "SELECT to_regprocedure('internal.operational_receipt_items_complete_v1(jsonb)') IS NULL")" = t
+          test "$(psql -Atc "SELECT md5(prosrc) FROM pg_proc WHERE oid='public.emitir_recibo(uuid)'::regprocedure")" = c044fbcd779c11d92b97af8fed8f5b3f
