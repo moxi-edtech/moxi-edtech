@@ -7,13 +7,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { APP, AUTH, DB, SCHOOLS, validateContext, financeKey, requestDecision, safeHeaders, landingMatches } from "./homologacao_qa.mjs";
 
 export const PIN=Object.freeze({
- pr:"985", head:"d8e5ef42725c5003840ee05b89b682b0ba8c0816", priorRun:"52995312561",
- priorApp:"bf45d642-c93f-4d72-9c5b-2a98c21ddbe5", priorAuth:"0568da1a-257c-4571-9f3a-4ec146bf8ec2",
- readProofRun:"53018167393",readProofStage:"53014388154",readProofApp:"7f3c5fba-bb9f-4096-99b8-a5a2eca625ee",readProofAuth:"4ec43fc1-4451-4e03-91e4-dd869c552de5"
+ pr:"985", head:"dcb89cffc4fc28cbbff11e4f1bd91d47d881897e", priorRun:"53014388154",
+ priorApp:"7f3c5fba-bb9f-4096-99b8-a5a2eca625ee", priorAuth:"4ec43fc1-4451-4e03-91e4-dd869c552de5"
 });
 export const FIXTURES=Object.freeze({
- alfa:{...SCHOOLS.alfa,student:"08600000-0000-4000-8000-000000001300",other:"08600000-0000-4000-8000-000000001301",amount:25000,matricula:"08600000-0000-4000-8000-000000001400",academicYear:"610d003e-3a7e-444e-a7b5-245fc8a8edad"},
- beta:{...SCHOOLS.beta,student:"08600000-0000-4000-8000-000000002300",other:"08600000-0000-4000-8000-000000002301",amount:35000,matricula:"08600000-0000-4000-8000-000000002400",academicYear:"fb45935f-5caf-4526-8ec4-ea987f48bd0d"}
+ alfa:{...SCHOOLS.alfa,student:"08600000-0000-4000-8000-000000001300",other:"08600000-0000-4000-8000-000000001301",amount:25000,matricula:"08600000-0000-4000-8000-000000001400",academicYear:"610d003e-3a7e-444e-a7b5-245fc8a8edad",receiptDebt:"62183490-96b1-4a08-9d0b-c547a65ed1b4"},
+ beta:{...SCHOOLS.beta,student:"08600000-0000-4000-8000-000000002300",other:"08600000-0000-4000-8000-000000002301",amount:35000,matricula:"08600000-0000-4000-8000-000000002400",academicYear:"fb45935f-5caf-4526-8ec4-ea987f48bd0d",receiptDebt:"19f5cace-a19d-48ff-9e6c-183a5699b3fd"}
 });
 const CENTRAL="/api/super-admin/fiscal/central";
 const MODULE="/api/super-admin/fiscal/modulo";
@@ -38,8 +37,7 @@ export function config(e){
   check(Object.keys(sa??{}).sort().join(",")==="email,password"&&sa.email==="qa.fiscal.superadmin@classe.invalid"&&typeof sa.password==="string"&&sa.password.length>=16&&sa.password.length<=128,"SUPERADMIN_ACCOUNT_INVALID");
  }
  const baseline=e.FISCAL_QA_BASELINE==="true",resume=e.FISCAL_QA_RESUME_SA==="true";
- check(!resume||sa,"RESUME_REQUIRES_SUPERADMIN");
- check(!resume||(e.STAGE_RUN===PIN.readProofStage&&e.STAGE_APP_VERSION===PIN.readProofApp&&e.STAGE_AUTH_VERSION===PIN.readProofAuth),"RESUME_WRONG_STAGE");
+ check(!resume,"RESUME_NOT_ALLOWED_NEW_CANDIDATE");
  check(!baseline||sa,"BASELINE_REQUIRES_SUPERADMIN");
  return {accounts,sa,baseline,resume,key:financeKey(e.QA_PUBLIC_SUPABASE_KEY),run:e.GITHUB_RUN_ID+"-"+e.GITHUB_RUN_ATTEMPT,
   access:{"cf-access-client-id":e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,"cf-access-client-secret":e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET}};
@@ -80,7 +78,7 @@ export function checkUnsubscribed(central,module){
 export function buildBaselinePayment(f,debt,matricula,year,tag){
  // The normal Balcão write requires an explicit, active school academic year.
  // Require the pinned synthetic pupil's debt and matrícula to agree with it.
- check(Object.values(FIXTURES).includes(f)&&owns(f,debt)&&id(debt.id)&&debt.matricula_id===f.matricula&&String(debt.ano_letivo)==="2026"
+ check(Object.values(FIXTURES).includes(f)&&owns(f,debt)&&debt.id===f.receiptDebt&&debt.matricula_id===f.matricula&&String(debt.ano_letivo)==="2026"
    &&owns(f,matricula)&&matricula.id===f.matricula&&matricula.session_id===f.academicYear&&String(matricula.ano_letivo)==="2026"
    &&year?.escola_id===f.school_id&&year.id===f.academicYear&&year.ativo===true&&String(year.ano)==="2026"
    &&debt.status==="pendente"&&cents(debt.valor_pago_total??0)===0&&cents(debt.valor_previsto)===cents(f.amount)
@@ -90,6 +88,22 @@ export function buildBaselinePayment(f,debt,matricula,year,tag){
 export function assertPayment(row,f,debt,tag){
  check(owns(f,row)&&row.mensalidade_id===debt.id&&row.meta?.idempotency_key===tag&&cents(row.valor_pago)===cents(f.amount)&&row.metodo==="cash"&&id(row.id)&&row.fiscal_documento_id===null,"PAYMENT_SCOPE");
  return row;
+}
+export function assertReceiptDocument(doc,f,payment,revoked=false){
+ const snap=doc?.dados_snapshot;
+ check(Object.values(FIXTURES).includes(f)&&owns(f,doc)&&doc.mensalidade_id===f.receiptDebt&&doc.tipo==="recibo"
+  &&id(doc.id)&&id(doc.public_id)&&typeof doc.hash_validacao==="string"&&/^[0-9a-f]{64}$/.test(doc.hash_validacao)
+  &&Number.isSafeInteger(doc.numero_sequencial)&&doc.numero_sequencial>0&&snap?.numero_sequencial===doc.numero_sequencial
+  &&snap.hash_validacao===doc.hash_validacao&&snap.mensalidade_id===f.receiptDebt&&snap.aluno_id===f.student
+  &&snap.tipo_comprovativo==="pagamento"&&Array.isArray(snap.pagamentos_ids)&&snap.pagamentos_ids.length===1&&snap.pagamentos_ids[0]===payment.id
+  &&Array.isArray(snap.itens_pagamento)&&snap.itens_pagamento.length===1&&typeof snap.itens_pagamento[0].descricao==="string"
+  &&cents(snap.itens_pagamento[0].valor)===cents(f.amount)&&cents(snap.valor_pago)===cents(f.amount)
+  &&(revoked?typeof doc.revoked_at==="string"&&Number.isFinite(Date.parse(doc.revoked_at)):doc.revoked_at===null),"OPERATIONAL_DOCUMENT_SCOPE");
+ return doc;
+}
+function immutableReceipt(before,after){
+ check(before.id===after.id&&before.public_id===after.public_id&&before.hash_validacao===after.hash_validacao
+ &&before.numero_sequencial===after.numero_sequencial&&JSON.stringify(before.dados_snapshot)===JSON.stringify(after.dados_snapshot),"RECEIPT_EVIDENCE_CHANGED");
 }
 export function assertDebtRestored(before,after){
  check(before.id===after.id&&before.aluno_id===after.aluno_id&&before.escola_id===after.escola_id&&before.status===after.status&&cents(before.valor_pago_total??0)===cents(after.valor_pago_total??0)&&cents(before.valor_previsto)===cents(after.valor_previsto),"DEBT_NOT_RESTORED");
@@ -107,7 +121,7 @@ function failureCode(e){
  const m=e?.message??"";
  return /^[A-Z][A-Z_0-9]{2,100}$/.test(m)?m:e?.name==="TimeoutError"?"QA_TIMEOUT":"UNEXPECTED_QA_FAILURE";
 }
-const readTables=new Set(["escola_users","alunos","mensalidades","pagamentos","matriculas","anos_letivos"]);
+const readTables=new Set(["escola_users","alunos","mensalidades","pagamentos","matriculas","anos_letivos","documentos_emitidos"]);
 class Reader{
  constructor(key,f){this.key=key;this.f=f;}
  async req(rel,post){
@@ -132,7 +146,18 @@ class Reader{
  }
  async read(table,select,filters){
   check(readTables.has(table)&&!Object.hasOwn(filters,"escola_id"),"READ_SCOPE");
+  if(table==="documentos_emitidos")check(filters.aluno_id==="eq."+this.f.student&&filters.mensalidade_id==="eq."+this.f.receiptDebt&&filters.tipo==="eq.recibo","RECEIPT_READ_SCOPE");
   return this.req("/rest/v1/"+table+"?"+new URLSearchParams({select,...filters,escola_id:"eq."+this.f.school_id,limit:"100"}));
+ }
+ async verifyPublicReceipt(doc,payment,revoked=false){
+  assertReceiptDocument(doc,this.f,payment,revoked);
+  // Audited read-only validation RPC uses POST transport, without user JWT or
+  // Cloudflare headers. Only the exact synthetic document just validated.
+  const u=new URL("/rest/v1/rpc/public_get_documento_by_token",DB);
+  const r=await fetch(u,{method:"POST",redirect:"error",headers:{apikey:this.key,Authorization:"Bearer "+this.key,"content-type":"application/json"},
+   body:JSON.stringify({p_public_id:doc.public_id,p_hash:doc.hash_validacao}),signal:AbortSignal.timeout(25000)});
+  check(r.ok,"PUBLIC_RECEIPT_HTTP_"+r.status);const rows=await r.json();
+  check(Array.isArray(rows)&&(revoked?rows.length===0:rows.length===1&&rows[0].id===doc.id&&rows[0].escola_id===this.f.school_id&&rows[0].tipo==="recibo"),"PUBLIC_RECEIPT_VALIDATION");
  }
  async close(){if(this.token)try{await this.req("/auth/v1/logout?scope=local",{});}finally{this.token=null;}}
 }
@@ -227,7 +252,7 @@ async function http(session,relative,{method="GET",body,key,transport="browser"}
  if(deniedPost.includes(u.pathname))check(approvedSchool(u.searchParams.get("escolaId")??body?.escolaId),"HTTP_SCHOOL_SCOPE");
  if(permittedWrite&&u.pathname===PAYMENT){
   const f=Object.values(FIXTURES).find(x=>x.school_id===session.school?.school_id);
-  check(f&&u.searchParams.get("escola_id")===f.school_id&&body?.aluno_id===f.student&&id(body.mensalidade_id)&&body.ano_letivo_id===f.academicYear&&Object.keys(body).sort().join(",")==="aluno_id,ano_letivo_id,mensalidade_id,meta,metodo,reference,valor"&&Object.keys(body.meta??{}).join(",")==="qa_fiscal_run"&&body.valor===f.amount&&body.metodo==="cash"&&body.reference===key&&body.meta?.qa_fiscal_run===key,"HTTP_PAYMENT_SCOPE");
+  check(f&&u.searchParams.get("escola_id")===f.school_id&&body?.aluno_id===f.student&&body.mensalidade_id===f.receiptDebt&&body.ano_letivo_id===f.academicYear&&Object.keys(body).sort().join(",")==="aluno_id,ano_letivo_id,mensalidade_id,meta,metodo,reference,valor"&&Object.keys(body.meta??{}).join(",")==="qa_fiscal_run"&&body.valor===f.amount&&body.metodo==="cash"&&body.reference===key&&body.meta?.qa_fiscal_run===key,"HTTP_PAYMENT_SCOPE");
  }
  if(permittedWrite&&u.pathname!==PAYMENT)check(id(u.pathname.split("/")[4])&&body?.motivo==="Estorno de teste QA "+key.slice(0,-8)&&key.endsWith("-reverse"),"HTTP_REVERSAL_SCOPE");
  if(session.role==="super_admin"&&method==="GET"&&transport==="browser")return saBrowserRead(session,relative);
@@ -345,10 +370,11 @@ async function superAdminRead(browser,c){
 }
 async function operationalBaseline(browser,c,sa,n){
  const f=FIXTURES[n],school=c.accounts[n],tag="qa-fiscal-"+c.run+"-"+n;
- const reader=new Reader(c.key,f);let sec,debt,before,attempted=false,receipt;
+ const reader=new Reader(c.key,f);let sec,debt,before,attempted=false,receipt,receiptBefore;
  const select="id,aluno_id,escola_id,status,valor_previsto,valor_pago_total,matricula_id,ano_letivo";
  const debtRead=async()=>one(await reader.read("mensalidades",select,{id:"eq."+debt.id}),"DEBT_READ");
  const payRows=async()=>reader.read("pagamentos","id,escola_id,aluno_id,mensalidade_id,status,valor_pago,metodo,meta,fiscal_documento_id",{aluno_id:"eq."+f.student,meta:"cs."+JSON.stringify({idempotency_key:tag})});
+ const docRows=async()=>reader.read("documentos_emitidos","id,public_id,escola_id,aluno_id,mensalidade_id,tipo,numero_sequencial,hash_validacao,dados_snapshot,revoked_at",{aluno_id:"eq."+f.student,mensalidade_id:"eq."+f.receiptDebt,tipo:"eq.recibo"});
  const snapshot=async()=>checkUnsubscribed(ok(await http(sa,centralPath(f)),"CENTRAL_READ").data,ok(await http(sa,modulePath(f)),"MODULE_READ").data);
  try{
   await reader.login(school.accounts.secretaria,"secretaria");
@@ -356,8 +382,11 @@ async function operationalBaseline(browser,c,sa,n){
   await sleep(16000);sec=await login(browser,school,"secretaria",school.accounts.secretaria,c.access);await sec.page.goto("about:blank");
   before=await snapshot();
   const ds=ok(await http(sec,"/api/financeiro/conciliacao/propinas?alunoId="+f.student),"OPEN_DEBTS").propinas;
-  check(Array.isArray(ds)&&ds.length>0&&id(ds[0].id)&&cents(ds[0].saldo)===cents(f.amount),"OLDEST_DEBT_SCOPE");
-  debt=one(await reader.read("mensalidades",select,{id:"eq."+ds[0].id}),"DEBT_MISSING");
+  check(Array.isArray(ds),"DEBTS_LIST");
+  const selected=one(ds.filter(x=>x.id===f.receiptDebt),"CLEAN_DEBT_NOT_AVAILABLE");
+  check(cents(selected.saldo)===cents(f.amount),"CLEAN_DEBT_SCOPE");
+  debt=one(await reader.read("mensalidades",select,{id:"eq."+f.receiptDebt}),"DEBT_MISSING");
+  check((await docRows()).length===0&&(await reader.read("pagamentos","id",{aluno_id:"eq."+f.student,mensalidade_id:"eq."+f.receiptDebt})).length===0,"CLEAN_RECEIPT_DEBT_HAS_HISTORY");
   check(owns(f,debt)&&debt.status==="pendente"&&cents(debt.valor_pago_total??0)===0&&cents(debt.valor_previsto)===cents(f.amount),"DEBT_PRECONDITION");
   check((await payRows()).length===0,"TAG_ALREADY_EXISTS");
   check(debt.matricula_id===f.matricula,"BASELINE_MATRICULA_PIN");
@@ -376,8 +405,26 @@ async function operationalBaseline(browser,c,sa,n){
   const row=assertPayment(one(await payRows(),"PAYMENT_UNIQUE"),f,debt,tag);
   check(row.status==="settled"&&first.data?.id===row.id&&first.recibo?.ok===true&&id(first.recibo?.doc_id)&&first.fiscal?.ok===false,"OPERATIONAL_RECEIPT");
   receipt=first.recibo.doc_id;
+  receiptBefore=assertReceiptDocument(one(await docRows(),"RECEIPT_UNIQUE"),f,row);
+  check(receiptBefore.id===receipt&&first.recibo.public_id===receiptBefore.public_id,"RECEIPT_API_IDENTITY");
+  await reader.verifyPublicReceipt(receiptBefore,row);
+  const printPath="/secretaria/documentos/"+receipt+"/recibo/print";
+  check(first.recibo.print_url===printPath,"RECEIPT_PRINT_TARGET");
+  const page=await sec.context.newPage();
+  try{
+   const target=new URL(printPath,APP).href;
+   await page.route(target,route=>route.continue({headers:safeHeaders(route.request().headers(),"access",sec.access)}));
+   const nav=await page.goto(target,{waitUntil:"domcontentloaded",timeout:30000});
+   check(nav?.status()===200&&page.url()===target,"RECEIPT_PRINT_HTTP");
+   await page.getByRole("button",{name:"Imprimir recibo",exact:true}).waitFor({state:"visible",timeout:15000});
+   await page.getByText(receiptBefore.dados_snapshot.itens_pagamento[0].descricao,{exact:true}).first().waitFor({state:"visible",timeout:15000});
+   const pdf=await page.pdf({printBackground:true,preferCSSPageSize:true});
+   check(pdf.length>1000&&pdf.subarray(0,5).toString()==="%PDF-","RECEIPT_PDF");
+   print(n+"_RECEIPT_PDF_AND_PUBLIC_VALIDATION");
+  }finally{await page.close();}
   const again=ok(await http(sec,PAYMENT+"?escola_id="+f.school_id,{method:"POST",body,key:tag}),"BASELINE_REPLAY");
   check(again.data?.id===row.id&&again.recibo?.doc_id===receipt&&one(await payRows(),"REPLAY_PAYMENT_UNIQUE").id===row.id,"BASELINE_DUPLICATED");
+  immutableReceipt(receiptBefore,assertReceiptDocument(one(await docRows(),"REPLAY_RECEIPT_UNIQUE"),f,row));
   const after=await snapshot();
   check(after.count===before.count+1&&after.amount===before.amount+cents(f.amount)&&after.uncovered===before.uncovered+1&&after.uncoveredAmount===before.uncoveredAmount+cents(f.amount),"UNSUBSCRIBED_REPORT_DELTA");
   print(n+"_01_OPERATIONAL_PAYMENT_RECEIPT_NO_FISCAL_REQUEST");
@@ -393,7 +440,14 @@ async function operationalBaseline(browser,c,sa,n){
      if(p.status==="settled")ok(await http(sec,"/api/financeiro/pagamentos/"+p.id+"/reverter",{method:"POST",body:{motivo:"Estorno de teste QA "+tag},key:tag+"-reverse"}),"CLEANUP_REVERSAL");
      const final=assertPayment(one(await payRows(),"CLEANUP_PAYMENT_MISSING"),f,debt,tag);
      check(["voided","estornado"].includes(final.status),"CLEANUP_PAYMENT_LIVE");
-    }
+     const docs=await docRows();check(docs.length<=1,"CLEANUP_RECEIPT_NONUNIQUE");
+     if(docs.length){
+      const revoked=assertReceiptDocument(docs[0],f,p,true);
+      if(receiptBefore)immutableReceipt(receiptBefore,revoked);
+      await reader.verifyPublicReceipt(revoked,p,true);
+      print(n+"_RECEIPT_REVOKED_PUBLIC_TOKEN_INVALID");
+     }else check(!receiptBefore,"CLEANUP_RECEIPT_MISSING");
+    }else check((await docRows()).length===0,"CLEANUP_RECEIPT_WITHOUT_PAYMENT");
     assertDebtRestored(debt,await debtRead());
     const final=await snapshot();check(JSON.stringify(final)===JSON.stringify(before),"CLEANUP_REPORT_DIVERGED");
     print(n+"_CLEANUP_DEBT_AND_REPORT_RESTORED");
@@ -409,8 +463,7 @@ async function main(){
  const browser=await chromium.launch({headless:true,env:browserEnv});
  let sa;
  try{
-  if(c.resume)console.log("QA_PRIOR_READ_SCOPE_CONFIRMED_BY_PREFLIGHT "+PIN.readProofRun);
-  else for(const n of ["alfa","beta"]){await profileRead(browser,c,n);await sleep(16000);}
+  for(const n of ["alfa","beta"]){await profileRead(browser,c,n);await sleep(16000);}
   if(c.sa){
    sa=await superAdminRead(browser,c);await sleep(16000);
    if(c.baseline)for(const n of ["alfa","beta"]){await operationalBaseline(browser,c,sa,n);await sleep(16000);}
