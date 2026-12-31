@@ -5,6 +5,7 @@ on:
       - '.github/workflows/cloudflare-qa-fiscal-985.yml'
       - 'scripts/ci/homologacao_fiscal_985.mjs'
       - 'scripts/ci/test_homologacao_fiscal_985.mjs'
+      - 'scripts/ci/test_homologacao_fiscal_985_browser.mjs'
   workflow_dispatch:
     inputs:
       confirm_fiscal_qa:
@@ -28,7 +29,7 @@ on:
         type: string
         required: true
       resume_sa:
-        description: 'Não reutilizar leituras: a alteração de autenticação exige uma corrida integral'
+        description: 'Reutilizar as 24 leituras da corrida 53018167393 (só o mesmo QA exacto)'
         type: boolean
         default: false
       confirm_active_stage:
@@ -42,8 +43,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   contract:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +53,11 @@ jobs:
         with:
           node-version: 24.21.0
       - run: node --test scripts/ci/test_homologacao_fiscal_985.mjs scripts/ci/test_homologacao_qa.mjs
+      - name: Reproduce the contextual selector in a local Chromium fixture (no credentials)
+        run: |
+          npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/ci/test_homologacao_fiscal_985_browser.mjs
   stage:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_fiscal_qa && inputs.confirm_active_stage
     needs: contract
@@ -94,8 +100,21 @@ jobs:
           [[ "$log" == *"$STAGE_APP_VERSION"* && "$log" == *"$STAGE_AUTH_VERSION"* ]]
           [[ "$log" == *'Authenticated staging QA: 220/220 checks passed; failures=0'* ]]
           unset log
-          # Global handoff changed: require fresh authenticated school-role evidence.
-          test "$RESUME_SA" = false
+          # Same active candidate, staging run and Workers; reuse only proved read-only scope.
+          if [[ "$RESUME_SA" == true ]]; then
+            test "$STAGE_RUN" = 53014388154
+            test "$STAGE_APP_VERSION" = 7f3c5fba-bb9f-4096-99b8-a5a2eca625ee
+            test "$STAGE_AUTH_VERSION" = 4ec43fc1-4451-4e03-91e4-dd869c552de5
+            previous="$(gh run view 53018167393 --job 164164629513 --repo moxi-edtech/moxi-edtech --log)"
+            for school in alfa beta; do
+              for check in 11_SECRETARIA_FISCAL_OWN_AND_FOREIGN_DENIED 10_PORTAL_CONTRACT_NO_PRIVATE_FIELDS_READ_ONLY 11_OTHER_PUPIL_AND_OTHER_SCHOOL_DENIED; do
+                [[ "$previous" == *"QA_PASS ${school}_${check}"* ]]
+              done
+            done
+            [[ "$previous" == *'QA_SA_TRANSPORT_COMPARE browser=200 request=200'* && "$previous" == *'QA_SA_FAILURE FISCAL_TAB QA_TIMEOUT'* ]]
+            [[ "$previous" != *'CLEANUP_DEBT_AND_REPORT_RESTORED'* ]]
+            unset previous
+          fi
       - name: Install pinned browser without credentials
         run: |
           npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
