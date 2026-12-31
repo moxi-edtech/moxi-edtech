@@ -33,3 +33,10 @@ test("indisponível nunca é apresentado como zero e a contagem do caixa continu
   assert.match(dashboard, /caixaDia\.total === null[\s\S]*?Por declarar/);
   assert.doesNotMatch(dashboard, /\?\? 0\)\} icon|value=\{[^}]*\|\| 0/);
 });
+
+test("dinheiro em atraso é vermelho; tarefas pendentes continuam âmbar", () => {
+  assert.match(dashboard, /label="Em atraso"[^\n]*critical=/);
+  assert.match(dashboard, /label="Alunos em atraso"[^\n]*critical=/);
+  assert.match(dashboard, /label="Por validar"[^\n]*needsAttention=/);
+  assert.match(src("components/shared/OperationalMetricCard.tsx"), /critical && !unavailable \? "critical"/);
+});

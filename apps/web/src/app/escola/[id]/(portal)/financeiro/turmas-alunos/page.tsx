@@ -358,8 +358,8 @@ const TurmasAlunosFinanceiro: React.FC = () => {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 print:break-avoid">
-        <OperationalMetricCard label="Em atraso" value={loadError || loading ? null : formatCurrency(resumoGeral.totalDivida)} icon={AlertCircle} needsAttention={resumoGeral.totalDivida > 0} />
-        <OperationalMetricCard label="Alunos em atraso" value={loadError || loading ? null : resumoGeral.totalAtrasadas} icon={UsersRound} needsAttention={resumoGeral.totalAtrasadas > 0} />
+        <OperationalMetricCard label="Em atraso" value={loadError || loading ? null : formatCurrency(resumoGeral.totalDivida)} icon={AlertCircle} critical={resumoGeral.totalDivida > 0} />
+        <OperationalMetricCard label="Alunos em atraso" value={loadError || loading ? null : resumoGeral.totalAtrasadas} icon={UsersRound} critical={resumoGeral.totalAtrasadas > 0} />
         <OperationalMetricCard label="Por pagar" value={loadError || loading ? null : resumoGeral.totalPendentes} icon={Clock} />
         <OperationalMetricCard label="Em dia" value={loadError || loading ? null : resumoGeral.totalPagas} icon={CheckCircle} />
       </div>

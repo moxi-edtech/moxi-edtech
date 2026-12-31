@@ -49,8 +49,8 @@ export function FinanceiroDashboard({ escolaId, base, painel }: Props) {
         <div className="operations-kpi-grid grid">
           <OperationalMetricCard label="Recebido no mês" value={painel.recebidoMes === null ? null : formatKwanza(painel.recebidoMes)} icon={TrendingUp} />
           <OperationalMetricCard label="Propinas previstas no mês" value={painel.previstoMes === null ? null : formatKwanza(painel.previstoMes)} icon={CalendarRange} />
-          <OperationalMetricCard label="Em atraso" value={divida ? formatKwanza(divida.total) : null} icon={AlertTriangle} needsAttention={(divida?.total ?? 0) > 0} href={comAno("cobrancas")} prefetch={false} />
-          <OperationalMetricCard label="Alunos em atraso" value={divida?.alunos} icon={UsersRound} needsAttention={(divida?.alunos ?? 0) > 0} href={comAno("cobrancas")} prefetch={false} />
+          <OperationalMetricCard label="Em atraso" value={divida ? formatKwanza(divida.total) : null} icon={AlertTriangle} critical={(divida?.total ?? 0) > 0} href={comAno("cobrancas")} prefetch={false} />
+          <OperationalMetricCard label="Alunos em atraso" value={divida?.alunos} icon={UsersRound} critical={(divida?.alunos ?? 0) > 0} href={comAno("cobrancas")} prefetch={false} />
         </div>
       </Bloco>
 
