@@ -3,6 +3,7 @@ import { operationDiagnostics } from "@/lib/command-center/operation-failure";
 import { NextResponse } from "next/server";
 import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperationalReceiptSnapshot";
 import { z } from "zod";
+import { fiscalCheckoutSchema, fiscalCheckoutRpc, fiscalCheckoutErrorStatus } from "@/lib/fiscal/providers/acquirer-checkout-schema";
 import { requireRoleInSchool } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -30,6 +31,7 @@ const payloadSchema = z.object({
   gateway_ref: optionalNonEmptyString,
   ano_letivo_id: z.string().uuid().optional(),
   meta: z.record(z.unknown()).optional(),
+  fiscal_checkout: fiscalCheckoutSchema.optional(),
 });
 
 type PagamentoRow = Database["public"]["Functions"]["financeiro_registrar_pagamento_secretaria"]["Returns"];
@@ -141,6 +143,13 @@ export async function POST(request: Request) {
 
     const payload = parsed.data;
     const meta = asRecord(payload.meta);
+    const fiscal = payload.fiscal_checkout;
+    const fiscalArgs = fiscal ? fiscalCheckoutRpc(fiscal) : null;
+    if ("fiscal_acquirer_intent_id" in meta ||
+        (fiscal && (!fiscalArgs || process.env.FISCAL_ACQUIRER_SANDBOX !== "1" ||
+         ![fiscal.checkoutKey, fiscal.checkoutKey + ":0"].includes(idempotencyKey)))) {
+      return NextResponse.json({ ok: false, error: "Selecção fiscal indisponível ou inválida." }, { status: 400 });
+    }
     const isDocumentoIndividual = meta.origem === "documentos_emissao_individual";
     if (isDocumentoIndividual) {
       const pedidoId = getStringField(meta, "pedido_id");
@@ -184,6 +193,9 @@ export async function POST(request: Request) {
       .eq("escola_id", escolaId)
       .contains("meta", { idempotency_key: idempotencyKey })
       .maybeSingle();
+    if (existingPagamento && !fiscal && asRecord(existingPagamento.meta).fiscal_acquirer_intent_id) {
+      return NextResponse.json({ ok: false, code: "IDEMPOTENCY_KEY_CONFLICT", error: "Retome o checkout fiscal original." }, { status: 409 });
+    }
     // Repetir a mesma chave deve retomar também a emissão do recibo, não apenas
     // devolver o pagamento antigo. Reutilização com payload diferente é conflito.
     if (existingPagamento && (
@@ -358,9 +370,7 @@ export async function POST(request: Request) {
     
     // 1. Registro Financeiro
     phase = "payment";
-    const { data: pagamento, error: pgError } = existingPagamento
-      ? { data: existingPagamento, error: null }
-      : await supabase.rpc("financeiro_registrar_pagamento_secretaria", {
+    const paymentArgs = {
       p_escola_id: escolaId,
       p_aluno_id: payload.aluno_id,
       p_mensalidade_id: (payload.mensalidade_id ?? null) as any,
@@ -378,9 +388,19 @@ export async function POST(request: Request) {
         ...(payload.mensalidade_id ? {} : { ano_letivo_id: academicContext.anoLetivoId }),
         idempotency_key: idempotencyKey,
       },
-    });
+    };
+    const { data: pagamento, error: pgError } = fiscalArgs
+      ? await (supabase as any).rpc("financeiro_registrar_pagamento_fiscal_sandbox", {
+          ...paymentArgs, ...fiscalArgs, p_key: idempotencyKey,
+        })
+      : existingPagamento
+        ? { data: existingPagamento, error: null }
+        : await supabase.rpc("financeiro_registrar_pagamento_secretaria", paymentArgs);
 
     if (pgError) {
+      const fiscalStatus = fiscalCheckoutErrorStatus(pgError);
+      if (fiscalStatus) return NextResponse.json({ ok: false, code: "FISCAL_CHECKOUT_CONFLICT",
+        error: "Não foi possível confirmar a selecção fiscal. Retome o checkout original." }, { status: fiscalStatus });
       const conflict=archivedStudentConflictResponse(pgError,escolaId,"balcao.payment");
       if(conflict)return conflict;
       return diagnostic.failure(pgError, phase, 400, "Não foi possível registar o pagamento.");
