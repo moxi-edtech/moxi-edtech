@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlencode, urlsplit
 import cloudflare_release as shared
+import cloudflare_stage_cli as stage_cli
 
 ROOT = shared.ROOT
 REPO = "moxi-edtech/moxi-edtech"
@@ -253,6 +254,10 @@ def pack(candidate_root, archive):
 
 def unpack(archive):
     head,_=context()
+    unpack_for_head(archive,head)
+
+def unpack_for_head(archive,head):
+    require(SHA.fullmatch(head),"Invalid staging artifact head")
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp); count=total=0; seen=set()
         with tarfile.open(archive,"r:gz") as tar:
@@ -284,7 +289,7 @@ def unpack(archive):
 
 def cf(path, body=None):
     # Only a fixed stage Worker may ever be selected by the trusted release script.
-    require(any(path.startswith("/workers/scripts/"+w+"/") for w in WORKERS.values()),
+    require(any(path.startswith("/workers/scripts/"+w+"/") or (body is None and path=="/workers/services/"+w) for w in WORKERS.values()),
             "Non-staging Cloudflare mutation or read denied")
     return shared.api(path,body)
 
@@ -358,35 +363,53 @@ def smoke(app,perimeter_only):
         for path in ("/api/super-admin/escolas/list","/api/super-admin/escolas"):
             require(probe(APP+path,True)[0] in (401,403),"Anonymous application authorization failed")
 
-def upload_failure_summary(app, result):
-    """Only report fixed classifications and numeric API codes, never CLI output."""
-    raw = getattr(result, "stdout", None)
-    output = re.sub(r"\x1b\[[0-9;]*m", "", raw if isinstance(raw, str) else "")
-    codes = sorted(set(re.findall(r"(?i)\bcode\s*[:=]\s*([0-9]{3,7})\b", output)))[:10]
-    statuses = sorted(set(re.findall(r"(?i)\b(?:HTTP(?: status)?|status(?: code)?)\s*[:=]?\s*([45][0-9]{2})\b", output)))[:10]
-    categories = {
-        "asset-upload": r"assets?[- ]upload|uploading assets",
-        "artifact-config": r"prebuilt|configuration|config\.json",
-        "bundle-size": r"(?:script|worker|bundle|module|payload|request) (?:is )?too large|size limit|exceeds.{0,40}(?:size|limit)",
-        "module-limit": r"too many modules|module.{0,20}limit",
-        "authentication": r"unauthenticated|unauthorized|authentication error|invalid (?:api )?token",
-        "permissions": r"permission denied|forbidden|insufficient permissions",
-        "binding": r"(?:binding|secret).{0,40}(?:invalid|missing|not found|already exists|required)|(?:invalid|missing) (?:binding|secret)",
-        "network": r"ECONNRESET|ETIMEDOUT|ENOTFOUND|network error|timed? out|fetch failed",
-        "rate-limit": r"rate limit|too many requests",
-        "api-request": r"API request failed|Cloudflare API",
-        "validation": r"validation failed|invalid module|invalid argument|invalid request|cannot find module",
-        "cli-runtime": r"out of memory|heap limit|(?:TypeError|ReferenceError|SyntaxError)|segmentation fault",
-    }
-    hits = [name for name, pattern in categories.items() if re.search(pattern, output, re.I)]
-    return ("Stage version upload failed: app=" + app + " exit=" + str(result.returncode)
-            + " http=" + ",".join(statuses) + " cf_codes=" + ",".join(codes)
-            + " categories=" + ",".join(hits or ["unclassified"]))
+def upload_failure_summary(app,result):
+    return stage_cli.summary(app,result)
 
+def tooling_preflight():
+    context()
+    unprivileged_tooling()
+
+def unprivileged_tooling():
+    stage_cli.real_prompt_contract(ROOT)
+    for app in WORKERS:
+        verify_config(app,ROOT/"apps"/app/OUT)
+        stage_cli.dry_run(ROOT,app)
+
+def tooling_contract(archive):
+    # Fixed public CI proof only, never deployment authority. The artifact
+    # manifest must be the previously built exact consolidated QA candidate.
+    require(os.environ.get("GITHUB_EVENT_NAME")=="pull_request"
+        and os.environ.get("GITHUB_REPOSITORY")==REPO
+        and os.environ.get("GITHUB_HEAD_REF")=="fix/qa-stage-api-origin-exact-confirmation",
+        "Not the exact unprivileged QA tooling PR contract")
+    require(not any(os.environ.get(k) for k in ("STAGE_CF_API_TOKEN","CLOUDFLARE_API_TOKEN",
+        "STAGE_ACCESS_CLIENT_ID","STAGE_ACCESS_CLIENT_SECRET","GH_TOKEN","CLOUDFLARE_API_KEY","CF_API_TOKEN")),
+        "Credential present in QA tooling PR contract")
+    unpack_for_head(archive,stage_cli.HEAD)
+    unprivileged_tooling()
+
+def approved_worker(app, version, expected_app_version):
+    return stage_cli.verify_baseline(app,version,expected_app_version,
+        cf("/workers/scripts/"+WORKERS[app]+"/versions/"+version),
+        cf("/workers/services/"+WORKERS[app]))
+
+def verify_approved_dispatch(e):
+    # Only one fresh, explicitly approved dispatch following the exact prior
+    # two-attempt abort. No retries or unrelated immediate predecessors.
+    prior=gh("/actions/runs/52949677658")
+    require(prior.get("run_attempt")==2 and prior.get("status")=="completed"
+        and prior.get("conclusion")=="failure" and prior.get("event")=="workflow_dispatch",
+        "Expected prior stage deployment abort missing")
+    runs=gh("/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=2").get("workflow_runs",[])
+    require(len(runs)==2 and str(runs[0].get("id"))==e.get("GITHUB_RUN_ID")
+        and runs[1].get("id")==52949677658,"API-origin approval has already been dispatched or stage history changed")
 
 def deploy():
-    head,_=context()
+    head,pr=context()
     e=os.environ
+    override=stage_cli.approval(e,head,pr)
+    if override:verify_approved_dispatch(e)
     require(re.fullmatch(r"[1-9][0-9]*",e.get("GITHUB_RUN_ID","")) and re.fullmatch(r"[1-9][0-9]*",e.get("GITHUB_RUN_ATTEMPT","")),"Missing release run identity")
     require(e.get("CLOUDFLARE_ACCOUNT_ID")==ACCOUNT and TOKEN_ID.fullmatch(e.get("STAGE_CF_TOKEN_ID",""))
             and e.get("STAGE_CF_API_TOKEN") and not e.get("CLOUDFLARE_API_TOKEN"),"Stage deployment credential missing or contaminated")
@@ -398,13 +421,15 @@ def deploy():
             "Machine smoke credentials missing (or explicitly choose perimeter-only)")
     candidate()
     e["CLOUDFLARE_API_TOKEN"]=e["STAGE_CF_API_TOKEN"]  # pinned CLI and existing API helper
-    old={}; old_bindings={}; attempted={}; touched=[]
+    old={}; old_bindings={}; attempted={}; touched=[]; interactive={}
     for app,worker in WORKERS.items():
         verify_config(app,ROOT/"apps"/app/OUT)
         subdomain(worker)
         old[worker]=active(worker)["versions"]
         old_bindings[app]=bindings(app,old[worker][0]["version_id"])
         smoke(app,True) # require the existing Access perimeter; allow recovery from broken application health
+        if override:
+            interactive[app]=approved_worker(app,old[worker][0]["version_id"],e["STAGE_EXPECTED_QA_APP_VERSION"])
     try:
         for app,worker in WORKERS.items():
             candidate()
@@ -413,9 +438,14 @@ def deploy():
             # Never pass the Access or GH token to the subprocess.
             cli_env={k:v for k,v in e.items() if k not in {"STAGE_ACCESS_CLIENT_ID","STAGE_ACCESS_CLIENT_SECRET","GH_TOKEN","STAGE_CF_API_TOKEN"}}
             message="GitHub homologacao "+head+" "+os.environ["GITHUB_RUN_ID"]+"."+os.environ["GITHUB_RUN_ATTEMPT"]
-            result=subprocess.run(["pnpm","-C","apps/"+app,"exec","cf","workers","versions","create","--prebuilt",
-                "--message",message],cwd=ROOT,env=cli_env,stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,text=True,check=False)
+            command=stage_cli.command(app,["workers","versions","create","--prebuilt","--message",message])
+            if interactive.get(app):
+                require(approved_worker(app,old[worker][0]["version_id"],e["STAGE_EXPECTED_QA_APP_VERSION"]),
+                        "Stage API-origin source changed before confirmation")
+                result=stage_cli.interactive_upload(ROOT,app,command,cli_env)
+            else:
+                result=subprocess.run(command,cwd=ROOT,env=cli_env,stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,text=True,stdin=subprocess.DEVNULL,check=False)
             if result.returncode!=0:
                 raise RuntimeError(upload_failure_summary(app,result))
             uploaded=[]
@@ -475,5 +505,7 @@ if __name__=="__main__":
     elif cmd==["build-env"]:build_env()
     elif len(cmd)==3 and cmd[0]=="pack":pack(Path(cmd[1]),Path(cmd[2]))
     elif len(cmd)==2 and cmd[0]=="unpack":unpack(Path(cmd[1]))
+    elif cmd==["tooling-preflight"]:tooling_preflight()
+    elif len(cmd)==2 and cmd[0]=="tooling-contract":tooling_contract(Path(cmd[1]))
     elif cmd==["deploy"]:deploy()
-    else:raise SystemExit("candidate | build-env | pack CANDIDATE ARCHIVE | unpack ARCHIVE | deploy")
+    else:raise SystemExit("candidate | build-env | pack CANDIDATE ARCHIVE | unpack ARCHIVE | tooling-preflight | tooling-contract ARCHIVE | deploy")
