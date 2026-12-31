@@ -7,7 +7,7 @@ import {ModalShell} from "@/components/ui/ModalShell";
 import TeacherOperationalSituation from "@/components/professores/TeacherOperationalSituation";
 import {gradeLaunchDeadlineLabel,gradeLaunchSummaryLabel} from "@/lib/academico/grade-launch-deadline";
 
-const labels={concluida:"Pauta concluída",por_concluir:"Notas lançadas · por concluir",notas_pendentes:"Notas por lançar",sem_alunos:"Sem alunos elegíveis",indisponivel:"Indisponível"} as const;
+const labels={concluida:"Notas completas",por_concluir:"Notas completas · confirmação anterior",notas_pendentes:"Notas por lançar",sem_alunos:"Sem alunos elegíveis",indisponivel:"Indisponível"} as const;
 type Status=keyof typeof labels;
 type Row={id:string;turma_id:string;turma_nome:string|null;turno:string|null;disciplina_id:string;disciplina_nome:string|null;professor_nome:string|null;estado:Status;motivo:string|null;alunos:number|null;expected:number|null;missing:number|null;concluido_em:string|null;componentes:{tipo:string;total:number;registadas:number;pendentes:number}[]|null};
 type Result={ok:true;escolaId:string;anoLetivoId:string;periodoId:string;prazo_efectivo_em:string|null;periodos:{id:string;numero:number;prazo_efectivo_em:string|null}[];trimestre:number;ano:number;total:number;summary:Record<Status,number>;items:Row[];page:number};
@@ -229,9 +229,9 @@ export function GradeProgressPanel({escolaId}:{escolaId:string;portalBase?:"admi
    <div className="flex flex-wrap items-start gap-3">
     <div className="min-w-[220px] flex-1">
      <p className="text-xs font-bold uppercase tracking-wide opacity-80">{headline.trimestre}.º trimestre</p>
-     <p className="mt-1 text-lg font-bold leading-tight">{pautasAccionaveis>0?<>{summary.concluida} de {pautasAccionaveis} pautas concluídas</>:summary.indisponivel>0?"Conclusão por verificar":"Sem pautas elegíveis para concluir"}</p>
+     <p className="mt-1 text-lg font-bold leading-tight">{pautasAccionaveis>0?<>{summary.concluida} de {pautasAccionaveis} pautas com notas completas</>:summary.indisponivel>0?"Conclusão por verificar":"Sem pautas elegíveis para concluir"}</p>
      <p className="mt-0.5 text-sm opacity-90 md:hidden">{gradeLaunchSummaryLabel(headline.summary)}</p>
-     <p className="mt-0.5 hidden text-sm opacity-90 md:block">{summary.notas_pendentes} com notas por lançar · {summary.por_concluir} prontas para concluir{summary.sem_alunos>0&&<> · {summary.sem_alunos} sem alunos elegíveis</>}{summary.indisponivel>0&&<> · {summary.indisponivel} por verificar</>}</p>
+     <p className="mt-0.5 hidden text-sm opacity-90 md:block">{summary.notas_pendentes} com notas por lançar · {summary.por_concluir} com confirmação anterior pendente{summary.sem_alunos>0&&<> · {summary.sem_alunos} sem alunos elegíveis</>}{summary.indisponivel>0&&<> · {summary.indisponivel} por verificar</>}</p>
     </div>
     {prazoLabel&&<p className={"inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-bold "+(prazoUrgente?"bg-klasse-gold text-klasse-gold-900":"bg-background/15")}>
      <CalendarClock size={16} aria-hidden="true"/>{prazoLabel}</p>}

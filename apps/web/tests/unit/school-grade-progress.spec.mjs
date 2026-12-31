@@ -24,9 +24,9 @@ test("both director experiences reuse the on-demand component and distinct concl
  const panel=src("components/layout/operacoes/GradeProgressCard.tsx");
  assert.match(panel,/open&&<GradeProgressPanel/);
  assert.match(panel,/periodoId/);
- assert.match(panel,/Notas lançadas · por concluir/);
+ assert.match(panel,/Notas completas · confirmação anterior/);
  assert.match(panel,/Notas por lançar/);
- assert.match(panel,/Pauta concluída/);
+ assert.match(panel,/Notas completas/);
  assert.match(panel,/gradeLaunchDeadlineLabel\(headline\.prazo_efectivo_em\)/);
  assert.match(panel,/gradeLaunchSummaryLabel\(headline\.summary\)/);
  assert.doesNotMatch(panel,/não equivale a fecho oficial|Por reconciliar|elegibilidade curricular/);
@@ -157,7 +157,7 @@ test("consulta da pauta é legível: resumo, busca/filtro/ordenação, estados e
 test("painel de conclusão é legível: resumo, tabs, busca, cartões e situação em grelha",()=>{
  const panel=src("components/layout/operacoes/GradeProgressCard.tsx");
  // Resumo da escola com prazo em destaque e progresso visual.
- assert.match(panel,/pautas concluídas/);
+ assert.match(panel,/pautas com notas completas/);
  assert.match(panel,/professores terminaram/);
  assert.match(panel,/ainda faltam/);
  assert.match(panel,/CalendarClock/);

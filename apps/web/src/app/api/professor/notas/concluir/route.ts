@@ -20,7 +20,8 @@ const Body = z.object({
   trimestre: z.number().int().min(1).max(3),
 });
 
-// Saving grades never completes a register or emits inbox notifications.
+// Legacy explicit receipt remains available to existing callers; automatic
+// operational completeness is a read projection and does not emit inbox notifications.
 // The PostgreSQL RPC validates the *entire* active roster and the canonical
 // assessment components before its unique completion insert emits one event.
 export async function POST(req: Request) {
@@ -113,7 +114,7 @@ export async function POST(req: Request) {
 }
 
 
-// Estado persistido: leitura sem concluir pauta nem emitir eventos.
+// Completude operacional derivada das notas persistidas; sem recibo, emissão ou eventos.
 export async function GET(req: Request) {
   try {
     const params = new URL(req.url).searchParams;
