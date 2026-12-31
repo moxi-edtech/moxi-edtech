@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {APP,AUTH,DB,ROLES,CLASS_FIXTURES} from "./homologacao_qa.mjs";
-import {PIN,FIXTURES,config,allowRequest,checkReport,checkUnsubscribed,assertPayment,assertDebtRestored,safeContact,superAdminReadTarget,sessionCookieEvidence,readResponseKind} from "./homologacao_fiscal_985.mjs";
+import {PIN,FIXTURES,config,allowRequest,checkReport,checkUnsubscribed,assertPayment,assertDebtRestored,safeContact,superAdminReadTarget,sessionCookieEvidence,readResponseKind,fiscalPanelLocators,matchingFiscalPanelResponse,logoutQaSuperAdmin} from "./homologacao_fiscal_985.mjs";
 
 const fakeId=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
 const fakeSecret=Buffer.from(JSON.stringify({role:"anon",ref:"hjmcxqchhqrjxdwrootk"})).toString("base64url");
@@ -19,10 +19,13 @@ test("only exact protected main dispatch, pin, QA project and synthetic pupils",
 });
 test("writes opt-in requires exact synthetic SA secret, no credential printed",()=>{
  assert.throws(()=>config({...env(),FISCAL_QA_BASELINE:"true"}),/BASELINE_REQUIRES_SUPERADMIN/);
- assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true"}),/FRESH_AUTH_REQUIRED/);
+ assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true"}),/RESUME_REQUIRES_SUPERADMIN/);
  const sa={email:"qa.fiscal.superadmin@classe.invalid",password:"fictional-credential"};
  assert.ok(config({...env(),FISCAL_QA_BASELINE:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa)}).baseline);
- assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa)}),/FRESH_AUTH_REQUIRED/);
+ assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa)}),/RESUME_WRONG_STAGE/);
+ const resume={...env(),FISCAL_QA_RESUME_SA:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa),STAGE_RUN:PIN.readProofStage,STAGE_APP_VERSION:PIN.readProofApp,STAGE_AUTH_VERSION:PIN.readProofAuth};
+ assert.equal(config(resume).resume,true);
+ for(const patch of [{STAGE_RUN:"53099999999"},{STAGE_APP_VERSION:fakeId(94)},{STAGE_AUTH_VERSION:fakeId(95)}])assert.throws(()=>config({...resume,...patch}),/RESUME_WRONG_STAGE/);
  for(const bad of [{...sa,email:"person@example.com"},{...sa,password:"short"},{...sa,role:"service_role"}])assert.throws(()=>config({...env(),FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(bad)}),/SUPERADMIN_ACCOUNT_INVALID/);
 });
 test("browser network restricts fiscal queries to exact QA scopes and permits only two audited health RPC reads",()=>{
@@ -84,4 +87,25 @@ test("401 provenance classifies only an allowlisted response marker, never raw r
  assert.equal(readResponseKind(401,"application/json",{error:"private detail"}),"OTHER_JSON_401");
  assert.equal(readResponseKind(200,"application/json",{ok:true}),"APP_OK");
  assert.equal(readResponseKind(403,"application/json",{error:"private detail"}),"FORBIDDEN");
+});
+test("fiscal panel heading is relative to section, not the containing workspace",()=>{
+ const all=[];
+ const page={getByRole:(role,opts)=>({source:"page",role,opts})};
+ const workspace={locator:selector=>({filter:opts=>{all.push({selector,opts});return opts.has.opts.name;}}),getByRole:()=>{throw Error("workspace ancestor must not be repeated");}};
+ assert.deepEqual(fiscalPanelLocators(page,workspace),{central:"Central fiscal",module:"Módulo fiscal da escola"});
+ assert.equal(all.length,2);
+ assert.ok(all.every(r=>r.selector==="section"&&r.opts.has.source==="page"&&r.opts.has.role==="heading"&&r.opts.has.opts.exact));
+});
+test("fiscal UI proof waits for the exact school GET, not a stale panel or another endpoint",()=>{
+ const endpoint="/api/super-admin/fiscal/central",f=FIXTURES.alfa.school_id;
+ const good=APP+endpoint+"?escolaId="+f;
+ assert.ok(matchingFiscalPanelResponse(good,endpoint,f));
+ for(const url of [good+"&other=1",good.replace(f,FIXTURES.beta.school_id),good.replace(APP,"https://app.klasse.ao"),APP+"/api/super-admin/fiscal/modulo?escolaId="+f])assert.equal(matchingFiscalPanelResponse(url,endpoint,f),false);
+});
+test("synthetic super-admin cleanup calls only canonical Auth local logout without redirects",async()=>{
+ const events=[];
+ const context={request:{get:async (url,options)=>{events.push({url,options});return {status:()=>307,dispose:async()=>events.push("disposed")};}}};
+ const access={"cf-access-client-id":"synthetic","cf-access-client-secret":"fake"};
+ assert.equal(await logoutQaSuperAdmin(context,access),307);
+ assert.deepEqual(events,[{url:AUTH+"/logout",options:{headers:access,maxRedirects:0,timeout:30000}},"disposed"]);
 });
