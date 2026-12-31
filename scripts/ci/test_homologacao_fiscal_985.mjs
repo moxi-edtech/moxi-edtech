@@ -19,9 +19,10 @@ test("only exact protected main dispatch, pin, QA project and synthetic pupils",
 });
 test("writes opt-in requires exact synthetic SA secret, no credential printed",()=>{
  assert.throws(()=>config({...env(),FISCAL_QA_BASELINE:"true"}),/BASELINE_REQUIRES_SUPERADMIN/);
- assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true"}),/RESUME_REQUIRES_SUPERADMIN/);
+ assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true"}),/FRESH_AUTH_REQUIRED/);
  const sa={email:"qa.fiscal.superadmin@classe.invalid",password:"fictional-credential"};
  assert.ok(config({...env(),FISCAL_QA_BASELINE:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa)}).baseline);
+ assert.throws(()=>config({...env(),FISCAL_QA_RESUME_SA:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa)}),/FRESH_AUTH_REQUIRED/);
  for(const bad of [{...sa,email:"person@example.com"},{...sa,password:"short"},{...sa,role:"service_role"}])assert.throws(()=>config({...env(),FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(bad)}),/SUPERADMIN_ACCOUNT_INVALID/);
 });
 test("browser network restricts fiscal queries to exact QA scopes and permits only two audited health RPC reads",()=>{
