@@ -1,5 +1,7 @@
 # Conclusão do módulo fiscal — incremento sandbox
 
+> **Actualização de release:** #985 foi publicada com fiscal desactivado em 31/12/2026, com dois SQL operacionais apenas. O motor fiscal continua fora da produção e a emissão oficial não está autorizada. Ver [handoff vigente, decisões, provas e backlog](../../qa/FISCAL_MODULE_HANDOFF_2026-12-31.md). O texto que segue é o estado histórico antes da publicação.
+
 Estado: **NO-GO para emissão oficial.** O SQL está instalado só em homologação (ver abaixo); o código está atrás de flags desligadas. Em produção não houve merge, SQL fiscal, deploy nem activação. Nenhum fornecedor externo foi chamado. Parte da auditoria de [2026-12-30](fiscal-end-to-end-audit-2026-12-30.md), sobre a main `3bc55ca82`.
 
 ## Homologação (2026-12-30)
