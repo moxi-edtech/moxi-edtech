@@ -62,7 +62,7 @@ test("actual PDF and ZIP members use identical names and SHA-256 manifest", asyn
   const names=new Map([["a",{nome:"Ciências A"}],["b",{nome:"Ciências A"}],["c",{nome:"../Ciências\\A"}]]);
   const filenames=pautaZipFilenames(items,names);
   const archive=archiver("zip"), output=createWriteStream(join(dir,"pautas.zip"));
-  archive.on("error",error=>output.destroy(error));archive.pipe(output);
+  archive.on("error",(error:Error)=>output.destroy(error));archive.pipe(output);
   const files=[];
   for (const item of items) {
    const document=await PDFDocument.create();document.addPage();

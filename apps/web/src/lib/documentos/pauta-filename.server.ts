@@ -9,7 +9,7 @@ export async function readPautaFilename(db: SupabaseClient<any>, escolaId: strin
     let query = db.from("turmas").select(PAUTA_TURMA_NAME_FIELDS).eq("escola_id", escolaId).eq("id", turmaId);
     if (yearId) query = query.eq("session_id", yearId);
     const { data, error } = await query.maybeSingle();
-    return pautaFilename(error ? undefined : data);
+    return pautaFilename(error ? undefined : data ?? undefined);
   } catch {
     return pautaFilename(undefined);
   }
