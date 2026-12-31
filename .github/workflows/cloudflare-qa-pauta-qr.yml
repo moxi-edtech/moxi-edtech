@@ -97,19 +97,29 @@ jobs:
           [[ "$STAGE_AUTH_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
           test "$STAGE_APP_VERSION" != "$STAGE_AUTH_VERSION"
           test "$STAGE_ACTIVE_APP_VERSION" != "$STAGE_AUTH_VERSION"
-          pr="$(gh api repos/moxi-edtech/moxi-edtech/pulls/982)"
-          jq -e --arg head "$STAGE_HEAD" --arg base "$GITHUB_SHA" '(.state=="open" and .base.ref=="main" and .base.sha==$base and .head.sha==$head and .head.repo.full_name=="moxi-edtech/moxi-edtech" and .mergeable==true)' <<< "$pr" >/dev/null
-          unset pr
-          # The deployed candidate is pinned. Main may advance ONLY via this
-          # test-only recovery commit; any product change requires a new stage.
+          # GitHub may keep the PR's base SHA at the last reconciled commit,
+          # even though the ref itself is main. Verify actual main separately,
+          # and certify every intervening commit and filename before any secret.
           deployed_base=481b6412dcca75996e7c61756cfd0016a8417441
+          approved_qa_squash=6ad6cdb163467373b4f14392446723ec5e45cf49
           test "$STAGE_HEAD" = 599f61520f19fb4e0b15744804e7dec301560d69
-          main_delta="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$deployed_base...$GITHUB_SHA")"
-          jq -e --arg base "$deployed_base" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base and .total_commits==1 and ([.files[].filename]|sort)==([".github/workflows/cloudflare-qa-pauta-qr.yml","scripts/ci/homologacao_pauta_qr.mjs","scripts/ci/homologacao_pauta_qr_registration.mjs","scripts/ci/test_homologacao_pauta_qr.mjs"]|sort))' <<< "$main_delta" >/dev/null
-          unset main_delta
+          actual_main="$(gh api repos/moxi-edtech/moxi-edtech/git/ref/heads/main --jq .object.sha)"
+          test "$actual_main" = "$GITHUB_SHA"
+          pr="$(gh api repos/moxi-edtech/moxi-edtech/pulls/982)"
+          jq -e --arg head "$STAGE_HEAD" --arg base "$GITHUB_SHA" --arg deployed "$deployed_base" --arg squash "$approved_qa_squash" '(.state=="open" and .base.ref=="main" and (.base.sha==$base or .base.sha==$deployed or .base.sha==$squash) and .head.sha==$head and .head.repo.full_name=="moxi-edtech/moxi-edtech" and .mergeable==true)' <<< "$pr" >/dev/null
+          unset pr
+          echo 'QA pin: exact candidate and current main verified'
+          qa_delta="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$deployed_base...$approved_qa_squash")"
+          jq -e --arg base "$deployed_base" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base and .total_commits==1 and ([.files[].filename]|sort)==([".github/workflows/cloudflare-qa-pauta-qr.yml","scripts/ci/homologacao_pauta_qr.mjs","scripts/ci/homologacao_pauta_qr_registration.mjs","scripts/ci/test_homologacao_pauta_qr.mjs"]|sort))' <<< "$qa_delta" >/dev/null
+          unset qa_delta
+          guard_delta="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$approved_qa_squash...$GITHUB_SHA")"
+          jq -e --arg base "$approved_qa_squash" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base and .total_commits==1 and ([.files[].filename]|sort)==[".github/workflows/cloudflare-qa-pauta-qr.yml"])' <<< "$guard_delta" >/dev/null
+          unset guard_delta
+          echo 'QA pin: only two test-only commits since deployed base'
           comparison="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$deployed_base...$STAGE_HEAD")"
           jq -e --arg base "$deployed_base" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base)' <<< "$comparison" >/dev/null
           unset comparison
+          echo 'QA pin: deployed candidate ancestry verified'
           record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
           test "$record" = "$(printf '%s\tcompleted\tsuccess' "$STAGE_RUN")"
           log="$(gh run view "$STAGE_RUN" --repo moxi-edtech/moxi-edtech --log)"
