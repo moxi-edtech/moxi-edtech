@@ -202,43 +202,67 @@ export async function createInstitutionalPdf({
     p.drawText(texto, { x: (width - fonte.widthOfTextAtSize(texto, size)) / 2, y, size, font: fonte, color });
 
   const embeddedLogo = await embedSchoolLogo(pdfDoc, school);
-  // Independent opt-in layout. Keep the common institutional fields, but
-  // place the logo and QR in side lanes so that they consume no table rows.
+  // The A4 side lanes preserve the 56-pupil grid. Use their full visual
+  // height for a more legible institutional identity, without shrinking
+  // grades, moving the QR or clipping long school and course names.
   const drawPautaA4Header = (p: typeof page) => {
     const lateral = CABECALHO_GEOMETRIA.lateral;
     const top = height - 10;
     const qrSize = 92;
     const sideLane = qrSize + 52;
     const maxTextWidth = width - 2 * (lateral + sideLane);
-    let y = top - 7;
-    const lines = (text: string, size: number, fonte: PDFFont, color: ReturnType<typeof rgb>, advance: number) => {
-      // Do not clip even a long, unbroken course/school identifier.
-      for (const wrapped of wrapText(text, maxTextWidth, fonte, size)) {
-        let remaining = wrapped;
-        while (fonte.widthOfTextAtSize(remaining, size) > maxTextWidth) {
-          let cut = remaining.length;
-          while (cut > 1 && fonte.widthOfTextAtSize(remaining.slice(0, cut), size) > maxTextWidth) cut--;
-          centrado(p, remaining.slice(0, cut), y, size, fonte, color);
-          remaining = remaining.slice(cut);
-          y -= advance;
-        }
-        if (remaining) centrado(p, remaining, y, size, fonte, color);
-        y -= advance;
-      }
+    const ink = rgb(0.24, 0.29, 0.35);
+    const natureColor = (cabecalho?.natureza ?? rodape?.natureza ?? "oficial") === "oficial"
+      ? KLASSE_GREEN : rgb(0.706, 0.325, 0.035);
+    const details = [school.nif ? `NIF: ${school.nif}` : null, school.address, school.contacts].filter(Boolean);
+    type Style = readonly [size: number, advance: number];
+    type Profile = {
+      tutela: Style; school: Style; nature: Style; title: Style; context: Style; gap: number;
     };
+    // Measure actual wrapped lines before drawing. The old profile is the
+    // vertical budget, not the desired typographic hierarchy. For rare very
+    // long metadata use the original budget rather than truncate a field.
+    const baseline: Profile = { tutela: [7,8], school:[10,12], nature:[6.5,8], title:[10,11], context:[7,8], gap:2 };
+    const spacious: Profile = { tutela:[8.5,9.4], school:[14,15.5], nature:[7.8,10], title:[13,14], context:[8.5,9.8], gap:3 };
+    const balanced: Profile = { tutela:[8.2,8.2], school:[12.5,12.5], nature:[7.5,10], title:[12,11], context:[8,8], gap:2 };
+    const wideContext: Profile = { ...balanced, context:[7,8] };
+    const layout = (profile: Profile) => {
+      let y = top - 7;
+      const rows: { text: string; y: number; size: number; font: PDFFont; color: ReturnType<typeof rgb> }[] = [];
+      const lines = (text: string, style: Style, fonte: PDFFont, color: ReturnType<typeof rgb>) => {
+        const [size, advance] = style;
+        const emit = (text: string) => { rows.push({ text, y, size, font: fonte, color }); y -= advance; };
+        for (const wrapped of wrapText(text, maxTextWidth, fonte, size)) {
+          let remaining = wrapped;
+          while (fonte.widthOfTextAtSize(remaining, size) > maxTextWidth) {
+            let cut = remaining.length;
+            while (cut > 1 && fonte.widthOfTextAtSize(remaining.slice(0, cut), size) > maxTextWidth) cut--;
+            emit(remaining.slice(0, cut));
+            remaining = remaining.slice(cut);
+          }
+          if (remaining) emit(remaining);
+        }
+      };
+      for (const linha of cabecalhoLinhas.tutela) lines(linha.toUpperCase(), profile.tutela, font, ink);
+      if (escolaCanonica) { y -= profile.gap; lines(escolaCanonica.toUpperCase(), profile.school, boldFont, SLATE_900); }
+      if (details.length) lines(details.join(" • "), profile.context, font, ink);
+      lines(cabecalhoLinhas.natureza.toUpperCase(), profile.nature, boldFont, natureColor);
+      lines(cabecalhoLinhas.titulo.toUpperCase(), profile.title, boldFont, SLATE_900);
+      if (cabecalhoLinhas.subtitulo) lines(cabecalhoLinhas.subtitulo, profile.context, font, ink);
+      if (cabecalhoLinhas.contexto) lines(cabecalhoLinhas.contexto, profile.context, font, SLATE_900);
+      return { rows, bottom:y };
+    };
+    const original = layout(baseline);
+    // A QR already reserves this lane. The measured original remains the
+    // limit if a school has unusually long metadata. No changes to grid rows.
+    const budget = Math.min(original.bottom, top - qrSize - 1);
+    const selected = [spacious, balanced, wideContext].map(layout).find(plan => plan.bottom >= budget) ?? original;
     if (embeddedLogo) {
-      const dims = embeddedLogo.image.scale(Math.min(52 / embeddedLogo.image.height, 76 / embeddedLogo.image.width));
+      const dims = embeddedLogo.image.scale(Math.min(74 / embeddedLogo.image.height, 110 / embeddedLogo.image.width));
       p.drawImage(embeddedLogo.image, { x: lateral, y: top - 4 - dims.height, width: dims.width, height: dims.height });
     }
-    for (const linha of cabecalhoLinhas.tutela) lines(linha.toUpperCase(), 7, font, SLATE_500, 8);
-    if (escolaCanonica) { y -= 2; lines(escolaCanonica.toUpperCase(), 10, boldFont, SLATE_900, 12); }
-    const details = [school.nif ? `NIF: ${school.nif}` : null, school.address, school.contacts].filter(Boolean);
-    if (details.length) lines(details.join(" • "), 7, font, SLATE_500, 8);
-    lines(cabecalhoLinhas.natureza.toUpperCase(), 6.5, boldFont,
-      (cabecalho?.natureza ?? rodape?.natureza ?? "oficial") === "oficial" ? KLASSE_GREEN : rgb(0.706, 0.325, 0.035), 8);
-    lines(cabecalhoLinhas.titulo.toUpperCase(), 10, boldFont, SLATE_900, 11);
-    if (cabecalhoLinhas.subtitulo) lines(cabecalhoLinhas.subtitulo, 7, font, SLATE_500, 8);
-    if (cabecalhoLinhas.contexto) lines(cabecalhoLinhas.contexto, 7, font, SLATE_900, 8);
+    for (const row of selected.rows) centrado(p, row.text, row.y, row.size, row.font, row.color);
+    let y = Math.min(selected.bottom, budget);
     if (pautaA4?.validationUrl) {
       const qrX = width - lateral - qrSize;
       const qrY = top - qrSize;

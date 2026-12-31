@@ -69,6 +69,9 @@ def validate(pdf):
             logo_x, logo_y = (WIDTH/2,HEIGHT-60) if annual else (50,HEIGHT-32)
             assert any(pixel(logo_x+x,logo_y+y)<220 for x in range(-15,16,5) for y in range(-10,11,5)), (pdf.name,i,"logo")
             if not annual:
+                # Enlarged logo uses free space in the side lane, not rows.
+                assert any(pixel(50+x,HEIGHT-73+y)<220 for x in range(-15,16,5) for y in range(-2,3)), (pdf.name,i,"A4 logo still too small")
+            if not annual:
                 # Every report (including continuation) keeps the full signatures,
                 # common footer, actual grade headings and no truncated MAC.
                 for label in ("MAC","NPT","MT","Local e Data:", "O(A) Director(a) de Turma",

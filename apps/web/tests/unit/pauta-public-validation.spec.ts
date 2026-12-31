@@ -185,6 +185,17 @@ test("cabeçalho completo, logótipo, rodapé numerado e o mesmo QR em todas as 
         assert.deepEqual(page.getSize(),{width:841.89,height:595.28});
         assert.ok(streams[i].includes(qrLabel));
         assert.ok(streams[i].includes(hex("Página "+(i+1)+" de "+doc.getPageCount())));
+        // Font sizes in the actual rendered PDF, not source-string heuristics.
+        const drawnSize = (label:string) => {
+          const pos=streams[i].indexOf(hex(label));
+          assert.ok(pos>=0,label);
+          const textObject=streams[i].slice(streams[i].lastIndexOf("BT",pos),pos);
+          const size=textObject.match(/\/\S+\s+(\d+(?:\.\d+)?)\s+Tf/);
+          assert.ok(size,label+" font");
+          return Number(size[1]);
+        };
+        assert.ok(drawnSize("ESCOLA DE DEMONSTRAÇÃO - QA")>=12,"school identity must have visual weight on A4");
+        assert.ok(drawnSize(pending?"PAUTA OFICIAL COM PENDÊNCIAS":"PAUTA DE CLASSIFICAÇÃO")>=11.5,"official title not compressed");
         assert.ok(page.node.Resources()?.lookupMaybe(PDFName.of("XObject"),PDFDict)?.keys().length);
         assert.ok(streams[i].includes(hex("MAC")) && streams[i].includes(hex("NPT")) && streams[i].includes(hex("MT")));
         assert.equal(streams[i].includes(hex("NPP")),technical);
