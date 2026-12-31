@@ -109,6 +109,8 @@ type PautaDesenho<Aluno> = {
   titulo: string;
   natureza?: "oficial" | "conferencia";
   verification?: PautaVerification | null;
+  /** Only quarterly official editions support individual student consultation. */
+  studentConsultation?: boolean;
   escola: string;
   escolaId?: string;
   logoUrl?: string | null;
@@ -162,7 +164,7 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
     title: textoSeguro(cfg.titulo),
     orientation: "landscape",
     pageSize: compact ? "A4" : "A3",
-    pautaA4: compact ? { validationUrl: verification?.url } : undefined,
+    pautaA4: compact ? { validationUrl: verification?.url, studentConsultation: cfg.studentConsultation } : undefined,
     repeatFullHeader: cfg.natureza === "oficial",
     school: { name: textoSeguro(cfg.escola), logoData },
     cabecalho: {
@@ -419,7 +421,12 @@ async function desenharPauta<Aluno>(cfg: PautaDesenho<Aluno>): Promise<Uint8Arra
         });
         if (qr) {
           drawValidationQr(p, qr.url, qrX, qrY, qrSize);
-          centrado(p, "Validar pauta", qrX, qrSize, footerLineY + 7, 7, boldFont);
+          if (cfg.studentConsultation) {
+            centrado(p, "Validar pauta", qrX, qrSize, footerLineY + 12, 7, boldFont);
+            centrado(p, "Aponta a câmara para consultar as tuas notas.", qrX, qrSize, footerLineY + 5, 6, font);
+          } else {
+            centrado(p, "Validar pauta", qrX, qrSize, footerLineY + 7, 7, boldFont);
+          }
         }
       };
 
@@ -443,6 +450,7 @@ export function renderPautaGeralPdf(payload: PautaGeralPayload, verification?: P
     titulo: metadata.documentMode==="conference" ? `Pauta de Conferência - ${metadata.trimestre}º Trimestre` : metadata.documentMode==="model" ? `Modelo de Pauta - ${metadata.trimestre}º Trimestre` : partial ? `Pauta Oficial com Pendências - ${metadata.trimestre}º Trimestre` : `Pauta de Classificação do ${metadata.trimestre}º Trimestre`,
     natureza: metadata.documentMode ? "conferencia" : "oficial",
     verification: metadata.documentMode || (verification && (verification.kind === "parcial") !== partial) ? null : verification,
+    studentConsultation: !metadata.documentMode,
     escola: metadata.escola,
     escolaId: metadata.escolaId,
     logoUrl: metadata.logoUrl,

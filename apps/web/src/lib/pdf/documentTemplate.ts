@@ -22,7 +22,7 @@ export type InstitutionalPdfOptions = {
   /** Opt-in: complete institutional header also on continuation pages. */
   repeatFullHeader?: boolean;
   /** Opt-in compact full header/footer for the A4 landscape grade grid only. */
-  pautaA4?: { validationUrl?: string | null };
+  pautaA4?: { validationUrl?: string | null; studentConsultation?: boolean };
   school: {
     name: string;
     nif?: string | null;
@@ -268,8 +268,24 @@ export async function createInstitutionalPdf({
       const qrY = top - qrSize;
       drawValidationQr(p, pautaA4.validationUrl, qrX, qrY, qrSize);
       const label = "Validar pauta";
-      p.drawText(label, { x: qrX - boldFont.widthOfTextAtSize(label, 6) - 4,
-        y: qrY + 3, size: 6, font: boldFont, color: SLATE_900 });
+      if (pautaA4.studentConsultation) {
+        // The dedicated 52 pt side lane keeps every instruction outside both
+        // the QR quiet zone and the measured institutional text.
+        const laneWidth = 48;
+        const laneX = qrX - laneWidth - 4;
+        const put = (text: string, baseline: number, face: PDFFont, preferredSize: number) => {
+          const size = Math.min(preferredSize, laneWidth / face.widthOfTextAtSize(text, 1));
+          p.drawText(text, { x: laneX + (laneWidth - face.widthOfTextAtSize(text, size)) / 2,
+            y: baseline, size, font: face, color: SLATE_900 });
+        };
+        put(label, qrY + 39, boldFont, 7);
+        put("Aponta a câmara", qrY + 28, font, 6.5);
+        put("para consultar", qrY + 19, font, 6.5);
+        put("as tuas notas.", qrY + 10, font, 6.5);
+      } else {
+        p.drawText(label, { x: qrX - boldFont.widthOfTextAtSize(label, 6) - 4,
+          y: qrY + 3, size: 6, font: boldFont, color: SLATE_900 });
+      }
       y = Math.min(y, qrY - 1);
     }
     const ruleY = y - 1;

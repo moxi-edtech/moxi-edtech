@@ -73,13 +73,22 @@ async function pageContent(pdf:Uint8Array, index=0) {
   return streams.map(stream => stream instanceof PDFRawStream ? Buffer.from(decodePDFRawStream(stream).decode()).toString("utf8") : "").join("\n");
 }
 const qrLabel=Buffer.from("Validar pauta").toString("hex").toUpperCase();
+const studentQrInstruction=["Aponta a câmara","para consultar","as tuas notas."].map(label=>Buffer.from(label,"latin1").toString("hex").toUpperCase());
 
 test("PDF trimestral/anual e parcial renderizam QR vectorial; conferência e modelos nunca", async () => {
   const plain=await pageContent(await renderPautaGeralPdf(geral));
   assert.ok(!plain.includes(qrLabel));
   const official=await renderPautaGeralPdf(geral,reference());
   const rendered=await pageContent(official);
+  for(const text of studentQrInstruction) assert.ok(rendered.includes(text),"quarterly QR instruction");
+  const annualStream=await pageContent(await renderPautaAnualPdf(anual,reference()));
+  for(const text of studentQrInstruction) assert.ok(!annualStream.includes(text),"annual QR only validates");
   assert.ok(rendered.includes(qrLabel));
+  const wide={...geral,disciplinas:Array.from({length:14},(_,i)=>({id:"wide"+i,nome:"Disciplina "+i,componentes:["MAC","NPP","NPT"]}))};
+  const wideBytes=await renderPautaGeralPdf(wide,reference());
+  assert.equal((await PDFDocument.load(wideBytes)).getPage(0).getSize().width,1190.55);
+  const wideStream=await pageContent(wideBytes);
+  assert.ok(wideStream.includes(Buffer.from("Aponta a câmara para consultar as tuas notas.","latin1").toString("hex").toUpperCase()),"wide quarterly A3 instruction");
   assert.ok(rendered.length > plain.length + 10000,"matriz QR contém centenas de módulos vectoriais");
   assert.deepEqual(pautaVerificationMetadata(reference(),official),{metadata:{klasse_pauta_verificacao:"v1",klasse_pauta_sha256:createHash("sha256").update(official).digest("hex"),klasse_pauta_kind:"oficial"}});
   const annual=await pageContent(await renderPautaAnualPdf(anual,reference()));
@@ -184,6 +193,7 @@ test("cabeçalho completo, logótipo, rodapé numerado e o mesmo QR em todas as 
       for(const [i,page] of doc.getPages().entries()){
         assert.deepEqual(page.getSize(),{width:841.89,height:595.28});
         assert.ok(streams[i].includes(qrLabel));
+        for(const text of studentQrInstruction) assert.ok(streams[i].includes(text),"instruction on every compact official sheet");
         assert.ok(streams[i].includes(hex("Página "+(i+1)+" de "+doc.getPageCount())));
         // Font sizes in the actual rendered PDF, not source-string heuristics.
         const drawnSize = (label:string) => {
