@@ -319,7 +319,7 @@ export default function VendaCaixaClient({ escolaId }: VendaProps) {
               <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setAluno(null)}>Trocar</Button>
             </div>
           ) : (
-            <CommandCenterStudentPicker currentAlunoId="" onSelect={setAluno} onCancel={() => setAluno(null)} />
+            <CommandCenterStudentPicker escolaId={escolaId} currentAlunoId="" onSelect={setAluno} onCancel={() => setAluno(null)} />
           )}
 
           <form onSubmit={handleVenda} className="mt-3 space-y-3">
