@@ -17,7 +17,7 @@ test("o painel financeiro segue a ordem dos outros portais", () => {
 test("todas as leituras do painel e do extracto ficam na escola resolvida", () => {
   for (const codigo of [painel, src("components/financeiro/ExtratoAlunoFinanceiro.tsx")]) {
     const consultas = codigo.split(/\.from\("/).slice(1);
-    assert.ok(consultas.length > 3);
+    assert.ok(consultas.length >= 3);
     for (const consulta of consultas) {
       const limite = consulta.slice(0, 500);
       assert.match(limite, consulta.startsWith("escolas") ? /\.eq\("id", escolaId\)/ : /\.eq\("escola_id", escolaId\)/);
@@ -77,4 +77,10 @@ test("as listas do painel têm acções e reutilizam o caminho de Cobranças", (
   assert.match(carteira, /useCobrancaAluno\(/);
   assert.doesNotMatch(carteira, /whatsapp\/bulk|ModalPagamentoRapido/);
   assert.match(painel, /from\("mensalidades"\)[\s\S]*?\.eq\("status", "pago"\)/);
+});
+
+test("o recibo do extracto usa o mesmo caminho do painel", () => {
+  const extracto = src("components/financeiro/ExtratoAlunoFinanceiro.tsx");
+  assert.match(extracto, /pagamentoId && <AbrirReciboButton/);
+  assert.doesNotMatch(extracto, /ReciboPrintButton|recibos\/emitir/);
 });

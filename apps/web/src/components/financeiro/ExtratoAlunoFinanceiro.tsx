@@ -1,22 +1,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { RegistrarPagamentoButton } from "@/components/financeiro/RegistrarPagamentoButton";
-import { ReciboPrintButton } from "@/components/financeiro/ReciboImprimivel";
+import { AbrirReciboButton } from "@/components/financeiro/AbrirReciboButton";
 import { ReverterPagamentoButton } from "@/components/financeiro/ReverterPagamentoButton";
 import { formatKwanza } from "@/lib/formatters";
 import { todayLuanda } from "@/lib/secretaria/expediente";
 
-const texto = (value: unknown) => typeof value === "string" ? value : null;
 const dataCurta = (value: string | null) => value ? value.slice(0, 10).split("-").reverse().join("/") : "—";
 const nomeMes = (mes: number | null, month: "long" | "short") => new Date(2000, (mes || 1) - 1, 1).toLocaleDateString("pt-PT", { month });
 
 export async function ExtratoAlunoFinanceiro({ supabase, escolaId, alunoId }: { supabase: SupabaseClient<any>; escolaId: string; alunoId: string }) {
-  const [alunoRes, mensalidadesRes, escolaRes] = await Promise.all([
+  const [alunoRes, mensalidadesRes] = await Promise.all([
     supabase.from("alunos").select("nome_completo, nome").eq("escola_id", escolaId).eq("id", alunoId).maybeSingle(),
     supabase.from("mensalidades")
       .select("id, mes_referencia, ano_referencia, data_vencimento, status, valor, valor_previsto, valor_pago_total, data_pagamento_efetiva")
       .eq("escola_id", escolaId).eq("aluno_id", alunoId)
       .order("ano_referencia", { ascending: false }).order("mes_referencia", { ascending: false }).order("id"),
-    supabase.from("escolas").select("nome, logo_url, dados_pagamento").eq("id", escolaId).maybeSingle(),
   ]);
   const mensalidades = (mensalidadesRes.data ?? []) as any[];
   const pagas = mensalidades.filter((item) => item.status === "pago").map((item) => item.id);
@@ -28,7 +26,6 @@ export async function ExtratoAlunoFinanceiro({ supabase, escolaId, alunoId }: { 
   const falhou = Boolean(alunoRes.error || mensalidadesRes.error || pagamentosRes.error);
   const pagamentoDe = new Map<string, string>((pagamentosRes.data ?? []).map((row: any) => [row.mensalidade_id, row.id]));
   const alunoNome = alunoRes.data?.nome_completo || alunoRes.data?.nome || "Aluno";
-  const conta = (escolaRes.data?.dados_pagamento ?? {}) as Record<string, unknown>;
   const hoje = todayLuanda();
 
   return (
@@ -71,12 +68,7 @@ export async function ExtratoAlunoFinanceiro({ supabase, escolaId, alunoId }: { 
                       <div className="flex items-center justify-end gap-2">
                         {pago ? (
                           <>
-                            {item.data_pagamento_efetiva && <ReciboPrintButton
-                              mensalidadeId={item.id} escolaNome={escolaRes.data?.nome ?? "Escola"} alunoNome={alunoNome}
-                              valor={Number(item.valor_pago_total ?? valor)} dataPagamento={item.data_pagamento_efetiva}
-                              logoUrl={escolaRes.data?.logo_url ?? null} banco={texto(conta.banco)} titularConta={texto(conta.titular_conta)}
-                              iban={texto(conta.iban)} kwikChave={texto(conta.kwik_chave)}
-                            />}
+                            {pagamentoId && <AbrirReciboButton mensalidadeId={item.id} alunoNome={alunoNome} />}
                             {pagamentoId && <ReverterPagamentoButton pagamentoId={pagamentoId} label="Reverter" />}
                           </>
                         ) : !encerrada ? (
