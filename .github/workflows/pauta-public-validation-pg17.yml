@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/ops/candidates/pauta_public_validation_v1.sql'
       - 'supabase/ops/candidates/pauta_direct_partial_v1.sql'
+      - 'supabase/ops/candidates/pauta_direct_partial_audit_v1.sql'
       - 'supabase/ops/tests/pauta_direct_partial_*.sql'
       - 'supabase/ops/tests/pauta_public_validation_*.sql'
       - 'apps/web/src/lib/pedagogico/pauta-validation.ts'
@@ -47,6 +48,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_public_validation_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_direct_partial_authority_fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pauta_direct_partial_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pauta_direct_partial_audit_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_direct_partial_assert.sql
 
   raster-multipage:
