@@ -6,7 +6,7 @@ import { supabaseServer } from "@/lib/supabaseServer";
 import { getUserTenants } from "@/lib/getUserTenants";
 import { logAuthEvent } from "@/lib/auth-log";
 import { resolveTenantRoute, resolveTenantReturnTarget } from "@/lib/resolveTenantRoute";
-import { buildPasswordRotationHandoffUrl, createSessionHandoffPayload, shouldUseSessionHandoff } from "@/lib/sessionHandoff";
+import { buildGlobalAdminSessionHandoffUrl, buildPasswordRotationHandoffUrl, createSessionHandoffPayload, shouldUseSessionHandoff } from "@/lib/sessionHandoff";
 import {
   getTenantContextCookieForUser,
 } from "@/lib/tenantContextCookie";
@@ -448,7 +448,14 @@ export default async function RedirectPage({ searchParams }: { searchParams: Sea
       tenant_type: null,
       details: { reason: "global_admin_without_tenant", role: globalRole, destination },
     });
-    redirect(destination);
+    const globalHandoff = buildGlobalAdminSessionHandoffUrl({
+      productBase,
+      destination,
+      accessToken: session?.access_token,
+      refreshToken: session?.refresh_token,
+    });
+    if (!globalHandoff) redirect(buildLogoutRecoveryUrl(loginSuffix));
+    redirect(globalHandoff);
   }
 
   if (tenants.length === 0) {
