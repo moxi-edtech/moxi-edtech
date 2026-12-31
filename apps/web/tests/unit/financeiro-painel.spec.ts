@@ -15,7 +15,7 @@ test("o painel financeiro segue a ordem dos outros portais", () => {
 });
 
 test("todas as leituras do painel e do extracto ficam na escola resolvida", () => {
-  for (const codigo of [painel, src("components/financeiro/ExtratoAlunoFinanceiro.tsx")]) {
+  for (const codigo of [painel, src("lib/financeiro/extrato-propinas.ts")]) {
     const consultas = codigo.split(/\.from\("/).slice(1);
     assert.ok(consultas.length >= 3);
     for (const consulta of consultas) {
@@ -80,7 +80,7 @@ test("as listas do painel têm acções e reutilizam o caminho de Cobranças", (
 });
 
 test("o recibo do extracto usa o mesmo caminho do painel", () => {
-  const extracto = src("components/financeiro/ExtratoAlunoFinanceiro.tsx");
-  assert.match(extracto, /pagamentoId && <AbrirReciboButton/);
+  const extracto = src("components/financeiro/ExtratoPropinasTabela.tsx");
+  assert.match(extracto, /item\.pagamentoId && \([\s\S]*?<AbrirReciboButton/);
   assert.doesNotMatch(extracto, /ReciboPrintButton|recibos\/emitir/);
 });

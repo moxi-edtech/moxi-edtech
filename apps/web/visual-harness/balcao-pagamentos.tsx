@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import BalcaoPageClient from "../src/app/secretaria/balcao/BalcaoPageClient";
 import { BalcaoWorkspace } from "../src/components/secretaria/BalcaoWorkspace";
+import { BuscaBalcaoRapido } from "../src/components/secretaria/BuscaBalcaoRapido";
 import { FeedbackProvider } from "../src/components/feedback/FeedbackSystem";
 import "./fixture.css";
 import "../src/app/globals.css";
@@ -25,6 +26,11 @@ const superficies: Record<string, () => React.ReactNode> = {
   "nova-matricula": () => <BalcaoWorkspace open userScope="fixture-actor" escolaId={escolaId} aluno={aluno} actionId="enrollment" onClose={() => { document.title = "balcão fechado"; }} />,
   // Entradas que ainda não fornecem identidade (dashboard e busca rápida).
   "sem-identidade": () => <BalcaoWorkspace open escolaId={escolaId} aluno={aluno} actionId="payment" onClose={() => {}} />,
+  // Pesquisa do painel do Financeiro e o balcão que ela abre.
+  "financeiro": () => <section className="m-4 min-h-96 rounded-xl border border-border bg-card p-5 shadow-sm">
+    <h2 className="mb-4 text-base font-semibold text-foreground">Receber pagamento</h2>
+    <BuscaBalcaoRapido inline area="financeiro" userScope="fixture-actor" escolaId={escolaId} initialAction="payment" />
+  </section>,
   "pedagogico": () => <BalcaoWorkspace open academicOnly userScope="fixture-actor" escolaId={escolaId} aluno={aluno} onClose={() => {}} />,
   "direccao": () => <BalcaoWorkspace open academicOnly variant="page" userScope="fixture-actor" escolaId={escolaId} aluno={aluno} />,
 };

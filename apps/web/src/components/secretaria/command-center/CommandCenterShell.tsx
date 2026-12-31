@@ -30,6 +30,8 @@ type Props = {
   trailing?: ReactNode;
   aboveActions?: ReactNode;
   academicOnly?: boolean;
+  /** Limita os separadores; as listas de turmas ficam só no conjunto completo. */
+  actions?: ReadonlyArray<BalcaoActionId>;
   children: ReactNode;
 };
 
@@ -47,6 +49,7 @@ export function CommandCenterShell({
   trailing,
   aboveActions,
   academicOnly = false,
+  actions,
   children,
 }: Props) {
   const [rosterOpen, setRosterOpen] = useState(false);
@@ -117,7 +120,8 @@ export function CommandCenterShell({
         label={activeAction === "enrollment" ? "Novo atendimento" : activeAction === "admissions" ? "Candidaturas" : student ? "Atendimento" : "Iniciar"}
         hasStudent={Boolean(student)}
         pendingActions={pendingActions}
-        onOpenRoster={escolaId ? () => setRosterOpen(true) : undefined}
+        actions={actions}
+        onOpenRoster={escolaId && !actions ? () => setRosterOpen(true) : undefined}
       />}
     </>
   );

@@ -8,7 +8,7 @@ export type BalcaoAggregate = {
   errors: number;
 };
 type Sender = (batch: BalcaoAggregate) => void | Promise<void>;
-const ACTIONS = new Set<BalcaoSafeAction>(["desk","payment","document","reenrollment","enrollment","profile","grade"]);
+const ACTIONS = new Set<BalcaoSafeAction>(["desk","payment","document","reenrollment","enrollment","profile","grade","statement"]);
 
 /**
  * Zero raw events, URL, student/school/user identifiers, text, exact timestamps,

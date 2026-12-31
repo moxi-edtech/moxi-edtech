@@ -41,8 +41,8 @@ export default async function FinanceiroDashboardPage({
           escolaId && painel?.ano?.activo ? <GerarMensalidadesDialog /> : null
         }
       />
-      {escolaId && painel ? (
-        <FinanceiroDashboard escolaId={escolaId} painel={painel} />
+      {user && escolaId && painel ? (
+        <FinanceiroDashboard escolaId={escolaId} userId={user.id} painel={painel} />
       ) : (
         <p role="status" className="rounded-xl border border-border bg-card px-5 py-10 text-center text-sm text-muted-foreground">
           Não foi possível abrir esta escola. Volte a entrar.

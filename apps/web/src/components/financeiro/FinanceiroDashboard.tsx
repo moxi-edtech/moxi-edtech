@@ -18,14 +18,14 @@ import { Button } from "@/components/ui/Button";
 import type { EcraFinanceiro } from "@/lib/financeiro/ecras-modais";
 import type { PainelFinanceiro } from "@/lib/financeiro/painel";
 
-type Props = { escolaId: string; painel: PainelFinanceiro };
+type Props = { escolaId: string; userId: string; painel: PainelFinanceiro };
 
 const hora = (value: string | null) => value
   ? new Date(value).toLocaleTimeString("pt-AO", { timeZone: SCHOOL_TIME_ZONE, hour: "2-digit", minute: "2-digit" })
   : "—";
 
 /** Mesma ordem da Secretaria e da Direcção: estado, hoje, visão geral, atendimento e ações. Cada destino tem um só cartão. */
-export function FinanceiroDashboard({ escolaId, painel }: Props) {
+export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
   const router = useRouter();
   const { ano, caixaDia, divida } = painel;
   const modais = useFinanceiroModais();
@@ -63,7 +63,7 @@ export function FinanceiroDashboard({ escolaId, painel }: Props) {
 
       <section aria-labelledby="financeiro-receber" className="min-w-0 rounded-xl border border-border bg-card p-5 shadow-sm">
         <h2 id="financeiro-receber" className="mb-4 text-base font-semibold text-foreground">Receber pagamento</h2>
-        <BuscaBalcaoRapido inline escolaId={escolaId} initialAction="payment" onSuccess={() => router.refresh()} />
+        <BuscaBalcaoRapido inline area="financeiro" userScope={userId} escolaId={escolaId} initialAction="payment" onSuccess={() => router.refresh()} />
       </section>
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
