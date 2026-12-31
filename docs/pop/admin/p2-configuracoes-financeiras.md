@@ -24,45 +24,45 @@ Padronizar a definicao e publicacao das politicas financeiras globais da escola 
 
 ## 4. Pre-condicoes
 
-- Acesso a `Admin > Configuracoes > Financeiro`.
+- Acesso a `Financeiro > Taxas e propinas > Descontos e atrasos`.
 - Escola correta selecionada.
 - Alinhamento interno sobre impacto de multas/juros/bloqueio.
 
 ## 4.1 Estado fiel ao codigo
 
-Validado contra `apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/financeiro/page.tsx`.
+Validado contra `apps/web/src/components/financeiro/DescontosAtrasosClient.tsx`.
 
-- A pagina usa o titulo `Financeiro · Políticas de Cobrança` e carrega via `GET /api/escola/{escola}/admin/configuracoes/financeiro` com `cache: no-store`.
-- Os blocos reais sao `Regras de Cobrança`, `Restrição Automática` e um card informativo `Mensalidades & Emolumentos`.
+- A seccao `Descontos e atrasos` de `Taxas e propinas` carrega via `GET /api/escola/{escola}/admin/configuracoes/financeiro` com `cache: no-store`.
+- Os blocos reais sao `Atrasos`, `Desconto para irmãos` e `Famílias`.
 - O salvamento chama `POST /api/escola/{escola}/admin/configuracoes/financeiro` e depois `POST /api/escola/{escola}/admin/setup/commit` com `Idempotency-Key`.
-- O toast de sincronizacao e `Aplicando regras financeiras...`; sucesso: `Política financeira atualizada.`; erro: `Erro ao salvar regras.`.
+- O toast de sincronizacao e `A guardar…`; sucesso: `Descontos e atrasos guardados.`; erro: `Erro ao guardar regras.`.
 
 ## 5. Procedimento A - Carregar configuracao atual
 
-1. Abrir `Admin > Configuracoes > Financeiro`.
-2. Confirmar o titulo `Financeiro · Políticas de Cobrança`.
-3. Aguardar carregamento completo do formulario (sem estado `Carregando dados financeiros...`).
+1. Abrir `Financeiro > Taxas e propinas > Descontos e atrasos`.
+2. Confirmar que a seccao `Descontos e atrasos` esta seleccionada.
+3. Aguardar carregamento completo do formulario (sem estado `A carregar…`).
 4. Validar se os dados atuais foram carregados para revisao antes de alterar.
 
 ## 6. Procedimento B - Ajustar regras de cobranca
 
-1. No bloco `Regras de Cobrança`, definir:
-- `Dia de Vencimento Padrão` (opcoes disponiveis: 1, 5, 10, 15, 20, 25, 30)
-- `Multa por Atraso (%)`
-- `Juros Diários (Mora)` com passo decimal
+1. No bloco `Atrasos`, definir:
+- `Multa por atraso` (%)
+- `Juros por dia` (%) com passo decimal
+- O dia de vencimento define-se em `Propinas e matrículas > Regras de cobrança`
 2. Rever coerencia entre multa e juros antes de salvar.
 
 ## 7. Procedimento C - Definir politica de inadimplencia
 
-1. No bloco `Restrição Automática`, decidir o toggle de `bloquear inadimplentes`.
+1. No bloco `Atrasos`, decidir `Bloquear o portal do aluno após 30 dias de atraso`.
 2. Quando ativado, validar internamente a regra operacional aplicada ao portal do aluno apos 30 dias de atraso.
 3. Confirmar alinhamento com contrato/politica da escola antes da publicacao.
 
 ## 8. Procedimento D - Salvar e publicar
 
-1. Acionar `Salvar` no shell de configuracao.
-2. Aguardar o estado de sincronizacao (`Aplicando regras financeiras...`).
-3. Confirmar mensagem final de sucesso `Política financeira atualizada.`
+1. Rever `O que muda ao guardar`, confirmar quando pedido e acionar `Guardar`.
+2. Aguardar o estado de sincronizacao (`A guardar…`).
+3. Confirmar mensagem final de sucesso `Descontos e atrasos guardados.`
 4. Atualizar a pagina e validar persistencia dos valores.
 
 ## 9. Resultado esperado
@@ -75,7 +75,7 @@ Validado contra `apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/finan
 
 | Erro observado | Causa provavel | Correcao imediata | Escalar quando |
 |---|---|---|---|
-| `Erro ao salvar regras.` | Falha na API ou no commit de setup | Repetir salvamento e validar conectividade | Erro recorrente apos novas tentativas |
+| `Erro ao guardar regras.` | Falha na API ou no commit de setup | Repetir salvamento e validar conectividade | Erro recorrente apos novas tentativas |
 | Endpoint financeiro indisponivel | Rota retornou indisponibilidade | Recarregar pagina e tentar novamente | Endpoint continuar indisponivel |
 | Valores voltam ao padrao apos refresh | Publicacao nao concluida | Salvar novamente e confirmar sucesso final | Persistencia continuar falhando |
 

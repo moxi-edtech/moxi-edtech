@@ -216,7 +216,6 @@ export const sidebarConfig: SidebarConfig = {
         { href: academicWorkspaceHref("[escolaId]", "calendario"), label: configLabel("calendario") },
         { href: academicWorkspaceHref("[escolaId]", "avaliacao"), label: configLabel("avaliacao") },
         { href: "/escola/[escolaId]/operacoes/configuracoes/turmas", label: "Turmas e currículo" },
-        { href: "/escola/[escolaId]/operacoes/configuracoes/financeiro", label: "Políticas financeiras" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/assinatura", label: "Assinatura Klasse" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/comunicacao", label: "Comunicação" },
         { href: academicWorkspaceHref("[escolaId]", "fluxos"), label: configLabel("fluxos") },
