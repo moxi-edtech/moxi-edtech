@@ -7,7 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { APP, AUTH, DB, SCHOOLS, validateContext, financeKey, requestDecision, safeHeaders, landingMatches } from "./homologacao_qa.mjs";
 
 export const PIN=Object.freeze({
- pr:"985", head:"dcb89cffc4fc28cbbff11e4f1bd91d47d881897e", priorRun:"53014388154",
+ pr:"985", head:"b9aee079f685e7278461f210703f911f484697a9", priorRun:"53014388154",
  priorApp:"7f3c5fba-bb9f-4096-99b8-a5a2eca625ee", priorAuth:"4ec43fc1-4451-4e03-91e4-dd869c552de5"
 });
 export const FIXTURES=Object.freeze({
