@@ -28,7 +28,7 @@ on:
         type: string
         required: true
       resume_sa:
-        description: 'Reutilizar prova das 24 leituras anteriores e executar só Super Admin e baseline'
+        description: 'Não reutilizar leituras: a alteração de autenticação exige uma corrida integral'
         type: boolean
         default: false
       confirm_active_stage:
@@ -79,10 +79,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
-          head=1f87fe6095f3f1b3534b3edf874f9192eb8e2640
-          [[ "$STAGE_RUN" =~ ^[0-9]{10,14}$ && "$STAGE_RUN" -gt 52989978993 ]]
+          head=d8e5ef42725c5003840ee05b89b682b0ba8c0816
+          [[ "$STAGE_RUN" =~ ^[0-9]{10,14}$ && "$STAGE_RUN" -gt 52995312561 ]]
           for v in "$STAGE_APP_VERSION" "$STAGE_AUTH_VERSION"; do
-            [[ "$v" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && "$v" != 150d0df5-429c-4d50-84d2-5f722b198d00 && "$v" != f0c629cd-acbf-462f-ad7f-e7569f7ebabd ]]
+            [[ "$v" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && "$v" != bf45d642-c93f-4d72-9c5b-2a98c21ddbe5 && "$v" != 0568da1a-257c-4571-9f3a-4ec146bf8ec2 ]]
           done
           test "$STAGE_APP_VERSION" != "$STAGE_AUTH_VERSION"
           test "$(gh api repos/moxi-edtech/moxi-edtech/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
@@ -94,17 +94,8 @@ jobs:
           [[ "$log" == *"$STAGE_APP_VERSION"* && "$log" == *"$STAGE_AUTH_VERSION"* ]]
           [[ "$log" == *'Authenticated staging QA: 220/220 checks passed; failures=0'* ]]
           unset log
-          if [[ "$RESUME_SA" == true ]]; then
-            previous="$(gh run view 52989978993 --job 164069959154 --repo moxi-edtech/moxi-edtech --log)"
-            for school in alfa beta; do
-              for check in 11_SECRETARIA_FISCAL_OWN_AND_FOREIGN_DENIED 10_PORTAL_CONTRACT_NO_PRIVATE_FIELDS_READ_ONLY 11_OTHER_PUPIL_AND_OTHER_SCHOOL_DENIED; do
-                [[ "$previous" == *"QA_PASS ${school}_${check}"* ]]
-              done
-            done
-            [[ "$previous" == *'QA_STOP QA_TIMEOUT'* ]]
-            [[ "$previous" != *'CLEANUP_DEBT_AND_REPORT_RESTORED'* ]]
-            unset previous
-          fi
+          # Global handoff changed: require fresh authenticated school-role evidence.
+          test "$RESUME_SA" = false
       - name: Install pinned browser without credentials
         run: |
           npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
@@ -113,7 +104,7 @@ jobs:
         env:
           KLASSE_CF_TARGET: homologacao
           STAGE_PR: '985'
-          STAGE_HEAD: '1f87fe6095f3f1b3534b3edf874f9192eb8e2640'
+          STAGE_HEAD: 'd8e5ef42725c5003840ee05b89b682b0ba8c0816'
           STAGE_RUN: ${{ inputs.stage_run }}
           STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
           STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
