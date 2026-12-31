@@ -1,14 +1,14 @@
-# POP-P2-02 - Mensalidades e Emolumentos (Admin)
+# POP-P2-02 - Taxas e propinas (Admin)
 
-Versao: 1.1.0
-Data: 2026-06-28
+Versao: 1.2.0
+Data: 2026-12-31
 Modulo: Admin da Escola
 Perfil principal: admin_escola
 Tempo medio alvo: 20-40 minutos
 
-## 1. Objetivo
+## 1. Objectivo
 
-Padronizar o cadastro e manutencao de precos (propina/matricula) e do catalogo de servicos/documentos cobraveis.
+Definir propinas, matrículas, rematrículas e vencimentos, e gerir os serviços e documentos cobrados pela escola.
 
 ## 2. Quando usar
 
@@ -22,93 +22,76 @@ Padronizar o cadastro e manutencao de precos (propina/matricula) e do catalogo d
 - Co-responsavel: Financeiro/Secretaria
 - Escalonamento: Suporte tecnico
 
-## 4. Pre-condicoes
+## 4. Pré-condições
 
 - Acesso a `Financeiro > Taxas e propinas`.
-- Escola correta selecionada.
-- Regra interna de valores aprovada.
+- Escola e ano lectivo correctos. Um ano em consulta não pode ser alterado.
+- Valores aprovados pela direcção.
 
-## 4.1 Estado fiel ao codigo
+## 4.1 Estado fiel ao código
 
-Validado contra `apps/web/src/app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx`.
+- Validado contra `MensalidadesPrecosWorkspace.tsx`, `PropinasPrecosClient.tsx` e `CatalogoTaxasClient.tsx`.
+- A página **Taxas e propinas** reúne:
+   - `Propinas e matrículas`: preços, regras de cobrança e calendário.
+   - `Serviços e documentos`: catálogo de emolumentos.
+   - `Descontos e atrasos`: ver o guia POP-P2-01.
+- Os endereços antigos de mensalidades e preços abrem esta página.
 
-- Ecra unico de precos, servicos, multas e descontos (`MensalidadesPrecosWorkspace`).
-- O catalogo apresenta contadores de servicos, itens com preco e padroes em falta; as acoes visiveis sao `Pré-configurar serviços`, `Novo serviço`, `Editar detalhes`, `Guardar` e `Grátis`.
-- O modal real chama-se `Catálogo de Serviços`, com tipo `Serviço`/`Documento`, campos `Código`, `Nome`, `Preço (Kz)`, `Status` e `Descrição`.
-- A mensagem de sucesso para detalhe de catalogo e `Serviço salvo com sucesso.`; para preco direto e `Preço actualizado.` ou `Serviço marcado como gratuito.`.
+## 5. Procedimento A - Propinas e matrículas
 
-## 5. Procedimento A - Tabela de precos (propina e matricula)
+1. Abrir **Financeiro > Taxas e propinas > Propinas e matrículas** e confirmar o ano lectivo.
+2. Escolher **Propinas** ou **Matrículas e rematrículas**.
+3. Para criar uma regra, clicar em **Definir propina** ou **Definir taxa** e escolher `Aplicar a`:
+   - `Uma classe`
+   - `Um curso`
+   - `Toda a escola`
+4. Para mudar uma classe, clicar em **Editar**. Para várias, seleccioná-las e clicar em **Definir para seleccionadas**.
+5. Preencher os valores e clicar em **Guardar valores**.
+6. Se a propina for 0 Kz, clicar em **Confirmar gratuidade**.
+7. Guardar preços não altera propinas já emitidas. Para as actualizar no ano actual, usar **Actualizar propinas** na classe.
 
-1. Abrir `Mensalidades & Emolumentos`.
-2. No card `Tabela de Preços`, operar o formulario `Nova Regra de Preço` ou `Editar Regra`.
-3. Definir destino da regra:
-- `Aplicar ao Curso` (ou todos)
-- `Aplicar à Classe` (ou todas)
-4. Definir valores:
-- `Valor da Matrícula` (Kz)
-- `Mensalidade (Propina)` (Kz)
-5. Salvar como:
-- `Criar Regra` para nova regra
-- `Atualizar Regra` para edicao
-6. Validar mensagem `Tabela salva com sucesso`.
-7. Confirmar lista `Regras Ativas` atualizada.
+## 6. Procedimento B - Vencimento e verificação
 
-## 6. Procedimento B - Simulacao de preco final
+1. Abrir **Regras de cobrança**.
+2. Escolher `Mesmo vencimento para todas as classes` ou `Vencimento por classe ou curso`.
+3. No vencimento comum, seleccionar o dia (1 a 28) e clicar em **Guardar vencimento**.
+4. Marcar `Sem propina no ano` para encontrar classes sem preço.
+5. Em cada classe, conferir se o preço é `Preço próprio` ou `Herdado no ano`. O preço da classe vale mais do que o do curso ou da escola.
 
-1. No bloco `Simulador de Preço Final`, selecionar curso e classe.
-2. Conferir retorno de:
-- valor de mensalidade
-- valor de matricula
-- `Fonte` da regra resolvida
-3. Usar a simulacao para validar se a hierarquia de regras esta correta.
+## 7. Procedimento C - Serviços e documentos
 
-## 7. Procedimento C - Catalogo de servicos e documentos
-
-1. No bloco `Catálogo de Serviços & Documentos`, clicar `Pré-configurar serviços` quando faltarem itens padrao ou `Novo serviço` para criar item avulso.
-2. No modal `Catálogo de Serviços`, definir `Tipo de item`:
-- `Serviço`
-- `Documento`
-3. Preencher:
-- `Código`
-- `Nome`
-- `Preço (Kz)`
-- `Status` (`Ativo`/`Inativo`)
-- `Descrição` (opcional)
-4. Regra obrigatoria para documento:
-- codigo deve usar prefixo `DOC_`
-5. Clicar `Salvar`.
-6. Confirmar mensagem `Serviço salvo com sucesso.`
-7. Fechar modal e manter rastreabilidade interna das mudancas.
-
-### C.1 Ajustar preco rapido de item existente
-1. Localizar o item em `Documentos` ou `Emolumentos`.
-2. Alterar o campo `Preço`.
-3. Clicar `Guardar`.
-4. Para tornar gratuito, clicar `Grátis`.
-5. Confirmar `Preço actualizado.` ou `Serviço marcado como gratuito.`.
+1. Abrir **Serviços e documentos**.
+2. Se faltarem itens habituais, clicar em **Carregar Catálogo Padrão**. Para um item próprio, clicar em **Novo Serviço**.
+3. Escolher `Emolumento / Serviço` ou `Documento Oficial`.
+4. Preencher código, nome, preço, estado e descrição. O código de um documento começa por `DOC_`.
+5. Clicar em **Guardar Serviço** e confirmar `Serviço guardado com sucesso.`
+6. Para mudar só o preço, alterar o valor na lista e clicar em **Guardar**. Com vários preços alterados, usar **Guardar Alterações**.
+7. Para não cobrar um item, clicar em **Grátis** e confirmar.
+8. Para deixar de usar um serviço, clicar em **Desativar serviço**.
 
 ## 8. Resultado esperado
 
-- Regras de preco aplicadas por curso/classe conforme decisao da escola.
-- Simulacao coerente com a regra ativa.
-- Catalogo de servicos/documentos atualizado e utilizavel no balcao.
+- Todas as classes com propina definida ou gratuidade confirmada.
+- Vencimento definido para o ano lectivo.
+- Serviços e documentos com o preço certo no balcão.
 
-## 9. Erros comuns e correcao
+## 9. Erros comuns e correcção
 
-| Erro observado | Causa provavel | Correcao imediata | Escalar quando |
+| Erro observado | Causa provável | Correcção imediata | Escalar quando |
 |---|---|---|---|
-| `Erro ao carregar preços` | Falha de leitura das tabelas | Atualizar pagina e repetir carga | Persistencia da falha |
-| `Falha ao salvar preços` | Payload invalido ou indisponibilidade | Rever campos e tentar novamente | Falha recorrente |
-| `Código e nome são obrigatórios.` | Campos obrigatorios vazios | Preencher ambos e salvar | Validacao bloqueando sem motivo |
-| `Documentos devem usar prefixo DOC_.` | Codigo sem padrao de documento | Ajustar codigo para `DOC_*` | Regra continuar rejeitando codigo valido |
-| `Falha ao carregar serviços` | API de catalogo indisponivel | Reabrir modal e recarregar | Erro recorrente no catalogo |
+| `Não foi possível carregar o catálogo completo.` | Falha temporária na leitura dos preços | Clicar em **Actualizar** | O erro continuar |
+| `Já existe uma regra neste âmbito.` | A classe, o curso ou a escola já tem preço | Clicar em **Editar regra existente** | A regra existente não abrir |
+| `Verifique os valores e o dia de vencimento.` | Valor ou dia inválido | Corrigir os campos | O erro continuar com valores válidos |
+| `Código e nome são obrigatórios.` | Campos vazios | Preencher os dois | O erro continuar com ambos preenchidos |
+| `Documentos devem usar o prefixo DOC_.` | Código de documento sem prefixo | Começar o código por `DOC_` | Um código válido for recusado |
+| `Falha ao carregar serviços` | Catálogo indisponível | Recarregar a página | O erro continuar |
 
-## 10. Evidencias obrigatorias
+## 10. Evidências obrigatórias
 
-- Captura da regra de preco criada/atualizada.
-- Captura da simulacao com curso/classe.
-- Captura do item de catalogo salvo (codigo, nome, valor, status).
-- Registo interno de operador e timestamp.
+- Captura dos preços guardados.
+- Captura do vencimento definido.
+- Captura do serviço ou documento guardado.
+- Registo da data, hora e operador.
 
 ## 11. Referencia tecnica (fiel ao codigo)
 
@@ -124,8 +107,7 @@ Validado contra `apps/web/src/app/escola/[id]/(portal)/financeiro/tabelas-mensal
 - `GET /api/escola/{escola}/admin/servicos` (`cache: no-store`)
 - `POST /api/escola/{escola}/admin/servicos`
 
-## 12. Revisao e versao
+## 12. Revisão e versão
 
-- Ultima revisao: 2026-06-28
-- Proxima revisao: 2026-07-12
-- Mudancas desta versao: alinhado com acoes reais de catalogo, preco rapido e mensagens de sucesso.
+- Última revisão: 2026-12-31
+- Mudanças desta versão: ecrã único Taxas e propinas; passos e mensagens alinhados com a aplicação.

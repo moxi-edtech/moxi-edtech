@@ -351,18 +351,18 @@ tr:nth-child(even) {
           </tr>
           <tr>
             <td><code>p2-configuracoes-financeiras.md</code></td>
-            <td><code>/escola/{id}/admin/configuracoes/financeiro</code></td>
+            <td><code>/escola/{id}/financeiro/tabelas-mensalidade?view=descontos</code></td>
             <td>
               <code>/api/escola/{id}/admin/configuracoes/financeiro</code><br>
               <code>/api/escola/{id}/admin/setup/commit</code>
             </td>
             <td>
-              <code>apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/financeiro/page.tsx</code>
+              <code>apps/web/src/components/financeiro/DescontosAtrasosClient.tsx</code>
             </td>
           </tr>
           <tr>
             <td><code>p2-mensalidades-emolumentos.md</code></td>
-            <td><code>/escola/{id}/admin/configuracoes/mensalidades</code></td>
+            <td><code>/escola/{id}/financeiro/tabelas-mensalidade</code></td>
             <td>
               <code>/api/financeiro/tabelas</code><br>
               <code>/api/escolas/{id}/cursos</code><br>
@@ -371,7 +371,6 @@ tr:nth-child(even) {
               <code>/api/escola/{id}/admin/servicos</code>
             </td>
             <td>
-              <code>apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/mensalidades/page.tsx</code><br>
               <code>apps/web/src/app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/*</code>
             </td>
           </tr>
