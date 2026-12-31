@@ -1,0 +1,91 @@
+name: Homologação QA — fiscal #985
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cloudflare-qa-fiscal-985.yml'
+      - 'scripts/ci/homologacao_fiscal_985.mjs'
+      - 'scripts/ci/test_homologacao_fiscal_985.mjs'
+  workflow_dispatch:
+    inputs:
+      confirm_fiscal_qa:
+        description: 'Autorizar apenas leitura autenticada Alfa/Beta no candidato fixado'
+        type: boolean
+        default: false
+      confirm_unsubscribed_payment_baseline:
+        description: 'Autorizar uma propina fictícia por escola, com estorno e verificação final'
+        type: boolean
+        default: false
+      confirm_active_stage:
+        description: 'Confirmei os dois Workers QA activos a 100% nas versões fixadas, flags sandbox e sem service role'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'cloudflare-homologacao' || format('qa-fiscal-contract-{0}', github.ref) }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - run: node --test scripts/ci/test_homologacao_fiscal_985.mjs scripts/ci/test_homologacao_qa.mjs
+  stage:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_fiscal_qa && inputs.confirm_active_stage
+    needs: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: cloudflare-homologacao-qa
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Verify exact fiscal deployment before exposing QA credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          head=23c4c7962a61a4c013539edc028605016de9c8ff
+          test "$(gh api repos/moxi-edtech/moxi-edtech/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+          gh api repos/moxi-edtech/moxi-edtech/pulls/985 | jq -e --arg h "$head" '.state=="open" and .base.ref=="main" and .head.sha==$h and .head.repo.full_name=="moxi-edtech/moxi-edtech"' >/dev/null
+          latest="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion]|@tsv')"
+          test "$latest" = "$(printf '52982468225\tcompleted\tsuccess')"
+          log="$(gh run view 52982468225 --repo moxi-edtech/moxi-edtech --log)"
+          [[ "$log" == *"Approved candidate verified: $head PR 985"* ]]
+          [[ "$log" == *'150d0df5-429c-4d50-84d2-5f722b198d00'* && "$log" == *'f0c629cd-acbf-462f-ad7f-e7569f7ebabd'* ]]
+          [[ "$log" == *'Authenticated staging QA: 220/220 checks passed; failures=0'* ]]
+          unset log
+      - name: Install pinned browser without credentials
+        run: |
+          npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Authenticate and certify exact synthetic fiscal scope
+        env:
+          KLASSE_CF_TARGET: homologacao
+          STAGE_PR: '985'
+          STAGE_HEAD: '23c4c7962a61a4c013539edc028605016de9c8ff'
+          STAGE_RUN: '52982468225'
+          STAGE_APP_VERSION: '150d0df5-429c-4d50-84d2-5f722b198d00'
+          STAGE_AUTH_VERSION: 'f0c629cd-acbf-462f-ad7f-e7569f7ebabd'
+          FISCAL_QA_RUN: ${{ inputs.confirm_fiscal_qa }}
+          FISCAL_QA_BASELINE: ${{ inputs.confirm_unsubscribed_payment_baseline }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          FISCAL_QA_SUPERADMIN_JSON: ${{ secrets.FISCAL_QA_SUPERADMIN_JSON }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_fiscal_985.mjs

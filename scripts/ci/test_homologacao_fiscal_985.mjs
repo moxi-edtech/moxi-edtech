@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {APP,AUTH,DB,ROLES,CLASS_FIXTURES} from "./homologacao_qa.mjs";
+import {PIN,FIXTURES,config,allowRequest,checkReport,checkUnsubscribed,assertPayment,assertDebtRestored,safeContact} from "./homologacao_fiscal_985.mjs";
+
+const fakeId=n=>"11111111-1111-4111-8111-"+String(n).padStart(12,"0");
+const fakeSecret=Buffer.from(JSON.stringify({role:"anon",ref:"hjmcxqchhqrjxdwrootk"})).toString("base64url");
+function env(){
+ let i=0;
+ const accounts=Object.fromEntries(Object.entries(FIXTURES).map(([n,f])=>[n,{school_id:f.school_id,slug:f.slug,student_id:f.student,class_ids:Object.keys(CLASS_FIXTURES[n]),accounts:Object.fromEntries(ROLES.map(role=>[role,{email:"qa."+n+"."+role+"@classe.invalid",password:"synthetic-unused-"+(++i)}]))}]));
+ return {GITHUB_REPOSITORY:"moxi-edtech/moxi-edtech",GITHUB_REF:"refs/heads/main",GITHUB_EVENT_NAME:"workflow_dispatch",KLASSE_CF_TARGET:"homologacao",
+ FISCAL_QA_RUN:"true",STAGE_PR:PIN.pr,STAGE_HEAD:PIN.head,STAGE_RUN:PIN.run,STAGE_APP_VERSION:PIN.app,STAGE_AUTH_VERSION:PIN.auth,GITHUB_RUN_ID:"123",GITHUB_RUN_ATTEMPT:"1",
+ KLASSE_QA_ACCOUNTS_JSON:JSON.stringify(accounts),KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID:"fake",KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET:"fake",QA_PUBLIC_SUPABASE_KEY:"fake."+fakeSecret+".fake"};
+}
+test("only exact protected main dispatch, pin, QA project and synthetic pupils",()=>{
+ assert.ok(config(env()));
+ for(const patch of [{GITHUB_REF:"refs/heads/feature"},{GITHUB_EVENT_NAME:"pull_request"},{KLASSE_CF_TARGET:"production"},{FISCAL_QA_RUN:"false"},{STAGE_PR:"984"},{STAGE_RUN:"123"},{STAGE_HEAD:"f".repeat(40)},{STAGE_APP_VERSION:fakeId(1)},{STAGE_AUTH_VERSION:fakeId(2)},{CLOUDFLARE_API_TOKEN:"x"},{SUPABASE_SERVICE_ROLE_KEY:"x"},{GITHUB_RUN_ID:"1; date"}])assert.throws(()=>config({...env(),...patch}));
+ const e=env(),a=JSON.parse(e.KLASSE_QA_ACCOUNTS_JSON);a.alfa.student_id=fakeId(10);assert.throws(()=>config({...e,KLASSE_QA_ACCOUNTS_JSON:JSON.stringify(a)}));
+});
+test("writes opt-in requires exact synthetic SA secret, no credential printed",()=>{
+ assert.throws(()=>config({...env(),FISCAL_QA_BASELINE:"true"}),/BASELINE_REQUIRES_SUPERADMIN/);
+ const sa={email:"qa.fiscal.superadmin@classe.invalid",password:"fictional-credential"};
+ assert.ok(config({...env(),FISCAL_QA_BASELINE:"true",FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(sa)}).baseline);
+ for(const bad of [{...sa,email:"person@example.com"},{...sa,password:"short"},{...sa,role:"service_role"}])assert.throws(()=>config({...env(),FISCAL_QA_SUPERADMIN_JSON:JSON.stringify(bad)}),/SUPERADMIN_ACCOUNT_INVALID/);
+});
+test("browser network restricts fiscal queries to exact QA scopes and permits only two audited health RPC reads",()=>{
+ const central=APP+"/api/super-admin/fiscal/central?escolaId="+FIXTURES.alfa.school_id;
+ assert.equal(allowRequest(central,"GET","super_admin"),"access");
+ assert.equal(allowRequest(central,"GET","secretaria"),"deny");
+ assert.equal(allowRequest(central,"POST","super_admin"),"deny");
+ assert.equal(allowRequest(central+"&extra=1","GET","super_admin"),"deny");
+ assert.equal(allowRequest(central.replace(FIXTURES.alfa.school_id,fakeId(9)),"GET","super_admin"),"deny");
+ assert.equal(allowRequest(DB+"/rest/v1/rpc/admin_get_system_health","POST","super_admin"),"stage-db");
+ assert.equal(allowRequest(DB+"/rest/v1/rpc/admin_get_escola_health_metrics","POST","secretaria"),"deny");
+ for(const [url,method] of [["https://app.klasse.ao/api/super-admin/fiscal/central","GET"],[APP+"/api/super-admin/fiscal/modulo/processar","POST"],[APP+"/api/secretaria/balcao/pagamentos","POST"],[DB+"/rest/v1/rpc/process_outbox_batch_p0_v2","POST"],[DB+"/rest/v1/pagamentos","DELETE"],[APP+"/api/jobs/x","GET"],[AUTH+".external.example/login","POST"],[central.replace("https://","https://user:pass@"),"GET"]])assert.equal(allowRequest(url,method,"super_admin"),"deny");
+});
+function reports(){
+ return {empresa_id:null,entitlement:null,fiscal_active:false,worker_enabled:false,documents:[],pending_credits:[],report:{ledger:{count:2,total:"200.00"},buckets:{uncovered:{count:2,total:"200.00"}}}};
+}
+const central=()=>({empresa_id:null,connections:[],shared:false,plugs:[{code:"mock",state:"sandbox",installed:true},{code:"real",state:"draft",installed:false}]});
+test("report counts and amounts reconcile in cents, and unknown buckets cannot pass",()=>{
+ assert.deepEqual(checkReport(reports()),{count:2,amount:20000,uncovered:2,uncoveredAmount:20000});
+ const r=reports();r.report.buckets.uncovered.total="199.99";assert.throws(()=>checkReport(r),/REPORT_NOT_RECONCILED/);
+ const u=reports();u.report.buckets.unknown=u.report.buckets.uncovered;delete u.report.buckets.uncovered;assert.throws(()=>checkReport(u),/REPORT_BUCKET_INVALID/);
+});
+test("baseline refuses binding, real provider, subscription, worker or existing fiscal docs",()=>{
+ assert.ok(checkUnsubscribed(central(),reports()));
+ for(const patch of [{empresa_id:fakeId(1)},{entitlement:{status:"suspended"}},{fiscal_active:true},{worker_enabled:true},{documents:[{}]},{pending_credits:[{}]}])assert.throws(()=>checkUnsubscribed(central(),{...reports(),...patch}));
+ const c=central();c.plugs[1].installed=true;assert.throws(()=>checkUnsubscribed(c,reports()),/NON_MOCK_PROVIDER_PRESENT/);
+});
+test("cleanup only reverses exact tagged synthetic payment and checks exact original debt",()=>{
+ const f=FIXTURES.alfa,d={id:fakeId(1),escola_id:f.school_id,aluno_id:f.student,status:"pendente",valor_previsto:25000,valor_pago_total:0};
+ const row={id:fakeId(2),escola_id:f.school_id,aluno_id:f.student,mensalidade_id:d.id,meta:{idempotency_key:"qa-fiscal-1-1-alfa"},valor_pago:25000,metodo:"cash",fiscal_documento_id:null};
+ assert.equal(assertPayment(row,f,d,row.meta.idempotency_key),row);
+ for(const p of [{escola_id:FIXTURES.beta.school_id},{aluno_id:f.other},{mensalidade_id:fakeId(3)},{meta:{}},{valor_pago:1},{metodo:"transfer"},{fiscal_documento_id:fakeId(5)}])assert.throws(()=>assertPayment({...row,...p},f,d,row.meta.idempotency_key),/PAYMENT_SCOPE/);
+ assert.doesNotThrow(()=>assertDebtRestored(d,{...d}));
+ for(const p of [{status:"pago"},{valor_previsto:1},{valor_pago_total:1},{aluno_id:f.other}])assert.throws(()=>assertDebtRestored(d,{...d,...p}),/DEBT_NOT_RESTORED/);
+});
+test("refuse real or externally contactable learner",()=>{
+ const f=FIXTURES.alfa,base={id:f.student,escola_id:f.school_id,email:"qa.alfa.aluno@classe.invalid"};
+ assert.doesNotThrow(()=>safeContact(base,f));
+ for(const x of [{id:f.other},{escola_id:FIXTURES.beta.school_id},{email:"external@example.com"},{telefone:"999"},{encarregado_email:"real@example.com"}])assert.throws(()=>safeContact({...base,...x},f),/NON_SYNTHETIC_CONTACT/);
+});
