@@ -109,7 +109,6 @@ export const NON_ACADEMIC_SIDEBAR_ROUTES: Readonly<Record<string, string>> = {
   "/operacoes/financeiro/tabelas-mensalidade": "financeiro",
   "/operacoes/radar": "financeiro (inadimplência)",
   "/operacoes/relatorios/propinas": "financeiro",
-  "/operacoes/configuracoes/financeiro": "políticas financeiras",
   "/operacoes/configuracoes/assinatura": "assinatura KLASSE",
   "/operacoes/configuracoes/identidade": "identidade da escola (administrativo)",
   "/operacoes/configuracoes/sistema": "sistema (administrativo)",

@@ -8465,6 +8465,12 @@ export type Database = {
           },
         ]
       }
+      financeiro_extracto_repetidos: {
+        Row: { chave_movimento: string; decidido_em: string; decidido_por: string; escola_id: string; ficheiro: Json; movimento: Json }
+        Insert: { chave_movimento: string; decidido_em?: string; decidido_por?: string; escola_id: string; ficheiro: Json; movimento: Json }
+        Update: { chave_movimento?: string; decidido_em?: string; decidido_por?: string; escola_id?: string; ficheiro?: Json; movimento?: Json }
+        Relationships: []
+      }
       financeiro_transacoes_importadas: {
         Row: {
           aluno_match_details: Json | null
@@ -8480,6 +8486,7 @@ export type Database = {
           match_confianca: number | null
           raw_data: Json | null
           referencia: string | null
+          saldo: number | null
           status: string
           tipo: string
           updated_at: string
@@ -8500,6 +8507,7 @@ export type Database = {
           match_confianca?: number | null
           raw_data?: Json | null
           referencia?: string | null
+          saldo?: number | null
           status?: string
           tipo: string
           updated_at?: string
@@ -8520,6 +8528,7 @@ export type Database = {
           match_confianca?: number | null
           raw_data?: Json | null
           referencia?: string | null
+          saldo?: number | null
           status?: string
           tipo?: string
           updated_at?: string
@@ -22982,6 +22991,10 @@ export type Database = {
         }
         Relationships: []
       }
+      vw_financeiro_extracto_repetidos: {
+        Row: { banco: string | null; chave_movimento: string | null; conta: string | null; data: string | null; decidido_em: string | null; descricao: string | null; escola_id: string | null; ficheiro: string | null; referencia: string | null; saldo: number | null; valor: number | null }
+        Relationships: []
+      }
       vw_financeiro_kpis_geral: {
         Row: {
           escola_id: string | null
@@ -28120,6 +28133,17 @@ export type Database = {
         }[]
       }
       immutable_unaccent: { Args: { "": string }; Returns: string }
+      recuperar_movimento_repetido: { Args: { p_chave: string; p_escola_id: string }; Returns: Json }
+      importar_extracto_bancario: {
+        Args: {
+          p_decisao?: Json
+          p_escola_id: string
+          p_ficheiro: Json
+          p_gravar?: boolean
+          p_movimentos: Json
+        }
+        Returns: Json
+      }
       importar_alunos: {
         Args: { p_ano_letivo: number; p_escola_id: string; p_import_id: string }
         Returns: Json

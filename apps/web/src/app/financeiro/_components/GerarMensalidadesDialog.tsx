@@ -2,7 +2,9 @@
 'use client'
 
 import { useState } from 'react'
-import { CalendarDays, Wallet, Loader2, AlertCircle } from 'lucide-react'
+import { CalendarDays, Loader2 } from 'lucide-react'
+import { Button } from "@/components/ui/Button"
+import { ModalShell } from "@/components/ui/ModalShell"
 import { useToast } from "@/components/feedback/FeedbackSystem"
 
 export function GerarMensalidadesDialog() {
@@ -10,7 +12,7 @@ export function GerarMensalidadesDialog() {
   const [loading, setLoading] = useState(false)
   const { success, error, toast: rawToast } = useToast()
   
-  // Defaults para o mês seguinte
+  // Mês corrente por omissão
   const today = new Date()
   const [ano, setAno] = useState(today.getFullYear())
   const [mes, setMes] = useState(today.getMonth() + 1) // 1-12
@@ -37,13 +39,13 @@ export function GerarMensalidadesDialog() {
       const geradas = json.stats?.geradas || 0
       
       if (geradas > 0) {
-        success(`Processo concluído! ${geradas} cobranças geradas.`)
+        success(`${geradas} ${geradas === 1 ? "propina gerada" : "propinas geradas"}.`)
         setOpen(false)
       } else {
         rawToast({
           variant: "info",
-          title: "Processo concluído.",
-          message: "Nenhuma nova cobrança foi necessária (todas já existiam ou foram barradas pelo escudo financeiro).",
+          title: "Nada a gerar",
+          message: "As propinas deste mês já estão criadas.",
         })
       }
 
@@ -54,88 +56,44 @@ export function GerarMensalidadesDialog() {
     }
   }
 
-  if (!open) {
-    return (
-      <button 
-        onClick={() => setOpen(true)}
-        className="flex items-center gap-2 px-4 py-2 bg-slate-900 text-white rounded-xl hover:bg-slate-800 transition-colors font-medium text-sm"
-      >
-        <Wallet className="w-4 h-4" />
-        Gerar Cobranças em Lote
-      </button>
-    )
-  }
+  const campo = "mt-1.5 h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-      <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        
-        {/* Header */}
-        <div className="bg-slate-50 p-6 border-b border-slate-100 flex items-center gap-4">
-          <div className="p-3 bg-emerald-100 text-emerald-700 rounded-full">
-            <Wallet className="w-6 h-6" />
+    <>
+      <Button type="button" onClick={() => setOpen(true)}>
+        <CalendarDays aria-hidden="true" className="h-4 w-4" /> Gerar propinas
+      </Button>
+      <ModalShell
+        open={open}
+        title="Gerar propinas"
+        description="Cria as propinas em falta para todos os alunos activos."
+        onClose={() => setOpen(false)}
+        closeDisabled={loading}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={loading}>Cancelar</Button>
+            <Button type="button" onClick={handleGerar} disabled={loading}>
+              {loading && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
+              {loading ? "A gerar…" : "Gerar propinas"}
+            </Button>
           </div>
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">Gerar Mensalidades</h2>
-            <p className="text-sm text-slate-500">Processamento em lote para toda a escola.</p>
-          </div>
+        }
+      >
+        <div className="grid grid-cols-2 gap-4">
+          <label className="text-sm font-medium text-foreground">
+            Mês
+            <select value={mes} onChange={e => setMes(Number(e.target.value))} disabled={loading} className={`${campo} capitalize`}>
+              {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
+                <option key={m} value={m}>{new Date(2000, m - 1, 1).toLocaleString("pt-AO", { month: "long" })}</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm font-medium text-foreground">
+            Ano lectivo
+            <input type="number" value={ano} onChange={e => setAno(Number(e.target.value))} disabled={loading} className={campo} />
+          </label>
         </div>
-
-        {/* Body */}
-        <div className="p-6 space-y-6">
-          <div className="p-4 bg-slate-50 text-slate-800 text-sm rounded-xl flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <p>
-              O sistema irá verificar todos os alunos ativos. Alunos importados com <strong>trava financeira</strong> só receberão cobrança se o mês selecionado for posterior à data de início deles.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Mês de Referência</label>
-              <select 
-                value={mes}
-                onChange={e => setMes(Number(e.target.value))}
-                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                {Array.from({length: 12}, (_, i) => i + 1).map(m => (
-                  <option key={m} value={m}>{new Date(0, m - 1).toLocaleString('pt-AO', { month: 'long' })}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-500 uppercase">Ano Letivo</label>
-              <input 
-                type="number"
-                value={ano}
-                onChange={e => setAno(Number(e.target.value))}
-                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-3">
-          <button 
-            onClick={() => setOpen(false)}
-            disabled={loading}
-            className="px-4 py-2 text-slate-600 hover:text-slate-900 font-medium text-sm"
-          >
-            Cancelar
-          </button>
-          <button 
-            onClick={handleGerar}
-            disabled={loading}
-            className="flex items-center gap-2 px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-sm transition-all disabled:opacity-50"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarDays className="w-4 h-4" />}
-            {loading ? 'Processando...' : 'Confirmar Geração'}
-          </button>
-        </div>
-
-      </div>
-    </div>
+      </ModalShell>
+    </>
   )
 }

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { motivoBloqueio, ordenarPropinasAbertas } from "../../src/lib/financeiro/conciliacao-propinas";
+import { MOVIMENTOS_POR_PAGINA, mesDaPropina, propinaAConciliar, urlMovimentos } from "../../src/lib/financeiro/movimentos-extracto";
 
 const row = (id: string, ano: number | null, mes: number | null, venc: string | null, extra = {}) => ({
   id, ano_referencia: ano, mes_referencia: mes, data_vencimento: venc, created_at: "2026-01-01",
@@ -26,12 +27,35 @@ test("só a propina mais antiga com saldo igual ao valor pode ser conciliada", (
 });
 
 test("o ecrã concilia por /confirmar e nunca marca como conciliado sem o servidor", () => {
-  const page = src("app/escola/[id]/(portal)/financeiro/conciliacao/page.tsx");
-  assert.doesNotMatch(page, /conciliacao\/settle|status: "conciliado" as const|processarMatchingAutomatico/);
-  assert.match(page, /t\.status === "pendente" && isCredito/);
+  const ecra = src("components/financeiro/ConciliacaoBancaria.tsx");
+  assert.doesNotMatch(ecra, /conciliacao\/settle|status: "(conciliado|ignorado)"/);
   const modal = src("components/financeiro/ConciliarTransacaoModal.tsx");
   assert.match(modal, /\/api\/financeiro\/conciliacao\/confirmar/);
   assert.doesNotMatch(modal, /escolaId|user_id/);
+});
+
+test("propõe só a propina mais antiga e explica quando o valor não corresponde", () => {
+  const p = ordenarPropinasAbertas([row("b", 2026, 10, null), row("a", 2026, 9, null)]);
+  const certa = propinaAConciliar(p, 25000);
+  assert.deepEqual([certa.propina?.id, certa.impedimento, certa.restantes], ["a", null, 1]);
+  assert.equal(mesDaPropina(certa.propina!), "Setembro de 2026");
+  assert.match(propinaAConciliar(p, 24999.5).impedimento!, /24.999,50 Kz/, "a diferença de cêntimos tem de se ver");
+  assert.match(propinaAConciliar([], 25000).impedimento!, /não tem propinas em aberto/);
+});
+
+test("Por conciliar conta o mesmo que o cartão do painel", () => {
+  const url = new URL(urlMovimentos("por-conciliar", "", 1), "http://x");
+  assert.deepEqual([url.searchParams.get("status"), url.searchParams.get("tipo")], ["pendente", "credito"]);
+  assert.match(src("lib/financeiro/painel.ts"), /\.eq\("status", "pendente"\)\.eq\("tipo", "credito"\)/);
+});
+
+test("a lista exige cargo, filtra a escola e pagina em ordem estável", () => {
+  const route = src("app/api/financeiro/conciliacao/transacoes/route.ts");
+  assert.ok(route.indexOf("if (roleError) return roleError") < route.indexOf(".from('financeiro_transacoes_importadas')"));
+  assert.match(route, /\.eq\('escola_id', escolaId\)/);
+  assert.match(route, /order\('data'.*order\('id'/);
+  assert.ok(MOVIMENTOS_POR_PAGINA <= 50);
+  assert.match(route, /valor\.in\.\(\$\{valor\},\$\{-valor\}\)/, "as saídas são negativas");
 });
 
 test("a leitura das propinas exige cargo antes de consultar", () => {

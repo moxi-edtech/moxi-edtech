@@ -117,8 +117,9 @@ test("payment total is visibly only a 50-row subtotal and outdated fetch cannot 
   const api = source("app/api/financeiro/pagamentos/route.ts");
   const component = source("components/financeiro/PagamentosListClient.tsx");
   assert.match(api, /\.limit\(50\)/);
-  assert.match(component, /Somatório parcial dos resultados devolvidos/);
-  assert.match(component, /máximo de 50/);
+  // Uma soma dos 50 devolvidos não é o total do período: não é apresentada.
+  assert.doesNotMatch(component, /totalReceived|reduce\(/);
+  assert.match(component, /Últimos 50 pagamentos/);
   assert.match(component, /requestSequence\.current/);
   assert.match(component, /currentRequest !== requestSequence\.current/);
   assert.match(component, /requestSequence\.current \+= 1/);

@@ -222,8 +222,10 @@ test("finance dashboard takes users directly to the authorised daily cash view",
  const dashboard=src("app/escola/[id]/(portal)/financeiro/page.tsx");
  const route=src("app/escola/[id]/(portal)/financeiro/fecho-diario/page.tsx");
  const ui=src("components/secretaria/ExpedienteWorkspace.tsx");
- assert.match(dashboard,/actions=\{\s*escolaId \?/);
- assert.match(dashboard,/href=\{\x60\/escola\/\$\{encodeURIComponent\(escolaParam\)\}\/financeiro\/fecho-diario\x60\}[\s\S]*?> Conferir caixa/);
+ const painel=src("components/financeiro/FinanceiroDashboard.tsx");
+ assert.match(dashboard,/<FinanceiroDashboard/);
+ assert.match(painel,/value="Por declarar"[^\n]*abre\("fecho-diario"\)/);
+ assert.match(painel,/<ExpedienteDashboardCard escolaId=\{escolaId\} portal="financeiro"/);
  assert.match(route,/const access=await expedienteAccess\(id\);\s*if\(!access.ok\)redirect\("\/redirect"\)/);
  assert.match(route,/portal="financeiro"/);
  assert.match(ui,/portal==="secretaria"\?"detail":"cash"/);

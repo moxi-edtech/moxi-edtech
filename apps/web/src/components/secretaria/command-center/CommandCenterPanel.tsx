@@ -32,6 +32,11 @@ const PautaRapidaModal = dynamic(() => import("@/components/secretaria/PautaRapi
   loading: () => <p role="status" className="p-5 text-sm text-muted-foreground">A abrir lançamento de notas...</p>,
 });
 
+const ExtratoBalcao = dynamic(() => import("@/components/financeiro/ExtratoBalcao").then(m => m.ExtratoBalcao), {
+  ssr: false,
+  loading: () => <p role="status" className="p-5 text-sm text-muted-foreground">A abrir o extracto...</p>,
+});
+
 type Props = {
   escolaId: string;
   draftScope?: string | null;
@@ -43,6 +48,8 @@ type Props = {
   refreshRevision?: number;
   inModal?: boolean;
   returnTo?: string | null;
+  /** Balcão do Financeiro: cobra e consulta, sem levar a operações da Secretaria. */
+  soFinanceiro?: boolean;
   onActionChange: (actionId: BalcaoActionId) => void;
   onAlunoSelected?: (aluno: AlunoDossier | null) => void;
   onSuccess?: (alunoId?: string) => void;
@@ -59,6 +66,7 @@ export function CommandCenterPanel({
   refreshRevision = 0,
   inModal = false,
   returnTo = null,
+  soFinanceiro = false,
   onActionChange,
   onAlunoSelected,
   onSuccess,
@@ -100,6 +108,19 @@ export function CommandCenterPanel({
       <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center">
         <p className="text-sm font-black text-foreground">Selecione um aluno</p>
       </div>
+    );
+  }
+
+  if (action.panel === "statement") {
+    return (
+      <ExtratoBalcao
+        key={alunoId}
+        escolaId={escolaId}
+        alunoId={alunoId}
+        refreshRevision={refreshRevision}
+        onReceber={() => onActionChange("payment")}
+        onAlterado={onSuccess ? () => onSuccess() : undefined}
+      />
     );
   }
 
@@ -150,7 +171,8 @@ export function CommandCenterPanel({
       refreshRevision={refreshRevision}
       focusAction={action.focusAction ?? null}
       returnTo={returnTo}
-      onNavigateAction={onActionChange}
+      soFinanceiro={soFinanceiro}
+      onNavigateAction={soFinanceiro ? undefined : onActionChange}
       onAlunoSelected={onAlunoSelected}
       onPagamentoConcluido={onSuccess}
     />
