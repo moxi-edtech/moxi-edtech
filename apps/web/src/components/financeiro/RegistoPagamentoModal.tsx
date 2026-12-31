@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import { ModalShell } from "@/components/ui/ModalShell";
 import { Input } from "@/components/ui/Input";
 import { registrarPagamentoAction, PagamentoMetodo } from "@/features/financeiro/actions";
@@ -44,6 +45,7 @@ export function RegistoPagamentoModal({
   const [valor, setValor] = useState(valorSugerido);
   const [reference, setReference] = useState("");
   const [observacao, setObservacao] = useState("");
+  const router = useRouter();
   const { success, error } = useToast();
   const { escolaId: resolvedEscolaId } = useEscolaId();
 
@@ -72,6 +74,7 @@ export function RegistoPagamentoModal({
     if (res.success) {
       success("Pagamento registado", "O pagamento foi processado e liquidado com sucesso.");
       onClose();
+      router.refresh();
     } else {
       error("Erro no registo", res.error || "Não foi possível registar o pagamento.");
     }

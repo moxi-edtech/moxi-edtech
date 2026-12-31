@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { fetchJsonWithOffline } from "@/lib/offline/fetch";
 import { OfflineBanner } from "@/components/system/OfflineBanner";
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
@@ -62,10 +61,7 @@ function paymentReference(payment: Pagamento) {
   return payment.referencia || "Pagamento avulso";
 }
 
-export function PagamentosListClient({ escolaId }: { escolaId: string }) {
-  const searchParams = useSearchParams();
-  const q = searchParams?.get("q") || "";
-  const days = searchParams?.get("days") || "30";
+export function PagamentosListClient({ escolaId, q, days }: { escolaId: string; q: string; days: string }) {
   const confirm = useConfirm();
   const { success, error: toastError } = useToast();
 

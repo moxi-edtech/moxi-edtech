@@ -1,9 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { RegistrarPagamentoButton } from "@/components/financeiro/RegistrarPagamentoButton";
 import { ReciboPrintButton } from "@/components/financeiro/ReciboImprimivel";
 import { ReverterPagamentoButton } from "@/components/financeiro/ReverterPagamentoButton";
-import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { formatKwanza } from "@/lib/formatters";
 import { todayLuanda } from "@/lib/secretaria/expediente";
 
@@ -11,7 +9,7 @@ const texto = (value: unknown) => typeof value === "string" ? value : null;
 const dataCurta = (value: string | null) => value ? value.slice(0, 10).split("-").reverse().join("/") : "—";
 const nomeMes = (mes: number | null, month: "long" | "short") => new Date(2000, (mes || 1) - 1, 1).toLocaleDateString("pt-PT", { month });
 
-export async function ExtratoAlunoFinanceiro({ supabase, escolaId, escolaParam, alunoId }: { supabase: SupabaseClient<any>; escolaId: string; escolaParam: string; alunoId: string }) {
+export async function ExtratoAlunoFinanceiro({ supabase, escolaId, alunoId }: { supabase: SupabaseClient<any>; escolaId: string; alunoId: string }) {
   const [alunoRes, mensalidadesRes, escolaRes] = await Promise.all([
     supabase.from("alunos").select("nome_completo, nome").eq("escola_id", escolaId).eq("id", alunoId).maybeSingle(),
     supabase.from("mensalidades")
@@ -34,12 +32,8 @@ export async function ExtratoAlunoFinanceiro({ supabase, escolaId, escolaParam, 
   const hoje = todayLuanda();
 
   return (
-    <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
-      <DashboardHeader
-        title={!falhou && alunoRes.data ? alunoNome : "Extracto do aluno"}
-        contextualFinancialNavigation
-        breadcrumbs={[{ label: "Financeiro", href: `/escola/${escolaParam}/financeiro` }, { label: "Extracto do aluno" }]}
-      />
+    <div className="space-y-4">
+      {!falhou && alunoRes.data && <h3 className="text-base font-semibold text-foreground">{alunoNome}</h3>}
       {falhou || !alunoRes.data || mensalidades.length === 0 ? (
         <p role="status" className="rounded-xl border border-border bg-card px-5 py-10 text-center text-sm text-muted-foreground">
           {falhou ? "Não foi possível carregar o extracto. Actualize a página." : alunoRes.data ? "Este aluno ainda não tem propinas." : "Aluno não encontrado nesta escola."}

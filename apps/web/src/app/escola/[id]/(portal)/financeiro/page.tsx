@@ -4,6 +4,8 @@ import { GerarMensalidadesDialog } from "@/app/financeiro/_components/GerarMensa
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { ExtratoAlunoFinanceiro } from "@/components/financeiro/ExtratoAlunoFinanceiro";
 import { FinanceiroDashboard } from "@/components/financeiro/FinanceiroDashboard";
+import { FinanceiroModais } from "@/components/financeiro/FinanceiroModais";
+import { requireRoleInSchool } from "@/lib/authz";
 import { readPainelFinanceiro } from "@/lib/financeiro/painel";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { supabaseServer } from "@/lib/supabaseServer";
@@ -24,13 +26,14 @@ export default async function FinanceiroDashboardPage({
   const { data: { user } } = await supabase.auth.getUser();
   const escolaId = user ? await resolveEscolaIdForUser(supabase, user.id, escolaParam) : null;
 
-  if (escolaId && aluno) {
-    return <ExtratoAlunoFinanceiro supabase={supabase} escolaId={escolaId} escolaParam={escolaParam} alunoId={aluno} />;
-  }
+  const [painel, precos] = escolaId
+    ? await Promise.all([
+        readPainelFinanceiro(supabase, escolaId, anoLetivoPedido),
+        requireRoleInSchool({ supabase, escolaId, roles: ["admin", "admin_escola", "staff_admin", "admin_financeiro", "financeiro"], productContext: "k12" }),
+      ])
+    : [null, null];
 
-  const painel = escolaId ? await readPainelFinanceiro(supabase, escolaId, anoLetivoPedido) : null;
-
-  return (
+  const conteudo = (
     <div className={`${PORTAL_PAGE_INSET} operations-dashboard-flow pb-16`} style={{ containerType: "inline-size" }}>
       <DashboardHeader
         title="Financeiro"
@@ -51,12 +54,26 @@ export default async function FinanceiroDashboardPage({
         }
       />
       {escolaId && painel ? (
-        <FinanceiroDashboard escolaId={escolaId} base={`/escola/${encodeURIComponent(escolaParam)}/financeiro`} painel={painel} />
+        <FinanceiroDashboard escolaId={escolaId} painel={painel} />
       ) : (
         <p role="status" className="rounded-xl border border-border bg-card px-5 py-10 text-center text-sm text-muted-foreground">
           Não foi possível abrir esta escola. Volte a entrar.
         </p>
       )}
     </div>
+  );
+
+  if (!escolaId || !painel) return conteudo;
+  return (
+    <FinanceiroModais
+      key={escolaId}
+      escolaId={escolaId}
+      anoLetivoId={painel.ano?.id ?? null}
+      podeGerirPrecos={Boolean(precos?.user && !precos.error)}
+      alunoAberto={aluno ?? null}
+      extrato={aluno ? <ExtratoAlunoFinanceiro supabase={supabase} escolaId={escolaId} alunoId={aluno} /> : null}
+    >
+      {conteudo}
+    </FinanceiroModais>
   );
 }

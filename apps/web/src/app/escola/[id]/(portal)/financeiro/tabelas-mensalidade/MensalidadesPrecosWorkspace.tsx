@@ -3,13 +3,13 @@ import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { buildContextualPortalHref } from "@/lib/navigation";
 import { invalidateSetupStateCache } from "@/lib/setupStateClient";
-import { useState } from "react";
+import { useState, type MutableRefObject } from "react";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import PropinasPrecosClient from "@/components/financeiro/PropinasPrecosClient";
 import CatalogoTaxasClient from "@/components/financeiro/CatalogoTaxasClient";
 import { GerarMensalidadesModal } from "@/components/financeiro/GerarMensalidadesModal";
 
-export default function MensalidadesPrecosWorkspace({ escolaId, initialView = "mensalidades", initialCollectionTab = false, canManageCatalog = false, resolutionFocus, initialSessionId }: { initialSessionId?: string | null; initialCollectionTab?: boolean; escolaId: string | null; initialView?: "mensalidades" | "precos" | "catalogo"; canManageCatalog?: boolean; resolutionFocus?: "inicio" | "gratuidade" }) {
+export default function MensalidadesPrecosWorkspace({ escolaId, initialView = "mensalidades", initialCollectionTab = false, canManageCatalog = false, resolutionFocus, initialSessionId, closeGuardRef }: { closeGuardRef?: MutableRefObject<(() => "busy" | "draft" | null) | null>; initialSessionId?: string | null; initialCollectionTab?: boolean; escolaId: string | null; initialView?: "mensalidades" | "precos" | "catalogo"; canManageCatalog?: boolean; resolutionFocus?: "inicio" | "gratuidade" }) {
   const params=useParams<{id:string}>();
   const pathname=usePathname();
   const returnHref=buildContextualPortalHref(params?.id ?? escolaId,"/admin/configuracoes/sistema",pathname);
@@ -29,7 +29,7 @@ export default function MensalidadesPrecosWorkspace({ escolaId, initialView = "m
       </nav>}
       {!escolaId ? <p role="alert">Não foi possível identificar a escola.</p> : <>
         <div hidden={view!=="precos"}>{visited.precos&&<PropinasPrecosClient key={JSON.stringify([escolaId,initialSessionId])} escolaId={escolaId} canManagePrices={canManageCatalog} initialSessionId={initialSessionId} initialTab={resolutionFocus?"propinas":initialCollectionTab?"cobranca":initialView==="precos"?"matriculas":"propinas"} initialOnlyFreeReview={resolutionFocus==="gratuidade"}/>}</div>
-        {canManageCatalog&&visited.catalogo&&<div hidden={view!=="catalogo"}><CatalogoTaxasClient key={escolaId} escolaId={escolaId}/></div>}
+        {canManageCatalog&&visited.catalogo&&<div hidden={view!=="catalogo"}><CatalogoTaxasClient key={escolaId} escolaId={escolaId} closeGuardRef={closeGuardRef}/></div>}
       </>}
     </div>
   );

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { ECRAS_FINANCEIROS, ecraDoLink } from "../../src/lib/financeiro/ecras-modais";
 
 const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
 const painel = src("lib/financeiro/painel.ts");
@@ -39,4 +40,26 @@ test("dinheiro em atraso é vermelho; tarefas pendentes continuam âmbar", () =>
   assert.match(dashboard, /label="Alunos em atraso"[^\n]*critical=/);
   assert.match(dashboard, /label="Por validar"[^\n]*needsAttention=/);
   assert.match(src("components/shared/OperationalMetricCard.tsx"), /critical && !unavailable \? "critical"/);
+});
+
+test("o painel abre tudo em modal e fora dele os ecrãs continuam a navegar", () => {
+  assert.doesNotMatch(dashboard, /href=|<Link/);
+  const modais = src("components/financeiro/FinanceiroModais.tsx");
+  for (const ecra of ECRAS_FINANCEIROS) assert.ok(modais.includes(`actual === "${ecra}"`), ecra);
+  for (const [, ecra] of dashboard.matchAll(/abre\("([^"]+)"\)/g)) assert.ok((ECRAS_FINANCEIROS as readonly string[]).includes(ecra!), ecra);
+  assert.match(modais, /Sair sem guardar/);
+  assert.match(page, /<FinanceiroModais/);
+  assert.match(src("app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient.tsx"), /if \(modais\) \{ modais\.abrir\(path\); return; \}/);
+});
+
+test("os links do Financeiro resolvem para o ecrã certo e os restantes navegam", () => {
+  const base = "/escola/escola-x/financeiro";
+  assert.deepEqual(ecraDoLink(`${base}/cobrancas?ano_letivo_id=1`), { tipo: "ecra", ecra: "cobrancas" });
+  assert.deepEqual(ecraDoLink("/escola/escola-x/operacoes/financeiro/radar"), { tipo: "ecra", ecra: "radar" });
+  assert.deepEqual(ecraDoLink(`${base}/recebimentos?vista=historico&days=1`), { tipo: "ecra", ecra: "historico" });
+  assert.deepEqual(ecraDoLink(`${base}/pagamentos`), { tipo: "ecra", ecra: "historico" });
+  assert.deepEqual(ecraDoLink(`${base}?aluno=abc`), { tipo: "aluno", id: "abc" });
+  assert.deepEqual(ecraDoLink(base), { tipo: "painel" });
+  for (const href of [`${base}/pagamentos/export?format=csv`, `${base}/recebimentos?candidatura=1`, `${base}/historico`, "/escola/escola-x/secretaria/alunos", "/api/financeiro/pagamentos", "?q=1", "#topo", "https://exemplo.test/financeiro", "//exemplo.test/financeiro"])
+    assert.equal(ecraDoLink(href), null, href);
 });

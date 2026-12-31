@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import {
   ChevronLeft,
   ChevronRight,
@@ -108,7 +109,9 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const anoLetivoId = searchParams?.get("ano_letivo_id") ?? "";
+  const modais = useFinanceiroModais();
   const navigateWithinFinance = (path: "turmas-alunos" | "radar") => {
+    if (modais) { modais.abrir(path); return; }
     if (!escolaId) return;
     router.push(buildFinancialWorkspaceHref(escolaId, path, pathname, anoLetivoId));
   };
