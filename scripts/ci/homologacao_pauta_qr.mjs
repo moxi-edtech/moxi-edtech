@@ -21,7 +21,7 @@ const only=(rows,c)=>{need(Array.isArray(rows)&&rows.length===1,c);return rows[0
 const jwt=s=>{try{return JSON.parse(Buffer.from(s.split('.')[1],'base64url'));}catch{throw new Stop('INVALID_STAGE_TOKEN');}};
 export const SPECS=Object.freeze(['R','P'].map(letter=>Object.freeze({letter,name:'[QA QR] 11ª Classe — Turma '+letter,pupil:'[QA QR] Aluno '+letter,email:'qa.alfa.pauta-qr.'+letter.toLowerCase()+'@classe.invalid'})));
 export function validate(e){const base=validateContext(e);need(e.CONFIRM_QR==='true'&&e.ALLOW_TEMPORARY_QA_DEADLINE==='true'&&e.STAGE_PR==='982'&&sha.test(e.STAGE_HEAD??'')&&isId(e.STAGE_ACTIVE_APP_VERSION)&&e.STAGE_ACTIVE_APP_VERSION!==e.STAGE_AUTH_VERSION&&e.STAGE_APP_VERSION!==e.STAGE_AUTH_VERSION&&e.CONFIRM_ACTIVE_SAME_CODE==='true','WRONG_QR_CANDIDATE');
- need(!e.KLASSE_HOMOLOGACAO_CF_API_TOKEN&&!e.SUPABASE_SERVICE_ROLE_KEY&&!e.DEBUG&&!e.PWDEBUG,'PRIVILEGED_OR_DEBUG_CONTEXT');
+ need(!e.KLASSE_HOMOLOGACAO_CF_API_TOKEN&&!e.QA_REGISTRATION_SERVICE_KEY&&!e.SUPABASE_SERVICE_ROLE_KEY&&!e.DEBUG&&!e.PWDEBUG,'PRIVILEGED_OR_DEBUG_CONTEXT');
  const c=jwt(e.QA_PUBLIC_SUPABASE_KEY);need(c.role==='anon'&&c.ref==='hjmcxqchhqrjxdwrootk'&&c.exp>Date.now()/1000,'STAGE_ANON_REQUIRED');return {base,key:e.QA_PUBLIC_SUPABASE_KEY};}
 export function classBody(s){need(SPECS.includes(s),'CLASS_SCOPE');return {nome:s.name,turno:'M',sala:null,ano_letivo_id:YEAR,ano_letivo:2026,capacidade_maxima:30,curso_id:COURSE,classe_id:GRADE,letra:s.letter,classe_num:11,opcoes_curriculares_turma:{}};}
 export function pupilBody(s){need(SPECS.includes(s),'PUPIL_SCOPE');return {nome:s.pupil,email:s.email,data_nascimento:'2009-01-01',sexo:'N'};}
@@ -32,6 +32,8 @@ export function downloadURL(raw,f){const u=new URL(raw,APP);need(u.origin===APP&
 export function requireEmpty(classRows,pupilRows){need(classRows.length===0&&pupilRows.length===0,'FIXTURE_ALREADY_EXISTS_NO_REPLAY_OR_RESET');}
 export function matchesOfferSet(rows){return rows.length===11&&new Set(rows.map(x=>x.avaliacao_disciplina_id)).size===11&&rows.every(x=>isId(x.id)&&isId(x.avaliacao_disciplina_id)&&MATRIX_FIXTURES[GRADE].ids.includes(x.curso_matriz_id))&&new Set(rows.map(x=>x.curso_matriz_id)).size===11;}
 const success=(body,status,code)=>{need(status>=200&&status<300&&body?.ok===true,code+'_HTTP_'+status);return body;};
+const RESUME_R=Object.freeze({turma:'f71ccf87-fb0e-4eed-b089-15372b38a2d3',pupil:'fd7008f5-58c1-4346-a458-6cbbbf918753',matricula:'e3241ceb-d126-45d9-a527-34ad3078ca0f'});
+export function validateResume(f){need(f.spec===SPECS[0]&&f.turma===RESUME_R.turma&&f.pupil===RESUME_R.pupil&&f.matricula===RESUME_R.matricula,'RESUME_R_SCOPE');}
 const READS=new Set(['escola_users','anos_letivos','periodos_letivos','turmas','alunos','matriculas','turma_disciplinas','mensalidades','notas','avaliacoes','pautas_oficiais','excecoes_pauta']);
 class Reader {
  constructor(key){this.key=key;this.token=null;}
@@ -48,20 +50,42 @@ async function newSession(browser,access){const ctx=await browser.newContext({se
 async function login(s,account,role,school,target='/redirect',allowRotation=false){const response=await s.page.goto(AUTH+'/login?redirect='+encodeURIComponent(APP+target),{waitUntil:'domcontentloaded',timeout:60000});need(response?.status()===200,'LOGIN_NAV');await s.page.locator('input[name="identifier"]').fill(account.email);await s.page.locator('input[name="password"]').fill(account.password);
  await Promise.all([s.page.waitForURL(raw=>{const u=new URL(raw);return u.origin===APP&&(target!=='/redirect'&&u.pathname+u.search===target||landingMatches(u.href,school,role)||allowRotation&&u.pathname==='/reset-password');},{waitUntil:'commit',timeout:90000}),s.page.getByRole('button',{name:'Entrar no portal',exact:true}).click()]);
 }
-async function api(s,method,route,body,key){const u=new URL(route,APP);need(u.origin===APP&&!u.hash&&!u.username&&!u.password,'API_ORIGIN');need([BASE+'/turmas',BASE+'/alunos/novo',BASE+'/matriculas/novo',BALCAO,CALENDAR,NOTES,'/api/secretaria/alunos/liberar-acesso','/api/auth/password-rotation'].includes(u.pathname)||method==='GET'&&(/^\/api\/secretaria\/turmas\/[a-f0-9-]{36}\/pauta-geral\/oficial$/.test(u.pathname)||/^\/api\/public\/documentos\/pauta\/[op]-[a-f0-9-]{36}$/.test(u.pathname)),'APP_ROUTE_SCOPE');const r=await s.ctx.request.fetch(u.href,{method,headers:{...s.access,...(key?{'Idempotency-Key':key}:{}),...(method!=='GET'?{Origin:APP}:{})},data:body,maxRedirects:0,timeout:90000,failOnStatusCode:false});try{return {status:r.status(),body:await r.json().catch(()=>null)};}finally{await r.dispose();}}
+async function api(s,method,route,body,key){const u=new URL(route,APP);need(u.origin===APP&&!u.hash&&!u.username&&!u.password,'API_ORIGIN');need([BASE+'/turmas',BASE+'/alunos/novo',BASE+'/matriculas/novo',BALCAO,CALENDAR,NOTES,'/api/secretaria/alunos/liberar-acesso','/api/secretaria/alunos/gerir-acesso','/api/auth/password-rotation'].includes(u.pathname)||method==='GET'&&(/^\/api\/secretaria\/turmas\/[a-f0-9-]{36}\/pauta-geral\/oficial$/.test(u.pathname)||/^\/api\/public\/documentos\/pauta\/[op]-[a-f0-9-]{36}$/.test(u.pathname)),'APP_ROUTE_SCOPE');const r=await s.ctx.request.fetch(u.href,{method,headers:{...s.access,...(key?{'Idempotency-Key':key}:{}),...(method!=='GET'?{Origin:APP}:{})},data:body,maxRedirects:0,timeout:90000,failOnStatusCode:false});try{return {status:r.status(),body:await r.json().catch(()=>null)};}finally{await r.dispose();}}
 const call=async(s,m,r,b,k,code)=>{const x=await api(s,m,r,b,k);return success(x.body,x.status,code);};
 async function close(s){if(s)try{const r=await s.ctx.request.get(AUTH+'/logout',{headers:s.access,maxRedirects:0,timeout:15000,failOnStatusCode:false});await r.dispose();}finally{await s.ctx.close();}}
 // Known staff scope established independently by signed DB read and exact login.
 function stableClass(x,s){return isId(x.id)&&x.nome===s.name&&x.letra===s.letter&&x.curso_id===COURSE&&x.classe_id===GRADE&&x.session_id===YEAR&&x.status_validacao==='ativo'&&x.status_fecho==='ABERTO';}
-async function provision(reader,admin,secretaria,s){const f={spec:s};const klass=await call(admin,'POST',BASE+'/turmas',classBody(s),null,'CLASS_CREATE');f.turma=klass.data?.id;need(isId(f.turma),'CLASS_ID');const actual=only(await reader.read('turmas','id,nome,letra,curso_id,classe_id,session_id,status_validacao,status_fecho',{id:'eq.'+f.turma}),'CLASS_READBACK');need(stableClass(actual,s),'CLASS_READBACK_SCOPE');
- const student=await call(secretaria,'POST',BASE+'/alunos/novo',pupilBody(s),null,'PUPIL_CREATE');need(student.reused===false&&isId(student.id),'PUPIL_MUST_BE_NEW');f.pupil=student.id;
- await call(secretaria,'POST',BASE+'/matriculas/novo',enrollmentBody(f),null,'ENROLL');const m=only(await reader.read('matriculas','id,aluno_id,turma_id,session_id,ativo,status',{turma_id:'eq.'+f.turma}),'ENROLL_READBACK');need(m.aluno_id===f.pupil&&m.session_id===YEAR&&m.ativo===true&&m.status==='ativo','ENROLL_SCOPE');f.matricula=m.id;
+async function inspectFixture(reader,s,expectBound){
+ const classes=await reader.read('turmas','id,nome,letra,curso_id,classe_id,session_id,status_validacao,status_fecho',{session_id:'eq.'+YEAR,classe_id:'eq.'+GRADE,letra:'eq.'+s.letter,turno:'eq.M'});
+ const pupilFields='id,nome,email,profile_id,usuario_auth_id,acesso_liberado,acesso_bloqueado';const byName=await reader.read('alunos',pupilFields,{nome:'eq.'+s.pupil});const byEmail=await reader.read('alunos',pupilFields,{email:'eq.'+s.email});need(exact(byName,byEmail),'PUPIL_NAME_EMAIL_COLLISION');const pupils=byName;
+ if(!classes.length&&!pupils.length)return null;
+ const klass=only(classes,'FIXTURE_CLASS_SCOPE'),pupil=only(pupils,'FIXTURE_PUPIL_SCOPE');
+ need(stableClass(klass,s)&&pupil.nome===s.pupil&&pupil.email===s.email&&!pupil.acesso_liberado&&!pupil.acesso_bloqueado,'FIXTURE_PRISTINE');
+ need(expectBound?isId(pupil.profile_id)&&pupil.profile_id===pupil.usuario_auth_id:pupil.profile_id===null&&pupil.usuario_auth_id===null,'FIXTURE_AUTH_STATE');
+ const m=only(await reader.read('matriculas','id,aluno_id,turma_id,session_id,ativo,status',{turma_id:'eq.'+klass.id}),'ENROLL_READBACK');
+ need(m.aluno_id===pupil.id&&m.session_id===YEAR&&m.ativo===true&&m.status==='ativo','ENROLL_SCOPE');
+ const f={spec:s,turma:klass.id,pupil:pupil.id,matricula:m.id,userId:pupil.profile_id};
+ if(s===SPECS[0])validateResume(f);
  const fees=await reader.read('mensalidades','id,valor,status,valor_pago_total',{matricula_id:'eq.'+m.id});need(fees.length===11&&fees.every(x=>['pendente','atrasado'].includes(x.status)&&Number(x.valor)===25000&&Number(x.valor_pago_total)===0),'NATURAL_DEBT_PROOF');
  f.offers=await reader.read('turma_disciplinas','id,curso_matriz_id,avaliacao_disciplina_id',{turma_id:'eq.'+f.turma});need(matchesOfferSet(f.offers),'OFFER_SET');
- // Print only; never retry if outbox has already provisioned a passwordless identity.
- // A previous or ambiguous fixture is not touched (including reset). Fail closed.
- const printed=await call(secretaria,'POST','/api/secretaria/alunos/liberar-acesso',{escolaId:SCHOOL,alunoIds:[f.pupil],canal:'print',gerarCredenciais:true},null,'INITIAL_PRINT');const detail=only(printed.detalhes,'PRINT_ONE');need(detail.id===f.pupil&&detail.delivery_status==='ready_to_print'&&typeof detail.login==='string'&&detail.login.length>0&&typeof detail.senha==='string'&&detail.senha.length>0,'INITIAL_PRINT_UNAVAILABLE');f.account={email:detail.login,password:detail.senha};
- const linked=only(await reader.read('alunos','id,nome,profile_id,usuario_auth_id,acesso_liberado,acesso_bloqueado',{id:'eq.'+f.pupil}),'PUPIL_READBACK');need(linked.nome===s.pupil&&isId(linked.profile_id)&&linked.profile_id===linked.usuario_auth_id&&linked.acesso_liberado===true&&!linked.acesso_bloqueado,'PUPIL_AUTH_BINDING');return f;
+ need((await reader.read('notas','id',{matricula_id:'eq.'+f.matricula})).length===0,'FIXTURE_NOTES_EXIST');
+ need((await reader.read('pautas_oficiais','id',{turma_id:'eq.'+f.turma})).length===0,'FIXTURE_DOCUMENTS_EXIST');
+ return f;
+}
+async function createP(reader,admin,secretaria,s){
+ need(s===SPECS[1]&&!(await inspectFixture(reader,s,false)),'P_MUST_BE_NEW');
+ const klass=await call(admin,'POST',BASE+'/turmas',classBody(s),null,'CLASS_CREATE');const turma=klass.data?.id;need(isId(turma),'CLASS_ID');
+ const student=await call(secretaria,'POST',BASE+'/alunos/novo',pupilBody(s),null,'PUPIL_CREATE');need(student.reused===false&&isId(student.id),'PUPIL_MUST_BE_NEW');
+ await call(secretaria,'POST',BASE+'/matriculas/novo',enrollmentBody({spec:s,turma,pupil:student.id}),null,'ENROLL');
+ const f=await inspectFixture(reader,s,false);need(f&&f.turma===turma&&f.pupil===student.id,'P_READBACK');return f;
+}
+async function firstCredentials(reader,secretaria,f){
+ const printed=await api(secretaria,'POST','/api/secretaria/alunos/liberar-acesso',{escolaId:SCHOOL,alunoIds:[f.pupil],canal:'print',gerarCredenciais:true},null);
+ need(printed.status===207&&printed.body?.ok===false,'EXPECTED_PRINT_RECOVERY');const detail=only(printed.body.detalhes,'PRINT_ONE');need(detail.id===f.pupil&&detail.status==='already_activated'&&detail.delivery_status==='requires_password_reset'&&typeof detail.login==='string'&&detail.login.length>0&&!detail.senha,'EXPECTED_PASSWORDLESS_REGISTRATION');
+ const linked=only(await reader.read('alunos','id,nome,profile_id,usuario_auth_id,acesso_liberado,acesso_bloqueado',{id:'eq.'+f.pupil}),'PUPIL_READBACK');need(linked.nome===f.spec.pupil&&linked.profile_id===f.userId&&linked.usuario_auth_id===f.userId&&linked.acesso_liberado===true&&!linked.acesso_bloqueado,'PUPIL_AUTH_BINDING');
+ const reset=await call(secretaria,'POST','/api/secretaria/alunos/gerir-acesso',{escolaId:SCHOOL,alunoIds:[f.pupil],action:'reset-senha'},null,'FIRST_CREDENTIAL_PRINT');
+ const row=only(reset.resultados,'FIRST_CREDENTIAL_ONE');need(row.id===f.pupil&&row.status==='success'&&row.data?.login===detail.login&&typeof row.data.senha==='string'&&row.data.senha.length>0,'FIRST_CREDENTIAL_PROOF');
+ f.account={email:row.data.login,password:row.data.senha};return f;
 }
 // A scoped Balcão reopening would be rejected by the installed trigger
 // (self-approval + professor-only). Only the separately approved QA Alfa
@@ -81,12 +105,15 @@ async function checkPage(s,qr,expected){const target=qr.pathname+'/notas'+qr.sea
 async function activate(browser,access,f){let s=await newSession(browser,access);try{await login(s,f.account,'aluno',SCHOOLS.alfa,'/redirect',true);if(new URL(s.page.url()).pathname==='/reset-password'){const next='Qa9!'+randomBytes(24).toString('hex');const result=await call(s,'POST','/api/auth/password-rotation',{mode:'temporary',current:f.account.password,next},null,'INITIAL_ROTATION');need(result.reauthenticate===true||result.changed===true,'INITIAL_ROTATION_CONFIRM');f.account.password=next;await close(s);s=await newSession(browser,access);await login(s,f.account,'aluno',SCHOOLS.alfa);}return s;}catch(e){await close(s);throw e;}}
 async function main(){const {base,key}=validate(process.env);const access={'CF-Access-Client-Id':process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':process.env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET};const {chromium}=await import(pathToFileURL(path.join(process.env.RUNNER_TEMP,'klasse-qa/node_modules/playwright/index.mjs')).href);const browser=await chromium.launch({headless:true});const reader=new Reader(key);const sessions=[];try{await reader.login(base.alfa.accounts.admin_escola);
  const year=only(await reader.read('anos_letivos','id,ativo,arquivado_em',{id:'eq.'+YEAR}),'YEAR');const term=only(await termRead(reader),'TERM');need(year.ativo&&!year.arquivado_em&&term.ano_letivo_id===YEAR&&term.numero===1&&term.offering_id===null&&term.trava_notas_em===null&&term.data_inicio==='2026-09-01'&&term.data_fim==='2026-12-18'&&term.peso===30,'ACADEMIC_SCOPE');
- // Both names and letters/email must be vacant before *any* write. A failed or
- // completed prior run stops with no reinitialization or document replay.
- const classes=await reader.read('turmas','id,nome,letra',{session_id:'eq.'+YEAR,classe_id:'eq.'+GRADE,letra:'in.(R,P)',turno:'eq.M'});const pupils=await reader.read('alunos','id,nome',{nome:'in.("'+SPECS.map(x=>x.pupil).join('","')+'")'});const pupilEmails=await reader.read('alunos','id',{email:'in.('+SPECS.map(x=>x.email).join(',')+')'});requireEmpty(classes,[...pupils,...pupilEmails]);
+ const phase=process.env.QA_QR_PHASE;need(['prepare','run'].includes(phase),'RESUME_PHASE_REQUIRED');
+ const expectBound=phase==='run';
+ const r=await inspectFixture(reader,SPECS[0],expectBound);need(r,'R_REQUIRED_NO_RECREATE');
+ let p=await inspectFixture(reader,SPECS[1],expectBound);
  const admin=await newSession(browser,access);sessions.push(admin);await login(admin,base.alfa.accounts.admin_escola,'admin_escola',SCHOOLS.alfa);const secretaria=await newSession(browser,access);sessions.push(secretaria);await login(secretaria,base.alfa.accounts.secretaria,'secretaria',SCHOOLS.alfa);
  const secReader=new Reader(key);try{await secReader.login(base.alfa.accounts.secretaria,'secretaria');}finally{await secReader.close();}
- const f=[];for(const spec of SPECS)f.push(await provision(reader,admin,secretaria,spec));console.log('QA_PHASE TWO_NEW_SYNTHETIC_PUPILS_WITH_UNPAID_FEES');
+ if(phase==='prepare'){if(!p)p=await createP(reader,admin,secretaria,SPECS[1]);need(p&&p.pupil!==r.pupil&&p.turma!==r.turma,'DISTINCT_FIXTURES');console.log('QA_PHASE TWO_PRISTINE_FIXTURES_READY_FOR_CANONICAL_REGISTRATION');return;}
+ need(p&&p.pupil!==r.pupil&&p.turma!==r.turma&&p.userId!==r.userId,'DISTINCT_FIXTURES');
+ const f=[await firstCredentials(reader,secretaria,r),await firstCredentials(reader,secretaria,p)];console.log('QA_PHASE TWO_SYNTHETIC_PUPILS_WITH_UNPAID_FEES');
  const [a,b]=f;const studentA=await activate(browser,access,a);sessions.push(studentA);const studentB=await activate(browser,access,b);sessions.push(studentB);await withWindow(reader,admin,term,async()=>{for(const offer of a.offers)await grade(secretaria,a,offer,[['MAC',12],['NPT',16]]);await grade(secretaria,b,b.offers[0],[['MAC',7]]);});
  const countA=await reader.read('notas','id,valor',{matricula_id:'eq.'+a.matricula});const countB=await reader.read('notas','id,valor',{matricula_id:'eq.'+b.matricula});need(countA.length===22&&countA.filter(x=>Number(x.valor)===12).length===11&&countA.filter(x=>Number(x.valor)===16).length===11&&countB.length===1&&Number(countB[0].valor)===7,'GRADE_READBACK');console.log('QA_PHASE 23_GRADES_AND_DEADLINE_RESTORED');
  const publication=async f=>call(secretaria,'POST',BALCAO,{acao:'publicar_pauta',matricula_id:f.matricula,periodo_id:TERM,tipo:'trimestral',motivo:'Homologação QR - publicação de teste'},randomUUID(),'EXPLICIT_PUBLICATION');

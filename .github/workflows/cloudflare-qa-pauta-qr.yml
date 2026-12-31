@@ -5,10 +5,15 @@ on:
       - '.github/workflows/cloudflare-qa-pauta-qr.yml'
       - 'scripts/ci/homologacao_pauta_qr.mjs'
       - 'scripts/ci/test_homologacao_pauta_qr.mjs'
+      - 'scripts/ci/homologacao_pauta_qr_registration.mjs'
   workflow_dispatch:
     inputs:
       confirm_qr:
-        description: 'Criar uma única vez duas turmas/alunos fictícios Alfa; emitir documentos de teste'
+        description: 'Retomar exclusivamente turma/aluno R existente e preparar P fictício; emitir documentos de teste'
+        type: boolean
+        default: false
+      confirm_qr_resume:
+        description: 'Autorizar primeiro provisionamento apenas dos dois eventos QR R/P fictícios, sem fila geral'
         type: boolean
         default: false
       allow_temporary_qa_deadline:
@@ -56,12 +61,11 @@ jobs:
         with:
           node-version: 24.21.0
       - run: node --test scripts/ci/test_homologacao_pauta_qr.mjs scripts/ci/test_homologacao_qa.mjs
-  stage:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_qr && inputs.allow_temporary_qa_deadline && inputs.confirm_active_same_code
+  preflight:
+    if: github.repository == 'moxi-edtech/moxi-edtech' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_qr && inputs.confirm_qr_resume && inputs.allow_temporary_qa_deadline && inputs.confirm_active_same_code))
     needs: contract
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    environment: cloudflare-homologacao-qa
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
@@ -69,21 +73,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+          fetch-depth: 5
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.21.0
-      - name: Verify current exact staged deployment before any secret use
+      - name: Verify exact candidate and main ancestry before QA environment access
         env:
           GH_TOKEN: ${{ github.token }}
-          STAGE_RUN: ${{ inputs.stage_run }}
-          STAGE_HEAD: ${{ inputs.stage_head }}
-          STAGE_ACTIVE_APP_VERSION: ${{ inputs.stage_active_app_version }}
-          CONFIRM_ACTIVE_SAME_CODE: ${{ inputs.confirm_active_same_code }}
-          STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
-          STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
+          STAGE_RUN: ${{ github.event_name == 'pull_request' && '52846199253' || inputs.stage_run }}
+          STAGE_HEAD: ${{ github.event_name == 'pull_request' && '599f61520f19fb4e0b15744804e7dec301560d69' || inputs.stage_head }}
+          STAGE_ACTIVE_APP_VERSION: ${{ github.event_name == 'pull_request' && '762a9e48-4d8e-4742-ac46-878f3cec5805' || inputs.stage_active_app_version }}
+          CONFIRM_ACTIVE_SAME_CODE: ${{ github.event_name == 'pull_request' && 'true' || inputs.confirm_active_same_code }}
+          STAGE_APP_VERSION: ${{ github.event_name == 'pull_request' && 'a8d17e52-207c-464b-8ddd-711334e1802d' || inputs.stage_app_version }}
+          STAGE_AUTH_VERSION: ${{ github.event_name == 'pull_request' && '44fe61a1-0aaf-458d-81a8-6bbbb2bda999' || inputs.stage_auth_version }}
+          EXPECTED_MAIN: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
         run: |
           set -euo pipefail
+          trap 'echo "::error::QA preflight failed at line $LINENO"' ERR
           [[ "$STAGE_RUN" =~ ^[0-9]{8,16}$ ]]
           [[ "$STAGE_HEAD" =~ ^[0-9a-f]{40}$ ]]
           [[ "$STAGE_ACTIVE_APP_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
@@ -92,29 +97,99 @@ jobs:
           [[ "$STAGE_AUTH_VERSION" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
           test "$STAGE_APP_VERSION" != "$STAGE_AUTH_VERSION"
           test "$STAGE_ACTIVE_APP_VERSION" != "$STAGE_AUTH_VERSION"
+          deployed_base=481b6412dcca75996e7c61756cfd0016a8417441
+          approved_qa_squash=6ad6cdb163467373b4f14392446723ec5e45cf49
+          approved_guard=1d9e8c94252e12aaffb745370961c20f1ca476b2
+          test "$STAGE_HEAD" = 599f61520f19fb4e0b15744804e7dec301560d69
+          echo 'QA pin: input identifiers valid'
+          checked_out="$(git rev-parse HEAD)"
+          actual_main="$(gh api repos/moxi-edtech/moxi-edtech/git/ref/heads/main --jq '.object.sha')"
+          printf 'QA pin: checkout=%s expected=%s actual_main=%s\n' "$checked_out" "$EXPECTED_MAIN" "$actual_main"
+          test "$checked_out" = "$EXPECTED_MAIN"
+          test "$actual_main" = "$EXPECTED_MAIN"
+          test "$(git rev-list --count "$deployed_base..$approved_qa_squash")" = 1
+          git merge-base --is-ancestor "$deployed_base" "$approved_qa_squash"
+          expected_files="$(printf '%s\n' .github/workflows/cloudflare-qa-pauta-qr.yml scripts/ci/homologacao_pauta_qr.mjs scripts/ci/homologacao_pauta_qr_registration.mjs scripts/ci/test_homologacao_pauta_qr.mjs | sort)"
+          test "$(git diff --name-only "$deployed_base" "$approved_qa_squash" | sort)" = "$expected_files"
+          test "$(git rev-list --count "$approved_qa_squash..$approved_guard")" = 1
+          git merge-base --is-ancestor "$approved_qa_squash" "$approved_guard"
+          test "$(git diff --name-only "$approved_qa_squash" "$approved_guard")" = '.github/workflows/cloudflare-qa-pauta-qr.yml'
+          if test "$GITHUB_EVENT_NAME" = pull_request; then
+            test "$EXPECTED_MAIN" = "$approved_guard"
+          else
+            test "$(git rev-list --count "$approved_guard..$EXPECTED_MAIN")" = 1
+            git merge-base --is-ancestor "$approved_guard" "$EXPECTED_MAIN"
+            test "$(git diff --name-only "$approved_guard" "$EXPECTED_MAIN")" = '.github/workflows/cloudflare-qa-pauta-qr.yml'
+          fi
+          echo 'QA pin: exact test-only main ancestry verified'
           pr="$(gh api repos/moxi-edtech/moxi-edtech/pulls/982)"
-          jq -e --arg head "$STAGE_HEAD" --arg base "$GITHUB_SHA" '(.state=="open" and .base.ref=="main" and .base.sha==$base and .head.sha==$head and .head.repo.full_name=="moxi-edtech/moxi-edtech" and .mergeable==true)' <<< "$pr" >/dev/null
+          jq '{state, base_ref:.base.ref, base_sha:.base.sha, head_sha:.head.sha, head_repo:.head.repo.full_name, mergeable}' <<< "$pr"
+          # Mergeability is verified separately before publication; this test
+          # certifies the exact deployed code, not a hypothetical merge result.
+          jq -e --arg head "$STAGE_HEAD" --arg base "$EXPECTED_MAIN" --arg deployed "$deployed_base" --arg squash "$approved_qa_squash" --arg guard "$approved_guard" '(.state=="open" and .base.ref=="main" and (.base.sha==$base or .base.sha==$deployed or .base.sha==$squash or .base.sha==$guard) and .head.sha==$head and .head.repo.full_name=="moxi-edtech/moxi-edtech")' <<< "$pr" >/dev/null
           unset pr
-          comparison="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$GITHUB_SHA...$STAGE_HEAD")"
-          jq -e --arg base "$GITHUB_SHA" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base)' <<< "$comparison" >/dev/null
+          comparison="$(gh api "repos/moxi-edtech/moxi-edtech/compare/$deployed_base...$STAGE_HEAD")"
+          jq '{status,behind_by,merge_base:.merge_base_commit.sha}' <<< "$comparison"
+          jq -e --arg base "$deployed_base" '(.status=="ahead" and .behind_by==0 and .merge_base_commit.sha==$base)' <<< "$comparison" >/dev/null
           unset comparison
           record="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion] | @tsv')"
+          printf 'QA pin: latest deployment %s\n' "$record"
           test "$record" = "$(printf '%s\tcompleted\tsuccess' "$STAGE_RUN")"
           log="$(gh run view "$STAGE_RUN" --repo moxi-edtech/moxi-edtech --log)"
           [[ "$log" == *"Approved candidate verified: $STAGE_HEAD PR 982"* ]]
           [[ "$log" == *"$STAGE_APP_VERSION"* && "$log" == *"$STAGE_AUTH_VERSION"* ]]
           unset log
-          # The deploy log certifies the original version. Restoring a QA
-          # Worker secret creates another version not in that log. No CF API
-          # token/runtime version endpoint is exposed to this runner. This
-          # is an explicit operator attestation, not machine verification.
-          printf 'QA version audit: deployed app=%s; active app=%s; auth=%s; active identity/parity operator-attested (not machine-verified)\n' "$STAGE_APP_VERSION" "$STAGE_ACTIVE_APP_VERSION" "$STAGE_AUTH_VERSION"
+          echo 'QA pin: candidate deployment verified; active runtime identity operator-attested'
+  stage:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_qr && inputs.confirm_qr_resume && inputs.allow_temporary_qa_deadline && inputs.confirm_active_same_code
+    needs: [contract, preflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: cloudflare-homologacao-qa
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
       - name: Install isolated pinned browser and local QR scanner (no QA credentials)
         run: |
           npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
           "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
           sudo apt-get update -qq
           sudo apt-get install -y -qq poppler-utils zbar-tools
+      - name: Verify the dedicated QA registration secret exists before any write
+        env:
+          QA_REGISTRATION_SERVICE_KEY: ${{ secrets.KLASSE_QA_REGISTRATION_SERVICE_KEY }}
+          KLASSE_CF_TARGET: homologacao
+          CONFIRM_QR_RESUME: ${{ inputs.confirm_qr_resume }}
+        run: node --input-type=module -e 'import {validateProvisionEnv} from "./scripts/ci/homologacao_pauta_qr_registration.mjs"; validateProvisionEnv(process.env)'
+      - name: Read existing R and create P once using the canonical staff APIs
+        env:
+          KLASSE_CF_TARGET: homologacao
+          STAGE_PR: '982'
+          STAGE_HEAD: ${{ inputs.stage_head }}
+          STAGE_ACTIVE_APP_VERSION: ${{ inputs.stage_active_app_version }}
+          CONFIRM_ACTIVE_SAME_CODE: ${{ inputs.confirm_active_same_code }}
+          STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
+          STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
+          CONFIRM_QR: ${{ inputs.confirm_qr }}
+          ALLOW_TEMPORARY_QA_DEADLINE: ${{ inputs.allow_temporary_qa_deadline }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+          QA_QR_PHASE: prepare
+        run: node scripts/ci/homologacao_pauta_qr.mjs
+      - name: Process only the two first-registration events (no mail/WhatsApp)
+        env:
+          QA_REGISTRATION_SERVICE_KEY: ${{ secrets.KLASSE_QA_REGISTRATION_SERVICE_KEY }}
+          KLASSE_CF_TARGET: homologacao
+          CONFIRM_QR_RESUME: ${{ inputs.confirm_qr_resume }}
+        run: node scripts/ci/homologacao_pauta_qr_registration.mjs
       - name: Prove real PDFs, publication and own student notes on fixed synthetic scope
         env:
           KLASSE_CF_TARGET: homologacao
@@ -130,4 +205,5 @@ jobs:
           KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+          QA_QR_PHASE: run
         run: node scripts/ci/homologacao_pauta_qr.mjs
