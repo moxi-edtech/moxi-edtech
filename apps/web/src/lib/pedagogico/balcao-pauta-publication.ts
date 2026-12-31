@@ -67,7 +67,7 @@ type ReservedInput={
 export async function publishReservedPauta({db,escolaId,source,key,periodId,periodNumber,type,reason,reuseExisting}:ReservedInput) {
   const { data: claim, error: claimError } = await db.rpc("balcao_resolver_academico", {
     p_escola_id: escolaId, p_matricula_id: source.id, p_acao: "preparar_publicacao", p_chave: key,
-    p_payload: { motivo: reason, periodo_id: periodId, tipo: type, ...(!reuseExisting ? {publicar_alunos:true}:{}), ...(reuseExisting ? {reuse_existing:true,expected_turma_id:source.turma_id,expected_session_id:source.session_id}: {}) },
+    p_payload: { motivo: reason, periodo_id: periodId, tipo: type, ...(type === "trimestral" || !reuseExisting ? {publicar_alunos:true}:{}), ...(reuseExisting ? {reuse_existing:true,expected_turma_id:source.turma_id,expected_session_id:source.session_id}: {}) },
   });
   if (claimError || !claim?.id) throw publicationError("Existe uma publicação em curso ou o contexto mudou. Aguarde e tente novamente.");
   if (claim.busy) throw publicationError("A pauta está em processamento. Aguarde e confirme novamente.", "PAUTA_PROCESSING");
@@ -91,13 +91,13 @@ export async function publishReservedPauta({db,escolaId,source,key,periodId,peri
         const partial=Boolean(payload.metadata.pendingStudents);
         verification=buildPautaVerification({publicationId:claim.id,token:claim.token,pdfPath:claim.pdf_path,partial});
         if(!verification)throw publicationError("Verificação da pauta indisponível.");
-        if(!partial || !reuseExisting)studentSnapshot=payload;
+        studentSnapshot=payload;
         return renderPautaGeralBuffer(payload, verification);
       })();
       if (pdf.length < 800) throw new Error("O documento gerado é inválido.");
       const { error: uploadError } = await supabaseServerRole().storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path, Buffer.from(pdf), { upsert: false, contentType: "application/pdf", ...pautaVerificationMetadata(verification,pdf) });
       if (uploadError) throw uploadError;
-      await prepareStudentPautaSnapshot(supabaseServerRole(),{publicationId:claim.id,token:claim.token,pdfPath:claim.pdf_path,pdf,verification,payload:studentSnapshot,publishPartial:!reuseExisting});
+      await prepareStudentPautaSnapshot(supabaseServerRole(),{publicationId:claim.id,token:claim.token,pdfPath:claim.pdf_path,pdf,verification,payload:studentSnapshot,publishPartial:type === "trimestral"});
       const { data: completion, error: completionError } = await db.rpc("balcao_concluir_publicacao", {
         p_escola_id: escolaId, p_matricula_id: source.id, p_chave: key, p_token: claim.token, p_sucesso: true,
       });

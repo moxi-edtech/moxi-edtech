@@ -90,5 +90,6 @@ install("""ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS profile_id uuid, A
  ALTER TABLE public.balcao_academic_operacoes ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();""")
 install(read("supabase/ops/candidates/pauta_public_validation_v1.sql"))
 install(read("supabase/ops/candidates/pauta_aluno_snapshot_v1.sql"))
+install(read("supabase/ops/candidates/pauta_auto_publish_v1.sql"))
 install("NOTIFY pgrst,'reload schema';")
 print("Real batch worker fixture prepared; publication-source and MED-readiness doubles remain explicit")

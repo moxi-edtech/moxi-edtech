@@ -19,6 +19,7 @@ on:
       - 'apps/web/src/lib/pedagogico/pauta-pdf.ts'
       - 'supabase/ops/candidates/pauta_public_validation_v1.sql'
       - 'supabase/ops/candidates/pauta_aluno_snapshot_v1.sql'
+      - 'supabase/ops/candidates/pauta_auto_publish_v1.sql'
       - 'apps/web/src/app/documentos/pauta/**'
       - 'apps/web/src/app/api/public/documentos/pauta/**'
       - 'supabase/ops/candidates/pedagogical_*'
