@@ -1156,7 +1156,7 @@ test('Secretaria tuition page shares the operational portfolio with historical w
  assert.match(client,/if \(schoolId\) params.set\("escola_id", schoolId\)/);
  assert.match(client,/if \(anoLetivoId\) params.set\("ano_letivo_id", anoLetivoId\)/);
  assert.match(client,/if \(readOnly\) return;/);
- assert.match(client,/\{!readOnly && paymentFlow/);
+ assert.match(client,/\{!readOnly && cobranca\.modalPagamento\}/);
  assert.match(api,/vw_financeiro_carteira_alunos/);
  assert.match(api,/requestedEscolaId: escolaId/);
  assert.match(api,/\.eq\("escola_id", escolaId\)/);

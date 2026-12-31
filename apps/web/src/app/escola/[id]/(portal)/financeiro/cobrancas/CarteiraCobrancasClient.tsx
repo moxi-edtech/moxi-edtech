@@ -1,24 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import {
-  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
-  Filter,
   Megaphone,
   MessageCircle,
   Search,
-  Users,
   UsersRound,
-  WalletCards,
 } from "lucide-react";
-import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
+import { Button } from "@/components/ui/Button";
 import { buildFinancialWorkspaceHref } from "@/lib/navigation";
 import { FinanceSmsButton } from "@/components/klasse-connect/FinanceSmsButton";
-import { ModalPagamentoRapido } from "@/components/secretaria/ModalPagamentoRapido";
+import { useCobrancaAluno } from "@/components/financeiro/useCobrancaAluno";
 
 type FinancialStatus = "sem_lancamentos" | "regular" | "pendente" | "atrasado";
 type RiskStatus = "sem_risco" | "recente" | "atencao" | "critico";
@@ -68,22 +65,6 @@ type PortfolioResponse = {
 
 type TurmaOption = { id: string; nome: string };
 
-type MensalidadePendente = {
-  id: string;
-  alunoId: string;
-  alunoNome: string | null;
-  mesReferencia: number | null;
-  anoReferencia: number | null;
-  valor: number;
-  dataVencimento: string | null;
-  status: "pendente" | "atrasada";
-};
-
-type PagamentoFlow = {
-  aluno: PortfolioItem;
-  mensalidades: MensalidadePendente[];
-};
-
 const currency = new Intl.NumberFormat("pt-AO", {
   style: "currency",
   currency: "AOA",
@@ -91,31 +72,17 @@ const currency = new Intl.NumberFormat("pt-AO", {
 });
 
 const financialStatusLabel: Record<FinancialStatus, string> = {
-  sem_lancamentos: "Sem lançamentos",
-  regular: "Regular",
-  pendente: "Pendente",
+  sem_lancamentos: "Sem propinas",
+  regular: "Em dia",
+  pendente: "Por pagar",
   atrasado: "Em atraso",
-};
-
-const riskLabel: Record<RiskStatus, string> = {
-  sem_risco: "Sem risco",
-  recente: "Recente",
-  atencao: "Atenção",
-  critico: "Crítico",
 };
 
 const statusClass: Record<FinancialStatus, string> = {
   sem_lancamentos: "bg-muted text-muted-foreground",
-  regular: "bg-emerald-50 text-emerald-700",
-  pendente: "bg-amber-50 text-amber-700",
-  atrasado: "bg-rose-50 text-rose-700",
-};
-
-const riskClass: Record<RiskStatus, string> = {
-  sem_risco: "text-muted-foreground",
-  recente: "text-blue-700",
-  atencao: "text-amber-700",
-  critico: "text-rose-700",
+  regular: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+  pendente: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
+  atrasado: "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300",
 };
 
 export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: { readOnly?: boolean; schoolId?: string } = {}) {
@@ -125,13 +92,13 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const anoLetivoId = searchParams?.get("ano_letivo_id") ?? "";
+  const modais = useFinanceiroModais();
   const navigateWithinFinance = (path: "turmas-alunos" | "radar") => {
+    if (modais) { modais.abrir(path); return; }
     if (!escolaId) return;
     router.push(buildFinancialWorkspaceHref(escolaId, path, pathname, anoLetivoId));
   };
 
-  const confirm = useConfirm();
-  const { error: showError, success, warning } = useToast();
   const [smsEnabled,setSmsEnabled]=useState(false);
   const [items, setItems] = useState<PortfolioItem[]>([]);
   const [turmas, setTurmas] = useState<TurmaOption[]>([]);
@@ -146,9 +113,6 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [expandedAlunoId, setExpandedAlunoId] = useState<string | null>(null);
-  const [sendingWhatsappAlunoId, setSendingWhatsappAlunoId] = useState<string | null>(null);
-  const [loadingPaymentAlunoId, setLoadingPaymentAlunoId] = useState<string | null>(null);
-  const [paymentFlow, setPaymentFlow] = useState<PagamentoFlow | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -233,171 +197,42 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
     return () => controller.abort();
   }, [loadPortfolio]);
 
-  const pageDebt = useMemo(
-    () => items.reduce((sum, item) => sum + Number(item.valor_em_atraso || 0), 0),
-    [items]
-  );
+  const cobranca = useCobrancaAluno({ escolaId: schoolId ?? escolaId, anoLetivoId, onRecebido: () => void loadPortfolio() });
+  const executar = (accao: "avisar" | "receber", item: PortfolioItem) => {
+    if (readOnly) return;
+    void cobranca[accao]({ id: item.aluno_id, nome: item.nome_aluno, turma: item.nome_turma, valorEmAtraso: Number(item.valor_em_atraso) });
+  };
 
   const updateStatus = (nextStatus: "todos" | FinancialStatus) => {
     setStatus(nextStatus);
     setPage(1);
   };
 
-  const handleCobrarWhatsapp = async (item: PortfolioItem) => {
-    if (readOnly) return;
-    if (!escolaId) {
-      showError("Erro", "Não foi possível identificar a escola.");
-      return;
-    }
-    if (Number(item.valor_em_atraso) <= 0) {
-      warning("Sem valor em atraso", "Este aluno não possui propinas em atraso.");
-      return;
-    }
-
-    const accepted = await confirm({
-      title: "Cobrança via WhatsApp",
-      message: `Enviar um aviso de cobrança ao encarregado de ${item.nome_aluno}?`,
-      confirmLabel: "Enviar cobrança",
-    });
-    if (!accepted) return;
-
-    setSendingWhatsappAlunoId(item.aluno_id);
-    try {
-      const response = await fetch(
-        `/api/escola/${encodeURIComponent(escolaId)}/admin/comunicacao/whatsapp/bulk`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          cache: "no-store",
-          body: JSON.stringify({
-            messageType: "finance_charge",
-            ano_letivo_id: anoLetivoId || undefined,
-            title: "Aviso de propina",
-            body: `Prezado(a) encarregado(a), lembramos que existe uma propina em atraso de ${item.nome_aluno}, no valor de ${currency.format(Number(item.valor_em_atraso))}. Agradecemos a regularização.`,
-            filters: { alunoIds: [item.aluno_id] },
-            expectedCount: 1,
-          }),
-        }
-      );
-      const payload = (await response.json()) as { ok?: boolean; error?: string; data?: { created?: number; requiresApproval?: boolean } };
-      if (!response.ok || !payload.ok || !payload.data?.created) {
-        throw new Error(payload.error || "Não foi possível enviar a cobrança.");
-      }
-      success("Cobrança registada", payload.data?.requiresApproval ? "O aviso aguarda aprovação." : "O aviso está na fila de envio.");
-    } catch (sendError) {
-      showError("Falha no envio", (sendError as Error).message);
-    } finally {
-      setSendingWhatsappAlunoId(null);
-    }
-  };
-
-  const handleRegistarPagamento = async (aluno: PortfolioItem) => {
-    if (readOnly) return;
-    if (!escolaId) {
-      showError("Erro", "Não foi possível identificar a escola.");
-      return;
-    }
-
-    setLoadingPaymentAlunoId(aluno.aluno_id);
-    try {
-      const queryParams = new URLSearchParams({
-        alunoId: aluno.aluno_id,
-        escola_id: schoolId ?? escolaId,
-      });
-      if (anoLetivoId) queryParams.set("ano_letivo_id", anoLetivoId);
-      const response = await fetch(`/api/financeiro/mensalidades?${queryParams.toString()}`, {
-        cache: "no-store",
-      });
-      const payload = (await response.json()) as MensalidadePendente[] | { error?: string };
-      if (!response.ok || !Array.isArray(payload)) {
-        throw new Error(
-          (!Array.isArray(payload) && payload.error) || "Não foi possível carregar as propinas."
-        );
-      }
-
-      const pendentes = payload.filter(
-        (mensalidade) =>
-          mensalidade.status === "pendente" || mensalidade.status === "atrasada"
-      );
-      if (pendentes.length === 0) {
-        warning("Sem propinas pendentes", "Não existe uma propina disponível para registar.");
-        return;
-      }
-      setPaymentFlow({ aluno, mensalidades: pendentes });
-    } catch (paymentError) {
-      showError("Erro ao preparar pagamento", (paymentError as Error).message);
-    } finally {
-      setLoadingPaymentAlunoId(null);
-    }
-  };
-
   return (
     <div className="space-y-6">
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            {schoolId ? "Secretaria" : "Financeiro"}
-          </p>
-          <h1 className="text-2xl font-bold text-foreground md:text-3xl">Cobranças</h1>
-          <p className="max-w-3xl text-sm text-muted-foreground">
-            Carteira única de alunos, mensalidades, propinas e valores em atraso.
-          </p>
-        </div>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-xl font-semibold tracking-tight text-foreground lg:text-2xl">Cobranças</h1>
         <div className="flex flex-wrap gap-2">
           {!readOnly && (
-          <button
-            type="button"
-            onClick={() => navigateWithinFinance("turmas-alunos")}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground hover:border-border"
-          >
-            <UsersRound className="h-4 w-4" />
-            Ações por turma
-          </button>
+            <Button type="button" variant="outline" size="lg" onClick={() => navigateWithinFinance("turmas-alunos")}>
+              <UsersRound /> Ver por turma
+            </Button>
           )}
-          <button
-            type="button"
-            onClick={() => navigateWithinFinance("radar")}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-2.5 text-sm font-semibold text-klasse-gold-900 hover:brightness-95"
-          >
-            <Megaphone className="h-4 w-4" />
-            Campanhas de cobrança
-          </button>
+          <Button type="button" variant="outline" size="lg" onClick={() => navigateWithinFinance("radar")}>
+            <Megaphone /> Avisar vários
+          </Button>
         </div>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <Users className="h-4 w-4" /> Carteira encontrada
-          </div>
-          <p className="mt-2 text-2xl font-bold text-foreground">{total}</p>
-          <p className="text-xs text-muted-foreground">alunos no filtro atual</p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <AlertTriangle className="h-4 w-4" /> Em atraso nesta página
-          </div>
-          <p className="mt-2 text-2xl font-bold text-rose-700">{currency.format(pageDebt)}</p>
-          <p className="text-xs text-muted-foreground">25 alunos por página</p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <WalletCards className="h-4 w-4" /> Fonte financeira
-          </div>
-          <p className="mt-2 text-sm font-bold text-emerald-700">Carteira consolidada</p>
-          <p className="text-xs text-muted-foreground">uma fonte para aluno e turma</p>
-        </div>
-      </section>
-
-      <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm">
-        <div className="flex flex-wrap gap-2" aria-label="Estado financeiro">
+      <section aria-label="Filtros" className="space-y-3">
+        <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl border border-border bg-card p-1" aria-label="Situação">
           {(
             [
               ["todos", "Todos"],
               ["atrasado", "Em atraso"],
-              ["pendente", "Pendentes"],
-              ["regular", "Regulares"],
-              ["sem_lancamentos", "Sem lançamentos"],
+              ["pendente", "Por pagar"],
+              ["regular", "Em dia"],
+              ["sem_lancamentos", "Sem propinas"],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -405,75 +240,52 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
               type="button"
               aria-pressed={status === value}
               onClick={() => updateStatus(value)}
-              className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
-                status === value
-                  ? "bg-klasse-gold text-klasse-gold-900"
-                  : "bg-muted text-muted-foreground hover:bg-muted"
-              }`}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${status === value ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
               {label}
             </button>
           ))}
         </div>
-
-        <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_220px_180px]">
+        <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_220px_200px]">
           <label className="relative block">
-            <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
             <span className="sr-only">Pesquisar aluno</span>
             <input
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Pesquisar aluno…"
-              className="h-10 w-full rounded-lg border border-border pl-9 pr-3 text-sm outline-none focus:border-border"
+              placeholder="Pesquisar aluno"
+              className="h-10 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
             />
           </label>
-          <label className="block">
-            <span className="sr-only">Filtrar por turma</span>
-            <select
-              value={turmaId}
-              onChange={(event) => {
-                setTurmaId(event.target.value);
-                setPage(1);
-              }}
-              className="h-10 w-full rounded-lg border border-border px-3 text-sm text-foreground outline-none focus:border-border"
-            >
-              <option value="todos">Todas as turmas</option>
-              {turmas.map((turma) => (
-                <option key={turma.id} value={turma.id}>{turma.nome}</option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className="sr-only">Filtrar por risco</span>
-            <select
-              value={risk}
-              onChange={(event) => {
-                setRisk(event.target.value as "todos" | RiskStatus);
-                setPage(1);
-              }}
-              className="h-10 w-full rounded-lg border border-border px-3 text-sm text-foreground outline-none focus:border-border"
-            >
-              <option value="todos">Todos os riscos</option>
-              <option value="critico">Crítico</option>
-              <option value="atencao">Atenção</option>
-              <option value="recente">Recente</option>
-              <option value="sem_risco">Sem risco</option>
-            </select>
-          </label>
+          <select
+            aria-label="Turma"
+            value={turmaId}
+            onChange={(event) => { setTurmaId(event.target.value); setPage(1); }}
+            className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+          >
+            <option value="todos">Todas as turmas</option>
+            {turmas.map((turma) => (
+              <option key={turma.id} value={turma.id}>{turma.nome}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Atraso"
+            value={risk}
+            onChange={(event) => { setRisk(event.target.value as "todos" | RiskStatus); setPage(1); }}
+            className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+          >
+            <option value="todos">Qualquer atraso</option>
+            <option value="critico">Atraso grave</option>
+            <option value="atencao">Atraso médio</option>
+            <option value="recente">Atraso recente</option>
+            <option value="sem_risco">Sem atraso</option>
+          </select>
         </div>
       </section>
 
       <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Filter className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-sm font-semibold text-foreground">Carteira por aluno</h2>
-          </div>
-          <span className="text-xs text-muted-foreground">Página {page} de {totalPages}</span>
-        </div>
-
         {loading ? (
-          <div className="p-8 text-center text-sm text-muted-foreground">A carregar carteira financeira…</div>
+          <div className="p-8 text-center text-sm text-muted-foreground">A carregar…</div>
         ) : error ? (
           <div className="p-8 text-center">
             <p className="text-sm text-rose-700">{error}</p>
@@ -487,7 +299,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
           </div>
         ) : items.length === 0 ? (
           <div className="p-8 text-center text-sm text-muted-foreground">
-            Nenhum aluno corresponde aos filtros selecionados.
+            Nenhum aluno encontrado.
           </div>
         ) : (
           <div className="divide-y divide-border">
@@ -495,7 +307,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
               const expanded = expandedAlunoId === item.aluno_id;
               return (
                 <article key={item.aluno_id} className="px-4 py-4">
-                  <div className="grid gap-3 lg:grid-cols-[minmax(220px,1.4fr)_minmax(160px,1fr)_140px_150px_auto] lg:items-center">
+                  <div className="grid gap-3 lg:grid-cols-[minmax(220px,1.4fr)_minmax(160px,1fr)_140px_150px_230px] lg:items-center">
                     <div>
                       <button
                         type="button"
@@ -512,44 +324,41 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
                     </div>
                     <div>
                       <p className="text-sm font-medium text-foreground">{item.nome_turma || "Sem turma"}</p>
-                      <p className="text-xs text-muted-foreground">{item.nome_classe || item.nome_curso || "Sem classificação"}</p>
+                      <p className="text-xs text-muted-foreground">{item.nome_classe || item.nome_curso || ""}</p>
                     </div>
                     <div>
                       <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass[item.status_financeiro]}`}>
                         {financialStatusLabel[item.status_financeiro]}
                       </span>
-                      <p className={`mt-1 text-xs font-semibold ${riskClass[item.status_risco]}`}>
-                        {riskLabel[item.status_risco]}
-                      </p>
                     </div>
                     <div>
                       <p className="text-sm font-bold text-foreground">{currency.format(item.valor_em_atraso)}</p>
                       <p className="text-xs text-muted-foreground">
-                        {item.dias_maximo_atraso > 0 ? `${item.dias_maximo_atraso} dias` : "Sem atraso"}
+                        {item.dias_maximo_atraso > 0 ? `${item.dias_maximo_atraso} ${item.dias_maximo_atraso === 1 ? "dia" : "dias"} de atraso` : "Sem atraso"}
                       </p>
                     </div>
                     {!readOnly && <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
                       {Number(item.valor_em_atraso) > 0 ? (
                         <button
                           type="button"
-                          disabled={sendingWhatsappAlunoId === item.aluno_id}
-                          onClick={() => void handleCobrarWhatsapp(item)}
-                          className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
+                          disabled={cobranca.aAvisar === item.aluno_id}
+                          onClick={() => executar("avisar", item)}
+                          className="inline-flex items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted disabled:cursor-wait disabled:opacity-60"
                         >
                           <MessageCircle className="h-4 w-4" />
-                          {sendingWhatsappAlunoId === item.aluno_id ? "A enviar…" : "Cobrar"}
+                          {cobranca.aAvisar === item.aluno_id ? "A enviar…" : "Avisar"}
                         </button>
                       ) : null}
                       {smsEnabled && escolaId && Number(item.valor_em_atraso) > 0 && <FinanceSmsButton school={item.escola_id} matricula={item.matricula_id} phone={item.telefone} />}
-                      <button
+{Number(item.valor_em_aberto) > 0 && <button
                         type="button"
-                        disabled={loadingPaymentAlunoId === item.aluno_id}
-                        onClick={() => void handleRegistarPagamento(item)}
-                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:border-border"
+                        disabled={cobranca.aReceber === item.aluno_id}
+                        onClick={() => executar("receber", item)}
+                        className="inline-flex items-center justify-center gap-2 rounded-lg bg-klasse-gold px-3 py-2 text-xs font-semibold text-klasse-gold-900 hover:brightness-95"
                       >
                         <CircleDollarSign className="h-4 w-4" />
-                        {loadingPaymentAlunoId === item.aluno_id ? "A carregar…" : "Registar"}
-                      </button>
+                        {cobranca.aReceber === item.aluno_id ? "A abrir…" : "Receber"}
+                      </button>}
                     </div>}
                   </div>
 
@@ -558,9 +367,8 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
                       <div><span className="block text-xs text-muted-foreground">Previsto</span><strong>{currency.format(item.valor_previsto_total)}</strong></div>
                       <div><span className="block text-xs text-muted-foreground">Pago</span><strong>{currency.format(item.valor_pago_total)}</strong></div>
                       <div><span className="block text-xs text-muted-foreground">Em aberto</span><strong>{currency.format(item.valor_em_aberto)}</strong></div>
-                      <div><span className="block text-xs text-muted-foreground">Mensalidades atrasadas</span><strong>{item.qtd_mensalidades_atrasadas}</strong></div>
+                      <div><span className="block text-xs text-muted-foreground">Propinas em atraso</span><strong>{item.qtd_mensalidades_atrasadas}</strong></div>
                       <div className="sm:col-span-2"><span className="block text-xs text-muted-foreground">Telefone</span><strong>{item.telefone || "Não informado"}</strong></div>
-                      <div className="sm:col-span-2"><span className="block text-xs text-muted-foreground">Ano letivo</span><strong>{item.ano_letivo || "Não informado"}</strong></div>
                     </div>
                   ) : null}
                 </article>
@@ -578,7 +386,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
           >
             <ChevronLeft className="h-4 w-4" /> Anterior
           </button>
-          <span className="text-xs text-muted-foreground">{total} alunos</span>
+          <span className="text-xs text-muted-foreground">{total.toLocaleString("pt-AO")} {total === 1 ? "aluno" : "alunos"} · página {page} de {totalPages}</span>
           <button
             type="button"
             disabled={page >= totalPages || loading}
@@ -590,34 +398,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
         </div>
       </section>
 
-      {!readOnly && paymentFlow && escolaId ? (
-        <ModalPagamentoRapido
-          key={`${paymentFlow.aluno.aluno_id}-${paymentFlow.mensalidades.map((item) => item.id).join("-")}`}
-          open
-          onClose={() => {
-            setPaymentFlow(null);
-          }}
-          escolaId={schoolId ?? escolaId}
-          anoLetivoId={anoLetivoId}
-          aluno={{
-            id: paymentFlow.aluno.aluno_id,
-            nome: paymentFlow.aluno.nome_aluno,
-            turma: paymentFlow.aluno.nome_turma || undefined,
-          }}
-          mensalidade={null}
-          mensalidades={paymentFlow.mensalidades.map((mensalidade) => ({
-            id: mensalidade.id,
-            mes: Number(mensalidade.mesReferencia || 0),
-            ano: Number(mensalidade.anoReferencia || 0),
-            valor: Number(mensalidade.valor || 0),
-            vencimento: mensalidade.dataVencimento || undefined,
-            status: mensalidade.status,
-          }))}
-          onSuccess={() => {
-            void loadPortfolio();
-          }}
-        />
-      ) : null}
+      {!readOnly && cobranca.modalPagamento}
     </div>
   );
 }

@@ -270,7 +270,7 @@ test("Comunicações tem entrada unificada e alias SMS no contexto Operações",
  assert.match(links,/targetSchool !== school/);
  assert.match(links,/buildContextualPortalHref\(school, path!, pathname\)/);
  assert.match(links,/params\.set\("ano_letivo_id", year\)/);
- assert.match(src("app/escola/[id]/(portal)/financeiro/recebimentos/page.tsx"),/FinancialPortalLink as Link/);
+ assert.match(src("app/escola/[id]/(portal)/financeiro/recebimentos/page.tsx"),/contextualFinancialNavigation/);
  const student=src("app/escola/[id]/(portal)/financeiro/turmas-alunos/page.tsx");
  assert.match(student,/void openExtrato\(aluno\)/);
  assert.doesNotMatch(student,/contextualPortalHref\(`\/secretaria\/alunos\//);

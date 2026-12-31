@@ -41,7 +41,6 @@ const SHORT_LABELS: Readonly<Record<string, string>> = {
   "Fechamento Trimestral": "Fecho trimestral",
   "Janelas de rematrícula": "Janelas de rematrícula",
   "Pendências pós-virada": "Pendências pós-virada",
-  "Financeiro · Políticas": "Políticas financeiras",
   "Mensalidades e preços": "Propinas e preços",
   "Centros Formação": "Centros de formação",
 };

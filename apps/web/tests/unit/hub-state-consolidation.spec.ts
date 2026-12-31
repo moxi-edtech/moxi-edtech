@@ -59,7 +59,7 @@ test("module cards derive real state; undiagnosed modules never claim ready", ()
   assert.equal(states.turmas.status, "sugestao");
   assert.equal(states.sistema.label, "1 por resolver");
   assert.equal(states.assinatura.status, "sem-diagnostico");
-  assert.equal(moduleIdForFinding("FINANCE_CONFIG_MISSING"), "financeiro");
+  assert.equal(moduleIdForFinding("FINANCE_CONFIG_MISSING"), "mensalidades");
   assert.equal(moduleIdForFinding("UNKNOWN_CODE"), null);
 });
 
