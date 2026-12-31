@@ -15,6 +15,7 @@ import tempfile
 import time
 import uuid
 import zipfile
+from urllib.parse import unquote
 from pathlib import Path
 from urllib import error,request
 from urllib.parse import parse_qs,urlparse
@@ -29,6 +30,15 @@ school="00000000-0000-4000-8000-000000000001"
 other="00000000-0000-4000-8000-000000000002"
 year="20000000-0000-4000-8000-000000000001"
 classes=["80000000-0000-4000-8000-000000000001","80000000-0000-4000-8000-000000000002"]
+# The fixture uses simple human class names; resolve the authorized school
+# names, not path segments or internal codes, for exact ZIP/header assertions.
+def expected_pauta_filename(turma):
+ return "Pauta - "+sql(f"SELECT nome FROM public.turmas WHERE escola_id='{school}' AND id='{turma}'")+".pdf"
+def assert_pauta_filename(headers,turma):
+ header=headers["Content-Disposition"]
+ encoded=re.search(r"filename\*=UTF-8''([^;]+)",header,re.IGNORECASE)
+ assert encoded and unquote(encoded.group(1))==expected_pauta_filename(turma),(header,expected_pauta_filename(turma))
+
 outside="80000000-0000-4000-8000-000000000003"
 class NoRedirect(request.HTTPRedirectHandler):
  def redirect_request(self,*args,**kwargs):return None
@@ -251,7 +261,8 @@ try:
   assert len(manifest["files"])==1
   artifact=manifest["files"][0]
   partial_path=artifact["pdf_path"]
-  pf=bundle.read("_".join(partial_path.split("/")[-2:]))
+  assert artifact["filename"]==expected_pauta_filename(classes[0])
+  pf=bundle.read(artifact["filename"])
   assert hashlib.sha256(pf).hexdigest()==artifact["checksum_sha256"]
   pdftext=subprocess.check_output(["pdftotext","-layout","-","-"],input=pf).decode()
   assert "PAUTA OFICIAL COM PENDÊNCIAS" in " ".join(pdftext.upper().split()) and "NÃO OFICIAL" not in pdftext
@@ -264,6 +275,7 @@ try:
   assert status==200 and b'aria-label="Notas por disciplina"' not in private_partial
   status,headers,reprint=request_app(snap_dl+"?turma_id="+classes[0],cookie)
   assert status==200 and reprint==pf, ("partial reprint",status)
+  assert_pauta_filename(headers,classes[0])
   denied(request_app(snap_dl+"?turma_id="+classes[0],foreign_cookie))
   denied(request_app(snap_dl+"?turma_id="+outside,cookie))
  same=json_result(request_app(route,cookie,"POST",snapshot_body),202)
@@ -335,7 +347,8 @@ with zipfile.ZipFile(io.BytesIO(content)) as bundle:
  assert {f["turma_id"] for f in manifest["files"]}==set(classes)
  assert len(bundle.namelist())==3
  for f in manifest["files"]:
-  name="_".join(f["pdf_path"].split("/")[-2:])
+  name=f["filename"]
+  assert name==expected_pauta_filename(f["turma_id"])
   pdf=bundle.read(name)
   assert pdf.startswith(b"%PDF-") and len(pdf)>800
   assert hashlib.sha256(pdf).hexdigest()==f["checksum_sha256"]
@@ -429,7 +442,8 @@ with zipfile.ZipFile(io.BytesIO(content)) as bundle:
  assert manifest["job_id"]==direct_job and manifest["success_count"]==2 and manifest["failed_count"]==0
  assert {f["turma_id"] for f in manifest["files"]}==set(classes)
  for f in manifest["files"]:
-  pdf=bundle.read("_".join(f["pdf_path"].split("/")[-2:]))
+  assert f["filename"]==expected_pauta_filename(f["turma_id"])
+  pdf=bundle.read(f["filename"])
   assert pdf.startswith(b"%PDF-") and hashlib.sha256(pdf).hexdigest()==f["checksum_sha256"]
   expected="Aluno QA Alfa" if f["turma_id"]==classes[0] else "Aluno QA Beta"
   forbidden="Aluno QA Beta" if f["turma_id"]==classes[0] else "Aluno QA Alfa"

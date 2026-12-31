@@ -9,6 +9,7 @@ import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-perio
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
 
 
+import { pautaContentDisposition, pautaFilename } from "@/lib/documentos/pauta-filename"
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 export const fetchCache = "force-no-store"
@@ -84,7 +85,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       "Content-Type": "application/pdf",
       "X-Klasse-Pdf-Template": "PautaGeralPdfLib",
       "X-Klasse-Pdf-Kind": "trimestral-geral",
-      "Content-Disposition": `attachment; filename=Pauta_Conferencia_${payload.metadata.turma}_${numero}T.pdf`,
+      "Content-Disposition": pautaContentDisposition(pautaFilename({nome:payload.metadata.turma}, `Pauta de Conferência ${numero}T`), "attachment"),
     })
 
     return new NextResponse(pdfBuffer as any, { status: 200, headers })
