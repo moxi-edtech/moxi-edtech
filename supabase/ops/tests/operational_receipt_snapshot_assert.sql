@@ -35,6 +35,7 @@ BEGIN
  SELECT dados_snapshot INTO STRICT snap FROM public.documentos_emitidos WHERE id=doc;
  IF snap->'pagamentos_ids' IS DISTINCT FROM jsonb_build_array(p1,p2)
  OR (snap->'itens_pagamento'->0->>'valor')::numeric<>3000
+ OR NOT EXISTS(SELECT 1 FROM public.documentos_emitidos WHERE id=doc AND numero_sequencial IS NOT NULL AND numero_sequencial=(snap->>'numero_sequencial')::integer)
  OR public.emitir_recibo(month_id)->>'doc_id' IS DISTINCT FROM doc::text
  OR public.emitir_recibo_system(month_id)->>'doc_id' IS DISTINCT FROM doc::text THEN RAISE EXCEPTION 'identity/items/link failure'; END IF;
  -- An unrelated authenticated user and an anonymous invocation cannot emit.
