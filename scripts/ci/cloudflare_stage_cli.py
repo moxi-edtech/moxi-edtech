@@ -30,6 +30,19 @@ PLAIN_SHAS = {
     "auth": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
     "web": "0988a414f28782b609a400e3ee552a1560d5aff195b497b908ce18b44f96e6cd",
 }
+# One explicit, exact follow-up to the failed #985 stage run 52978196825.
+# The verified Cloudflare state did not activate either candidate Worker.
+FISCAL_HEAD = "23c4c7962a61a4c013539edc028605016de9c8ff"
+FISCAL_APP_VERSION = "ba7bc6b5-5309-4aca-9f16-0616464159f3"
+FISCAL_AUTH_VERSION = "21b62412-1d13-4cc8-8126-5e3d744a947a"
+FISCAL_ETAGS = {
+    "auth": "006eee4995f2d0dd703695d591d604014602fd0c30be4a7454547d7ccf11063c",
+    "web": "ad8a4a621fedd0f6f5ee3ed1e470b4a9d7be5375c66e9b9ca826ec8ce6350831",
+}
+FISCAL_BINDING_SHAS = {
+    "auth": "0867e36f821826ffdf2d8db1bfdc742a86d5a0fc75b2bccadbc523c69895ce8a",
+    "web": "bc2165f106e2f54f5d63af20b6cbceef36fc1557a8a6e0987bbaf16067e60462",
+}
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 VERSION = "1.0.0-rc.7"
 WARNING = "You are about to upload a Worker that was last updated via the script API."
@@ -120,21 +133,30 @@ def approval(e, head, pr):
     if e.get("STAGE_CONFIRM_API_ORIGIN_QA")!="true":
         require(not e.get("STAGE_EXPECTED_QA_APP_VERSION"),"Unexpected stage override version without approval")
         return False
-    require(head==HEAD and pr=="999" and e.get("GITHUB_RUN_ATTEMPT")=="1"
-        and e.get("STAGE_PERIMETER_ONLY")=="true" and UUID.fullmatch(e.get("STAGE_EXPECTED_QA_APP_VERSION","")),
-        "API-origin approval restricted to exact #999 QA dispatch and explicit app version")
+    app_version=e.get("STAGE_EXPECTED_QA_APP_VERSION","")
+    old_candidate=head==HEAD and pr=="999" and UUID.fullmatch(app_version)
+    fiscal_candidate=head==FISCAL_HEAD and pr=="985" and app_version==FISCAL_APP_VERSION
+    require((old_candidate or fiscal_candidate) and e.get("GITHUB_RUN_ATTEMPT")=="1"
+        and e.get("STAGE_PERIMETER_ONLY")=="true",
+        "API-origin approval restricted to exact approved QA dispatch and app version")
     return True
 
-def verify_baseline(app,version,expected_app,version_data,service_data):
-    require(app in WORKERS and version==(AUTH_VERSION if app=="auth" else expected_app),
+def verify_baseline(app,version,expected_app,version_data,service_data,head=HEAD):
+    require(head in {HEAD,FISCAL_HEAD},"Unknown approved stage candidate")
+    fiscal=head==FISCAL_HEAD
+    require(not fiscal or expected_app==FISCAL_APP_VERSION,"Fiscal stage version mismatch")
+    auth_version=FISCAL_AUTH_VERSION if fiscal else AUTH_VERSION
+    etags=FISCAL_ETAGS if fiscal else ETAGS
+    binding_shas=FISCAL_BINDING_SHAS if fiscal else BINDING_SHAS
+    require(app in WORKERS and version==(auth_version if app=="auth" else expected_app),
             "API-origin approval active version drift")
     resources=version_data.get("resources",{})
     values=resources.get("bindings",[])
-    require(version_data.get("id")==version and resources.get("script",{}).get("etag")==ETAGS[app]
+    require(version_data.get("id")==version and resources.get("script",{}).get("etag")==etags[app]
             and isinstance(values,list),"API-origin approval code etag drift")
     require(all(isinstance(b.get("name"),str) and isinstance(b.get("type"),str) for b in values),
             "API-origin approval binding shape drift")
-    require(compact_hash([[b["name"],b["type"]] for b in values])==BINDING_SHAS[app]
+    require(compact_hash([[b["name"],b["type"]] for b in values])==binding_shas[app]
         and compact_hash([[b["name"],b.get("text")] for b in values if b["type"]=="plain_text"])==PLAIN_SHAS[app],
         "API-origin approval binding or plain-text parity drift")
     source=service_data.get("default_environment",{}).get("script",{}).get("last_deployed_from")
@@ -164,10 +186,10 @@ def prompt_action(raw, accepted=False):
         return "accept"
     return "wait"
 
-def interactive_upload(root,app,cmd,cli_env,timeout=180):
+def interactive_upload(root,app,cmd,cli_env,timeout=180,head=HEAD):
     # Only auth is expected API-origin; no interactive approval for app/dash.
-    require(app=="auth" and len(cmd)==11 and cmd[:9]==command(app,["workers","versions","create","--prebuilt"])
-            and cmd[9]=="--message" and re.fullmatch(r"GitHub homologacao "+HEAD+r" [1-9][0-9]*\.1",cmd[10]),
+    require(head in {HEAD,FISCAL_HEAD} and app=="auth" and len(cmd)==11 and cmd[:9]==command(app,["workers","versions","create","--prebuilt"])
+            and cmd[9]=="--message" and re.fullmatch(r"GitHub homologacao "+head+r" [1-9][0-9]*\.1",cmd[10]),
             "Unexpected interactive stage command")
     tty_env={k:v for k,v in cli_env.items() if k not in {"CLOUDFLARE_PAGES","CLOUDFLARE_WORKERS"}}
     tty_env.update({"CI":"false","TERM":"xterm","NO_COLOR":"1"})

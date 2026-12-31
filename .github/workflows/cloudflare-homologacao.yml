@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       confirm_api_origin_qa:
-        description: "Confirmar exclusivamente o aviso API-origin de Auth QA no #999 exacto e versões QA verificadas"
+        description: "Confirmar exclusivamente o aviso API-origin de Auth QA nos candidatos #999/#985 exactos e versões QA verificadas"
         type: boolean
         default: false
       expected_qa_app_version:
@@ -59,7 +59,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   unprivileged-tooling-contract:
-    if: github.event_name == 'pull_request' && github.repository == 'moxi-edtech/moxi-edtech' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/qa-stage-api-origin-exact-confirmation'
+    if: github.event_name == 'pull_request' && github.repository == 'moxi-edtech/moxi-edtech' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'fix/qa-stage-api-origin-exact-confirmation' || github.head_ref == 'fix/qa-api-origin-fiscal-985')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -74,8 +74,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52949677658
-          name: stage-release-a1c417cfdf75711906fa3cc035923211b53d5032
+          run-id: ${{ github.head_ref == 'fix/qa-api-origin-fiscal-985' && 52978196825 || 52949677658 }}
+          name: ${{ github.head_ref == 'fix/qa-api-origin-fiscal-985' && 'stage-release-23c4c7962a61a4c013539edc028605016de9c8ff' || 'stage-release-a1c417cfdf75711906fa3cc035923211b53d5032' }}
           path: stage-download
       - uses: pnpm/action-setup@v4
         with:
