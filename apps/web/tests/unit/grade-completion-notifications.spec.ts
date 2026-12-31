@@ -34,6 +34,8 @@ test("Operational completeness is read from the server; formal receipt remains e
   assert.doesNotMatch(page, /handleCompleteGrades|completedScopes/);
   assert.match(page, /setCompletionRevision\(value => value \+ 1\)/);
   assert.match(page, /payload\.already_completed : null/);
+  assert.match(page, /read \? read\(url, \{ signal: controller.signal \}\)/);
+  assert.match(page, /finally \{\s*setSavingGradeBatch\(false\)[\s\S]*?drawerCache\?\.invalidate\(\["\/api\/professor\/notas\/concluir"\]\)[\s\S]*?setCompletionRevision/);
   assert.match(api, /resolveProfessorAcademicContext/);
   assert.match(api, /assertAcademicYearEntity/);
   assert.match(api, /concluir_pauta_trimestral/);

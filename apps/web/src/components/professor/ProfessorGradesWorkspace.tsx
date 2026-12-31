@@ -149,6 +149,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
 }) {
   const navigation = usePortalDrawerNavigation()
   const read = navigation?.read
+  const drawerCache = navigation?.cache
   const frameActive = useContext(PortalFrameActiveContext)
   const visibleForPolling = useRef(frameActive);
   useLayoutEffect(() => { visibleForPolling.current = frameActive }, [frameActive])
@@ -799,6 +800,8 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       )
     } finally {
       setSavingGradeBatch(false)
+      // Invalidate even when a response failed: a partial batch may have committed.
+      drawerCache?.invalidate(["/api/professor/notas/concluir"])
       // A partial batch may have committed before an error. Re-read once.
       setCompletionRevision(value => value + 1)
     }
@@ -825,7 +828,11 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
   const completionKey = `${anoLetivoId}:${turmaDisciplinaId}:${trimestreSelecionado}:${completionRevision}:${pautaReload}`
   useEffect(() => {
     setCompletion(null)
-    if (!anoLetivoId || !turmaId || !disciplinaId || !turmaDisciplinaId || !online || !pautaReady || savingGradeBatch || loading) return
+    if (!online) {
+      drawerCache?.invalidate(["/api/professor/notas/concluir"])
+      return
+    }
+    if (!anoLetivoId || !turmaId || !disciplinaId || !turmaDisciplinaId || !pautaReady || savingGradeBatch || loading) return
     const controller = new AbortController()
     const params = new URLSearchParams({
       ano_letivo_id: anoLetivoId,
@@ -835,7 +842,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       trimestre: String(trimestreSelecionado),
     })
     const url = `/api/professor/notas/concluir?${params.toString()}`
-    void fetch(url, { cache: "no-store", signal: controller.signal }).then(async (response) => {
+    void (read ? read(url, { signal: controller.signal }) : fetch(url, { cache: "no-store", signal: controller.signal })).then(async (response) => {
       if (!response.ok) throw new Error("Estado indisponível")
       const payload = await response.json()
       if (!controller.signal.aborted) {
@@ -845,7 +852,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
       if (!controller.signal.aborted) setCompletion({ key: completionKey, complete: null })
     })
     return () => controller.abort()
-  }, [anoLetivoId, turmaId, disciplinaId, turmaDisciplinaId, trimestreSelecionado, online, completionKey, pautaReady, savingGradeBatch, loading])
+  }, [anoLetivoId, turmaId, disciplinaId, turmaDisciplinaId, trimestreSelecionado, online, completionKey, pautaReady, savingGradeBatch, loading, read, drawerCache])
   const hasUnsavedGrades = useMemo(() => {
     const persisted = new Map(pauta.map((row) => [row.id, row]))
     return gradeDraft.some((row) => {
@@ -952,7 +959,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
 </>;
 
   return (
-    <PortalPullToRefresh onRefresh={() => { setLoading(true); setPautaReload(value => value + 1); }} busy={loading || loadingPeriodos || loadingAtribs} disabled={embedded || !selectedPeriodReady || !turmaId || !disciplinaId || contextLocked || contextOpen || reopenSheet || exportOpen || raaOpen || loadingRaa} className={embedded ? "min-w-0" : "min-h-screen bg-background"}>
+    <PortalPullToRefresh onRefresh={() => { drawerCache?.invalidate(["/api/professor/notas/concluir"]); setLoading(true); setPautaReload(value => value + 1); }} busy={loading || loadingPeriodos || loadingAtribs} disabled={embedded || !selectedPeriodReady || !turmaId || !disciplinaId || contextLocked || contextOpen || reopenSheet || exportOpen || raaOpen || loadingRaa} className={embedded ? "min-w-0" : "min-h-screen bg-background"}>
       <div className={embedded ? "min-w-0 space-y-4" : `${PORTAL_PAGE_INSET} max-md:px-0 max-md:py-0 space-y-4 sm:space-y-6`}>
         {!embedded && <div>
           <DashboardHeader
@@ -1166,7 +1173,7 @@ export function ProfessorGradesWorkspace({ embedded = false, requestedAnoLetivoI
             <PortalSheet open={reopenSheet} busy={requestingReopen} inline={embedded} onClose={()=>{ if (requestingReopen || (requestReason.trim() && !window.confirm("Descartar pedido de reabertura?"))) return; setRequestReason(""); setReopenSheet(false) }} title="Solicitar reabertura" description={`${disciplinaNome ?? "Disciplina"} · ${trimestreSelecionado}.º trimestre`} size="expanded">
               <textarea aria-label="Motivo da reabertura" disabled={requestingReopen} value={requestReason} onChange={(event) => setRequestReason(event.target.value)} rows={3} placeholder="Explique por que precisa lançar ou corrigir esta nota." className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring" /><button type="button" onClick={() => void handleRequestReopen()} disabled={requestingReopen || !anoLetivoId || requestReason.trim().length < 5} className="rounded-xl bg-amber px-4 py-2 font-bold text-white disabled:opacity-60">{requestingReopen ? "A enviar..." : "Solicitar reabertura"}</button>
             </PortalSheet>
-            {gradeConflict && <div role="alert" className="space-y-2 rounded-xl border border-border bg-card p-3 text-sm"><p className="font-semibold">A pauta foi alterada noutra sessão ou a revisão não está disponível.</p><p className="text-muted-foreground">As alterações locais não foram sobrescritas no servidor. Confere a versão actual antes de voltar a guardar.</p><button type="button" disabled={mutationBusy || Boolean(navigation?.busy)} onClick={() => { if (window.confirm("Recarregar a pauta e descartar as alterações locais ainda não guardadas?")) setPautaReload(value => value + 1) }} className="min-h-11 rounded-xl border border-border px-3 font-semibold text-primary">Recarregar pauta</button></div>}
+            {gradeConflict && <div role="alert" className="space-y-2 rounded-xl border border-border bg-card p-3 text-sm"><p className="font-semibold">A pauta foi alterada noutra sessão ou a revisão não está disponível.</p><p className="text-muted-foreground">As alterações locais não foram sobrescritas no servidor. Confere a versão actual antes de voltar a guardar.</p><button type="button" disabled={mutationBusy || Boolean(navigation?.busy)} onClick={() => { if (window.confirm("Recarregar a pauta e descartar as alterações locais ainda não guardadas?")) { drawerCache?.invalidate(["/api/professor/notas/concluir"]); setPautaReload(value => value + 1) } }} className="min-h-11 rounded-xl border border-border px-3 font-semibold text-primary">Recarregar pauta</button></div>}
             {loading ? (
               <div className="rounded-xl border border-border bg-card p-3 sm:p-4 animate-pulse space-y-2">
                 <div className="h-4 w-40 rounded-md bg-muted" />

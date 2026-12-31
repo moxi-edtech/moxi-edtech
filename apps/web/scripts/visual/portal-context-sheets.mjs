@@ -669,6 +669,7 @@ async function validateGradeAndPaymentRequests() {
         const mac = 10 + Number(url.searchParams.get("trimestre")) + (url.searchParams.get("disciplinaId") === "disc-2" ? 3 : 0);
         return route.fulfill({ json: [{ aluno_id:"fixture-student", matricula_id:"fixture-enrollment", nome:"Aluno sintético", numero_chamada:1, mac, npt:17, mt:15 }], headers: { "x-klasse-grade-max":"20", "x-klasse-grade-components":"MAC,NPT" } });
       }
+      if (url.pathname === "/api/professor/notas/concluir") return route.fulfill({ json: { ok:true, already_completed:true } });
       if (url.pathname === "/api/academico/raa/riscos") return route.fulfill({ json: {
         ok:true, items:[{ aluno_id:"fixture-student", matricula_id:"fixture-enrollment", aluno_nome:"Aluno sintético",
           risco:{label:"Dados pendentes",action:"Completar notas e frequência."} }],
@@ -742,6 +743,8 @@ async function validateGradeAndPaymentRequests() {
     await term.selectOption("2");
     await page.waitForLoadState("networkidle");
     assert.equal(gradeReads().length,2,"return to already loaded grade term");
+    await page.getByText("Lançamento concluído",{exact:true}).waitFor();
+    assert.equal(requests.filter(r=>r.path === "/api/professor/notas/concluir").length,2,"completion GET once per term");
     const allGradeKeys = requests.filter(r=>r.key.startsWith("GET ")).map(r=>r.key);
     assert.equal(new Set(allGradeKeys).size,allGradeKeys.length,"grade term revisit duplicated a read");
     await context.getByRole("button",{name:"Concluir selecção"}).click();
