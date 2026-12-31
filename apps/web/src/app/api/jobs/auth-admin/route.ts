@@ -7,6 +7,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database, TablesInsert } from "~types/supabase";
 import { markTemporaryPassword } from "@/lib/auth/temporary-password";
 import { generateFriendlyPassword } from "@/lib/auth/passwords";
+import { isAuthorizedQaIdentifierRequest, qaProcessIdentifier, resolveQaProcessEmail, QA_RESOLVER_HEADER } from "@/lib/auth/qaIdentifierGuard";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -76,6 +77,35 @@ function buildLoginIdentifierCandidates(value: string) {
 
 
 export async function POST(req: Request) {
+  // A separate, strictly read-only QA operation must terminate here. The
+  // generic production token and action switch never see the QA credential.
+  if (req.headers.has(QA_RESOLVER_HEADER)) {
+    const noStore = { headers: { "Cache-Control": "private, no-store" } };
+    if (!isAuthorizedQaIdentifierRequest(req, {
+      appOrigin: process.env.NEXT_PUBLIC_KLASSE_K12_URL,
+      publicSupabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+      serverSupabaseUrl: process.env.SUPABASE_URL,
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
+      token: process.env.KLASSE_QA_AUTH_RESOLVER_TOKEN,
+    })) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401, ...noStore });
+    const identifier = qaProcessIdentifier(await req.json().catch(() => null));
+    if (!identifier) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403, ...noStore });
+    const qaAdmin = getAdminClient();
+    if (!qaAdmin) return NextResponse.json({ ok: false, error: "Unavailable" }, { status: 503, ...noStore });
+    const email = await resolveQaProcessEmail(identifier, {
+      async profilesByProcess(numbers) {
+        const { data, error } = await qaAdmin.from("profiles")
+          .select("user_id").in("numero_processo_login", numbers).limit(2);
+        return error ? null : data;
+      },
+      async authEmailByUserId(userId) {
+        const { data, error } = await qaAdmin.auth.admin.getUserById(userId);
+        return error ? null : data.user?.email ?? null;
+      },
+    });
+    return NextResponse.json({ ok: true, data: { email } }, noStore);
+  }
+
   const token = normalizeToken(resolveJobToken(req));
   const expected = normalizeToken(process.env.AUTH_ADMIN_JOB_TOKEN || process.env.CRON_SECRET);
   if (!expected || token !== expected) {
@@ -556,3 +586,4 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
+

@@ -8,6 +8,7 @@ import { buildPautaGeralModeloPayload, renderPautaGeralBuffer } from "@/lib/peda
 import { AcademicYearContextError, assertAcademicYearEntity, resolveAcademicYearContext } from "@/lib/academic-year/context"
 import { CanonicalPeriodReadError } from "@/lib/academico/verify-canonical-periods-read";
 import { readVerifiedAcademicTrimesters, requireVerifiedTrimester } from "@/lib/academico/read-verified-academic-trimesters";
+import { pautaContentDisposition, pautaFilename } from "@/lib/documentos/pauta-filename"
 export const dynamic = "force-dynamic"
 export const revalidate = 0
 export const fetchCache = "force-no-store"
@@ -62,7 +63,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       "Content-Type": "application/pdf",
       "X-Klasse-Pdf-Template": "PautaGeralPdfLib",
       "X-Klasse-Pdf-Kind": "trimestral-modelo",
-      "Content-Disposition": `attachment; filename=Modelo_Pauta_Geral_${payload.metadata.turma}.pdf`,
+      "Content-Disposition": pautaContentDisposition(pautaFilename({nome:payload.metadata.turma}, "Modelo de Pauta"), "attachment"),
     })
 
     return new NextResponse(pdfBuffer as any, { status: 200, headers })

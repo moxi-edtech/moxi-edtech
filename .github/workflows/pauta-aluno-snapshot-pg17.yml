@@ -1,0 +1,88 @@
+name: Pauta QR aluno — private issued roster
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/pauta_aluno_snapshot_v1.sql'
+      - 'supabase/ops/candidates/pauta_direct_partial_v1.sql'
+      - 'supabase/ops/candidates/pauta_direct_partial_audit_v1.sql'
+      - 'supabase/ops/tests/pauta_direct_partial_*.sql'
+      - 'supabase/ops/tests/pauta_aluno_snapshot_*'
+      - 'apps/web/src/lib/pedagogico/pauta-aluno-snapshot.ts'
+      - 'apps/web/src/app/documentos/pauta/**'
+      - 'apps/auth/lib/resolveTenantRoute.ts'
+      - '.github/workflows/pauta-aluno-snapshot-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  snapshot-pg17:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install private issued-roster candidate in isolated fixture
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -Atc "SELECT current_setting('server_version_num')" | grep -E '^17[0-9]{4}$'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_public_validation_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_aluno_snapshot_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pauta_public_validation_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pauta_aluno_snapshot_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_aluno_snapshot_submit_fixture.sql
+          python3 supabase/ops/tests/pauta_aluno_snapshot_concurrency.py
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_aluno_snapshot_assert.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_direct_partial_authority_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pauta_direct_partial_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/pauta_direct_partial_audit_v1.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/pauta_direct_partial_assert.sql
+  student-mobile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Typecheck web and auth (stacked PR has no main-target build)
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          pnpm -C apps/auth typecheck
+          pnpm -C apps/web typecheck
+      - name: Test projection, unchanged legacy payment policy and safe central login return
+        run: |
+          pnpm exec tsx --test apps/web/tests/unit/pauta-aluno-snapshot.spec.ts apps/auth/tests/unit/resolveTenantRoute.spec.ts
+          node --test apps/web/tests/unit/aluno-boletim-payment-gate.spec.mjs
+      - name: Install pinned disposable browser
+        run: |
+          npm --prefix "$RUNNER_TEMP/qr-browser" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/qr-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test actual student component at 320/390 and no other pupil's grades
+        working-directory: apps/web
+        env:
+          QR_PLAYWRIGHT_MODULE: ${{ runner.temp }}/qr-browser/node_modules/playwright
+        run: pnpm exec tsx --tsconfig tests/qa/tsconfig.pauta-qr-mobile.json tests/qa/pauta-aluno-mobile.tsx "${{ runner.temp }}/pauta-aluno-mobile"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pauta-aluno-mobile-synthetic
+          path: ${{ runner.temp }}/pauta-aluno-mobile/*.png
+          retention-days: 7

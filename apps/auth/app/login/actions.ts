@@ -11,6 +11,7 @@ import { checkLoginRateLimit } from "@/lib/rateLimit";
 import { getUserTenants } from "@/lib/getUserTenants";
 import { setTenantContextCookie, clearTenantContextCookie } from "@/lib/tenantContextCookie";
 import { classifyPasswordSignInError } from "@/lib/passwordSignInError";
+import { canUseQaResolver, hasQaResolverContext, resolveQaIdentifier, QA_IDENTIFIER_BINDING } from "@/lib/qaIdentifierTransport";
 
 type ResolveIdentifierJobResponse = {
   ok?: boolean;
@@ -201,10 +202,34 @@ async function resolvePreferredTenantIdForUser(
   );
 }
 
+function qaResolverEnvironment() {
+  return {
+    authOrigin: process.env.NEXT_PUBLIC_KLASSE_AUTH_URL,
+    appOrigin: process.env.NEXT_PUBLIC_KLASSE_K12_URL,
+    publicSupabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    serverSupabaseUrl: process.env.SUPABASE_URL,
+    authAdminOrigin: process.env.AUTH_ADMIN_BASE_URL,
+    token: process.env.KLASSE_QA_AUTH_RESOLVER_TOKEN,
+  };
+}
+
 async function resolveIdentifierToEmails(identifier: string): Promise<string[]> {
   if (identifier.includes("@")) return [identifier.toLowerCase()];
 
   const fallbackEmails = buildCanonicalStudentEmails(identifier);
+  const qa = qaResolverEnvironment();
+  if (hasQaResolverContext(qa)) {
+    if (!canUseQaResolver(qa)) return fallbackEmails;
+    try {
+      // Import only in the exact QA Worker environment (Next/Node/production
+      // keep the previous transport). Service binding, never a public fetch.
+      const { env } = await import(/* webpackIgnore: true */ "cloudflare:workers");
+      const email = await resolveQaIdentifier(identifier, qa, env[QA_IDENTIFIER_BINDING]);
+      return uniqueEmails([email, ...fallbackEmails]);
+    } catch {
+      return fallbackEmails;
+    }
+  }
 
   const token = readEnv(process.env.AUTH_ADMIN_JOB_TOKEN, process.env.CRON_SECRET);
   if (!token) return fallbackEmails;
@@ -240,6 +265,8 @@ async function recordUserAccess(params: {
   role: string | null;
   access: AccessContext;
 }) {
+  // The QA identifier token is intentionally not telemetry/admin authority.
+  if (hasQaResolverContext(qaResolverEnvironment())) return;
   const token = readEnv(process.env.AUTH_ADMIN_JOB_TOKEN, process.env.CRON_SECRET);
   if (!token) return;
 
@@ -442,3 +469,4 @@ export async function loginAction(_: unknown, formData: FormData) {
   const qs = returnTo ? `?redirect=${encodeURIComponent(returnTo)}` : "";
   redirect(`/redirect${qs}`);
 }
+
