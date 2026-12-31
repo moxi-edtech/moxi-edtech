@@ -8,7 +8,8 @@ import { APP, AUTH, DB, SCHOOLS, validateContext, financeKey, requestDecision, s
 
 export const PIN=Object.freeze({
  pr:"985", head:"d8e5ef42725c5003840ee05b89b682b0ba8c0816", priorRun:"52995312561",
- priorApp:"bf45d642-c93f-4d72-9c5b-2a98c21ddbe5", priorAuth:"0568da1a-257c-4571-9f3a-4ec146bf8ec2"
+ priorApp:"bf45d642-c93f-4d72-9c5b-2a98c21ddbe5", priorAuth:"0568da1a-257c-4571-9f3a-4ec146bf8ec2",
+ readProofRun:"53018167393",readProofStage:"53014388154",readProofApp:"7f3c5fba-bb9f-4096-99b8-a5a2eca625ee",readProofAuth:"4ec43fc1-4451-4e03-91e4-dd869c552de5"
 });
 export const FIXTURES=Object.freeze({
  alfa:{...SCHOOLS.alfa,student:"08600000-0000-4000-8000-000000001300",other:"08600000-0000-4000-8000-000000001301",amount:25000},
@@ -37,7 +38,8 @@ export function config(e){
   check(Object.keys(sa??{}).sort().join(",")==="email,password"&&sa.email==="qa.fiscal.superadmin@classe.invalid"&&typeof sa.password==="string"&&sa.password.length>=16&&sa.password.length<=128,"SUPERADMIN_ACCOUNT_INVALID");
  }
  const baseline=e.FISCAL_QA_BASELINE==="true",resume=e.FISCAL_QA_RESUME_SA==="true";
- check(!resume,"FRESH_AUTH_REQUIRED");
+ check(!resume||sa,"RESUME_REQUIRES_SUPERADMIN");
+ check(!resume||(e.STAGE_RUN===PIN.readProofStage&&e.STAGE_APP_VERSION===PIN.readProofApp&&e.STAGE_AUTH_VERSION===PIN.readProofAuth),"RESUME_WRONG_STAGE");
  check(!baseline||sa,"BASELINE_REQUIRES_SUPERADMIN");
  return {accounts,sa,baseline,resume,key:financeKey(e.QA_PUBLIC_SUPABASE_KEY),run:e.GITHUB_RUN_ID+"-"+e.GITHUB_RUN_ATTEMPT,
   access:{"cf-access-client-id":e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID,"cf-access-client-secret":e.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET}};
@@ -124,6 +126,27 @@ class Reader{
  }
  async close(){if(this.token)try{await this.req("/auth/v1/logout?scope=local",{});}finally{this.token=null;}}
 }
+// Standard Auth logout revokes the current browser's own session. A 307/303
+// is only evidence of the attempt; database cleanup is checked independently.
+export async function logoutQaSuperAdmin(context,access){
+ try{
+  const r=await context.request.get(AUTH+"/logout",{headers:access,maxRedirects:0,timeout:30000});
+  try{console.log("QA_SA_LOGOUT_HTTP "+r.status());return r.status();}
+  finally{await r.dispose();}
+ }catch{console.log("QA_SA_LOGOUT_UNCONFIRMED");return null;}
+}
+export function fiscalPanelLocators(page,workspace){
+ // Playwright filter.has's inner locator MUST be relative to each section.
+ // Do not prefix it with the workspace ancestor (which is outside the section).
+ return {
+  central:workspace.locator("section").filter({has:page.getByRole("heading",{name:"Central fiscal",exact:true})}),
+  module:workspace.locator("section").filter({has:page.getByRole("heading",{name:"Módulo fiscal da escola",exact:true})})
+ };
+}
+export function matchingFiscalPanelResponse(raw,endpoint,school){
+ let u;try{u=new URL(raw);}catch{return false;}
+ return [CENTRAL,MODULE].includes(endpoint)&&approvedSchool(school)&&u.origin===APP&&u.pathname===endpoint&&u.searchParams.get("escolaId")===school&&allowRequest(u.href,"GET","super_admin")==="access";
+}
 async function login(browser,school,role,account,access){
  const context=await browser.newContext({serviceWorkers:"block",viewport:{width:1280,height:900},acceptDownloads:true});
  try{
@@ -138,7 +161,7 @@ async function login(browser,school,role,account,access){
   await Promise.all([page.waitForURL(matches,{timeout:45000}),page.getByRole("button",{name:"Entrar no portal",exact:true}).click()]);
   check(matches(new URL(page.url())),"WRONG_LANDING");
   return {context,page,access,role,school};
- }catch(e){await context.close();throw e;}
+ }catch(e){if(role==="super_admin")await logoutQaSuperAdmin(context,access);await context.close();throw e;}
 }
 function appUrl(relative){
  check(typeof relative==="string"&&relative.startsWith("/api/")&&!relative.startsWith("//"),"HTTP_PATH");
@@ -272,17 +295,27 @@ async function superAdminRead(browser,c){
   phase="FISCAL_TAB";
   console.log("QA_PHASE SA_FISCAL_TAB");
   await workspace.getByRole("tab",{name:"Fiscal",exact:true}).click({timeout:30000});
-  const central=workspace.locator("section").filter({has:workspace.getByRole("heading",{name:"Central fiscal",exact:true})});
-  const module=workspace.locator("section").filter({has:workspace.getByRole("heading",{name:"Módulo fiscal da escola",exact:true})});
+  phase="FISCAL_PANELS";
+  console.log("QA_PHASE SA_"+phase);
+  const {central,module}=fiscalPanelLocators(sa.page,workspace);
   await central.getByRole("heading",{name:"Central fiscal",exact:true}).waitFor({state:"visible",timeout:30000});
   await module.getByRole("heading",{name:"Módulo fiscal da escola",exact:true}).waitFor({state:"visible",timeout:30000});
+  check(await central.count()===1&&await module.count()===1,"FISCAL_PANEL_NOT_UNIQUE");
+  console.log("QA_SA_FISCAL_PANELS_VISIBLE");
   for(const [n,f] of Object.entries(FIXTURES)){
-   phase="SELECT_"+n.toUpperCase();
-   console.log("QA_PHASE SA_"+phase);
-   await central.getByLabel("Escola",{exact:true}).selectOption(f.school_id,{timeout:30000});
-   await central.getByText("Escola sem vínculo fiscal primário.",{exact:false}).waitFor({state:"visible",timeout:30000});
-   await module.getByLabel("Escola",{exact:true}).selectOption(f.school_id,{timeout:30000});
-   await module.getByText("Escola sem vínculo fiscal primário.",{exact:false}).waitFor({state:"visible",timeout:30000});
+   for(const [label,panel,endpoint] of [["CENTRAL",central,CENTRAL],["MODULE",module,MODULE]]){
+    phase="SELECT_"+n.toUpperCase()+"_"+label;console.log("QA_PHASE SA_"+phase);
+    const selector=panel.getByLabel("Escola",{exact:true});
+    const present=await selector.locator("option").evaluateAll((options,wanted)=>options.some(o=>o.value===wanted),f.school_id);
+    check(present,"FISCAL_SCHOOL_OPTION_MISSING");
+    const [response]=await Promise.all([
+     sa.page.waitForResponse(r=>r.request().method()==="GET"&&matchingFiscalPanelResponse(r.url(),endpoint,f.school_id),{timeout:30000}),
+     selector.selectOption(f.school_id,{timeout:30000})
+    ]);
+    check(response.status()===200,"FISCAL_UI_HTTP_"+response.status());
+    await panel.getByText("Escola sem vínculo fiscal primário.",{exact:false}).waitFor({state:"visible",timeout:30000});
+    print(n+"_02_SUPERADMIN_FISCAL_UI_"+label+"_200");
+   }
    print(n+"_02_SUPERADMIN_FISCAL_HYDRATED_CONTROL_UNSUBSCRIBED");
   }
   // Retain the authenticated app origin for later fiscal read snapshots.
@@ -290,7 +323,7 @@ async function superAdminRead(browser,c){
   return sa;
  }catch(e){
   console.log("QA_SA_FAILURE "+phase+" "+failureCode(e)+" chunk_errors="+errors.chunk+" other_errors="+errors.other);
-  await sa.context.close();throw e;
+  await logoutQaSuperAdmin(sa.context,sa.access);await sa.context.close();throw e;
  }finally{sa.page.off("pageerror",onError);}
 }
 async function operationalBaseline(browser,c,sa,n){
@@ -350,13 +383,14 @@ async function main(){
  const browser=await chromium.launch({headless:true,env:browserEnv});
  let sa;
  try{
-  for(const n of ["alfa","beta"]){await profileRead(browser,c,n);await sleep(16000);}
+  if(c.resume)console.log("QA_PRIOR_READ_SCOPE_CONFIRMED_BY_PREFLIGHT "+PIN.readProofRun);
+  else for(const n of ["alfa","beta"]){await profileRead(browser,c,n);await sleep(16000);}
   if(c.sa){
    sa=await superAdminRead(browser,c);await sleep(16000);
    if(c.baseline)for(const n of ["alfa","beta"]){await operationalBaseline(browser,c,sa,n);await sleep(16000);}
   }else console.log("QA_NOT_PROVEN SUPERADMIN_CREDENTIAL_NOT_CONFIGURED");
   console.log("QA_NOT_PROVEN 02_ACTIVATION_03_04_05_06_07_08_09_10_DOCUMENTS_AND_GUARDIAN_12_13_14_15_SUBSCRIBED");
   console.log("QA_PARTIAL_PHASE_COMPLETE "+(c.baseline?"UNSUBSCRIBED_PAYMENT_BASELINE":c.sa?"AUTHENTICATED_READ_WITH_SUPERADMIN":"AUTHENTICATED_READ_SCHOOL_ROLES"));
- }finally{if(sa)await sa.context.close();await browser.close();}
+ }finally{if(sa){await logoutQaSuperAdmin(sa.context,sa.access);await sa.context.close();}await browser.close();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error("QA_STOP "+failureCode(e));process.exitCode=1;});
