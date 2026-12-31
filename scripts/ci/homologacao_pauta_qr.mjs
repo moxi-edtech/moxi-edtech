@@ -8,8 +8,9 @@ import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { APP, AUTH, DB, SCHOOLS, validateContext, requestDecision, safeHeaders, landingMatches } from './homologacao_qa.mjs';
 import { MATRIX_FIXTURES, SCENARIOS } from './homologacao_joint_write.mjs';
-export const TRANSPORT=Object.freeze({pr:'996',head:'7257fab0a9128fff3229af7d9780099ff7ac5058'});
+export const TRANSPORT=Object.freeze({pr:'999',head:'a1c417cfdf75711906fa3cc035923211b53d5032'});
 export const DEPLOYED=Object.freeze({head:'599f61520f19fb4e0b15744804e7dec301560d69',app:'a8d17e52-207c-464b-8ddd-711334e1802d',auth:'44fe61a1-0aaf-458d-81a8-6bbbb2bda999',preTransportApp:'762a9e48-4d8e-4742-ac46-878f3cec5805'});
+export const PRIOR_TRANSPORT_VERSIONS=Object.freeze(['dd5ef00e-ee8d-4306-95cd-6ca401c4933c','a57ac427-e6e5-4c88-86a6-ccbb7a55d91b','fd86e489-1332-4f92-8118-368eae0c26aa','68fcf6bc-fac4-4594-ba89-41c03c6cd305']);
 const SCHOOL=SCHOOLS.alfa.school_id, YEAR=SCENARIOS.alfa.year, TERM='a0f42ccc-d22a-47c6-b2ef-d639ddea1867', COURSE=SCENARIOS.alfa.anchor.course, GRADE=SCENARIOS.alfa.anchor.grade;
 const STAFF={admin_escola:SCENARIOS.alfa.admin,secretaria:'ec39e800-a3e8-4b1c-8a87-03e3ef6277fa'};
 const RESET='/api/secretaria/alunos/gerir-acesso', BALCAO='/api/secretaria/balcao/raa/operacoes', CALENDAR='/api/escola/'+SCHOOL+'/admin/calendario/ajustes', NOTES='/api/secretaria/notas';
@@ -25,7 +26,8 @@ export function validate(e){
  const base=validateContext(e);
  need(e.GITHUB_RUN_ATTEMPT==='1','RESUME_RETRY_FORBIDDEN');
  need(e.CONFIRM_QR==='true'&&e.CONFIRM_QR_REISSUE==='true'&&e.CONFIRM_TRANSPORT_PARITY==='true'&&e.CONFIRM_AUDIT_SQL_QA==='true'&&e.ALLOW_TEMPORARY_QA_DEADLINE==='true'&&e.QA_QR_PHASE==='resume'&&e.BASE_QR_HEAD===DEPLOYED.head&&e.STAGE_PR===TRANSPORT.pr&&e.STAGE_HEAD===TRANSPORT.head&&isId(e.STAGE_ACTIVE_APP_VERSION)&&isId(e.STAGE_ACTIVE_AUTH_VERSION)&&e.STAGE_ACTIVE_APP_VERSION!==e.STAGE_ACTIVE_AUTH_VERSION&&e.STAGE_APP_VERSION!==e.STAGE_AUTH_VERSION&&e.STAGE_APP_VERSION!==DEPLOYED.app&&e.STAGE_AUTH_VERSION!==DEPLOYED.auth&&e.STAGE_ACTIVE_APP_VERSION!==e.STAGE_AUTH_VERSION&&e.STAGE_ACTIVE_AUTH_VERSION!==e.STAGE_APP_VERSION&&![DEPLOYED.app,DEPLOYED.preTransportApp].includes(e.STAGE_ACTIVE_APP_VERSION)&&e.STAGE_ACTIVE_AUTH_VERSION!==DEPLOYED.auth,'WRONG_QR_CANDIDATE');
- need(!e.KLASSE_HOMOLOGACAO_CF_API_TOKEN&&!e.QA_REGISTRATION_SERVICE_KEY&&!e.SUPABASE_SERVICE_ROLE_KEY&&!e.AUTH_ADMIN_JOB_TOKEN&&!e.CRON_SECRET&&!e.KLASSE_QA_AUTH_RESOLVER_TOKEN&&!e.KLASSE_QA_AUTH_RESOLVER&&!e.DEBUG&&!e.PWDEBUG,'PRIVILEGED_OR_DEBUG_CONTEXT');
+ need([e.STAGE_APP_VERSION,e.STAGE_AUTH_VERSION,e.STAGE_ACTIVE_APP_VERSION,e.STAGE_ACTIVE_AUTH_VERSION].every(v=>isId(v)&&!PRIOR_TRANSPORT_VERSIONS.includes(v)),'PREVIOUS_TRANSPORT_VERSION');
+ need(!e.KLASSE_HOMOLOGACAO_CF_API_TOKEN&&!e.QA_REGISTRATION_SERVICE_KEY&&!e.KLASSE_QA_REGISTRATION_SERVICE_KEY&&!e.SUPABASE_SERVICE_ROLE_KEY&&!e.AUTH_ADMIN_JOB_TOKEN&&!e.CRON_SECRET&&!e.KLASSE_QA_AUTH_RESOLVER_TOKEN&&!e.KLASSE_QA_AUTH_RESOLVER&&!e.DEBUG&&!e.PWDEBUG,'PRIVILEGED_OR_DEBUG_CONTEXT');
  const c=jwt(e.QA_PUBLIC_SUPABASE_KEY);need(c.role==='anon'&&c.ref==='hjmcxqchhqrjxdwrootk'&&c.exp>Date.now()/1000,'STAGE_ANON_REQUIRED');return {base,key:e.QA_PUBLIC_SUPABASE_KEY};
 }
 const query=(route,q)=>route+'?'+new URLSearchParams(q);
