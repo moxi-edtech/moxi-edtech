@@ -22,7 +22,7 @@ export default function PautaValidationCard({result,consultationUrl}: {result: P
               </div>
               <div><dt className="text-xs text-muted-foreground">Emitida em</dt><dd className="font-medium">{new Date(pauta.emitido_em).toLocaleDateString("pt-PT", { timeZone: "Africa/Luanda" })}</dd></div>
             </dl>
-            {pauta.publicado_para_alunos && pauta.tipo === "trimestral" && consultationUrl ? <a href={consultationUrl} className="mt-4 block rounded-lg bg-klasse-green-500 px-4 py-3 text-center text-sm font-semibold text-white hover:bg-klasse-green-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-klasse-gold-500">Consultar as minhas notas</a>:null}
+            {pauta.publicado_para_alunos && pauta.tipo === "trimestral" && consultationUrl ? <a href={consultationUrl} className="mt-4 block rounded-lg bg-klasse-green-500 px-4 py-3 text-center text-sm font-semibold text-white hover:bg-klasse-green-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-klasse-gold-500">Consultar as minhas notas</a>:pauta.tipo === "trimestral" && pauta.publicado_para_alunos === false ? <p className="mt-4 text-sm text-muted-foreground">Notas ainda não disponibilizadas.</p> : null}
           </>
         ) : (
           <p role="status" className="mt-4 rounded-lg bg-muted p-4 text-sm text-foreground">

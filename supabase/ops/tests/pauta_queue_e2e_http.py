@@ -121,15 +121,14 @@ def verify_qr(pdf,artifact,partial):
  checksum=hashlib.sha256(pdf).hexdigest()
  assert public["valid"] is True and public["pauta"]["estado"]==kind and public["pauta"]["checksum_sha256"]==checksum
  assert set(public["pauta"])=={"tipo","estado","escola","turma","ano","trimestre","emitido_em","checksum_sha256","publicado_para_alunos"}
- assert public["pauta"]["publicado_para_alunos"] is (not partial),"batch partial must not publish to students"
+ assert public["pauta"]["publicado_para_alunos"] is True,"official batch edition must publish the sealed own-student grades"
  json_result(request_app("/api/public"+qr.path+"?v="+"0"*64,""),404)
  status,_,html=request_app(qr.path+"?"+qr.query,"")
  assert status==200
- assert (b"Consultar as minhas notas" in html) is (not partial),"only explicitly published edition gets student CTA"
- if not partial:
-  receipt=sql(f"SELECT checksum_sha256||':'||roster_count FROM internal.pauta_aluno_edicoes_v1 WHERE pdf_path='{path}'")
-  assert receipt==checksum+":1","exact sealed one-student roster and receipt"
-  assert sql(f"SELECT count(*) FROM internal.pauta_aluno_notas_v1 WHERE pdf_path='{path}'")=="1"
+ assert b"Consultar as minhas notas" in html,"official edition must offer individual consultation"
+ receipt=sql(f"SELECT checksum_sha256||':'||roster_count FROM internal.pauta_aluno_edicoes_v1 WHERE pdf_path='{path}'")
+ assert receipt==checksum+":1","exact sealed one-student roster and receipt"
+ assert sql(f"SELECT count(*) FROM internal.pauta_aluno_notas_v1 WHERE pdf_path='{path}'")=="1"
  return kind,expected_id,proof["v"][0]
 
 def consult(qr,jwt):
@@ -274,9 +273,14 @@ try:
   marks=[int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)",row.split("Aluno QA Alfa",1)[-1])]
   assert marks[-5:]==[12,18,15,12,6] and "PENDENTE" in row and "Aluno QA Beta" not in pdftext, row
   partial_qr=verify_qr(pf,artifact,True)
-  assert consult(partial_qr,student_a_token)=={"status":"unavailable"}
+  result=consult(partial_qr,student_a_token)
+  assert result["status"]=="available" and len(result["disciplinas"])==2
+  grades=[{c["codigo"]:c["valor"] for c in d["componentes"]} for d in result["disciplinas"]]
+  assert {"MAC":12,"NPT":18,"MT":15} in grades and {"MAC":12,"NPP":6,"NPT":None,"MT":None} in grades,grades
+  assert consult(partial_qr,student_b_token)=={"status":"absent"}
+  assert consult(partial_qr,token)=={"status":"denied"} and consult(partial_qr,foreign_token)=={"status":"denied"}
   status,_,private_partial=notes_page(partial_qr,student_a_cookie)
-  assert status==200 and b'aria-label="Notas por disciplina"' not in private_partial
+  assert status==200 and b'aria-label="Notas por disciplina"' in private_partial
   status,headers,reprint=request_app(snap_dl+"?turma_id="+classes[0],cookie)
   assert status==200 and reprint==pf, ("partial reprint",status)
   assert_pauta_filename(headers,classes[0])
@@ -405,6 +409,7 @@ assert again["job_id"]==job and again["reused"] is True
 assert sql(f"SELECT count(*) FROM public.pautas_lote_jobs WHERE escola_id='{school}'")=="2"
 assert sql(f"SELECT pdf_path FROM public.pautas_oficiais WHERE escola_id='{school}' AND turma_id='{classes[0]}' AND periodo_letivo_id='{period}'")!=partial_path
 assert request_app(snap_dl+"?turma_id="+classes[0],cookie)[2]==pf,"prior partial artifact must stay immutable after final publication"
+assert consult(partial_qr,student_b_token)=={"status":"unavailable"},"definitive edition supersedes the partial QR"
 denied(request_app(download,foreign_cookie))
 # Install only the emergency increment in this disposable database. The
 # legacy real Inngest path above must still pass without this increment.
@@ -455,7 +460,12 @@ with zipfile.ZipFile(io.BytesIO(content)) as bundle:
   assert expected in " ".join(text.split()) and forbidden not in " ".join(text.split())
   assert "PAUTA OFICIAL COM PENDÊNCIAS" in " ".join(text.upper().split()), "period 2 missing notes must remain explicit"
   direct_partial_qr=verify_qr(pdf,f,True)
-  assert consult(direct_partial_qr,student_b_token)=={"status":"unavailable"}
+  result=consult(direct_partial_qr,student_b_token)
+  if f["turma_id"]==classes[1]:
+   assert result["status"]=="available" and len(result["disciplinas"])==2
+   assert all(c["valor"] is None for d in result["disciplinas"] for c in d["componentes"]),result
+  else:
+   assert result=={"status":"absent"}
 # A fresh period cannot silently reuse prior immutable PDFs.
 assert sql(f"SELECT count(*) FROM public.pautas_oficiais WHERE escola_id='{school}' AND periodo_letivo_id='{direct_period}' AND status='PENDING'")=="2"
 assert json_result(request_app(direct_endpoint,cookie,"POST",direct_input),200)["terminal"]

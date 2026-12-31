@@ -274,7 +274,11 @@ test("direct partial uses the official pending snapshot, never a definitive QR o
  const direct=read("lib/pedagogico/balcao-pauta-publication.ts");
  assert.match(direct,/officialQuarterlySnapshot\(await buildPautaGeralPayload/);
  assert.match(direct,/partial=Boolean\(payload.metadata.pendingStudents\)/);
- assert.match(direct,/\.\.\.\(!reuseExisting \? \{publicar_alunos:true\}:\{\}\)/);
+ assert.match(direct,/type === "trimestral" \|\| !reuseExisting \? \{publicar_alunos:true\}/);
+ assert.match(direct,/studentSnapshot=payload;/);
+ assert.match(direct,/publishPartial:type === "trimestral"/);
+ const batch=read("lib/pedagogico/pauta-lote-publication.ts");
+ assert.match(batch,/prepareStudentPautaSnapshot\(supabase,\{[^}]+publishPartial:true\}/);
  assert.match(direct,/pauta_direct_partial_read_v1/);
  assert.ok(direct.indexOf("if(finalized.partial===true)")<direct.indexOf("const { data: persisted, error }"));
  assert.doesNotMatch(direct,/verification = null/);
