@@ -43,7 +43,7 @@ A main avançou até `131a4540` (#1004); 71 commits reconciliados sem conflitos.
 
 1. Todos os checks do SHA exacto verdes. O workflow recusa rascunhos, SHA antigo e checks por concluir. Novo commit obriga a repetir tudo. A bateria completa ainda corria quando isto foi escrito.
 2. **Chave de serviço.** A versão activa, `032f26eb`, foi publicada pelo painel às 19:22 UTC de 2026-12-30 com `SUPABASE_SERVICE_ROLE_KEY`. O script recusa publicar com ela. Pode haver um teste em curso: confirmar com o dono antes de a retirar. Não enfraquecer essa protecção do script.
-3. **Opções.** Pôr `FISCAL_ADMIN_SANDBOX=1` e `FISCAL_PORTAL_SANDBOX=1` só em `klasse-app-homologacao`, antes de correr o workflow, que exige as mesmas variáveis antes e depois.
+3. **Opções.** Pôr `FISCAL_ADMIN_SANDBOX=1`, `FISCAL_PORTAL_SANDBOX=1` e `FISCAL_ACQUIRER_SANDBOX=1` só em `klasse-app-homologacao`, antes de correr o workflow, que exige as mesmas variáveis antes e depois. A compilação Vite do alvo exacto de QA com o URL Supabase de QA inclui o botão do adquirente (variável pública por omissão só neste alvo); em produção/local não muda. A API continua a exigir a opção de runtime e a subscrição de teste.
 4. Correr `cloudflare-homologacao.yml` a partir de `main`, com `pull_request=985` e o SHA completo.
 5. **Worker.** Não ligar `FISCAL_PROVIDER_WORKER_SANDBOX`: a aplicação de homologação não tem ligação à base (`DB_URL`) nem chaves do Inngest. A emissão simulada faz-se por SQL como `service_role`, com `fiscal_provider_claim_sandbox` e `fiscal_provider_complete_sandbox`. O worker da aplicação fica por testar.
 

@@ -33,3 +33,13 @@ test("classification is explicit, not inferred from status or fiscal prefix", ()
   for (const code of ["PARTIAL_BATCH_REQUIRES_RECONCILIATION","IDEMPOTENCY_KEY_CONFLICT","UNKNOWN"])
     assert.equal(isFiscalBatchValidationRejection({ok:false,code}), false);
 });
+
+test("the existing QA build includes fiscal acquirer UI without enabling it in production or local builds", async () => {
+  const { qaFiscalAcquirerBuildDefault } = await import("../../src/lib/fiscal/providers/sandbox-build");
+  const qa = "https://hjmcxqchhqrjxdwrootk.supabase.co";
+  assert.equal(qaFiscalAcquirerBuildDefault({ KLASSE_CF_TARGET: "homologacao", NEXT_PUBLIC_SUPABASE_URL: qa }), "1");
+  assert.equal(qaFiscalAcquirerBuildDefault({ KLASSE_CF_TARGET: "homologacao", NEXT_PUBLIC_SUPABASE_URL: qa, NEXT_PUBLIC_FISCAL_ACQUIRER_SANDBOX: "0" }), "0");
+  assert.equal(qaFiscalAcquirerBuildDefault({ KLASSE_CF_TARGET: "production", NEXT_PUBLIC_SUPABASE_URL: qa }), undefined);
+  assert.equal(qaFiscalAcquirerBuildDefault({ KLASSE_CF_TARGET: "homologacao", NEXT_PUBLIC_SUPABASE_URL: "https://wjtifcpxxxotsbmvbgoq.supabase.co" }), undefined);
+  assert.equal(qaFiscalAcquirerBuildDefault({ NEXT_PUBLIC_SUPABASE_URL: qa }), undefined);
+});

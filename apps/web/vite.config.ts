@@ -4,6 +4,11 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import { createHash } from "node:crypto";
 import { patchCssModules } from "vite-css-modules";
 import path from "node:path";
+import { qaFiscalAcquirerBuildDefault } from "./src/lib/fiscal/providers/sandbox-build";
+
+// vinext reads NEXT_PUBLIC_* at compilation; default only for the QA project.
+const fiscalAcquirerPublic = qaFiscalAcquirerBuildDefault(process.env);
+if (fiscalAcquirerPublic !== undefined) process.env.NEXT_PUBLIC_FISCAL_ACQUIRER_SANDBOX = fiscalAcquirerPublic;
 
 export default defineConfig({
   // Production Workers have a 60 MiB aggregate source-map upload limit.
