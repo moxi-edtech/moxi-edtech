@@ -5,6 +5,8 @@ import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { authorizeAcademicArchiveRead } from "@/lib/academico/archive-read-authorization";
 import { AcademicYearContextError, resolveAcademicYearScope } from "@/lib/academic-year/context";
 
+import { pautaContentDisposition } from "@/lib/documentos/pauta-filename";
+import { readPautaFilename } from "@/lib/documentos/pauta-filename.server";
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
 export const revalidate = 0;
@@ -53,7 +55,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       const downloaded=await supabase.storage.from("pautas_oficiais_fechadas").download(data.path);
       if(downloaded.error||!downloaded.data)return deny("Documento indisponível para este utilizador.",403);
       if(downloaded.data.size>25*1024*1024)return deny("O documento excede o limite de descarga.",413);
-      return new NextResponse(await downloaded.data.arrayBuffer(),{headers:{"Content-Type":"application/pdf","Content-Disposition": 'inline; filename="pauta-' + parsed.data.id + '.pdf"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+      return new NextResponse(await downloaded.data.arrayBuffer(),{headers:{"Content-Type":"application/pdf","Content-Disposition": pautaContentDisposition(await readPautaFilename(supabase,escolaId,parsed.data.turma_id,year.id)),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
     }
     const [turmaRes, pautaRes] = await Promise.all([
       supabase.from("turmas").select("id").eq("escola_id", escolaId)
@@ -78,7 +80,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     const downloaded=await supabase.storage.from("pautas_oficiais_fechadas").download(pautaRes.data.pdf_path);
     if(downloaded.error||!downloaded.data)return deny("Documento indisponível para este utilizador.",403);
     if(downloaded.data.size>25*1024*1024)return deny("O documento excede o limite de descarga.",413);
-    return new NextResponse(await downloaded.data.arrayBuffer(),{headers:{"Content-Type":"application/pdf","Content-Disposition":'inline; filename="pauta-'+parsed.data.id+'.pdf"',"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'"}});
+    return new NextResponse(await downloaded.data.arrayBuffer(),{headers:{"Content-Type":"application/pdf","Content-Disposition":pautaContentDisposition(await readPautaFilename(supabase,escolaId,parsed.data.turma_id,year.id)),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox; default-src 'none'"}});
   } catch (err) {
     if (err instanceof AcademicYearContextError) return deny(err.message, err.status);
     console.error("[ArquivoPauta] Falha de consulta", err);

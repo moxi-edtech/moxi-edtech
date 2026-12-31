@@ -76,6 +76,7 @@ export async function GET(req: Request) {
         id:j.id,tipo:j.tipo,documento_tipo:j.documento_tipo,ano_letivo_id:j.ano_letivo_id,
         periodo_letivo_id:j.periodo_letivo_id,status:j.status,total_turmas:j.total_turmas,
         processed:j.processed,success_count:j.success_count,failed_count:j.failed_count,created_at:j.created_at,
+        cancel_requested_at:j.cancel_requested_at??null,
         download_url:j.download_available===true?`/api/secretaria/documentos-oficiais/lote/${j.id}/download`:null,itens:(Array.isArray(j.itens)?j.itens:[]).slice(0,50).map((i:any)=>({turma_id:i.turma_id,status:i.status})),
       }))},{headers:{"Cache-Control":"private, no-store"}});
     }

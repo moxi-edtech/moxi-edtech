@@ -4,15 +4,24 @@ on:
     paths:
       - 'apps/web/tests/qa/pauta-trimestral-lote.ts'
       - 'apps/web/tests/unit/pauta-conference-download.spec.ts'
+      - 'apps/web/tests/unit/pauta-filename.spec.ts'
+      - 'apps/web/src/lib/documentos/pauta-filename*'
       - 'apps/web/src/lib/pedagogico/pauta-preview*'
       - 'apps/web/src/lib/pedagogico/raa-document-contract.ts'
       - 'apps/web/src/lib/pedagogico/pauta-lote-publication.ts'
       - 'apps/web/tests/unit/raa-document-contract.spec.ts'
+      - 'apps/web/tests/unit/pauta-cancel-contract.spec.ts'
+      - 'apps/web/tests/unit/pauta-cancel-metadata.spec.ts'
       - 'supabase/ops/candidates/pedagogical_pauta_lote_raa_rows_v1.sql'
       - 'apps/web/src/lib/documentos/downloadPautaPdf.ts'
       - 'apps/web/src/app/api/secretaria/turmas/**/pauta-*/**'
       - 'apps/web/src/components/secretaria/DocumentosOficiaisBatchClient.tsx'
       - 'apps/web/src/lib/pedagogico/pauta-pdf.ts'
+      - 'supabase/ops/candidates/pauta_public_validation_v1.sql'
+      - 'supabase/ops/candidates/pauta_aluno_snapshot_v1.sql'
+      - 'supabase/ops/candidates/pauta_auto_publish_v1.sql'
+      - 'apps/web/src/app/documentos/pauta/**'
+      - 'apps/web/src/app/api/public/documentos/pauta/**'
       - 'supabase/ops/candidates/pedagogical_*'
       - 'supabase/ops/tests/pedagogical_*'
       - 'supabase/ops/tests/pauta_queue_e2e*'
@@ -42,8 +51,8 @@ jobs:
           node-version: 24.21.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Test conference PDF and download response handling
-        run: pnpm exec tsx --test apps/web/tests/unit/pauta-conference-download.spec.ts apps/web/tests/unit/pauta-official-pending.spec.ts apps/web/tests/unit/raa-document-contract.spec.ts
+      - name: Test conference PDF, scoped RAA readers and cancellation
+        run: pnpm exec tsx --test apps/web/tests/unit/pauta-filename.spec.ts apps/web/tests/unit/pauta-conference-download.spec.ts apps/web/tests/unit/pauta-official-pending.spec.ts apps/web/tests/unit/raa-document-contract.spec.ts apps/web/tests/unit/pauta-cancel-contract.spec.ts apps/web/tests/unit/pauta-cancel-metadata.spec.ts
       - uses: supabase/setup-cli@v1
         with:
           version: 2.99.0
@@ -108,7 +117,7 @@ jobs:
       - name: Start local Inngest and exercise actual KLASSE HTTP endpoints
         run: |
           set -euo pipefail
-          command -v pdftotext || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
+          (command -v pdftotext && command -v zbarimg) || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils zbar-tools)
           cd "$RUNNER_TEMP/pedagogical-domains"
           python3 - <<'PY'
           import json, os, shlex, subprocess
@@ -116,7 +125,7 @@ jobs:
           state=json.loads(subprocess.check_output(["supabase","status","-o","json"],text=True))
           assert urlparse(state["API_URL"]).hostname in {"127.0.0.1","localhost"}
           for k in ("ANON_KEY","SERVICE_ROLE_KEY"): print("::add-mask::"+state[k])
-          env={"NEXT_PUBLIC_SUPABASE_URL":state["API_URL"],"SUPABASE_URL":state["API_URL"],"NEXT_PUBLIC_SUPABASE_ANON_KEY":state["ANON_KEY"],"SUPABASE_ANON_KEY":state["ANON_KEY"],"SUPABASE_SERVICE_ROLE_KEY":state["SERVICE_ROLE_KEY"],"KLASSE_INSTITUTIONAL_PORTAL":"true","NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF":"true","KLASSE_CURRICULAR_SELECTION_V1":"true","NEXT_TELEMETRY_DISABLED":"1","PAUTA_QA_APP":"http://localhost:3100","INNGEST_DEV":"http://127.0.0.1:8288","INNGEST_EVENT_API_BASE_URL":"http://127.0.0.1:8288","INNGEST_API_BASE_URL":"http://127.0.0.1:8288"}
+          env={"NEXT_PUBLIC_SUPABASE_URL":state["API_URL"],"SUPABASE_URL":state["API_URL"],"NEXT_PUBLIC_SUPABASE_ANON_KEY":state["ANON_KEY"],"SUPABASE_ANON_KEY":state["ANON_KEY"],"SUPABASE_SERVICE_ROLE_KEY":state["SERVICE_ROLE_KEY"],"KLASSE_INSTITUTIONAL_PORTAL":"true","NEXT_PUBLIC_KLASSE_INSTITUTIONAL_STAFF":"true","KLASSE_CURRICULAR_SELECTION_V1":"true","NEXT_TELEMETRY_DISABLED":"1","PAUTA_QA_APP":"http://localhost:3100","NEXT_PUBLIC_VALIDATION_BASE_URL":"https://example.test","INNGEST_DEV":"http://127.0.0.1:8288","INNGEST_EVENT_API_BASE_URL":"http://127.0.0.1:8288","INNGEST_API_BASE_URL":"http://127.0.0.1:8288"}
           with open(os.environ["RUNNER_TEMP"]+"/pauta-env","w") as f:
               for k,v in env.items(): f.write("export "+k+"="+shlex.quote(v)+"\n")
           PY

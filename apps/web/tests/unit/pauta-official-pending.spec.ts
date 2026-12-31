@@ -28,7 +28,7 @@ test("only quarterly opt-in can select pending classes, not invalid counts",()=>
  assert.equal(reviewDocumentSelection(new Set(["b"]),rows,{historicalCertificate:false,unavailable:false,allowPendingQuarterly:true}).ok,false)
 })
 test("official snapshot counts students, not cells; renders real multipage PDF",async()=>{
- const p:PautaGeralPayload={metadata:{escola:"QA",provincia:"Benguela",anoLectivo:"2026",turma:"A",curso:"Técnico",classe:"10ª",turno:"Manhã",trimestre:"1",emissao:"28/12/2026",diretorTurma:"",subDirector:"",diretorGeral:"",local:"Benguela"},disciplinas,alunos:Array.from({length:20},(_,i)=>({...student({tecnico:{mac:12,npp:i===0?"-":6,npt:i===0?"-":18,mt:i===0?"-":12}}),numero:i+1,aluno_id:String(i)}))}
+ const p:PautaGeralPayload={metadata:{escola:"QA",provincia:"Benguela",anoLectivo:"2026",turma:"A",curso:"Técnico",classe:"10ª",turno:"Manhã",trimestre:"1",emissao:"28/12/2026",diretorTurma:"",subDirector:"",diretorGeral:"",local:"Benguela"},disciplinas,alunos:Array.from({length:65},(_,i)=>({...student({tecnico:{mac:12,npp:i===0?"-":6,npt:i===0?"-":18,mt:i===0?"-":12}}),numero:i+1,aluno_id:String(i)}))}
  const snapshot=officialQuarterlySnapshot(p)
  assert.equal(snapshot.metadata.pendingStudents,1)
  assert.equal(p.metadata.pendingStudents,undefined)

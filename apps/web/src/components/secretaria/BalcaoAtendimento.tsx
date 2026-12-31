@@ -52,6 +52,7 @@ import { isOverdueRematriculaDebt } from "@/lib/rematricula/debt";
 import { trazerParaVista } from "@/components/ui/operacao-no-contexto";
 import { BalcaoLeituraContext, guardarPartilhada, lerPartilhada } from "@/components/secretaria/command-center/BalcaoLeituraPartilhada";
 import { resolveCheckoutPaymentState } from "@/lib/financeiro/checkout-payment-state";
+import { canReleaseRejectedCheckout } from "@/lib/financeiro/checkout-recovery";
 import { getBalcaoReceiptPaymentId, resolveBalcaoReceipt, type BalcaoReceiptStatus } from "@/lib/financeiro/balcao-receipt-status";
 import { findIssuedOperationalReceiptByPayment } from "@/lib/financeiro/recover-receipt-after-payment";
 import type { BalcaoActionId, BalcaoFocusAction } from "@/lib/balcao/action-registry";
@@ -739,7 +740,7 @@ function useCheckout({
     setRecoveringReceipt(false);
     return () => { receiptRecovery.current?.abort(); receiptRecovery.current = null; };
   }, [receiptNotice, receiptScope]);
-  const checkoutRequestRef = useRef<{ fingerprint: string; key: string; fiscal: boolean } | null>(null);
+  const checkoutRequestRef = useRef<{ fingerprint: string; key: string; fiscal: boolean; attempts: number } | null>(null);
   const submittingRef = useRef(false);
   const [fiscalContext, setFiscalContext] = useState<{ scope: string; saved: SavedAcquirer[]; status: "enabled" | "disabled" | "unavailable" } | null>(null);
   const [fiscalSelection, setFiscalSelection] = useState<{ scope: string; selection: AcquirerSelection | null } | null>(null);
@@ -813,9 +814,12 @@ function useCheckout({
           fingerprint,
           key: crypto.randomUUID(),
           fiscal: Boolean(acquirer),
+          attempts: 0,
         };
       }
 
+      const attempt = checkoutRequestRef.current;
+      attempt.attempts += 1;
       const response = await fetch("/api/secretaria/pagamentos/processar", {
         method: "POST",
         headers: {
@@ -830,6 +834,9 @@ function useCheckout({
 
       const json = await response.json().catch(() => ({}));
       if (!response.ok || !json.ok) {
+        if (attempt.fiscal && checkoutRequestRef.current === attempt && canReleaseRejectedCheckout(attempt, response.status, json)) {
+          checkoutRequestRef.current = null;
+        }
         if (json.code === "MONTH_OUTSIDE_ACADEMIC_YEAR" && json.context?.turma_id) {
           const item = carrinho.itens.find(
             (candidate): candidate is Mensalidade => candidate.tipo === "mensalidade" && candidate.turma_id === json.context.turma_id,

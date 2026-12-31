@@ -14,6 +14,8 @@ import { renderListaNominalPdfBuffer } from "@/lib/documentos/listaNominalPdf"
 import { progressoLote, statusFinalLote, parcialLote } from "@/lib/documentos/rosterBatchPolicy"
 import { nominalExportFilename, type NominalOrder } from "@/lib/documentos/nominalExportOptions"
 
+import { pautaZipFilenames } from "@/lib/documentos/pauta-filename"
+
 type PautaLoteTipo = "trimestral" | "anual" | "boletim_trimestral" | "certificado" | "lista_nominal" | "attendance"
 
 type PautasLoteEventData = {
@@ -154,7 +156,7 @@ export async function executePautasLote({event,step,runId,direct}: {
         throw new Error("DOCUMENT_DISPATCH_INCOMPLETE")
       }
       const { data: schoolTurmas, error: scopeError } = await supabase
-        .from("turmas").select("id,nome,ano_letivo,session_id,ano_letivo_id").eq("escola_id", escola_id).in("id", turma_ids)
+        .from("turmas").select("id,nome,turma_codigo,turma_code,ano_letivo,session_id,ano_letivo_id").eq("escola_id", escola_id).in("id", turma_ids)
       if (scopeError || schoolTurmas?.length !== new Set(turma_ids).size) {
         throw new Error("Turmas fora da escola do lote")
       }
@@ -441,6 +443,34 @@ export async function executePautasLote({event,step,runId,direct}: {
         return { ok: false }
       }
 
+      const turmaMap = new Map((schoolTurmas ?? []).map(turma => [turma.id, turma]))
+      // Uma tentativa de reprocessamento pode incluir apenas turmas falhadas,
+      // enquanto o ZIP inclui também as já concluídas. Recuperar os nomes
+      // dessas turmas numa única consulta, limitada à escola do próprio job.
+      if (tipo === "lista_nominal" || tipo === "trimestral" || tipo === "anual") {
+        const missingTurmaIds = successItems
+          .map(item => item.turmaId)
+          .filter(turmaId => !turmaMap.has(turmaId))
+        for (let offset = 0; offset < missingTurmaIds.length; offset += 200) {
+          const group = missingTurmaIds.slice(offset, offset + 200);
+          const { data: previousTurmas, error: namesError } = await supabase
+            .from("turmas")
+            .select("id,nome,turma_codigo,turma_code,ano_letivo,session_id,ano_letivo_id")
+            .eq("escola_id", escola_id)
+            .in("id", group)
+          if (namesError || previousTurmas?.length !== group.length) {
+            throw new Error("Não foi possível identificar todas as turmas do lote")
+          }
+          if (scopedYear && previousTurmas.some(turma =>
+            turma.session_id !== scopedYear || turma.ano_letivo_id !== scopedYear)) {
+            throw new Error("Turmas anteriores fora do ano lectivo do lote")
+          }
+          for (const turma of previousTurmas) turmaMap.set(turma.id, turma)
+        }
+      }
+      const namedPautas = tipo === "trimestral" || tipo === "anual"
+        ? pautaZipFilenames(successItems, turmaMap) : null;
+
       const manifest = {
         job_id,
         escola_id,
@@ -454,6 +484,7 @@ export async function executePautasLote({event,step,runId,direct}: {
           turma_id: item.turmaId,
           pdf_path: item.pdfPath,
           checksum_sha256: item.checksum,
+          ...(namedPautas ? { filename: namedPautas.get(item.turmaId)! } : {}),
         })),
       }
 
@@ -468,30 +499,6 @@ export async function executePautasLote({event,step,runId,direct}: {
       archive.on("error", (err) => { throw err })
       archive.pipe(output)
 
-      const turmaMap = new Map((schoolTurmas ?? []).map(turma => [turma.id, turma]))
-      // Uma tentativa de reprocessamento pode incluir apenas turmas falhadas,
-      // enquanto o ZIP inclui também as já concluídas. Recuperar os nomes
-      // dessas turmas numa única consulta, limitada à escola do próprio job.
-      if (tipo === "lista_nominal") {
-        const missingTurmaIds = successItems
-          .map(item => item.turmaId)
-          .filter(turmaId => !turmaMap.has(turmaId))
-        if (missingTurmaIds.length > 0) {
-          const { data: previousTurmas, error: namesError } = await supabase
-            .from("turmas")
-            .select("id,nome,ano_letivo,session_id,ano_letivo_id")
-            .eq("escola_id", escola_id)
-            .in("id", missingTurmaIds)
-          if (namesError || previousTurmas?.length !== missingTurmaIds.length) {
-            throw new Error("Não foi possível identificar todas as turmas do lote nominal")
-          }
-          if (scopedYear && previousTurmas.some(turma =>
-            turma.session_id !== scopedYear || turma.ano_letivo_id !== scopedYear)) {
-            throw new Error("Turmas anteriores fora do ano lectivo do lote")
-          }
-          for (const turma of previousTurmas) turmaMap.set(turma.id, turma)
-        }
-      }
       let directInputBytes=0
       for (const [index, item] of successItems.entries()) {
         const { data, error } = await supabase.storage.from("pautas_oficiais_fechadas").download(item.pdfPath)
@@ -504,7 +511,7 @@ export async function executePautasLote({event,step,runId,direct}: {
         const ano = turma?.ano_letivo
         const filename = tipo === "lista_nominal"
           ? `${String(index + 1).padStart(2, "0")} - ${nominalExportFilename({ scope: "turma", turma: turma?.nome ?? "Turma", ano: ano ? `${ano}-${ano + 1}` : undefined, extension: "pdf" })}`
-          : item.pdfPath.split("/").slice(-2).join("_")
+          : namedPautas?.get(item.turmaId) ?? item.pdfPath.split("/").slice(-2).join("_")
         archive.append(buffer, { name: filename, ...(direct?{date:new Date(direct.createdAt)}:{}) })
       }
 

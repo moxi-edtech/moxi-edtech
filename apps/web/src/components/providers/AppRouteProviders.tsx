@@ -9,6 +9,7 @@ import SessionLockProvider from "@/components/session/SessionLockProvider";
 import { UserRoleProvider } from "@/components/auth/UserRoleProvider";
 import SWRProvider from "@/components/providers/SWRProvider";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
+import { isPublicPautaVerificationPage } from "@/lib/pedagogico/pauta-verification-path";
 
 export default function AppRouteProviders({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -17,6 +18,8 @@ export default function AppRouteProviders({ children }: { children: ReactNode })
   const schoolPublic = /^\/escolas\/[^/]+\/?$/.test(pathname ?? "");
   const recoveryPublic = /^\/(reset-password|forgot-password)\/?$/.test(pathname ?? "");
   if (schoolPublic || recoveryPublic) return <ThemeProvider>{children}</ThemeProvider>;
+  const pautaPublic = isPublicPautaVerificationPage(pathname ?? "");
+  if (pautaPublic) return <ThemeProvider>{children}</ThemeProvider>;
   return (
     <ThemeProvider>
       <ServiceWorkerRegister />

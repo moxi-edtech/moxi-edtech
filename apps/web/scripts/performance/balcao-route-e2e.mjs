@@ -13,8 +13,8 @@ const base=process.env.PERF_BASE_URL||"http://127.0.0.1:6016";
 const page=await browser.newPage({viewport:{width:1366,height:768}});
 const got=[];
 page.on("pageerror",error=>got.push(error.message.slice(0,200)));
-let accept=true, confirmations=0;
-page.on("dialog",dialog=>{confirmations++;void (accept?dialog.accept():dialog.dismiss());});
+let confirmations=0;
+page.on("dialog",dialog=>{got.push("dialog:"+dialog.type());void dialog.dismiss();});
 try {
   await page.goto(base+"/?story=balcao-route");
   await page.getByTestId("route-student").getByText("student-a").waitFor();
@@ -42,12 +42,10 @@ try {
   await go("payment");
   await page.getByTestId("draft-payment").fill("Synthetic pending draft");
   await page.waitForFunction(()=>document.querySelector('[data-testid="route-dirty"]')?.textContent==="true");
-  const previous=confirmations;
-  accept=false;
   await page.getByTestId("route-select-fast-b").click();
+  await page.locator("[data-balcao-saida]").getByRole("button",{name:"Continuar aqui"}).click();
+  confirmations++;
   assert.equal(await page.getByTestId("route-student").innerText(),"student-b");
-  assert.ok(confirmations>previous,"switch requires confirmation with pending work");
-  accept=true;
   await go("profile");
   await go("payment");
   assert.equal(await page.getByTestId("draft-payment").inputValue(),"Synthetic pending draft");

@@ -7,6 +7,7 @@ import { CommandCenterStudentPicker } from "@/components/secretaria/command-cent
 import { Button } from "@/components/ui/Button"
 import { fieldControlClass, fieldFocusClass } from "@/components/ui/fieldStyles"
 import { buildSaleRequest, emptySale, saleTotal } from "@/lib/financeiro/venda-item"
+import { canReleaseRejectedCheckout } from "@/lib/financeiro/checkout-recovery"
 
 type VendaProps = { escolaId: string }
 
@@ -43,7 +44,7 @@ export default function VendaCaixaClient({ escolaId }: VendaProps) {
   const [saving, setSaving] = useState(false)
   const submitting = useRef(false)
   // The same sale keeps the same key until it is answered, so a retry never sells twice.
-  const attempt = useRef({ body: "", key: "" })
+  const attempt = useRef<{ body: string; key: string; attempts: number } | null>(null)
   const selectedItem = items.find((i) => i.id === sale.item_id) ?? null
   const total = saleTotal(selectedItem, sale)
   const field = fieldControlClass + " " + fieldFocusClass
@@ -123,30 +124,42 @@ export default function VendaCaixaClient({ escolaId }: VendaProps) {
     const request = aluno && buildSaleRequest(aluno.id, selectedItem, sale)
     if (submitting.current || !request) return
     const body = JSON.stringify(request)
-    if (attempt.current.body !== body) attempt.current = { body, key: crypto.randomUUID() }
+    if (attempt.current && attempt.current.body !== body) {
+      toastError("Venda por confirmar", "Retome os dados originais da venda para recuperar o resultado antes de iniciar outra.")
+      return
+    }
+    if (!attempt.current) attempt.current = { body, key: crypto.randomUUID(), attempts: 0 }
+    const current = attempt.current
+    current.attempts += 1
     submitting.current = true
     setSaving(true)
     try {
       const res = await fetch("/api/financeiro/itens/venda", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": attempt.current.key },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": current.key },
         body,
       })
       const json = await res.json()
-      if (!json.ok) throw new Error(json.error || "Erro ao registar venda")
+      if (!res.ok || !json.ok) {
+        if (attempt.current === current && canReleaseRejectedCheckout(current, res.status, json)) {
+          attempt.current = null
+          fetchItems()
+        }
+        throw new Error(json.error || "Erro ao registar venda")
+      }
       const { pagamento_status: status, estoque_atual: stock } = json.result
       success(
         "Venda registada",
         (status === "settled" ? "Pagamento recebido." : status ? "Pagamento a aguardar confirmação." : "Ficou por pagar.") +
           (stock !== null ? ` Stock actual: ${stock}` : "")
       )
-      attempt.current = { body: "", key: "" }
+      attempt.current = null
       setSale(emptySale)
       setAluno(null)
       fetchItems()
     } catch (err) {
       toastError("Erro na venda", err instanceof Error && err.name === "Error" ? err.message : "Sem confirmação. Repita a mesma venda para recuperar o resultado.")
-      fetchItems()
+      // An ambiguous outcome keeps the original price/cart and key for recovery.
     } finally {
       submitting.current = false
       setSaving(false)

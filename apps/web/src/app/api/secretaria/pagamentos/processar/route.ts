@@ -4,6 +4,7 @@ import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperati
 import { resolveCheckoutOriginMatricula } from "@/lib/financeiro/checkout-origin";
 import { z } from "zod";
 import { fiscalCheckoutSchema, fiscalCheckoutRpc, fiscalCheckoutErrorStatus } from "@/lib/fiscal/providers/acquirer-checkout-schema";
+import { checkoutNotWritten, isFiscalSelectionRejectedBeforePayment, isFiscalBatchValidationRejection } from "@/lib/financeiro/checkout-recovery";
 import { POST as processarPagamentoBalcao } from "../../balcao/pagamentos/route";
 import { requireRoleInSchool } from "@/lib/authz";
 import { recordAuditServer } from "@/lib/audit";
@@ -185,12 +186,15 @@ async function emitBatchReceipt({
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const parsed = legacyPayloadSchema.safeParse(body);
+  const suppliedKey = request.headers.get("Idempotency-Key") ?? "";
+  const invalidFiscal = asRecord(asRecord(body).fiscal_checkout);
   if (!parsed.success) {
     return NextResponse.json(
       {
         ok: false,
         error: parsed.error.issues[0]?.message ?? "Payload inválido.",
         field: parsed.error.issues[0]?.path?.join(".") || null,
+        ...(typeof invalidFiscal.checkoutKey === "string" && suppliedKey === invalidFiscal.checkoutKey ? checkoutNotWritten(suppliedKey) : {}),
       },
       { status: 400 },
     );
@@ -202,7 +206,7 @@ export async function POST(request: Request) {
   const fiscal = parsed.data.fiscal_checkout;
   const fiscalArgs = fiscal ? fiscalCheckoutRpc(fiscal) : null;
   if (fiscal && (!fiscalArgs || process.env.FISCAL_ACQUIRER_SANDBOX !== "1" || requestId !== fiscal.checkoutKey)) {
-    return NextResponse.json({ ok: false, error: "Selecção fiscal indisponível ou inválida." }, { status: 400 });
+    return NextResponse.json({ ok: false, error: "Selecção fiscal indisponível ou inválida.", ...checkoutNotWritten(requestId, fiscal.checkoutKey) }, { status: 400 });
   }
   const metodo = parsed.data.metodo_pagamento === "kiwk" ? "kwik" : parsed.data.metodo_pagamento;
 
@@ -287,7 +291,7 @@ export async function POST(request: Request) {
   } catch (err) {
     if (err instanceof AcademicYearContextError) {
       return NextResponse.json(
-        { ok: false, error: err.message, code: err.code },
+        { ok: false, error: err.message, code: err.code, ...(fiscal ? checkoutNotWritten(requestId, fiscal.checkoutKey) : {}) },
         { status: err.status },
       );
     }
@@ -320,8 +324,12 @@ export async function POST(request: Request) {
 
   if (batchError) {
     const fiscalStatus = fiscalCheckoutErrorStatus(batchError);
-    if (fiscalStatus) return NextResponse.json({ ok: false, code: "FISCAL_CHECKOUT_CONFLICT",
-      error: "Não foi possível confirmar a selecção fiscal. Retome o checkout original." }, { status: fiscalStatus });
+    if (fiscalStatus) {
+      const rejected = Boolean(fiscal && isFiscalSelectionRejectedBeforePayment(batchError));
+      return NextResponse.json({ ok: false, code: "FISCAL_CHECKOUT_CONFLICT",
+        error: rejected ? "Revise a selecção fiscal e tente novamente." : "Não foi possível confirmar a selecção fiscal. Retome o checkout original.",
+        ...(rejected && fiscal ? checkoutNotWritten(requestId, fiscal.checkoutKey) : {}) }, { status: fiscalStatus });
+    }
     const conflict=archivedStudentConflictResponse(batchError,escolaId,"balcao.payment.batch");
     if(conflict)return conflict;
     console.error("[SECRETARIA-PAGAMENTOS-BATCH][RPC_ERROR]", {
@@ -348,7 +356,7 @@ export async function POST(request: Request) {
   if (batch.ok !== true) {
     const status = Number(batch.status);
     return NextResponse.json(
-      batch,
+      { ...batch, ...(fiscal && isFiscalBatchValidationRejection(batch) ? checkoutNotWritten(requestId, fiscal.checkoutKey) : {}) },
       { status: Number.isInteger(status) && status >= 400 && status <= 599 ? status : 400 },
     );
   }

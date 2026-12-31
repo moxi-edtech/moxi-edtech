@@ -171,6 +171,7 @@ jobs:
             tests/unit/fiscal-provider-plugs.spec.ts \
             tests/unit/fiscal-provider-worker.spec.ts \
             tests/unit/fiscal-provider-acquirer-selection.spec.ts \
+            tests/unit/fiscal-provider-checkout-recovery.spec.ts \
             tests/unit/fiscal-provider-dead-resolution.spec.ts \
             tests/unit/fiscal-provider-dead-resolution-ui.spec.ts \
             tests/unit/fiscal-provider-worker-pg.spec.ts \

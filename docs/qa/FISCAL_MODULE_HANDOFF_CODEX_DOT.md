@@ -1,10 +1,10 @@
 # Handoff — Módulo fiscal (PR #985) para o Codex e o Dot
 
-**Data:** 2026-12-30 (UTC) · **Branch:** `claude/fiscal-module-completion` · **Código:** `1576a7535`
+**Actualização:** 2026-12-31 (UTC) · **Branch:** `claude/fiscal-module-completion` · **Revisão original:** `1576a7535`
 
 **NO-GO para merge e produção.** O SQL do módulo está só em homologação. A aplicação ainda não foi publicada lá. Só o fornecedor simulado pode emitir.
 
-O Codex corrige os achados e publica em homologação, depois de autorizado. O Dot verifica de forma independente. Um só escritor de cada vez no ramo.
+O Dot assumiu esta frente. Os dois achados abaixo foram corrigidos no ramo reconciliado com a main `131a4540`. CI e homologação autenticada ainda são condições de aceitação. Um só escritor de cada vez no ramo.
 
 Referência completa: [`fiscal-module-completion.md`](../fiscal/operacao/fiscal-module-completion.md). Confirmar o estado real antes de agir: este documento envelhece.
 
@@ -26,14 +26,18 @@ Este documento não autoriza nada. O PR saiu de rascunho só porque o workflow d
 
 ### 1. Corrigir antes de publicar
 
-Os dois achados são da revisão automática do PR. Confirmei-os por leitura do código; não os reproduzi em execução.
+Os achados originais são da revisão automática. Correções em 31/12:
+
+- P1: verificação de contrato de venda por leitura limitada a zero linhas e à escola; sem contrato, HTTP 503 em vez de executar escritor antigo. PGRST202 também falha fechado. Apenas a nova assinatura pode gravar.
+- P2: a resposta de recusa sem escrita deve ser explícita, ligada à chave e pertencer à primeira tentativa. Respostas ambíguas ou rejeições após uma tentativa ambígua mantêm a chave. A venda avulsa tem a mesma protecção, inclusive se o utilizador mudar o carrinho.
+- Testes: unidade da política de recuperação (2/2 local); a suite PG17 inclui as respostas dos handlers reais, contagem de pagamentos/reservas, janela de propina, stock e repetição. Validação integrada ainda pendente.
 
 - **P1 — venda de artigos sem o SQL novo.** `apps/web/src/app/api/financeiro/itens/venda/route.ts` chama a nova assinatura de `registrar_venda_avulsa`, que só existe em `supabase/ops/candidates/financeiro_venda_itens.sql`. Em produção, ou em qualquer base montada pelas migrações, a venda daria erro 500 mesmo com o fiscal desligado. O ecrã está fora da navegação, mas a rota existe. É o principal impedimento técnico ao merge. O SQL e a aplicação têm de entrar juntos: ou o candidato passa a migração autorizada, ou a rota fica fechada até lá. Não acrescentar um segundo escritor.
 - **P2 — carrinho fiscal preso após recusa.** Em `BalcaoAtendimento.tsx` (`checkoutRequestRef`), uma recusa anterior ao pagamento deixa a chave guardada, e corrigir o carrinho ou mudar de aluno é recusado até recarregar a página. Libertar só quando for certo que nada foi gravado. Resposta perdida ou erro ambíguo tem de manter a mesma chave, para não cobrar duas vezes.
 
 ### 2. Actualizar o ramo
 
-A `main` avançou com #980, #981 e #984. A simulação de merge não deu conflitos, mas a #981 também mexe no balcão: repetir os testes depois.
+A main avançou até `131a4540` (#1004); 71 commits reconciliados sem conflitos. Repetir toda a validação no SHA exacto do novo ramo.
 
 ### 3. Publicar em homologação (só com o «sim» do dono)
 

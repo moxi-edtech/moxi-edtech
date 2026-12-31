@@ -88,7 +88,10 @@ const matchesTurmaFilter = (turma: TurmaItem, filter: TurmaFilter) =>
     : turma.alunos > 0 && turma.pendencias === 0;
 const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
-const JOB_STATUS_LABELS: Record<string, string> = { SUCCESS: "Concluído", FAILED: "Falhou", PROCESSING: "A processar" };
+const JOB_STATUS_LABELS: Record<string, string> = { SUCCESS: "Concluído", FAILED: "Falhou", PROCESSING: "A processar", CANCELLED: "Cancelado", CANCEL_REQUESTED: "Cancelamento solicitado" };
+const jobDisplayStatus = (job: JobItem) => job.cancel_requested_at
+  ? job.status === "FAILED" ? "CANCELLED" : job.status === "PROCESSING" ? "CANCEL_REQUESTED" : job.status
+  : job.status;
 
 type ToastState = { message: string; type: "success" | "error" } | null;
 
@@ -376,6 +379,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
   // every completed class. Closing the page merely pauses future requests.
   const [directJob,setDirectJob]=useState<string|null>(null);
   const directRef=useRef<AbortController|null>(null);
+  const cancelPendingRef=useRef<string|null>(null);
   useEffect(()=>{setDirectJob(null);return ()=>{directRef.current?.abort();directRef.current=null;};},[escolaId]);
   const processDirect=async(jobId:string)=>{
     if(!canIssue||!escolaId||directRef.current)return;
@@ -384,34 +388,41 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
     try{
       let previousProcessed=-1;
       for(let attempt=0;attempt<1003;attempt++){
-        if(controller.signal.aborted)return;
+        if(controller.signal.aborted||cancelPendingRef.current===jobId)return;
         const res=await fetch("/api/secretaria/documentos-oficiais/lote/processar",{
           method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({job_id:jobId,escola_id:escolaId}),signal:controller.signal,
         });
         const json=await res.json().catch(()=>null);
         if(!res.ok||!json?.ok)throw new Error(json?.error||"Não foi possível avançar. Retome o mesmo lote.");
-        if(controller.signal.aborted)return;
+        if(controller.signal.aborted||cancelPendingRef.current===jobId)return;
         await loadJobs();
-        if(controller.signal.aborted)return;
+        if(controller.signal.aborted||cancelPendingRef.current===jobId)return;
         if(json.terminal){
           setOptimisticJob(null);
           if(json.status==="SUCCESS")setToast({message:"Lote concluído. O ZIP está disponível.",type:"success"});
+          else if(json.status==="CANCELLED")setToast({message:"Lote cancelado.",type:"success"});
           else if(json.status==="FAILED")setToast({message:"O lote terminou com falhas. Consulte o histórico.",type:"error"});
           return;
         }
+        if(json.status==="CANCEL_REQUESTED"){setToast({message:"Cancelamento solicitado. Aguarde a confirmação do processamento.",type:"success"});return;}
         if(json.busy||typeof json.processed!=="number"||json.processed===previousProcessed){setToast({message:"Já existe uma execução activa. Pode retomar o mesmo lote quando terminar.",type:"error"});return;}
         previousProcessed=json.processed;
       }
       throw new Error("Retome o mesmo lote para continuar.");
     }catch(e){
-      if(!controller.signal.aborted)setToast({message:e instanceof Error?e.message:"Não foi possível avançar. Retome o mesmo lote.",type:"error"});
+      if(!controller.signal.aborted&&cancelPendingRef.current!==jobId)setToast({message:e instanceof Error?e.message:"Não foi possível avançar. Retome o mesmo lote.",type:"error"});
     }finally{
-      if(directRef.current===controller){directRef.current=null;setDirectJob(null);setOptimisticJob(null);void loadJobs();}
+      if(directRef.current===controller){
+        directRef.current=null;
+        if(cancelPendingRef.current===jobId)cancelPendingRef.current=null;
+        setDirectJob(null);setOptimisticJob(null);void loadJobs();
+      }
     }
   };
   const latestJob = jobs[0] ?? null;
-  const effectiveStatus = optimisticJob ?? (latestJob?.status === "PROCESSING" ? "RUNNING" : latestJob?.status === "SUCCESS" ? "DONE" : latestJob?.status === "FAILED" ? "FAILED" : "IDLE");
+  const latestStatus=latestJob ? jobDisplayStatus(latestJob) : null;
+  const effectiveStatus = optimisticJob ?? (latestStatus === "PROCESSING" || latestStatus === "CANCEL_REQUESTED" ? "RUNNING" : latestStatus === "SUCCESS" ? "DONE" : latestStatus === "CANCELLED" ? "CANCELLED" : latestStatus === "FAILED" ? "FAILED" : "IDLE");
 
   useEffect(() => {
     latestJobStatusRef.current = latestJob?.status ?? null;
@@ -578,8 +589,11 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
 
   const handleCancel = async (jobId: string) => {
     if(!canIssue)return;
-    if(directJob===jobId)directRef.current?.abort();
+    // Stop scheduling future requests but let any in-flight claim settle;
+    // aborting its HTTP connection may leave an item PROCESSING.
+    cancelPendingRef.current=jobId;
     setCancellingJobId(jobId);
+    let confirmed=false;
     try {
       const res = await fetch("/api/secretaria/documentos-oficiais/lote/cancel", {
         method: "POST",
@@ -590,12 +604,16 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
       if (!res.ok || !json?.ok) {
         throw new Error(json?.error || "Falha ao cancelar lote");
       }
+      confirmed=true;
       setToast({ message: json.status === "CANCELLED" ? "Lote cancelado." : "Cancelamento solicitado. Aguarde a confirmação do processamento.", type: "success" });
       setOptimisticJob(null);
       loadJobs();
     } catch (e: any) {
       setToast({ message: e?.message || "Falha ao cancelar", type: "error" });
     } finally {
+      // A late error from the active request must not overwrite the accepted
+      // cancellation toast. Its processing loop clears this ref in finally.
+      if((!confirmed||!directRef.current)&&cancelPendingRef.current===jobId)cancelPendingRef.current=null;
       setCancellingJobId(null);
     }
   };
@@ -775,10 +793,10 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         </div>
       )}
 
-      {effectiveStatus !== "IDLE" && !(effectiveStatus === "FAILED" && latestJob?.error_message?.toLowerCase().includes("cancelado")) && (
+      {effectiveStatus !== "IDLE" && (
         <div
           className={`p-5 rounded-xl border flex items-center justify-between shadow-sm transition-all ${
-            effectiveStatus === "RUNNING" ? "bg-muted border-border" :
+            effectiveStatus === "RUNNING" || effectiveStatus === "CANCELLED" ? "bg-muted border-border" :
             effectiveStatus === "DONE" ? "bg-klasse-green/10 border-klasse-green/20" :
             "bg-rose-50 border-rose-100"
           }`}
@@ -786,6 +804,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
           <div className="flex items-center gap-4">
             {effectiveStatus === "RUNNING" ? (
               <RefreshCw className="w-6 h-6 animate-spin text-muted-foreground" />
+            ) : effectiveStatus === "CANCELLED" ? (
+              <CheckCircle2 className="w-6 h-6 text-muted-foreground" />
             ) : effectiveStatus === "DONE" ? (
               <CheckCircle2 className="w-6 h-6 text-klasse-green dark:text-klasse-green-300" />
             ) : (
@@ -794,7 +814,7 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
             <div>
               <h3
                 className={`font-bold text-sm ${
-                  effectiveStatus === "RUNNING" ? "text-foreground" :
+                  effectiveStatus === "RUNNING" || effectiveStatus === "CANCELLED" ? "text-foreground" :
                   effectiveStatus === "DONE" ? "text-klasse-green dark:text-klasse-green-300" :
                   "text-rose-700"
                 }`}
@@ -803,6 +823,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                   ? labels.processing
                   : effectiveStatus === "DONE"
                   ? labels.success
+                  : effectiveStatus === "CANCELLED"
+                  ? "Lote cancelado."
                   : "Não foi possível concluir o lote."}
               </h3>
               <p className="text-xs mt-0.5 opacity-80">
@@ -810,6 +832,8 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                   ? (latestJob?.cancel_requested_at ? "Cancelamento solicitado. A aguardar confirmação." : (latestJob?.tipo==="trimestral" ? (directJob===latestJob.id ? "Mantenha esta página aberta. O progresso fica guardado e pode retomar o mesmo lote." : "Se não houver progresso, retome o mesmo lote.") : "Pode navegar noutras abas. O sistema avisará quando o ficheiro estiver pronto."))
                   : effectiveStatus === "DONE"
                   ? (latestJob?.download_url?"O ficheiro com todos os PDFs está pronto para download.":"Lote processado. O acesso ao ficheiro ainda não foi disponibilizado.")
+                  : effectiveStatus === "CANCELLED"
+                  ? "A geração foi interrompida. Pode emitir um novo lote quando precisar."
                   : latestJob?.error_message ?? "Reprocesse o lote para tentar novamente."}
               </p>
             </div>
@@ -1037,24 +1061,25 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
         {!downloadsOnly && isHistoricalYear && <p className="mb-3 text-xs text-muted-foreground">Lotes recentes da escola, não filtrados pelo ano letivo selecionado. Para a lista histórica de uma turma, use a ação própria acima.</p>}
         <div className="space-y-2">
           {jobs.map((job) => (
-            <div key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-xs">
+            <div key={job.id} data-batch-job-id={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-xs">
               <div>
                 <p className="font-semibold text-foreground">
                   {job.tipo === "boletim_trimestral" ? "Declaração com notas" : job.tipo === "certificado" ? "Certificado" : job.tipo === "trimestral" ? "Trimestral" : "Anual"} • {new Date(job.created_at).toLocaleString("pt-PT")}
                 </p>
                 <p className="text-muted-foreground">
-                  Processadas {job.processed}/{job.total_turmas} • Sucesso {job.success_count} • Falhas {job.failed_count}
+                  Processadas {job.processed}/{job.total_turmas} • Sucesso {job.success_count} • {jobDisplayStatus(job) === "CANCELLED" ? "Não concluídas" : "Falhas"} {job.failed_count}
                 </p>
               </div>
               <div className="flex items-center gap-3">
                 <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${
                   job.status === "SUCCESS" ? "bg-emerald-50 text-emerald-700" :
+                  jobDisplayStatus(job) === "CANCELLED" ? "bg-muted text-muted-foreground" :
                   job.status === "FAILED" ? "bg-rose-50 text-rose-700" :
                   "bg-amber-50 text-amber-700"
                 }`}>
-                  {job.status === "FAILED" && job.cancel_requested_at ? "Cancelado" : job.status === "PROCESSING" && job.cancel_requested_at ? "Cancelamento solicitado" : JOB_STATUS_LABELS[job.status] ?? job.status}
+                  {JOB_STATUS_LABELS[jobDisplayStatus(job)] ?? job.status}
                 </span>
-                {job.download_url && (
+                {job.download_url && !job.cancel_requested_at && (
                   <a
                     href={job.download_url}
                     className="inline-flex items-center gap-1 rounded-xl bg-klasse-gold px-3 py-1 text-klasse-gold-900 hover:brightness-95"
@@ -1104,12 +1129,12 @@ export default function DocumentosOficiaisBatchClient({schoolId,academicOnly=fal
                     {job.cancel_requested_at ? "Cancelamento solicitado" : cancellingJobId === job.id ? "Cancelando…" : "Cancelar"}
                   </button>
                 )}
-                {!job.download_url && job.status === "PROCESSING" && (
+                {!job.download_url && job.status === "PROCESSING" && !job.cancel_requested_at && (
                   <span className="inline-flex items-center gap-1 text-amber-600">
                     <RefreshCw className="h-3 w-3 animate-spin" /> A processar…
                   </span>
                 )}
-                {job.status === "FAILED" && (
+                {job.status === "FAILED" && !job.cancel_requested_at && (
                   <span className="text-rose-600">{job.error_message ?? "Falha"}</span>
                 )}
               </div>

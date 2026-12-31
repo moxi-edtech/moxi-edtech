@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import postgres from "postgres";
 import { buildSaleRequest, emptySale, saleTotal } from "../../src/lib/financeiro/venda-item";
+import { canReleaseRejectedCheckout } from "../../src/lib/financeiro/checkout-recovery";
 
 // The real HTTP handlers write into a disposable PostgreSQL 17 (fiscal_module_pg17_run.sh
 // --prepare-only) through the published payment functions. Only the session, the academic
@@ -22,7 +23,7 @@ type Handler = (request: Request) => Promise<Response>;
 type Processor = (post: Handler, request: Request, key: string, payload: unknown) => Promise<{ kind: string }>;
 let sql: postgres.Sql, session: postgres.Sql, folder = "";
 let routes: { counter: Handler; payment: Handler; sale: Handler; reenrol: Processor };
-const state = { user: staff, school, year, db: null as unknown };
+const state = { user: staff, school, year, db: null as unknown, saleProbeUnavailable:false, saleRpcMissing:false, saleRpcCalls:0 };
 
 /** The few PostgREST calls the handlers make, executed as the signed-in user. */
 function client(db: postgres.Sql) {
@@ -38,6 +39,10 @@ function client(db: postgres.Sql) {
   return {
     auth: { getUser: async () => ({ data: { user: state.user ? { id: state.user } : null } }) },
     async rpc(name: string, args: Record<string, unknown>) {
+      if(name==="registrar_venda_avulsa") {
+        state.saleRpcCalls++;
+        if(state.saleRpcMissing) return {data:null,error:{code:"PGRST202",message:"function not in schema cache"}};
+      }
       const entries = Object.entries(args).filter(([, value]) => value !== undefined);
       const list = entries.map(([key, value], i) => `${key}=>$${i + 1}${value !== null && typeof value === "object" ? "::text::jsonb" : ""}`);
       const result = await run(`select to_jsonb(r) as r from public.${name}(${list.join(",")}) r`,
@@ -46,10 +51,23 @@ function client(db: postgres.Sql) {
     },
     from(table: string) {
       const where: string[] = [], params: unknown[] = [];
+      let saleProbe=false;
       const add = (test: (n: number) => string, value: unknown) => { params.push(value); where.push(test(params.length)); return query; };
       const rows = () => run(`select * from public.${table} where ${where.join(" and ")} limit 2`, params);
       const query = {
-        select: () => query, limit: () => query, order: () => query,
+        select: (fields?:string, opts?:{head?:boolean}) => {
+          saleProbe=table==="financeiro_lancamentos" && fields==="item_id,quantidade,idempotency_key" && opts?.head===true;
+          return query;
+        }, limit: () => query, order: () => query,
+        // Simulate a real PostgREST HEAD on the installed schema; no financial rows returned.
+        then: (resolveResult:(value:unknown)=>unknown, rejectResult:(error:unknown)=>unknown) => {
+          const response = saleProbe
+            ? state.saleProbeUnavailable
+              ? Promise.resolve({ data:null, error:{code:"42703",message:"column item_id does not exist"} })
+              : run("select item_id,quantidade,idempotency_key from public.financeiro_lancamentos where "+where.join(" and ")+" limit 0",params)
+            : rows();
+          return response.then(resolveResult,rejectResult);
+        },
         eq: (key: string, value: unknown) => add(n => `${key}=$${n}`, value),
         neq: (key: string, value: unknown) => add(n => `${key}<>$${n}`, value),
         contains: (key: string, value: unknown) => add(n => `${key}@>$${n}::text::jsonb`, JSON.stringify(value)),
@@ -153,6 +171,28 @@ test("paid documents at the counter: report card, certificate, statements, trans
   }
 });
 
+test("item sale: ordinary migrated schema cannot call either writer; stale schema cache is safe", { skip }, async () => {
+  const body=buildSaleRequest(student,{id:shirt,preco:57.5},{...emptySale,item_id:shirt})!;
+  const baseline=state.saleRpcCalls;
+  const key="aaaa0000-0000-4000-8000-000000000001";
+  try {
+    state.saleProbeUnavailable=true;
+    const old=await routes.sale(post(key,body));
+    assert.equal(old.status,503);
+    const oldBody=await old.json();
+    assert.equal(oldBody.code,"SALE_CONTRACT_NOT_READY");
+    assert.equal(canReleaseRejectedCheckout({key,attempts:1},503,oldBody),true);
+    assert.equal(state.saleRpcCalls,baseline,"no sale RPC before migration");
+    state.saleProbeUnavailable=false;state.saleRpcMissing=true;
+    const stale=await routes.sale(post(key,body));
+    assert.equal(stale.status,503);
+    assert.equal((await stale.json()).code,"SALE_CONTRACT_NOT_READY");
+    assert.equal(state.saleRpcCalls,baseline+1,"no legacy RPC fallback");
+    assert.equal(Number((await sql`select estoque_atual from public.financeiro_itens where id=${shirt}::uuid`)[0].estoque_atual),9);
+    assert.equal(Number((await sql`select count(*) as n from public.pagamentos where escola_id=${school}::uuid and meta->>'origem'='venda_avulsa'`)[0].n),0);
+  } finally { state.saleProbeUnavailable=false;state.saleRpcMissing=false; }
+});
+
 test("item sale: the screen's request becomes one payment identified by the catalogue item", { skip }, async () => {
   const item = { id: shirt, preco: "57.50" };
   const body = buildSaleRequest(student, item, { ...emptySale, item_id: shirt, quantidade: "2", desconto: "5.5" });
@@ -190,4 +230,56 @@ test("sale total shown to the operator", () => {
   assert.equal(saleTotal(item, { ...emptySale, quantidade: "3" }), 0.3);
   for (const bad of [{ quantidade: "0" }, { quantidade: "1.5" }, { quantidade: "" }, { desconto: "0.1" }, { desconto: "-1" }]) assert.equal(saleTotal(item, { ...emptySale, ...bad }), null);
   assert.equal(saleTotal(null, emptySale), null);
+});
+
+test("fiscal checkout: rejected acquirer and invalid cart can be corrected without retaining the rejected key", { skip }, async () => {
+  const old=process.env.FISCAL_ACQUIRER_SANDBOX;
+  process.env.FISCAL_ACQUIRER_SANDBOX="1";
+  const good={source:"manual",declaration:{kind:"person",role:"sponsor",name:"Adquirente QA",nif:"123456789LA123"},saveDefault:false};
+  const bad={source:"existing",acquirerId:"33333333-0000-4000-8000-000000000099",role:"sponsor",saveDefault:false};
+  const first="aaaa0000-0000-4000-8000-000000000011", fixed="aaaa0000-0000-4000-8000-000000000012";
+  const batch="aaaa0000-0000-4000-8000-000000000013", fixedBatch="aaaa0000-0000-4000-8000-000000000014";
+  const outside="aaaa0000-0000-4000-8000-000000000015";
+  const withFiscal=(key:string,selection:unknown,itens:unknown[])=>cart(itens,{fiscal_checkout:{checkoutKey:key,selection}});
+  const count=async(key:string)=>{
+    const [r]=await sql`select (select count(*) from public.pagamentos where escola_id=${school}::uuid and (idempotency_key=${key+':0'} or idempotency_key=${key+':1'} or idempotency_key=${key})) as payments,
+      (select count(*) from public.fiscal_acquirer_intents_sandbox where escola_id=${school}::uuid and checkout_key=${key}::uuid) as intents`;
+    return [Number(r.payments),Number(r.intents)];
+  };
+  try {
+    const rejected=await routes.counter(post(first,withFiscal(first,bad,[service(uniform,8000)])));
+    const rejection=await rejected.json();
+    assert.equal(rejected.status,403,JSON.stringify(rejection));
+    assert.equal(canReleaseRejectedCheckout({key:first,attempts:1},403,rejection),true);
+    assert.equal(canReleaseRejectedCheckout({key:first,attempts:2},403,rejection),false);
+    assert.deepEqual(await count(first),[0,0]);
+    const accepted=await routes.counter(post(fixed,withFiscal(fixed,good,[service(uniform,8000)])));
+    assert.equal(accepted.status,200,await accepted.clone().text());
+    assert.deepEqual(await count(fixed),[1,1]);
+    const replay=await routes.counter(post(fixed,withFiscal(fixed,good,[service(uniform,8000)])));
+    assert.equal(replay.status,200,await replay.clone().text());
+    assert.deepEqual(await count(fixed),[1,1]);
+    const wrong=await routes.counter(post(fixed,withFiscal(fixed,{...good,declaration:{...good.declaration,name:"Outro Adquirente"}},[service(uniform,8000)])));
+    assert.equal(wrong.status,409);
+    assert.equal(canReleaseRejectedCheckout({key:fixed,attempts:1},409,await wrong.json()),false);
+    // Only the synthetic school/year is narrowed; the next month is explicitly rejected.
+    await sql`update public.anos_letivos set data_fim='2027-01-31' where id=${year}::uuid`;
+    try {
+      const month=await routes.counter(post(outside,withFiscal(outside,good,[{id:"60000002-0000-4000-8000-0000000000e1",tipo:"mensalidade",preco:15000}])));
+      const monthBody=await month.json();
+      assert.equal(monthBody.code,"MONTH_OUTSIDE_ACADEMIC_YEAR",JSON.stringify(monthBody));
+      assert.equal(canReleaseRejectedCheckout({key:outside,attempts:1},409,monthBody),true);
+      assert.deepEqual(await count(outside),[0,0]);
+    } finally { await sql`update public.anos_letivos set data_fim=null where id=${year}::uuid`; }
+    const invalid=await routes.counter(post(batch,withFiscal(batch,good,[service(transport,4000),{id:"60000099-0000-4000-8000-0000000000e1",tipo:"mensalidade",preco:15000}])));
+    const invalidBody=await invalid.json();
+    assert.equal(invalidBody.code,"ACADEMIC_ENTITY_NOT_FOUND",JSON.stringify(invalidBody));
+    assert.equal(canReleaseRejectedCheckout({key:batch,attempts:1},invalid.status,invalidBody),true);
+    assert.deepEqual(await count(batch),[0,0]);
+    const valid=await routes.counter(post(fixedBatch,withFiscal(fixedBatch,good,[service(transport,4000),service(uniform,8000)])));
+    assert.equal(valid.status,200,await valid.clone().text());
+    assert.deepEqual(await count(fixedBatch),[2,1]);
+  } finally {
+    if(old===undefined) delete process.env.FISCAL_ACQUIRER_SANDBOX;else process.env.FISCAL_ACQUIRER_SANDBOX=old;
+  }
 });

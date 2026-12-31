@@ -28,7 +28,7 @@ CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid NOT NULL,profile_i
 CREATE TABLE public.encarregados(id uuid PRIMARY KEY,escola_id uuid NOT NULL,email text);
 CREATE TABLE public.aluno_encarregados(escola_id uuid,aluno_id uuid,encarregado_id uuid);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,ano_letivo int,turma_id uuid,session_id uuid);
-CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano int,ativo bool,data_inicio date);
+CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano int,ativo bool,data_inicio date,data_fim date);
 CREATE TABLE public.mensalidades(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,matricula_id uuid,ano_letivo text,
   ano_referencia int,mes_referencia int,turma_id uuid,data_vencimento date,valor numeric(14,2),valor_previsto numeric(14,2),
   valor_pago_total numeric(14,2) DEFAULT 0,status text DEFAULT 'pendente',data_pagamento_efetiva date,metodo_pagamento text,

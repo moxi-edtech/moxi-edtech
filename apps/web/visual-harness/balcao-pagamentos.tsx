@@ -20,7 +20,7 @@ const superficies: Record<string, () => React.ReactNode> = {
     <header className="sticky top-0 z-30 h-16 border-b border-border bg-background" />
     <BalcaoPageClient escolaId={escolaId} escolaParam="escola-de-testes" userScope="fixture-actor" />
   </>,
-  "secretaria-modal": () => <BalcaoWorkspace open userScope="fixture-actor" escolaId={escolaId} aluno={aluno} actionId="payment" onClose={() => {}} />,
+  "secretaria-modal": () => <BalcaoWorkspace open userScope="fixture-actor" escolaId={escolaId} aluno={aluno} actionId="payment" onClose={() => { document.title = "balcão fechado"; }} />,
   "admissoes": () => <BalcaoWorkspace open userScope="fixture-actor" escolaId={escolaId} aluno={aluno} actionId="admissions" onClose={() => { document.title = "balcão fechado"; }} />,
   "nova-matricula": () => <BalcaoWorkspace open userScope="fixture-actor" escolaId={escolaId} aluno={aluno} actionId="enrollment" onClose={() => { document.title = "balcão fechado"; }} />,
   // Entradas que ainda não fornecem identidade (dashboard e busca rápida).

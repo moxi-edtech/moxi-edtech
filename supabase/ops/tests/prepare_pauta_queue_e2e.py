@@ -81,5 +81,15 @@ install(read("supabase/migration_candidates/raa_general_period_document_rows_v1.
 install(read("supabase/ops/candidates/pedagogical_pauta_lote_raa_rows_v1.sql"))
 install(read("supabase/ops/candidates/pedagogical_pauta_preview_v1.sql"))
 install(read("supabase/ops/candidates/pauta_official_pending_v1.sql"))
+# The real local Storage API supplies user_metadata/checksum evidence. Mirror
+# schema-only ancillary fields missing from an older disposable image, not
+# any proof, archive state or authenticated caller permission.
+install_storage_fixture_owner("""ALTER TABLE storage.objects ADD COLUMN IF NOT EXISTS archived_at timestamptz,
+ ADD COLUMN IF NOT EXISTS is_delete_marker boolean DEFAULT false;""")
+install("""ALTER TABLE public.alunos ADD COLUMN IF NOT EXISTS profile_id uuid, ADD COLUMN IF NOT EXISTS usuario_auth_id uuid;
+ ALTER TABLE public.balcao_academic_operacoes ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now();""")
+install(read("supabase/ops/candidates/pauta_public_validation_v1.sql"))
+install(read("supabase/ops/candidates/pauta_aluno_snapshot_v1.sql"))
+install(read("supabase/ops/candidates/pauta_auto_publish_v1.sql"))
 install("NOTIFY pgrst,'reload schema';")
 print("Real batch worker fixture prepared; publication-source and MED-readiness doubles remain explicit")

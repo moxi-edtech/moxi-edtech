@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { recordAuditServer } from "@/lib/audit";
+import { checkoutNotWritten } from "@/lib/financeiro/checkout-recovery";
 import { requireRoleInSchool } from "@/lib/authz";
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
@@ -38,7 +39,11 @@ const errors: Record<string, [number, string]> = {
   "DATA: reference_required_for_tpa": [400, "Indique a referência do TPA."],
   "DATA: evidence_required_for_transfer": [400, "Indique o comprovativo da transferência ou depósito."],
 };
-const fail = (status: number, error: string) => NextResponse.json({ ok: false, error }, { status, headers });
+const fail = (status: number, error: string, fields: Record<string, unknown> = {}) =>
+  NextResponse.json({ ok: false, error, ...fields }, { status, headers });
+const unavailable = (key: string) => fail(503, "Venda de artigos indisponível. Se já tentou, confirme o estado antes de iniciar outra venda.", {
+  code: "SALE_CONTRACT_NOT_READY", ...checkoutNotWritten(key),
+});
 
 /**
  * The database does the whole sale in one transaction: stock, charge and payment, the payment
@@ -57,18 +62,33 @@ export async function POST(request: Request) {
   if (authz.error) return authz.error;
 
   const parsed = schema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return fail(400, parsed.error.issues[0]?.message ?? "Dados da venda inválidos.");
+  if (!parsed.success) return fail(400, parsed.error.issues[0]?.message ?? "Dados da venda inválidos.", checkoutNotWritten(key));
   const sale = parsed.data;
+  // The new writer and these three columns enter atomically in the candidate.
+  // A bounded, tenant-scoped HEAD checks the installed contract without reading
+  // any records. Never fall back to the old writer (it records paid stock with
+  // no canonical payment). A normal migrated DB has no such columns.
+  const { error: contractError } = await supabase.from("financeiro_lancamentos")
+    .select("item_id,quantidade,idempotency_key", { head: true })
+    .eq("escola_id", escolaId).limit(0);
+  if (contractError) return unavailable(key);
   const { data, error } = await supabase.rpc("registrar_venda_avulsa", {
     p_escola_id: escolaId, p_aluno_id: sale.aluno_id, p_item_id: sale.item_id, p_quantidade: sale.quantidade,
     p_desconto: sale.desconto, p_total_esperado: sale.total_esperado, p_metodo: sale.metodo, p_idempotency_key: key,
     p_reference: sale.reference ?? null, p_evidence_url: sale.evidence_url ?? null, p_descricao: sale.descricao ?? null,
   });
   if (error) {
+    // PGRST202 is a schema-cache/dispatch failure; no writer ran. Never try
+    // the obsolete signature, even if the schema changed since the HEAD.
+    if (error.code === "PGRST202") return unavailable(key);
     const known = errors[error.message];
     if (!known) console.error("[ITENS-VENDA]", { code: error.code ?? null });
-    return known ? fail(...known) : fail(500, "Não foi possível confirmar a venda. Repita para recuperar o resultado.");
+    return known ? fail(known[0], known[1], {
+      code: error.message,
+      ...(error.message === "SALE_REPLAY_CONFLICT" ? {} : checkoutNotWritten(key)),
+    }) : fail(500, "Não foi possível confirmar a venda. Repita para recuperar o resultado.");
   }
+  if (!data || typeof data.lancamento_id !== "string") return fail(500, "Não foi possível confirmar a venda. Repita para recuperar o resultado.");
   if (!data.replayed) {
     recordAuditServer({
       escolaId, portal: "financeiro", acao: "VENDA_ITEM_REGISTADA", entity: "financeiro_lancamentos", entityId: data.lancamento_id,

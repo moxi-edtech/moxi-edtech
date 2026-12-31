@@ -6,6 +6,7 @@ import type { BalcaoActionId } from "@/lib/balcao/action-registry";
 import { BalcaoHistoricalAcademicRecovery } from "@/components/secretaria/BalcaoHistoricalAcademicRecovery";
 import { BalcaoPautaGrid } from "@/components/secretaria/BalcaoPautaGrid";
 import { BalcaoPautaSourceClassPicker } from "@/components/secretaria/BalcaoPautaSourceClassPicker";
+import { CorrigirMatriculaAction } from "@/components/aluno/CorrigirMatricula";
 import { BalcaoEnrollmentCorrection } from "@/components/secretaria/BalcaoEnrollmentCorrection";
 import {
   hasHistoricalPending, resolveStudentYearSituation,
@@ -259,6 +260,8 @@ export function BalcaoSituacaoAcademica({
           {snapshot.can_rectify_class && current?.matricula_id && current.turma_id &&
             current.ano_letivo_id && (
             <fieldset disabled={pautaBusy} aria-label="Corrigir classe da matrícula">
+              <CorrigirMatriculaAction key={snapshot.aluno_id} schoolId={current.escola_id} studentId={snapshot.aluno_id} yearId={current.ano_letivo_id}
+                onChanged={() => { void Promise.allSettled([refresh(), onAcademicUpdated?.(), onClassCorrected?.()]); }} fallback={
               <BalcaoEnrollmentCorrection
                 key={[snapshot.aluno_id, current.matricula_id, current.turma_id].join(":")}
                 matriculaId={current.matricula_id}
@@ -268,7 +271,7 @@ export function BalcaoSituacaoAcademica({
                 onSaved={async () => {
                   await Promise.allSettled([refresh(), onAcademicUpdated?.(), onClassCorrected?.()]);
                 }}
-              />
+              />}/>
             </fieldset>
           )}
           {!percurso && previousPending && historicalTarget && previous &&

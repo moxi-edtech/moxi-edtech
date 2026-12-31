@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperationalReceiptSnapshot";
 import { z } from "zod";
 import { fiscalCheckoutSchema, fiscalCheckoutRpc, fiscalCheckoutErrorStatus } from "@/lib/fiscal/providers/acquirer-checkout-schema";
+import { checkoutNotWritten, isFiscalSelectionRejectedBeforePayment } from "@/lib/financeiro/checkout-recovery";
 import { requireRoleInSchool } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -148,7 +149,7 @@ export async function POST(request: Request) {
     if ("fiscal_acquirer_intent_id" in meta ||
         (fiscal && (!fiscalArgs || process.env.FISCAL_ACQUIRER_SANDBOX !== "1" ||
          ![fiscal.checkoutKey, fiscal.checkoutKey + ":0"].includes(idempotencyKey)))) {
-      return NextResponse.json({ ok: false, error: "Selecção fiscal indisponível ou inválida." }, { status: 400 });
+      return NextResponse.json({ ok: false, error: "Selecção fiscal indisponível ou inválida.", ...(fiscal ? checkoutNotWritten(idempotencyKey, fiscal.checkoutKey) : {}) }, { status: 400 });
     }
     const isDocumentoIndividual = meta.origem === "documentos_emissao_individual";
     if (isDocumentoIndividual) {
@@ -187,12 +188,13 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: false, error: "A cobrança pertence a outro ano letivo." }, { status: 409 });
       }
     }
-    const { data: existingPagamento } = await supabase
+    const { data: existingPagamento, error: existingPagamentoError } = await supabase
       .from("pagamentos")
       .select("id, status, meta, aluno_id, mensalidade_id, valor_pago, metodo")
       .eq("escola_id", escolaId)
       .contains("meta", { idempotency_key: idempotencyKey })
       .maybeSingle();
+    const preWrite = fiscal && !existingPagamento && !existingPagamentoError ? checkoutNotWritten(idempotencyKey, fiscal.checkoutKey) : {};
     if (existingPagamento && !fiscal && asRecord(existingPagamento.meta).fiscal_acquirer_intent_id) {
       return NextResponse.json({ ok: false, code: "IDEMPOTENCY_KEY_CONFLICT", error: "Retome o checkout fiscal original." }, { status: 409 });
     }
@@ -244,7 +246,7 @@ export async function POST(request: Request) {
       });
     } catch (err) {
       if (err instanceof AcademicYearContextError) {
-        return NextResponse.json({ ok: false, error: err.message, code: err.code }, { status: err.status });
+        return NextResponse.json({ ok: false, error: err.message, code: err.code, ...preWrite }, { status: err.status });
       }
       throw err;
     }
@@ -259,7 +261,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (mensalidadeError) throw mensalidadeError;
       if (!mensalidade?.matricula_id) {
-        return NextResponse.json({ ok: false, error: "Mensalidade não encontrada.", code: "ACADEMIC_ENTITY_NOT_FOUND" }, { status: 404 });
+        return NextResponse.json({ ok: false, error: "Mensalidade não encontrada.", code: "ACADEMIC_ENTITY_NOT_FOUND", ...preWrite }, { status: 404 });
       }
       const { data: matriculaContext, error: matriculaContextError } = await supabase
         .from("matriculas")
@@ -269,12 +271,12 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (matriculaContextError) throw matriculaContextError;
       if (!matriculaContext) {
-        return NextResponse.json({ ok: false, error: "A matrícula da mensalidade não foi encontrada.", code: "ACADEMIC_ENTITY_NOT_FOUND" }, { status: 409 });
+        return NextResponse.json({ ok: false, error: "A matrícula da mensalidade não foi encontrada.", code: "ACADEMIC_ENTITY_NOT_FOUND", ...preWrite }, { status: 409 });
       }
       const belongsToAluno = String(mensalidade.aluno_id ?? "") === String(payload.aluno_id)
         || String(matriculaContext.aluno_id ?? "") === String(payload.aluno_id);
       if (!belongsToAluno) {
-        return NextResponse.json({ ok: false, error: "A mensalidade não pertence ao aluno selecionado.", code: "ACADEMIC_ENTITY_NOT_FOUND" }, { status: 409 });
+        return NextResponse.json({ ok: false, error: "A mensalidade não pertence ao aluno selecionado.", code: "ACADEMIC_ENTITY_NOT_FOUND", ...preWrite }, { status: 409 });
       }
 
       // O ano de competência é o ano civil do mês (ex.: maio/2026), não o
@@ -303,7 +305,7 @@ export async function POST(request: Request) {
           return NextResponse.json({
             ok: false,
             error: "O ano letivo da matrícula não foi encontrado.",
-            code: "ACADEMIC_YEAR_NOT_FOUND",
+            code: "ACADEMIC_YEAR_NOT_FOUND", ...preWrite,
           }, { status: 409 });
         }
         billingAcademicYearId = anoConfig?.id ?? academicContext.anoLetivoId;
@@ -334,7 +336,7 @@ export async function POST(request: Request) {
             return NextResponse.json({
               ok: false,
               error: "Esta mensalidade está fora da janela de cobrança da turma e não pode ser liquidada.",
-              code: "MONTH_OUTSIDE_ACADEMIC_YEAR",
+              code: "MONTH_OUTSIDE_ACADEMIC_YEAR", ...preWrite,
               context: {
                 turma_id: billingTurmaId,
                 ano_letivo_id: anoConfig.id,
@@ -351,7 +353,7 @@ export async function POST(request: Request) {
       if (isPosViradaPayment) {
         const matriculaOrigemId = getStringField(meta, "matricula_origem_id");
         if (!matriculaOrigemId || matriculaOrigemId !== mensalidade.matricula_id) {
-          return NextResponse.json({ ok: false, error: "A mensalidade não pertence à matrícula de origem da pendência.", code: "POS_VIRADA_CONTEXT_MISMATCH" }, { status: 409 });
+          return NextResponse.json({ ok: false, error: "A mensalidade não pertence à matrícula de origem da pendência.", code: "POS_VIRADA_CONTEXT_MISMATCH", ...preWrite }, { status: 409 });
         }
       } else if (matriculaContext) {
         // Legacy records can have a correct numeric year but a missing/stale
@@ -361,7 +363,7 @@ export async function POST(request: Request) {
           return NextResponse.json({
             ok: false,
             error: "A entidade não pertence ao ano letivo da mensalidade.",
-            code: "CROSS_YEAR_ENTITY_MISMATCH",
+            code: "CROSS_YEAR_ENTITY_MISMATCH", ...preWrite,
           }, { status: 409 });
         }
       }
@@ -399,8 +401,12 @@ export async function POST(request: Request) {
 
     if (pgError) {
       const fiscalStatus = fiscalCheckoutErrorStatus(pgError);
-      if (fiscalStatus) return NextResponse.json({ ok: false, code: "FISCAL_CHECKOUT_CONFLICT",
-        error: "Não foi possível confirmar a selecção fiscal. Retome o checkout original." }, { status: fiscalStatus });
+      if (fiscalStatus) {
+        const rejected = Boolean(fiscal && !existingPagamento && !existingPagamentoError && isFiscalSelectionRejectedBeforePayment(pgError));
+        return NextResponse.json({ ok: false, code: "FISCAL_CHECKOUT_CONFLICT",
+          error: rejected ? "Revise a selecção fiscal e tente novamente." : "Não foi possível confirmar a selecção fiscal. Retome o checkout original.",
+          ...(rejected && fiscal ? checkoutNotWritten(idempotencyKey, fiscal.checkoutKey) : {}) }, { status: fiscalStatus });
+      }
       const conflict=archivedStudentConflictResponse(pgError,escolaId,"balcao.payment");
       if(conflict)return conflict;
       return diagnostic.failure(pgError, phase, 400, "Não foi possível registar o pagamento.");

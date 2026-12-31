@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { CorrigirMatriculaAction } from "@/components/aluno/CorrigirMatricula";
 import { RetificarMatriculaAction } from "@/components/aluno/RetificarMatriculaAction";
 import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, RefreshCw } from "lucide-react";
 import { getHistoricBatchIssueAdvice } from "@/lib/academico/curtume-historic-batch-issues";
@@ -249,6 +250,8 @@ export function CurtumeHistoricalExceptionDesk({
               {dossier.destino_2026.classe_incompativel &&
                 dossier.destino_2026.ativo && dossier.destino_2026.turma_id &&
                 dossier.destino_2026.ano_letivo_id && (
+                <CorrigirMatriculaAction schoolId={escolaId} studentId={alunoId} yearId={dossier.destino_2026.ano_letivo_id}
+                  onChanged={() => setRevision((value) => value + 1)} fallback={
                 <RetificarMatriculaAction
                   matriculaId={dossier.destino_2026.matricula_id}
                   turmaId={dossier.destino_2026.turma_id}
@@ -256,12 +259,8 @@ export function CurtumeHistoricalExceptionDesk({
                   anoLetivoId={dossier.destino_2026.ano_letivo_id}
                   canRectifyClass={true}
                   onChanged={() => setRevision((value) => value + 1)}
-                />
+                />}/>
               )}
-              <p className="text-xs text-muted-foreground">
-                A correção utiliza a prévia de impacto e a RPC transacional já existentes.
-                Não altera as notas históricas, pagamentos liquidados nem os recibos.
-              </p>
             </section>
           )}
           {(dossier.destinos_ativos ?? 0) > 1 && (

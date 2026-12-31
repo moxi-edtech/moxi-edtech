@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { safeLogoData } from "../provas/branding";
+import { drawValidationQr } from "./qr";
 import {
   RODAPE_GEOMETRIA,
   linhasRodapeDocumento,
@@ -18,6 +19,10 @@ export type InstitutionalPdfOptions = {
   orientation?: "portrait" | "landscape";
   /** Formato da página; A4 por omissão (pautas usam A3). */
   pageSize?: "A4" | "A3";
+  /** Opt-in: complete institutional header also on continuation pages. */
+  repeatFullHeader?: boolean;
+  /** Opt-in compact full header/footer for the A4 landscape grade grid only. */
+  pautaA4?: { validationUrl?: string | null; studentConsultation?: boolean };
   school: {
     name: string;
     nif?: string | null;
@@ -153,6 +158,8 @@ export async function createInstitutionalPdf({
   cabecalho,
   orientation = "portrait",
   pageSize = "A4",
+  repeatFullHeader = false,
+  pautaA4,
   content,
 }: InstitutionalPdfOptions) {
   const pdfDoc = await PDFDocument.create();
@@ -195,7 +202,98 @@ export async function createInstitutionalPdf({
     p.drawText(texto, { x: (width - fonte.widthOfTextAtSize(texto, size)) / 2, y, size, font: fonte, color });
 
   const embeddedLogo = await embedSchoolLogo(pdfDoc, school);
-  const drawHeader = async (p: any) => {
+  // The A4 side lanes preserve the 56-pupil grid. Use their full visual
+  // height for a more legible institutional identity, without shrinking
+  // grades, moving the QR or clipping long school and course names.
+  const drawPautaA4Header = (p: typeof page) => {
+    const lateral = CABECALHO_GEOMETRIA.lateral;
+    const top = height - 10;
+    const qrSize = 92;
+    const sideLane = qrSize + 52;
+    const maxTextWidth = width - 2 * (lateral + sideLane);
+    const ink = rgb(0.24, 0.29, 0.35);
+    const natureColor = (cabecalho?.natureza ?? rodape?.natureza ?? "oficial") === "oficial"
+      ? KLASSE_GREEN : rgb(0.706, 0.325, 0.035);
+    const details = [school.nif ? `NIF: ${school.nif}` : null, school.address, school.contacts].filter(Boolean);
+    type Style = readonly [size: number, advance: number];
+    type Profile = {
+      tutela: Style; school: Style; nature: Style; title: Style; context: Style; gap: number;
+    };
+    // Measure actual wrapped lines before drawing. The old profile is the
+    // vertical budget, not the desired typographic hierarchy. For rare very
+    // long metadata use the original budget rather than truncate a field.
+    const baseline: Profile = { tutela: [7,8], school:[10,12], nature:[6.5,8], title:[10,11], context:[7,8], gap:2 };
+    const spacious: Profile = { tutela:[8.5,9.4], school:[14,15.5], nature:[7.8,10], title:[13,14], context:[8.5,9.8], gap:3 };
+    const balanced: Profile = { tutela:[8.2,8.2], school:[12.5,12.5], nature:[7.5,10], title:[12,11], context:[8,8], gap:2 };
+    const wideContext: Profile = { ...balanced, context:[7,8] };
+    const layout = (profile: Profile) => {
+      let y = top - 7;
+      const rows: { text: string; y: number; size: number; font: PDFFont; color: ReturnType<typeof rgb> }[] = [];
+      const lines = (text: string, style: Style, fonte: PDFFont, color: ReturnType<typeof rgb>) => {
+        const [size, advance] = style;
+        const emit = (text: string) => { rows.push({ text, y, size, font: fonte, color }); y -= advance; };
+        for (const wrapped of wrapText(text, maxTextWidth, fonte, size)) {
+          let remaining = wrapped;
+          while (fonte.widthOfTextAtSize(remaining, size) > maxTextWidth) {
+            let cut = remaining.length;
+            while (cut > 1 && fonte.widthOfTextAtSize(remaining.slice(0, cut), size) > maxTextWidth) cut--;
+            emit(remaining.slice(0, cut));
+            remaining = remaining.slice(cut);
+          }
+          if (remaining) emit(remaining);
+        }
+      };
+      for (const linha of cabecalhoLinhas.tutela) lines(linha.toUpperCase(), profile.tutela, font, ink);
+      if (escolaCanonica) { y -= profile.gap; lines(escolaCanonica.toUpperCase(), profile.school, boldFont, SLATE_900); }
+      if (details.length) lines(details.join(" • "), profile.context, font, ink);
+      lines(cabecalhoLinhas.natureza.toUpperCase(), profile.nature, boldFont, natureColor);
+      lines(cabecalhoLinhas.titulo.toUpperCase(), profile.title, boldFont, SLATE_900);
+      if (cabecalhoLinhas.subtitulo) lines(cabecalhoLinhas.subtitulo, profile.context, font, ink);
+      if (cabecalhoLinhas.contexto) lines(cabecalhoLinhas.contexto, profile.context, font, SLATE_900);
+      return { rows, bottom:y };
+    };
+    const original = layout(baseline);
+    // A QR already reserves this lane. The measured original remains the
+    // limit if a school has unusually long metadata. No changes to grid rows.
+    const budget = Math.min(original.bottom, top - qrSize - 1);
+    const selected = [spacious, balanced, wideContext].map(layout).find(plan => plan.bottom >= budget) ?? original;
+    if (embeddedLogo) {
+      const dims = embeddedLogo.image.scale(Math.min(74 / embeddedLogo.image.height, 110 / embeddedLogo.image.width));
+      p.drawImage(embeddedLogo.image, { x: lateral, y: top - 4 - dims.height, width: dims.width, height: dims.height });
+    }
+    for (const row of selected.rows) centrado(p, row.text, row.y, row.size, row.font, row.color);
+    let y = Math.min(selected.bottom, budget);
+    if (pautaA4?.validationUrl) {
+      const qrX = width - lateral - qrSize;
+      const qrY = top - qrSize;
+      drawValidationQr(p, pautaA4.validationUrl, qrX, qrY, qrSize);
+      const label = "Validar pauta";
+      if (pautaA4.studentConsultation) {
+        // The dedicated 52 pt side lane keeps every instruction outside both
+        // the QR quiet zone and the measured institutional text.
+        const laneWidth = 48;
+        const laneX = qrX - laneWidth - 4;
+        const put = (text: string, baseline: number, face: PDFFont, preferredSize: number) => {
+          const size = Math.min(preferredSize, laneWidth / face.widthOfTextAtSize(text, 1));
+          p.drawText(text, { x: laneX + (laneWidth - face.widthOfTextAtSize(text, size)) / 2,
+            y: baseline, size, font: face, color: SLATE_900 });
+        };
+        put(label, qrY + 39, boldFont, 7);
+        put("Aponta a câmara", qrY + 28, font, 6.5);
+        put("para consultar", qrY + 19, font, 6.5);
+        put("as tuas notas.", qrY + 10, font, 6.5);
+      } else {
+        p.drawText(label, { x: qrX - boldFont.widthOfTextAtSize(label, 6) - 4,
+          y: qrY + 3, size: 6, font: boldFont, color: SLATE_900 });
+      }
+      y = Math.min(y, qrY - 1);
+    }
+    const ruleY = y - 1;
+    p.drawLine({ start: { x: lateral, y: ruleY }, end: { x: width - lateral, y: ruleY },
+      thickness: 0.6, color: KLASSE_GREEN });
+    return ruleY - 3;
+  };
+  const drawHeader = (p: any) => {
     let headerY = height - margin - 8;
     if (embeddedLogo) {
       const scale = Math.min(42 / embeddedLogo.image.height, 130 / embeddedLogo.image.width);
@@ -300,14 +398,14 @@ export async function createInstitutionalPdf({
   const drawFooter = (p: any, pageNumber: number, totalPages: number) => {
     const left = RODAPE_GEOMETRIA.lateral;
     const right = width - RODAPE_GEOMETRIA.lateral;
-    const lineY = RODAPE_GEOMETRIA.bottom + 22;
+    const lineY = pautaA4 ? 28 : RODAPE_GEOMETRIA.bottom + 22;
     p.drawLine({
       start: { x: left, y: lineY },
       end: { x: right, y: lineY },
       thickness: 0.5,
       color: rgb(0.796, 0.835, 0.882),
     });
-    const size = RODAPE_GEOMETRIA.fontSize;
+    const size = pautaA4 ? 6 : RODAPE_GEOMETRIA.fontSize;
     const pagina = rotuloPagina(pageNumber, totalPages);
     let identificacao = linhas.identificacao;
     const maxIdentificacao = right - left - boldFont.widthOfTextAtSize(pagina, size) - 12;
@@ -315,11 +413,11 @@ export async function createInstitutionalPdf({
       identificacao = identificacao.slice(0, -2).trimEnd() + "…";
     }
     p.drawText(identificacao, {
-      x: left, y: lineY - 10, size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
+      x: left, y: lineY - (pautaA4 ? 8 : 10), size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
     });
     p.drawText(pagina, {
       x: right - boldFont.widthOfTextAtSize(pagina, size),
-      y: lineY - 10, size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
+      y: lineY - (pautaA4 ? 8 : 10), size, font: boldFont, color: rgb(0.2, 0.255, 0.333),
     });
     const assinaturaLargura = boldFont.widthOfTextAtSize(linhas.assinatura.toUpperCase(), size - 0.5);
     let detalheFit = detalhe;
@@ -327,45 +425,47 @@ export async function createInstitutionalPdf({
       detalheFit = detalheFit.slice(0, -2).trimEnd() + "…";
     }
     p.drawText(detalheFit, {
-      x: left, y: lineY - 20, size, font, color: SLATE_500,
+      x: left, y: lineY - (pautaA4 ? 16 : 20), size, font, color: SLATE_500,
     });
     const assinatura = linhas.assinatura.toUpperCase();
     p.drawText(assinatura, {
       x: right - boldFont.widthOfTextAtSize(assinatura, size - 0.5),
-      y: lineY - 20, size: size - 0.5, font: boldFont, color: KLASSE_GREEN,
+      y: lineY - (pautaA4 ? 16 : 20), size: size - 0.5, font: boldFont, color: KLASSE_GREEN,
     });
   };
 
-  const headerBottom = await drawHeader(page);
+  const drawFullHeader = (p: typeof page) => {
+    const headerBottom = drawHeader(p);
+    let cursorY = headerBottom - 24;
 
-  let cursorY = headerBottom - 24;
-
-  // Título do documento (contrato do cabeçalho comum)
-  page.drawText(cabecalhoLinhas.titulo.toUpperCase(), {
-    x: (width - boldFont.widthOfTextAtSize(cabecalhoLinhas.titulo.toUpperCase(), 15)) / 2,
-    y: cursorY,
-    size: 15,
-    font: boldFont,
-    color: SLATE_900,
-  });
-  cursorY -= 16;
-  if (cabecalhoLinhas.subtitulo) {
-    page.drawText(cabecalhoLinhas.subtitulo, {
-      x: (width - font.widthOfTextAtSize(cabecalhoLinhas.subtitulo, 9)) / 2, y: cursorY, size: 9, font, color: rgb(0.2, 0.255, 0.333),
+    // Título do documento (contrato do cabeçalho comum)
+    p.drawText(cabecalhoLinhas.titulo.toUpperCase(), {
+      x: (width - boldFont.widthOfTextAtSize(cabecalhoLinhas.titulo.toUpperCase(), 15)) / 2,
+      y: cursorY,
+      size: 15,
+      font: boldFont,
+      color: SLATE_900,
     });
-    cursorY -= 13;
-  }
-  if (cabecalhoLinhas.contexto) {
-    for (const linha of wrapText(cabecalhoLinhas.contexto, width - 2 * margin, font, 8.5).slice(0, 2)) {
-      page.drawText(linha, {
-        x: (width - font.widthOfTextAtSize(linha, 8.5)) / 2, y: cursorY, size: 8.5, font, color: rgb(0.2, 0.255, 0.333),
+    cursorY -= 16;
+    if (cabecalhoLinhas.subtitulo) {
+      p.drawText(cabecalhoLinhas.subtitulo, {
+        x: (width - font.widthOfTextAtSize(cabecalhoLinhas.subtitulo, 9)) / 2, y: cursorY, size: 9, font, color: rgb(0.2, 0.255, 0.333),
       });
-      cursorY -= 12;
+      cursorY -= 13;
     }
-  }
-  cursorY -= 4;
+    if (cabecalhoLinhas.contexto) {
+      for (const linha of wrapText(cabecalhoLinhas.contexto, width - 2 * margin, font, 8.5).slice(0, 2)) {
+        p.drawText(linha, {
+          x: (width - font.widthOfTextAtSize(linha, 8.5)) / 2, y: cursorY, size: 8.5, font, color: rgb(0.2, 0.255, 0.333),
+        });
+        cursorY -= 12;
+      }
+    }
+    cursorY -= 4;
 
-  const contentStartY = cursorY - 10;
+    return cursorY - 10;
+  };
+  const contentStartY = pautaA4 ? drawPautaA4Header(page) : drawFullHeader(page);
 
   await content({
     page,
@@ -382,9 +482,14 @@ export async function createInstitutionalPdf({
   // Cabeçalho compacto nas continuações + rodapé comum em todas
   const pages = pdfDoc.getPages();
   pages.forEach((p, index) => {
-    if (index > 0) drawCompactHeader(p);
+    if (index > 0) {
+      if (pautaA4) drawPautaA4Header(p);
+      else if (repeatFullHeader) drawFullHeader(p);
+      else drawCompactHeader(p);
+    }
     drawFooter(p, index + 1, pages.length);
   });
 
   return pdfDoc.save();
 }
+

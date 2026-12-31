@@ -9,8 +9,8 @@ import type { PautaAnualPayload } from '../../src/lib/pedagogico/pauta-anual-typ
 /**
  * Pauta geral e pauta anual geradas no servidor com pdf-lib: o
  * React-PDF falha no Worker em produção (como no horário, #796) e o
- * processador nativo está desactivado. A3 paisagem, 18 alunos por
- * página, cabeçalho ministerial e rodapé oficial do contrato comum.
+ * processador nativo está desactivado. Trimestral A4 paisagem adaptativa;
+ * anual A3, cabeçalho ministerial e rodapé oficial do contrato comum.
  */
 
 const DISCIPLINAS = [
@@ -71,22 +71,22 @@ function payloadAnual(totalAlunos: number): PautaAnualPayload {
   }
 }
 
-async function verificarA3(bytes: Uint8Array, paginasEsperadas: number) {
+async function verificarFormato(bytes: Uint8Array, paginasEsperadas: number, formato: "A4"|"A3") {
   assert.equal(Buffer.from(bytes.subarray(0, 4)).toString(), '%PDF')
   const doc = await PDFDocument.load(bytes)
   assert.equal(doc.getPageCount(), paginasEsperadas)
   const { width, height } = doc.getPage(0).getSize()
-  assert.ok(Math.abs(width - 1190.55) < 1, `largura A3 paisagem: ${width}`)
-  assert.ok(Math.abs(height - 841.89) < 1, `altura A3 paisagem: ${height}`)
+  assert.ok(Math.abs(width - (formato === "A4" ? 841.89 : 1190.55)) < 1, `largura ${formato} paisagem: ${width}`)
+  assert.ok(Math.abs(height - (formato === "A4" ? 595.28 : 841.89)) < 1, `altura ${formato} paisagem: ${height}`)
 }
 
 describe('pautas no servidor com pdf-lib', () => {
-  it('pauta geral: 60 alunos x 14 disciplinas em 4 páginas A3', async () => {
+  it('pauta geral: 60 alunos x 14 disciplinas em duas páginas A4', async () => {
     assert.equal(PAUTA_ROWS_PER_PAGE, 18)
-    await verificarA3(await renderPautaGeralPdf(payloadGeral(60)), 4)
+    await verificarFormato(await renderPautaGeralPdf(payloadGeral(60)), 2, "A4")
   })
 
-  it('pauta geral técnica mista: NPP por disciplina sem partir o A3', async () => {
+  it('pauta geral técnica mista: NPP por disciplina em A4', async () => {
     const payload = payloadGeral(60)
     payload.disciplinas = DISCIPLINAS.map((d, i) => ({
       ...d,
@@ -102,19 +102,25 @@ describe('pautas no servidor com pdf-lib', () => {
         }
       }
     }
-    await verificarA3(await renderPautaGeralPdf(payload), 4)
+    await verificarFormato(await renderPautaGeralPdf(payload), 2, "A4")
     const pdf = readFileSync(new URL('../../src/lib/pedagogico/pauta-pdf.ts', import.meta.url), 'utf8')
     assert.match(pdf, /subRotulosDe/)
     assert.match(pdf, /disciplina\.componentes/)
   })
 
+  it('currículo demasiado largo conserva A3 sem espremer os componentes', async () => {
+    const payload = payloadGeral(56)
+    payload.disciplinas = DISCIPLINAS.map(d => ({ ...d, componentes: ['MAC','NPP','NPT'] }))
+    await verificarFormato(await renderPautaGeralPdf(payload), 4, "A3")
+  })
+
   it('pauta anual: 60 alunos x 14 disciplinas em 4 páginas A3', async () => {
-    await verificarA3(await renderPautaAnualPdf(payloadAnual(60)), 4)
+    await verificarFormato(await renderPautaAnualPdf(payloadAnual(60)), 4, "A3")
   })
 
   it('sem alunos continua a gerar uma página', async () => {
-    await verificarA3(await renderPautaGeralPdf(payloadGeral(0)), 1)
-    await verificarA3(await renderPautaAnualPdf(payloadAnual(0)), 1)
+    await verificarFormato(await renderPautaGeralPdf(payloadGeral(0)), 1, "A4")
+    await verificarFormato(await renderPautaAnualPdf(payloadAnual(0)), 1, "A3")
   })
 
   it('inclui o logótipo canónico da escola na pauta trimestral, conferência, modelo e anual', async (t) => {
@@ -145,11 +151,11 @@ describe('pautas no servidor com pdf-lib', () => {
     try {
       const geral = payloadGeral(60)
       geral.metadata = { ...geral.metadata, escolaId: schoolId, logoUrl }
-      await checkLogo(await renderPautaGeralPdf(geral), 4)
+      await checkLogo(await renderPautaGeralPdf(geral), 2)
       for (const documentMode of ['conference', 'model'] as const) {
         const payload = payloadGeral(documentMode === 'model' ? 0 : 19)
         payload.metadata = { ...payload.metadata, escolaId: schoolId, logoUrl, documentMode }
-        await checkLogo(await renderPautaGeralPdf(payload), documentMode === 'model' ? 1 : 2)
+        await checkLogo(await renderPautaGeralPdf(payload), 1)
       }
       const anual = payloadAnual(60)
       anual.metadata = { ...anual.metadata, escolaId: schoolId, logoUrl }
@@ -160,7 +166,7 @@ describe('pautas no servidor com pdf-lib', () => {
       geral.metadata.logoUrl = logoUrl.replace(schoolId, '22222222-2222-4222-8222-222222222222')
       const doc = await PDFDocument.load(await renderPautaGeralPdf(geral))
       assert.equal(calls, 4)
-      assert.equal(doc.getPageCount(), 4)
+      assert.equal(doc.getPageCount(), 2)
       assert.equal(doc.getPage(0).node.Resources()?.lookupMaybe(PDFName.of('XObject'), PDFDict)?.keys().length ?? 0, 0)
     } finally {
       if (priorPublic === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -189,3 +195,4 @@ describe('pautas no servidor com pdf-lib', () => {
     assert.ok(template.includes('pageSize = "A4"'))
   })
 })
+

@@ -109,20 +109,28 @@ function servidor(opcoes = {}) {
         financeiro: academicOnly ? { total_em_atraso: 0, total_pago: 0, situacao: "em_dia", mensalidades: [], mensalidades_pendentes: [], mensalidades_atrasadas: [] }
           : { ...f, situacao: f.total_em_atraso > 0 ? "inadimplente" : "em_dia", mensalidades, mensalidades_pendentes: mensalidades.filter((m) => m.saldo > 0), mensalidades_atrasadas: mensalidades.filter((m) => m.atrasada) } } });
     }
+    if (p.endsWith("/matricula-corrente")) {
+      const nova = (estado.transferencias ?? 0) > 0;
+      return json({ ok: true, estado: "ativa", canRectifyClass: true, anoLetivo: { id: ano, ano: 2026, label: "2026/2027" }, matricula: { id: matricula, status: "ativo", turmaId: uuid(nova ? 13 : 11), turmaNome: nova ? "8.ª A" : "7.ª A", classeNome: nova ? "8.ª Classe" : "7.ª Classe", ano: 2026, anoLetivoId: ano, origemId: null } });
+    }
     if (p.endsWith("/academico/organizacao-turmas")) {
       const q = url.searchParams;
       if (q.get("ready")) return json({ ok: true, ready: true, course_ready: true });
       if (req.method() === "POST") {
         estado.transferencias = (estado.transferencias ?? 0) + 1;
+        estado.correcao = req.postDataJSON();
+        if (estado.perderResposta) { estado.perderResposta = false; return route.abort(); }
         return json({ ok: true, transferred: 1 });
       }
       if (q.has("history") || !q.has("kind")) return json({ ok: true, items: [] });
-      const curso = q.get("kind") === "course";
-      const contexto = { ok: true, matricula_id: matricula, turma_atual_id: uuid(11), ano_letivo_id: ano, ano_letivo: 2026 };
-      if (q.get("target")) return json({ ...contexto, allow: true, revision: "r1", lotada: false, vagas_restantes: 5, mudanca_turno: false });
+      const aplicada = (estado.transferencias ?? 0) > 0;
+      const contexto = { ok: true, matricula_id: matricula, turma_atual_id: aplicada ? estado.correcao.target : uuid(11), ano_letivo_id: ano, ano_letivo: 2026 };
+      const alvo = q.get("target");
+      if (alvo) return json({ ...contexto, allow: alvo !== uuid(14), revision: "a".repeat(32), blockers: alvo === uuid(14) ? ["A nova classe não tem propina definida. O Financeiro tem de a definir em Preços."] : [], vagas_restantes: 5, mudanca_turno: false,
+        ...(q.get("kind") === "correction" ? { summary: { notes_count: 4, disciplines: ["História", "Matemática"], reports_source: 2, reports_target: 1, fees_paid: 2, fees_open: 9, fees_review: 0, fee_old: 25000, fee_new: 31000 } } : {}) });
+      const turma = (n, nome, classe, kind, curso_nome = "Ensino Geral") => ({ id: uuid(n), nome, turma_codigo: null, turno: "M", ano_letivo: 2026, curso_nome, classe_nome: `${classe}.ª Classe`, classe_num: classe, vagas: 5, kind });
       return json({ ...contexto, items: [
-        { id: uuid(11), nome: "7.ª A", classe_nome: "7.ª Classe", curso_id: "c1", ano_letivo: 2026 },
-        { id: uuid(12), nome: curso ? "7.ª C" : "7.ª B", classe_nome: "7.ª Classe", curso_id: curso ? "c2" : "c1", ano_letivo: 2026 },
+        turma(11, "7.ª A", 7, aplicada ? "correction" : "current"), turma(12, "7.ª B", 7, "individual"), turma(13, "8.ª A", 8, "correction"), turma(14, "9.ª A", 9, "correction"), turma(15, "7.ª C", 7, "course_denied", "Outro Curso"),
       ] });
     }
     if (p.startsWith("/api/secretaria/admissoes/")) {
@@ -148,6 +156,7 @@ function servidor(opcoes = {}) {
         return json({ ok: true, items: estado.rascunhos });
       }
     }
+    if (p === "/api/secretaria/balcao/alunos/search") return json({ ok: true, alunos: [{ id: uuid(499), nome: "Outro Aluno", label: "Outro Aluno", numero_processo: "2026/0002" }] });
     if (p === "/api/academic-context") return json({ ok: true, context: { anoLetivoId: ano } });
     if (p === "/api/secretaria/balcao/rematriculas/status") return json({ ok: true, status: vencidas().length ? "DEBT_BLOCKED" : "TARGET_YEAR_NOT_CONFIGURED", service: null, debt: null, pedido: null, comprovante: null, ano_letivo: null });
     if (p === `/api/secretaria/alunos/${aluno}`) return json({ ok: true, item: { id: aluno, nome: "Aluno Sintético", numero_processo: "2026/0001" } });
@@ -165,12 +174,14 @@ async function abrir(superficie, viewport, opcoes = {}) {
   const page = await context.newPage();
   const erros = [];
   page.on("pageerror", (e) => erros.push(e.message));
+  const nativos = [];
+  page.on("dialog", (d) => { nativos.push(d.type()); void d.accept(); });
   const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}) };
   await page.goto(`${base}/balcao-pagamentos.html?${new URLSearchParams(query)}`);
   const movel = viewport === "mobile";
   const barra = page.locator("[data-balcao-barra-pagamento]");
   const ui = {
-    page, srv, movel, barra,
+    page, srv, movel, barra, nativos,
     pronto: () => page.getByText("Dados financeiros atualizados").first().waitFor(),
     item: (nome) => page.getByRole("button", { name: nome }).first(),
     confirmar: () => movel ? barra.getByRole("button") : page.locator("#payment-checkout").getByRole("button", { name: /Confirmar pagamento/ }),
@@ -431,31 +442,67 @@ const cenarios = {
     for (const superficie of ["pedagogico", "direccao"]) {
       const ui = await abrir(superficie, v);
       await ui.page.getByRole("button", { name: "Matrícula", exact: true }).click();
-      for (const nome of ["Alterar turma", "Corrigir classe", "Mudar curso"]) {
-        await ui.page.getByRole("button", { name: nome }).click();
-        const dialogo = ui.page.getByRole("region", { name: nome, exact: true });
-        await semJanelas(ui, superficie === "pedagogico" ? 1 : 0);
-        await dialogo.getByLabel("Nova Turma").waitFor();
-        await aVista(ui, dialogo.getByRole("heading", { name: nome }));
-        await ui.foto(`10-${superficie}-${nome.toLowerCase().replaceAll(" ", "-")}`);
-        await ui.page.keyboard.press("Escape");
-        await dialogo.waitFor({ state: "detached" });
-        assert.ok(await ui.page.getByRole("button", { name: nome }).isVisible(), "Escape fecha só a operação");
-      }
-      await ui.page.getByRole("button", { name: "Alterar turma" }).evaluate((n) => { n.__marca = true; });
-      await ui.page.getByRole("button", { name: "Alterar turma" }).click();
-      await ui.page.getByLabel("Nova Turma").selectOption({ index: 1 });
-      await ui.page.getByLabel(/Motivo/).fill("Troca pedida pelo encarregado");
-      await ui.page.getByRole("button", { name: "Rever transferência" }).click();
-      await ui.page.getByRole("button", { name: "Aplicar transferência" }).click();
-      await ui.page.getByText("Matrícula actualizada.").waitFor();
+      const abrirCorrecao = ui.page.getByRole("button", { name: "Corrigir matrícula", exact: true });
+      const dialogo = ui.page.getByRole("region", { name: "Corrigir matrícula", exact: true });
+      await abrirCorrecao.click();
+      await semJanelas(ui, superficie === "pedagogico" ? 1 : 0);
+      const lista = dialogo.getByLabel("Turma certa");
+      await lista.waitFor();
+      await aVista(ui, dialogo.getByRole("heading", { name: "Corrigir matrícula" }));
+      assert.equal(await lista.locator("option").count(), 5, "a turma actual não é destino");
+      await ui.page.keyboard.press("Escape");
+      await dialogo.waitFor({ state: "detached" });
+      await abrirCorrecao.evaluate((n) => { n.__marca = true; });
+      await abrirCorrecao.click();
+      const guardar = dialogo.getByRole("button", { name: "Corrigir matrícula", exact: true });
+      await lista.selectOption(uuid(15));
+      await dialogo.getByText(/é feita pela Direcção/).waitFor();
+      assert.ok(await guardar.isDisabled());
+      await lista.selectOption(uuid(14));
+      await dialogo.getByText(/não tem propina definida/).waitFor();
+      assert.ok(await guardar.isDisabled());
+      await ui.foto(`10-${superficie}-correcao-bloqueada`);
+      await lista.selectOption(uuid(13));
+      await dialogo.getByText(/4 notas da turma actual saem da pauta e ficam no histórico/).waitFor();
+      await dialogo.getByText(/9 propinas por pagar passam de/).waitFor();
+      await dialogo.getByLabel("Motivo").fill("Matriculado na classe errada");
+      assert.ok(await guardar.isDisabled(), "sem confirmação não grava");
+      await dialogo.getByLabel(/Confirmo a mudança/).check();
+      await ui.foto(`10-${superficie}-correcao-prevista`);
+      // A resposta perde-se depois de gravar: a releitura reconhece a mudança e não repete.
+      ui.srv.perderResposta = superficie === "pedagogico";
+      await guardar.click();
+      await ui.page.getByText("Matrícula corrigida.").waitFor();
       await ui.page.waitForTimeout(500);
-      assert.ok(await ui.page.getByText("Matrícula actualizada.").isVisible(), "a confirmação não desaparece");
-      assert.ok(await ui.page.getByRole("button", { name: "Alterar turma" }).evaluate((n) => n.__marca === true), "a ficha não remonta");
+      assert.ok(await ui.page.getByText("Matrícula corrigida.").isVisible(), "a confirmação não desaparece");
+      assert.ok(await abrirCorrecao.evaluate((n) => n.__marca === true), "a ficha não remonta");
       assert.equal(ui.srv.transferencias, 1);
+      assert.equal(ui.srv.correcao.kind, "correction");
+      assert.equal(ui.srv.correcao.confirm, true);
       await ui.foto(`11-${superficie}-actualizada`);
       await ui.fechar();
     }
+  },
+
+  async "Matrícula na Secretaria: corrigir a classe actualiza a ficha no lugar"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    await ui.pronto();
+    await ui.page.getByRole("button", { name: /^Perfil/ }).click();
+    const abrirCorrecao = ui.page.getByRole("button", { name: "Corrigir matrícula", exact: true }).first();
+    await abrirCorrecao.evaluate((n) => { n.__marca = true; });
+    await abrirCorrecao.click();
+    const dialogo = ui.page.getByRole("region", { name: "Corrigir matrícula", exact: true });
+    await dialogo.getByLabel("Turma certa").selectOption(uuid(13));
+    await dialogo.getByLabel("Motivo").fill("Matriculado na classe errada");
+    await dialogo.getByLabel(/Confirmo a mudança/).check();
+    await ui.foto("12-secretaria-correcao");
+    await dialogo.getByRole("button", { name: "Corrigir matrícula", exact: true }).click();
+    await ui.page.getByText("Matrícula corrigida.").first().waitFor();
+    await ui.page.getByText(/8\.ª Classe/).first().waitFor();
+    assert.ok(await abrirCorrecao.evaluate((n) => n.__marca === true), "o painel não remonta");
+    assert.equal(ui.srv.transferencias, 1);
+    await ui.foto("13-secretaria-corrigida");
+    await ui.fechar();
   },
 
   async "listas de turmas trocam a vista, sem janela nem perda"(v) {
@@ -590,6 +637,92 @@ const cenarios = {
     await page.getByRole("form", { name: "Apagar todos os rascunhos?" }).getByRole("button", { name: "Apagar todos" }).click();
     await page.getByText("Nenhum rascunho encontrado.").waitFor();
     assert.deepEqual(srv.decisoes, [{ accao: "rascunhos", id: uuid(701) }, { accao: "rascunhos", all: true }]);
+    await ui.fechar();
+  },
+
+  async "sair com alterações: pergunta no balcão, sem aviso do browser"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    const { page } = ui;
+    const saida = page.locator("[data-balcao-saida]");
+    const fechar = () => page.getByRole("button", { name: "Fechar central de atendimento" }).last().click();
+    const continuar = () => saida.getByRole("button", { name: "Continuar aqui" }).click();
+    await ui.pronto();
+    await ui.item(/Uniforme/).click();
+    await ui.marcar();
+    await fechar();
+    await semJanelas(ui, 1);
+    await aVista(ui, saida.getByRole("button", { name: "Sair sem guardar" }));
+    await ui.foto("18-sair");
+    await continuar();
+    await fechar();
+    await page.keyboard.press("Escape");
+    await saida.waitFor({ state: "detached" });
+    assert.notEqual(await page.title(), "balcão fechado");
+
+    // Pesquisar outro aluno e desistir devolve o atendimento intacto.
+    await page.getByRole("button", { name: /Trocar aluno em/ }).click();
+    const pesquisa = page.getByPlaceholder(/Buscar|Pesquisar/i).filter({ visible: true }).first();
+    await pesquisa.fill("Outro");
+    assert.equal(await ui.barra.filter({ visible: true }).count(), 0, "a barra não tapa a pesquisa");
+    await page.getByText("Outro Aluno", { exact: true }).first().click();
+    await saida.getByText("Há alterações por guardar.").waitFor();
+    await ui.foto("19-trocar");
+    await continuar();
+    await page.getByRole("button", { name: /Voltar|Cancelar/ }).filter({ visible: true }).first().click();
+    assert.ok(await ui.intacto(), "o atendimento não remonta");
+    assert.match(await page.locator("#payment-checkout").innerText(), /Uniforme/);
+
+    await fechar();
+    await saida.getByRole("button", { name: "Sair sem guardar" }).click();
+    await page.waitForFunction(() => document.title === "balcão fechado");
+    assert.deepEqual(ui.nativos, []);
+    await ui.fechar();
+  },
+
+  async "botão Voltar do browser: pergunta e respeita a resposta"(v) {
+    const ui = await abrir("secretaria-pagina", v);
+    const { page } = ui;
+    await ui.pronto();
+    // Rota anterior e balcão como duas entradas do mesmo documento.
+    await page.evaluate(() => { const url = location.href; history.replaceState({}, "", "/rota-anterior"); history.pushState({}, "", url); });
+    const url = page.url();
+    await ui.item(/Uniforme/).click();
+    await page.waitForFunction(() => history.state?.__balcaoProtectedHistory === true);
+    const saida = page.locator("[data-balcao-saida]");
+    for (let i = 0; i < 3; i += 1) {
+      await page.evaluate(() => history.back());
+      await saida.getByRole("button", { name: "Continuar aqui" }).click();
+      await saida.waitFor({ state: "detached" });
+      await page.waitForTimeout(150);
+      assert.equal(await saida.count(), 0, "não repete a pergunta sozinha");
+      assert.equal(page.url(), url);
+    }
+    assert.match(await page.locator("#payment-checkout").innerText(), /Uniforme/);
+    await page.evaluate(() => history.back());
+    await saida.getByRole("button", { name: "Sair sem guardar" }).click();
+    await page.waitForFunction(() => location.pathname === "/rota-anterior");
+    assert.deepEqual(ui.nativos, []);
+    await ui.fechar();
+  },
+
+  async "recarregar: o browser só avisa com um pagamento a meio"(v) {
+    const ui = await abrir("secretaria-modal", v);
+    const { page } = ui;
+    await ui.pronto();
+    await ui.item(/Uniforme/).click();
+    await page.reload();
+    await ui.pronto();
+    assert.deepEqual(ui.nativos, [], "sem aviso com alterações por guardar");
+    await ui.item(/Uniforme/).click();
+    await ui.metodo("Numerário");
+    let libertar;
+    const espera = new Promise((ok) => { libertar = ok; });
+    await page.route("**/pagamentos/processar", async (route) => { await espera; await route.abort().catch(() => {}); });
+    await ui.confirmar().click();
+    await page.waitForTimeout(200);
+    await page.reload();
+    libertar();
+    assert.deepEqual(ui.nativos, ["beforeunload"]);
     await ui.fechar();
   },
 
