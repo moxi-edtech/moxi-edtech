@@ -1,4 +1,5 @@
 "use client";
+import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useState } from "react";
@@ -10,6 +11,11 @@ type Item = {
   pct: number;
 };
 
+const SITUACAO: Record<string, string> = {
+  settled: "Confirmados", concluido: "Confirmados", pago: "Pagos", pending: "Por confirmar", pendente: "Por pagar",
+  atrasado: "Em atraso", reversed: "Revertidos", revertido: "Revertidos", rejected: "Rejeitados", rejeitado: "Rejeitados",
+};
+
 export default function Page() {
   const params = useParams();
   const searchParams = useSearchParams();
@@ -17,7 +23,6 @@ export default function Page() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
-  const [total, setTotal] = useState<number>(0);
 
   useEffect(() => {
     if (!escolaId) return;
@@ -37,7 +42,6 @@ export default function Page() {
         const j = await res.json();
         if (!cancelled) {
           setItems(j.items || []);
-          setTotal(j.total || 0);
         }
       } catch (e: any) {
         if (!cancelled) setError(e?.message || 'Erro ao carregar');
@@ -57,30 +61,32 @@ export default function Page() {
 
   return (
     <div className={`${PORTAL_PAGE_INSET} space-y-4`}>
-      <h1 className="text-2xl font-bold">Pagamentos por Status</h1>
+      <DashboardHeader title="Situação das propinas" contextualFinancialNavigation breadcrumbs={[
+        { label: "Relatórios", href: `/escola/${escolaId}/financeiro/relatorios` },
+        { label: "Situação das propinas" },
+      ]} />
 
       {loading && (
-        <div className="p-4 bg-card rounded-xl shadow border text-muted-foreground">Carregando…</div>
+        <div className="p-4 bg-card rounded-xl shadow-sm border border-border text-muted-foreground">A carregar…</div>
       )}
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded text-rose-700 text-sm">{error}</div>
+        <div className="rounded-xl border border-border bg-card p-4 text-sm text-destructive">{error}</div>
       )}
 
       {!loading && !error && (
-        <div className="bg-card rounded-xl shadow border p-4 overflow-x-auto">
-          <div className="text-sm text-muted-foreground mb-3">Total de registros: {total}</div>
+        <div className="bg-card rounded-xl shadow-sm border border-border p-4 overflow-x-auto">
           <table className="min-w-full text-sm align-middle">
             <thead>
               <tr className="text-left text-muted-foreground border-b">
-                <th className="py-2 pr-4">Status</th>
-                <th className="py-2 pr-4 text-right">Total</th>
-                <th className="py-2 pr-4">% do total</th>
+                <th className="py-2 pr-4">Situação</th>
+                <th className="py-2 pr-4 text-right">Quantidade</th>
+                <th className="py-2 pr-4">Parte do total</th>
               </tr>
             </thead>
             <tbody>
               {items.map((it) => (
                 <tr key={it.status} className="border-b last:border-b-0">
-                  <td className="py-2 pr-4 capitalize">{it.status}</td>
+                  <td className="py-2 pr-4">{SITUACAO[it.status?.toLowerCase()] ?? "Outras"}</td>
                   <td className="py-2 pr-4 text-right">{it.total}</td>
                   <td className="py-2 pr-4">
                     <div className="flex items-center gap-2">

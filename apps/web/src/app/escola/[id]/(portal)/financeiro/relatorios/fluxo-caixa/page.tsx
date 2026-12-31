@@ -1,4 +1,5 @@
 "use client";
+import { DashboardHeader } from "@/components/layout/DashboardHeader";
 import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { useEffect, useState } from "react";
@@ -48,30 +49,33 @@ export default function Page() {
 
   return (
     <div className={`${PORTAL_PAGE_INSET} space-y-4`}>
-      <h1 className="text-2xl font-bold">Fluxo de Caixa (diário)</h1>
+      <DashboardHeader title="Propinas por dia" contextualFinancialNavigation breadcrumbs={[
+        { label: "Relatórios", href: `/escola/${escolaId}/financeiro/relatorios` },
+        { label: "Propinas por dia" },
+      ]} />
 
       {loading && (
-        <div className="p-4 bg-card rounded-xl shadow border text-muted-foreground">Carregando…</div>
+        <div className="p-4 bg-card rounded-xl shadow-sm border border-border text-muted-foreground">A carregar…</div>
       )}
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded text-rose-700 text-sm">{error}</div>
+        <div className="rounded-xl border border-border bg-card p-4 text-sm text-destructive">{error}</div>
       )}
 
       {!loading && !error && (
-        <div className="bg-card rounded-xl shadow border p-4 overflow-x-auto">
+        <div className="bg-card rounded-xl shadow-sm border border-border p-4 overflow-x-auto">
           <table className="min-w-full text-sm align-middle">
             <thead>
               <tr className="text-left text-muted-foreground border-b">
                 <th className="py-2 pr-4">Dia</th>
-                <th className="py-2 pr-4 text-right">Pagos</th>
+                <th className="py-2 pr-4 text-right">Pagas</th>
                 <th className="py-2 pr-4 text-right">Total</th>
-                <th className="py-2 pr-4">% Pago</th>
+                <th className="py-2 pr-4">Pagas (%)</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.dia ?? String(Math.random())} className="border-b last:border-b-0">
-                  <td className="py-2 pr-4 whitespace-nowrap">{r.dia ? new Date(r.dia).toLocaleDateString() : '—'}</td>
+                <tr key={r.dia ?? "sem-dia"} className="border-b last:border-b-0">
+                  <td className="py-2 pr-4 whitespace-nowrap">{r.dia ? new Date(r.dia).toLocaleDateString("pt-AO", { timeZone: "UTC" }) : '—'}</td>
                   <td className="py-2 pr-4 text-right">{r.qtdPagos}</td>
                   <td className="py-2 pr-4 text-right">{r.qtdTotal}</td>
                   <td className="py-2 pr-4">
@@ -85,7 +89,7 @@ export default function Page() {
                 </tr>
               ))}
               {rows.length === 0 && (
-                <tr><td className="py-4 text-muted-foreground" colSpan={4}>Sem movimentação.</td></tr>
+                <tr><td className="py-4 text-muted-foreground" colSpan={4}>Ainda sem propinas.</td></tr>
               )}
             </tbody>
           </table>

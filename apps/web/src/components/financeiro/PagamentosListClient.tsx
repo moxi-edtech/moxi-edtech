@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { fetchJsonWithOffline } from "@/lib/offline/fetch";
 import { OfflineBanner } from "@/components/system/OfflineBanner";
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
-import { Banknote, CalendarDays, ReceiptText, RotateCcw, UserRound } from "lucide-react";
+import { CalendarDays, ReceiptText, RotateCcw, UserRound } from "lucide-react";
 
 type Pagamento = {
   id: string;
@@ -112,17 +112,6 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
     return () => { requestSequence.current += 1; };
   }, [load]);
 
-  const totalReceived = useMemo(
-    () =>
-      items.reduce((sum, payment) => {
-        const status = String(payment.status || "").toLowerCase();
-        return ["settled", "concluido", "pago"].includes(status)
-          ? sum + Number(payment.valor_pago || 0)
-          : sum;
-      }, 0),
-    [items]
-  );
-
   const handleReverter = async (pagamento: Pagamento) => {
     const motivo = await confirm({
       title: "Reverter pagamento",
@@ -155,7 +144,7 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
         throw new Error(json?.error || "Não foi possível reverter o pagamento.");
       }
 
-      success("Pagamento revertido", "A mensalidade foi recalculada e a reversão ficou auditada.");
+      success("Pagamento revertido", "A propina voltou a ficar por pagar.");
       await load();
     } catch (e) {
       toastError("Erro", e instanceof Error ? e.message : "Não foi possível reverter o pagamento.");
@@ -180,23 +169,6 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
     <div className="space-y-5">
       <OfflineBanner fromCache={offlineMeta.fromCache} updatedAt={offlineMeta.updatedAt} />
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 dark:border-emerald-800/50 dark:bg-emerald-950/25">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
-            <Banknote className="h-4 w-4" /> Recebido nos registos apresentados
-          </div>
-          <p className="mt-2 text-2xl font-bold text-foreground">{moneyAOA.format(totalReceived)}</p>
-          <p className="text-xs text-muted-foreground">Somatório parcial dos resultados devolvidos (máximo de 50). Não é o total do período.</p>
-        </div>
-        <div className="rounded-xl border border-border bg-muted/70 p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-foreground/80">
-            <ReceiptText className="h-4 w-4" /> Pagamentos apresentados
-          </div>
-          <p className="mt-2 text-2xl font-bold text-foreground">{items.length}</p>
-          <p className="text-xs text-muted-foreground">Até 50 registos por consulta; não corresponde necessariamente ao total da escola.</p>
-        </div>
-      </div>
-
       {items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center">
           <ReceiptText className="mx-auto h-8 w-8 text-muted-foreground" />
@@ -204,7 +176,7 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
           <p className="mt-1 text-xs text-muted-foreground">Altere o período ou limpe a pesquisa.</p>
         </div>
       ) : (
-        <div className="divide-y divide-border rounded-xl border border-border">
+        <div className="divide-y divide-border rounded-xl border border-border bg-card">
           {items.map((payment) => {
             const status = String(payment.status ?? "").toLowerCase();
             const canReverter = ["settled", "concluido", "pago"].includes(status);
@@ -280,6 +252,7 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
               </article>
             );
           })}
+          {items.length >= 50 && <p className="px-4 py-3 text-center text-xs text-muted-foreground">Últimos 50 pagamentos. Pesquise para encontrar outros.</p>}
         </div>
       )}
     </div>

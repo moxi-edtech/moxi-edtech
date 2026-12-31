@@ -11,7 +11,7 @@ const Workspace=dynamic(()=>import("@/components/secretaria/ExpedienteWorkspace"
  loading:()=> <div role="status" className="animate-pulse space-y-3"><div className="h-24 rounded-xl bg-muted"/><div className="h-40 rounded-xl bg-muted"/><span className="sr-only">A carregar expediente...</span></div>,
 });
 type Summary={closed:null|{closed_at:string;operation_count:number};cashStatus:string|null;pendingCount:number|null;rejectedCount:number;canClose:boolean};
-export default function ExpedienteDashboardCard({escolaId,portal}:{escolaId:string;portal:"secretaria"|"admin"|"operacoes"}){
+export default function ExpedienteDashboardCard({escolaId,portal}:{escolaId:string;portal:"secretaria"|"admin"|"operacoes"|"financeiro"}){
  const [summary,setSummary]=useState<Summary|null>(null);
  const [open,setOpen]=useState(false);
  const [initialHistory,setInitialHistory]=useState(false);
@@ -40,7 +40,7 @@ export default function ExpedienteDashboardCard({escolaId,portal}:{escolaId:stri
    icon={<CalendarCheck className="h-5 w-5"/>}
    label="Fecho diário"
    dashboardCompact={portal!=="admin"}
-   needsAttention={(portal==="operacoes" && (summary?.pendingCount??0)>0) || (summary?.rejectedCount??0)>0}
+   needsAttention={((portal==="operacoes"||portal==="financeiro") && (summary?.pendingCount??0)>0) || (summary?.rejectedCount??0)>0}
    sublabel={portal==="secretaria"?(summary?.rejectedCount?"Caixa a regularizar":summary?.closed?"Expediente fechado":summary?"Expediente por fechar":"Gerir expediente"):(summary?.pendingCount?summary.pendingCount+" por validar":summary?.rejectedCount?summary.rejectedCount+" a regularizar":"Gerir fechos")}
    onClick={openWorkspace}
    buttonRef={triggerRef}
