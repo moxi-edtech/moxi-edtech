@@ -80,7 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
-          head=dcb89cffc4fc28cbbff11e4f1bd91d47d881897e
+          head=b9aee079f685e7278461f210703f911f484697a9
           [[ "$STAGE_RUN" =~ ^[0-9]{10,14}$ && "$STAGE_RUN" -gt 53014388154 ]]
           for v in "$STAGE_APP_VERSION" "$STAGE_AUTH_VERSION"; do
             [[ "$v" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && "$v" != 7f3c5fba-bb9f-4096-99b8-a5a2eca625ee && "$v" != 4ec43fc1-4451-4e03-91e4-dd869c552de5 ]]
@@ -103,7 +103,7 @@ jobs:
         env:
           KLASSE_CF_TARGET: homologacao
           STAGE_PR: '985'
-          STAGE_HEAD: 'dcb89cffc4fc28cbbff11e4f1bd91d47d881897e'
+          STAGE_HEAD: 'b9aee079f685e7278461f210703f911f484697a9'
           STAGE_RUN: ${{ inputs.stage_run }}
           STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
           STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
