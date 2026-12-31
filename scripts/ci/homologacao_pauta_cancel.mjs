@@ -22,7 +22,7 @@ const require=(ok,code)=>{if(!ok)throw new QaFailure(code);};
 // roster secret. Accept only explicit credential records with this fixed
 // synthetic email; any optional institutional metadata must match exactly.
 // Diagnostic codes contain only a known schema/key vocabulary, never values.
-const USER_ID="3b85b538-3224-434a-ab95-3800556c56ec";
+export const USER_ID="3b85b538-3224-434a-ab95-3800556c56ec";
 const EMAIL_KEYS=["email","identifier","login","username"];
 const PASS_KEYS=["password","senha"];
 const SCOPE=Object.freeze({
@@ -106,7 +106,7 @@ export function validate(env){
   env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.KLASSE_CF_TARGET==="homologacao"&&
   env.CONFIRM_READ_ONLY==="true"&&env.CONFIRM_ACTIVE_VERSIONS==="true","WRONG_CONTEXT");
  require(env.STAGE_HEAD===PINS.head&&env.STAGE_APP_VERSION===PINS.app&&env.STAGE_AUTH_VERSION===PINS.auth,"WRONG_CANDIDATE");
- require(!env.SUPABASE_SERVICE_ROLE_KEY&&!env.QA_REGISTRATION_SERVICE_KEY&&!env.CLOUDFLARE_API_TOKEN&&!env.STAGE_CF_API_TOKEN&&!env.DEBUG&&!env.PWDEBUG,"UNEXPECTED_PRIVILEGED_OR_DEBUG_CONTEXT");
+ require(!env.SUPABASE_SERVICE_ROLE_KEY&&!env.QA_REGISTRATION_SERVICE_KEY&&!env.KLASSE_QA_REGISTRATION_SERVICE_KEY&&!env.CLOUDFLARE_API_TOKEN&&!env.STAGE_CF_API_TOKEN&&!env.DEBUG&&!env.PWDEBUG,"UNEXPECTED_PRIVILEGED_OR_DEBUG_CONTEXT");
  require(env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID&&env.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET,"ACCESS_MISSING");
  return parseExportAccount(env.KLASSE_QA_EXPORT_DP_ACCOUNT_JSON);
 }
@@ -137,6 +137,73 @@ export function verifyMetadata(data){
   require(j.ano_letivo_id===YEAR&&j.tipo==="trimestral"&&j.status==="FAILED"&&typeof j.cancel_requested_at==="string"&&Number.isFinite(Date.parse(j.cancel_requested_at))&&
     j.total_turmas===expected.total&&j.processed===expected.total&&j.success_count===0&&j.failed_count===expected.total&&j.download_url===null,"CANCELLED_METADATA_MISMATCH");
  }
+}
+
+
+// The only permitted business mutation in this proof is the explicitly
+// authorized password renewal of the existing synthetic DP. This function
+// runs in a separate step; its temporary admin key never reaches Chromium.
+export function renewalClaims(jwt,role,now=Date.now()/1000){
+ let c;
+ try{
+  const parts=jwt.split(".");
+  require(parts.length===3,"INVALID_RENEWAL_KEY");
+  c=JSON.parse(Buffer.from(parts[1],"base64url").toString());
+ }catch{throw new QaFailure("INVALID_RENEWAL_KEY");}
+ require(c.role===role&&c.ref==="hjmcxqchhqrjxdwrootk"&&c.exp>now,"WRONG_RENEWAL_KEY_SCOPE");
+}
+export function validateRenewal(env){
+ require(env.GITHUB_REPOSITORY==="moxi-edtech/moxi-edtech"&&env.GITHUB_REF==="refs/heads/main"&&
+  env.GITHUB_EVENT_NAME==="workflow_dispatch"&&env.GITHUB_RUN_ATTEMPT==="1"&&env.KLASSE_CF_TARGET==="homologacao"&&
+  env.CONFIRM_READ_ONLY==="true"&&env.CONFIRM_ACTIVE_VERSIONS==="true"&&env.CONFIRM_DP_RENEWAL==="true","RENEWAL_CONTEXT");
+ require(env.STAGE_HEAD===PINS.head&&env.STAGE_APP_VERSION===PINS.app&&env.STAGE_AUTH_VERSION===PINS.auth&&DB==="https://hjmcxqchhqrjxdwrootk.supabase.co","RENEWAL_CANDIDATE");
+ require(!env.SUPABASE_SERVICE_ROLE_KEY&&!env.CLOUDFLARE_API_TOKEN&&!env.DEBUG&&!env.PWDEBUG,"RENEWAL_PRIVILEGE_CONTEXT");
+ const account=parseExportAccount(env.KLASSE_QA_EXPORT_DP_ACCOUNT_JSON);
+ require(account.password.length>=16,"RENEWAL_PASSWORD_TOO_SHORT");
+ renewalClaims(env.KLASSE_QA_REGISTRATION_SERVICE_KEY,"service_role");
+ renewalClaims(env.QA_PUBLIC_SUPABASE_KEY,"anon");
+ return account;
+}
+export function verifyRenewalUser(user,now=Date.now()){
+ require(user?.id===USER_ID&&user.email===EMAIL&&user.app_metadata?.role===ROLE&&
+  typeof user.email_confirmed_at==="string"&&Number.isFinite(Date.parse(user.email_confirmed_at))&&
+  (!user.banned_until||(Number.isFinite(Date.parse(user.banned_until))&&Date.parse(user.banned_until)<=now))&&
+  user.is_anonymous!==true&&[undefined,false].includes(user.user_metadata?.must_change_password),"RENEWAL_USER_SCOPE");
+}
+export async function renewDP(env,fetcher=fetch){
+ const account=validateRenewal(env),admin=env.KLASSE_QA_REGISTRATION_SERVICE_KEY,anon=env.QA_PUBLIC_SUPABASE_KEY;
+ // No configurable URLs, retries, list/create endpoints, or service key used
+ // for password-grant/user verification. Responses never leave process memory.
+ const adminPath="/auth/v1/admin/users/"+USER_ID;
+ async function request(method,path,key,bearer,body,code,parse=true){
+  let response;
+  try{
+   response=await fetcher(DB+path,{method,headers:{apikey:key,Authorization:"Bearer "+bearer,...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"error",signal:AbortSignal.timeout(45000)});
+  }catch{throw new QaFailure(code+"_TRANSPORT");}
+  require(response.ok,code+"_HTTP_"+response.status);
+  if(!parse)return null;
+  try{return await response.json();}catch{throw new QaFailure(code+"_INVALID_RESPONSE");}
+ }
+ const before=await request("GET",adminPath,admin,admin,null,"RENEWAL_READ");
+ verifyRenewalUser(before);
+ // No password, email, properties or metadata are logged. The dispatch gate
+ // forbids all retries even if a response is lost after this single PUT.
+ console.log("QA_RENEWAL_EXACT_USER_VERIFIED");
+ const updated=await request("PUT",adminPath,admin,admin,{password:account.password},"RENEWAL_UPDATE");
+ verifyRenewalUser(updated);
+ console.log("QA_RENEWAL_PASSWORD_UPDATED_ONCE");
+ const signed=await request("POST","/auth/v1/token?grant_type=password",anon,anon,{email:EMAIL,password:account.password},"RENEWAL_LOGIN");
+ const token=signed?.access_token;
+ let claims;
+ try{const parts=token.split(".");require(parts.length===3,"RENEWAL_SESSION_FORMAT");claims=JSON.parse(Buffer.from(parts[1],"base64url").toString());}catch{throw new QaFailure("RENEWAL_SESSION_FORMAT");}
+ require(claims.iss===DB+"/auth/v1"&&claims.role==="authenticated"&&claims.sub===USER_ID&&claims.email===EMAIL&&claims.app_metadata?.role===ROLE&&claims.exp>Date.now()/1000,"RENEWAL_SESSION_SCOPE");
+ try{
+  verifyRenewalUser(signed.user);
+  verifyRenewalUser(await request("GET","/auth/v1/user",anon,token,null,"RENEWAL_AUTH_USER"));
+ }finally{
+  await request("POST","/auth/v1/logout?scope=local",anon,token,null,"RENEWAL_LOGOUT",false);
+ }
+ console.log("QA_RENEWAL_DIRECT_AUTH_VERIFIED_AND_LOGGED_OUT");
 }
 
 async function prove(){
@@ -210,6 +277,7 @@ async function prove(){
  }finally{await browser.close();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- prove().catch(error=>{console.error("Pauta cancel QA stopped: "+(error instanceof QaFailure?error.code:"UNEXPECTED_QA_FAILURE"));process.exitCode=1;});
+ (process.argv[2]==="--renew" ? renewDP(process.env) : prove()).catch(error=>{console.error("Pauta cancel QA stopped: "+(error instanceof QaFailure?error.code:"UNEXPECTED_QA_FAILURE"));process.exitCode=1;});
 }
+
 

@@ -15,6 +15,10 @@ on:
         description: 'Confirmei app activa 762a9e48-4d8e-4742-ac46-878f3cec5805 e auth 44fe61a1-0aaf-458d-81a8-6bbbb2bda999 na homologação'
         type: boolean
         default: false
+      confirm_dp_renewal:
+        description: 'Renovar uma única vez a senha da conta fictícia DP exacta, já vinculada a Estevão QA'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -33,7 +37,7 @@ jobs:
           node-version: 24.21.0
       - run: node --test scripts/ci/test_homologacao_pauta_cancel.mjs scripts/ci/test_homologacao_qa.mjs
   preflight:
-    if: github.repository == 'moxi-edtech/moxi-edtech' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_read_only && inputs.confirm_active_versions))
+    if: github.repository == 'moxi-edtech/moxi-edtech' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_read_only && inputs.confirm_active_versions && inputs.confirm_dp_renewal))
     needs: contract
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -45,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
-          fetch-depth: 4
+          fetch-depth: 5
           persist-credentials: false
       - name: Verify candidate and trusted main before using QA environment
         env:
@@ -57,6 +61,7 @@ jobs:
           previous_base=af1b1af0731ba31ff9083d659da955351fbc033d
           cancel_base=3726eaf6ab6121d1fe3f05606a6532f719549bcc
           trusted_base=9a140a700faf4f4c75f76d94ba5a66c3e4141385
+          resume_base=f1dc0bb6af29862668f7290588ba7a290c93daf8
           deploy_base=481b6412dcca75996e7c61756cfd0016a8417441
           candidate=599f61520f19fb4e0b15744804e7dec301560d69
           checked_out="$(git rev-parse HEAD)"
@@ -83,13 +88,29 @@ jobs:
           grep -Eq '(^|[[:space:]])Pauta cancel QA stopped: WRONG_QA_ACCOUNT_SCHEMA_DIRECT_KEYS_email_password_UNKNOWN_1$' <<< "$prior_log"
           if grep -Eq '(^|[[:space:]])PASS synthetic DP authenticated in the fixed school$' <<< "$prior_log"; then exit 1; fi
           unset prior_log
+          test "$(git rev-list --count "$trusted_base..$resume_base")" = 1
+          git merge-base --is-ancestor "$trusted_base" "$resume_base"
+          resume_files="$(printf '%s\n' "$initial_files" .github/workflows/cloudflare-qa-pauta-qr.yml scripts/ci/homologacao_pauta_qr.mjs scripts/ci/test_homologacao_pauta_qr.mjs | sort)"
+          test "$(git diff --name-only "$trusted_base" "$resume_base" | sort)" = "$resume_files"
+          prior="$(gh api repos/moxi-edtech/moxi-edtech/actions/runs/52942446736 --jq '[.head_sha,.status,.conclusion]|@tsv')"
+          test "$prior" = "$(printf '%s\tcompleted\tfailure' "$resume_base")"
+          prior_log="$(gh run view 52942446736 --job 163912075846 --repo moxi-edtech/moxi-edtech --log)"
+          grep -Eq '(^|[[:space:]])Pauta cancel QA stopped: BROWSER_LOGIN_FAILED$' <<< "$prior_log"
+          if grep -Eq '(^|[[:space:]])PASS synthetic DP authenticated in the fixed school$' <<< "$prior_log"; then exit 1; fi
+          unset prior_log
           if test "$GITHUB_EVENT_NAME" = pull_request; then
-            test "$EXPECTED_MAIN" = "$trusted_base"
+            test "$EXPECTED_MAIN" = "$resume_base"
           else
-            test "$(git rev-list --count "$trusted_base..$EXPECTED_MAIN")" = 1
-            git merge-base --is-ancestor "$trusted_base" "$EXPECTED_MAIN"
-            expected_files="$(printf '%s\n' "$initial_files" .github/workflows/cloudflare-qa-pauta-qr.yml scripts/ci/homologacao_pauta_qr.mjs scripts/ci/test_homologacao_pauta_qr.mjs | sort)"
-            test "$(git diff --name-only "$trusted_base" "$EXPECTED_MAIN" | sort)" = "$expected_files"
+            test "$(git rev-list --count "$resume_base..$EXPECTED_MAIN")" = 1
+            git merge-base --is-ancestor "$resume_base" "$EXPECTED_MAIN"
+            renew_files="$(printf '%s\n' "$initial_files" .github/workflows/cloudflare-qa-pauta-qr.yml | sort)"
+            test "$(git diff --name-only "$resume_base" "$EXPECTED_MAIN" | sort)" = "$renew_files"
+            test "$GITHUB_RUN_ATTEMPT" = 1
+            # Authorize only a single fresh dispatch after the exact prior
+            # failure. A lost update response is NOT a reason to retry.
+            records="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-qa-pauta-cancel.yml/runs?branch=main&event=workflow_dispatch&per_page=2')"
+            jq -e --argjson current "$GITHUB_RUN_ID" '(.workflow_runs|length==2) and (.workflow_runs[0].id==$current) and (.workflow_runs[1].id==52942446736)' <<< "$records" >/dev/null
+            unset records
           fi
           pr="$(gh api repos/moxi-edtech/moxi-edtech/pulls/982)"
           jq '{state,base_ref:.base.ref,head_sha:.head.sha,head_repo:.head.repo.full_name}' <<< "$pr"
@@ -107,7 +128,7 @@ jobs:
           unset log
           echo 'Cancel QA exact deployed candidate verified; active runtime identity operator-attested'
   stage:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_read_only && inputs.confirm_active_versions
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_read_only && inputs.confirm_active_versions && inputs.confirm_dp_renewal
     needs: [contract, preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -125,6 +146,19 @@ jobs:
         run: |
           npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
           "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Renew only the existing synthetic DP credentials and prove direct Auth
+        env:
+          KLASSE_CF_TARGET: homologacao
+          CONFIRM_READ_ONLY: ${{ inputs.confirm_read_only }}
+          CONFIRM_ACTIVE_VERSIONS: ${{ inputs.confirm_active_versions }}
+          CONFIRM_DP_RENEWAL: ${{ inputs.confirm_dp_renewal }}
+          STAGE_HEAD: '599f61520f19fb4e0b15744804e7dec301560d69'
+          STAGE_APP_VERSION: '762a9e48-4d8e-4742-ac46-878f3cec5805'
+          STAGE_AUTH_VERSION: '44fe61a1-0aaf-458d-81a8-6bbbb2bda999'
+          KLASSE_QA_EXPORT_DP_ACCOUNT_JSON: ${{ secrets.KLASSE_QA_EXPORT_DP_ACCOUNT_JSON }}
+          KLASSE_QA_REGISTRATION_SERVICE_KEY: ${{ secrets.KLASSE_QA_REGISTRATION_SERVICE_KEY }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+        run: node scripts/ci/homologacao_pauta_cancel.mjs --renew
       - name: Certify existing cancelled jobs using the actual signed DP page
         env:
           KLASSE_CF_TARGET: homologacao
@@ -137,4 +171,5 @@ jobs:
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
           KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
         run: node scripts/ci/homologacao_pauta_cancel.mjs
+
 
