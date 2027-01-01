@@ -43,7 +43,7 @@ export function FinanceiroAlerts({ notifications }: { notifications: Notificatio
       {items.map((notif) => (
         <div key={notif.id} className="flex items-center justify-between gap-4 px-5 py-3">
           <div className="flex min-w-0 items-center gap-3">
-            <BellRing aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
+            <BellRing aria-hidden="true" className="h-4 w-4 shrink-0 text-klasse-gold-600 dark:text-klasse-gold-300" />
             <div className="min-w-0">
               <p className="text-sm font-medium text-foreground">{notif.titulo}</p>
               {notif.mensagem && <p className="text-xs text-muted-foreground">{notif.mensagem}</p>}

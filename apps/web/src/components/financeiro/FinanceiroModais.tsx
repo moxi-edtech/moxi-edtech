@@ -25,19 +25,20 @@ const Cobrancas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/co
 const Turmas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/turmas-alunos/page"), { ssr: false, loading: ACarregar });
 const Conciliacao = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/conciliacao/page"), { ssr: false, loading: ACarregar });
 const Taxas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace"), { ssr: false, loading: ACarregar });
-const ResumoMes = dynamic(() => import("@/components/secretaria/RelatorioMensalidadesClient"), { ssr: false, loading: ACarregar });
+const PropinasMes = dynamic(() => import("@/components/financeiro/PropinasPorMes").then((m) => m.PropinasPorMes), { ssr: false, loading: ACarregar });
 const PropinasCorrigir = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/relatorios/reconciliacao-mensalidades/page"), { ssr: false, loading: ACarregar });
 
 const TITULOS: Record<EcraFinanceiro, string> = {
   recebimentos: "Validar comprovativos",
   historico: "Pagamentos",
+  "recebido-no-mes": "Recebido no mês",
   "fecho-diario": "Fecho diário",
   cobrancas: "Cobranças",
   "turmas-alunos": "Turmas e alunos",
   conciliacao: "Conciliação bancária",
   "tabelas-mensalidade": "Taxas e propinas",
   relatorios: "Relatórios",
-  "relatorios/mensal-escolar": "Resumo do mês",
+  "relatorios/mensal-escolar": "Propinas por mês",
   "relatorios/reconciliacao-mensalidades": "Propinas a corrigir",
 };
 
@@ -45,7 +46,9 @@ const TITULOS: Record<EcraFinanceiro, string> = {
 const CORPO = "[&_.klasse-dashboard-breadcrumbs]:hidden [&_h1]:hidden [&_.max-w-6xl]:max-w-none [&_.max-w-6xl]:p-0";
 
 type Guarda = () => boolean | "busy" | "draft" | null;
-type Contexto = { actual: EcraFinanceiro | null; aluno: string | null; abrir: (ecra: EcraFinanceiro) => void; abrirAluno: (id: string) => void };
+type Contexto = { actual: EcraFinanceiro | null; aluno: string | null; abrir: (ecra: EcraFinanceiro, turmaId?: string) => void; abrirAluno: (id: string) => void; mesDasPropinas: { current: MesEscolhido | null } };
+/** Mantém o mês ao voltar de Cobranças para Propinas por mês. */
+export type MesEscolhido = { ano: string; mes: string };
 const ModaisFinanceiros = createContext<Contexto | null>(null);
 
 /** Null fora do painel: aí os mesmos ecrãs continuam a navegar entre páginas. */
@@ -66,10 +69,12 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
   const pathname = usePathname();
   const search = useSearchParams();
   const [pilha, setPilha] = useState<EcraFinanceiro[]>([]);
+  const [turmaACobrar, setTurmaACobrar] = useState<string | null>(null);
   const [aluno, setAluno] = useState(alunoAberto);
   const [aviso, setAviso] = useState<{ tipo: "busy" | "draft"; seguir: () => void } | null>(null);
   const guarda = useRef<Guarda | null>(null);
   const corpo = useRef<HTMLDivElement>(null);
+  const mesDasPropinas = useRef<MesEscolhido | null>(null);
   const actual = pilha[pilha.length - 1] ?? null;
 
   useEffect(() => setAluno(alunoAberto), [alunoAberto]);
@@ -83,7 +88,10 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
     seguir();
   }, []);
 
-  const abrir = useCallback((ecra: EcraFinanceiro) => sair(() => setPilha((antes) => antes[antes.length - 1] === ecra ? antes : [...antes, ecra])), [sair]);
+  const abrir = useCallback((ecra: EcraFinanceiro, turmaId?: string) => sair(() => {
+    if (ecra === "cobrancas") setTurmaACobrar(turmaId ?? null);
+    setPilha((antes) => antes[antes.length - 1] === ecra ? antes : [...antes, ecra]);
+  }), [sair]);
   const voltar = () => sair(() => setPilha((antes) => antes.slice(0, -1)));
   const fechar = useCallback(() => sair(() => { setPilha([]); router.refresh(); }), [router, sair]);
 
@@ -95,7 +103,7 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
     if (id) router.push(destino, { scroll: false }); else router.replace(destino, { scroll: false });
   }, [pathname, router, search]);
 
-  const contexto = useMemo<Contexto>(() => ({ actual, aluno, abrir, abrirAluno: irParaAluno }), [actual, aluno, abrir, irParaAluno]);
+  const contexto = useMemo<Contexto>(() => ({ actual, aluno, abrir, abrirAluno: irParaAluno, mesDasPropinas }), [actual, aluno, abrir, irParaAluno]);
 
   const interceptar = (event: MouseEvent<HTMLElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -140,8 +148,9 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
             )}
             {actual === "recebimentos" && <Fila escolaId={escolaId} closeGuardRef={guarda as { current: (() => boolean) | null }} />}
             {actual === "historico" && <Historico escolaId={escolaId} initialDays="1" />}
+            {actual === "recebido-no-mes" && <Historico escolaId={escolaId} soMes />}
             {actual === "fecho-diario" && <Expediente escolaId={escolaId} portal="financeiro" embedded closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
-            {actual === "cobrancas" && <Cobrancas />}
+            {actual === "cobrancas" && <Cobrancas key={turmaACobrar} turmaInicial={turmaACobrar} />}
             {actual === "turmas-alunos" && <Turmas />}
             {actual === "conciliacao" && <Conciliacao />}
             {actual === "tabelas-mensalidade" && <Taxas escolaId={escolaId} initialSessionId={anoLetivoId} canManageCatalog={podeGerirPrecos} closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
@@ -152,7 +161,7 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
                 ))}
               </div>
             )}
-            {actual === "relatorios/mensal-escolar" && <ResumoMes />}
+            {actual === "relatorios/mensal-escolar" && <PropinasMes escolaId={escolaId} />}
             {actual === "relatorios/reconciliacao-mensalidades" && <PropinasCorrigir />}
           </div>
         </ModalShell>

@@ -3,10 +3,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import { resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { getManualReceivingCount } from "@/features/financeiro/actions";
+import { lerRecebidoNoMes, PAGAMENTOS_CONFIRMADOS } from "@/lib/financeiro/periodo-pagamentos";
 import { canReadCashMovements, expedienteAccess, todayLuanda } from "@/lib/secretaria/expediente";
 import { optionalDashboardRead, readEstadoHoje, readInadimplenciaTop, readPagamentosRecentes } from "@/lib/server/dashboard-reads";
 
-const CONFIRMADOS = ["pago", "concluido", "settled", "liquidado"];
 const PAGINA_CAIXA = 1000;
 const MAXIMO_CAIXA = 5000;
 
@@ -26,7 +26,7 @@ async function readCaixaDia(supabase: SupabaseClient<any>, escolaId: string, dia
   let quantidade = 0;
   for (;;) {
     const { data, error } = await supabase.from("pagamentos").select("id, valor_pago")
-      .eq("escola_id", escolaId).eq("day_key", dia).in("status", CONFIRMADOS)
+      .eq("escola_id", escolaId).eq("day_key", dia).in("status", PAGAMENTOS_CONFIRMADOS)
       .order("id").range(quantidade, quantidade + PAGINA_CAIXA - 1);
     if (error) throw error;
     for (const row of data ?? []) centimos += Math.round(Number(row.valor_pago ?? 0) * 100);
@@ -42,13 +42,6 @@ async function readPorConciliar(supabase: SupabaseClient<any>, escolaId: string)
     .eq("escola_id", escolaId).eq("status", "pendente").eq("tipo", "credito");
   if (error || count === null) throw error ?? new Error("Contagem indisponível");
   return count;
-}
-
-async function readCaixaMes(supabase: SupabaseClient<any>, escolaId: string, mes: string) {
-  const { data, error } = await supabase.from("vw_financeiro_caixa_mes").select("recebido_total")
-    .eq("escola_id", escolaId).eq("mes_ref", mes).maybeSingle();
-  if (error) throw error;
-  return Number(data?.recebido_total ?? 0);
 }
 
 async function readPrevistoMes(supabase: SupabaseClient<any>, escolaId: string, anoLetivoId: string, mes: string) {
@@ -99,7 +92,7 @@ export async function readPainelFinanceiro(supabase: SupabaseClient<any>, escola
     optionalDashboardRead(() => readCaixaDia(supabase, escolaId, dia)),
     optionalDashboardRead(async () => (await getManualReceivingCount(escolaId)).count),
     optionalDashboardRead(() => readPorConciliar(supabase, escolaId)),
-    optionalDashboardRead(() => readCaixaMes(supabase, escolaId, mes)),
+    optionalDashboardRead(async () => (await lerRecebidoNoMes(supabase, escolaId, mes)).total),
     ano ? optionalDashboardRead(() => readPrevistoMes(supabase, escolaId, ano.id, mes)) : null,
     ano ? optionalDashboardRead(() => readDivida(supabase, escolaId, ano.id)) : null,
     optionalDashboardRead(() => readPagamentosDia(supabase, escolaId, dia)),

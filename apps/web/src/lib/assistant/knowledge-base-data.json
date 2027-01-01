@@ -1,7 +1,7 @@
 {
-  "buildTimestamp": "2027-01-01T04:09:11.855Z",
+  "buildTimestamp": "2027-01-01T10:52:18.170Z",
   "documentCount": 33,
-  "chunkCount": 184,
+  "chunkCount": 185,
   "documents": [
     {
       "id": "doc-routes-registry",
@@ -189,7 +189,7 @@
       "sourceType": "doc",
       "sourcePath": "src/lib/assistant/docs/manual-financeiro.md",
       "module": "financeiro",
-      "content": "# Manual Curto do Portal Financeiro\n\nO Portal Financeiro do KLASSE gerencia todas as cobranças de mensalidades (propinas), recebimentos, controle de fluxo de caixa e a cobrança de propinas em atraso.\n\n## 1. Cobranças\n- Acessível em **Financeiro > Cobranças** (rota: `/escola/[schoolId]/financeiro/cobrancas`).\n- Abre nos alunos com propinas em atraso. Também mostra quem está em dia ou por pagar.\n- Permite filtrar por turma, atraso e situação do contacto, e pesquisar por aluno ou encarregado.\n- Em cada aluno pode avisar ou receber. Para avisar vários de uma vez, seleccione-os (até 50) e use **Avisar**.\n- Ao abrir um aluno vê as propinas em atraso, regista contactos e muda a situação (Contactado, Prometeu pagar, Com a Direcção, Resolvido).\n- O assistente de IA pode analisar as cobranças para ajudar a estruturar e sugerir prioridades de cobrança, mas o usuário deve validar as ações antes de enviá-las.\n\n## 2. Registro de Pagamentos\n- Acessível em **Financeiro > Pagamentos** (rota: `/escola/[schoolId]/financeiro/pagamentos`).\n- Selecione o aluno, identifique as parcelas em aberto, selecione a forma de pagamento (Dinheiro, TPA, Transferência Bancária, KWIK) e lance o valor.\n- O sistema bloqueia lançamentos de pagamentos de mensalidades futuras se houver mensalidades anteriores em aberto, garantindo a ordem cronológica.\n- A emissão de recibos oficiais e notas de crédito/débito é realizada e assinada digitalmente de forma automática.\n\n## 3. Planos de Cobrança e Regras de Negócio\n- Não é permitida a exclusão ou alteração de dados financeiros consolidados diretamente por IA.\n- A IA pode atuar sugerindo rascunhos de planos de cobrança amigáveis ou urgentes.\n- Rascunhos devem ser salvos na Central de Ações IA para posterior revisão e ativação pelo administrador financeiro.\n",
+      "content": "# Manual Curto do Portal Financeiro\n\nO Portal Financeiro do KLASSE gerencia todas as cobranças de mensalidades (propinas), recebimentos, controle de fluxo de caixa e a cobrança de propinas em atraso.\n\n## 1. Cobranças\n- Acessível em **Financeiro > Cobranças** (rota: `/escola/[schoolId]/financeiro/cobrancas`).\n- Abre nos alunos com propinas em atraso. Também mostra quem está em dia ou por pagar.\n- Permite filtrar por turma, atraso e situação do contacto, e pesquisar por aluno ou encarregado.\n- Em cada aluno pode avisar ou receber. Para avisar vários de uma vez, seleccione-os (até 50) e use **Avisar**.\n- Ao abrir um aluno vê as propinas em atraso, regista contactos e muda a situação (Contactado, Prometeu pagar, Com a Direcção, Resolvido).\n- O assistente de IA pode analisar as cobranças para ajudar a estruturar e sugerir prioridades de cobrança, mas o usuário deve validar as ações antes de enviá-las.\n\n## Recebido no mês e Propinas por mês\n- No painel do Financeiro, o cartão **Recebido no mês** abre a lista dos pagamentos desse mês: quem pagou, o quê, quanto e como. Pode escolher outro mês, só propinas ou outros pagamentos, e a forma de pagamento. Sem filtros, o total é o do cartão.\n- **Financeiro > Relatórios > Propinas por mês** (rota: `/escola/[schoolId]/financeiro/relatorios/mensal-escolar`) mostra, no mês escolhido, o previsto, o pago e o que está em atraso. As turmas com maior atraso aparecem primeiro.\n- Ao clicar numa turma abre **Cobranças** já filtrada por ela. Pode filtrar por classe e por turmas com ou sem atraso. A impressão e o Excel levam só o que o filtro mostra.\n- O mesmo relatório está nos Relatórios da Secretaria e das Operações.\n\n## 2. Registro de Pagamentos\n- Acessível em **Financeiro > Pagamentos** (rota: `/escola/[schoolId]/financeiro/pagamentos`).\n- Selecione o aluno, identifique as parcelas em aberto, selecione a forma de pagamento (Dinheiro, TPA, Transferência Bancária, KWIK) e lance o valor.\n- O sistema bloqueia lançamentos de pagamentos de mensalidades futuras se houver mensalidades anteriores em aberto, garantindo a ordem cronológica.\n- A emissão de recibos oficiais e notas de crédito/débito é realizada e assinada digitalmente de forma automática.\n\n## 3. Planos de Cobrança e Regras de Negócio\n- Não é permitida a exclusão ou alteração de dados financeiros consolidados diretamente por IA.\n- A IA pode atuar sugerindo rascunhos de planos de cobrança amigáveis ou urgentes.\n- Rascunhos devem ser salvos na Central de Ações IA para posterior revisão e ativação pelo administrador financeiro.\n",
       "status": "active"
     },
     {
@@ -733,10 +733,10 @@
       "schoolId": null,
       "module": "financeiro",
       "chunkIndex": 2,
-      "content": "## 2. Registro de Pagamentos\n- Acessível em **Financeiro > Pagamentos** (rota: `/escola/[schoolId]/financeiro/pagamentos`).\n- Selecione o aluno, identifique as parcelas em aberto, selecione a forma de pagamento (Dinheiro, TPA, Transferência Bancária, KWIK) e lance o valor.\n- O sistema bloqueia lançamentos de pagamentos de mensalidades futuras se houver mensalidades anteriores em aberto, garantindo a ordem cronológica.\n- A emissão de recibos oficiais e notas de crédito/débito é realizada e assinada digitalmente de forma automática.",
+      "content": "## Recebido no mês e Propinas por mês\n- No painel do Financeiro, o cartão **Recebido no mês** abre a lista dos pagamentos desse mês: quem pagou, o quê, quanto e como. Pode escolher outro mês, só propinas ou outros pagamentos, e a forma de pagamento. Sem filtros, o total é o do cartão.\n- **Financeiro > Relatórios > Propinas por mês** (rota: `/escola/[schoolId]/financeiro/relatorios/mensal-escolar`) mostra, no mês escolhido, o previsto, o pago e o que está em atraso. As turmas com maior atraso aparecem primeiro.\n- Ao clicar numa turma abre **Cobranças** já filtrada por ela. Pode filtrar por classe e por turmas com ou sem atraso. A impressão e o Excel levam só o que o filtro mostra.\n- O mesmo relatório está nos Relatórios da Secretaria e das Operações.",
       "metadata": {
         "title": "manual-financeiro.md",
-        "section": "2. Registro de Pagamentos"
+        "section": "Recebido no mês e Propinas por mês"
       }
     },
     {
@@ -745,6 +745,18 @@
       "schoolId": null,
       "module": "financeiro",
       "chunkIndex": 3,
+      "content": "## 2. Registro de Pagamentos\n- Acessível em **Financeiro > Pagamentos** (rota: `/escola/[schoolId]/financeiro/pagamentos`).\n- Selecione o aluno, identifique as parcelas em aberto, selecione a forma de pagamento (Dinheiro, TPA, Transferência Bancária, KWIK) e lance o valor.\n- O sistema bloqueia lançamentos de pagamentos de mensalidades futuras se houver mensalidades anteriores em aberto, garantindo a ordem cronológica.\n- A emissão de recibos oficiais e notas de crédito/débito é realizada e assinada digitalmente de forma automática.",
+      "metadata": {
+        "title": "manual-financeiro.md",
+        "section": "2. Registro de Pagamentos"
+      }
+    },
+    {
+      "id": "doc-file-manual-financeiro-chunk-4",
+      "documentId": "doc-file-manual-financeiro",
+      "schoolId": null,
+      "module": "financeiro",
+      "chunkIndex": 4,
       "content": "## 3. Planos de Cobrança e Regras de Negócio\n- Não é permitida a exclusão ou alteração de dados financeiros consolidados diretamente por IA.\n- A IA pode atuar sugerindo rascunhos de planos de cobrança amigáveis ou urgentes.\n- Rascunhos devem ser salvos na Central de Ações IA para posterior revisão e ativação pelo administrador financeiro.",
       "metadata": {
         "title": "manual-financeiro.md",

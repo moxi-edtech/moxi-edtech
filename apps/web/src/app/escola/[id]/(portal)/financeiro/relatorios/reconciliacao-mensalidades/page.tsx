@@ -182,7 +182,7 @@ export default function ReconciliacaoMensalidadesPage() {
         </div>
       )}
       {loading && <div className="rounded-xl border bg-card p-5 text-muted-foreground">A verificar mensalidades…</div>}
-      {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">{error}</div>}
+      {error && <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-sm text-destructive">{error}</div>}
       {actionMessage && <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">{actionMessage}</div>}
 
       {!loading && !error && (
@@ -190,10 +190,10 @@ export default function ReconciliacaoMensalidadesPage() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border bg-card p-4"><div className="text-xs uppercase text-muted-foreground">Itens com problema</div><div className="mt-1 text-2xl font-bold">{total}</div></div>
             {summary.slice(0, 3).map((row) => (
-              <div key={row.problema} className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
-                <div className="text-xs uppercase text-amber-800">{LABELS[row.problema] ?? row.problema}</div>
-                <div className="mt-1 text-2xl font-bold text-amber-950">{row.total}</div>
-                <div className="text-xs text-amber-800">Saldo associado: {row.saldo.toLocaleString("pt-AO")} Kz</div>
+              <div key={row.problema} className="rounded-xl border border-klasse-gold-200 bg-klasse-gold-50/50 p-4">
+                <div className="text-xs uppercase text-klasse-gold-800">{LABELS[row.problema] ?? row.problema}</div>
+                <div className="mt-1 text-2xl font-bold text-klasse-gold-950">{row.total}</div>
+                <div className="text-xs text-klasse-gold-800">Saldo associado: {row.saldo.toLocaleString("pt-AO")} Kz</div>
               </div>
             ))}
           </div>
@@ -220,9 +220,9 @@ export default function ReconciliacaoMensalidadesPage() {
                     <td className="px-4 py-3 font-medium text-foreground">{item.aluno_nome}</td>
                     <td className="px-4 py-3 text-muted-foreground">{item.data_vencimento ?? "Sem data"}</td>
                     <td className="px-4 py-3 text-muted-foreground">{item.ano_letivo ?? item.mensalidade_ano_letivo ?? "—"} · {item.turma_nome ?? "Sem turma"}</td>
-                    <td className="px-4 py-3"><div className="flex flex-wrap gap-1">{item.problemas.map((problem) => <span key={problem} className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-900">{LABELS[problem] ?? problem}</span>)}</div></td>
+                    <td className="px-4 py-3"><div className="flex flex-wrap gap-1">{item.problemas.map((problem) => <span key={problem} className="rounded-full bg-klasse-gold-100 px-2 py-1 text-xs text-klasse-gold-900">{LABELS[problem] ?? problem}</span>)}</div></td>
                     <td className="px-4 py-3 text-right font-semibold tabular-nums">{Number(item.saldo ?? 0).toLocaleString("pt-AO")} Kz</td>
-                    <td className="px-4 py-3 text-right"><button type="button" onClick={() => openReview(item)} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-emerald hover:text-emerald">Rever</button></td>
+                    <td className="px-4 py-3 text-right"><button type="button" onClick={() => openReview(item)} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-klasse-green hover:text-klasse-green">Rever</button></td>
                   </tr>
                   {reviewing?.mensalidade_id === item.mensalidade_id && (
                     <tr className="border-b bg-muted">
@@ -245,11 +245,11 @@ export default function ReconciliacaoMensalidadesPage() {
                               </select>
                             </label>
                           )}
-                          {candidateError && <p className="text-xs text-rose-700">{candidateError}</p>}
+                          {candidateError && <p className="text-xs text-destructive">{candidateError}</p>}
                           <label className="block text-xs font-semibold text-foreground">Justificativa obrigatória
                             <textarea value={justification} onChange={(event) => setJustification(event.target.value)} rows={3} placeholder="Ex.: confirmado pela pauta/recibo da secretaria…" className="mt-1 w-full rounded-lg border border-border px-3 py-2 text-sm font-normal" />
                           </label>
-                          <div className="flex items-center justify-between gap-3"><p className="text-xs text-muted-foreground">A ação ficará registada no histórico de auditoria.</p><button type="button" onClick={() => void resolveReview()} disabled={submitting || (actionFor(reviewProblem) === "corrigir_vinculo" && !selectedCandidate)} className="rounded-lg bg-emerald px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{submitting ? "A guardar…" : actionFor(reviewProblem) === "justificar" ? "Justificar e fechar" : "Confirmar correcção"}</button></div>
+                          <div className="flex items-center justify-between gap-3"><p className="text-xs text-muted-foreground">A ação ficará registada no histórico de auditoria.</p><button type="button" onClick={() => void resolveReview()} disabled={submitting || (actionFor(reviewProblem) === "corrigir_vinculo" && !selectedCandidate)} className="rounded-lg bg-klasse-green px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{submitting ? "A guardar…" : actionFor(reviewProblem) === "justificar" ? "Justificar e fechar" : "Confirmar correcção"}</button></div>
                         </div>
                       </td>
                     </tr>

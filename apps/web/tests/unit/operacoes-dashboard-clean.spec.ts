@@ -103,8 +103,8 @@ test("operational icon semantics are contextual, not decorative", () => {
   assert.equal(operationalCardTone({ needsAttention: 3 > 0 }), "attention");
   assert.equal(operationalCardTone({ unavailable: true }), "neutral");
   assert.equal(operationalCardTone({ unavailable: true, needsAttention: true }), "neutral");
-  assert.match(operationalCardIconClasses.normal, /bg-emerald\/10 text-emerald/);
-  assert.match(operationalCardIconClasses.attention, /bg-amber\/15 text-amber-700/);
+  assert.match(operationalCardIconClasses.normal, /bg-klasse-green\/10 text-klasse-green/);
+  assert.match(operationalCardIconClasses.attention, /bg-klasse-gold\/15 text-klasse-gold-700/);
   assert.match(operationalCardIconClasses.neutral, /bg-muted text-muted-foreground/);
   const expediente = source("components/secretaria/ExpedienteDashboardCard.tsx");
   assert.match(expediente, /needsAttention=\{\(\(portal==="operacoes"\|\|portal==="financeiro"\) && \(summary\?\.pendingCount\?\?0\)>0\) \|\| \(summary\?\.rejectedCount\?\?0\)>0\}/);

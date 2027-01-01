@@ -1,35 +1,23 @@
-import RelatorioMensalidadesClient from "@/components/secretaria/RelatorioMensalidadesClient";
+import { redirect } from "next/navigation";
+import { PropinasPorMes } from "@/components/financeiro/PropinasPorMes";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
+import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
-import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default async function MensalEscolarSecretariaPage() {
+export default async function PropinasPorMesSecretariaPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
   const s = await supabaseServer();
-  const { data: sess } = await s.auth.getUser();
-  const user = sess?.user;
-  const escolaId = user ? await resolveEscolaIdForUser(s, user.id) : null;
-
-  if (!escolaId) {
-    redirect("/secretaria/relatorios");
-  }
+  const { data } = await s.auth.getUser();
+  const escolaId = data?.user ? await resolveEscolaIdForUser(s, data.user.id, id) : null;
+  if (!escolaId) redirect("/secretaria/relatorios");
 
   return (
-    <div className="space-y-4">
-      <DashboardHeader
-        title="Relatório Mensal Escolar"
-        breadcrumbs={[
-          { label: "Início", href: `/escola/${escolaId}/secretaria` },
-          { label: "Relatórios", href: `/escola/${escolaId}/secretaria/relatorios` },
-          { label: "Mensal Escolar" },
-        ]}
-      />
-      
-      <div className="bg-card rounded-xl shadow-sm border border-border">
-        <RelatorioMensalidadesClient />
-      </div>
+    <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
+      <DashboardHeader title="Propinas por mês" />
+      <PropinasPorMes escolaId={escolaId} />
     </div>
   );
 }

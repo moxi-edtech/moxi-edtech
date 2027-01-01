@@ -27,7 +27,7 @@ const excludedFragments = [
 const darkPanelFiles = new Set([
   "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/fluxos/AcademicFlowSettingsWorkspace.tsx",
   "apps/web/src/app/escola/[id]/(portal)/professores/page.tsx",
-  "apps/web/src/components/secretaria/QuickViewTimeline.tsx",
+  "apps/web/src/components/financeiro/PropinasPorMes.tsx",
   "apps/web/src/components/secretaria/TurmasListClient.tsx",
   "apps/web/src/components/secretaria/AdmissoesRadarClient.tsx",
   "apps/web/src/components/secretaria/FechoCaixaCego.tsx",

@@ -4,6 +4,8 @@ import { requireRoleInSchool } from "@/lib/authz";
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { applyKf2ListInvariants } from "@/lib/kf2";
+import { aplicarFiltroPagamentos, filtrarPeriodoPagamentos, lerFiltroPagamentos, lerRecebidoNoMes, mesDoPeriodo, somarRecebidoFiltrado } from "@/lib/financeiro/periodo-pagamentos";
+import { todayLuanda } from "@/lib/secretaria/expediente";
 import { limparPesquisa, pesquisarPagamentos } from "@/lib/financeiro/pesquisa-pagamentos";
 
 export const dynamic = "force-dynamic";
@@ -54,31 +56,28 @@ export async function GET(req: Request) {
     const alunoId = url.searchParams.get("aluno_id") || "";
     const status = url.searchParams.get("status") || "";
 
-    const since = (() => {
-      if (days === "all") return "1970-01-01";
-      const d = parseInt(days || "30", 10);
-      if (!Number.isFinite(d) || d <= 0) return "1970-01-01";
-      const dt = new Date();
-      dt.setDate(dt.getDate() - d);
-      return dt.toISOString();
-    })();
-
+    const hoje = todayLuanda();
+    const mesPedido = mesDoPeriodo(days, hoje);
+    const filtro = lerFiltroPagamentos(url.searchParams);
     const consultaBase = () => {
       let query = s
         .from("pagamentos")
         .select("id, aluno_id, mensalidade_id, status, valor_pago, metodo, reference, referencia, created_at")
         .eq("escola_id", escolaId)
-        .gte("created_at", since)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(50);
-      query = applyKf2ListInvariants(query, { defaultLimit: 50 });
+      query = aplicarFiltroPagamentos(filtrarPeriodoPagamentos(applyKf2ListInvariants(query, { defaultLimit: 50 }), days, hoje), filtro);
       if (/^[0-9a-fA-F-]{36}$/.test(alunoId)) query = query.eq("aluno_id", alunoId);
       if (status === "realizados") query = query.in("status", ["settled", "concluido", "pago"]);
       return query;
     };
 
-    const { data: pagamentoRows, error } = await pesquisarPagamentos<PagamentoRow>(s, escolaId, q, 50, consultaBase);
+    const [{ data: pagamentoRows, error }, mes] = await Promise.all([
+      pesquisarPagamentos<PagamentoRow>(s, escolaId, q, 50, consultaBase),
+      // O mesmo número do cartão do painel; a lista mostra só os 50 mais recentes.
+      mesPedido ? (filtro.metodo || filtro.tipo ? somarRecebidoFiltrado(s, escolaId, mesPedido, filtro) : lerRecebidoNoMes(s, escolaId, `${mesPedido}-01`)) : undefined,
+    ]);
     if (error) return NextResponse.json({ ok: false, error }, { status: 400 });
 
     const alunoIds = Array.from(
@@ -145,7 +144,7 @@ export async function GET(req: Request) {
         referencia: row.reference ?? row.referencia ?? null,
       };
     });
-    return NextResponse.json({ ok: true, items });
+    return NextResponse.json({ ok: true, items, mes });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
