@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fichaSchema, funcaoDe, podeVerSalarios } from "../../src/lib/financeiro/funcionarios";
+import { ecraDoLink } from "../../src/lib/financeiro/ecras-modais";
+
+const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+const sql = readFileSync(new URL("../../../../supabase/migrations/20280326000872_funcionarios_salario.sql", import.meta.url), "utf8");
+const valida = { escolaId: "escola-x", id: "00000000-0000-4000-8000-000000000001", userId: null, versao: 0, nome: " Guarda Nocturno ", funcao: "", entrada: "2026-01-10", saida: null, salario: { tipo: "mes", valor: "80000.50", desde: "2026-01" } };
+
+test("a ficha só passa com nome, datas e salário reais", () => {
+  const ficha = fichaSchema.parse(valida);
+  assert.equal(ficha.nome, "Guarda Nocturno");
+  assert.equal(ficha.funcao, null);
+  assert.deepEqual(ficha.salario, { tipo: "mes", valor: 80000.5, desde: "2026-01-01" });
+  assert.equal(fichaSchema.safeParse({ ...valida, salario: null }).success, true);
+  for (const errado of [{ nome: "A" }, { entrada: "2026-02-30" }, { saida: "2026-01-09" }, { versao: -1 }, { salario: { ...valida.salario, valor: "0" } }, { salario: { ...valida.salario, valor: "1e9" } }, { salario: { ...valida.salario, desde: "2026-13" } }, { salario: { ...valida.salario, tipo: "dia" } }])
+    assert.equal(fichaSchema.safeParse({ ...valida, ...errado }).success, false, JSON.stringify(errado));
+  assert.equal(fichaSchema.safeParse({ ...valida, nome: "", userId: valida.id }).success, true, "o nome de quem tem conta vem da conta");
+});
+
+test("a função escrita vale mais do que o cargo da conta", () => {
+  assert.equal(funcaoDe({ funcao: "Coordenação", papel: "professor" }), "Coordenação");
+  assert.equal(funcaoDe({ funcao: null, papel: "professor" }), "Professor");
+  assert.equal(funcaoDe({ funcao: null, papel: null }), null);
+});
+
+test("sem resposta da base o cartão não aparece", async () => {
+  const cliente = (resposta: unknown) => ({ rpc: async () => resposta }) as never;
+  assert.equal(await podeVerSalarios(cliente({ data: "ver", error: null }), "e"), true);
+  assert.equal(await podeVerSalarios(cliente({ data: null, error: null }), "e"), false);
+  assert.equal(await podeVerSalarios(cliente({ data: null, error: { code: "PGRST202" } }), "e"), false);
+});
+
+test("os salários só saem pelas funções e nunca entram na auditoria", () => {
+  assert.match(sql, /REVOKE ALL ON public\.escola_funcionarios,public\.escola_funcionario_salarios FROM PUBLIC,anon,authenticated,service_role/);
+  assert.doesNotMatch(sql, /GRANT (SELECT|INSERT|UPDATE|DELETE|ALL)/);
+  for (const linha of sql.split("\n").filter((item) => item.includes("audit_logs"))) assert.match(linha, /'\{\}'::jsonb\)/);
+  for (const rota of ["route.ts"]) {
+    const codigo = src(`app/api/financeiro/funcionarios/${rota}`);
+    assert.match(codigo, /expedienteAccess\(/);
+    assert.match(codigo, /no-store/);
+    assert.doesNotMatch(codigo, /service_role|SERVICE_ROLE|supabaseAdmin|console\./);
+  }
+});
+
+test("o ecrã abre pelo painel, não por um endereço", () => {
+  assert.equal(ecraDoLink("/escola/x/financeiro/salarios"), null);
+});
+
+test("o Financeiro tem acesso por padrão; a Secretaria não", () => {
+  const gere = /IN \(([^)]+)\) THEN 'gere'/.exec(sql)![1]!;
+  assert.match(gere, /'financeiro','secretaria_financeiro','admin_financeiro'/);
+  assert.doesNotMatch(gere, /'secretaria'|'professor'/);
+});

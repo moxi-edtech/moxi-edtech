@@ -28,6 +28,11 @@ function servidor(opcoes = {}) {
   const estado = {
     mensalidades: meses.map(([mes, a, vencimento], i) => ({ id: uuid(100 + i), mes, ano: a, valor: 10000, pago: 0, vencimento, recibo_id: null })),
     pagamentos: [], porChave: new Map(), posts: [], pedidos: [], falharSaldo: false, saidasEnviadas: [],
+    fichas: [],
+    funcionarios: [
+      { id: uuid(911), userId: uuid(912), nome: "Ana Professora", funcao: null, papel: "professor", entrada: "2024-09-01", saida: null, versao: 2, salario: { tipo: "hora", valor: 2500, desde: "2026-09-01" }, historico: [{ tipo: "hora", valor: 2500, desde: "2026-09-01" }, { tipo: "hora", valor: 2000, desde: "2024-09-01" }] },
+      { id: null, userId: uuid(913), nome: "Carlos Secretário", funcao: null, papel: "secretaria", entrada: null, saida: null, versao: 0, salario: null, historico: [] },
+    ],
     saidas: [{ id: uuid(901), dia: new Date().toISOString().slice(0, 10), valor: 75000, motivo: "Conta da luz", metodo: "transfer", temRecibo: false, por: "Tesouraria", anulada: null }], ...opcoes,
   };
   const vencidas = () => estado.mensalidades.filter((m) => m.ano < 2099 && m.pago < m.valor);
@@ -149,6 +154,23 @@ function servidor(opcoes = {}) {
       const saida = estado.saidas.find((item) => item.id === p.split("/")[4]);
       saida.anulada = JSON.parse(req.postData()).motivo;
       return json({ ok: true });
+    }
+    if (p === "/api/financeiro/funcionarios") {
+      if (req.method() === "POST") {
+        const ficha = req.postDataJSON();
+        estado.fichas.push(ficha);
+        if (estado.fichas.length === 1) return json({ ok: false, error: "Não foi possível guardar. Tente novamente." }, 503);
+        const salario = ficha.salario && { ...ficha.salario, valor: Number(ficha.salario.valor), desde: `${ficha.salario.desde}-01` };
+        const antes = estado.funcionarios.find((item) => item.id === ficha.id || (ficha.userId && item.userId === ficha.userId));
+        const nova = { papel: null, historico: [], ...antes, ...ficha, nome: ficha.nome || antes.nome, funcao: ficha.funcao || null, versao: ficha.versao + 1, salario: salario ?? antes?.salario ?? null };
+        nova.historico = salario ? [salario, ...nova.historico] : nova.historico;
+        estado.funcionarios = [...estado.funcionarios.filter((item) => item !== antes), nova].sort((x, y) => x.nome.localeCompare(y.nome));
+        return json({ ok: true });
+      }
+      const q = new URL(req.url()).searchParams;
+      const linhas = estado.funcionarios.filter((item) => item.nome.toLowerCase().includes(q.get("q").toLowerCase()) && (q.get("filtro") === "por_definir" ? !item.salario : q.get("filtro") !== "sairam"));
+      return json({ ok: true, gere: true, encontrados: linhas.length, pessoas: estado.funcionarios.length, porDefinir: estado.funcionarios.filter((item) => !item.salario).length,
+        porHora: estado.funcionarios.filter((item) => item.salario?.tipo === "hora").length, porMes: estado.funcionarios.reduce((total, item) => total + (item.salario?.tipo === "mes" ? item.salario.valor : 0), 0), linhas });
     }
     if (p === "/api/financeiro/saidas") {
       const saiu = estado.saidas.filter((item) => !item.anulada).reduce((total, item) => total + item.valor, 0);
@@ -1256,6 +1278,45 @@ const cenarios = {
     await modal.getByText("Anulada: Lançada duas vezes").waitFor();
     await modal.getByText(/1.245.000,00 Kz/).waitFor();
     await ui.foto("52-saida-anulada");
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+    await ui.fechar();
+  },
+
+  async "Painel: funcionários e salários"(v) {
+    const ui = await abrir("painel", v);
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: /^Salários/ }).click();
+    const modal = page.getByRole("dialog", { name: "Funcionários e salários" });
+    await modal.getByText("Ana Professora").waitFor();
+    await modal.getByText("Mais 1 pago à hora").waitFor();
+    await ui.foto("53-salarios");
+    await modal.getByRole("button", { name: "Editar Carlos Secretário" }).click();
+    assert.equal(await modal.getByLabel("Nome").count(), 0, "o nome de quem tem conta não se escreve");
+    await modal.getByLabel("Salário (Kz)").fill("150000");
+    await page.keyboard.press("Escape");
+    await modal.getByText("Há alterações por guardar.").waitFor();
+    await modal.getByRole("button", { name: "Continuar" }).click();
+    await ui.foto("54-definir-salario");
+    await modal.getByRole("button", { name: "Guardar", exact: true }).click();
+    await modal.getByRole("alert").waitFor();
+    assert.equal(await modal.getByLabel("Salário (Kz)").inputValue(), "150000", "o erro não apaga o que foi escrito");
+    await modal.getByRole("button", { name: "Guardar", exact: true }).click();
+    await modal.getByText("Guardado.").waitFor();
+    assert.equal(srv.fichas[0].id, srv.fichas[1].id, "repetir é a mesma ficha");
+    await modal.getByText(/150.000,00 Kz por mês/).waitFor();
+    await modal.getByRole("button", { name: "Novo funcionário" }).click();
+    await modal.getByLabel("Nome").fill("Zito Guarda");
+    await modal.getByLabel("Função").fill("Guarda");
+    await modal.getByRole("button", { name: "Guardar", exact: true }).click();
+    await modal.getByText("Zito Guarda").waitFor();
+    assert.equal(srv.fichas.at(-1).salario, null, "sem valor não há salário");
+    await modal.getByRole("button", { name: "Editar Ana Professora" }).click();
+    await modal.getByRole("list", { name: "Salários registados" }).waitFor();
+    await ui.foto("55-ficha-com-historico");
+    await modal.getByRole("button", { name: "Cancelar" }).click();
+    await modal.getByLabel("Procurar funcionário").fill("zito");
+    await modal.getByText("Ana Professora").waitFor({ state: "detached" });
     await page.keyboard.press("Escape");
     await modal.waitFor({ state: "detached" });
     await ui.fechar();

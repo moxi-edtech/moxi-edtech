@@ -2,26 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject } from "react";
 import { Paperclip, Plus } from "lucide-react";
+import { CAMPO, dataCurta, erroDe, hoje, kz, lerResposta } from "@/components/financeiro/formulario";
 import { Button } from "@/components/ui/Button";
 import { nomeDoMes, ultimosMeses } from "@/lib/financeiro/propinas-mes";
 import { prepareProofFile } from "@/lib/financeiro/proof-client";
 import { METODOS_SAIDA, saldoDoMes, type SaidasDoMes } from "@/lib/financeiro/saidas";
-import { SCHOOL_TIME_ZONE } from "@/lib/formatters";
 
 type Guarda = MutableRefObject<(() => "busy" | "draft" | null) | null>;
 type Props = { escolaId: string; registarJa?: boolean; closeGuardRef?: Guarda };
-
-const CAMPO = "h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-klasse-gold disabled:opacity-60";
-const hoje = () => new Intl.DateTimeFormat("sv-SE", { timeZone: SCHOOL_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-const kz = (valor: number) => `${new Intl.NumberFormat("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(valor)} Kz`;
-const dataCurta = (dia: string) => dia.split("-").reverse().join("/");
-const erroDe = (erro: unknown, alternativa: string) => erro instanceof Error && erro.message ? erro.message : alternativa;
-
-async function lerResposta(resposta: Response, alternativa: string) {
-  const corpo = await resposta.json().catch(() => null);
-  if (!resposta.ok || !corpo?.ok) throw new Error(corpo?.error ?? alternativa);
-  return corpo;
-}
 
 /** Registar e consultar o dinheiro que sai. O que sai do caixa desconta-se sozinho no fecho diário. */
 export function Saidas({ escolaId, registarJa = false, closeGuardRef }: Props) {
