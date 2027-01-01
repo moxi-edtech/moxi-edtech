@@ -42,19 +42,20 @@ export function SchoolWhatsAppSettings({ school }: { school: string }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const revision = useRef<string | null>(null);
   const [manual, setManual] = useState<SchoolNotificationProvider | null>(null);
   const locked = useRef(false);
   useEffect(() => {
     let active = true;
     void (async () => {
       try {
-        const { data, error } = await db.from("school_notification_providers").select("school_id,provider_type,display_name,status,daily_limit,monthly_limit,session_name,config,id").eq("school_id", school);
+        const { data, error } = await db.from("school_notification_providers").select("school_id,provider_type,display_name,status,daily_limit,monthly_limit,session_name,config,id,updated_at").eq("school_id", school);
         if (error || !data) throw new Error("Não foi possível consultar os canais.");
         const providers = data as unknown as SchoolNotificationProvider[];
         if (providers.some(row => row.school_id !== school)) throw new Error("Escola inválida.");
         const provider = providers.find(row => row.provider_type === "whatsapp_waha");
         const initial: Waha = { displayName: provider?.display_name ?? "WhatsApp automático", status: provider?.status ?? "disabled", dailyLimit: provider?.daily_limit ?? 50, monthlyLimit: provider?.monthly_limit ?? 500, sessionName: provider?.session_name ?? ("klasse_school_"+school.replace(/-/g,"").toLowerCase()), fallbackPhone: provider?.config?.fallback_phone ?? "" };
-        if (active) { setSaved(initial); setDraft(initial); setManual(providers.find(row => row.provider_type === "whatsapp_manual") ?? null); }
+        if (active) { revision.current = data.find(row => row.provider_type === "whatsapp_waha")?.updated_at ?? null; setSaved(initial); setDraft(initial); setManual(providers.find(row => row.provider_type === "whatsapp_manual") ?? null); }
       } catch (e) { if (active) setError(message(e)); }
     })();
     return () => { active = false; };
@@ -65,9 +66,10 @@ export function SchoolWhatsAppSettings({ school }: { school: string }) {
     if (!draft || !dirty || locked.current) return;
     locked.current = true; setBusy(true); setError(""); setNotice("");
     try {
-      const res = await fetch(`/api/super-admin/escolas/${school}/providers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ providerType: "whatsapp_waha", ...draft }) });
+      const res = await fetch(`/api/super-admin/escolas/${school}/providers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ providerType: "whatsapp_waha", displayName: draft.displayName, dailyLimit: draft.dailyLimit, monthlyLimit: draft.monthlyLimit, fallbackPhone: draft.fallbackPhone, expected: revision.current }) });
       const result = await res.json();
       if (!res.ok || !result.ok) throw new Error(result.error || "Não foi possível guardar.");
+      revision.current = result.revision;
       setSaved(draft); setNotice("Configuração guardada.");
     } catch(e) { setError(message(e)); }
     finally { locked.current = false; setBusy(false); }
@@ -81,10 +83,10 @@ export function SchoolWhatsAppSettings({ school }: { school: string }) {
       <p className="text-sm text-muted-foreground">WhatsApp automático · ligação experimental</p>
       <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm">Nome<input className={field} maxLength={120} value={draft.displayName} onChange={e=>setDraft({...draft,displayName:e.target.value})}/></label>
-        <label className="space-y-1 text-sm">Estado registado<select className={field} value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value as Waha["status"]})}>{Object.entries(wahaLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+        <p className="text-sm">Estado da ligação · {wahaLabels[draft.status]}</p>
         <label className="space-y-1 text-sm">Limite diário<input className={field} type="number" min={0} max={500} value={draft.dailyLimit} onChange={e=>setDraft({...draft,dailyLimit:Number(e.target.value)})}/></label>
         <label className="space-y-1 text-sm">Limite mensal<input className={field} type="number" min={0} max={5000} value={draft.monthlyLimit} onChange={e=>setDraft({...draft,monthlyLimit:Number(e.target.value)})}/></label>
-        <label className="space-y-1 text-sm">Ligação<input className={field} maxLength={120} value={draft.sessionName} onChange={e=>setDraft({...draft,sessionName:e.target.value})}/></label>
+        <p className="text-sm">Sessão · {draft.sessionName}</p>
         <label className="space-y-1 text-sm">Telefone alternativo<input className={field} type="tel" maxLength={40} value={draft.fallbackPhone} onChange={e=>setDraft({...draft,fallbackPhone:e.target.value})}/></label>
       </fieldset>
       <Button disabled={!dirty || busy || !draft.displayName.trim() || !Number.isInteger(draft.dailyLimit) || draft.dailyLimit<0 || draft.dailyLimit>500 || !Number.isInteger(draft.monthlyLimit) || draft.monthlyLimit<0 || draft.monthlyLimit>5000} onClick={()=>void save()}>{busy?"A guardar…":"Guardar"}</Button>
@@ -142,5 +144,34 @@ export function SchoolAiSettings({ school }: { school: string }) {
       </fieldset>
       <Button disabled={!dirty||busy||!Number.isInteger(draft.daily_limit)||draft.daily_limit<0||!Number.isInteger(draft.monthly_limit)||draft.monthly_limit<0} onClick={()=>void save()}>{busy?"A guardar…":"Guardar"}</Button>
     </>}
+  </section>;
+}
+
+
+export function InstitutionalEmailSettings() {
+  const [data,setData]=useState<{provider:string;configured:boolean;from:string|null}|null>(null);
+  const [error,setError]=useState("");
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    void(async()=>{
+      try{
+        const res=await fetch("/api/super-admin/mailer/settings",{cache:"no-store",signal:controller.signal});
+        const result=await res.json();
+        if(!res.ok||!result.ok)throw new Error("Não foi possível consultar o e-mail.");
+        if(!controller.signal.aborted)setData(result.data);
+      }catch(e){if(!controller.signal.aborted)setError(message(e));}
+    })();
+    return()=>controller.abort();
+  },[attempt]);
+  return <section className={card}>
+    <h2 className="text-base font-semibold">E-mail institucional</h2>
+    {error&&<p role="alert" className="text-sm text-destructive">{error} <button type="button" className="underline" onClick={()=>{setError("");setAttempt(v=>v+1);}}>Tentar novamente</button></p>}
+    {!data&&!error&&<p role="status">A consultar…</p>}
+    {data&&<dl className="grid gap-3 text-sm sm:grid-cols-2">
+      <div><dt className="text-muted-foreground">Fornecedor</dt><dd>{data.provider}</dd></div>
+      <div><dt className="text-muted-foreground">Estado</dt><dd>{data.configured?"Configurado por padrão":"Por configurar"}</dd></div>
+      {data.from&&<div className="sm:col-span-2"><dt className="text-muted-foreground">Remetente</dt><dd>{data.from}</dd></div>}
+    </dl>}
   </section>;
 }

@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
@@ -8,12 +7,6 @@ import type { DBWithRPC } from "@/types/supabase-augment";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-const payloadSchema = z.object({
-  displayName: z.string().trim().min(1).max(120),
-  status: z.enum(["disabled", "pending_qr", "connected", "disconnected", "error"]),
-  fallbackPhone: z.string().trim().max(40).optional().nullable(),
-});
 
 const withNoStore = (response: NextResponse, start?: number) => {
   response.headers.set("Cache-Control", "no-store");
@@ -124,84 +117,6 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
       }),
       start
     );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return withNoStore(NextResponse.json({ ok: false, error: message }, { status: 500 }), start);
-  }
-}
-
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const start = Date.now();
-  try {
-    const { id: requestedEscolaId } = await params;
-    const supabase = await supabaseServerTyped<DBWithRPC>();
-    const auth = await authorize(requestedEscolaId, supabase);
-    if (auth.error || !auth.escolaId) {
-      return withNoStore(NextResponse.json({ ok: false, error: auth.error }, { status: auth.status }), start);
-    }
-
-    const parsed = payloadSchema.safeParse(await request.json());
-    if (!parsed.success) {
-      return withNoStore(NextResponse.json({ ok: false, error: "Payload inválido." }, { status: 400 }), start);
-    }
-
-    const admin = supabaseServerRole<DBWithRPC>();
-    const planFlags = await loadPlanFlags(admin, auth.escolaId);
-    if (!planFlags?.app_whatsapp_auto) {
-      return withNoStore(
-        NextResponse.json({ ok: false, error: "O plano atual não libera WhatsApp automático." }, { status: 403 }),
-        start
-      );
-    }
-
-    const { displayName, status, fallbackPhone } = parsed.data;
-    const { data: existing, error: existingError } = await admin
-      .from("school_notification_providers")
-      .select("id, daily_limit, monthly_limit, session_name, config")
-      .eq("school_id", auth.escolaId)
-      .eq("provider_type", "whatsapp_waha")
-      .maybeSingle();
-
-    if (existingError) {
-      return withNoStore(
-        NextResponse.json({ ok: false, error: existingError.message || "Falha ao carregar configuração actual." }, { status: 500 }),
-        start
-      );
-    }
-
-    const config =
-      existing?.config && typeof existing.config === "object"
-        ? { ...(existing.config as Record<string, unknown>), fallback_phone: fallbackPhone || null }
-        : { fallback_phone: fallbackPhone || null };
-
-    const payload = {
-      school_id: auth.escolaId,
-      provider_type: "whatsapp_waha" as const,
-      display_name: displayName,
-      status,
-      daily_limit: existing?.daily_limit ?? 50,
-      monthly_limit: existing?.monthly_limit ?? 500,
-      session_name:
-        existing?.session_name ||
-        `klasse_school_${auth.escolaId.replace(/-/g, "").toLowerCase()}`,
-      config,
-      updated_at: new Date().toISOString(),
-    };
-
-    const { data, error } = await admin
-      .from("school_notification_providers")
-      .upsert(payload, { onConflict: "school_id,provider_type" })
-      .select("id, school_id, provider_type, display_name, status, daily_limit, monthly_limit, session_name, config, created_at, updated_at")
-      .single();
-
-    if (error) {
-      return withNoStore(
-        NextResponse.json({ ok: false, error: error.message || "Falha ao guardar configuração WAHA." }, { status: 500 }),
-        start
-      );
-    }
-
-    return withNoStore(NextResponse.json({ ok: true, data }), start);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return withNoStore(NextResponse.json({ ok: false, error: message }, { status: 500 }), start);

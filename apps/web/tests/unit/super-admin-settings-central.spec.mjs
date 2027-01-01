@@ -79,3 +79,27 @@ test("first institutional profile is intentional; a failed read is not an empty 
  assert.match(profile,/setSavedProfile\(confirmedProfile\)/);
  assert.match(profile,/Tentar novamente/);
 });
+
+test("provider API setup is central, write-only and isolated from activation",()=>{
+ const page=read("app/super-admin/configuracoes/page.tsx");
+ const ui=read("components/super-admin/health/FiscalApiConfiguration.tsx");
+ const route=read("app/api/super-admin/fiscal/configuracao/route.ts");
+ assert.match(page,/<FiscalApiConfiguration school=\{school\}/);
+ assert.match(ui,/type="password"/);
+ assert.match(ui,/useWorkspaceGuard\("fiscal-api-configuration",saving,editing\)/);
+ assert.match(route,/requireSuperAdminRoute/);
+ assert.match(route,/p_sealed_key:sealed/);
+ assert.doesNotMatch(route,/p_api_key|p_secret|fetch\(/);
+ assert.doesNotMatch(route,/activate|fiscal_provider_admin_command_sandbox/);
+});
+
+test("institutional email uses the existing Resend configuration without a second switch",()=>{
+ const page=read("app/super-admin/configuracoes/page.tsx");
+ const ui=read("components/super-admin/settings/SchoolServiceSettings.tsx");
+ const route=read("app/api/super-admin/mailer/settings/route.ts");
+ assert.match(page,/id:"email",name:"E-mail",icon:Mail,scope:"global"/);
+ assert.match(ui,/fetch\("\/api\/super-admin\/mailer\/settings"/);
+ assert.match(route,/requireSuperAdminRoute/);
+ assert.match(route,/getInstitutionalEmailSettings\(\)/);
+ assert.doesNotMatch(route,/export async function (POST|PUT|PATCH|DELETE)|sendMail\(|RESEND_API_KEY/);
+});
