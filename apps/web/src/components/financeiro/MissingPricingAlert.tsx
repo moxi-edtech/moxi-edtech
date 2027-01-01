@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronRight } from "lucide-react";
 import { FinancialPortalLink as Link } from "@/components/layout/FinancialPortalLink";
 import { buildPortalHref, getEscolaParamFromPath } from "@/lib/navigation";
@@ -44,13 +44,19 @@ export function MissingPricingAlert({
   const [unavailable, setUnavailable] = useState(false);
   const [items, setItems] = useState<MissingItem[] | null>(initialItems ?? null);
   const deferralScope = host?.deferralScope ?? null;
+  const loadedScope = useRef<string | null>(null);
   const initialItemsProvided = initialItems !== undefined;
 
   useEffect(() => {
     setActionError(false);
     setUnavailable(false);
-    setIsVisible(true);
-    setItems(null);
+    // Ao guardar um preço o aviso mantém-se até chegar a nova leitura, para a página não saltar.
+    const scope = `${escolaId}:${anoLetivo}:${epoch}`;
+    if (loadedScope.current !== scope) {
+      loadedScope.current = scope;
+      setIsVisible(true);
+      setItems(null);
+    }
     if (!escolaId || !anoLetivo) return;
     if (initialItemsProvided) {
       setItems(initialItems ?? []);
