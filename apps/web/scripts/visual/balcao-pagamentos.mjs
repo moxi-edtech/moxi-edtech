@@ -138,6 +138,8 @@ function servidor(opcoes = {}) {
         turma(11, "7.ª A", 7, aplicada ? "correction" : "current"), turma(12, "7.ª B", 7, "individual"), turma(13, "8.ª A", 8, "correction"), turma(14, "9.ª A", 9, "correction"), turma(15, "7.ª C", 7, "course_denied", "Outro Curso"),
       ] });
     }
+    if (p === "/api/financeiro/cobrancas/resumo") return json({ ok: false }, 500);
+    if (p === "/api/financeiro/radar") return devedores(estado, url, json);
     if (p.startsWith("/api/secretaria/admissoes/")) {
       estado.candidatos ??= [["Ana Teste", "submetida"], ["Beto Teste", "submetida"]].map(([nome_candidato, status], i) => ({ id: uuid(601 + i), escola_id: escola, nome_candidato, status, created_at: "2026-12-20T10:00:00Z", updated_at: "2026-12-20T10:00:00Z", dados_candidato: {}, pendencias_historico: [] }));
       estado.rascunhos ??= [{ id: uuid(701), nome_candidato: "Rascunho Um", status: "rascunho" }, { id: uuid(702), nome_candidato: "Rascunho Dois", status: "rascunho" }];
@@ -179,6 +181,19 @@ function servidor(opcoes = {}) {
     return json({ ok: false, error: "Não simulado" }, 404);
   };
   return estado;
+}
+
+/** 120 alunos em atraso, em páginas de 50: o 120.º só aparece por pesquisa ou depois de «Ver mais». */
+function devedores(estado, url, json) {
+  const q = (url.searchParams.get("q") ?? "").toLowerCase();
+  const inicio = Number(url.searchParams.get("inicio") ?? 0);
+  if ((q || inicio) && estado.falharPesquisa) return json({ ok: false }, 500);
+  const todos = Array.from({ length: 120 }, (_, i) => ({
+    aluno_id: uuid(1000 + i), nome_aluno: `Devedor ${String(i + 1).padStart(3, "0")}`, responsavel: `Encarregado ${i + 1}`, telefone: "923000000", nome_turma: "7.ª A",
+    valor_em_atraso: 50000 - i * 100, dias_em_atraso: 40, status_risco: "critico", mensalidades: [], score_prioridade: 50,
+  })).filter((d) => !q || `${d.nome_aluno} ${d.responsavel}`.toLowerCase().includes(q));
+  const items = todos.slice(inicio, inicio + 50);
+  return json({ ok: true, items, total_alunos: todos.length, proximo: inicio + 50 < todos.length ? inicio + 50 : null });
 }
 
 /** Extracto sintético com estado: 26 entradas e 1 saída, para haver segunda página. */
@@ -969,6 +984,33 @@ const cenarios = {
     await ui.foto("28-conciliacao-repetidos");
     await page.getByRole("button", { name: "É novo" }).click();
     await page.getByText("Nenhum movimento marcado como repetido.").waitFor();
+    await ui.fechar();
+  },
+
+  async "Avisos de cobrança: chegam a todos os alunos em atraso"(v) {
+    const ui = await abrir("cobrancas", v, { falharPesquisa: true });
+    const { page, srv } = ui;
+    const pesquisa = page.getByRole("searchbox");
+    const linha = (nome) => page.getByRole("row", { name: new RegExp(nome) });
+    await page.getByText("50 de 120 alunos em atraso").waitFor();
+    await page.getByRole("checkbox", { name: "Seleccionar Devedor 001" }).check();
+    await ui.foto("29-cobrancas");
+    await pesquisa.fill("Devedor 120");
+    await page.getByText("Não foi possível pesquisar. Tente novamente.").waitFor();
+    srv.falharPesquisa = false;
+    await pesquisa.fill("Encarregado 120");
+    await linha("Devedor 120").waitFor();
+    await ui.foto("30-cobrancas-pesquisa");
+    await pesquisa.fill("Ninguém");
+    await page.getByText("Nenhum aluno encontrado.").waitFor();
+    await pesquisa.fill("");
+    await page.getByText("1 aluno seleccionado").waitFor();
+    await page.getByRole("button", { name: "Ver mais" }).click();
+    await page.getByText("100 de 120 alunos em atraso").waitFor();
+    await page.getByRole("button", { name: "Ver mais" }).click();
+    await page.getByText("120 alunos em atraso", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("checkbox", { name: /^Seleccionar Devedor/ }).count(), 120, "todos uma vez, sem repetidos");
+    assert.equal(await page.getByRole("button", { name: "Ver mais" }).count(), 0);
     await ui.fechar();
   },
 

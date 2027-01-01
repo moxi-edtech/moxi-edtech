@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { BarChart3, Check, ChevronDown, Clock3, Loader2, MessageSquare, Phone, Search } from "lucide-react";
 import { ModalShell } from "@/components/ui/ModalShell";
@@ -135,6 +135,29 @@ function humanizeEventBody(ev: CaseEvent) {
   return "Registo guardado.";
 }
 
+const paraEntrada = (row: RadarRowFromApi): RadarEntry => ({
+  id: row.aluno_id,
+  aluno_id: row.aluno_id,
+  smsTarget: row.smsTarget,
+  mensalidade_id: row.mensalidade_id ?? null,
+  nome_aluno: row.nome_aluno,
+  numero_matricula: row.numero_matricula ?? null,
+  responsavel: row.responsavel ?? "—",
+  telefone: row.telefone ?? "",
+  turma: row.nome_turma ? formatTurmaDisplayName({ turma_nome: row.nome_turma }) : "—",
+  dias_atraso: row.dias_em_atraso ?? 0,
+  valor_divida: Number(
+    row.valor_em_atraso ?? row.valor_previsto ?? 0
+  ),
+  status: row.status_risco,
+  ultimo_contato: null,
+  ultimo_contato_data: undefined,
+  mensalidades: row.mensalidades ?? [],
+  case_status: row.case_status ?? "novo",
+  case_owner_user_id: row.case_owner_user_id ?? null,
+  score_prioridade: Number(row.score_prioridade ?? 0),
+});
+
 export default function RadarInadimplenciaActive({
   onSelectionChange,
   disableActions = false,
@@ -152,6 +175,10 @@ export default function RadarInadimplenciaActive({
   const [loading, setLoading] = useState(true);
   const [falhou, setFalhou] = useState(false);
   const [tentativa, setTentativa] = useState(0);
+  const [total, setTotal] = useState<number | null>(null);
+  const [proximo, setProximo] = useState<number | null>(null);
+  const [aBuscar, setABuscar] = useState(false);
+  const [pesquisaFalhou, setPesquisaFalhou] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [filtroTexto, setFiltroTexto] = useState("");
@@ -178,6 +205,8 @@ export default function RadarInadimplenciaActive({
     setRascunhos([]);
     setResolvedYear(null);
     setFalhou(false);
+    setTotal(null);
+    setProximo(null);
     setReportAvailable(false);
     setSelectedIds(new Set());
     const fetchDados = async () => {
@@ -204,29 +233,9 @@ export default function RadarInadimplenciaActive({
           const json = await radarRes.json();
           setResolvedYear(json?.context?.mode === "CURRENT" ? json.context.anoLetivoId : null);
           const rows: RadarRowFromApi[] = json.items ?? json.data ?? [];
-          const mapped: RadarEntry[] = rows.map((row) => ({
-            id: row.aluno_id,
-            aluno_id: row.aluno_id,
-            smsTarget: row.smsTarget,
-            mensalidade_id: row.mensalidade_id ?? null,
-            nome_aluno: row.nome_aluno,
-            numero_matricula: row.numero_matricula ?? null,
-            responsavel: row.responsavel ?? "—",
-            telefone: row.telefone ?? "",
-            turma: row.nome_turma ? formatTurmaDisplayName({ turma_nome: row.nome_turma }) : "—",
-            dias_atraso: row.dias_em_atraso ?? 0,
-            valor_divida: Number(
-              row.valor_em_atraso ?? row.valor_previsto ?? 0
-            ),
-            status: row.status_risco,
-            ultimo_contato: null,
-            ultimo_contato_data: undefined,
-            mensalidades: row.mensalidades ?? [],
-            case_status: row.case_status ?? "novo",
-            case_owner_user_id: row.case_owner_user_id ?? null,
-            score_prioridade: Number(row.score_prioridade ?? 0),
-          }));
-          setDados(mapped);
+          setDados(rows.map(paraEntrada));
+          setTotal(json.total_alunos ?? null);
+          setProximo(json.proximo ?? null);
         }
 
         if (cobrancasRes?.ok) {
@@ -255,6 +264,53 @@ export default function RadarInadimplenciaActive({
 
     fetchDados();
   }, [academicYearId, schoolId, tentativa]);
+
+  // Mais alunos juntam-se aos que já estão à vista: a selecção e o que foi alterado mantêm-se.
+  const ambito = `${schoolId}:${academicYearId}:${tentativa}`;
+  const ambitoActual = useRef(ambito);
+  ambitoActual.current = ambito;
+  const buscarMais = async (extra: Record<string, string>, signal?: AbortSignal) => {
+    const params = new URLSearchParams(extra);
+    if (academicYearId) params.set("ano_letivo_id", academicYearId);
+    if (schoolId) params.set("escola_id", schoolId);
+    const res = await fetch(`/api/financeiro/radar?${params}`, { cache: "no-store", signal });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) throw new Error("Não foi possível carregar mais alunos.");
+    signal?.throwIfAborted();
+    if (ambitoActual.current !== ambito) return null;
+    const novos = (json.items as RadarRowFromApi[]).map(paraEntrada);
+    setDados((prev) => [...prev, ...novos.filter((novo) => !prev.some((d) => d.id === novo.id))]);
+    return json.proximo as number | null;
+  };
+
+  const verMais = async () => {
+    if (proximo === null) return;
+    setABuscar(true);
+    try {
+      const seguinte = await buscarMais({ inicio: String(proximo) });
+      if (ambitoActual.current === ambito) setProximo(seguinte);
+    } catch {
+      error("Não foi possível carregar mais alunos", "Tente novamente.");
+    } finally {
+      setABuscar(false);
+    }
+  };
+
+  const termo = filtroTexto.trim();
+  const pesquisaEmTodos = proximo !== null && termo.length >= 2;
+  useEffect(() => {
+    setPesquisaFalhou(false);
+    if (!pesquisaEmTodos) return;
+    const controller = new AbortController();
+    setABuscar(true);
+    const espera = setTimeout(() => {
+      buscarMais({ q: termo }, controller.signal)
+        .catch(() => { if (!controller.signal.aborted) setPesquisaFalhou(true); })
+        .finally(() => { if (!controller.signal.aborted) setABuscar(false); });
+    }, 300);
+    return () => { controller.abort(); clearTimeout(espera); setABuscar(false); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só o texto e o âmbito repetem a pesquisa
+  }, [termo, pesquisaEmTodos, academicYearId, schoolId, tentativa]);
 
   useEffect(() => {
     if (!onSelectionChange) return;
@@ -294,8 +350,8 @@ export default function RadarInadimplenciaActive({
 
   const dadosFiltrados = dados.filter((d) => {
     const textoOk =
-      d.nome_aluno.toLowerCase().includes(filtroTexto.toLowerCase()) ||
-      d.responsavel.toLowerCase().includes(filtroTexto.toLowerCase());
+      d.nome_aluno.toLowerCase().includes(termo.toLowerCase()) ||
+      d.responsavel.toLowerCase().includes(termo.toLowerCase());
     const statusOpOk =
       filtroStatusOperacional === "todos" || d.case_status === filtroStatusOperacional;
     const riscoOk = filtroRisco === "todos" || d.status === filtroRisco;
@@ -474,7 +530,7 @@ export default function RadarInadimplenciaActive({
                   <button type="button" onClick={() => setTentativa((n) => n + 1)} className="mt-3 h-10 rounded-xl border border-border px-4 font-medium text-foreground hover:bg-muted">Tentar novamente</button>
                 </td></tr>
               ) : dadosFiltrados.length === 0 ? (
-                <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">{dados.length === 0 ? "Sem alunos em atraso." : "Nenhum aluno encontrado."}</td></tr>
+                <tr><td colSpan={5} className="p-8 text-center text-muted-foreground">{dados.length === 0 ? "Sem alunos em atraso." : pesquisaFalhou ? "Não foi possível pesquisar. Tente novamente." : aBuscar ? "A procurar…" : "Nenhum aluno encontrado."}</td></tr>
               ) : (
                 dadosFiltrados.map((item) => (
                   <Fragment key={item.id}>
@@ -534,6 +590,12 @@ export default function RadarInadimplenciaActive({
             </tbody>
           </table>
         </div>
+        {!loading && !falhou && total !== null && total > 0 && (
+          <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-sm text-muted-foreground">
+            <span>{proximo === null ? total : `${proximo} de ${total}`} {total === 1 ? "aluno em atraso" : "alunos em atraso"}</span>
+            {proximo !== null && <button type="button" disabled={aBuscar} onClick={() => void verMais()} className="h-10 rounded-xl border border-border px-4 font-medium text-foreground hover:bg-muted disabled:opacity-50">{aBuscar ? "A carregar…" : "Ver mais"}</button>}
+          </div>
+        )}
       </section>
 
       <ModalShell open={timelineOpen} presentation="drawer" title="Histórico de contactos" description={timelineFor?.nome_aluno} onClose={() => setTimelineOpen(false)}>
