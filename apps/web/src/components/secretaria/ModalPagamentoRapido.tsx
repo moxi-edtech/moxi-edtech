@@ -709,11 +709,12 @@ function usePagamentoSubmit({
     abortRef.current = new AbortController();
 
     try {
+      // O dinheiro a mais é troco: regista-se só o que se deve.
       const itens = mensalidadesSelecionadas.map((mensalidade) => ({
         id: mensalidade.id,
         tipo: "mensalidade" as const,
         nome: `Mensalidade ${mesAnoLabel(mensalidade.mes, mensalidade.ano)}`,
-        preco: mensalidadesSelecionadas.length === 1 ? (valorPagoNum || mensalidade.valor) : mensalidade.valor,
+        preco: mensalidadesSelecionadas.length === 1 ? Math.min(valorPagoNum || mensalidade.valor, mensalidade.valor) : mensalidade.valor,
         origem_matricula_id: posViradaContext?.matriculaOrigemId ?? null,
       }));
       const fingerprint = JSON.stringify({
@@ -1027,8 +1028,12 @@ export function ModalPagamentoRapido({
   }, [availableMensalidades]);
 
   // ── Reset ao abrir ───────────────────────────────────────────────────────
+  // Só ao abrir: a lista por trás actualiza-se depois de pagar e não pode repor o formulário.
+  const iniciado = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open) { iniciado.current = false; return; }
+    if (iniciado.current) return;
+    iniciado.current = availableMensalidades.length > 0;
     setConcluido(false);
     setMetodo("cash");
     setDetalhes(DETALHES_VAZIOS);
@@ -1155,7 +1160,7 @@ export function ModalPagamentoRapido({
                     <h2 className="text-base font-black text-foreground">
                       {concluido ? "Pagamento concluído" : "Pagamento rápido"}
                     </h2>
-                    {mensalidadePrincipal && (
+                    {mensalidadePrincipal && !concluido && (
                       <span className={`inline-flex items-center rounded-full border
                         px-2 py-0.5 text-[10px] font-bold ${statusCls}`}>
                         {statusLabel}
@@ -1196,7 +1201,7 @@ export function ModalPagamentoRapido({
               <div className="space-y-3">
               <EstadoConcluido 
                 aluno={aluno}
-                valor={valorNum || valorDevido}
+                valor={isBatchMode ? valorDevido : Math.min(valorNum || valorDevido, valorDevido)}
                 mesAno={mesAno} 
                 escolaId={escolaId ?? null}
                 pagamentos={pagamentosReversiveis}
@@ -1385,8 +1390,8 @@ export function ModalPagamentoRapido({
                   ref={confirmBtnRef}
                   onClick={submit}
                   disabled={!canConfirm || processando}
-                  className="flex-1 rounded-xl bg-klasse-gold text-klasse-gold-900
-                    hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                  tone="gold"
+                  className="flex-1 rounded-xl"
                 >
                   {processando ? (
                     <span className="inline-flex items-center gap-2">

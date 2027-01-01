@@ -206,6 +206,7 @@ function servidor(opcoes = {}) {
     }
     if (p === "/api/financeiro/pagamentos" && /^\d{4}-\d{2}$/.test(url.searchParams.get("days"))) return json({ ok: true, mes: url.searchParams.get("metodo") === "tpa" ? { total: 300000, quantidade: 20 } : { total: 1250000, quantidade: 68 }, items: [1, 2, 3].map((n) => (
       { id: uuid(980 + n), aluno_id: aluno, aluno_nome: `Aluno Sintético ${n}`, mensalidade_id: uuid(970), mes_referencia: 12, ano_referencia: 2026, status: "settled", valor_pago: 15000, metodo: n === 2 ? "tpa" : "cash", referencia: null, created_at: "2026-12-30T10:00:00Z" })) });
+    if (p === "/api/financeiro/pagamentos" && url.searchParams.get("status") === "realizados") return json({ ok: true, items: [] });
     if (p === "/api/financeiro/carteira") estado.turmaPedida = url.searchParams.get("turma_id");
     if (p === "/api/financeiro/carteira") return devedores(estado, url, json);
     if (p === "/api/financeiro/turmas") return json([{ id: uuid(11), nome: "7.ª A", turno: "M", cursoNome: "Ensino geral" }, { id: uuid(12), nome: "8.ª B", turno: "T", cursoNome: "Ensino geral" }]);
@@ -213,7 +214,7 @@ function servidor(opcoes = {}) {
       { id: uuid(1000), nome: "Devedor 001", bi: "", turmaId: uuid(11), turmaNome: "7.ª A", statusFinanceiro: "atrasada", possuiMensalidades: true, valorEmDivida: 50000, diasAtraso: 40 },
       { id: uuid(1900), nome: "Aluno em Dia", bi: "", turmaId: uuid(12), turmaNome: "8.ª B", statusFinanceiro: "paga", possuiMensalidades: true, valorEmDivida: 0 },
     ]);
-    if (p === "/api/financeiro/mensalidades") return json([{ id: uuid(950), mesReferencia: 10, anoReferencia: 2026, valor: 25000, dataVencimento: "2026-10-10", status: "atrasada" }]);
+    if (p === "/api/financeiro/mensalidades") return json(estado.semPropinas ? [] : [{ id: uuid(949), mesReferencia: 8, anoReferencia: 2026, valor: 0, dataVencimento: "2026-08-10", status: "isenta" }, { id: uuid(950), mesReferencia: 10, anoReferencia: 2026, valor: 25000, dataVencimento: "2026-10-10", status: "atrasada" }]);
     if (p === "/api/financeiro/radar/case-history") return json({ ok: true, events: estado.contactos ?? [] });
     if (p === "/api/financeiro/radar/actions") {
       const body = req.postDataJSON();
@@ -998,6 +999,30 @@ const cenarios = {
     assert.ok(!srv.pedidos.some((p) => p.includes("/dossier")), "não lê a ficha académica");
     assert.deepEqual(ui.nativos, []);
     await ui.fechar();
+  },
+
+  async "Cobranças: receber com troco, sem passar pela propina isenta"(v) {
+    const ui = await abrir("cobrancas", v);
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: "Receber" }).first().click();
+    const valor = page.getByLabel("Valor recebido em AOA");
+    await valor.waitFor();
+    assert.equal(await valor.inputValue(), "25000", "a propina isenta não entra na cobrança");
+    await valor.fill("30000");
+    await ui.foto("23-receber-troco");
+    await page.getByRole("button", { name: /^Confirmar —/ }).click();
+    await page.getByRole("heading", { name: "Pagamento concluído" }).waitFor();
+    assert.deepEqual(srv.posts.at(-1).body.itens.map((i) => i.preco), [25000], "o troco não é registado como pagamento");
+    await page.waitForTimeout(500);
+    assert.ok(await page.getByRole("heading", { name: "Pagamento concluído" }).isVisible(), "actualizar a lista não repõe o formulário");
+    assert.equal(await page.getByText(/30\s000/).count(), 0, "mostra o que foi registado, não o dinheiro entregue");
+    await ui.foto("24-receber-concluido");
+    await ui.fechar();
+
+    const pago = await abrir("cobrancas", v, { semPropinas: true });
+    await pago.page.getByRole("button", { name: "Receber" }).first().click();
+    await pago.page.getByText(/já não tem nada por pagar/).waitFor();
+    await pago.fechar();
   },
 
   async "Conciliação: importar, conciliar, ignorar e repor"(v) {

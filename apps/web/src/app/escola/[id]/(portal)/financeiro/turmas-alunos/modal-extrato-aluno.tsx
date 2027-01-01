@@ -19,7 +19,7 @@ interface ModalExtratoAlunoProps {
     mesReferencia: number;
     anoReferencia: number;
     valor: number;
-    status: "pendente" | "paga" | "atrasada" | "cancelada";
+    status: "pendente" | "paga" | "atrasada" | "cancelada" | "isenta";
     dataVencimento: Date | string | null;
     diasAtraso?: number;
   }>;
@@ -36,13 +36,14 @@ const statusLabel = (status: ModalExtratoAlunoProps["mensalidades"][number]["sta
   if (status === "paga") return "Pago";
   if (status === "atrasada") return "Atrasada";
   if (status === "cancelada") return "Cancelada";
+  if (status === "isenta") return "Isenta";
   return "Pendente";
 };
 
 const statusTone = (status: ModalExtratoAlunoProps["mensalidades"][number]["status"]) => {
   if (status === "paga") return "bg-emerald-50 text-emerald-700 border-emerald-200";
   if (status === "atrasada") return "bg-rose-50 text-rose-700 border-rose-200";
-  if (status === "cancelada") return "bg-muted text-muted-foreground border-border";
+  if (status === "cancelada" || status === "isenta") return "bg-muted text-muted-foreground border-border";
   return "bg-amber-50 text-amber-700 border-amber-200";
 };
 

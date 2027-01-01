@@ -53,7 +53,7 @@ interface MensalidadeAluno {
   anoReferencia: number;
   valor: number;
   dataVencimento: Date | string | null;
-  status: 'pendente' | 'paga' | 'atrasada' | 'cancelada';
+  status: 'pendente' | 'paga' | 'atrasada' | 'cancelada' | 'isenta';
   diasAtraso?: number;
 }
 
