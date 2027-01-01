@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { isRecoveryResponsePath, isPublicRecoveryResource, isSupabaseSessionCookieName } from '@/lib/auth/recovery-fragment';
 import { isPublicSchoolPageRequest, isPublicAdmissionApiRequest } from '@/lib/auth/public-school-routes';
 import { isPublicPautaVerificationRequest } from '@/lib/pedagogico/pauta-verification-path';
+import { isFinanceiroReceiptPrintRequest } from '@/lib/auth/receipt-print-route';
 import type { NextRequest } from 'next/server';
 import { isEscolaUuid } from '@/lib/tenant/escolaSlug';
 import { resolveEscolaParam } from '@/lib/tenant/resolveEscolaParam';
@@ -1460,7 +1461,8 @@ async function runMiddleware(request: NextRequest, response: NextResponse, scope
     return finalizeResponse(request, NextResponse.redirect(deniedUrl), allowedOrigin);
   }
 
-  if (!portalRule.roles.includes(String(authContext.role))) {
+  if (!portalRule.roles.includes(String(authContext.role)) &&
+      !isFinanceiroReceiptPrintRequest(pathname, request.method, authContext.role)) {
     logAuthEvent({
       action: 'deny',
       route: pathname,
