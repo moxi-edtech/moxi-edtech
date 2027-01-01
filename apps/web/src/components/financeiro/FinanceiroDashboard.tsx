@@ -37,7 +37,7 @@ export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
     <>
       <div className="space-y-4 empty:hidden">
         <EstadoVitalBanner estado={painel.estado} compact />
-        {ano && <MissingPricingAlert key={`${escolaId}:${ano.ano}`} escolaId={escolaId} anoLetivo={ano.ano} readOnly={!ano.activo} />}
+        {ano && <MissingPricingAlert key={`${escolaId}:${ano.ano}`} escolaId={escolaId} anoLetivo={ano.ano} readOnly={!ano.activo || modais?.podeGerirPrecos === false} onResolver={modais ? (foco) => modais.abrir("tabelas-mensalidade", foco) : undefined} />}
         <FinanceiroAlerts notifications={painel.avisos} />
       </div>
 

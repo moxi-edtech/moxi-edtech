@@ -26,11 +26,14 @@ export function MissingPricingAlert({
   anoLetivo,
   initialItems,
   readOnly = false,
+  onResolver,
 }: {
   escolaId?: string | null;
   anoLetivo: number;
   initialItems?: MissingItem[];
   readOnly?: boolean;
+  /** Abre o preçário no próprio painel; o papel Financeiro não lê o estado geral da escola. */
+  onResolver?: (foco?: "gratuidade") => void;
 }) {
   const pathname = usePathname();
   const host = useOperationalResolution();
@@ -113,11 +116,11 @@ export function MissingPricingAlert({
        : (scope ? `Reparei que falta definir a propina ou o vencimento para: ${scope}. Pode completar o preçário.` : "Reparei que ainda faltam valores de propina ou dias de vencimento. Pode completar o preçário.");
   const actionLabel = onlyFree ? "Confirmar gratuidade" : onlyDue ? "Definir vencimento" : "Configurar preços";
   return (
-    <section {...(!readOnly && host?.available ? {"data-assist-pricing-panel": true} : {})} className="mb-6 rounded-xl border border-border bg-card p-4 space-y-3">
+    <section {...(!readOnly && (onResolver || host?.available) ? {"data-assist-pricing-panel": true} : {})} className="mb-6 rounded-xl border border-border bg-card p-4 space-y-3">
       <p className="text-sm leading-relaxed text-foreground">{message}</p>
       <AssistEvidence items={items.map(item=>({label:classCourseLabel(item),value:REASON_LABELS[item.missing_type] ?? "Preçário por configurar"}))}/>
       <div className="flex flex-wrap items-center gap-3">
-        {!readOnly && host?.available ? <button type="button" onClick={()=>{const codes=onlyFree?["FINANCE_ZERO_PRICE_REVIEW"]:["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"];setActionError(!host.open(codes));}} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">{actionLabel}<ChevronRight size={16} aria-hidden="true"/></button> : !readOnly && <Link href={buildPortalHref(getEscolaParamFromPath(pathname) ?? escolaId, "/financeiro/tabelas-mensalidade")} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">{actionLabel}<ChevronRight size={16} aria-hidden="true"/></Link>}
+        {!readOnly && onResolver ? <button type="button" aria-haspopup="dialog" onClick={()=>onResolver(onlyFree?"gratuidade":undefined)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">{actionLabel}<ChevronRight size={16} aria-hidden="true"/></button> : !readOnly && host?.available ? <button type="button" onClick={()=>{const codes=onlyFree?["FINANCE_ZERO_PRICE_REVIEW"]:["FINANCE_PRICING_MISSING","FINANCE_ZERO_PRICE_REVIEW"];setActionError(!host.open(codes));}} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">{actionLabel}<ChevronRight size={16} aria-hidden="true"/></button> : !readOnly && <Link href={buildPortalHref(getEscolaParamFromPath(pathname) ?? escolaId, "/financeiro/tabelas-mensalidade")} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-klasse-gold px-4 py-2 text-sm font-semibold text-klasse-gold-900 transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">{actionLabel}<ChevronRight size={16} aria-hidden="true"/></Link>}
         <button type="button" onClick={defer} className="inline-flex min-h-11 items-center rounded-xl px-2 py-2 text-sm text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/30 motion-reduce:transition-none">Mais tarde</button>
       </div>
       {actionError&&<p role="status" className="text-sm text-muted-foreground">Termine a operação aberta para continuar.</p>}

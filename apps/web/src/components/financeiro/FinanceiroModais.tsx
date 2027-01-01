@@ -46,7 +46,7 @@ const TITULOS: Record<EcraFinanceiro, string> = {
 const CORPO = "[&_.klasse-dashboard-breadcrumbs]:hidden [&_h1]:hidden [&_.max-w-6xl]:max-w-none [&_.max-w-6xl]:p-0";
 
 type Guarda = () => boolean | "busy" | "draft" | null;
-type Contexto = { actual: EcraFinanceiro | null; aluno: string | null; abrir: (ecra: EcraFinanceiro, turmaId?: string) => void; abrirAluno: (id: string) => void; mesDasPropinas: { current: MesEscolhido | null } };
+type Contexto = { actual: EcraFinanceiro | null; aluno: string | null; abrir: (ecra: EcraFinanceiro, foco?: string) => void; podeGerirPrecos: boolean; abrirAluno: (id: string) => void; mesDasPropinas: { current: MesEscolhido | null } };
 /** Mantém o mês ao voltar de Cobranças para Propinas por mês. */
 export type MesEscolhido = { ano: string; mes: string };
 const ModaisFinanceiros = createContext<Contexto | null>(null);
@@ -70,6 +70,7 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
   const search = useSearchParams();
   const [pilha, setPilha] = useState<EcraFinanceiro[]>([]);
   const [turmaACobrar, setTurmaACobrar] = useState<string | null>(null);
+  const [soGratuitas, setSoGratuitas] = useState(false);
   const [aluno, setAluno] = useState(alunoAberto);
   const [aviso, setAviso] = useState<{ tipo: "busy" | "draft"; seguir: () => void } | null>(null);
   const guarda = useRef<Guarda | null>(null);
@@ -88,8 +89,9 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
     seguir();
   }, []);
 
-  const abrir = useCallback((ecra: EcraFinanceiro, turmaId?: string) => sair(() => {
-    if (ecra === "cobrancas") setTurmaACobrar(turmaId ?? null);
+  const abrir = useCallback((ecra: EcraFinanceiro, foco?: string) => sair(() => {
+    if (ecra === "cobrancas") setTurmaACobrar(foco ?? null);
+    if (ecra === "tabelas-mensalidade") setSoGratuitas(foco === "gratuidade");
     setPilha((antes) => antes[antes.length - 1] === ecra ? antes : [...antes, ecra]);
   }), [sair]);
   const voltar = () => sair(() => setPilha((antes) => antes.slice(0, -1)));
@@ -103,7 +105,7 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
     if (id) router.push(destino, { scroll: false }); else router.replace(destino, { scroll: false });
   }, [pathname, router, search]);
 
-  const contexto = useMemo<Contexto>(() => ({ actual, aluno, abrir, abrirAluno: irParaAluno, mesDasPropinas }), [actual, aluno, abrir, irParaAluno]);
+  const contexto = useMemo<Contexto>(() => ({ actual, aluno, abrir, abrirAluno: irParaAluno, podeGerirPrecos, mesDasPropinas }), [actual, aluno, abrir, irParaAluno, podeGerirPrecos]);
 
   const interceptar = (event: MouseEvent<HTMLElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -153,7 +155,7 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
             {actual === "cobrancas" && <Cobrancas key={turmaACobrar} turmaInicial={turmaACobrar} />}
             {actual === "turmas-alunos" && <Turmas />}
             {actual === "conciliacao" && <Conciliacao />}
-            {actual === "tabelas-mensalidade" && <Taxas escolaId={escolaId} initialSessionId={anoLetivoId} canManageCatalog={podeGerirPrecos} closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
+            {actual === "tabelas-mensalidade" && <Taxas escolaId={escolaId} initialSessionId={anoLetivoId} canManageCatalog={podeGerirPrecos} soGratuitas={soGratuitas} closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
             {actual === "relatorios" && (
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {RELATORIOS_FINANCEIROS.map(({ path, label, detalhe, icon: Icon }) => (
