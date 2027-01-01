@@ -1008,6 +1008,12 @@ const cenarios = {
     const valor = page.getByLabel("Valor recebido em AOA");
     await valor.waitFor();
     assert.equal(await valor.inputValue(), "25000", "a propina isenta não entra na cobrança");
+    await valor.fill("10000");
+    const confirmar = page.getByRole("button", { name: /^Confirmar —/ });
+    assert.equal(await confirmar.isDisabled(), true, "não se confirma um valor que será recusado");
+    await page.getByText("Receba o valor completo da propina para confirmar.").scrollIntoViewIfNeeded();
+    await page.getByText("Em falta", { exact: true }).waitFor();
+    await ui.foto("23-receber-em-falta");
     await valor.fill("30000");
     await ui.foto("23-receber-troco");
     await page.getByRole("button", { name: /^Confirmar —/ }).click();

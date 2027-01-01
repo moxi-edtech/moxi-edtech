@@ -24,8 +24,6 @@ type MetodoDetalhes = {
   referencia:    string;
   evidencia_url: string;
   gateway_ref:   string;
-  partial_reason?: string;
-  promise_date?:   string;
 };
 
 type ReciboState = { url_validacao: string | null; logo_url?: string | null } | null;
@@ -111,7 +109,7 @@ const METODOS_CONFIG = [
 ] as const;
 
 const DETALHES_VAZIOS: MetodoDetalhes = {
-  referencia: "", evidencia_url: "", gateway_ref: "", partial_reason: "", promise_date: "",
+  referencia: "", evidencia_url: "", gateway_ref: "",
 };
 
 // ─── Formatters ───────────────────────────────────────────────────────────────
@@ -443,12 +441,9 @@ function ValorInput({
   );
 }
 
-function TrocoCard({ troco, valido }: { troco: number; valido: boolean }) {
+function TrocoCard({ troco }: { troco: number }) {
   return (
-    <div className={[
-      "flex items-center justify-between rounded-2xl border p-4",
-      valido ? "border-border bg-card" : "border-rose-200 bg-rose-50",
-    ].join(" ")}>
+    <div className="flex items-center justify-between rounded-2xl border border-border bg-card p-4">
       <div className="flex items-center gap-3">
         <div className="h-9 w-9 rounded-xl bg-muted border border-border
           flex items-center justify-center">
@@ -461,7 +456,7 @@ function TrocoCard({ troco, valido }: { troco: number; valido: boolean }) {
       </div>
       <div className="text-right">
         <p className="text-[10px] text-muted-foreground mb-0.5">Valor</p>
-        <p className={`text-xl font-black ${valido ? "text-foreground" : "text-rose-600"}`}>
+        <p className="text-xl font-black text-foreground">
           {moneyAOA.format(troco)}
         </p>
       </div>
@@ -480,8 +475,6 @@ function ResumoCard({
   troco:       number;
   trocoValido: boolean;
 }) {
-  const isPartial = valorPago > 0 && valorPago < valorDevido;
-  const saldoRestante = valorDevido - valorPago;
 
   return (
     <div className="rounded-2xl border border-border bg-muted p-4 space-y-3">
@@ -498,31 +491,23 @@ function ResumoCard({
             <span className="font-semibold text-foreground">{value}</span>
           </div>
         ))}
-        {isPartial ? (
-          <div className="border-t border-border pt-2 flex items-center justify-between">
-            <span className="font-bold text-amber-600">Saldo restante</span>
-            <span className="font-black text-amber-600">{moneyAOA.format(saldoRestante)}</span>
-          </div>
-        ) : (
+        {trocoValido ? (
           <div className="border-t border-border pt-2 flex items-center justify-between">
             <span className="font-bold text-foreground">Troco</span>
             <span className="font-black text-foreground">{moneyAOA.format(troco)}</span>
           </div>
+        ) : (
+          <div className="border-t border-border pt-2 flex items-center justify-between text-destructive">
+            <span className="font-bold">Em falta</span>
+            <span className="font-black">{moneyAOA.format(-troco)}</span>
+          </div>
         )}
       </div>
 
-      {!trocoValido && !isPartial && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2
-          text-xs text-rose-700 font-medium">
-          O valor recebido deve ser igual ou superior ao valor da mensalidade.
-        </div>
-      )}
-
-      {isPartial && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2
-          text-xs text-amber-800 font-medium">
-          Pagamento parcial detectado. Justificativa e promessa são obrigatórias.
-        </div>
+      {!trocoValido && (
+        <p role="alert" className="text-xs font-medium text-destructive">
+          Receba o valor completo da propina para confirmar.
+        </p>
       )}
     </div>
   );
@@ -912,7 +897,6 @@ export function ModalPagamentoRapido({
   const trocoValido = isBatchMode
     ? mensalidadesSelecionadas.length > 0
     : Number.isFinite(troco) && troco >= 0;
-  const isPartial = !isBatchMode && valorNum > 0 && valorNum < valorDevido;
   const mesAno     = useMemo(
     () => {
       if (mensalidadesSelecionadas.length > 1) return `${mensalidadesSelecionadas.length} mensalidades`;
@@ -930,7 +914,7 @@ export function ModalPagamentoRapido({
     ])).sort((a, b) => a - b);
   }, [isBatchMode, metodo, valorDevido]);
 
-  const canConfirm = mensalidadesSelecionadas.length > 0 && (trocoValido || (isPartial && !!detalhes.partial_reason?.trim() && !!detalhes.promise_date));
+  const canConfirm = mensalidadesSelecionadas.length > 0 && trocoValido;
 
   const safeClose = useCallback(() => { onClose(); }, [onClose]);
   const loadPagamentosPagosAluno = useCallback(async () => {
@@ -1323,44 +1307,9 @@ export function ModalPagamentoRapido({
                   />
                 )}
 
-                {/* Bloco de Justificativa para Pagamento Parcial */}
-                {isPartial && (
-                  <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-3">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-amber-600">
-                      Justificativa do Pagamento Parcial
-                    </p>
-                    <div className="space-y-3">
-                      <div>
-                        <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">
-                          Motivo <span className="text-rose-500">*</span>
-                        </label>
-                        <textarea
-                          value={detalhes.partial_reason}
-                          onChange={e => setDetalhes(prev => ({ ...prev, partial_reason: e.target.value }))}
-                          disabled={processando}
-                          placeholder="Ex: Aluno esqueceu parte do valor..."
-                          className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-400/10 min-h-[60px]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1.5">
-                          Próximo pagamento (Promessa) <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="date"
-                          value={detalhes.promise_date}
-                          onChange={e => setDetalhes(prev => ({ ...prev, promise_date: e.target.value }))}
-                          disabled={processando}
-                          className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold text-foreground outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-400/10"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
                 {/* Troco (só cash) */}
-                {!isBatchMode && metodo === "cash" && valorNum > 0 && (
-                  <TrocoCard troco={troco} valido={trocoValido} />
+                {!isBatchMode && metodo === "cash" && valorNum > 0 && trocoValido && (
+                  <TrocoCard troco={troco} />
                 )}
 
                 {/* Resumo */}
