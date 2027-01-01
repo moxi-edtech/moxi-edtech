@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import {
@@ -57,6 +57,8 @@ type PortfolioItem = {
 
 /** O envio aceita até 50 alunos de cada vez. */
 const MAX_SELECCAO = 50;
+
+const destinatario = (item: PortfolioItem): Destinatario => ({ alunoId: item.aluno_id, matriculaId: item.matricula_id, escolaId: item.escola_id, telefone: item.telefone });
 
 type PortfolioResponse = {
   ok: boolean;
@@ -125,19 +127,25 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId, tu
   // Avisos e situação são do ano actual; receber continua possível nos anos anteriores.
   const semAvisos = readOnly || !anoActual.podeEscrever;
   const [risk, setRisk] = useState<"todos" | RiskStatus>("todos");
-  const [turmaId, setTurmaId] = useState(turmaInicial ?? searchParams?.get("turma_id") ?? "todos");
+  const turmaACobrar = turmaInicial ?? searchParams?.get("turma_id") ?? null;
+  const [turmaId, setTurmaId] = useState(turmaACobrar ?? "todos");
+  // Quem vem de uma turma vem cobrar: os alunos em atraso já chegam escolhidos.
+  const porSeleccionar = useRef(turmaACobrar !== null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [expandedAlunoId, setExpandedAlunoId] = useState<string | null>(null);
 
   useEffect(() => {
+    const procura = searchInput.trim();
+    // Sem pesquisa nova não se volta à primeira página.
+    if (procura === query) return;
     const timer = window.setTimeout(() => {
-      setQuery(searchInput.trim());
+      setQuery(procura);
       setPage(1);
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, query]);
 
   useEffect(() => setSeleccao(new Map()), [anoLetivoId, schoolId, escolaId]);
 
@@ -178,7 +186,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId, tu
     setLoading(true);
     setError(null);
 
-    const params = new URLSearchParams({ page: String(page), limit: "25" });
+    const params = new URLSearchParams({ page: String(page), limit: turmaId === "todos" ? "25" : String(MAX_SELECCAO) });
     if (schoolId) params.set("escola_id", schoolId);
     else if (escolaId) params.set("escola_id", escolaId);
     if (anoLetivoId) params.set("ano_letivo_id", anoLetivoId);
@@ -219,6 +227,13 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId, tu
     return () => controller.abort();
   }, [loadPortfolio]);
 
+  useEffect(() => {
+    if (!porSeleccionar.current || !carregado || loading) return;
+    porSeleccionar.current = false;
+    if (semAvisos) return;
+    setSeleccao(new Map(items.filter((item) => Number(item.valor_em_atraso) > 0).slice(0, MAX_SELECCAO).map((item) => [item.aluno_id, destinatario(item)])));
+  }, [carregado, items, loading, semAvisos]);
+
   const cobranca = useCobrancaAluno({ escolaId: schoolId ?? escolaId, anoLetivoId, onRecebido: () => void loadPortfolio() });
   const executar = (accao: "avisar" | "receber", item: PortfolioItem) => {
     if (readOnly) return;
@@ -231,7 +246,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId, tu
     const depois = new Map(antes);
     for (const item of alvo) {
       if (!marcar) depois.delete(item.aluno_id);
-      else if (depois.size < MAX_SELECCAO) depois.set(item.aluno_id, { alunoId: item.aluno_id, matriculaId: item.matricula_id, escolaId: item.escola_id, telefone: item.telefone });
+      else if (depois.size < MAX_SELECCAO) depois.set(item.aluno_id, destinatario(item));
     }
     return depois;
   });

@@ -153,7 +153,11 @@ function servidor(opcoes = {}) {
       { id: uuid(980 + n), aluno_id: aluno, aluno_nome: `Aluno Sintético ${n}`, mensalidade_id: uuid(970), mes_referencia: 12, ano_referencia: 2026, status: "settled", valor_pago: 15000, metodo: n === 2 ? "tpa" : "cash", referencia: null, created_at: "2026-12-30T10:00:00Z" })) });
     if (p === "/api/financeiro/carteira") estado.turmaPedida = url.searchParams.get("turma_id");
     if (p === "/api/financeiro/carteira") return devedores(estado, url, json);
-    if (p === "/api/financeiro/turmas") return json([{ id: uuid(11), nome: "7.ª A" }]);
+    if (p === "/api/financeiro/turmas") return json([{ id: uuid(11), nome: "7.ª A", turno: "M", cursoNome: "Ensino geral" }, { id: uuid(12), nome: "8.ª B", turno: "T", cursoNome: "Ensino geral" }]);
+    if (p === "/api/financeiro/alunos") return json([
+      { id: uuid(1000), nome: "Devedor 001", bi: "", turmaId: uuid(11), turmaNome: "7.ª A", statusFinanceiro: "atrasada", possuiMensalidades: true, valorEmDivida: 50000, diasAtraso: 40 },
+      { id: uuid(1900), nome: "Aluno em Dia", bi: "", turmaId: uuid(12), turmaNome: "8.ª B", statusFinanceiro: "paga", possuiMensalidades: true, valorEmDivida: 0 },
+    ]);
     if (p === "/api/financeiro/mensalidades") return json([{ id: uuid(950), mesReferencia: 10, anoReferencia: 2026, valor: 25000, dataVencimento: "2026-10-10", status: "atrasada" }]);
     if (p === "/api/financeiro/radar/case-history") return json({ ok: true, events: estado.contactos ?? [] });
     if (p === "/api/financeiro/radar/actions") {
@@ -1105,6 +1109,27 @@ const cenarios = {
     await ui.fechar();
   },
 
+  async "Painel: da turma à cobrança, com os alunos em atraso já escolhidos"(v) {
+    const ui = await abrir("painel", v);
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: /^Cobrar: / }).click();
+    const cobrancas = page.getByRole("dialog", { name: "Cobranças" });
+    await cobrancas.getByText("Devedor 001").waitFor();
+    assert.equal(await cobrancas.getByRole("button", { name: "Avisar vários" }).isDisabled(), true, "sem turma, a escolha é de quem cobra");
+    await cobrancas.getByRole("button", { name: "Ver por turma" }).click();
+    const turmas = page.getByRole("dialog", { name: "Turmas e alunos" });
+    const cobrar = turmas.getByRole("button", { name: /^Cobrar / });
+    await cobrar.first().waitFor();
+    assert.equal(await cobrar.count(), 1, "a turma em dia não tem nada a cobrar");
+    await ui.foto("49-turmas-com-cobrar");
+    await cobrar.click();
+    await cobrancas.getByRole("button", { name: "Avisar 50 alunos" }).waitFor();
+    assert.equal(srv.turmaPedida, "00000000-0000-4000-8000-000000000011");
+    assert.ok(!srv.pedidos.some((pedido) => pedido.startsWith("POST")), "nada é enviado sem confirmar");
+    await ui.foto("50-cobrar-a-turma");
+    await ui.fechar();
+  },
+
   async "Painel: sem pendências di-lo numa linha"(v) {
     const ui = await abrir("painel", v, { emdia: true });
     const lista = ui.page.getByRole("region", { name: "A fazer agora" });
@@ -1254,6 +1279,7 @@ const cenarios = {
     const cobrancas = page.getByRole("dialog", { name: "Cobranças" });
     await cobrancas.getByText("Devedor 001").waitFor();
     assert.equal(srv.turmaPedida, "00000000-0000-4000-8000-000000000011");
+    await cobrancas.getByRole("button", { name: "Avisar 50 alunos" }).waitFor();
     await ui.foto("43-cobrancas-da-turma");
     await cobrancas.getByRole("button", { name: "Propinas por mês" }).click();
     await page.getByRole("table", { name: "Propinas de Janeiro de 2027, por turma" }).waitFor();

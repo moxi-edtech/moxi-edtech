@@ -154,3 +154,11 @@ test("o balcão aberto nas pendências guarda o que está a ser preenchido", () 
   const pagina = src("app/secretaria/(portal-secretaria)/rematricula/reconciliacao/page.tsx");
   assert.match(pagina, /escolaResolvida && userScope \? \(\s*<BalcaoWorkspace open userScope=\{userScope\}/);
 });
+
+test("da turma cobra-se sem voltar a procurar os alunos", () => {
+  const turmas = src("app/escola/[id]/(portal)/financeiro/turmas-alunos/page.tsx");
+  assert.match(turmas, /modais\.abrir\("cobrancas", turmaId\)/);
+  assert.match(turmas, /stats\.atrasadas > 0 && \([\s\S]*?cobrarTurma\(turma\.id\)/);
+  const carteira = src("app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient.tsx");
+  assert.match(carteira, /if \(semAvisos\) return;\s*setSeleccao/);
+});

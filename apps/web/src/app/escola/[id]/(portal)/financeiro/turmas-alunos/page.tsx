@@ -9,10 +9,11 @@ import {
   Download, Ban, UsersRound
 } from 'lucide-react';
 import ModalExtratoAluno from './modal-extrato-aluno';
-import { useParams, usePathname, useSearchParams } from 'next/navigation';
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { buildFinancialWorkspaceHref } from '@/lib/navigation';
 import { formatTurmaDisplayName } from '@/utils/formatters';
 import { Button } from "@/components/ui/Button";
+import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
 
 // --- Types & Interfaces ---
@@ -96,6 +97,13 @@ const TurmasAlunosFinanceiro: React.FC = () => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const anoLetivoId = searchParams?.get('ano_letivo_id') ?? '';
+  const router = useRouter();
+  const modais = useFinanceiroModais();
+  const cobrarTurma = (turmaId: string) => {
+    if (modais) { modais.abrir("cobrancas", turmaId); return; }
+    const destino = buildFinancialWorkspaceHref(escolaParam, 'cobrancas', pathname, anoLetivoId);
+    router.push(`${destino}${destino.includes("?") ? "&" : "?"}turma_id=${encodeURIComponent(turmaId)}`);
+  };
 
   // --- States ---
   const [data, setData] = useState<{ turmas: Turma[], alunos: Aluno[] }>({ turmas: [], alunos: [] });
@@ -407,6 +415,11 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                       </div>
                       <div className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider mt-1">Dívida</div>
                     </div>
+                    {stats.atrasadas > 0 && (
+                      <Button type="button" tone="gold" size="sm" className="print:hidden" aria-label={`Cobrar ${formatTurmaDisplayName(turma)}`} onClick={(event) => { event.stopPropagation(); cobrarTurma(turma.id); }}>
+                        Cobrar
+                      </Button>
+                    )}
                     <div className={`p-2 rounded-full transition-colors ${isExpanded ? 'bg-muted text-foreground/80' : 'text-muted-foreground group-hover:text-muted-foreground'}`}>
                         {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
                     </div>
