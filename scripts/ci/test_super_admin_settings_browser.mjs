@@ -43,9 +43,14 @@ try {
    const target=url.pathname.split("/").at(-2);
    if(method==="POST"){
     assert.equal(target,"qa-alfa");
-    assert.equal(body.token,"synthetic_test_token_123456789");
-    if(body.action==="test")payload={ok:true};
+    if(body.action==="test_saved"){
+     assert.deepEqual(body,{action:"test_saved",revision:1});
+     const connection={state:"verified",checkedAt:"2027-01-01T00:01:00Z",revision:1};
+     metaConfigurations[target].connection=connection;
+     payload={ok:true,connection};
+    }else if(body.action==="test"){assert.equal(body.token,"synthetic_test_token_123456789");payload={ok:true};}
     else{
+     assert.equal(body.token,"synthetic_test_token_123456789");
      assert.equal(body.revision,0);
      const saved={accountId:body.accountId,phoneId:body.phoneId,revision:1,updatedAt:"2027-01-01T00:00:00Z"};
      metaConfigurations[target]=saved;
@@ -204,13 +209,19 @@ try {
  await panel.getByLabel("ID do número").fill("987654321");
  await panel.getByLabel("Chave de acesso").fill("synthetic_test_token_123456789");
  await panel.getByRole("button",{name:"Testar ligação",exact:true}).click();
- await panel.getByText("Ligação verificada. Nenhuma mensagem enviada.",{exact:true}).waitFor();
+ await panel.getByText("Dados verificados. Guarde a configuração para concluir.",{exact:true}).waitFor();
  await panel.getByLabel("Motivo da alteração").fill("Configuração fictícia de teste");
  const metaNode=await panel.getByLabel("ID do número").elementHandle();
  await panel.getByRole("button",{name:"Guardar configuração Meta",exact:true}).click();
  await panel.getByText("Configuração guardada. Envio permanece inactivo.",{exact:true}).waitFor();
  assert.equal(await panel.getByLabel("Chave de acesso").inputValue(),"");
  assert.equal(await metaNode.evaluate(el=>el.isConnected),true);
+ await panel.getByRole("button",{name:"Testar ligação",exact:true}).click();
+ await panel.getByText("Ligação verificada. Nenhuma mensagem enviada.",{exact:true}).waitFor();
+ await panel.getByText("Ligação verificada · Envio inactivo",{exact:true}).waitFor();
+ assert.equal(await panel.getByLabel("Chave de acesso").inputValue(),"");
+ assert.equal(await metaNode.evaluate(el=>el.isConnected),true);
+ assert.ok(calls.some(c=>c.path.endsWith("/qa-alfa/whatsapp-meta")&&c.body?.action==="test_saved"&&!("token" in c.body)));
  await page.getByRole("button",{name:"E-mail",exact:true}).click();
  await panel.getByRole("heading",{name:"E-mail institucional"}).waitFor();
  await panel.getByText("Configurado por padrão",{exact:true}).waitFor();
