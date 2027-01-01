@@ -56,3 +56,9 @@ test("quem confere o fecho vê quanto saiu do caixa", () => {
   for (const ficheiro of ["components/secretaria/ExpedienteWorkspace.tsx", "app/api/escola/[id]/expediente/pdf/route.ts", "app/api/financeiro/fecho/declarar/route.ts", "lib/secretaria/expediente.ts"])
     assert.match(src(ficheiro), /system_cash_out/, ficheiro);
 });
+
+test("ver mais pede a página seguinte à última lida, mesmo com linhas repetidas", () => {
+  const ecra = src("components/financeiro/Saidas.tsx");
+  assert.match(ecra, /ultimaPagina\.current = pagina;/);
+  assert.match(ecra, /carregar\(ultimaPagina\.current \+ 1\)/);
+});

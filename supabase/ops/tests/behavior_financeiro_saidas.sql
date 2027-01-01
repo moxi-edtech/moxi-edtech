@@ -81,15 +81,16 @@ END $$;
 SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"21000000-0000-0000-0000-000000000003"}',true);
 DO $$ BEGIN
  IF (SELECT count(*) FROM public.financeiro_saidas)<>5 THEN RAISE EXCEPTION 'director cannot read'; END IF;
+ IF (SELECT array_agg(DISTINCT (storage.foldername(name))[2]) FROM storage.objects) IS DISTINCT FROM ARRAY['saidas'] THEN RAISE EXCEPTION 'director proof scope'; END IF;
  BEGIN PERFORM public.financeiro_saida_registar('11000000-0000-0000-0000-000000000001',gen_random_uuid(),current_date-1,10,'Direcção','cash'); RAISE EXCEPTION 'director writes'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"21000000-0000-0000-0000-000000000004"}',true);
 DO $$ BEGIN
- IF EXISTS(SELECT 1 FROM public.financeiro_saidas) THEN RAISE EXCEPTION 'cross tenant read'; END IF;
+ IF EXISTS(SELECT 1 FROM public.financeiro_saidas) OR EXISTS(SELECT 1 FROM storage.objects) THEN RAISE EXCEPTION 'cross tenant read'; END IF;
  BEGIN PERFORM public.financeiro_saida_anular('11000000-0000-0000-0000-000000000002',(SELECT '31000000-0000-0000-0000-000000000001'::uuid),'Alheia'); RAISE EXCEPTION 'missing accepted'; EXCEPTION WHEN no_data_found THEN NULL; END;
 END $$;
 SELECT set_config('request.jwt.claims','{"role":"authenticated","sub":"21000000-0000-0000-0000-000000000005"}',true);
-DO $$ BEGIN IF EXISTS(SELECT 1 FROM public.financeiro_saidas) THEN RAISE EXCEPTION 'student reads'; END IF; END $$;
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM public.financeiro_saidas) OR EXISTS(SELECT 1 FROM storage.objects) THEN RAISE EXCEPTION 'student reads'; END IF; END $$;
 RESET ROLE;
 DO $$ BEGIN
  IF (SELECT count(*) FROM public.audit_logs WHERE entity='financeiro_saidas' AND action='SAIDA_REGISTADA')<>5 OR (SELECT count(*) FROM public.audit_logs WHERE action='SAIDA_ANULADA')<>1 THEN RAISE EXCEPTION 'audit'; END IF;

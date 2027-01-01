@@ -34,6 +34,7 @@ export function Saidas({ escolaId, registarJa = false, closeGuardRef }: Props) {
   const [aRegistar, setARegistar] = useState(registarJa);
   const [aAnular, setAAnular] = useState<string | null>(null);
   const leitura = useRef(0);
+  const ultimaPagina = useRef(0);
 
   const carregar = useCallback(async (pagina = 0) => {
     const numero = ++leitura.current;
@@ -43,6 +44,7 @@ export function Saidas({ escolaId, registarJa = false, closeGuardRef }: Props) {
       const query = new URLSearchParams({ escolaId, mes, pagina: String(pagina) });
       const novo = await lerResposta(await fetch(`/api/financeiro/saidas?${query}`, { cache: "no-store" }), "Não foi possível carregar as saídas.") as SaidasDoMes;
       if (numero !== leitura.current) return;
+      ultimaPagina.current = pagina;
       setDados((antes) => pagina && antes ? { ...novo, saidas: [...antes.saidas, ...novo.saidas.filter((saida) => !antes.saidas.some((outra) => outra.id === saida.id))] } : novo);
     } catch (falha) {
       if (numero === leitura.current) setErro(erroDe(falha, "Não foi possível carregar as saídas."));
@@ -111,7 +113,7 @@ export function Saidas({ escolaId, registarJa = false, closeGuardRef }: Props) {
                 ))}
               </ul>
             )}
-          {dados.haMais && <Button type="button" variant="outline" disabled={aCarregar} onClick={() => void carregar(Math.floor(dados.saidas.length / 50))}>Ver mais</Button>}
+          {dados.haMais && <Button type="button" variant="outline" disabled={aCarregar} onClick={() => void carregar(ultimaPagina.current + 1)}>Ver mais</Button>}
         </>
       )}
     </section>

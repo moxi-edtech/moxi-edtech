@@ -97,6 +97,18 @@ USING(
   THEN public.fecho_diario_has_role(((storage.foldername(name))[1])::uuid,ARRAY['financeiro','secretaria_financeiro','admin_financeiro','admin','admin_escola','staff_admin','diretor']) ELSE false END
 );
 
+-- O Director da escola também abre o comprovativo de uma saída; os dos alunos ficam como estavam.
+ALTER POLICY billing_proof_student_read_scope ON storage.objects
+USING (bucket_id<>'billing-proofs' OR public.check_super_admin_role() OR (
+ (storage.foldername(name))[1]=public.current_tenant_escola_id()::text AND (
+ public.user_has_role_in_school(public.current_tenant_escola_id(),ARRAY['secretaria','financeiro','secretaria_financeiro','admin_financeiro','admin_escola','admin','staff_admin']) OR
+ ((storage.foldername(name))[2]='saidas' AND public.user_has_role_in_school(public.current_tenant_escola_id(),ARRAY['diretor'])) OR
+ CASE WHEN (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+ THEN public.portal_user_can_access_aluno(((storage.foldername(name))[2])::uuid) AND EXISTS (
+ SELECT 1 FROM public.alunos a WHERE a.id=((storage.foldername(name))[2])::uuid AND a.escola_id=public.current_tenant_escola_id())
+ ELSE false END
+ )));
+
 -- No fecho, system_cash passa a ser o que deve estar no caixa: recebido menos o que saiu em dinheiro.
 ALTER TABLE public.fecho_caixa ADD COLUMN system_cash_out numeric(12,2) NOT NULL DEFAULT 0 CHECK(system_cash_out>=0);
 
