@@ -77,6 +77,9 @@ BEGIN
  IF m.status='pago' AND NOT EXISTS(SELECT 1 FROM public.pagamentos x WHERE x.escola_id=m.escola_id AND x.mensalidade_id=m.id AND x.status='settled' AND x.id<>u.id)
   AND NOT EXISTS(SELECT 1 FROM public.documentos_emitidos x WHERE x.escola_id=m.escola_id AND x.idempotency_key='pagamento_recibo:'||u.id::text AND x.revoked_at IS NULL)
  THEN RETURN NULL; END IF;
+ -- Um recibo antigo do mês inteiro não diz que pagamentos cobre: trata-o o caminho de sempre, sem emitir outro por cima.
+ IF EXISTS(SELECT 1 FROM public.documentos_emitidos x WHERE x.escola_id=m.escola_id AND x.mensalidade_id=m.id AND x.tipo='recibo' AND x.revoked_at IS NULL
+  AND NOT coalesce(x.dados_snapshot ?| ARRAY['pagamento_id','pagamentos_ids'],false)) THEN RETURN NULL; END IF;
  IF EXISTS(SELECT 1 FROM public.matricula_reclassificacoes r WHERE r.escola_id=m.escola_id AND r.aluno_id=m.aluno_id AND r.status='aguardando_destino') THEN
   RETURN jsonb_build_object('ok',false,'erro','MATRICULA_AGUARDANDO_RECLASSIFICACAO','mensagem','Aluno aguarda definição de destino académico');
  END IF;

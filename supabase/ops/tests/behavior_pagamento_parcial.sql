@@ -90,6 +90,18 @@ DO $$ BEGIN
 END $$;
 ROLLBACK;
 
+-- Mês antigo pago duas vezes, com um recibo que não identifica os pagamentos: nunca nasce outro recibo.
+BEGIN;
+DO $$ DECLARE r jsonb; BEGIN
+ PERFORM public.receber(1,4000,'a'); PERFORM public.receber(1,6000,'b');
+ INSERT INTO public.documentos_emitidos(escola_id,aluno_id,mensalidade_id,tipo,dados_snapshot,created_at)
+  SELECT escola_id,aluno_id,id,'recibo','{"valor_pago":5000,"itens_pagamento":[{"descricao":"Propina","valor":5000}]}',now()-interval '1 day' FROM public.propina(1);
+ r:=public.emitir_recibo((public.propina(1)).id);
+ ASSERT r->>'erro'='RECIBO_HISTORICO_REQUER_REVISAO',r::text;
+ ASSERT (SELECT count(*)=1 FROM public.documentos_emitidos);
+END $$;
+ROLLBACK;
+
 -- Só a função pública se pode chamar.
 DO $$ BEGIN
  ASSERT has_function_privilege('authenticated','public.emitir_recibo(uuid)','EXECUTE') AND NOT has_function_privilege('anon','public.emitir_recibo(uuid)','EXECUTE');
