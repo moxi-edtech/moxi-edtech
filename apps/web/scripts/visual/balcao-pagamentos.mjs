@@ -27,7 +27,8 @@ function servidor(opcoes = {}) {
   const meses = [[9, 2026, "2026-10-05"], [10, 2026, "2026-11-05"], [11, 2026, "2026-12-05"], [6, 2099, "2099-06-10"], [7, 2099, "2099-07-10"]];
   const estado = {
     mensalidades: meses.map(([mes, a, vencimento], i) => ({ id: uuid(100 + i), mes, ano: a, valor: 10000, pago: 0, vencimento, recibo_id: null })),
-    pagamentos: [], porChave: new Map(), posts: [], pedidos: [], falharSaldo: false, ...opcoes,
+    pagamentos: [], porChave: new Map(), posts: [], pedidos: [], falharSaldo: false, saidasEnviadas: [],
+    saidas: [{ id: uuid(901), dia: new Date().toISOString().slice(0, 10), valor: 75000, motivo: "Conta da luz", metodo: "transfer", temRecibo: false, por: "Tesouraria", anulada: null }], ...opcoes,
   };
   const vencidas = () => estado.mensalidades.filter((m) => m.ano < 2099 && m.pago < m.valor);
   const financeiro = () => ({
@@ -137,6 +138,21 @@ function servidor(opcoes = {}) {
       return json({ ...contexto, items: [
         turma(11, "7.ª A", 7, aplicada ? "correction" : "current"), turma(12, "7.ª B", 7, "individual"), turma(13, "8.ª A", 8, "correction"), turma(14, "9.ª A", 9, "correction"), turma(15, "7.ª C", 7, "course_denied", "Outro Curso"),
       ] });
+    }
+    if (p === "/api/financeiro/saidas" && req.method() === "POST") {
+      estado.saidasEnviadas.push(req.postDataBuffer().toString("latin1"));
+      if (estado.saidasEnviadas.length === 1) return json({ ok: false, error: "Não foi possível registar a saída. Tente novamente." }, 503);
+      estado.saidas.unshift({ id: "00000000-0000-4000-8000-000000000903", dia: new Date().toISOString().slice(0, 10), valor: 5000, motivo: "Papel para a secretaria", metodo: "cash", temRecibo: true, por: "Tesouraria", anulada: null });
+      return json({ ok: true });
+    }
+    if (/^\/api\/financeiro\/saidas\/[^/]+\/anular$/.test(p)) {
+      const saida = estado.saidas.find((item) => item.id === p.split("/")[4]);
+      saida.anulada = JSON.parse(req.postData()).motivo;
+      return json({ ok: true });
+    }
+    if (p === "/api/financeiro/saidas") {
+      const saiu = estado.saidas.filter((item) => !item.anulada).reduce((total, item) => total + item.valor, 0);
+      return json({ ok: true, saidas: estado.saidas, haMais: false, saiu, quantidade: estado.saidas.length, entrou: 1250000, podeRegistar: true });
     }
     if (p === "/api/financeiro/relatorios/propinas-mes") {
       const mes = url.searchParams.get("mes") ?? "2026-12";
@@ -1207,6 +1223,41 @@ const cenarios = {
     assert.ok(await page.evaluate(() => Math.abs((window.__caixa?.scrollTop ?? 0) - window.__topo) < 120), "mantém a posição");
     assert.equal(await taxas.getByLabel("Pesquisar curso ou classe").inputValue(), "8.ª");
     await ui.foto("45-preco-guardado");
+    await ui.fechar();
+  },
+
+  async "Painel: registar e anular uma saída de dinheiro"(v) {
+    const ui = await abrir("painel", v);
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: "Registar saída" }).waitFor();
+    await ui.foto("49-painel-com-saidas");
+    await page.getByRole("button", { name: "Registar saída" }).click();
+    const modal = page.getByRole("dialog", { name: "Saídas" });
+    await modal.getByLabel("Valor (Kz)").fill("5000");
+    await modal.getByLabel("Motivo").fill("Papel para a secretaria");
+    await modal.getByLabel("Recibo").setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 recibo") });
+    await ui.foto("50-registar-saida");
+    await page.keyboard.press("Escape");
+    await modal.getByText("Há alterações por guardar.").waitFor();
+    await modal.getByRole("button", { name: "Continuar" }).click();
+    await modal.getByRole("button", { name: "Registar saída" }).click();
+    await modal.getByRole("alert").waitFor();
+    assert.equal(await modal.getByLabel("Valor (Kz)").inputValue(), "5000", "o erro não apaga o que foi escrito");
+    await modal.getByRole("button", { name: "Registar saída" }).click();
+    await modal.getByText("Saída registada.").waitFor();
+    const numero = (corpo) => /name="pedido"\r\n\r\n([0-9a-f-]{36})/.exec(corpo)[1];
+    assert.equal(numero(srv.saidasEnviadas[0]), numero(srv.saidasEnviadas[1]), "repetir é a mesma saída");
+    assert.match(srv.saidasEnviadas[1], /name="recibo"/);
+    await modal.getByText(/1.170.000,00 Kz/).waitFor();
+    await ui.foto("51-saidas-do-mes");
+    await modal.getByRole("button", { name: "Anular Conta da luz" }).click();
+    await modal.getByLabel("Motivo da anulação").fill("Lançada duas vezes");
+    await modal.getByRole("button", { name: "Anular saída" }).click();
+    await modal.getByText("Anulada: Lançada duas vezes").waitFor();
+    await modal.getByText(/1.245.000,00 Kz/).waitFor();
+    await ui.foto("52-saida-anulada");
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
     await ui.fechar();
   },
 

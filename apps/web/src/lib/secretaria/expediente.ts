@@ -24,7 +24,7 @@ export async function expedienteAccess(requestedSchool: string) {
   const { data: rows, error } = await supabase.from("escola_users").select("papel").eq("escola_id", escolaId).eq("user_id", user.id).eq("tenant_type", "k12").in("papel", READ_ROLES).limit(20);
   if (error || !rows?.length) return { ok: false as const, status: 403 };
   const roles = rows.map((row: { papel: string }) => row.papel);
-  return { ok: true as const, supabase, escolaId, userId: user.id, canSupervise: roles.some((role: string) => CONFIG_ROLES.includes(role) || APPROVE_ROLES.includes(role)), canClose: roles.some((role: string) => CLOSE_ROLES.includes(role)), canConfigure: roles.some((role: string) => CONFIG_ROLES.includes(role)), canApprove: roles.some((role: string) => APPROVE_ROLES.includes(role)), isDirectorGeral: roles.some((role: string) => DIRECTOR_GERAL_ROLES.includes(role)) };
+  return { ok: true as const, supabase, escolaId, userId: user.id, roles: roles as string[], canSupervise: roles.some((role: string) => CONFIG_ROLES.includes(role) || APPROVE_ROLES.includes(role)), canClose: roles.some((role: string) => CLOSE_ROLES.includes(role)), canConfigure: roles.some((role: string) => CONFIG_ROLES.includes(role)), canApprove: roles.some((role: string) => APPROVE_ROLES.includes(role)), isDirectorGeral: roles.some((role: string) => DIRECTOR_GERAL_ROLES.includes(role)) };
 }
 
 type Access = Extract<Awaited<ReturnType<typeof expedienteAccess>>, {ok:true}>;
@@ -104,7 +104,7 @@ export async function getExpedienteDetail(access:Access,date:string){
     supabase.from("secretaria_expedientes").select("id,day_key,closed_at,closed_by,operation_count,business_count,human_count,system_count,summary").eq("escola_id", escolaId).eq("day_key", date).maybeSingle(),
     supabase.from("secretaria_expediente_operacoes").select("id", { count: "exact", head: true }).eq("escola_id", escolaId).eq("day_key", date).eq("is_after_close", true),
     supabase.from("secretaria_expediente_config").select("close_time,reminder_minutes,weekdays,enabled,email_summary").eq("escola_id", escolaId).maybeSingle(),
-    supabase.from("fecho_caixa").select("id,status,operador_id,declared_by,declared_at,approved_by,approved_at,declared_cash,declared_tpa,declared_transfer,declared_mcx,system_cash,system_tpa,system_transfer,system_mcx,system_other,system_other_count,revision,revision_reason,approval_note").eq("escola_id", escolaId).eq("day_key", date).maybeSingle(),
+    supabase.from("fecho_caixa").select("id,status,operador_id,declared_by,declared_at,approved_by,approved_at,declared_cash,declared_tpa,declared_transfer,declared_mcx,system_cash,system_tpa,system_transfer,system_mcx,system_cash_out,system_other,system_other_count,revision,revision_reason,approval_note").eq("escola_id", escolaId).eq("day_key", date).maybeSingle(),
     supabase.rpc("secretaria_expediente_resumo", { p_escola_id: escolaId, p_day_key: date }),
     supabase.rpc("secretaria_expediente_capture_started_at", { p_escola_id: escolaId }),
     supabase.rpc("financeiro_fecho_variacao", { p_escola_id: escolaId, p_day_key: date }),

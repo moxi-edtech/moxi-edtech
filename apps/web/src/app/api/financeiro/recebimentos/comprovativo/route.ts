@@ -4,7 +4,8 @@ import { requireRoleInSchool } from "@/lib/authz";
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { candidateProofPath } from "@/lib/financeiro/receiving-candidature";
-import { storedProofPath, proofExtension } from "@/lib/financeiro/manual-proof";
+import { storedProofPath } from "@/lib/financeiro/manual-proof";
+import { proofResponse } from "@/lib/financeiro/proof-response";
 export const dynamic = "force-dynamic";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail=(status:number)=>new NextResponse("Comprovativo indisponível.",{status,headers:{"Cache-Control":"private, no-store","Content-Type":"text/plain; charset=utf-8"}});
@@ -39,8 +40,4 @@ export async function GET(request: Request) {
     if(downloadError||!proof)return fail(404);
     return proofResponse(proof);
   } catch {return fail(500);}
-}
-async function proofResponse(proof:Blob){
-    const safeMime=Boolean(proofExtension(proof.type,new Uint8Array(await proof.slice(0,12).arrayBuffer())));
-    return new NextResponse(proof.stream(),{headers:{"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","Content-Type":safeMime?proof.type:"application/octet-stream","Content-Disposition":safeMime?"inline":"attachment","X-Content-Type-Options":"nosniff","Content-Security-Policy":safeMime?"default-src 'none'; frame-ancestors 'self'":"sandbox; default-src 'none'"}});
 }
