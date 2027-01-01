@@ -1,0 +1,41 @@
+name: Início das cobranças — PostgreSQL 17
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/*inicio_das_cobrancas*'
+      - 'supabase/ops/tests/*inicio_cobrancas*'
+      - '.github/workflows/inicio-cobrancas.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: isolated-test
+          POSTGRES_DB: assist_domain_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d assist_domain_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: isolated-test
+      PGDATABASE: assist_domain_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disposable fixture
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fixture_inicio_cobrancas.sql
+      - name: Forward migration
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000876_inicio_das_cobrancas.sql
+      - name: The school decides when charging starts
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_inicio_cobrancas.sql

@@ -189,6 +189,16 @@ function servidor(opcoes = {}) {
       return json({ ok: true, gere: true, encontrados: linhas.length, pessoas: estado.funcionarios.length, porDefinir: estado.funcionarios.filter((item) => !item.salario).length,
         porHora: estado.funcionarios.filter((item) => item.salario?.tipo === "hora").length, porMes: estado.funcionarios.reduce((total, item) => total + (item.salario?.tipo === "mes" ? item.salario.valor : 0), 0), linhas });
     }
+    if (p === "/api/financeiro/inicio-cobranca") {
+      const mes = req.method() === "PUT" ? JSON.parse(req.postData()).mes : url.searchParams.get("mes");
+      if (req.method() === "PUT") {
+        estado.inicioEnviado = (estado.inicioEnviado ?? 0) + 1;
+        if (estado.inicioEnviado === 1) return json({ ok: false, error: "Não foi possível guardar. Tente novamente." }, 503);
+        estado.inicio = mes;
+      }
+      return json({ ok: true, inicio: estado.inicio ?? null, meses: ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"],
+        conta: mes ? { mes, deixam: mes > "2026-09" ? 3173 : 0, deixamValor: mes > "2026-09" ? 31243074 : 0, voltam: 0, mantidas: mes > "2026-09" ? 1 : 0 } : null });
+    }
     if (p === "/api/financeiro/saidas") {
       const saiu = estado.saidas.filter((item) => !item.anulada).reduce((total, item) => total + item.valor, 0);
       return json({ ok: true, saidas: estado.saidas, haMais: false, saiu, quantidade: estado.saidas.length, entrou: 1250000, podeRegistar: true });
@@ -357,7 +367,7 @@ async function abrir(superficie, viewport, opcoes = {}) {
   page.on("pageerror", (e) => erros.push(e.message));
   const nativos = [];
   page.on("dialog", (d) => { nativos.push(d.type()); void d.accept(); });
-  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}), ...(opcoes.precos ? { precos: "1" } : {}), ...(opcoes.avisos ? { avisos: "1" } : {}), ...(opcoes.emdia ? { emdia: "1" } : {}) };
+  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}), ...(opcoes.precos ? { precos: "1" } : {}), ...(opcoes.avisos ? { avisos: "1" } : {}), ...(opcoes.semInicio ? { semInicio: "1" } : {}), ...(opcoes.emdia ? { emdia: "1" } : {}) };
   await page.goto(`${base}/balcao-pagamentos.html?${new URLSearchParams(query)}`);
   const movel = viewport === "mobile";
   const barra = page.locator("[data-balcao-barra-pagamento]");
@@ -1213,6 +1223,37 @@ const cenarios = {
     assert.equal(srv.turmaPedida, "00000000-0000-4000-8000-000000000011");
     assert.ok(!srv.pedidos.some((pedido) => pedido.startsWith("POST")), "nada é enviado sem confirmar");
     await ui.foto("50-cobrar-a-turma");
+    await ui.fechar();
+  },
+
+  async "Painel: a escola define quando começa a cobrar"(v) {
+    const ui = await abrir("painel", v, { semInicio: true });
+    const { page, srv } = ui;
+    const lista = page.getByRole("region", { name: "A fazer agora" });
+    await lista.getByRole("button").first().waitFor();
+    const botoes = await lista.getByRole("button").allTextContents();
+    assert.equal(botoes[0], "Definir", "é por aqui que se começa");
+    assert.ok(!botoes.includes("Cobrar"), "não se cobra antes de saber quando começa");
+    await lista.getByRole("button", { name: /^Definir/ }).click();
+    const janela = page.getByRole("dialog", { name: "Início das cobranças" });
+    const guardar = janela.getByRole("button", { name: "Guardar" });
+    await guardar.waitFor();
+    assert.equal(await guardar.isDisabled(), true);
+    await janela.getByLabel("Começar a cobrar propinas em").selectOption("2027-02");
+    await janela.getByText("3173 propinas anteriores deixam de se cobrar".replace("3173", (3173).toLocaleString("pt-AO"))).waitFor();
+    await ui.foto("60-inicio-das-cobrancas");
+    assert.equal(srv.inicioEnviado, undefined, "ver não grava");
+    await page.keyboard.press("Escape");
+    await janela.getByText("Há alterações por guardar.").waitFor();
+    await janela.getByRole("button", { name: "Continuar" }).click();
+    await guardar.click();
+    await janela.getByRole("alert").waitFor();
+    assert.equal(await janela.getByLabel("Começar a cobrar propinas em").inputValue(), "2027-02", "a escolha mantém-se depois de falhar");
+    await guardar.click();
+    await janela.getByText("A escola cobra a partir de Fevereiro de 2027.").waitFor();
+    assert.equal(srv.inicioEnviado, 2);
+    await page.keyboard.press("Escape");
+    await janela.waitFor({ state: "detached" });
     await ui.fechar();
   },
 
