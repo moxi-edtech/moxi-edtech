@@ -15,20 +15,32 @@ test('os indicadores têm uma só fonte: as rotas antigas do painel não voltam'
   assert.doesNotMatch(saldo, /from\("(financeiro_ledger|mensalidades|matriculas|pagamentos)"\)/);
 });
 
-test('falha de leitura nunca vira lista vazia', () => {
-  assert.doesNotMatch(src('app/api/financeiro/relatorios/pagamentos-status/route.ts'), /retornado vazio/);
-  const radar = src('app/api/financeiro/radar/route.ts');
-  assert.match(radar, /if \(roleError\) return roleError;/);
-  assert.match(radar, /if \(devedoresError\) throw devedoresError;/);
+test('um só ecrã de Cobranças e um só relatório de propinas', () => {
+  const portal = 'app/escola/[id]/(portal)/';
+  for (const antigo of [
+    `${portal}financeiro/radar`, `${portal}operacoes/radar`, `${portal}secretaria/(portal-secretaria)/radar`,
+    `${portal}financeiro/relatorios/propinas`, `${portal}financeiro/relatorios/fluxo-caixa`, `${portal}financeiro/relatorios/pagamentos-status`,
+    'app/api/financeiro/cobrancas/resumo', 'app/api/financeiro/cobrancas/templates', 'app/api/financeiro/radar/route.ts',
+  ]) assert.equal(existsSync(url(antigo)), false, antigo);
+  const config = readFileSync(new URL('../../next.config.ts', import.meta.url), 'utf8');
+  assert.match(config, /source: "\/escola\/:id\/financeiro\/radar", destination: "\/escola\/:id\/financeiro\/cobrancas"/);
+  assert.match(config, /source: "\/escola\/:id\/secretaria\/radar", destination: "\/escola\/:id\/secretaria\/propinas"/);
+  assert.doesNotMatch(src('lib/sidebarNav.ts'), /\/(financeiro|operacoes|secretaria)\/radar/);
 });
 
-test('avisos de cobrança chegam a todos os alunos em atraso, por páginas de 50', () => {
-  const rota = src('app/api/financeiro/radar/route.ts');
-  assert.match(rota, /const ALUNOS_POR_PAGINA = 50;/);
-  assert.match(rota, /count: "exact"/);
-  assert.match(rota, /\.order\("valor_em_atraso", \{ ascending: false \}\)\s*\.order\("aluno_id"\)\s*\.range\(/);
+test('avisar vários usa o envio que chega ao encarregado', () => {
+  const modal = src('components/financeiro/AvisarVariosModal.tsx');
+  assert.match(modal, /comunicacao\/whatsapp\/bulk/);
+  assert.match(modal, /skippedInvalidPhone/);
+  const campanha = src('app/api/financeiro/cobrancas/campanhas/nova/route.ts');
+  assert.match(campanha, /canal: z\.literal\('sms'\)/);
+  assert.doesNotMatch(campanha, /\.insert\(/);
+  assert.doesNotMatch(src('app/escola/[id]/(portal)/financeiro/turmas-alunos/page.tsx'), /whatsapp/i);
+});
+
+test('a situação da cobrança indisponível não passa por «por contactar»', () => {
+  const rota = src('app/api/financeiro/carteira/route.ts');
+  assert.match(rota, /situacoesError \? null/);
+  assert.match(rota, /if \(marcadosError\) throw marcadosError;/);
   assert.match(rota, /limparPesquisa\(searchParams\.get\("q"\)\)/);
-  const ecra = src('app/financeiro/_components/RadarInadimplenciaActive.tsx');
-  assert.match(ecra, /buscarMais\(\{ q: termo \}/);
-  assert.match(ecra, /Ver mais/);
 });

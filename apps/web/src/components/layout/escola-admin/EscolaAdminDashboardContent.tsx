@@ -258,7 +258,7 @@ export default function EscolaAdminDashboardContent({
     : `${financeBase}/pagamentos`;
   const radarFinanceiroHref = isOperacoes
     ? buildPortalHref(escolaParam, "/operacoes/turmas-alunos")
-    : `${financeBase}/radar`;
+    : `${financeBase}/cobrancas`;
   const [progress, setProgress] = useState(0);
 
   const horaAtual = new Date().getHours();

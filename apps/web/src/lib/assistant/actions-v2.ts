@@ -154,15 +154,15 @@ export const ASSISTANT_ACTIONS_V2: AssistantActionV2Definition[] = [
     id: "finance:open_radar",
     kind: "open_screen",
     module: "financeiro",
-    label: "Abrir Radar Financeiro",
-    description: "Abre o radar financeiro da escola para análise completa.",
+    label: "Abrir Cobranças",
+    description: "Abre os alunos com propinas em atraso.",
     roles: FINANCE_ROLES,
     riskLevel: "low",
     requiresApproval: false,
     permission: "assistant.finance",
     href: (params) => {
       const schoolId = stringParam(params, "schoolId");
-      return schoolId ? `/escola/${schoolId}/financeiro/radar` : undefined;
+      return schoolId ? `/escola/${schoolId}/financeiro/cobrancas` : undefined;
     },
   },
   {

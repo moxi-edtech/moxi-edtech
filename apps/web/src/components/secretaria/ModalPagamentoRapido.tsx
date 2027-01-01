@@ -577,7 +577,7 @@ function EstadoConcluido({
           if (passo.id === "emitir_recibo" && escolaParam) {
             router.push(buildContextualPortalHref(escolaParam, "/financeiro/pagamentos", pathname));
           } else if (passo.id === "ver_atrasos" && escolaParam) {
-            router.push(buildContextualPortalHref(escolaParam, "/financeiro/radar", pathname));
+            router.push(buildContextualPortalHref(escolaParam, "/financeiro/cobrancas", pathname));
           } else if (passo.id === "novo_pagamento") {
             onClose();
           }

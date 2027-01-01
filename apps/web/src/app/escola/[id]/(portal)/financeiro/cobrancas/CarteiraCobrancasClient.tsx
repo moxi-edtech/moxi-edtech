@@ -4,10 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
-  Megaphone,
   MessageCircle,
   Search,
   UsersRound,
@@ -15,6 +15,9 @@ import {
 import { Button } from "@/components/ui/Button";
 import { buildFinancialWorkspaceHref } from "@/lib/navigation";
 import { FinanceSmsButton } from "@/components/klasse-connect/FinanceSmsButton";
+import { AcompanhamentoCobranca } from "@/components/financeiro/AcompanhamentoCobranca";
+import { AvisarVariosModal, type Destinatario } from "@/components/financeiro/AvisarVariosModal";
+import { SITUACOES_COBRANCA, nomeSituacaoCobranca, type SituacaoCobranca } from "@/lib/financeiro/situacoes-cobranca";
 import { useCobrancaAluno } from "@/components/financeiro/useCobrancaAluno";
 
 type FinancialStatus = "sem_lancamentos" | "regular" | "pendente" | "atrasado";
@@ -48,12 +51,18 @@ type PortfolioItem = {
   dias_maximo_atraso: number;
   status_financeiro: FinancialStatus;
   status_risco: RiskStatus;
+  situacao: SituacaoCobranca | null;
 };
+
+/** O envio aceita até 50 alunos de cada vez. */
+const MAX_SELECCAO = 50;
 
 type PortfolioResponse = {
   ok: boolean;
   items?: PortfolioItem[];
   smsEnabled?: boolean;
+  anoLetivoId?: string;
+  podeEscrever?: boolean;
   error?: string;
   pagination?: {
     page: number;
@@ -93,10 +102,10 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
   const searchParams = useSearchParams();
   const anoLetivoId = searchParams?.get("ano_letivo_id") ?? "";
   const modais = useFinanceiroModais();
-  const navigateWithinFinance = (path: "turmas-alunos" | "radar") => {
-    if (modais) { modais.abrir(path); return; }
+  const verPorTurma = () => {
+    if (modais) { modais.abrir("turmas-alunos"); return; }
     if (!escolaId) return;
-    router.push(buildFinancialWorkspaceHref(escolaId, path, pathname, anoLetivoId));
+    router.push(buildFinancialWorkspaceHref(escolaId, "turmas-alunos", pathname, anoLetivoId));
   };
 
   const [smsEnabled,setSmsEnabled]=useState(false);
@@ -106,7 +115,13 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
   const [error, setError] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<"todos" | FinancialStatus>(schoolId ? "atrasado" : "todos");
+  const [status, setStatus] = useState<"todos" | FinancialStatus>("atrasado");
+  const [situacao, setSituacao] = useState<"todas" | SituacaoCobranca>("todas");
+  const [anoActual, setAnoActual] = useState<{ id: string | null; podeEscrever: boolean }>({ id: null, podeEscrever: false });
+  const [seleccao, setSeleccao] = useState<Map<string, Destinatario>>(new Map());
+  const [aAvisarVarios, setAAvisarVarios] = useState(false);
+  // Avisos e situação são do ano actual; receber continua possível nos anos anteriores.
+  const semAvisos = readOnly || !anoActual.podeEscrever;
   const [risk, setRisk] = useState<"todos" | RiskStatus>("todos");
   const [turmaId, setTurmaId] = useState("todos");
   const [page, setPage] = useState(1);
@@ -121,6 +136,8 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
     }, 300);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
+
+  useEffect(() => setSeleccao(new Map()), [anoLetivoId, schoolId, escolaId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -167,6 +184,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
     if (status !== "todos") params.set("status", status);
     if (risk !== "todos") params.set("risco", risk);
     if (turmaId !== "todos") params.set("turma_id", turmaId);
+    if (situacao !== "todas") params.set("situacao", situacao);
 
     try {
       const response = await fetch(`/api/financeiro/carteira?${params.toString()}`, {
@@ -180,6 +198,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
 
       setItems(payload.items ?? []);
       setSmsEnabled(payload.smsEnabled === true);
+      setAnoActual({ id: payload.anoLetivoId ?? null, podeEscrever: payload.podeEscrever === true });
       setTotal(payload.pagination?.total ?? 0);
       setTotalPages(payload.pagination?.totalPages ?? 1);
     } catch (loadError) {
@@ -189,7 +208,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [page, query, risk, status, turmaId, anoLetivoId, schoolId, escolaId]);
+  }, [page, query, risk, situacao, status, turmaId, anoLetivoId, schoolId, escolaId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -203,6 +222,19 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
     void cobranca[accao]({ id: item.aluno_id, nome: item.nome_aluno, turma: item.nome_turma, valorEmAtraso: Number(item.valor_em_atraso) });
   };
 
+  const aCobrar = items.filter((item) => Number(item.valor_em_atraso) > 0);
+  const todosSeleccionados = aCobrar.length > 0 && aCobrar.every((item) => seleccao.has(item.aluno_id));
+  const seleccionar = (alvo: PortfolioItem[], marcar: boolean) => setSeleccao((antes) => {
+    const depois = new Map(antes);
+    for (const item of alvo) {
+      if (!marcar) depois.delete(item.aluno_id);
+      else if (depois.size < MAX_SELECCAO) depois.set(item.aluno_id, { alunoId: item.aluno_id, matriculaId: item.matricula_id, escolaId: item.escola_id, telefone: item.telefone });
+    }
+    return depois;
+  });
+  const escolherAcompanhamento = (alunoId: string, nova: SituacaoCobranca) =>
+    setItems((antes) => antes.map((item) => item.aluno_id === alunoId ? { ...item, situacao: nova } : item));
+
   const updateStatus = (nextStatus: "todos" | FinancialStatus) => {
     setStatus(nextStatus);
     setPage(1);
@@ -213,19 +245,19 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-xl font-semibold tracking-tight text-foreground lg:text-2xl">Cobranças</h1>
         <div className="flex flex-wrap gap-2">
-          {!readOnly && (
-            <Button type="button" variant="outline" size="lg" onClick={() => navigateWithinFinance("turmas-alunos")}>
-              <UsersRound /> Ver por turma
+          <Button type="button" variant="outline" size="lg" onClick={verPorTurma}>
+            <UsersRound /> Ver por turma
+          </Button>
+          {!semAvisos && (
+            <Button type="button" size="lg" disabled={seleccao.size === 0} title={seleccao.size === 0 ? "Seleccione os alunos a avisar" : undefined} onClick={() => setAAvisarVarios(true)}>
+              <MessageCircle /> {seleccao.size > 0 ? `Avisar ${seleccao.size} ${seleccao.size === 1 ? "aluno" : "alunos"}` : "Avisar vários"}
             </Button>
           )}
-          <Button type="button" variant="outline" size="lg" onClick={() => navigateWithinFinance("radar")}>
-            <Megaphone /> Avisar vários
-          </Button>
         </div>
       </header>
 
       <section aria-label="Filtros" className="space-y-3">
-        <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl border border-border bg-card p-1" aria-label="Situação">
+        <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl border border-border bg-card p-1" aria-label="Propinas">
           {(
             [
               ["todos", "Todos"],
@@ -246,14 +278,14 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
             </button>
           ))}
         </div>
-        <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_220px_200px]">
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[minmax(220px,1fr)_200px_180px_190px]">
           <label className="relative block">
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-            <span className="sr-only">Pesquisar aluno</span>
+            <span className="sr-only">Pesquisar aluno ou encarregado</span>
             <input
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Pesquisar aluno"
+              placeholder="Pesquisar aluno ou encarregado"
               className="h-10 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
             />
           </label>
@@ -280,6 +312,15 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
             <option value="recente">Atraso recente</option>
             <option value="sem_risco">Sem atraso</option>
           </select>
+          <select
+            aria-label="Situação"
+            value={situacao}
+            onChange={(event) => { setSituacao(event.target.value as typeof situacao); setPage(1); }}
+            className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+          >
+            <option value="todas">Todas as situações</option>
+            {SITUACOES_COBRANCA.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
         </div>
       </section>
 
@@ -303,22 +344,50 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
           </div>
         ) : (
           <div className="divide-y divide-border">
+            {!semAvisos && aCobrar.length > 0 && (
+              <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2 text-sm">
+                <label className="inline-flex items-center gap-3 text-muted-foreground">
+                  <input type="checkbox" className="h-4 w-4 cursor-pointer rounded border-border" checked={todosSeleccionados} onChange={() => seleccionar(aCobrar, !todosSeleccionados)} />
+                  Seleccionar todos em atraso desta página
+                </label>
+                {seleccao.size > 0 && (
+                  <span className="text-muted-foreground">
+                    {seleccao.size >= MAX_SELECCAO ? `Máximo de ${MAX_SELECCAO} por envio · ` : ""}
+                    <button type="button" onClick={() => setSeleccao(new Map())} className="font-medium text-foreground underline underline-offset-4">Limpar selecção</button>
+                  </span>
+                )}
+              </div>
+            )}
             {items.map((item) => {
               const expanded = expandedAlunoId === item.aluno_id;
               return (
                 <article key={item.aluno_id} className="px-4 py-4">
-                  <div className="grid gap-3 lg:grid-cols-[minmax(220px,1.4fr)_minmax(160px,1fr)_140px_150px_230px] lg:items-center">
-                    <div>
+                  <div className="grid gap-3 lg:grid-cols-[minmax(240px,1.4fr)_minmax(140px,1fr)_140px_150px_230px] lg:items-center">
+                    <div className="flex items-start gap-3">
+                      {!semAvisos && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Seleccionar ${item.nome_aluno}`}
+                          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-border disabled:cursor-not-allowed disabled:opacity-30"
+                          disabled={Number(item.valor_em_atraso) <= 0 || (!seleccao.has(item.aluno_id) && seleccao.size >= MAX_SELECCAO)}
+                          checked={seleccao.has(item.aluno_id)}
+                          onChange={(event) => seleccionar([item], event.target.checked)}
+                        />
+                      )}
                       <button
                         type="button"
+                        aria-expanded={expanded}
                         onClick={() => setExpandedAlunoId(expanded ? null : item.aluno_id)}
-                        className="text-left"
+                        className="flex min-w-0 items-start gap-2 text-left"
                       >
+                        <ChevronDown aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-180" : ""}`} />
+                        <span className="min-w-0">
                         <span className="block text-sm font-semibold text-foreground hover:underline">
                           {item.nome_aluno}
                         </span>
                         <span className="block text-xs text-muted-foreground">
                           {item.numero_matricula || "Sem número"} · {item.responsavel || "Sem encarregado"}
+                        </span>
                         </span>
                       </button>
                     </div>
@@ -330,6 +399,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
                       <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass[item.status_financeiro]}`}>
                         {financialStatusLabel[item.status_financeiro]}
                       </span>
+                      {item.situacao && item.situacao !== "novo" && <p className="mt-1 text-xs text-muted-foreground">{nomeSituacaoCobranca(item.situacao)}</p>}
                     </div>
                     <div>
                       <p className="text-sm font-bold text-foreground">{currency.format(item.valor_em_atraso)}</p>
@@ -338,7 +408,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
                       </p>
                     </div>
                     {!readOnly && <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
-                      {Number(item.valor_em_atraso) > 0 ? (
+                      {!semAvisos && Number(item.valor_em_atraso) > 0 ? (
                         <button
                           type="button"
                           disabled={cobranca.aAvisar === item.aluno_id}
@@ -349,8 +419,8 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
                           {cobranca.aAvisar === item.aluno_id ? "A enviar…" : "Avisar"}
                         </button>
                       ) : null}
-                      {smsEnabled && escolaId && Number(item.valor_em_atraso) > 0 && <FinanceSmsButton school={item.escola_id} matricula={item.matricula_id} phone={item.telefone} />}
-{Number(item.valor_em_aberto) > 0 && <button
+                      {!semAvisos && smsEnabled && escolaId && Number(item.valor_em_atraso) > 0 && <FinanceSmsButton school={item.escola_id} matricula={item.matricula_id} phone={item.telefone} />}
+                      {Number(item.valor_em_aberto) > 0 && <button
                         type="button"
                         disabled={cobranca.aReceber === item.aluno_id}
                         onClick={() => executar("receber", item)}
@@ -363,12 +433,23 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
                   </div>
 
                   {expanded ? (
-                    <div className="mt-4 grid gap-3 rounded-lg bg-muted p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="mt-4 space-y-4 rounded-lg bg-muted p-4">
+                    <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                       <div><span className="block text-xs text-muted-foreground">Previsto</span><strong>{currency.format(item.valor_previsto_total)}</strong></div>
                       <div><span className="block text-xs text-muted-foreground">Pago</span><strong>{currency.format(item.valor_pago_total)}</strong></div>
                       <div><span className="block text-xs text-muted-foreground">Em aberto</span><strong>{currency.format(item.valor_em_aberto)}</strong></div>
-                      <div><span className="block text-xs text-muted-foreground">Propinas em atraso</span><strong>{item.qtd_mensalidades_atrasadas}</strong></div>
-                      <div className="sm:col-span-2"><span className="block text-xs text-muted-foreground">Telefone</span><strong>{item.telefone || "Não informado"}</strong></div>
+                      <div><span className="block text-xs text-muted-foreground">Telefone</span><strong>{item.telefone || "Não informado"}</strong></div>
+                    </div>
+                    {Number(item.valor_em_atraso) > 0 && (schoolId ?? escolaId) && (
+                      <AcompanhamentoCobranca
+                        escolaId={String(schoolId ?? escolaId)}
+                        anoLetivoId={anoActual.id}
+                        aluno={{ id: item.aluno_id, nome: item.nome_aluno, responsavel: item.responsavel, telefone: item.telefone, valorEmAtraso: Number(item.valor_em_atraso) }}
+                        situacao={item.situacao}
+                        soConsulta={semAvisos}
+                        onSituacao={(nova) => escolherAcompanhamento(item.aluno_id, nova)}
+                      />
+                    )}
                     </div>
                   ) : null}
                 </article>
@@ -399,6 +480,16 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
       </section>
 
       {!readOnly && cobranca.modalPagamento}
+      {!semAvisos && aAvisarVarios && (schoolId ?? escolaId) && (
+        <AvisarVariosModal
+          escolaId={String(schoolId ?? escolaId)}
+          anoLetivoId={anoActual.id}
+          destinatarios={[...seleccao.values()]}
+          smsDisponivel={smsEnabled}
+          onClose={() => setAAvisarVarios(false)}
+          onEnviado={() => { setAAvisarVarios(false); setSeleccao(new Map()); }}
+        />
+      )}
     </div>
   );
 }

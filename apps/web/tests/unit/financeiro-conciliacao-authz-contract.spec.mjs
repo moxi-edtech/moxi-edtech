@@ -29,7 +29,7 @@ test('resumo de caixa usa o saldo do primeiro mês, sem depender da ordem', () =
 test('todos os relatórios financeiros exigem cargo', () => {
   const dir = new URL('../../src/app/api/financeiro/relatorios/', import.meta.url);
   const rotas = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('route.ts'));
-  assert.ok(rotas.length >= 13);
+  assert.ok(rotas.length >= 10);
   for (const rota of rotas) {
     const src = readFileSync(new URL(rota, dir), 'utf8');
     assert.match(src, /await requireRoleInSchool\(/, rota);

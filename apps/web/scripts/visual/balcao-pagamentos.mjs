@@ -138,8 +138,21 @@ function servidor(opcoes = {}) {
         turma(11, "7.ª A", 7, aplicada ? "correction" : "current"), turma(12, "7.ª B", 7, "individual"), turma(13, "8.ª A", 8, "correction"), turma(14, "9.ª A", 9, "correction"), turma(15, "7.ª C", 7, "course_denied", "Outro Curso"),
       ] });
     }
-    if (p === "/api/financeiro/cobrancas/resumo") return json({ ok: false }, 500);
-    if (p === "/api/financeiro/radar") return devedores(estado, url, json);
+    if (p === "/api/financeiro/carteira") return devedores(estado, url, json);
+    if (p === "/api/financeiro/turmas") return json([{ id: uuid(11), nome: "7.ª A" }]);
+    if (p === "/api/financeiro/mensalidades") return json([{ id: uuid(950), mesReferencia: 10, anoReferencia: 2026, valor: 25000, dataVencimento: "2026-10-10", status: "atrasada" }]);
+    if (p === "/api/financeiro/radar/case-history") return json({ ok: true, events: estado.contactos ?? [] });
+    if (p === "/api/financeiro/radar/actions") {
+      const body = req.postDataJSON();
+      estado.situacoes = { ...estado.situacoes, [body.aluno_id]: body.status_operacional ?? "em_contato" };
+      estado.contactos = [{ id: uuid(960), event_type: body.action === "registrar_contato" ? "contato" : "status_change", payload: body, created_at: "2026-12-30T10:00:00Z" }, ...(estado.contactos ?? [])];
+      return json({ ok: true, case: { status_operacional: estado.situacoes[body.aluno_id] } });
+    }
+    if (p.endsWith("/comunicacao/whatsapp/bulk")) {
+      estado.avisos = req.postDataJSON();
+      if (estado.falharAviso) { estado.falharAviso = false; return json({ ok: false, error: "WhatsApp da escola está desconectado." }, 409); }
+      return json({ ok: true, data: { created: estado.avisos.filters.alunoIds.length - 1, skippedInvalidPhone: 1, requiresApproval: true } });
+    }
     if (p.startsWith("/api/secretaria/admissoes/")) {
       estado.candidatos ??= [["Ana Teste", "submetida"], ["Beto Teste", "submetida"]].map(([nome_candidato, status], i) => ({ id: uuid(601 + i), escola_id: escola, nome_candidato, status, created_at: "2026-12-20T10:00:00Z", updated_at: "2026-12-20T10:00:00Z", dados_candidato: {}, pendencias_historico: [] }));
       estado.rascunhos ??= [{ id: uuid(701), nome_candidato: "Rascunho Um", status: "rascunho" }, { id: uuid(702), nome_candidato: "Rascunho Dois", status: "rascunho" }];
@@ -183,17 +196,18 @@ function servidor(opcoes = {}) {
   return estado;
 }
 
-/** 120 alunos em atraso, em páginas de 50: o 120.º só aparece por pesquisa ou depois de «Ver mais». */
+/** 60 alunos em atraso, em páginas de 25, como a rota da carteira. */
 function devedores(estado, url, json) {
-  const q = (url.searchParams.get("q") ?? "").toLowerCase();
-  const inicio = Number(url.searchParams.get("inicio") ?? 0);
-  if ((q || inicio) && estado.falharPesquisa) return json({ ok: false }, 500);
-  const todos = Array.from({ length: 120 }, (_, i) => ({
-    aluno_id: uuid(1000 + i), nome_aluno: `Devedor ${String(i + 1).padStart(3, "0")}`, responsavel: `Encarregado ${i + 1}`, telefone: "923000000", nome_turma: "7.ª A",
-    valor_em_atraso: 50000 - i * 100, dias_em_atraso: 40, status_risco: "critico", mensalidades: [], score_prioridade: 50,
-  })).filter((d) => !q || `${d.nome_aluno} ${d.responsavel}`.toLowerCase().includes(q));
-  const items = todos.slice(inicio, inicio + 50);
-  return json({ ok: true, items, total_alunos: todos.length, proximo: inicio + 50 < todos.length ? inicio + 50 : null });
+  const f = Object.fromEntries(url.searchParams);
+  if (f.q && estado.falharPesquisa) return json({ ok: false, error: "Não foi possível carregar a carteira financeira" }, 500);
+  const todos = Array.from({ length: 60 }, (_, i) => ({
+    escola_id: escola, matricula_id: uuid(2000 + i), aluno_id: uuid(1000 + i), numero_matricula: `2026/${1000 + i}`, nome_aluno: `Devedor ${String(i + 1).padStart(3, "0")}`, responsavel: `Encarregado ${i + 1}`, telefone: "923000000",
+    turma_id: uuid(11), nome_turma: "7.ª A", nome_classe: "7.ª Classe", valor_previsto_total: 250000, valor_pago_total: 100000, valor_em_aberto: 150000, valor_em_atraso: 50000 - i * 100,
+    dias_maximo_atraso: 40, status_financeiro: "atrasado", status_risco: "critico", situacao: estado.situacoes?.[uuid(1000 + i)] ?? "novo",
+  })).filter((d) => (!f.q || `${d.nome_aluno} ${d.responsavel}`.toLowerCase().includes(f.q.toLowerCase())) && (!f.status || f.status === d.status_financeiro) && (!f.situacao || f.situacao === d.situacao));
+  const pagina = Number(f.page), limite = Number(f.limit);
+  return json({ ok: true, items: todos.slice((pagina - 1) * limite, pagina * limite), smsEnabled: false, anoLetivoId: ano, podeEscrever: !estado.soConsulta,
+    pagination: { page: pagina, limit: limite, total: todos.length, totalPages: Math.max(1, Math.ceil(todos.length / limite)) } });
 }
 
 /** Extracto sintético com estado: 26 entradas e 1 saída, para haver segunda página. */
@@ -987,31 +1001,56 @@ const cenarios = {
     await ui.fechar();
   },
 
-  async "Avisos de cobrança: chegam a todos os alunos em atraso"(v) {
-    const ui = await abrir("cobrancas", v, { falharPesquisa: true });
+  async "Cobranças: avisar vários, acompanhar e pesquisar num só ecrã"(v) {
+    const ui = await abrir("cobrancas", v, { falharPesquisa: true, falharAviso: true });
     const { page, srv } = ui;
-    const pesquisa = page.getByRole("searchbox");
-    const linha = (nome) => page.getByRole("row", { name: new RegExp(nome) });
-    await page.getByText("50 de 120 alunos em atraso").waitFor();
-    await page.getByRole("checkbox", { name: "Seleccionar Devedor 001" }).check();
+    const caixa = (n) => page.getByRole("checkbox", { name: `Seleccionar Devedor ${n}` });
+    await page.getByText("60 alunos · página 1 de 3").waitFor();
+    assert.ok(srv.pedidos.includes("GET /api/financeiro/carteira"));
+    assert.equal(await page.getByRole("button", { name: "Em atraso", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.equal(await page.getByRole("button", { name: "Avisar vários" }).isDisabled(), true);
     await ui.foto("29-cobrancas");
-    await pesquisa.fill("Devedor 120");
-    await page.getByText("Não foi possível pesquisar. Tente novamente.").waitFor();
+    await page.getByRole("checkbox", { name: /^Seleccionar todos/ }).check();
+    await page.getByRole("button", { name: "Seguinte" }).click();
+    await caixa("026").check();
+    await page.getByRole("button", { name: "Avisar 26 alunos" }).click();
+    const dialogo = page.getByRole("dialog", { name: "Avisar 26 encarregados" });
+    await dialogo.getByLabel("Mensagem").waitFor();
+    await ui.foto("30-cobrancas-avisar");
+    await dialogo.getByRole("button", { name: "Enviar" }).click();
+    await page.getByText("WhatsApp da escola está desconectado.").waitFor();
+    await dialogo.getByRole("button", { name: "Enviar" }).click();
+    await page.getByText("25 avisos à espera de aprovação. 1 sem telefone válido.").waitFor();
+    assert.equal(srv.avisos.expectedCount, 26);
+    assert.match(srv.avisos.body, /\{studentName\}/);
+    await dialogo.waitFor({ state: "detached" });
+    assert.equal(await caixa("026").isChecked(), false, "depois de enviar a selecção fica limpa");
+
+    await page.getByRole("button", { name: /Devedor 026/ }).first().click();
+    await page.getByText("10/2026", { exact: true }).waitFor();
+    await page.getByText("Ainda sem contactos.").waitFor();
+    await page.getByRole("button", { name: "Já contactei" }).click();
+    await page.getByText("Encarregado contactado.").waitFor();
+    await page.getByLabel("Situação de Devedor 026").selectOption("promessa");
+    await page.getByText("Prometeu pagar.", { exact: true }).waitFor();
+    await ui.foto("31-cobrancas-aluno");
+    await page.getByLabel("Situação", { exact: true }).selectOption("promessa");
+    await page.getByText("1 aluno · página 1 de 1").waitFor();
+    await page.getByLabel("Situação", { exact: true }).selectOption("todas");
+
+    const pesquisa = page.getByPlaceholder("Pesquisar aluno ou encarregado");
+    await pesquisa.fill("Encarregado 60");
+    await page.getByRole("button", { name: "Tentar novamente" }).waitFor();
     srv.falharPesquisa = false;
-    await pesquisa.fill("Encarregado 120");
-    await linha("Devedor 120").waitFor();
-    await ui.foto("30-cobrancas-pesquisa");
-    await pesquisa.fill("Ninguém");
-    await page.getByText("Nenhum aluno encontrado.").waitFor();
-    await pesquisa.fill("");
-    await page.getByText("1 aluno seleccionado").waitFor();
-    await page.getByRole("button", { name: "Ver mais" }).click();
-    await page.getByText("100 de 120 alunos em atraso").waitFor();
-    await page.getByRole("button", { name: "Ver mais" }).click();
-    await page.getByText("120 alunos em atraso", { exact: true }).waitFor();
-    assert.equal(await page.getByRole("checkbox", { name: /^Seleccionar Devedor/ }).count(), 120, "todos uma vez, sem repetidos");
-    assert.equal(await page.getByRole("button", { name: "Ver mais" }).count(), 0);
+    await page.getByRole("button", { name: "Tentar novamente" }).click();
+    await page.getByText("Devedor 060").waitFor();
     await ui.fechar();
+
+    const antigo = await abrir("cobrancas", v, { soConsulta: true });
+    await antigo.page.getByText("Devedor 001").waitFor();
+    assert.equal(await antigo.page.getByRole("button", { name: /Avisar/ }).count(), 0, "anos anteriores não recebem avisos");
+    assert.equal(await antigo.page.getByRole("button", { name: "Receber" }).count(), 25, "receber dívida antiga continua possível");
+    await antigo.fechar();
   },
 
   async "Pedagógico e Direcção académica: sem operações financeiras"(v) {

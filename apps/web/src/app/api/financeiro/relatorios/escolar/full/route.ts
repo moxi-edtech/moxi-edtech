@@ -49,12 +49,23 @@ export async function GET(req: Request) {
     if (roleError) return roleError;
 
     const anoLetivoId = searchParams.get("ano_letivo_id") || searchParams.get("session_id") || null;
+    const anoParam = searchParams.get("ano");
+    if (anoParam !== null && !/^\d{4}$/.test(anoParam)) {
+      return NextResponse.json({ ok: false, code: "ACADEMIC_YEAR_INVALID", error: "Ano lectivo inválido." }, { status: 400 });
+    }
     const anoScope = await resolveAnoLetivoScope(supabase, escolaId, {
       anoLetivoId,
-      ano: searchParams.get("ano") ? parseInt(searchParams.get("ano")!, 10) : null,
+      ano: anoParam === null ? null : Number(anoParam),
     });
-    const anoLetivo = anoScope?.ano ?? new Date().getFullYear();
-    const sessionId = anoScope?.id;
+    // Nunca trocar um ano inexistente pelo ano civil em silêncio.
+    if (!anoScope) {
+      return NextResponse.json({ ok: false, code: "ACADEMIC_YEAR_NOT_FOUND", error: "Ano lectivo não encontrado nesta escola." }, { status: 404 });
+    }
+    if (anoParam !== null && Number(anoParam) !== anoScope.ano) {
+      return NextResponse.json({ ok: false, code: "CROSS_YEAR_FILTER_MISMATCH", error: "Os filtros de ano não correspondem." }, { status: 409 });
+    }
+    const anoLetivo = anoScope.ano;
+    const sessionId = anoScope.id;
 
     // Orquestração de Queries Paralelas
     const [

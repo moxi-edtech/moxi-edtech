@@ -11,12 +11,10 @@ export const academicContextRoutes = [
   "/secretaria/notas",
   "/secretaria/financeiro",
   "/secretaria/propinas",
-  "/secretaria/radar",
   "/secretaria/turmas-alunos",
   "/admin/notas",
   "/admin/operacoes-academicas",
   "/financeiro",
-  "/financeiro/radar",
   "/financeiro/turmas-alunos",
   "/professor/notas",
   "/professor/frequencia",
@@ -25,7 +23,6 @@ export const academicContextRoutes = [
   "/operacoes/turmas",
   "/operacoes/academico",
   "/operacoes/financeiro",
-  "/operacoes/radar",
   "/operacoes/turmas-alunos",
 ] as const;
 
