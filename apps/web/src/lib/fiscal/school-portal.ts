@@ -2,7 +2,7 @@ import type { NavItem, SidebarRole } from "../sidebarNav";
 
 export const FISCAL_SCHOOL_ROLES = ["financeiro", "admin_financeiro", "diretor"] as const;
 export type FiscalSchoolRole = typeof FISCAL_SCHOOL_ROLES[number];
-export type FiscalSchoolNavigation = { schoolParam: string; userId: string; role: FiscalSchoolRole };
+export type FiscalSchoolNavigation = { schoolId: string; schoolSlug: string | null; userId: string; role: FiscalSchoolRole };
 export type FiscalSchoolDocument = { id: string; number: string; type: "FT" | "FR" | "RC" | "NC" | "ND"; date: string; total: string };
 export type FiscalSchoolProjection = { active: true; role: FiscalSchoolRole; documents: FiscalSchoolDocument[]; hasMore: boolean };
 
@@ -25,7 +25,8 @@ export function parseFiscalSchoolProjection(value: unknown): FiscalSchoolProject
 // Presentation only. The same authenticated database gate is re-read when the workspace opens.
 export function withFiscalSchoolNavigation(items: NavItem[], portal: SidebarRole | null,
   schoolParam: string | null | undefined, actor: string | null, grant: FiscalSchoolNavigation | null): NavItem[] {
-  if (!grant || !actor || actor !== grant.userId || schoolParam !== grant.schoolParam) return items;
+  if (!grant || !actor || !schoolParam || actor !== grant.userId ||
+      (schoolParam !== grant.schoolId && schoolParam !== grant.schoolSlug)) return items;
   const root = "/escola/" + encodeURIComponent(schoolParam);
   if (portal === "operacoes" && grant.role === "admin_financeiro") {
     return items.map(item => item.href === root + "/operacoes/financeiro"

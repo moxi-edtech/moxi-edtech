@@ -3,6 +3,7 @@ import test from "node:test";
 import { fiscalDirectorHref, parseFiscalSchoolProjection, withFiscalSchoolNavigation } from "../../src/lib/fiscal/school-portal";
 import type { NavItem } from "../../src/lib/sidebarNav";
 const schoolParam = "alfa";
+const schoolId = "4089c237-b2f8-4317-b2d5-8a9db07284af";
 const userId = "finance-actor";
 const finance: NavItem[] = [
   { href: "/escola/alfa/financeiro", label: "Dashboard", icon: "LayoutDashboard" },
@@ -10,7 +11,7 @@ const finance: NavItem[] = [
   { href: "/escola/alfa/financeiro/turmas-alunos", label: "Turmas & Alunos", section: "Gestão escolar", icon: "FileText" },
 ];
 const dg: NavItem[] = [{ href: "/escola/alfa/operacoes/financeiro", label: "Financeiro", icon: "Wallet", children: [{ href: "/escola/alfa/operacoes/financeiro", label: "Visão geral" }] }];
-const enabled = { schoolParam, userId, role: "financeiro" as const };
+const enabled = { schoolId, schoolSlug: schoolParam, userId, role: "financeiro" as const };
 test("finance sidebar exposes Fiscal only for its scoped authorized actor", () => {
   const visible = withFiscalSchoolNavigation(finance, "financeiro", schoolParam, userId, enabled);
   assert.equal(visible[2]?.href, "/escola/alfa/financeiro/documentos-fiscais");
@@ -22,7 +23,7 @@ test("finance sidebar exposes Fiscal only for its scoped authorized actor", () =
   assert.equal(withFiscalSchoolNavigation(finance, "admin", schoolParam, userId, enabled), finance);
 });
 test("Director-General uses the same workspace in Operations, not a new menu for other roles", () => {
-  const grant = { schoolParam,userId,role:"admin_financeiro" as const };
+  const grant = { schoolId, schoolSlug: schoolParam,userId,role:"admin_financeiro" as const };
   const visible = withFiscalSchoolNavigation(dg,"operacoes",schoolParam,userId,grant);
   assert.equal(visible[0]?.children?.[1]?.href,"/escola/alfa/operacoes/financeiro/documentos-fiscais");
   assert.equal(dg[0]?.children?.length,1);
@@ -36,4 +37,18 @@ test("unavailable, inactive, wrong role and malformed payload fail closed", () =
   const doc = {id:"id",number:"FR 1",type:"FR",date:"2027-01-01",total:"100.00",customer_nif:"hidden"};
   const parsed = parseFiscalSchoolProjection({active:true,role:"financeiro",documents:[doc],has_more:false});
   assert.deepEqual(parsed?.documents,[{id:"id",number:"FR 1",type:"FR",date:"2027-01-01",total:"100.00"}]);
+});
+
+
+test("server UUID and canonical school slug share one navigation grant", () => {
+  const byUuid = finance.map(item => ({ ...item, href: item.href.replace("/alfa/", "/" + schoolId + "/") }));
+  assert.equal(withFiscalSchoolNavigation(byUuid, "financeiro", schoolId, userId, enabled)[2]?.href,
+    "/escola/" + schoolId + "/financeiro/documentos-fiscais");
+  const dgUuid = [{ ...dg[0], href: dg[0].href.replace("/alfa/", "/" + schoolId + "/") }];
+  const dgGrant = { ...enabled, role: "admin_financeiro" as const };
+  assert.equal(withFiscalSchoolNavigation(dgUuid, "operacoes", schoolId, userId, dgGrant)[0]?.children?.[1]?.href,
+    "/escola/" + schoolId + "/operacoes/financeiro/documentos-fiscais");
+  assert.equal(withFiscalSchoolNavigation(finance,"financeiro","bc4c3a28-d60d-43e7-b8f7-24604fe3dfce",userId,enabled),finance);
+  assert.equal(withFiscalSchoolNavigation(finance,"financeiro","beta",userId,enabled),finance);
+  assert.equal(withFiscalSchoolNavigation(finance,"financeiro","alfa",userId,{...enabled,schoolSlug:null}),finance);
 });
