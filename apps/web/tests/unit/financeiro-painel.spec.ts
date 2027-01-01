@@ -117,3 +117,8 @@ test("as listas do Financeiro só mostram o esqueleto na primeira leitura", () =
   const fila = src("components/financeiro/FilaValidacaoPagamentos.tsx");
   assert.doesNotMatch(fila.slice(fila.indexOf("const handleReject"), fila.indexOf("const stats")), /loadPagamentos\(\)/);
 });
+
+test("o balcão aberto nas pendências guarda o que está a ser preenchido", () => {
+  const pagina = src("app/secretaria/(portal-secretaria)/rematricula/reconciliacao/page.tsx");
+  assert.match(pagina, /escolaResolvida && userScope \? \(\s*<BalcaoWorkspace open userScope=\{userScope\}/);
+});

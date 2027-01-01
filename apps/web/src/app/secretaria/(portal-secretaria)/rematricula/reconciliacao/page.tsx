@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowRight, CheckCircle2, Clock3, RefreshCw, Search, WalletCards } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useEscolaId } from "@/hooks/useEscolaId";
+import { createClient } from "@/lib/supabaseClient";
 
 const BalcaoWorkspace = dynamic(() => import("@/components/secretaria/BalcaoWorkspace").then((m) => m.BalcaoWorkspace), { ssr: false });
 
@@ -44,6 +45,13 @@ export default function RematriculaReconciliacaoPage() {
   const [carregado, setCarregado] = useState(false);
   const [aResolver, setAResolver] = useState<{ id: string; label: string } | null>(null);
   const { escolaId: escolaResolvida } = useEscolaId();
+  // Com identidade, o balcão guarda o que está a ser preenchido e avisa antes de fechar.
+  const [userScope, setUserScope] = useState<string | null>(null);
+  useEffect(() => {
+    let activo = true;
+    void createClient().auth.getUser().then(({ data }) => { if (activo) setUserScope(data.user?.id ?? null); });
+    return () => { activo = false; };
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [yearId, setYearId] = useState(searchParams?.get("ano_letivo_id") ?? "");
@@ -151,8 +159,8 @@ export default function RematriculaReconciliacaoPage() {
           </div>
         )}
       </div>
-      {aResolver && escolaResolvida ? (
-        <BalcaoWorkspace open escolaId={escolaResolvida} aluno={aResolver} onClose={() => { setAResolver(null); setReloadKey((value) => value + 1); }} />
+      {aResolver && escolaResolvida && userScope ? (
+        <BalcaoWorkspace open userScope={userScope} escolaId={escolaResolvida} aluno={aResolver} onClose={() => { setAResolver(null); setReloadKey((value) => value + 1); }} />
       ) : null}
     </div>
   );
