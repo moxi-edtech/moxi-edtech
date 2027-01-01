@@ -108,7 +108,7 @@ export default async function Page(props: { searchParams?: Promise<SearchParams>
                 href={`/escola/${escolaId}/secretaria/relatorios/mensal-escolar`}
                 className="px-2.5 py-1 rounded-xl border border-blue-200 bg-blue-50/30 text-blue-700 hover:text-blue-900 font-semibold"
               >
-                Relatório Mensal Escolar
+                Propinas por mês
               </a>
               <a
                 href={`/escola/${escolaId}/secretaria/ponto-professores`}

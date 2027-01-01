@@ -3,6 +3,10 @@ import { createRoot } from "react-dom/client";
 import BalcaoPageClient from "../src/app/secretaria/balcao/BalcaoPageClient";
 import { BalcaoWorkspace } from "../src/components/secretaria/BalcaoWorkspace";
 import { BuscaBalcaoRapido } from "../src/components/secretaria/BuscaBalcaoRapido";
+import { FinanceiroDashboard } from "../src/components/financeiro/FinanceiroDashboard";
+import { FinanceiroModais } from "../src/components/financeiro/FinanceiroModais";
+import { PropinasPorMes } from "../src/components/financeiro/PropinasPorMes";
+import type { PainelFinanceiro } from "../src/lib/financeiro/painel";
 import CarteiraCobrancasClient from "../src/app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient";
 import { ConciliacaoBancaria } from "../src/components/financeiro/ConciliacaoBancaria";
 import { FeedbackProvider } from "../src/components/feedback/FeedbackSystem";
@@ -16,6 +20,12 @@ import "../src/app/globals.css";
 const escolaId = "00000000-0000-4000-8000-000000000402";
 const aluno = { id: "00000000-0000-4000-8000-000000000401", label: "Aluno Sintético" };
 const superficie = new URLSearchParams(window.location.search).get("superficie") ?? "secretaria-modal";
+
+const painel = {
+  ano: { id: "00000000-0000-4000-8000-000000000026", ano: 2026, activo: true }, estado: null,
+  caixaDia: { total: 45000, quantidade: 2 }, porValidar: 1, porConciliar: 0, recebidoMes: 1250000, previstoMes: 900000,
+  divida: { total: 380000, alunos: 9 }, pagamentos: [], devedores: [], avisos: [],
+} satisfies PainelFinanceiro;
 
 const superficies: Record<string, () => React.ReactNode> = {
   // Balcão da Secretaria, sob a barra superior fixa do portal.
@@ -33,6 +43,11 @@ const superficies: Record<string, () => React.ReactNode> = {
     <h2 className="mb-4 text-base font-semibold text-foreground">Receber pagamento</h2>
     <BuscaBalcaoRapido inline area="financeiro" userScope="fixture-actor" escolaId={escolaId} initialAction="payment" />
   </section>,
+  // O painel inteiro, para provar o que cada cartão abre.
+  "painel": () => <FinanceiroModais escolaId={escolaId} anoLetivoId="00000000-0000-4000-8000-000000000026" podeGerirPrecos={false} alunoAberto={null} extrato={null}>
+    <main className="space-y-6 p-6"><FinanceiroDashboard escolaId={escolaId} userId="fixture-actor" painel={painel} /></main>
+  </FinanceiroModais>,
+  "propinas-mes": () => <main className="p-6"><PropinasPorMes escolaId={escolaId} /></main>,
   "cobrancas": () => <main className="p-6"><CarteiraCobrancasClient schoolId={escolaId} /></main>,
   "conciliacao": () => <main className="p-6"><ConciliacaoBancaria /></main>,
   "pedagogico": () => <BalcaoWorkspace open academicOnly userScope="fixture-actor" escolaId={escolaId} aluno={aluno} onClose={() => {}} />,

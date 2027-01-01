@@ -39,7 +39,7 @@ export function OperationalMetricCard({
       </span>
       <span className="operations-metric-value">
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className={`break-all text-2xl font-semibold tabular-nums ${tone === "critical" ? "text-rose-700 dark:text-rose-300" : tone === "attention" ? "text-amber-700 dark:text-amber-300" : "text-foreground"}`}>{unavailable ? "—" : typeof value === "number" ? value.toLocaleString("pt-AO") : value}</span>
+          <span className={`break-all text-2xl font-semibold tabular-nums ${tone === "critical" ? "text-destructive" : tone === "attention" ? "text-klasse-gold-700 dark:text-klasse-gold-300" : "text-foreground"}`}>{unavailable ? "—" : typeof value === "number" ? value.toLocaleString("pt-AO") : value}</span>
           {unavailable && <span className="text-xs leading-4 text-muted-foreground">Dados indisponíveis</span>}
         </span>
         {actionable && <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" />}

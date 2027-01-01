@@ -39,7 +39,7 @@ test("semantic surfaces and financial statuses are allowed", () => {
 });
 test("translucent white is allowed only on reviewed brand-dark panels", () => {
   assert.deepEqual(violationsForContent(p, '<div className="hover:bg-white/10"/>').map((x) => x.token), ["hover:bg-white/10"]);
-  const s = "apps/web/src/components/secretaria/QuickViewTimeline.tsx";
+  const s = "apps/web/src/components/financeiro/PropinasPorMes.tsx";
   assert.deepEqual(violationsForContent(s, '<div className="bg-white/10 hover:bg-white/20"/>'), []);
 });
 test("official WhatsApp brand is explicitly limited to original integrations", () => {

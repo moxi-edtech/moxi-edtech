@@ -3,6 +3,8 @@ import { supabaseServer } from '@/lib/supabaseServer'
 import { requireRoleInSchool } from '@/lib/authz'
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
+import { aplicarFiltroPagamentos, filtrarPeriodoPagamentos, lerFiltroPagamentos } from '@/lib/financeiro/periodo-pagamentos'
+import { todayLuanda } from '@/lib/secretaria/expediente'
 import { limparPesquisa, pesquisarPagamentos } from '@/lib/financeiro/pesquisa-pagamentos'
 import type { Database } from '~types/supabase'
 
@@ -29,20 +31,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     })
     if (roleError) return roleError
 
-    const since = (() => {
-      const d = parseInt(days || '30', 10)
-      if (!Number.isFinite(d) || d <= 0) return '1970-01-01'
-      const dt = new Date(); dt.setDate(dt.getDate() - d); return dt.toISOString()
-    })()
-
-    const consultaBase = () => s
+    const hoje = todayLuanda()
+    const consultaBase = () => aplicarFiltroPagamentos(filtrarPeriodoPagamentos(s
       .from('pagamentos')
       .select('id, status, valor_pago, metodo, referencia, created_at')
       .eq('escola_id', escolaId)
-      .gte('created_at', since)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
-      .limit(5000)
+      .limit(5000), days, hoje), lerFiltroPagamentos(url.searchParams))
 
     const { data: rows, error, demasiadoAmpla } = await pesquisarPagamentos<PagamentoRow>(s, escolaId, q, 5000, consultaBase)
     if (error) return NextResponse.json({ error }, { status: demasiadoAmpla ? 400 : 500 })

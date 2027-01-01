@@ -54,8 +54,8 @@ export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
 
       <Bloco titulo="Visão geral do financeiro" nota={ano ? `Ano lectivo ${ano.ano}/${ano.ano + 1}` : undefined}>
         <div className="operations-kpi-grid grid">
-          <OperationalMetricCard label="Recebido no mês" value={painel.recebidoMes === null ? null : formatKwanza(painel.recebidoMes)} icon={TrendingUp} {...abre("relatorios/mensal-escolar")} />
-          <OperationalMetricCard label="Propinas previstas no mês" value={painel.previstoMes === null ? null : formatKwanza(painel.previstoMes)} icon={CalendarRange} />
+          <OperationalMetricCard label="Recebido no mês" value={painel.recebidoMes === null ? null : formatKwanza(painel.recebidoMes)} icon={TrendingUp} {...abre("recebido-no-mes")} />
+          <OperationalMetricCard label="Propinas previstas no mês" value={painel.previstoMes === null ? null : formatKwanza(painel.previstoMes)} icon={CalendarRange} {...abre("relatorios/mensal-escolar")} />
           <OperationalMetricCard label="Em atraso" value={divida ? formatKwanza(divida.total) : null} icon={AlertTriangle} critical={(divida?.total ?? 0) > 0} {...abre("cobrancas")} />
           <OperationalMetricCard label="Alunos em atraso" value={divida?.alunos} icon={UsersRound} critical={(divida?.alunos ?? 0) > 0} />
         </div>

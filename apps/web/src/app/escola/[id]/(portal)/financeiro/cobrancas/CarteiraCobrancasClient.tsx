@@ -89,12 +89,12 @@ const financialStatusLabel: Record<FinancialStatus, string> = {
 
 const statusClass: Record<FinancialStatus, string> = {
   sem_lancamentos: "bg-muted text-muted-foreground",
-  regular: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
-  pendente: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
-  atrasado: "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300",
+  regular: "bg-klasse-green-50 text-klasse-green-700 dark:bg-klasse-green-950/40 dark:text-klasse-green-300",
+  pendente: "bg-klasse-gold-50 text-klasse-gold-700 dark:bg-klasse-gold-950/40 dark:text-klasse-gold-300",
+  atrasado: "bg-destructive/5 text-destructive",
 };
 
-export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: { readOnly?: boolean; schoolId?: string } = {}) {
+export default function CarteiraCobrancasClient({ readOnly = false, schoolId, turmaInicial }: { readOnly?: boolean; schoolId?: string; turmaInicial?: string | null } = {}) {
   const params = useParams<{ id: string }>();
   const escolaId = params?.id;
   const router = useRouter();
@@ -123,7 +123,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
   // Avisos e situação são do ano actual; receber continua possível nos anos anteriores.
   const semAvisos = readOnly || !anoActual.podeEscrever;
   const [risk, setRisk] = useState<"todos" | RiskStatus>("todos");
-  const [turmaId, setTurmaId] = useState("todos");
+  const [turmaId, setTurmaId] = useState(turmaInicial ?? searchParams?.get("turma_id") ?? "todos");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -249,7 +249,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
             <UsersRound /> Ver por turma
           </Button>
           {!semAvisos && (
-            <Button type="button" size="lg" disabled={seleccao.size === 0} title={seleccao.size === 0 ? "Seleccione os alunos a avisar" : undefined} onClick={() => setAAvisarVarios(true)}>
+            <Button type="button" tone="gold" size="lg" disabled={seleccao.size === 0} title={seleccao.size === 0 ? "Seleccione os alunos a avisar" : undefined} onClick={() => setAAvisarVarios(true)}>
               <MessageCircle /> {seleccao.size > 0 ? `Avisar ${seleccao.size} ${seleccao.size === 1 ? "aluno" : "alunos"}` : "Avisar vários"}
             </Button>
           )}
@@ -272,7 +272,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
               type="button"
               aria-pressed={status === value}
               onClick={() => updateStatus(value)}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${status === value ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${status === value ? "bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300" : "text-muted-foreground hover:text-foreground"}`}
             >
               {label}
             </button>
@@ -329,7 +329,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId }: 
           <div className="p-8 text-center text-sm text-muted-foreground">A carregar…</div>
         ) : error ? (
           <div className="p-8 text-center">
-            <p className="text-sm text-rose-700">{error}</p>
+            <p className="text-sm text-destructive">{error}</p>
             <button
               type="button"
               onClick={() => void loadPortfolio()}
