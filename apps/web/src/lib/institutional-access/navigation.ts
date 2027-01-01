@@ -26,6 +26,7 @@ const rules: Readonly<Record<string, Capability>> = {
   "/secretaria/matriculas":"enrollments.read", "/secretaria/rematricula":"enrollments.create",
   "/secretaria/rematricula/janelas":"enrollments.exceptions",
   "/secretaria/rematricula/reconciliacao":"enrollments.exceptions",
+  "/financeiro/rematricula/reconciliacao":"enrollments.exceptions",
   "/secretaria/balcao":"desk.use", "/secretaria/documentos":"documents.read",
   "/secretaria/documentos-oficiais":"documents.issue", "/admin/documentos-oficiais":"documents.issue",
   "/secretaria/ponto-professores":"staff.attendance",

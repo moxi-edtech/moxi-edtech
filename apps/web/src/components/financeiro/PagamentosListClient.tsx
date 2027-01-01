@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchJsonWithOffline } from "@/lib/offline/fetch";
 import { formatKwanza } from "@/lib/formatters";
+import { A_ACTUALIZAR } from "@/lib/layout/portal-page";
 import { OfflineBanner } from "@/components/system/OfflineBanner";
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
 import { CalendarDays, ReceiptText, RotateCcw, UserRound } from "lucide-react";
@@ -72,6 +73,7 @@ export function PagamentosListClient({ escolaId, q, days, metodo = "", tipo = ""
   const [items, setItems] = useState<Pagamento[]>([]);
   const [mes, setMes] = useState<TotalMes | null>(null);
   const [loading, setLoading] = useState(true);
+  const [carregado, setCarregado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revertingId, setRevertingId] = useState<string | null>(null);
   // A prior tenant/filter request may resolve after a newer one (including offline cache).
@@ -85,7 +87,6 @@ export function PagamentosListClient({ escolaId, q, days, metodo = "", tipo = ""
     const currentRequest = ++requestSequence.current;
     setLoading(true);
     setError(null);
-    setItems([]);
     try {
       const params = new URLSearchParams({ q, days, escola_id: escolaId });
       if (metodo) params.set("metodo", metodo);
@@ -100,6 +101,7 @@ export function PagamentosListClient({ escolaId, q, days, metodo = "", tipo = ""
       if (currentRequest !== requestSequence.current) return;
       setItems(Array.isArray(data.items) ? data.items : []);
       setMes(data.mes ?? null);
+      setCarregado(true);
       setOfflineMeta({ fromCache, updatedAt });
     } catch (e) {
       if (currentRequest !== requestSequence.current) return;
@@ -157,8 +159,8 @@ export function PagamentosListClient({ escolaId, q, days, metodo = "", tipo = ""
     }
   };
 
-  if (loading) {
-    return <div className="p-4 text-sm text-muted-foreground">Carregando pagamentos...</div>;
+  if (loading && !carregado) {
+    return <div role="status" className="p-4 text-sm text-muted-foreground">A carregar…</div>;
   }
 
   if (error) {
@@ -170,7 +172,7 @@ export function PagamentosListClient({ escolaId, q, days, metodo = "", tipo = ""
   }
 
   return (
-    <div className="space-y-5">
+    <div aria-busy={loading} className={`space-y-5 ${A_ACTUALIZAR}`}>
       <OfflineBanner fromCache={offlineMeta.fromCache} updatedAt={offlineMeta.updatedAt} />
       {mes && !q && (
         <p className="flex items-baseline gap-3">

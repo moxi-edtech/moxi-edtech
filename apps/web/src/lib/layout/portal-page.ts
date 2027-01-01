@@ -18,3 +18,6 @@ export function isWidePortalPage(pathname: string | null | undefined): boolean {
   const section = parts[schoolPrefix] === "operacoes" ? schoolPrefix + 1 : schoolPrefix;
   return parts[section] === "horarios" && parts[section + 1] === "quadro";
 }
+
+/** Uma lista que se actualiza fica no lugar, esbatida, em vez de dar lugar a um esqueleto. Usar com `aria-busy`. */
+export const A_ACTUALIZAR = "transition-opacity aria-busy:pointer-events-none aria-busy:opacity-60";

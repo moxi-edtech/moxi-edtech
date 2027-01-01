@@ -13,6 +13,8 @@ export default {
       ] : []),
       // Acções de servidor importadas pelos ecrãs: a marca não existe no browser.
       { find: "server-only", replacement: path.resolve(dir, "server-only.ts") },
+      { find: "@/features/financeiro/receiving-history", replacement: path.resolve(dir, "financeiro-actions.ts") },
+      { find: "@/features/financeiro/actions", replacement: path.resolve(dir, "financeiro-actions.ts") },
       { find: "next/navigation", replacement: path.resolve(dir, "next-navigation.ts") },
       { find: "next/dynamic", replacement: path.resolve(dir, "next-dynamic.tsx") },
       { find: "next/link", replacement: path.resolve(dir, "next-link.tsx") },

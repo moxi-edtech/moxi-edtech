@@ -1,24 +1,25 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BellRing, Check } from "lucide-react";
+import { buildPortalHref } from "@/lib/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import type { Database } from "~types/supabase";
 
 type Notification = Database["public"]["Tables"]["notifications"]["Row"];
 
 export function FinanceiroAlerts({ notifications }: { notifications: Notification[] }) {
-  const [items, setItems] = useState<Notification[]>(notifications || []);
+  const [lidas, setLidas] = useState<readonly string[]>([]);
+  const items = notifications.filter((item) => !lidas.includes(item.id));
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const supabase = createClient();
-  const router = useRouter();
+  const escola = useParams<{ id: string }>()?.id;
 
   async function handleMarkAsRead(id: string) {
     setLoadingId(id);
-    const previous = items;
-    setItems((current) => current.filter((item) => item.id !== id));
+    setLidas((antes) => [...antes, id]);
 
     const { error } = await supabase
       .from("notifications")
@@ -29,14 +30,11 @@ export function FinanceiroAlerts({ notifications }: { notifications: Notificatio
 
     if (error) {
       console.error("Erro ao marcar notificação como lida:", error);
-      setItems(previous);
-      return;
+      setLidas((antes) => antes.filter((item) => item !== id));
     }
-
-    router.refresh();
   }
 
-  if (!items?.length) return null;
+  if (!items.length) return null;
 
   return (
     <section aria-label="Avisos" className="divide-y divide-border rounded-xl border border-border bg-card shadow-sm">
@@ -51,7 +49,7 @@ export function FinanceiroAlerts({ notifications }: { notifications: Notificatio
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {notif.link_acao && (
-              <Link href={notif.link_acao} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border px-3 text-xs font-medium text-foreground hover:bg-muted">
+              <Link href={buildPortalHref(escola, notif.link_acao)} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border px-3 text-xs font-medium text-foreground hover:bg-muted">
                 Abrir <ArrowRight aria-hidden="true" className="h-3 w-3" />
               </Link>
             )}

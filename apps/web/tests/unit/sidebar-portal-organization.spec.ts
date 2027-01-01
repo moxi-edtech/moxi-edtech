@@ -79,10 +79,11 @@ test("first academic year hides post-rollover tools without hiding historical re
   assert.equal(isAcademicSidebarItemVisible(wizard, true, false), true);
 });
 
-test("finance retains reconciliation and only intentional cross-portal access", () => {
+test("finance keeps every destination, reconciliation included, inside its own portal", () => {
   const entries = sidebarConfig.financeiro!.flatMap(item => [item, ...(item.children ?? [])]);
   const external = entries.filter(item => !item.href.startsWith("/escola/[escolaId]/financeiro"));
-  assert.deepEqual(external.map(item => item.href), ["/escola/[escolaId]/secretaria/rematricula/reconciliacao"]);
+  assert.deepEqual(external, []);
+  assert.ok(entries.some(item => item.href === "/escola/[escolaId]/financeiro/rematricula/reconciliacao"));
 });
 
 test("secretaria overview links directly to the shared financial workspaces", () => {

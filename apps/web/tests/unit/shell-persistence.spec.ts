@@ -64,9 +64,13 @@ test("portal shells are mounted from layouts, not pages", () => {
     ["src/app/(formacao-formando)/layout.tsx", /FormacaoRoleShell/],
     ["src/app/secretaria/layout.tsx", /ClientLayout/],
     ["src/app/admin/layout.tsx", /ClientLayout/],
-    ["src/app/financeiro/layout.tsx", /ClientLayout/],
   ];
   for (const [file, pattern] of layoutShells) {
     assert.match(readFileSync(file, "utf8"), pattern, file);
   }
+});
+
+test("o endereço antigo do Financeiro não monta uma segunda moldura", () => {
+  for (const ficheiro of ["layout.tsx", "client-layout.tsx", "page.tsx"]) assert.equal(existsSync(`src/app/financeiro/${ficheiro}`), false, ficheiro);
+  assert.match(readFileSync("src/app/financeiro/[[...caminho]]/route.ts", "utf8"), /redirect\(escolaId \? destinoFinanceiroAntigo/);
 });

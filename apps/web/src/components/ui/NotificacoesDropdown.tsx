@@ -20,7 +20,8 @@ export function NotificacoesDropdown({ onOpenReceivings }: {onOpenReceivings?:()
   // Both presentations share the same hook, data, and read actions.
   const { notificacoes, naoLidas, loading, marcarLida, marcarTodasLidas } = useNotificacoes();
   const resolveActionUrl = (actionUrl: string) => {
-    if (/^\/(aluno|professor)(\/|$)/.test(actionUrl)) {
+    // A escola da própria sessão mantém o endereço aberto; outro identificador voltava a montar o portal.
+    if (/^\/(aluno|professor|financeiro)(\/|\?|$)/.test(actionUrl) || (escolaId && getEscolaParamFromPath(actionUrl) === escolaId)) {
       return buildPortalHref(escolaParam, actionUrl);
     }
     return actionUrl;

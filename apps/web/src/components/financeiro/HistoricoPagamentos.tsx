@@ -70,7 +70,7 @@ export function HistoricoPagamentos({ escolaId, initialQuery = "", initialDays =
           <Download aria-hidden="true" className="h-4 w-4" /> Exportar
         </a>
       </div>
-      <PagamentosListClient escolaId={escolaId} q={q} days={days} metodo={metodo} tipo={tipo} />
+      <PagamentosListClient key={escolaId} escolaId={escolaId} q={q} days={days} metodo={metodo} tipo={tipo} />
     </section>
   );
 }

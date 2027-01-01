@@ -198,7 +198,7 @@ export async function POST(request: Request) {
           tipo: 'candidatura_pagamento',
           titulo: 'Pagamento aguardando compensação',
           mensagem: mensagem || null,
-          link_acao: `/financeiro/candidaturas?candidatura=${candidatura_id}`,
+          link_acao: `/escola/${head.escola_id}/financeiro/recebimentos?tipo=matricula&candidatura=${candidatura_id}`,
         })
       } catch {}
     }

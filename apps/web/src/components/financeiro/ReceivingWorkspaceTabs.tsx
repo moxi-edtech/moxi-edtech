@@ -19,7 +19,8 @@ export function ReceivingWorkspaceTabs({escolaId,pending,guard}:{escolaId:string
  <div role="group" aria-label="Estado dos recebimentos" className="flex flex-wrap gap-2 border-b border-border pb-2">
  {tabs.map(({id,label,Icon})=><button type="button" key={id} aria-pressed={tab===id} onClick={()=>{if(!guard?.current?.())setTab(id);}} className={"inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-semibold "+(tab===id?"border-klasse-gold bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground")}><Icon aria-hidden className="h-4 w-4"/>{label}</button>)}
  </div>
- {tab==="pending"?pending:<HistoryList key={escolaId+":"+tab} escolaId={escolaId} state={tab}/>}
+ <div hidden={tab!=="pending"}>{pending}</div>
+ {tab!=="pending"&&<HistoryList key={escolaId+":"+tab} escolaId={escolaId} state={tab}/>}
  </div>;
 }
 function HistoryList({escolaId,state}:{escolaId:string;state:ReceivingHistoryState|"all"}) {
@@ -31,11 +32,12 @@ function HistoryList({escolaId,state}:{escolaId:string;state:ReceivingHistorySta
  const [revision,setRevision]=useState(0);
  const [result,setResult]=useState<{rows:ReceivingHistoryRow[];total:number}|null>(null);
  const [error,setError]=useState(false);
- useEffect(()=>{let active=true;setResult(null);setError(false);
-  void getReceivingHistory(escolaId,{page,state,entity,period,search}).then(value=>{if(active){setResult(value);if(page>1&&value.total<=(page-1)*15)setPage(Math.max(1,Math.ceil(value.total/15)));}}).catch(()=>{if(active)setError(true);});
+ const [busy,setBusy]=useState(true);
+ useEffect(()=>{let active=true;setBusy(true);setError(false);
+  void getReceivingHistory(escolaId,{page,state,entity,period,search}).then(value=>{if(active){setResult(value);if(page>1&&value.total<=(page-1)*15)setPage(Math.max(1,Math.ceil(value.total/15)));}}).catch(()=>{if(active)setError(true);}).finally(()=>{if(active)setBusy(false);});
   return()=>{active=false};
  },[escolaId,state,entity,period,search,page,revision]);
- return <section className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
+ return <section aria-busy={busy} className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
  <div className="grid gap-3 sm:grid-cols-2">
  <label className="text-xs font-semibold text-muted-foreground">Pesquisar aluno ou candidato<div className="mt-1 flex gap-2"><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){setSearch(query);setPage(1)}}} placeholder="Nome do aluno ou candidato" className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-3 text-sm text-foreground"/><button type="button" onClick={()=>{setSearch(query);setPage(1)}} className="min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-foreground">Pesquisar</button></div></label>
  <label className="text-xs font-semibold text-muted-foreground">Tipo<select value={entity} onChange={e=>{setEntity(e.target.value as typeof entity);setPage(1)}} className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground"><option value="all">Todos</option><option value="mensalidade">Propinas</option><option value="servico">Serviços</option><option value="matricula">Matrículas</option></select></label>

@@ -12,6 +12,7 @@ import { FluxoPosAccao, ConfirmacaoContextual, Passo } from "@/components/harmon
 import { useRouter, usePathname } from "next/navigation";
 import { useEscolaId } from "@/hooks/useEscolaId";
 import { buildContextualPortalHref } from "@/lib/navigation";
+import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import { ReceiptBlockReclassificacaoModal } from "@/components/secretaria/virada-ano/ReclassificacaoFinalistasClient";
 import { reserveReceiptWindow, showIssuedReceipt, showReceiptPending } from "@/lib/financeiro/recover-receipt-after-payment";
 
@@ -554,6 +555,13 @@ function EstadoConcluido({
   const pathname = usePathname();
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
+  const modais = useFinanceiroModais();
+  const irPara = (ecra: "historico" | "cobrancas", path: string) => {
+    if (!modais) { router.push(buildContextualPortalHref(escolaParam, path, pathname)); return; }
+    // No painel, o ecrã seguinte abre por cima dele, depois de este modal sair.
+    onClose();
+    window.setTimeout(() => modais.abrir(ecra), 0);
+  };
   return (
     <div className="py-2 space-y-6">
       <ConfirmacaoContextual
@@ -575,9 +583,9 @@ function EstadoConcluido({
         }}
         onEscolher={(passo: Passo) => {
           if (passo.id === "emitir_recibo" && escolaParam) {
-            router.push(buildContextualPortalHref(escolaParam, "/financeiro/pagamentos", pathname));
+            irPara("historico", "/financeiro/pagamentos");
           } else if (passo.id === "ver_atrasos" && escolaParam) {
-            router.push(buildContextualPortalHref(escolaParam, "/financeiro/cobrancas", pathname));
+            irPara("cobrancas", "/financeiro/cobrancas");
           } else if (passo.id === "novo_pagamento") {
             onClose();
           }

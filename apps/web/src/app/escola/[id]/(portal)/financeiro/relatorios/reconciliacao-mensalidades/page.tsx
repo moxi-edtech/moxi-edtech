@@ -1,5 +1,6 @@
 "use client";
-import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
+import Link from "next/link";
+import { A_ACTUALIZAR, PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import { Fragment, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
@@ -54,6 +55,7 @@ export default function ReconciliacaoMensalidadesPage() {
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [carregado, setCarregado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [reviewing, setReviewing] = useState<Item | null>(null);
@@ -85,6 +87,7 @@ export default function ReconciliacaoMensalidadesPage() {
         if (!cancelled) {
           setSummary(body.summary ?? []);
           setItems(body.items ?? []);
+          setCarregado(true);
           setTotal(Number(body.total ?? 0));
         }
       } catch (err) {
@@ -175,18 +178,18 @@ export default function ReconciliacaoMensalidadesPage() {
       {searchParams?.get("alunoId") && (
         <div className="rounded-xl border border-border bg-muted/40 p-3 text-sm">
           Reconciliação filtrada para o aluno selecionado.{" "}
-          <a className="font-semibold text-klasse-green underline"
+          <Link className="font-semibold text-klasse-green underline"
              href={`/escola/${escolaId}/financeiro/relatorios/reconciliacao-mensalidades`}>
             Ver todas as ocorrências
-          </a>
+          </Link>
         </div>
       )}
-      {loading && <div className="rounded-xl border bg-card p-5 text-muted-foreground">A verificar mensalidades…</div>}
+      {loading && !carregado && <div className="rounded-xl border bg-card p-5 text-muted-foreground">A verificar mensalidades…</div>}
       {error && <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-sm text-destructive">{error}</div>}
       {actionMessage && <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">{actionMessage}</div>}
 
-      {!loading && !error && (
-        <>
+      {carregado && !error && (
+        <div aria-busy={loading} className={`space-y-5 ${A_ACTUALIZAR}`}>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border bg-card p-4"><div className="text-xs uppercase text-muted-foreground">Itens com problema</div><div className="mt-1 text-2xl font-bold">{total}</div></div>
             {summary.slice(0, 3).map((row) => (
@@ -260,7 +263,7 @@ export default function ReconciliacaoMensalidadesPage() {
               </tbody>
             </table>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
