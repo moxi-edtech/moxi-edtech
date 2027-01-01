@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject } from "react";
 import { CAMPO, dataCurta, erroDe, hoje, kz, lerResposta, mesAPagar } from "@/components/financeiro/formulario";
 import { Button } from "@/components/ui/Button";
-import { aPagar, funcaoDe, SALARIOS_POR_PAGINA, type FolhaDoMes, type SalarioDoMes } from "@/lib/financeiro/funcionarios";
+import { aPagar, funcaoDe, SALARIOS_POR_PAGAMENTO, SALARIOS_POR_PAGINA, type FolhaDoMes, type SalarioDoMes } from "@/lib/financeiro/funcionarios";
 import { nomeDoMes, ultimosMeses } from "@/lib/financeiro/propinas-mes";
 import { METODOS_SAIDA } from "@/lib/financeiro/saidas";
 
@@ -15,6 +15,8 @@ const preparar = (pessoa: SalarioDoMes): Linha => {
   const valor = aPagar(pessoa, pessoa.horas);
   return { ...pessoa, escolhida: !pessoa.pago && valor !== null, horasEscritas: pessoa.horas ? String(pessoa.horas) : "", aPagar: valor === null ? "" : String(valor) };
 };
+/** Só se exige um valor certo a quem vai ser pago. */
+const limites = (escolhida: boolean, max: number) => escolhida ? { min: 0.01, max, step: 0.01 } : { step: "any" };
 const somar = (valores: number[]) => valores.reduce((total, valor) => total + Math.round(valor * 100), 0) / 100;
 
 /** Pagar os salários de um mês. Fica registado como uma só saída; anulá-la volta a deixá-los por pagar. */
@@ -28,6 +30,7 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
   const [mexido, setMexido] = useState(false);
   const [aGuardar, setAGuardar] = useState(false);
   const [erro, setErro] = useState<{ texto: string; leitura: boolean } | null>(null);
+  const [aoSair, setAoSair] = useState<{ seguir: () => void } | null>(null);
   const leitura = useRef(0);
   const pedido = useRef<string | null>(null);
   const emCurso = useRef(false);
@@ -46,7 +49,8 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
         for (const pessoa of folha.linhas) todas.set(pessoa.id, pessoa);
         if (folha.linhas.length < SALARIOS_POR_PAGINA || (pagina + 1) * SALARIOS_POR_PAGINA >= folha.total) { setGere(folha.gere); break; }
       }
-      setLinhas([...todas.values()].map(preparar));
+      let vagas = SALARIOS_POR_PAGAMENTO;
+      setLinhas([...todas.values()].map(preparar).map((linha) => linha.escolhida && vagas-- <= 0 ? { ...linha, escolhida: false } : linha));
     } catch (falha) {
       if (vez === leitura.current) setErro({ texto: erroDe(falha, "Não foi possível carregar os salários."), leitura: true });
     }
@@ -63,6 +67,8 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
     return () => { closeGuardRef.current = null; };
   }, [aGuardar, closeGuardRef, mexido]);
 
+  /** Mudar de mês ou de ecrã não deita fora, sem avisar, o que já foi escrito. */
+  const sair = (seguir: () => void) => { if (mexido) setAoSair({ seguir }); else seguir(); };
   const mudou = () => { pedido.current = null; setErro(null); setMexido(true); };
   const mudar = (id: string, novo: (linha: Linha) => Partial<Linha>) => { mudou(); setLinhas((antes) => antes?.map((linha) => linha.id === id ? { ...linha, ...novo(linha) } : linha) ?? null); };
   const mudarHoras = (id: string, texto: string) => mudar(id, (linha) => {
@@ -100,11 +106,20 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
   return (
     <form onSubmit={pagar} aria-label="Pagar salários" aria-busy={aGuardar} className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <select aria-label="Mês dos salários" value={mes} disabled={aGuardar} onChange={(event) => setMes(event.target.value)} className={`${CAMPO} sm:w-56`}>
+        <select aria-label="Mês dos salários" value={mes} disabled={aGuardar} onChange={(event) => { const { value } = event.target; sair(() => setMes(value)); }} className={`${CAMPO} sm:w-56`}>
           {meses.map((item) => <option key={item} value={item}>{nomeDoMes(item)}</option>)}
         </select>
-        <Button type="button" variant="outline" disabled={aGuardar} onClick={onVoltar}>Ver funcionários</Button>
+        <Button type="button" variant="outline" disabled={aGuardar} onClick={() => sair(onVoltar)}>Ver funcionários</Button>
       </div>
+
+      {aoSair && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm text-foreground">Há alterações por guardar.
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={() => setAoSair(null)}>Continuar</Button>
+            <Button type="button" variant="destructive" onClick={() => { const { seguir } = aoSair; setAoSair(null); seguir(); }}>Sair sem guardar</Button>
+          </div>
+        </div>
+      )}
 
       {erro && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm text-destructive">{erro.texto}{erro.leitura && <Button type="button" variant="outline" onClick={() => void carregar()}>Tentar novamente</Button>}</div>}
       {!linhas && !erro && <div role="status" className="h-64 rounded-xl bg-muted motion-safe:animate-pulse"><span className="sr-only">A carregar…</span></div>}
@@ -122,8 +137,8 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
               {linha.pago
                 ? <p className="text-right text-sm"><span className="block font-semibold tabular-nums text-foreground">{kz(linha.pago.valor)}</span><span className="text-xs text-klasse-green dark:text-klasse-green-300">Pago em {dataCurta(linha.pago.dia)}</span></p>
                 : gere && <>
-                  {linha.tipo === "hora" && <label className="flex items-center gap-2 text-sm text-muted-foreground">Horas<input type="number" inputMode="decimal" min="0.01" max="744" step="0.01" aria-label={`Horas de ${linha.nome}`} required={linha.escolhida} value={linha.horasEscritas} disabled={aGuardar} onChange={(event) => mudarHoras(linha.id, event.target.value)} className={`${CAMPO} max-w-24`} /></label>}
-                  <label className="flex items-center gap-2 whitespace-nowrap text-sm text-muted-foreground">A pagar<input type="number" inputMode="decimal" min="0.01" max="9999999999.99" step="0.01" aria-label={`Valor para ${linha.nome}`} required={linha.escolhida} value={linha.aPagar} disabled={aGuardar} onChange={(event) => { const { value } = event.target; mudar(linha.id, () => ({ aPagar: value })); }} className={`${CAMPO} max-w-40`} /></label>
+                  {linha.tipo === "hora" && <label className="flex items-center gap-2 text-sm text-muted-foreground">Horas<input type="number" inputMode="decimal" {...limites(linha.escolhida, 744)} aria-label={`Horas de ${linha.nome}`} required={linha.escolhida} value={linha.horasEscritas} disabled={aGuardar} onChange={(event) => mudarHoras(linha.id, event.target.value)} className={`${CAMPO} max-w-24`} /></label>}
+                  <label className="flex items-center gap-2 whitespace-nowrap text-sm text-muted-foreground">A pagar<input type="number" inputMode="decimal" {...limites(linha.escolhida, 9999999999.99)} aria-label={`Valor para ${linha.nome}`} required={linha.escolhida} value={linha.aPagar} disabled={aGuardar} onChange={(event) => { const { value } = event.target; mudar(linha.id, () => ({ aPagar: value })); }} className={`${CAMPO} max-w-40`} /></label>
                 </>}
               {!linha.pago && !gere && <span className="text-sm text-muted-foreground">Por pagar</span>}
             </li>
@@ -135,7 +150,7 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
             <div className="flex flex-wrap items-end gap-3">
               <label className="space-y-1.5 text-sm font-medium text-foreground">Pago com<select value={metodo} disabled={aGuardar} onChange={(event) => { mudou(); setMetodo(event.target.value); }} className={CAMPO}>{METODOS_SAIDA.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
               <label className="space-y-1.5 text-sm font-medium text-foreground">Data<input required type="date" min={`${meses[meses.length - 1]}-01`} max={hoje()} value={dia} disabled={aGuardar} onChange={(event) => { mudou(); setDia(event.target.value); }} className={CAMPO} /></label>
-              <Button type="submit" tone="gold" disabled={aGuardar || !escolhidas.length}>{aGuardar ? "A registar…" : escolhidas.length ? `Pagar ${escolhidas.length} · ${kz(total)}` : "Escolha quem pagar"}</Button>
+              <Button type="submit" tone="gold" disabled={aGuardar || !escolhidas.length || escolhidas.length > SALARIOS_POR_PAGAMENTO}>{aGuardar ? "A registar…" : escolhidas.length > SALARIOS_POR_PAGAMENTO ? `Escolha até ${SALARIOS_POR_PAGAMENTO}` : escolhidas.length ? `Pagar ${escolhidas.length} · ${kz(total)}` : "Escolha quem pagar"}</Button>
             </div>
           )}
         </div>

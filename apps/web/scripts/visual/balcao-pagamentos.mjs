@@ -1360,7 +1360,12 @@ const cenarios = {
     await page.keyboard.press("Escape");
     await modal.getByText("Há alterações por guardar.").waitFor();
     await modal.getByRole("button", { name: "Continuar" }).click();
-    await modal.getByLabel("Pagar a Bento Professor").uncheck();
+    await modal.getByLabel("Mês dos salários").selectOption({ index: 3 });
+    await modal.getByText("Há alterações por guardar.").first().waitFor();
+    assert.equal(await modal.getByLabel("Valor para Carlos Secretário").inputValue(), "140000", "mudar de mês não deita fora o que se escreveu");
+    await modal.getByRole("button", { name: "Continuar" }).first().click();
+    await modal.getByLabel("Horas de Bento Professor").fill("0");
+    assert.equal(await modal.getByLabel("Pagar a Bento Professor").isChecked(), false, "zero horas não se paga, nem impede os outros");
     await modal.getByRole("button", { name: /^Pagar 2 · / }).click();
     await modal.getByRole("alert").waitFor();
     await modal.getByRole("button", { name: /^Pagar 2 · 246.250,00 Kz$/ }).click();

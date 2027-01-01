@@ -61,6 +61,8 @@ export async function podeVerSalarios(supabase: SupabaseClient<any>, escolaId: s
 }
 
 export const SALARIOS_POR_PAGINA = 50;
+/** Pessoas num só pagamento; as restantes pagam-se a seguir. */
+export const SALARIOS_POR_PAGAMENTO = 500;
 /** `horas` é a sugestão do ponto dos professores; null quando não há registo ou o salário é mensal. */
 export type SalarioDoMes = {
   id: string; nome: string; funcao: string | null; papel: string | null; tipo: "mes" | "hora" | null; valor: number | null;
@@ -75,7 +77,7 @@ export const pagamentoSchema = z.object({
   mes: inicio,
   dia,
   metodo: z.enum(["cash", "transfer", "tpa", "mcx"]),
-  linhas: z.array(z.object({ id: z.string().uuid(), valor: decimal, horas: decimal.refine((horas) => horas <= 744).nullable() })).min(1).max(500),
+  linhas: z.array(z.object({ id: z.string().uuid(), valor: decimal, horas: decimal.refine((horas) => horas <= 744).nullable() })).min(1).max(SALARIOS_POR_PAGAMENTO),
 }).refine((pedido) => new Set(pedido.linhas.map((linha) => linha.id)).size === pedido.linhas.length);
 
 /** Em cêntimos. Null enquanto faltam as horas. */
