@@ -116,3 +116,13 @@ ALTER TABLE public.pagamentos ADD COLUMN referencia text;
 \ir ../candidates/financeiro_venda_itens.sql
 \ir ../candidates/fiscal_module_authority_sandbox.sql
 \ir ../candidates/fiscal_module_lifecycle_sandbox.sql
+
+-- Fixture of the live context wire contract; hosted QA must exercise the actual authority.
+CREATE FUNCTION public.klasse_institutional_membership_context(p_school uuid,p_context_only boolean,p_roles text[]) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  SELECT jsonb_build_object('user_id',auth.uid(),'school_id',p_school,'membership_role',r.papel,
+    'global_actor',false,'role_allowed',r.papel=ANY(p_roles))
+  FROM public.test_roles r WHERE r.user_id=auth.uid() AND r.escola_id=p_school AND p_context_only
+  LIMIT 1
+$$;
+\ir ../candidates/fiscal_module_school_portal_sandbox.sql

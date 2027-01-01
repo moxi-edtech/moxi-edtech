@@ -7,6 +7,7 @@ import { ModalShell } from "@/components/ui/ModalShell";
 import { BellRing } from "lucide-react";
 import { approvalTotal, type ApprovalItem, type ApprovalKind } from "@/lib/portal-actions/queue";
 import { buildPortalHref } from "@/lib/navigation";
+import { withFiscalSchoolNavigation, type FiscalSchoolNavigation } from "@/lib/fiscal/school-portal";
 import PortalActionBanner, { PortalActionRow } from "./PortalActionBanner";
 import { AcademicActionContext, useAcademicActionSummary } from "./useAcademicActionSummary";
 import { useManualReceivingBadge } from "@/hooks/useManualReceivingBadge";
@@ -103,6 +104,7 @@ export default function AppShell({
   directionScope = null,
   canPrepareClasses = false,
   directorPresentation,
+  fiscalNavigation = null,
 }: {
   children: React.ReactNode;
   mobileNav?: React.ReactNode;
@@ -115,6 +117,7 @@ export default function AppShell({
   showPreviousAcademicYear?: boolean;
   directionScope?: DirectionScope | null;
   canPrepareClasses?: boolean;
+  fiscalNavigation?: FiscalSchoolNavigation | null;
   directorPresentation?: { items: NavItem[]; activeHref: string; title: string; schoolId: string; userId: string; schoolName: string | null; approvals: boolean; approvalKinds?:Array<"reabertura"|"provas"|"planos">; academicSearch?: boolean };
 }) {
   const router = useRouter();
@@ -353,8 +356,8 @@ export default function AppShell({
     }
     // A sidebar muda de módulo, não o contexto histórico da operação.
     // Links de arquivo/documentos transportam o ano explicitamente no destino.
-    return items;
-  }, [navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canDirectClass, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks, directorPresentation, identityAdminReadEnabled]);
+    return withFiscalSchoolNavigation(items, navRole, navEscolaId, userScope, fiscalNavigation);
+  }, [fiscalNavigation, userScope, navRole, navEscolaId, financeBadges, canManageConnect, canManageSecretaries, canDirectClass, canPrepareClasses, showAcademicYearRollover, showPreviousAcademicYear, showReceivingBadge, receivingCount, receivingPath, showDirectionLinks, directorPresentation, identityAdminReadEnabled]);
 
   // Escola info belongs to the shell, not the page: refetch only when the
   // school/role changes, never on every navigation (pathname is read via ref
