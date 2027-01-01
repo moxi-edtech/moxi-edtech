@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRouteClient } from "@/lib/supabase/route-client";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_RELATORIOS_FINANCEIROS_ROLE_GROUP } from "@/lib/roles";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { canManageEscolaResources } from "../../../permissions";
 import { applyKf2ListInvariants } from "@/lib/kf2";
@@ -33,6 +35,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!allowed) {
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: supabase as any,
+      escolaId: userEscolaId,
+      roles: [...K12_RELATORIOS_FINANCEIROS_ROLE_GROUP],
+    });
+    if (roleError) return roleError;
 
     const { searchParams } = new URL(request.url);
     const turmaIdsParam = searchParams.get("turma_ids") ?? "";
