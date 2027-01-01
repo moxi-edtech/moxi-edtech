@@ -297,7 +297,7 @@ async function abrir(superficie, viewport, opcoes = {}) {
   page.on("pageerror", (e) => erros.push(e.message));
   const nativos = [];
   page.on("dialog", (d) => { nativos.push(d.type()); void d.accept(); });
-  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}), ...(opcoes.precos ? { precos: "1" } : {}), ...(opcoes.avisos ? { avisos: "1" } : {}) };
+  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}), ...(opcoes.precos ? { precos: "1" } : {}), ...(opcoes.avisos ? { avisos: "1" } : {}), ...(opcoes.emdia ? { emdia: "1" } : {}) };
   await page.goto(`${base}/balcao-pagamentos.html?${new URLSearchParams(query)}`);
   const movel = viewport === "mobile";
   const barra = page.locator("[data-balcao-barra-pagamento]");
@@ -1081,6 +1081,36 @@ const cenarios = {
     assert.equal(await antigo.page.getByRole("button", { name: /Avisar/ }).count(), 0, "anos anteriores não recebem avisos");
     assert.equal(await antigo.page.getByRole("button", { name: "Receber" }).count(), 25, "receber dívida antiga continua possível");
     await antigo.fechar();
+  },
+
+  async "Painel: a fazer agora diz por onde começar e cada botão abre o ecrã certo"(v) {
+    const ui = await abrir("painel", v);
+    const { page } = ui;
+    const lista = page.getByRole("region", { name: "A fazer agora" });
+    const botoes = lista.getByRole("button");
+    await botoes.first().waitFor();
+    assert.deepEqual(await botoes.allTextContents(), ["Fechar", "Validar", "Conciliar", "Fechar", "Cobrar"]);
+    await ui.foto("47-a-fazer-agora");
+    await lista.getByRole("button", { name: /^Validar/ }).click();
+    const fila = page.getByRole("dialog", { name: "Validar comprovativos" });
+    await fila.getByText("Aguardando Validação").waitFor();
+    await ui.foto("48-validar-directo-na-lista");
+    await page.keyboard.press("Escape");
+    await fila.waitFor({ state: "detached" });
+    const pedidoDoDia = page.waitForRequest((item) => item.url().includes("/expediente?") && item.url().includes("date=2026-10-14"));
+    await lista.getByRole("button", { name: /^Fechar: Caixa de 14\/10/ }).click();
+    const fecho = page.getByRole("dialog", { name: "Fecho diário" });
+    await fecho.waitFor();
+    await pedidoDoDia;
+    await ui.fechar();
+  },
+
+  async "Painel: sem pendências di-lo numa linha"(v) {
+    const ui = await abrir("painel", v, { emdia: true });
+    const lista = ui.page.getByRole("region", { name: "A fazer agora" });
+    await lista.getByText("Nada pendente no caixa nem nas cobranças.").waitFor();
+    assert.equal(await lista.getByRole("button").count(), 0);
+    await ui.fechar();
   },
 
   async "Painel: o aviso de gratuidade abre o preçário e confirma"(v) {

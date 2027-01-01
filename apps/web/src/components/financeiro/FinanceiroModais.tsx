@@ -71,6 +71,7 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
   const [pilha, setPilha] = useState<EcraFinanceiro[]>([]);
   const [turmaACobrar, setTurmaACobrar] = useState<string | null>(null);
   const [soGratuitas, setSoGratuitas] = useState(false);
+  const [fecho, setFecho] = useState<string | null>(null);
   const [pedido, setPedido] = useState<string | null>(null);
   const [aluno, setAluno] = useState(alunoAberto);
   const [aviso, setAviso] = useState<{ tipo: "busy" | "draft"; seguir: () => void } | null>(null);
@@ -93,6 +94,7 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
   const abrir = useCallback((ecra: EcraFinanceiro, foco?: string) => sair(() => {
     if (ecra === "cobrancas") setTurmaACobrar(foco ?? null);
     if (ecra === "recebimentos") setPedido(foco ?? null);
+    if (ecra === "fecho-diario") setFecho(foco ?? null);
     if (ecra === "tabelas-mensalidade") setSoGratuitas(foco === "gratuidade");
     setPilha((antes) => antes[antes.length - 1] === ecra ? antes : [...antes, ecra]);
   }), [sair]);
@@ -153,7 +155,7 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
             {actual === "recebimentos" && <Fila key={pedido} escolaId={escolaId} initialEntity={pedido ? "matricula" : undefined} initialCandidaturaId={pedido && pedido !== "matriculas" ? pedido : undefined} closeGuardRef={guarda as { current: (() => boolean) | null }} />}
             {actual === "historico" && <Historico escolaId={escolaId} initialDays="1" />}
             {actual === "recebido-no-mes" && <Historico escolaId={escolaId} soMes />}
-            {actual === "fecho-diario" && <Expediente escolaId={escolaId} portal="financeiro" embedded closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
+            {actual === "fecho-diario" && <Expediente key={fecho} escolaId={escolaId} portal="financeiro" initialDate={fecho && fecho !== "pendencias" ? fecho : undefined} initialHistory={fecho === "pendencias"} embedded closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
             {actual === "cobrancas" && <Cobrancas key={turmaACobrar} turmaInicial={turmaACobrar} />}
             {actual === "turmas-alunos" && <Turmas />}
             {actual === "conciliacao" && <Conciliacao />}

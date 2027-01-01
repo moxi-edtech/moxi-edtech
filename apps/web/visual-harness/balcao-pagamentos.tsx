@@ -7,6 +7,7 @@ import { FinanceiroDashboard } from "../src/components/financeiro/FinanceiroDash
 import { FinanceiroModais } from "../src/components/financeiro/FinanceiroModais";
 import { PropinasPorMes } from "../src/components/financeiro/PropinasPorMes";
 import { setSetupStateAuthScope } from "../src/lib/setupStateClient";
+import { aFazerAgora } from "../src/lib/financeiro/a-fazer-agora";
 import type { PainelFinanceiro } from "../src/lib/financeiro/painel";
 import CarteiraCobrancasClient from "../src/app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient";
 import { ConciliacaoBancaria } from "../src/components/financeiro/ConciliacaoBancaria";
@@ -25,9 +26,12 @@ const superficie = new URLSearchParams(window.location.search).get("superficie")
 // O preçário só lê com uma sessão identificada, como no portal.
 setSetupStateAuthScope("fixture-actor", false, "fixture-actor");
 
+const pendente = !new URLSearchParams(window.location.search).has("emdia");
 const painel = {
+  agora: aFazerAgora({ hoje: "2026-10-15", porValidar: pendente ? 3 : 0, porConciliar: pendente ? 12 : 0, divida: pendente ? { total: 380000, alunos: 9 } : { total: 0, alunos: 0 },
+    caixa: { porCorrigir: [], porAprovar: [], porFechar: pendente ? ["2026-10-14", "2026-10-15"] : [] } }),
   ano: { id: "00000000-0000-4000-8000-000000000026", ano: 2026, activo: true }, estado: null,
-  caixaDia: { total: 45000, quantidade: 2 }, porValidar: 1, porConciliar: 0, recebidoMes: 1250000, previstoMes: 900000,
+  caixaDia: { total: 45000, quantidade: 2 }, recebidoMes: 1250000, previstoMes: 900000,
   divida: { total: 380000, alunos: 9 }, pagamentos: [], devedores: [],
   avisos: new URLSearchParams(window.location.search).has("avisos") ? [{
     id: "aviso-1", escola_id: escolaId, titulo: "Pagamento aguardando compensação", mensagem: null, lida: false, tipo: "candidatura_pagamento",
