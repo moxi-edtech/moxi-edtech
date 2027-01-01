@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { estadoPropina, lerDividaActual, somarDivida } from "../../src/lib/financeiro/divida-actual";
+
+const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
+const hoje = new Date("2027-01-01T00:00:00Z");
+const antes = new Date("2026-08-01T00:00:00Z");
+const depois = new Date("2027-02-01T00:00:00Z");
+
+test("uma propina isenta já vencida não aparece por pagar", () => {
+  assert.equal(estadoPropina("isento", antes, hoje), "isenta");
+  assert.equal(estadoPropina("pendente", antes, hoje), "atrasada");
+  assert.equal(estadoPropina("pago_parcial", antes, hoje), "atrasada");
+  assert.equal(estadoPropina("pendente", depois, hoje), "pendente");
+  assert.equal(estadoPropina("atrasado", depois, hoje), "pendente");
+  assert.equal(estadoPropina("pago", antes, hoje), "paga");
+  assert.equal(estadoPropina("cancelado", antes, hoje), "cancelada");
+  assert.equal(estadoPropina(null, null, hoje), "pendente");
+  assert.match(src("app/api/financeiro/mensalidades/route.ts"), /estadoPropina\(m\.status, dataVencimento, today\)/);
+});
+
+const p = (aluno_id: string, status: string, valor: number, data_vencimento: string, valor_pago_total = 0) => ({ aluno_id, status, valor, valor_previsto: valor, valor_pago_total, data_vencimento });
+
+test("a dívida do momento conta só o que falta pagar", () => {
+  const d = somarDivida([
+    p("a", "pago", 24000, "2026-12-01", 24000), p("a", "isento", 0, "2026-08-01"),
+    p("b", "pendente", 24000, "2026-12-22"), p("b", "pago_parcial", 24000, "2026-12-30", 4000), p("b", "pendente", 24000, "2027-02-01"),
+    p("c", "pendente", 24000, "2027-01-01"),
+  ], "2027-01-01");
+  assert.deepEqual(d.get("a"), { emAtraso: 0, emAberto: 0, atrasadas: 0, dias: 0 });
+  assert.deepEqual(d.get("b"), { emAtraso: 44000, emAberto: 68000, atrasadas: 2, dias: 10 });
+  assert.equal(d.get("c")?.emAtraso, 0);
+  assert.equal(d.has("nao-lido"), false);
+});
+
+test("a leitura fica na escola e no ano, e uma falha não passa por dívida zero", async () => {
+  const filtros: unknown[][] = [];
+  const cliente = (error: unknown) => {
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "in", "order"]) q[m] = (...a: unknown[]) => { filtros.push([m, ...a]); return q; };
+    q.limit = async () => ({ data: error ? null : [], error });
+    return { from: () => q } as never;
+  };
+  assert.equal((await lerDividaActual(cliente(null), "escola", 2026, ["a"], "2027-01-01")).size, 0);
+  assert.ok(filtros.some((f) => f[1] === "escola_id" && f[2] === "escola"));
+  assert.ok(filtros.some((f) => f[1] === "ano_letivo" && f[2] === "2026"));
+  await assert.rejects(lerDividaActual(cliente(new Error("x")), "escola", 2026, ["a"], "2027-01-01"));
+});
+
+test("com troco regista-se só o que se deve", () => {
+  assert.match(src("components/secretaria/ModalPagamentoRapido.tsx"), /Math\.min\(valorPagoNum \|\| mensalidade\.valor, mensalidade\.valor\)/);
+});

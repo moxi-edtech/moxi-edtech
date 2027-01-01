@@ -36,7 +36,7 @@ export function useCobrancaAluno({ escolaId, anoLetivoId, onRecebido }: { escola
         throw new Error((!Array.isArray(payload) && payload.error) || "Não foi possível carregar as propinas.");
       }
       const propinas = payload.filter((item) => item.status === "pendente" || item.status === "atrasada");
-      if (propinas.length === 0) { warning("Sem propinas pendentes", "Não existe uma propina disponível para registar."); return; }
+      if (propinas.length === 0) { success("Sem propinas por pagar", `${aluno.nome} já não tem nada por pagar.`); onRecebido(); return; }
       setPagamento({ aluno, propinas });
     } catch (error) {
       showError("Erro ao preparar pagamento", (error as Error).message);

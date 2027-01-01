@@ -6,6 +6,8 @@ import { K12_RELATORIOS_FINANCEIROS_ROLE_GROUP } from "@/lib/roles";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { resolveAcademicYearContext } from "@/lib/academic-year/context";
 import { limparPesquisa } from "@/lib/financeiro/pesquisa-pagamentos";
+import { lerDividaActual } from "@/lib/financeiro/divida-actual";
+import { dashboardLocalDayKey } from "@/lib/server/dashboard-reads";
 import { ehSituacaoCobranca } from "@/lib/financeiro/situacoes-cobranca";
 
 export const dynamic = "force-dynamic";
@@ -126,11 +128,26 @@ export async function GET(request: Request) {
       );
     }
 
+    // A carteira é calculada de meia em meia hora; a página que se vê leva a dívida do momento.
+    const linhas = (data ?? []) as unknown as Array<Record<string, unknown> & { aluno_id: string; status_financeiro: string }>;
+    const agora = await lerDividaActual(supabase as any, escolaId, academicYear, linhas.map((linha) => linha.aluno_id), dashboardLocalDayKey()).catch(() => null);
+    const items = linhas.map((linha) => {
+      const divida = agora?.get(linha.aluno_id);
+      if (!divida) return linha;
+      return {
+        ...linha,
+        valor_em_atraso: divida.emAtraso, valor_em_aberto: divida.emAberto,
+        qtd_mensalidades_atrasadas: divida.atrasadas, dias_maximo_atraso: divida.dias,
+        status_financeiro: divida.emAtraso > 0 ? "atrasado" : divida.emAberto > 0 ? "pendente" : "regular",
+        status_risco: divida.dias >= 30 ? "critico" : divida.dias >= 10 ? "atencao" : divida.dias > 0 ? "recente" : "sem_risco",
+      };
+    });
+
     const total = count ?? 0;
     return NextResponse.json(
       {
         ok: true,
-        items: data ?? [],
+        items,
         anoLetivoId: academicContext.anoLetivoId,
         podeEscrever: academicContext.mode === "CURRENT",
         smsEnabled: process.env.KLASSE_CONNECT_ENABLED === "true" && process.env.KLASSE_CONNECT_QUEUE_ENABLED === "true" && process.env.KLASSE_CONNECT_FINANCE_ENABLED === "true",

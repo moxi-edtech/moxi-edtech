@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { lerDividaActual } from "@/lib/financeiro/divida-actual";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
 import type { InadimplenciaTopRow, PagamentoRecenteRow } from "@/components/layout/escola-admin/dashboard.types";
 
@@ -35,12 +36,19 @@ export async function readInadimplenciaTop(supabase: SupabaseClient<any>, escola
   const { data, error } = await supabase.from("vw_financeiro_inadimplencia_top_ano")
     .select("aluno_id, aluno_nome, valor_em_atraso, dias_em_atraso")
     .eq("escola_id", escolaId).eq("ano_letivo_id", anoScope.id)
-    .order("valor_em_atraso", { ascending: false }).order("aluno_id", { ascending: true }).limit(limit);
+    .order("valor_em_atraso", { ascending: false }).order("aluno_id", { ascending: true }).limit(Math.min(limit + 10, 50));
   if (error) throw error;
-  const rows: InadimplenciaTopRow[] = (data ?? []).map(row => ({
+  const lidos: InadimplenciaTopRow[] = (data ?? []).map(row => ({
     aluno_id: row.aluno_id, aluno_nome: row.aluno_nome || "Aluno",
     valor_em_atraso: Number(row.valor_em_atraso ?? 0), dias_em_atraso: Number(row.dias_em_atraso ?? 0),
   }));
+  // Quem pagou depois do último cálculo sai já da lista. Sem acesso às propinas, fica o que foi calculado.
+  const agora = await lerDividaActual(supabase, escolaId, Number(anoScope.ano), lidos.map((row) => row.aluno_id), dashboardLocalDayKey()).catch(() => null);
+  const rows = lidos.flatMap((row) => {
+    const divida = agora?.get(row.aluno_id);
+    if (!divida) return [row];
+    return divida.emAtraso > 0 ? [{ ...row, valor_em_atraso: divida.emAtraso, dias_em_atraso: divida.dias }] : [];
+  }).sort((a, b) => b.valor_em_atraso - a.valor_em_atraso).slice(0, limit);
   return { anoLetivoId: anoScope.id, anoLetivo: anoScope.ano, data: rows };
 }
 
