@@ -131,7 +131,7 @@ export async function GET(request: Request) {
     // A carteira é calculada de meia em meia hora; a página que se vê leva a dívida do momento.
     const linhas = (data ?? []) as unknown as Array<Record<string, unknown> & { aluno_id: string; status_financeiro: string }>;
     const agora = await lerDividaActual(supabase as any, escolaId, academicYear, linhas.map((linha) => linha.aluno_id), dashboardLocalDayKey()).catch(() => null);
-    const items = linhas.map((linha) => {
+    const actuais = linhas.map((linha) => {
       const divida = agora?.get(linha.aluno_id);
       if (!divida) return linha;
       return {
@@ -143,7 +143,11 @@ export async function GET(request: Request) {
       };
     });
 
-    const total = count ?? 0;
+    // Quem já não cabe no filtro pedido (pagou entretanto) sai da página e da contagem.
+    const items = actuais.filter((linha) =>
+      (!status || !FINANCIAL_STATUSES.has(status) || linha.status_financeiro === status)
+      && (!risco || !RISK_STATUSES.has(risco) || (linha as Record<string, unknown>).status_risco === risco));
+    const total = (count ?? 0) - (linhas.length - items.length);
     return NextResponse.json(
       {
         ok: true,
@@ -155,7 +159,7 @@ export async function GET(request: Request) {
           page,
           limit,
           total,
-          totalPages: Math.max(1, Math.ceil(total / limit)),
+          totalPages: Math.max(1, Math.ceil((count ?? 0) / limit)),
         },
       },
       { headers: { "Cache-Control": "no-store" } }

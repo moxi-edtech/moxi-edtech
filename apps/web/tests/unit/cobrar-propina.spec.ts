@@ -51,3 +51,11 @@ test("a leitura fica na escola e no ano, e uma falha não passa por dívida zero
 test("com troco regista-se só o que se deve", () => {
   assert.match(src("components/secretaria/ModalPagamentoRapido.tsx"), /Math\.min\(valorPagoNum \|\| mensalidade\.valor, mensalidade\.valor\)/);
 });
+
+test("quem pagou entretanto sai do filtro pedido e da contagem, sem perder páginas", () => {
+  const rota = src("app/api/financeiro/carteira/route.ts");
+  assert.ok(rota.indexOf("lerDividaActual(") < rota.indexOf("actuais.filter("));
+  assert.match(rota, /linha\.status_financeiro === status/);
+  assert.match(rota, /\(count \?\? 0\) - \(linhas\.length - items\.length\)/);
+  assert.match(rota, /Math\.ceil\(\(count \?\? 0\) \/ limit\)/);
+});
