@@ -26,7 +26,7 @@ export default function CalendarioCobrancaClient({ escolaId, sessionId }: { esco
   const [editError,setEditError]=useState("");
   useEffect(()=>{
     let live=true;
-    setLoading(true);setRows([]);setYear(null);setError("");
+    setLoading(true);setError("");
     (async()=>{
       const all:Turma[]=[];
       let page:number|null=0;
@@ -56,7 +56,7 @@ export default function CalendarioCobrancaClient({ escolaId, sessionId }: { esco
   }
   return <section className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 font-semibold"><CalendarRange size={20}/> Calendário de cobrança</h2><p className="text-xs text-muted-foreground">Competências previstas por turma, conforme o calendário académico e as excepções de exame.</p></div><button type="button" className={control+" inline-flex items-center gap-2"} onClick={()=>setReload(n=>n+1)} disabled={loading||busy}><RefreshCw size={16}/> Actualizar</button></div>
-    {loading?<p role="status">A carregar calendário…</p>:error?<p role="alert" className="text-red-600">{error}</p>:<>
+    {loading&&!year?<p role="status">A carregar calendário…</p>:error?<p role="alert" className="text-red-600">{error}</p>:<>
       {year&&<div className="rounded-xl border border-border bg-card p-4"><p className="font-semibold">Período lectivo</p><p className="mt-1">{dateLabel(year.data_inicio)} – {dateLabel(year.data_fim)}</p></div>}
       <input aria-label="Pesquisar turma" placeholder="Pesquisar turma" className={control+" w-full"} value={filter} onChange={e=>setFilter(e.target.value)}/>
       {rows.filter(t=>t.nome.toLocaleLowerCase().includes(filter.toLocaleLowerCase())).map(t=><div key={t.id} className="rounded-xl border border-border bg-card p-4 space-y-3">

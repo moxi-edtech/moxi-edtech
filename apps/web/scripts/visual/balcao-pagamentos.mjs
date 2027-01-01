@@ -297,7 +297,7 @@ async function abrir(superficie, viewport, opcoes = {}) {
   page.on("pageerror", (e) => erros.push(e.message));
   const nativos = [];
   page.on("dialog", (d) => { nativos.push(d.type()); void d.accept(); });
-  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}), ...(opcoes.precos ? { precos: "1" } : {}) };
+  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}), ...(opcoes.precos ? { precos: "1" } : {}), ...(opcoes.avisos ? { avisos: "1" } : {}) };
   await page.goto(`${base}/balcao-pagamentos.html?${new URLSearchParams(query)}`);
   const movel = viewport === "mobile";
   const barra = page.locator("[data-balcao-barra-pagamento]");
@@ -1099,7 +1099,29 @@ const cenarios = {
     assert.ok(!srv.pedidos.some((pedido) => pedido.includes("/admin/setup/")), "não depende do estado geral da escola");
     await page.keyboard.press("Escape");
     await taxas.waitFor({ state: "detached" });
-    assert.equal(await page.getByRole("button", { name: "Confirmar gratuidade" }).count(), 0, "o aviso desaparece");
+    await page.getByRole("button", { name: "Confirmar gratuidade" }).waitFor({ state: "detached" });
+    await ui.fechar();
+  },
+
+  async "Painel: o aviso de pagamento abre em modal e a fila não desaparece"(v) {
+    const ui = await abrir("painel", v, { avisos: true });
+    const { page } = ui;
+    const endereco = page.url();
+    await page.evaluate(() => { window.__painel = document.querySelector("main"); });
+    await page.getByRole("link", { name: "Abrir" }).click();
+    const fila = page.getByRole("dialog", { name: "Validar comprovativos" });
+    await fila.getByText("Candidatura seleccionada").waitFor();
+    assert.equal(page.url(), endereco, "não sai do painel");
+    assert.equal(await page.evaluate(() => window.__fila[0].candidaturaId), "00000000-0000-4000-8000-000000000777");
+    await fila.getByText("Aluno Sintético 2").locator("visible=true").first().waitFor();
+    await ui.foto("46-aviso-em-modal");
+    await fila.getByRole("heading", { name: "Recebimentos", exact: true }).evaluate((n) => { window.__titulo = n; });
+    await fila.getByRole("button", { name: /Rejeitar/ }).locator("visible=true").first().click();
+    await page.getByRole("radio").first().check();
+    await page.getByRole("dialog").filter({ has: page.getByRole("radio") }).last().getByRole("button", { name: /rejei/i }).last().click();
+    await fila.getByText("Aluno Sintético 1").first().waitFor({ state: "detached" });
+    assert.ok(await page.evaluate(() => window.__titulo.isConnected), "a fila não remonta depois da decisão");
+    assert.ok(await page.evaluate(() => window.__painel.isConnected), "o painel continua montado");
     await ui.fechar();
   },
 

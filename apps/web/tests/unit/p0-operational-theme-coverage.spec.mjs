@@ -24,6 +24,10 @@ const retired = new Set([
   // URLs redirect in next.config to the workspace theme-checked below.
   "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/mensalidades/page.tsx",
   "apps/web/src/app/escola/[id]/(portal)/financeiro/configuracoes/precos/page.tsx",
+  // Dead payment modal: no import consumer; receiving uses ModalPagamentoRapido.
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/turmas-alunos/ModalRegistrarPagamento.tsx",
+  // Dead sales screen: no import consumer; /financeiro/vendas redirects to the portal.
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/vendas/VendaCaixaClient.tsx",
   // One collections screen and one tuition report: old URLs redirect in
   // next.config to Cobranças and the monthly report.
   "apps/web/src/app/escola/[id]/(portal)/financeiro/radar/page.tsx",

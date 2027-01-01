@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ECRAS_FINANCEIROS, ecraDoLink } from "../../src/lib/financeiro/ecras-modais";
+import { destinoFinanceiroAntigo, ECRAS_FINANCEIROS, ecraDoLink } from "../../src/lib/financeiro/ecras-modais";
 
 const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
 const painel = src("lib/financeiro/painel.ts");
@@ -60,7 +60,7 @@ test("os links do Financeiro resolvem para o ecrã certo e os restantes navegam"
   assert.deepEqual(ecraDoLink(`${base}/pagamentos`), { tipo: "ecra", ecra: "historico" });
   assert.deepEqual(ecraDoLink(`${base}?aluno=abc`), { tipo: "aluno", id: "abc" });
   assert.deepEqual(ecraDoLink(base), { tipo: "painel" });
-  for (const href of [`${base}/pagamentos/export?format=csv`, `${base}/recebimentos?candidatura=1`, `${base}/historico`, "/escola/escola-x/secretaria/alunos", "/api/financeiro/pagamentos", "?q=1", "#topo", "https://exemplo.test/financeiro", "//exemplo.test/financeiro"])
+  for (const href of [`${base}/pagamentos/export?format=csv`, `${base}/historico`, "/escola/escola-x/secretaria/alunos", "/api/financeiro/pagamentos", "?q=1", "#topo", "https://exemplo.test/financeiro", "//exemplo.test/financeiro"])
     assert.equal(ecraDoLink(href), null, href);
 });
 
@@ -83,4 +83,37 @@ test("o recibo do extracto usa o mesmo caminho do painel", () => {
   const extracto = src("components/financeiro/ExtratoPropinasTabela.tsx");
   assert.match(extracto, /item\.pagamentoId && \([\s\S]*?<AbrirReciboButton/);
   assert.doesNotMatch(extracto, /ReciboPrintButton|recibos\/emitir/);
+});
+
+test("o aviso de pagamento por compensar abre o pedido em modal, também no endereço antigo", () => {
+  const destino = { tipo: "ecra", ecra: "recebimentos", foco: "abc" };
+  for (const href of ["/financeiro/candidaturas?candidatura=abc", "/financeiro/candidaturas/abc", "/escola/x/financeiro/recebimentos?tipo=matricula&candidatura=abc"])
+    assert.deepEqual(ecraDoLink(href), destino, href);
+  assert.deepEqual(ecraDoLink("/financeiro/candidaturas"), { tipo: "ecra", ecra: "recebimentos", foco: "matriculas" });
+  const avisos = src("components/financeiro/FinanceiroAlerts.tsx");
+  assert.match(avisos, /href=\{buildPortalHref\(escola, notif\.link_acao\)\}/);
+  assert.doesNotMatch(avisos, /router\.refresh/);
+  for (const ficheiro of ["app/api/secretaria/admissoes/approve/route.ts", "app/api/migracao/alunos/importar/route.ts", "features/turmas/actions.ts"])
+    assert.doesNotMatch(src(ficheiro), /link_acao: ["`]\/financeiro/, ficheiro);
+});
+
+test("endereços antigos seguem para o portal da escola com os filtros", () => {
+  const ir = (caminho: string[], filtros = "") => destinoFinanceiroAntigo("escola-x", caminho, new URLSearchParams(filtros));
+  assert.equal(ir([]), "/escola/escola-x/financeiro");
+  assert.equal(ir(["dashboard"]), "/escola/escola-x/financeiro/dashboard");
+  assert.equal(ir(["candidaturas"], "candidatura=1&_rsc=abc"), "/escola/escola-x/financeiro/candidaturas?candidatura=1");
+  assert.equal(ir(["radar"], "ano_letivo_id=2"), "/escola/escola-x/financeiro/cobrancas?ano_letivo_id=2");
+  assert.equal(ir(["relatorios", "propinas"]), "/escola/escola-x/financeiro/relatorios/mensal-escolar");
+  assert.equal(ir(["..", "//fora.test"]), "/escola/escola-x/financeiro/../%2F%2Ffora.test");
+});
+
+test("as listas do Financeiro só mostram o esqueleto na primeira leitura", () => {
+  const base = "app/escola/[id]/(portal)/financeiro/";
+  for (const ficheiro of [base + "cobrancas/CarteiraCobrancasClient.tsx", base + "turmas-alunos/page.tsx", base + "relatorios/reconciliacao-mensalidades/page.tsx", "components/financeiro/PagamentosListClient.tsx", "app/secretaria/(portal-secretaria)/rematricula/reconciliacao/page.tsx"]) {
+    const codigo = src(ficheiro);
+    assert.match(codigo, /loading && !carregado/, ficheiro);
+    assert.match(codigo, /aria-busy=\{loading\} className=\{`[^`]*\$\{A_ACTUALIZAR\}/, ficheiro);
+  }
+  const fila = src("components/financeiro/FilaValidacaoPagamentos.tsx");
+  assert.doesNotMatch(fila.slice(fila.indexOf("const handleReject"), fila.indexOf("const stats")), /loadPagamentos\(\)/);
 });

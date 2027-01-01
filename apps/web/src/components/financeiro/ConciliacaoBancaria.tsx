@@ -11,6 +11,7 @@ import { OperationalTableEmptyState, OperationalTableErrorState, OperationalTabl
 import { useDebounce } from "@/hooks/useDebounce";
 import { formatarValor, MOVIMENTOS_POR_PAGINA, urlMovimentos, VISTAS_CONCILIACAO, type MovimentoExtractoLinha, type VistaConciliacao } from "@/lib/financeiro/movimentos-extracto";
 import { formatDate } from "@/lib/formatters";
+import { A_ACTUALIZAR } from "@/lib/layout/portal-page";
 
 type Lista = { chave: string; linhas: MovimentoExtractoLinha[]; total: number; podeOperar: boolean };
 
@@ -76,7 +77,9 @@ export function ConciliacaoBancaria() {
     }
   };
 
-  const actual = lista?.chave === url ? lista : null;
+  // A lista fica à vista enquanto chega a da nova escolha, sem aceitar decisões.
+  const actual = lista;
+  const aMudar = Boolean(lista && lista.chave !== url);
   const podeOperar = lista?.podeOperar === true;
   const comAccoes = podeOperar && (vista === "por-conciliar" || vista === "ignorados");
   const { vazio } = VISTAS_CONCILIACAO.find((v) => v.id === vista)!;
@@ -108,11 +111,11 @@ export function ConciliacaoBancaria() {
       ) : !actual ? (
         <OperationalTableSkeleton label="A carregar movimentos" columns={4} />
       ) : actual.linhas.length === 0 ? (
-        <div className="rounded-xl border border-border bg-card">
+        <div aria-busy={aMudar} className={`rounded-xl border border-border bg-card ${A_ACTUALIZAR}`}>
           <OperationalTableEmptyState title={q ? "Nenhum movimento encontrado." : vazio} />
         </div>
       ) : (
-        <>
+        <div inert={aMudar} aria-busy={aMudar} className={`space-y-4 ${A_ACTUALIZAR}`}>
           <div className="relative overflow-x-auto rounded-xl border border-border bg-card shadow-sm">
             <table className="w-full text-left text-sm">
               <thead className="bg-muted/50">
@@ -154,7 +157,7 @@ export function ConciliacaoBancaria() {
           {actual.total > MOVIMENTOS_POR_PAGINA ? (
             <OperationalTablePagination page={pagina} pageSize={MOVIMENTOS_POR_PAGINA} total={actual.total} onPageChange={setPagina} />
           ) : null}
-        </>
+        </div>
       )}
 
       {aImportar ? (

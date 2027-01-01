@@ -13,6 +13,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { A_ACTUALIZAR } from "@/lib/layout/portal-page";
 import { buildFinancialWorkspaceHref } from "@/lib/navigation";
 import { FinanceSmsButton } from "@/components/klasse-connect/FinanceSmsButton";
 import { AcompanhamentoCobranca } from "@/components/financeiro/AcompanhamentoCobranca";
@@ -112,6 +113,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId, tu
   const [items, setItems] = useState<PortfolioItem[]>([]);
   const [turmas, setTurmas] = useState<TurmaOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [carregado, setCarregado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
@@ -197,6 +199,7 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId, tu
       }
 
       setItems(payload.items ?? []);
+      setCarregado(true);
       setSmsEnabled(payload.smsEnabled === true);
       setAnoActual({ id: payload.anoLetivoId ?? null, podeEscrever: payload.podeEscrever === true });
       setTotal(payload.pagination?.total ?? 0);
@@ -324,9 +327,9 @@ export default function CarteiraCobrancasClient({ readOnly = false, schoolId, tu
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-        {loading ? (
-          <div className="p-8 text-center text-sm text-muted-foreground">A carregar…</div>
+      <section aria-busy={loading} className={`overflow-hidden rounded-xl border border-border bg-card shadow-sm ${A_ACTUALIZAR}`}>
+        {loading && !carregado ? (
+          <div role="status" className="p-8 text-center text-sm text-muted-foreground">A carregar…</div>
         ) : error ? (
           <div className="p-8 text-center">
             <p className="text-sm text-destructive">{error}</p>

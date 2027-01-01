@@ -268,5 +268,5 @@ test("Comunicações tem entrada unificada e alias SMS no contexto Operações",
  assert.match(student,/void openExtrato\(aluno\)/);
  assert.doesNotMatch(student,/contextualPortalHref\(`\/secretaria\/alunos\//);
  const finance=sidebarConfig.financeiro!.flatMap(x=>[x,...(x.children??[])]);
- assert.deepEqual(finance.filter(item=>!item.href.startsWith("/escola/[escolaId]/financeiro")).map(item=>item.href),["/escola/[escolaId]/secretaria/rematricula/reconciliacao"]);
+ assert.deepEqual(finance.filter(item=>!item.href.startsWith("/escola/[escolaId]/financeiro")).map(item=>item.href),[]);
  });

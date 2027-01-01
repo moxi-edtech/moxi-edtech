@@ -28,7 +28,11 @@ setSetupStateAuthScope("fixture-actor", false, "fixture-actor");
 const painel = {
   ano: { id: "00000000-0000-4000-8000-000000000026", ano: 2026, activo: true }, estado: null,
   caixaDia: { total: 45000, quantidade: 2 }, porValidar: 1, porConciliar: 0, recebidoMes: 1250000, previstoMes: 900000,
-  divida: { total: 380000, alunos: 9 }, pagamentos: [], devedores: [], avisos: [],
+  divida: { total: 380000, alunos: 9 }, pagamentos: [], devedores: [],
+  avisos: new URLSearchParams(window.location.search).has("avisos") ? [{
+    id: "aviso-1", escola_id: escolaId, titulo: "Pagamento aguardando compensação", mensagem: null, lida: false, tipo: "candidatura_pagamento",
+    target_role: "financeiro", created_at: "2026-10-01T09:00:00.000Z", link_acao: "/financeiro/candidaturas?candidatura=00000000-0000-4000-8000-000000000777",
+  }] : [],
 } satisfies PainelFinanceiro;
 
 const superficies: Record<string, () => React.ReactNode> = {

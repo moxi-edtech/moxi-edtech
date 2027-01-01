@@ -390,7 +390,7 @@ async function notificarRascunhosESucesso(params: {
       tipo: "importacao_turmas_ativas",
       titulo: `Importação concluída: ${activeMatriculas} alunos em turmas ativas`,
       mensagem: "Clique para auditar cobranças e isenções.",
-      link_acao: "/financeiro",
+      link_acao: `/escola/${escolaId}/financeiro`,
     });
   }
 
@@ -401,7 +401,7 @@ async function notificarRascunhosESucesso(params: {
       tipo: "importacao_pendencias_financeiras",
       titulo: `Importação com ${pendenciasFinanceiras} pendências financeiras`,
       mensagem: "Há alunos sem contexto financeiro. Revise preços e turmas ativas.",
-      link_acao: "/financeiro/tabelas-mensalidade",
+      link_acao: `/escola/${escolaId}/financeiro/tabelas-mensalidade`,
     });
   }
 }

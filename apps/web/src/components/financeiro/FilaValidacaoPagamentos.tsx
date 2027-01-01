@@ -187,11 +187,11 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
       if (res.success) {
         success("Sucesso", "Pagamento rejeitado com sucesso.");
         window.dispatchEvent(new CustomEvent("klasse:manual-receivings", { detail: escolaId }));
-        await loadPagamentos();
+        await loadPagamentos(true);
       } else error("Erro", res.error || "Não foi possível rejeitar o pagamento.");
     } catch {
       error("Erro", "Não foi possível confirmar o resultado da rejeição. Consulte a fila antes de repetir.");
-      await loadPagamentos();
+      await loadPagamentos(true);
     } finally {
       decisionLock.current = false;
       setProcessingId(null);

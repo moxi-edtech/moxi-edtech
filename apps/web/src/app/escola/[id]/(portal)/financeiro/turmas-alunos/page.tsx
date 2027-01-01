@@ -1,5 +1,5 @@
 "use client";
-import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
+import { A_ACTUALIZAR, PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 import Link from 'next/link';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -100,6 +100,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
   // --- States ---
   const [data, setData] = useState<{ turmas: Turma[], alunos: Aluno[] }>({ turmas: [], alunos: [] });
   const [loading, setLoading] = useState(true);
+  const [carregado, setCarregado] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [paymentRevision, setPaymentRevision] = useState(0);
   const [extrato, setExtrato] = useState<{ key: string; mensalidades: MensalidadeAluno[]; legados: string[]; anoId: string; activo: boolean; loading: boolean; error?: string }>({ key: '', mensalidades: [], legados: [], anoId: '', activo: false, loading: false });
@@ -137,6 +138,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
           turmas: Array.isArray(turmas) ? turmas : [], 
           alunos: Array.isArray(alunos) ? alunos : [],
         });
+        setCarregado(true);
       } catch (error) {
         console.error("Erro ao carregar dados", error);
         setLoadError(true);
@@ -272,10 +274,10 @@ const TurmasAlunosFinanceiro: React.FC = () => {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 print:break-avoid">
-        <OperationalMetricCard label="Em atraso" value={loadError || loading ? null : formatCurrency(resumoGeral.totalDivida)} icon={AlertCircle} critical={resumoGeral.totalDivida > 0} />
-        <OperationalMetricCard label="Alunos em atraso" value={loadError || loading ? null : resumoGeral.totalAtrasadas} icon={UsersRound} critical={resumoGeral.totalAtrasadas > 0} />
-        <OperationalMetricCard label="Por pagar" value={loadError || loading ? null : resumoGeral.totalPendentes} icon={Clock} />
-        <OperationalMetricCard label="Em dia" value={loadError || loading ? null : resumoGeral.totalPagas} icon={CheckCircle} />
+        <OperationalMetricCard label="Em atraso" value={loadError || !carregado ? null : formatCurrency(resumoGeral.totalDivida)} icon={AlertCircle} critical={resumoGeral.totalDivida > 0} />
+        <OperationalMetricCard label="Alunos em atraso" value={loadError || !carregado ? null : resumoGeral.totalAtrasadas} icon={UsersRound} critical={resumoGeral.totalAtrasadas > 0} />
+        <OperationalMetricCard label="Por pagar" value={loadError || !carregado ? null : resumoGeral.totalPendentes} icon={Clock} />
+        <OperationalMetricCard label="Em dia" value={loadError || !carregado ? null : resumoGeral.totalPagas} icon={CheckCircle} />
       </div>
 
       {/* TOOLBAR & FILTROS */}
@@ -311,8 +313,8 @@ const TurmasAlunosFinanceiro: React.FC = () => {
       </div>
 
       {/* CONTEÚDO PRINCIPAL (LISTA DE TURMAS) */}
-      <div className="space-y-4">
-        {loading ? (
+      <div aria-busy={loading} className={`space-y-4 ${A_ACTUALIZAR}`}>
+        {loading && !carregado ? (
           <>
             <TurmaSkeleton />
             <TurmaSkeleton />

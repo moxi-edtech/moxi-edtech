@@ -306,7 +306,7 @@ export function CommandPalette({ escolaId, portal, onStudentSelect, open: openPr
 
   const staticActions = React.useMemo(() => {
     if(academicOnly)return [];
-    const actions = [{ id: "dashboard", label: "Ir para o painel", icon: LayoutDashboard, onSelect: () => router.push(buildPortalHref(escolaParam, portal === "admin" ? "/admin/dashboard" : portal === "operacoes" ? "/operacoes/dashboard" : "/dashboard")) }];
+    const actions = [{ id: "dashboard", label: "Ir para o painel", icon: LayoutDashboard, onSelect: () => router.push(buildPortalHref(escolaParam, portal === "admin" ? "/admin/dashboard" : portal === "operacoes" ? "/operacoes/dashboard" : portal === "financeiro" ? "/financeiro" : portal === "secretaria" ? "/secretaria" : "/dashboard")) }];
     if (portal === "financeiro" || portal === "admin" || portal === "operacoes") actions.push({ id: "pagamentos", label: "Ver pagamentos", icon: CreditCard, onSelect: () => router.push(buildPortalHref(escolaParam, portal === "operacoes" ? "/operacoes/recebimentos" : "/financeiro/pagamentos")) });
     if (portal === "secretaria" || portal === "admin" || portal === "operacoes") {
       actions.push({ id: "alunos", label: "Gestão de alunos", icon: Users, onSelect: () => router.push(buildPortalHref(escolaParam, portal === "operacoes" ? "/operacoes/alunos" : "/secretaria/alunos")) });

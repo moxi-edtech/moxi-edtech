@@ -364,7 +364,7 @@ export async function saveAndValidateTurma(payload: ValidateTurmaPayload) {
           tipo: "setup_pendente",
           titulo,
           mensagem,
-          link_acao: "/financeiro/tabelas-mensalidade",
+          link_acao: `/escola/${payload.escola_id}/financeiro/tabelas-mensalidade`,
         });
       } catch (notifyError) {
         console.error("Erro ao notificar financeiro:", notifyError);
