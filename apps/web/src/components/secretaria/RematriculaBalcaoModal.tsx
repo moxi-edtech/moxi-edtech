@@ -42,7 +42,7 @@ interface RematriculaBalcaoModalProps {
   anoLetivo: { id: string; ano: number; label: string };
   cicloVida?: StudentLifecycle | null;
   // Financial
-  service: { id: string; nome: string; valor_base: number };
+  service: { id: string; nome: string; valor_base: number; pricing_origin?: "classe" | "fallback" };
   itensPagamento?: RematriculaPaymentItem[];
   itensDisponiveis?: RematriculaPaymentItem[];
   mensalidadesLoading?: boolean;
@@ -1074,7 +1074,7 @@ function StepPagamento({
   ) => void;
   submitting: boolean;
   apiError: string | null;
-  service: { id: string; nome: string; valor_base: number };
+  service: { id: string; nome: string; valor_base: number; pricing_origin?: "classe" | "fallback" };
   itensPagamento: RematriculaPaymentItem[];
   paymentAlreadyValidated: boolean;
 }) {

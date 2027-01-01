@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DBWithRPC } from "@/types/supabase-augment";
-import { PRIVATE_DEFAULT_PROFILE, type AssessmentPolicyKey, type SchoolOperatingProfile } from "./types";
+import { MISSING_PROFILE, type AssessmentPolicyKey, type SchoolOperatingProfile } from "./types";
 
 type ProfileRow = {
   id: string;
@@ -65,14 +65,11 @@ export async function resolveSchoolOperatingProfile(
     .limit(1)
     .maybeSingle();
 
-  // Only a not-yet-deployed relation may use the compatibility fallback. Any
-  // other database error must fail closed instead of enabling private finance
-  // operations accidentally for a public school.
-  if (error && error.code !== "42P01") throw error;
+  if (error) throw error;
 
-  // This fallback preserves existing private-school behaviour during rollout.
-  // It is never derived from client input.
-  const profile = data ? mapProfile(data as ProfileRow) : PRIVATE_DEFAULT_PROFILE(schoolId);
+  // No active profile => fail closed (no finance capability). There is no
+  // private/tuition fallback: the database enforces the same rule.
+  const profile = data ? mapProfile(data as ProfileRow) : MISSING_PROFILE(schoolId);
   if (!options.bypassCache) {
     profileCache.set(cacheKey, { profile, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
   }

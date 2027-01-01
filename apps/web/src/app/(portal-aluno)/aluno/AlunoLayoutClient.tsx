@@ -22,10 +22,11 @@ type AlunoLayoutProps = {
   portalEnabled: boolean;
   userId: string;
   userEmail: string | null;
+  studentFinancePortal: boolean;
 };
 
 export default function AlunoLayoutClient({
-  children, escolaId, escolaParam, escolaNome, portalEnabled, userId, userEmail,
+  children, escolaId, escolaParam, escolaNome, portalEnabled, userId, userEmail, studentFinancePortal,
 }: AlunoLayoutProps) {
   const [educandos, setEducandos] = useState<Educando[]>([]);
   const router = useRouter();
@@ -156,11 +157,14 @@ export default function AlunoLayoutClient({
         { path: "/aluno/documentos", label: "Documentos", icon: FileText },
         { path: "/aluno/avisos", label: "Avisos", icon: Bell },
         { path: "/aluno/perfil", label: "Perfil", icon: Settings },
-      ].map((item) => ({
+      ]
+        // Modelo budget: sem entrada "Financeiro" no portal do aluno.
+        .filter((item) => studentFinancePortal || item.path !== "/aluno/financeiro")
+        .map((item) => ({
         ...item,
         href: buildPortalHref(navEscolaParam, item.path),
       })),
-    [navEscolaParam, alunoSelecionado],
+    [navEscolaParam, alunoSelecionado, studentFinancePortal],
   );
 
   const withAlunoParam = useCallback((href: string) => {

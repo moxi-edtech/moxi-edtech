@@ -18,7 +18,7 @@ import { normalizeAnoLetivo } from "@/lib/financeiro/tabela-preco";
 import { resolveValorConfirmacao } from "@/lib/financeiro/resolve-confirmacao";
 import { classifyRematriculaAcademicEligibility } from "@/lib/rematricula/eligibility";
 import { isPreschoolPrimaryBridge, isPrimarySecondaryBridge } from "@/lib/rematricula/primary-secondary-bridge";
-import { summarizeOverdueRematriculaDebt } from "@/lib/rematricula/debt";
+import { resolveRematriculaDebtGate } from "@/lib/rematricula/debt-gate";
 import { isSourceYearStillInEarlyTrimester } from "@/lib/rematricula/raa-balcao-early-trimester";
 
 export const dynamic = "force-dynamic";
@@ -886,7 +886,7 @@ export async function POST(request: Request) {
 
     // O gate financeiro bloqueia apenas dívida vencida da matrícula de origem.
     // Cobranças futuras podem coexistir com a rematrícula sem virar inadimplência.
-    const overdueDebt = summarizeOverdueRematriculaDebt(mensalidadesOrigem ?? []);
+    const overdueDebt = await resolveRematriculaDebtGate(supabase, escolaId, mensalidadesOrigem ?? []);
     const mensalidadesPendentes = overdueDebt.rows;
     if (mensalidadesPendentes.length > 0) {
       const total = overdueDebt.total;
