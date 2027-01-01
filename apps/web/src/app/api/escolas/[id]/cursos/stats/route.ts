@@ -105,14 +105,18 @@ export async function GET(
       }
     }
 
-    const { data: classRows } = await (supabase as any)
-      .from('classes')
-      .select('id, curso_id')
-      .eq('escola_id', userEscolaId);
-    const { data: turmaRows } = await (supabase as any)
-      .from('turmas')
-      .select('id, curso_id')
-      .eq('escola_id', userEscolaId);
+    const [{ data: classRows }, { data: activeYear }] = await Promise.all([
+      (supabase as any).from('classes').select('id, curso_id').eq('escola_id', userEscolaId),
+      (supabase as any).from('anos_letivos').select('id').eq('escola_id', userEscolaId)
+        .eq('ativo', true).order('data_inicio', { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    // Turmas por curso = ano lectivo activo e turmas activas; sem ano
+    // activo não se contam turmas de anos/estados arbitrários.
+    const { data: turmaRows } = activeYear?.id
+      ? await (supabase as any).from('turmas').select('id, curso_id')
+          .eq('escola_id', userEscolaId).eq('session_id', activeYear.id)
+          .eq('status_validacao', 'ativo')
+      : { data: [] };
 
     const classCounts = new Map<string, number>();
     (classRows || []).forEach((row: any) => {

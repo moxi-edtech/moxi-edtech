@@ -37,7 +37,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 
   const [roster, subjects] = await Promise.all([
     supabase.from("turmas").select("id, nome, turma_codigo, turma_code, turno, classe_id, curso_id, classe:classe_id(nome), curso:curso_id(nome)", { count: "exact" })
-      .eq("escola_id", escolaId).eq("ano_letivo_id", yearId).order("id").limit(1000),
+      .eq("escola_id", escolaId).eq("ano_letivo_id", yearId).eq("status_validacao", "ativo").order("id").limit(1000),
     supabase.from("turma_disciplinas").select("professor_id").eq("escola_id", escolaId).eq("turma_id", turmaId).not("professor_id", "is", null).order("id").limit(500),
   ]);
   const turmas = (roster.data ?? []) as Array<{ id: string; [key: string]: unknown }>;

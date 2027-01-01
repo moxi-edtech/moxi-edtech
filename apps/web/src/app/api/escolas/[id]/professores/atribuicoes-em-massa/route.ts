@@ -62,8 +62,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     if (!year) return NextResponse.json({ ok: true, items: [] })
 
     let turmasScope = s.from('turmas').select('id,nome,turno,curso_id,classe_id')
-      .eq('escola_id', escolaId).eq('session_id', year.id)
-    if (gate.pedagogical) turmasScope = turmasScope.eq('ano_letivo_id',year.id).eq('status_fecho','ABERTO').eq('status_validacao','ativo')
+      .eq('escola_id', escolaId).eq('session_id', year.id).eq('status_validacao','ativo')
+    if (gate.pedagogical) turmasScope = turmasScope.eq('ano_letivo_id',year.id).eq('status_fecho','ABERTO')
     const [{ data: turmas, error: turmasError }, { data: curriculos, error: curriculoError }] = await Promise.all([
       turmasScope.order('nome', { ascending: true }).limit(500),
       s.from('curso_curriculos').select('id,curso_id,classe_id')

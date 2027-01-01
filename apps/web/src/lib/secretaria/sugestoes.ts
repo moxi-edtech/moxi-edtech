@@ -172,6 +172,7 @@ export async function getSugestoesMatricula(
         .select('id, nome, turno, ano_letivo')
         .eq('escola_id', escolaId)
         .eq('ano_letivo', anoLetivoNumero)
+        .eq('status_validacao', 'ativo')
         .order('nome');
       if (turmas && turmas.length) {
         const letra = (staging?.turma_letra || '').toString().trim().toUpperCase();

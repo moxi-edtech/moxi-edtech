@@ -54,6 +54,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
     .eq("escola_id", resolvedEscolaId)
     .eq("session_id", anoAtivo.id)
     .eq("ano_letivo", Number(anoAtivo.ano))
+    .eq("status_validacao", "ativo")
     .order("nome", { ascending: true })
     .limit(200);
   const { data: turmasData } = await turmasQuery;

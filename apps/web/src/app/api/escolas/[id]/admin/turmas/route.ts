@@ -50,7 +50,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       .select("id, nome, turma_codigo, ano_letivo, classe_id, turno, classes ( nome ), cursos ( nome )")
       .eq("escola_id", resolvedEscolaId)
       .eq("session_id", scope.id)
-      .eq("ano_letivo", scope.ano);
+      .eq("ano_letivo", scope.ano)
+      .eq("status_validacao", "ativo");
 
     query = applyKf2ListInvariants(query, {
       limit,

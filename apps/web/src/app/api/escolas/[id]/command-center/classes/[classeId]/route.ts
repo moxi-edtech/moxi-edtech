@@ -124,7 +124,7 @@ async function readExplorer(
 
     const { data: turmaData, error: turmaError } = await supabase.from("turmas")
       .select("id,nome,turno,sala,capacidade_maxima,curso_id,ano_letivo,ano_letivo_id")
-      .eq("escola_id", escolaId).eq("classe_id", classe.id)
+      .eq("escola_id", escolaId).eq("classe_id", classe.id).eq("status_validacao", "ativo")
       .or(`ano_letivo_id.eq.${year.id},and(ano_letivo_id.is.null,ano_letivo.eq.${year.ano})`)
       .order("id", { ascending: true }).limit(MAX_TURMAS + 1);
     if (turmaError) throw turmaError;

@@ -81,9 +81,12 @@ export async function GET(req: Request) {
         else query = query.eq('turno', turno);
     }
 
-    // Filtro de status_validacao no Nível do Banco
+    // Gestão vê rascunhos, mas arquivadas só com pedido explícito
+    // (?status=arquivado ou ?status=todos).
     if (status && status !== 'todos') {
       query = query.eq('status_validacao', status);
+    } else if (!status) {
+      query = query.neq('status_validacao', 'arquivado');
     }
     
     if (busca) {

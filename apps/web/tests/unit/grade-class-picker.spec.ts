@@ -30,6 +30,7 @@ test("class dropdown reads canonical turmas for verified school and academic ses
   assert.deepEqual(mock.calls.filter((entry) => entry.name === "eq").map((entry) => entry.args), [
     ["escola_id", "school-verified"],
     ["session_id", "session-active"],
+    ["status_validacao", "ativo"],
   ]);
   assert.equal(mock.calls.some((entry) => entry.args.includes("ano_letivo")), false);
 });

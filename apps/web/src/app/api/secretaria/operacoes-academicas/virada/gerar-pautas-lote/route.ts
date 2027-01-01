@@ -52,7 +52,8 @@ export async function POST(request: Request) {
       .from("turmas")
       .select("id")
       .eq("escola_id", escolaId)
-      .eq("session_id", academicContext.anoLetivoId);
+      .eq("session_id", academicContext.anoLetivoId)
+      .eq("status_validacao", "ativo");
 
     if (!turmas || turmas.length === 0) {
       return NextResponse.json({ ok: false, error: "Nenhuma turma encontrada nesta sessão." });

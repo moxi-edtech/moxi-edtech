@@ -129,7 +129,7 @@ export async function GET(req: Request) {
     const [{ items: assignments }, { data: directedClasses, error: directedError }] = await Promise.all([
       readTeacherAssignments(supabase, user.id, academicContext),
       supabase.from("turmas").select("id,curso_id,classe_num,is_classe_exame").eq("escola_id", escolaId)
-        .eq("ano_letivo_id", academicContext.anoLetivoId).eq("diretor_turma_id", professor.id).limit(200),
+        .eq("ano_letivo_id", academicContext.anoLetivoId).eq("status_validacao", "ativo").eq("diretor_turma_id", professor.id).limit(200),
     ]);
     if (directedError) throw directedError;
     if ((directedClasses ?? []).length >= 200) return NextResponse.json({ ok: false, error: "Lista de direcção de turmas incompleta." }, { status: 409 });
@@ -138,6 +138,7 @@ export async function GET(req: Request) {
       ? await supabase.from("turmas").select("id,curso_id,classe_num,is_classe_exame")
           .eq("escola_id", escolaId)
           .eq("ano_letivo_id", academicContext.anoLetivoId)
+          .eq("status_validacao", "ativo")
           .in("id", turmaIds).limit(1000)
       : { data: [], error: null };
     if (classError) throw classError;

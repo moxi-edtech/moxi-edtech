@@ -54,7 +54,7 @@ export async function GET(req: Request) {
       // sequenciais); contagem exacta mantém o mesmo erro acima do tecto.
       const result = await supabase.from("turmas")
         .select("id,nome,turma_codigo,turno,curso_id,classe_id,letra", { count: "exact" })
-        .eq("escola_id", schoolId).eq("session_id", academicContext.anoLetivoId)
+        .eq("escola_id", schoolId).eq("session_id", academicContext.anoLetivoId).eq("status_validacao", "ativo")
         .order("nome").order("id").range(0, 199);
       if (result.error) return { data: [], error: result.error };
       if ((result.count ?? 0) > 200) {

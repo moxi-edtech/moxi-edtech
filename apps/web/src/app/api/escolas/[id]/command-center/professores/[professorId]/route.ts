@@ -110,8 +110,9 @@ async function readExplorer(
 
     const [directReply, legacyReply, scheduleReply] = await Promise.all([
       supabase.from("turma_disciplinas")
-        .select("turma_id,curso_matriz_id")
+        .select("turma_id,curso_matriz_id,turmas!inner(status_validacao)")
         .eq("escola_id", escolaId).eq("professor_id", professor.id)
+        .eq("turmas.status_validacao", "ativo")
         .order("id", { ascending: true }).limit(MAX_ASSIGNMENTS + 1),
       supabase.from("turma_disciplinas_professores")
         .select("turma_id,disciplina_id")
@@ -155,7 +156,7 @@ async function readExplorer(
 
     const { data: turmaRows, error: turmaError } = await supabase.from("turmas")
       .select("id,nome,turno,ano_letivo,ano_letivo_id,classes(id,nome),cursos(id,nome)")
-      .eq("escola_id", escolaId)
+      .eq("escola_id", escolaId).eq("status_validacao", "ativo")
       .in("id", requestedTurmaIds);
     if (turmaError) throw turmaError;
     const scoped = ((turmaRows ?? []) as unknown as TurmaRow[]).map((turma): ProfessorTurmaRow => ({
