@@ -4,7 +4,8 @@ import { SALARIOS_POR_PAGAMENTO } from "@/lib/financeiro/funcionarios";
 import { pdfRecibosSalario, type ReciboSalario } from "@/lib/financeiro/recibo-salario";
 import { mesSchema } from "@/lib/financeiro/saidas";
 import { loadProvaLogo } from "@/lib/provas/loadLogo";
-import { expedienteAccess } from "@/lib/secretaria/expediente";
+import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -20,9 +21,11 @@ export async function GET(request: Request) {
   const id = z.string().uuid().nullable().safeParse(query.get("id"));
   if (!mes.success || !id.success) return falha(400, "Escolha um mês.");
   try {
-    const acesso = await expedienteAccess(query.get("escolaId") ?? "");
-    if (!acesso.ok) return falha(acesso.status, "Sem permissão.");
-    const { supabase, escolaId } = acesso;
+    const supabase = await supabaseServerTyped<any>();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return falha(401, "A sessão expirou. Volte a entrar.");
+    const escolaId = await resolveEscolaIdForUser(supabase, user.id, query.get("escolaId") ?? "");
+    if (!escolaId) return falha(403, "Sem permissão.");
     const recibos = new Map<string, ReciboSalario>();
     for (let pagina = 0; ; pagina++) {
       const { data, error } = await supabase.rpc("salarios_recibos", { p_escola_id: escolaId, p_mes: `${mes.data}-01`, p_funcionario_id: id.data, p_pagina: pagina });
@@ -37,7 +40,7 @@ export async function GET(request: Request) {
     if (escola.error) throw escola.error;
     const pdf = await pdfRecibosSalario({
       recibos: [...recibos.values()], mes: mes.data,
-      escola: { name: escola.data.nome, nif: escola.data.nif, address: escola.data.endereco, logoData: await loadProvaLogo(escola.data.logo_url, escolaId) },
+      escola: { nome: escola.data.nome, nif: escola.data.nif, endereco: escola.data.endereco, logo: await loadProvaLogo(escola.data.logo_url, escolaId) },
     });
     return new NextResponse(Buffer.from(pdf), { headers: { ...SEM_CACHE, "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${id.data ? "recibo" : "recibos"}-salario-${mes.data}.pdf"` } });
   } catch {

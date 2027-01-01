@@ -1,20 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes, type MutableRefObject } from "react";
 import { CAMPO, dataCurta, erroDe, hoje, kz, lerResposta, mesAPagar } from "@/components/financeiro/formulario";
 import { Button } from "@/components/ui/Button";
 import { downloadPautaPdf } from "@/lib/documentos/downloadPautaPdf";
-import { aPagar, funcaoDe, SALARIOS_POR_PAGAMENTO, SALARIOS_POR_PAGINA, type FolhaDoMes, type SalarioDoMes } from "@/lib/financeiro/funcionarios";
+import { aPagar, contasDoSalario, funcaoDe, SALARIOS_POR_PAGAMENTO, SALARIOS_POR_PAGINA, type FolhaDoMes, type SalarioDoMes } from "@/lib/financeiro/funcionarios";
 import { nomeDoMes, ultimosMeses } from "@/lib/financeiro/propinas-mes";
 import { METODOS_SAIDA } from "@/lib/financeiro/saidas";
 
 type Guarda = MutableRefObject<(() => "busy" | "draft" | null) | null>;
-type Linha = SalarioDoMes & { escolhida: boolean; horasEscritas: string; aPagar: string };
+type Linha = SalarioDoMes & { escolhida: boolean; horasEscritas: string; diasEscritos: string; salario: string; imposto: string };
 
 const numero = (texto: string) => /^\d{1,10}(\.\d{1,2})?$/.test(texto) && Number(texto) > 0 ? Number(texto) : null;
+const temSubsidio = (pessoa: SalarioDoMes) => Boolean(pessoa.alimentacao || pessoa.transporte);
 const preparar = (pessoa: SalarioDoMes): Linha => {
   const valor = aPagar(pessoa, pessoa.horas);
-  return { ...pessoa, escolhida: !pessoa.pago && valor !== null, horasEscritas: pessoa.horas ? String(pessoa.horas) : "", aPagar: valor === null ? "" : String(valor) };
+  const diasEscritos = String(pessoa.dias);
+  // O imposto do mês anterior só serve se a pessoa ganhar o mesmo.
+  const ganho = valor === null ? null : contasDoSalario({ ...pessoa, salario: valor, imposto: 0 }).ganho;
+  const imposto = pessoa.anterior?.imposto && pessoa.anterior.ganho === ganho ? String(pessoa.anterior.imposto) : "";
+  return { ...pessoa, diasEscritos, imposto, escolhida: !pessoa.pago && valor !== null, horasEscritas: pessoa.horas ? String(pessoa.horas) : "", salario: valor === null ? "" : String(valor) };
+};
+const recebe = (linha: Linha) => {
+  const salario = numero(linha.salario);
+  return salario === null ? null : contasDoSalario({ ...linha, salario, dias: temSubsidio(linha) ? Number(linha.diasEscritos) : 0, imposto: Number(linha.imposto) });
 };
 /** Só se exige um valor certo a quem vai ser pago. */
 const limites = (escolhida: boolean, max: number) => escolhida ? { min: 0.01, max, step: 0.01 } : { step: "any" };
@@ -77,12 +86,14 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar }: { escolaId:
   const mudar = (id: string, novo: (linha: Linha) => Partial<Linha>) => { mudou(); setLinhas((antes) => antes?.map((linha) => linha.id === id ? { ...linha, ...novo(linha) } : linha) ?? null); };
   const mudarHoras = (id: string, texto: string) => mudar(id, (linha) => {
     const valor = aPagar(linha, numero(texto));
-    return { horasEscritas: texto, aPagar: valor === null ? "" : String(valor), escolhida: valor !== null };
+    return { horasEscritas: texto, salario: valor === null ? "" : String(valor), escolhida: valor !== null };
   });
 
   const porPagar = linhas?.filter((linha) => !linha.pago) ?? [];
   const escolhidas = porPagar.filter((linha) => linha.escolhida);
-  const total = somar(escolhidas.map((linha) => numero(linha.aPagar) ?? 0));
+  const contas = escolhidas.map(recebe);
+  const total = somar(contas.map((conta) => conta?.liquido ?? 0));
+  const descontosAMais = contas.some((conta) => conta !== null && conta.liquido <= 0);
   const pago = somar((linhas ?? []).map((linha) => linha.pago?.valor ?? 0));
 
   async function pagar(event: FormEvent) {
@@ -96,7 +107,10 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar }: { escolaId:
       pedido.current ??= crypto.randomUUID();
       await lerResposta(await fetch("/api/financeiro/funcionarios/pagar", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ escolaId, pedido: pedido.current, mes, dia, metodo, linhas: escolhidas.map((linha) => ({ id: linha.id, valor: linha.aPagar, horas: linha.tipo === "hora" ? linha.horasEscritas : null })) }),
+        body: JSON.stringify({ escolaId, pedido: pedido.current, mes, dia, metodo, linhas: escolhidas.map((linha) => ({
+          id: linha.id, valor: String(recebe(linha)?.liquido ?? ""), horas: linha.tipo === "hora" ? linha.horasEscritas : null,
+          salario: linha.salario, dias: temSubsidio(linha) ? Number(linha.diasEscritos) : 0, imposto: linha.imposto,
+        })) }),
       }), "Não foi possível registar o pagamento. Tente novamente.");
       setAviso("Pagamento registado. Está nas saídas do mês.");
       void carregar();
@@ -156,8 +170,11 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar }: { escolaId:
               {linha.pago
                 ? <><p className="text-right text-sm"><span className="block font-semibold tabular-nums text-foreground">{kz(linha.pago.valor)}</span><span className="text-xs text-klasse-green dark:text-klasse-green-300">Pago em {dataCurta(linha.pago.dia)}</span></p><Button type="button" variant="outline" size="sm" aria-label={`Recibo de ${linha.nome}`} disabled={aBaixar !== null} onClick={() => void baixar(linha.id)}>{aBaixar === linha.id ? "A preparar…" : "Recibo"}</Button></>
                 : gere && <>
-                  {linha.tipo === "hora" && <label className="flex items-center gap-2 text-sm text-muted-foreground">Horas<input type="number" inputMode="decimal" {...limites(linha.escolhida, 744)} aria-label={`Horas de ${linha.nome}`} required={linha.escolhida} value={linha.horasEscritas} disabled={aGuardar} onChange={(event) => mudarHoras(linha.id, event.target.value)} className={`${CAMPO} max-w-24`} /></label>}
-                  <label className="flex items-center gap-2 whitespace-nowrap text-sm text-muted-foreground">A pagar<input type="number" inputMode="decimal" {...limites(linha.escolhida, 9999999999.99)} aria-label={`Valor para ${linha.nome}`} required={linha.escolhida} value={linha.aPagar} disabled={aGuardar} onChange={(event) => { const { value } = event.target; mudar(linha.id, () => ({ aPagar: value })); }} className={`${CAMPO} max-w-40`} /></label>
+                  {linha.tipo === "hora" && <Campo rotulo="Horas" nome={`Horas de ${linha.nome}`} largura="w-24" limites={limites(linha.escolhida, 744)} obrigatorio={linha.escolhida} valor={linha.horasEscritas} parado={aGuardar} onMudar={(texto) => mudarHoras(linha.id, texto)} />}
+                  {temSubsidio(linha) && <Campo rotulo="Dias" nome={`Dias de ${linha.nome}`} largura="w-20" limites={{ min: 0, max: 31, step: 1 }} obrigatorio={linha.escolhida} valor={linha.diasEscritos} parado={aGuardar} onMudar={(texto) => mudar(linha.id, () => ({ diasEscritos: texto }))} />}
+                  <Campo rotulo="Salário" nome={`Salário de ${linha.nome}`} largura="w-36" limites={limites(linha.escolhida, 9999999999.99)} obrigatorio={linha.escolhida} valor={linha.salario} parado={aGuardar} onMudar={(texto) => mudar(linha.id, () => ({ salario: texto }))} />
+                  <Campo rotulo="Imposto" nome={`Imposto de ${linha.nome}`} largura="w-28" limites={linha.escolhida ? { min: 0, max: 9999999999.99, step: 0.01 } : { step: "any" }} valor={linha.imposto} parado={aGuardar} onMudar={(texto) => mudar(linha.id, () => ({ imposto: texto }))} />
+                  <Recebe conta={recebe(linha)} />
                 </>}
               {!linha.pago && !gere && <span className="text-sm text-muted-foreground">Por pagar</span>}
             </li>
@@ -172,11 +189,24 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar }: { escolaId:
             <div className="flex flex-wrap items-end gap-3">
               <label className="space-y-1.5 text-sm font-medium text-foreground">Pago com<select value={metodo} disabled={aGuardar} onChange={(event) => { mudou(); setMetodo(event.target.value); }} className={CAMPO}>{METODOS_SAIDA.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
               <label className="space-y-1.5 text-sm font-medium text-foreground">Data<input required type="date" min={`${meses[meses.length - 1]}-01`} max={hoje()} value={dia} disabled={aGuardar} onChange={(event) => { mudou(); setDia(event.target.value); }} className={CAMPO} /></label>
-              <Button type="submit" tone="gold" disabled={aGuardar || !escolhidas.length || escolhidas.length > SALARIOS_POR_PAGAMENTO}>{aGuardar ? "A registar…" : escolhidas.length > SALARIOS_POR_PAGAMENTO ? `Escolha até ${SALARIOS_POR_PAGAMENTO}` : escolhidas.length ? `Pagar ${escolhidas.length} · ${kz(total)}` : "Escolha quem pagar"}</Button>
+              <Button type="submit" tone="gold" disabled={aGuardar || !escolhidas.length || escolhidas.length > SALARIOS_POR_PAGAMENTO || descontosAMais}>{aGuardar ? "A registar…" : escolhidas.length > SALARIOS_POR_PAGAMENTO ? `Escolha até ${SALARIOS_POR_PAGAMENTO}` : descontosAMais ? "Os descontos passam o salário" : escolhidas.length ? `Pagar ${escolhidas.length} · ${kz(total)}` : "Escolha quem pagar"}</Button>
             </div>
           )}
         </div>
       </>}
     </form>
+  );
+}
+
+function Campo({ rotulo, nome, largura, limites, obrigatorio = false, valor, parado, onMudar }: { rotulo: string; nome: string; largura: string; limites: InputHTMLAttributes<HTMLInputElement>; obrigatorio?: boolean; valor: string; parado: boolean; onMudar: (texto: string) => void }) {
+  return <label className={`${largura} space-y-1 text-xs text-muted-foreground`}>{rotulo}<input type="number" inputMode="decimal" {...limites} aria-label={nome} required={obrigatorio} value={valor} disabled={parado} onChange={(event) => onMudar(event.target.value)} className={CAMPO} /></label>;
+}
+
+function Recebe({ conta }: { conta: ReturnType<typeof contasDoSalario> | null }) {
+  return (
+    <p className="w-44 whitespace-nowrap text-right text-xs text-muted-foreground">Recebe
+      <span className={`block text-sm font-semibold tabular-nums ${conta && conta.liquido <= 0 ? "text-destructive" : "text-foreground"}`}>{conta ? kz(conta.liquido) : "—"}</span>
+      {conta !== null && conta.segurancaSocial > 0 && <span className="block tabular-nums">Seg. Social −{kz(conta.segurancaSocial)}</span>}
+    </p>
   );
 }

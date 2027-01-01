@@ -35,6 +35,35 @@ BEGIN
  PERFORM public.salarios_pagar(e,gen_random_uuid(),m,d,'transfer',jsonb_build_array(jsonb_build_object('id',g,'valor',99000,'horas',NULL)));
  IF (public.salarios_recibos(e,m)#>>'{recibos,0,valor}')::numeric<>99000 THEN RAISE EXCEPTION 'old salary'; END IF;
 END $$;
+-- Subsídios, Segurança Social e imposto: os números de um recibo real, em Kz.
+DO $$
+DECLARE e uuid:='15000000-0000-0000-0000-000000000001'; p uuid:='35000000-0000-0000-0000-000000000009'; m date:=(date_trunc('month',clock_timestamp() AT TIME ZONE 'Africa/Luanda')-interval '1 month')::date;
+ d date:=(clock_timestamp() AT TIME ZONE 'Africa/Luanda')::date; v int; extra jsonb:='{"nif":"006195026LA043","inss":"006227998","descontaInss":true,"alimentacao":1800,"transporte":1508.95}'; linha jsonb; r jsonb; req uuid:=gen_random_uuid(); s uuid;
+BEGIN
+ PERFORM public.funcionario_salario_guardar(e,p,0,NULL,'Com Descontos',NULL,NULL,NULL,'mes',200000,m,NULL,extra);
+ PERFORM public.funcionario_salario_guardar(e,p,0,NULL,'Com Descontos',NULL,NULL,NULL,'mes',200000,m,NULL,extra);
+ -- Quem não envia os campos novos não os apaga.
+ PERFORM public.funcionario_salario_guardar(e,p,1,NULL,'Com Descontos','Finanças',NULL,NULL,NULL,NULL,NULL);
+ r:=public.funcionarios_salario_listar(e,'com desc')#>'{linhas,0}';
+ IF r->>'nif'<>'006195026LA043' OR r->>'descontaInss'<>'true' OR (r->>'alimentacao')::numeric<>1800 OR r->>'versao'<>'2' THEN RAISE EXCEPTION 'extras lost %',r; END IF;
+ BEGIN PERFORM public.funcionario_salario_guardar(e,p,2,NULL,'Com Descontos',NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{"alimentacao":-1}'); RAISE EXCEPTION 'negative subsidy'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ SELECT x INTO r FROM jsonb_array_elements(public.salarios_do_mes(e,m)->'linhas') x WHERE x->>'id'=p::text;
+ IF (r->>'dias')::int NOT BETWEEN 20 AND 23 OR r->'anterior'<>'null'::jsonb THEN RAISE EXCEPTION 'bad suggestion %',r; END IF;
+ -- 200000 + 15×1800 + 15×1508,95 = 249634,25; 3% = 7489,03
+ linha:=jsonb_build_object('id',p,'horas',NULL,'salario',200000,'dias',15,'imposto',19528,'valor',222617.22);
+ BEGIN PERFORM public.salarios_pagar(e,gen_random_uuid(),m,d,'transfer',jsonb_build_array(linha||'{"valor":230106.25}')); RAISE EXCEPTION 'wrong net'; EXCEPTION WHEN object_not_in_prerequisite_state THEN NULL; END;
+ BEGIN PERFORM public.salarios_pagar(e,gen_random_uuid(),m,d,'transfer',jsonb_build_array(linha||'{"imposto":-5}')); RAISE EXCEPTION 'negative tax'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ s:=public.salarios_pagar(e,req,m,d,'transfer',jsonb_build_array(linha));
+ IF public.salarios_pagar(e,req,m,d,'transfer',jsonb_build_array(linha))<>s THEN RAISE EXCEPTION 'paid twice'; END IF;
+ BEGIN PERFORM public.salarios_pagar(e,req,m,d,'transfer',jsonb_build_array(linha||'{"imposto":19000,"valor":223145.22}')); RAISE EXCEPTION 'different replay'; EXCEPTION WHEN unique_violation THEN NULL; END;
+ IF (SELECT valor FROM public.financeiro_saidas WHERE id=s)<>222617.22 THEN RAISE EXCEPTION 'outflow is not net'; END IF;
+ r:=public.salarios_recibos(e,m,p)#>'{recibos,0}';
+ IF (r->>'salario')::numeric<>200000 OR (r->>'alimentacao')::numeric<>27000 OR (r->>'transporte')::numeric<>22634.25 OR (r->>'seguranca_social')::numeric<>7489.03 OR (r->>'imposto')::numeric<>19528 OR (r->>'pago')::numeric<>222617.22 OR r->>'inss'<>'006227998'
+  THEN RAISE EXCEPTION 'bad breakdown %',r; END IF;
+ SELECT x INTO r FROM jsonb_array_elements(public.salarios_do_mes(e,(m+interval '1 month')::date)->'linhas') x WHERE x->>'id'=p::text;
+ IF (r#>>'{anterior,ganho}')::numeric<>249634.25 OR (r#>>'{anterior,imposto}')::numeric<>19528 THEN RAISE EXCEPTION 'no tax suggestion %',r; END IF;
+ BEGIN PERFORM public.salario_contas(1,1,1,1,true,0); RAISE EXCEPTION 'internal function exposed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
 SELECT pg_temp.entrar(3);
 DO $$ BEGIN
  IF public.salarios_recibos('15000000-0000-0000-0000-000000000001',date_trunc('month',clock_timestamp() AT TIME ZONE 'Africa/Luanda')::date)->>'total'<>'1' THEN RAISE EXCEPTION 'director cannot read'; END IF;
