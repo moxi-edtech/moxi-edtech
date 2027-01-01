@@ -36,6 +36,14 @@ BEGIN
  l:=public.funcionarios_salario_listar(e,'guarda')->'linhas'->0;
  IF l->>'nome'<>'Guarda Nocturno' OR (l#>>'{salario,valor}')::numeric<>90000 OR jsonb_array_length(l->'historico')<>3 OR l->>'versao'<>'3' THEN RAISE EXCEPTION 'bad person %',l; END IF;
  IF public.funcionarios_salario_listar(e,'pessoa 5')#>>'{linhas,0,nome}'<>'Pessoa 5' THEN RAISE EXCEPTION 'name duplicated'; END IF;
+ -- Corrigir o início: muda de mês, a repetição não faz nada e o que estava errado deixa de contar.
+ PERFORM public.funcionario_salario_guardar(e,t,1,prof,NULL,NULL,NULL,NULL,'hora',2500.50,(m+interval '1 month')::date,m);
+ PERFORM public.funcionario_salario_guardar(e,t,1,prof,NULL,NULL,NULL,NULL,'hora',2500.50,(m+interval '1 month')::date,m);
+ l:=public.funcionarios_salario_listar(e,'pessoa 5')->'linhas'->0;
+ IF l->>'versao'<>'2' OR jsonb_array_length(l->'historico')<>1 OR (l#>>'{historico,0,desde}')::date<>(m+interval '1 month')::date OR l->'salario'<>'null'::jsonb THEN RAISE EXCEPTION 'start not moved %',l; END IF;
+ PERFORM public.funcionario_salario_guardar(e,t,2,prof,NULL,NULL,NULL,NULL,'hora',2600,m,(m+interval '1 month')::date);
+ l:=public.funcionarios_salario_listar(e,'pessoa 5')->'linhas'->0;
+ IF jsonb_array_length(l->'historico')<>1 OR (l#>>'{salario,valor}')::numeric<>2600 THEN RAISE EXCEPTION 'start not brought forward %',l; END IF;
  -- Saída: some dos actuais e do total, continua consultável.
  PERFORM public.funcionario_salario_guardar(e,g,3,NULL,'Guarda Nocturno','Guarda',m-400,m-1,NULL,NULL,NULL);
  r:=public.funcionarios_salario_listar(e,'','sairam');
@@ -72,6 +80,6 @@ END $$;
 RESET ROLE;
 DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM public.audit_logs WHERE entity ='escola_funcionarios' AND details<>'{}'::jsonb) THEN RAISE EXCEPTION 'salary in audit'; END IF;
- IF (SELECT count(*) FROM public.audit_logs WHERE action='FUNCIONARIO_GUARDADO')<>6 THEN RAISE EXCEPTION 'audit count'; END IF;
+ IF (SELECT count(*) FROM public.audit_logs WHERE action='FUNCIONARIO_GUARDADO')<>8 THEN RAISE EXCEPTION 'audit count'; END IF;
 END $$;
 ROLLBACK;

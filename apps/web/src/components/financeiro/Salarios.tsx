@@ -112,8 +112,7 @@ function Ficha({ escolaId, pessoa, closeGuardRef, onCancelar, onGuardada }: { es
   const [meses] = useState(mesesDeInicio);
   const [inicial] = useState(() => {
     const salario = pessoa?.salario ?? pessoa?.historico[0] ?? null;
-    const comeca = !pessoa?.salario && salario ? salario.desde.slice(0, 7) : ultimosMeses()[0]!;
-    return { nome: pessoa?.nome ?? "", funcao: pessoa?.funcao ?? "", entrada: pessoa?.entrada ?? "", saida: pessoa?.saida ?? "", valor: salario ? String(salario.valor) : "", tipo: salario?.tipo ?? "mes", desde: comeca };
+    return { nome: pessoa?.nome ?? "", funcao: pessoa?.funcao ?? "", entrada: pessoa?.entrada ?? "", saida: pessoa?.saida ?? "", valor: salario ? String(salario.valor) : "", tipo: salario?.tipo ?? "mes", desde: salario?.desde.slice(0, 7) ?? "" };
   });
   const [campos, setCampos] = useState(inicial);
   const [aGuardar, setAGuardar] = useState(false);
@@ -122,7 +121,12 @@ function Ficha({ escolaId, pessoa, closeGuardRef, onCancelar, onGuardada }: { es
   const [id] = useState(() => pessoa?.id ?? crypto.randomUUID());
   const emCurso = useRef(false);
   const mudou = (Object.keys(inicial) as (keyof typeof inicial)[]).some((campo) => campos[campo] !== inicial[campo]);
-  const salarioMudou = (["valor", "tipo", "desde"] as const).some((campo) => campos[campo] !== inicial[campo]);
+  const outroValor = campos.valor !== inicial.valor || campos.tipo !== inicial.tipo;
+  // Um aumento começa neste mês, salvo escolha. Mudar só o mês, ou um salário que ainda não começou, é corrigi-lo.
+  const porComecar = inicial.desde > ultimosMeses()[0]!;
+  const desde = campos.desde !== inicial.desde || porComecar || (inicial.desde && !outroValor) ? campos.desde : ultimosMeses()[0]!;
+  const corrige = inicial.desde && (porComecar || !outroValor) ? inicial.desde : null;
+  const salarioMudou = outroValor || desde !== inicial.desde;
   const mudar = (campo: keyof typeof inicial) => (event: { target: { value: string } }) => { setCampos((antes) => ({ ...antes, [campo]: event.target.value })); setErro(null); };
 
   useEffect(() => {
@@ -143,7 +147,7 @@ function Ficha({ escolaId, pessoa, closeGuardRef, onCancelar, onGuardada }: { es
         body: JSON.stringify({
           escolaId, id, userId: pessoa?.userId ?? null, versao: pessoa?.versao ?? 0, nome: campos.nome.trim(), funcao: campos.funcao,
           entrada: campos.entrada || null, saida: campos.saida || null,
-          salario: campos.valor && salarioMudou ? { tipo: campos.tipo, valor: campos.valor, desde: campos.desde } : null,
+          salario: campos.valor && salarioMudou ? { tipo: campos.tipo, valor: campos.valor, desde, corrige } : null,
         }),
       }), "Não foi possível guardar. Tente novamente.");
       onGuardada();
@@ -169,7 +173,7 @@ function Ficha({ escolaId, pessoa, closeGuardRef, onCancelar, onGuardada }: { es
       <div className="grid gap-5 sm:grid-cols-3">
         <label className={rotulo}>Salário (Kz)<input autoFocus={Boolean(pessoa)} required={Boolean(inicial.valor)} type="number" inputMode="decimal" min="0.01" max="9999999999.99" step="0.01" placeholder="0,00" value={campos.valor} disabled={aGuardar} onChange={mudar("valor")} className={CAMPO} /></label>
         <label className={rotulo}>Pago<select value={campos.tipo} disabled={aGuardar} onChange={mudar("tipo")} className={CAMPO}>{TIPOS_SALARIO.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-        <label className={rotulo}>A partir de<select value={campos.desde} disabled={aGuardar} onChange={mudar("desde")} className={CAMPO}>{[...new Set([...meses, inicial.desde])].map((mes) => <option key={mes} value={mes}>{nomeDoMes(mes)}</option>)}</select></label>
+        <label className={rotulo}>A partir de<select value={desde} disabled={aGuardar} onChange={mudar("desde")} className={CAMPO}>{[...new Set([...meses, desde])].map((mes) => <option key={mes} value={mes}>{nomeDoMes(mes)}</option>)}</select></label>
       </div>
       {pessoa && pessoa.historico.length > 0 && (
         <ul aria-label="Salários registados" className="divide-y divide-border rounded-xl border border-border text-sm">

@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     if (!acesso.ok) return falha(acesso.status, "Sem permissão.");
     const { error } = await acesso.supabase.rpc("funcionario_salario_guardar", {
       p_escola_id: acesso.escolaId, p_id: ficha.id, p_versao: ficha.versao, p_user_id: ficha.userId, p_nome: ficha.nome, p_funcao: ficha.funcao,
-      p_entrada: ficha.entrada, p_saida: ficha.saida, p_tipo: ficha.salario?.tipo ?? null, p_valor: ficha.salario?.valor ?? null, p_desde: ficha.salario?.desde ?? null,
+      p_entrada: ficha.entrada, p_saida: ficha.saida, p_tipo: ficha.salario?.tipo ?? null, p_valor: ficha.salario?.valor ?? null, p_desde: ficha.salario?.desde ?? null, p_corrige: ficha.salario?.corrige ?? null,
     });
     if (error?.code === "42501") return falha(403, "Sem permissão.");
     if (error?.code === "22023") return falha(400, "Confirme o nome, as datas e o salário.");

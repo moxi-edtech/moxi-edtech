@@ -6,13 +6,13 @@ import { ecraDoLink } from "../../src/lib/financeiro/ecras-modais";
 
 const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
 const sql = readFileSync(new URL("../../../../supabase/migrations/20280326000872_funcionarios_salario.sql", import.meta.url), "utf8");
-const valida = { escolaId: "escola-x", id: "00000000-0000-4000-8000-000000000001", userId: null, versao: 0, nome: " Guarda Nocturno ", funcao: "", entrada: "2026-01-10", saida: null, salario: { tipo: "mes", valor: "80000.50", desde: "2026-01" } };
+const valida = { escolaId: "escola-x", id: "00000000-0000-4000-8000-000000000001", userId: null, versao: 0, nome: " Guarda Nocturno ", funcao: "", entrada: "2026-01-10", saida: null, salario: { tipo: "mes", valor: "80000.50", desde: "2026-01", corrige: null } };
 
 test("a ficha só passa com nome, datas e salário reais", () => {
   const ficha = fichaSchema.parse(valida);
   assert.equal(ficha.nome, "Guarda Nocturno");
   assert.equal(ficha.funcao, null);
-  assert.deepEqual(ficha.salario, { tipo: "mes", valor: 80000.5, desde: "2026-01-01" });
+  assert.deepEqual(ficha.salario, { tipo: "mes", valor: 80000.5, desde: "2026-01-01", corrige: null });
   assert.equal(fichaSchema.safeParse({ ...valida, salario: null }).success, true);
   for (const errado of [{ nome: "A" }, { entrada: "2026-02-30" }, { saida: "2026-01-09" }, { versao: -1 }, { salario: { ...valida.salario, valor: "0" } }, { salario: { ...valida.salario, valor: "1e9" } }, { salario: { ...valida.salario, desde: "2026-13" } }, { salario: { ...valida.salario, tipo: "dia" } }])
     assert.equal(fichaSchema.safeParse({ ...valida, ...errado }).success, false, JSON.stringify(errado));

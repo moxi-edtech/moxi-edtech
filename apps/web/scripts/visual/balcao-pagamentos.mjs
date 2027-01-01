@@ -1314,6 +1314,17 @@ const cenarios = {
     await modal.getByRole("button", { name: "Editar Ana Professora" }).click();
     await modal.getByRole("list", { name: "Salários registados" }).waitFor();
     await ui.foto("55-ficha-com-historico");
+    const inicio = modal.getByLabel("A partir de");
+    const mesActual = new Date().toISOString().slice(0, 7);
+    assert.equal(await inicio.inputValue(), "2026-09", "mostra quando o salário começou");
+    await modal.getByLabel("Salário (Kz)").fill("3000");
+    assert.equal(await inicio.inputValue(), mesActual, "um aumento começa neste mês");
+    await modal.getByLabel("Salário (Kz)").fill("2500");
+    await inicio.selectOption("2026-10");
+    await modal.getByRole("button", { name: "Guardar", exact: true }).click();
+    await modal.getByText("Guardado.").waitFor();
+    assert.deepEqual(srv.fichas.at(-1).salario, { tipo: "hora", valor: "2500", desde: "2026-10", corrige: "2026-09" }, "mudar só o mês corrige o início");
+    await modal.getByRole("button", { name: "Editar Ana Professora" }).click();
     await modal.getByRole("button", { name: "Cancelar" }).click();
     await modal.getByLabel("Procurar funcionário").fill("zito");
     await modal.getByText("Ana Professora").waitFor({ state: "detached" });

@@ -33,6 +33,8 @@ const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((valor) => {
   return Number.isFinite(data.getTime()) && data.toISOString().slice(0, 10) === valor;
 });
 
+const inicio = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).transform((mes) => `${mes}-01`);
+
 export const fichaSchema = z.object({
   escolaId: z.string().min(1),
   id: z.string().uuid(),
@@ -45,7 +47,9 @@ export const fichaSchema = z.object({
   salario: z.object({
     tipo: z.enum(["mes", "hora"]),
     valor: z.string().regex(/^\d{1,10}(\.\d{1,2})?$/).transform(Number).refine((valor) => valor > 0),
-    desde: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).transform((mes) => `${mes}-01`),
+    desde: inicio,
+    /** Início do salário que este vem corrigir; null quando é um aumento. */
+    corrige: inicio.nullable(),
   }).nullable(),
 }).refine((ficha) => ficha.userId || ficha.nome.length >= 3)
   .refine((ficha) => !ficha.entrada || !ficha.saida || ficha.saida >= ficha.entrada);

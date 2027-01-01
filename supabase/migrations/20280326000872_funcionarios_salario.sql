@@ -14,7 +14,7 @@ CREATE TABLE public.escola_funcionarios (
  CHECK(saida IS NULL OR entrada IS NULL OR saida>=entrada),
  UNIQUE(escola_id,user_id), UNIQUE(escola_id,id)
 );
--- Cada alteração é uma linha nova; o que já foi pago continua explicado.
+-- Cada alteração é uma linha nova. Uma correcção substitui a linha errada sem a apagar.
 CREATE TABLE public.escola_funcionario_salarios (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  escola_id uuid NOT NULL, funcionario_id uuid NOT NULL,
@@ -22,9 +22,10 @@ CREATE TABLE public.escola_funcionario_salarios (
  valor numeric(12,2) NOT NULL CHECK(valor>0),
  desde date NOT NULL CHECK(extract(day FROM desde)=1),
  criado_por uuid NOT NULL, criado_em timestamptz NOT NULL DEFAULT clock_timestamp(),
+ substituido_em timestamptz,
  FOREIGN KEY(escola_id,funcionario_id) REFERENCES public.escola_funcionarios(escola_id,id) ON DELETE CASCADE
 );
-CREATE INDEX escola_funcionario_salarios_vigente_idx ON public.escola_funcionario_salarios(escola_id,funcionario_id,desde DESC,id DESC);
+CREATE UNIQUE INDEX escola_funcionario_salarios_vigente_idx ON public.escola_funcionario_salarios(escola_id,funcionario_id,desde DESC) WHERE substituido_em IS NULL;
 ALTER TABLE public.escola_funcionarios ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.escola_funcionario_salarios ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.escola_funcionarios,public.escola_funcionario_salarios FROM PUBLIC,anon,authenticated,service_role;
@@ -61,9 +62,9 @@ BEGIN
   WHERE f.id IS NOT NULL OR p.deleted_at IS NULL
  ), completas AS (
   SELECT x.*,(x.saida IS NOT NULL AND x.saida<v_hoje) AS saiu,s.tipo,s.valor,s.desde,
-   EXISTS(SELECT 1 FROM public.escola_funcionario_salarios q WHERE q.escola_id=p_escola_id AND q.funcionario_id=x.id) AS tem_salario
+   EXISTS(SELECT 1 FROM public.escola_funcionario_salarios q WHERE q.escola_id=p_escola_id AND q.funcionario_id=x.id AND q.substituido_em IS NULL) AS tem_salario
   FROM pessoas x LEFT JOIN LATERAL (SELECT q.tipo,q.valor,q.desde FROM public.escola_funcionario_salarios q
-   WHERE q.escola_id=p_escola_id AND q.funcionario_id=x.id AND q.desde<=v_hoje ORDER BY q.desde DESC,q.id DESC LIMIT 1) s ON true
+   WHERE q.escola_id=p_escola_id AND q.funcionario_id=x.id AND q.substituido_em IS NULL AND q.desde<=v_hoje ORDER BY q.desde DESC LIMIT 1) s ON true
  ), filtradas AS (
   SELECT * FROM completas WHERE (CASE p_filtro WHEN 'sairam' THEN saiu WHEN 'por_definir' THEN NOT saiu AND NOT tem_salario ELSE NOT saiu END)
    AND (v_termo='' OR strpos(lower(nome||' '||coalesce(funcao,'')),v_termo)>0)
@@ -77,21 +78,22 @@ BEGIN
   'linhas',coalesce((SELECT jsonb_agg(jsonb_build_object('id',g.id,'userId',g.user_id,'nome',g.nome,'funcao',g.funcao,'papel',g.papel,'entrada',g.entrada,'saida',g.saida,'versao',g.versao,
    'salario',CASE WHEN g.tipo IS NOT NULL THEN jsonb_build_object('tipo',g.tipo,'valor',g.valor,'desde',g.desde) END,
    'historico',coalesce((SELECT jsonb_agg(jsonb_build_object('tipo',h.tipo,'valor',h.valor,'desde',h.desde) ORDER BY h.desde DESC) FROM (
-    SELECT DISTINCT ON(q.desde) q.tipo,q.valor,q.desde FROM public.escola_funcionario_salarios q WHERE q.escola_id=p_escola_id AND q.funcionario_id=g.id ORDER BY q.desde DESC,q.id DESC LIMIT 12) h),'[]'::jsonb)
+    SELECT q.tipo,q.valor,q.desde FROM public.escola_funcionario_salarios q WHERE q.escola_id=p_escola_id AND q.funcionario_id=g.id AND q.substituido_em IS NULL ORDER BY q.desde DESC LIMIT 12) h),'[]'::jsonb)
   ) ORDER BY lower(g.nome),g.user_id,g.id) FROM pagina g),'[]'::jsonb)) INTO v_res;
  RETURN v_res;
 END; $$;
 
 -- O id vem de quem chama: repetir o mesmo pedido não cria uma segunda pessoa.
-CREATE FUNCTION public.funcionario_salario_guardar(p_escola_id uuid,p_id uuid,p_versao integer,p_user_id uuid,p_nome text,p_funcao text,p_entrada date,p_saida date,p_tipo text,p_valor numeric,p_desde date)
+-- p_corrige é o início do salário que este vem corrigir; sem ele, o anterior vale até p_desde.
+CREATE FUNCTION public.funcionario_salario_guardar(p_escola_id uuid,p_id uuid,p_versao integer,p_user_id uuid,p_nome text,p_funcao text,p_entrada date,p_saida date,p_tipo text,p_valor numeric,p_desde date,p_corrige date DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $$
-DECLARE f public.escola_funcionarios%ROWTYPE; v_nome text:=nullif(trim(p_nome),''); v_funcao text:=nullif(trim(p_funcao),''); v_tipo text; v_valor numeric; v_muda boolean:=false; v_nova boolean:=false;
+DECLARE f public.escola_funcionarios%ROWTYPE; v_nome text:=nullif(trim(p_nome),''); v_funcao text:=nullif(trim(p_funcao),''); v_tipo text; v_valor numeric; v_muda boolean:=false; v_nova boolean:=false; v_salario boolean:=false;
 BEGIN
  IF public.salarios_acesso(p_escola_id) IS DISTINCT FROM 'gere' THEN RAISE EXCEPTION 'not_allowed' USING ERRCODE='42501'; END IF;
  IF p_id IS NULL OR p_versao IS NULL OR p_versao<0 OR length(v_funcao) NOT BETWEEN 2 AND 80 OR p_saida<p_entrada
   OR (p_user_id IS NULL AND (v_nome IS NULL OR length(v_nome) NOT BETWEEN 3 AND 160))
-  OR (p_valor IS NULL)<>(p_tipo IS NULL) OR (p_valor IS NULL)<>(p_desde IS NULL)
+  OR (p_valor IS NULL)<>(p_tipo IS NULL) OR (p_valor IS NULL)<>(p_desde IS NULL) OR (p_valor IS NULL AND p_corrige IS NOT NULL)
   OR (p_valor IS NOT NULL AND (p_tipo NOT IN ('mes','hora') OR p_valor<=0 OR p_valor>9999999999.99 OR p_valor<>round(p_valor,2) OR extract(day FROM p_desde)<>1))
  THEN RAISE EXCEPTION 'invalid_staff' USING ERRCODE='22023'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('funcionario:'||p_escola_id::text||':'||coalesce(p_user_id,p_id)::text,0));
@@ -116,18 +118,21 @@ BEGIN
   v_muda:=(f.nome,f.funcao,f.entrada,f.saida) IS DISTINCT FROM (CASE WHEN p_user_id IS NULL THEN v_nome ELSE f.nome END,v_funcao,p_entrada,p_saida);
  END IF;
  IF p_valor IS NOT NULL THEN
-  SELECT tipo,valor INTO v_tipo,v_valor FROM public.escola_funcionario_salarios WHERE escola_id=p_escola_id AND funcionario_id=f.id AND desde<=p_desde ORDER BY desde DESC,id DESC LIMIT 1;
+  SELECT tipo,valor INTO v_tipo,v_valor FROM public.escola_funcionario_salarios WHERE escola_id=p_escola_id AND funcionario_id=f.id AND substituido_em IS NULL AND desde<=p_desde ORDER BY desde DESC LIMIT 1;
+  v_salario:=(v_tipo,v_valor) IS DISTINCT FROM (p_tipo,p_valor) OR (p_corrige<>p_desde AND EXISTS(
+   SELECT 1 FROM public.escola_funcionario_salarios WHERE escola_id=p_escola_id AND funcionario_id=f.id AND substituido_em IS NULL AND desde=p_corrige)) IS TRUE;
  END IF;
  -- Pedido repetido: já está tudo guardado.
  IF NOT v_nova AND f.versao<>p_versao THEN
-  IF NOT v_muda AND (v_tipo,v_valor) IS NOT DISTINCT FROM (p_tipo,p_valor) THEN RETURN f.id; END IF;
+  IF NOT v_muda AND NOT v_salario THEN RETURN f.id; END IF;
   RAISE EXCEPTION 'staff_conflict' USING ERRCODE='23505';
  END IF;
- IF NOT v_nova AND (v_muda OR (v_tipo,v_valor) IS DISTINCT FROM (p_tipo,p_valor)) THEN
+ IF NOT v_nova AND (v_muda OR v_salario) THEN
   UPDATE public.escola_funcionarios SET nome=CASE WHEN user_id IS NULL THEN v_nome ELSE nome END,funcao=v_funcao,entrada=p_entrada,saida=p_saida,versao=versao+1,alterado_por=auth.uid(),alterado_em=clock_timestamp()
   WHERE escola_id=p_escola_id AND id=f.id;
  END IF;
- IF p_valor IS NOT NULL AND (v_tipo,v_valor) IS DISTINCT FROM (p_tipo,p_valor) THEN
+ IF v_salario THEN
+  UPDATE public.escola_funcionario_salarios SET substituido_em=clock_timestamp() WHERE escola_id=p_escola_id AND funcionario_id=f.id AND substituido_em IS NULL AND desde IN (p_desde,p_corrige);
   INSERT INTO public.escola_funcionario_salarios(escola_id,funcionario_id,tipo,valor,desde,criado_por) VALUES(p_escola_id,f.id,p_tipo,p_valor,p_desde,auth.uid());
   v_muda:=true;
  END IF;
@@ -138,6 +143,6 @@ BEGIN
  RETURN f.id;
 END; $$;
 
-REVOKE ALL ON FUNCTION public.salarios_acesso(uuid),public.funcionarios_salario_listar(uuid,text,text,integer),public.funcionario_salario_guardar(uuid,uuid,integer,uuid,text,text,date,date,text,numeric,date) FROM PUBLIC,anon,service_role;
-GRANT EXECUTE ON FUNCTION public.salarios_acesso(uuid),public.funcionarios_salario_listar(uuid,text,text,integer),public.funcionario_salario_guardar(uuid,uuid,integer,uuid,text,text,date,date,text,numeric,date) TO authenticated;
+REVOKE ALL ON FUNCTION public.salarios_acesso(uuid),public.funcionarios_salario_listar(uuid,text,text,integer),public.funcionario_salario_guardar(uuid,uuid,integer,uuid,text,text,date,date,text,numeric,date,date) FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.salarios_acesso(uuid),public.funcionarios_salario_listar(uuid,text,text,integer),public.funcionario_salario_guardar(uuid,uuid,integer,uuid,text,text,date,date,text,numeric,date,date) TO authenticated;
 COMMIT;
