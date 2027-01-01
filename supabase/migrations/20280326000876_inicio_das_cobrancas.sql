@@ -53,6 +53,11 @@ BEGIN
  IF OLD.status<>'isento' OR (v_inicio IS NOT NULL AND v_mes<v_inicio) THEN RAISE EXCEPTION 'INICIO_COBRANCA_NAO_ABRANGE' USING ERRCODE='23514'; END IF;
  SELECT * INTO STRICT m FROM public.matriculas WHERE id=OLD.matricula_id AND escola_id=OLD.escola_id;
  SELECT f.* INTO p FROM public.turmas t, LATERAL public.financeiro_resolver_preco_v1(m.escola_id,m.ano_letivo,t.curso_id,t.classe_id) f WHERE t.id=m.turma_id AND t.escola_id=m.escola_id;
+ -- A escola tornou esta propina gratuita: não há nada a repor.
+ IF p.valor_mensalidade=0 AND p.propina_zero_confirmada THEN
+  NEW.turma_id:=m.turma_id; NEW.tabela_id:=p.id; NEW.status:='isento'; NEW.valor:=0; NEW.valor_previsto:=0; NEW.valor_original:=0; NEW.desconto_aplicado:=0;
+  RETURN NEW;
+ END IF;
  v_base:=CASE WHEN coalesce(p.valor_mensalidade,0)>0 THEN p.valor_mensalidade ELSE OLD.valor_original END;
  NEW.turma_id:=m.turma_id; NEW.valor_original:=v_base;
  IF p.id IS NOT NULL THEN
@@ -109,6 +114,10 @@ BEGIN
  IF p_aplicar THEN PERFORM pg_advisory_xact_lock(hashtextextended('inicio-cobranca:'||p_escola_id::text,0)); END IF;
  SELECT * INTO y FROM public.anos_letivos WHERE escola_id=p_escola_id AND ativo ORDER BY ano DESC,id LIMIT 1;
  IF NOT FOUND OR y.data_inicio IS NULL OR y.data_fim IS NULL THEN RAISE EXCEPTION 'ACTIVE_YEAR_REQUIRED' USING ERRCODE='P0002'; END IF;
+ IF p_aplicar THEN
+  -- Um pagamento em curso termina primeiro; só depois se vê o que já foi recebido.
+  PERFORM 1 FROM public.mensalidades WHERE escola_id=p_escola_id AND ano_letivo=y.ano::text AND (antes_do_inicio OR status IN ('pendente','pago_parcial')) ORDER BY id FOR UPDATE;
+ END IF;
  SELECT inicio INTO v_actual FROM public.financeiro_inicio_cobranca WHERE ano_letivo_id=y.id AND escola_id=p_escola_id;
  -- Depois de receber a propina de um mês, a cobrança já começou: o início não pode ser posterior.
  SELECT min(make_date(ano_referencia,mes_referencia,1)) INTO v_pago FROM public.mensalidades
@@ -123,8 +132,6 @@ BEGIN
  IF NOT isfinite(p_inicio) OR p_inicio<>date_trunc('month',p_inicio)::date OR p_inicio NOT BETWEEN v_de AND v_ate THEN RAISE EXCEPTION 'INVALID_START' USING ERRCODE='22023'; END IF;
 
  IF p_aplicar THEN
-  -- Um pagamento em curso termina primeiro; só depois se conta o que já tem pagamento.
-  PERFORM 1 FROM public.mensalidades WHERE escola_id=p_escola_id AND ano_letivo=y.ano::text AND (antes_do_inicio OR status='pendente') ORDER BY id FOR UPDATE;
   INSERT INTO public.financeiro_inicio_cobranca(ano_letivo_id,escola_id,inicio,definido_por) VALUES(y.id,p_escola_id,p_inicio,auth.uid())
   ON CONFLICT(ano_letivo_id) DO UPDATE SET inicio=EXCLUDED.inicio,definido_por=EXCLUDED.definido_por,definido_em=clock_timestamp();
  END IF;

@@ -80,6 +80,18 @@ DO $$ DECLARE v text; BEGIN
  ASSERT v='1:12:pendente:12000:0 1:1:pendente:12000:0 2:12:pendente:9600:2400 2:1:pendente:9600:2400 3:12:pendente:6000:6000 3:1:pendente:6000:6000 4:12:pendente:12000:0 4:1:isento:0:12000 5:12:isento:0:0 5:1:isento:0:0 6:12:pendente:12000:0 6:1:pendente:12000:0',v;
  ASSERT (SELECT bool_and(turma_id='60000000-0000-4000-8000-000000000002' AND extract(day FROM data_vencimento)=10) FROM public.mensalidades WHERE mes_referencia IN (12,1) AND matricula_id='80000000-0000-4000-8000-000000000001');
 END $$;
+-- Preço por confirmar a zero repõe o valor antigo; gratuidade confirmada não cobra nada.
+SAVEPOINT gratuita;
+UPDATE public.financeiro_tabelas SET valor_mensalidade=0;
+UPDATE public.financeiro_inicio_cobranca SET inicio='2026-11-01';
+UPDATE public.mensalidades SET antes_do_inicio=false WHERE antes_do_inicio AND mes_referencia=11 AND matricula_id='80000000-0000-4000-8000-000000000001';
+UPDATE public.financeiro_tabelas SET propina_zero_confirmada=true;
+UPDATE public.mensalidades SET antes_do_inicio=false WHERE antes_do_inicio AND mes_referencia=11 AND matricula_id='80000000-0000-4000-8000-000000000002';
+DO $$ BEGIN
+ ASSERT (SELECT status='pendente' AND valor=10000 FROM public.mensalidades WHERE mes_referencia=11 AND matricula_id='80000000-0000-4000-8000-000000000001');
+ ASSERT (SELECT status='isento' AND valor=0 AND NOT antes_do_inicio FROM public.mensalidades WHERE mes_referencia=11 AND matricula_id='80000000-0000-4000-8000-000000000002');
+END $$;
+ROLLBACK TO gratuita;
 -- Recebida a propina de Dezembro, o início já não pode passar para depois.
 UPDATE public.mensalidades SET status='pago',valor_pago_total=12000 WHERE mes_referencia=12 AND matricula_id='80000000-0000-4000-8000-000000000001';
 SET LOCAL ROLE authenticated;

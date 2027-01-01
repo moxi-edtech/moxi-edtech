@@ -16,7 +16,7 @@ CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,ano_letivo integer
 CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid,deleted_at timestamptz);
 CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,turma_id uuid,ano_letivo integer,ativo boolean DEFAULT true,status text DEFAULT 'ativo',created_at timestamptz DEFAULT now(),
  percentagem_desconto numeric,bolsa_integral boolean DEFAULT false,bolsa_integral_inicio date,bolsa_parcial_periodos jsonb DEFAULT '[]');
-CREATE TABLE public.financeiro_tabelas(id uuid PRIMARY KEY,escola_id uuid,ano_letivo integer,session_id uuid,curso_id uuid,classe_id uuid,valor_mensalidade numeric,dia_vencimento integer);
+CREATE TABLE public.financeiro_tabelas(id uuid PRIMARY KEY,escola_id uuid,ano_letivo integer,session_id uuid,curso_id uuid,classe_id uuid,valor_mensalidade numeric,dia_vencimento integer,propina_zero_confirmada boolean DEFAULT false);
 CREATE TABLE public.mensalidades(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),created_at timestamptz DEFAULT now(),aluno_id uuid,valor numeric,data_vencimento date,status text CHECK(status IN('pendente','pago_parcial','pago','isento','cancelado')),
  escola_id uuid,turma_id uuid,ano_letivo text,mes_referencia smallint,ano_referencia integer,valor_previsto numeric,valor_pago_total numeric DEFAULT 0,matricula_id uuid,valor_original numeric,desconto_aplicado numeric,tabela_id uuid,
  status_fiscal text DEFAULT 'pending',fiscal_documento_id uuid,bolsa_isencao_integral boolean DEFAULT false,UNIQUE(escola_id,matricula_id,ano_referencia,mes_referencia));
