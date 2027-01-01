@@ -1,0 +1,36 @@
+name: School service settings — PostgreSQL 17
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/school_*configuration*.sql'
+      - 'supabase/ops/candidates/school_*provider*.sql'
+      - 'supabase/ops/candidates/school_whatsapp_meta_credentials_v1.sql'
+      - 'supabase/ops/tests/school_waha_configuration_assert.sql'
+      - '.github/workflows/school-service-settings-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: service_settings_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: service_settings_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify school settings
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_waha_configuration_assert.sql

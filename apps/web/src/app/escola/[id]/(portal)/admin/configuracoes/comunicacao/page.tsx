@@ -4,10 +4,9 @@ import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, QrCode, RefreshCw, Save, Smartphone } from "lucide-react";
+import { ArrowLeft, QrCode, RefreshCw, Smartphone } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { fieldControlClass, fieldFocusClass } from "@/components/ui/fieldStyles";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Skeleton, useToast } from "@/components/feedback/FeedbackSystem";
 import { useEscolaId } from "@/hooks/useEscolaId";
@@ -31,18 +30,15 @@ type Props = {
   params: Promise<{ id: string }>;
 };
 
-const STATUS_OPTIONS: ProviderStatus[] = ["disabled", "pending_qr", "connected", "disconnected", "error"];
-
 export default function ComunicacaoConfigPage({ params }: Props) {
   const { id: escolaId } = use(params);
   const { escolaSlug } = useEscolaId();
   const escolaParam = escolaSlug || escolaId;
   const pathname = usePathname();
   const base = buildContextualPortalHref(escolaParam, "/admin/configuracoes", pathname);
-  const { error, success } = useToast();
+  const { error } = useToast();
 
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [refreshingQr, setRefreshingQr] = useState(false);
   const [provider, setProvider] = useState<ProviderPayload | null>(null);
   const [planAllowsWhatsappAuto, setPlanAllowsWhatsappAuto] = useState(false);
@@ -51,12 +47,6 @@ export default function ComunicacaoConfigPage({ params }: Props) {
   const [qrMessage, setQrMessage] = useState<string | null>(null);
   const [qrStatus, setQrStatus] = useState<string | null>(null);
   const [qrRawStatus, setQrRawStatus] = useState<string | null>(null);
-  const [formData, setFormData] = useState({
-    displayName: "WAHA Experimental",
-    status: "disabled" as ProviderStatus,
-    fallbackPhone: "",
-  });
-
   const sessionName = useMemo(() => {
     if (provider?.session_name) return provider.session_name;
     return `klasse_school_${String(escolaParam).replace(/-/g, "").toLowerCase()}`;
@@ -78,11 +68,6 @@ export default function ComunicacaoConfigPage({ params }: Props) {
       setProvider(nextProvider);
       setPlanAllowsWhatsappAuto(Boolean(json.data?.planAllowsWhatsappAuto));
       setExperimentalEnabled(Boolean(json.data?.experimentalEnabled));
-      setFormData({
-        displayName: nextProvider?.display_name || "WAHA Experimental",
-        status: nextProvider?.status || "disabled",
-        fallbackPhone: nextProvider?.config?.fallback_phone || "",
-      });
     } catch (err) {
       console.error(err);
       error("Erro inesperado ao carregar comunicação.");
@@ -121,31 +106,6 @@ export default function ComunicacaoConfigPage({ params }: Props) {
     }
   }
 
-  async function saveConfig() {
-    try {
-      setSaving(true);
-      const res = await fetch(`/api/escola/${escolaParam}/admin/configuracoes/comunicacao`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
-        error(json?.error || "Falha ao salvar configuração WAHA.");
-        return;
-      }
-
-      setProvider(json.data);
-      success("Configuração WAHA salva com sucesso.");
-      await loadQr();
-    } catch (err) {
-      console.error(err);
-      error("Erro inesperado ao salvar configuração.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   useEffect(() => {
     if (!escolaParam) return;
     loadConfig();
@@ -169,11 +129,11 @@ export default function ComunicacaoConfigPage({ params }: Props) {
   }, [escolaParam, qrDataUrl, qrStatus]);
 
   const statusBadgeClass =
-    formData.status === "connected"
+    (provider?.status ?? "disabled") === "connected"
       ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-      : formData.status === "pending_qr"
+      : (provider?.status ?? "disabled") === "pending_qr"
         ? "bg-amber-50 text-amber-700 border-amber-200"
-        : formData.status === "error" || formData.status === "disconnected"
+        : (provider?.status ?? "disabled") === "error" || (provider?.status ?? "disabled") === "disconnected"
           ? "bg-red-50 text-red-700 border-red-200"
           : "bg-muted text-muted-foreground border-border";
 
@@ -190,11 +150,11 @@ export default function ComunicacaoConfigPage({ params }: Props) {
               Voltar ao painel
             </Link>
             <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground">Comunicação</h1>
-            <p className="text-sm text-muted-foreground">Configure a ligação do WhatsApp da escola.</p>
+            <p className="text-sm text-muted-foreground">Consulte a ligação do WhatsApp da escola.</p>
           </div>
           <Button asChild variant="outline"><Link href={buildContextualPortalHref(escolaParam, "/admin/comunicacao", pathname)}>Central de Comunicações</Link></Button>
           <Badge className={`${statusBadgeClass} border text-[10px] font-bold uppercase tracking-widest`}>
-            {qrStatus || formData.status}
+            {qrStatus || (provider?.status ?? "disabled")}
           </Badge>
         </div>
 
@@ -209,7 +169,7 @@ export default function ComunicacaoConfigPage({ params }: Props) {
         {!experimentalEnabled && !loading && (
           <Card className="border-border bg-muted/80">
             <CardContent className="py-4 text-sm text-foreground">
-              O kill switch `WAHA_EXPERIMENTAL_ENABLED` está desligado no servidor. A configuração continua acessível, mas o QR e os envios automáticos podem permanecer indisponíveis.
+              O WhatsApp automático está indisponível.
             </CardContent>
           </Card>
         )}
@@ -222,7 +182,7 @@ export default function ComunicacaoConfigPage({ params }: Props) {
                 WAHA da Escola
               </CardTitle>
               <CardDescription>
-                Visibilidade do provider liberado pelo super admin para esta escola.
+                A ligação é gerida pelo Super Admin na Central de Configurações.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
@@ -234,57 +194,11 @@ export default function ComunicacaoConfigPage({ params }: Props) {
                 </div>
               ) : (
                 <>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <div className="space-y-2">
-                      <label htmlFor="waha-display-name" className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Nome de exibição</label>
-                      <input
-                        id="waha-display-name"
-                        value={formData.displayName}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, displayName: e.target.value }))}
-                        className={`${fieldControlClass} ${fieldFocusClass}`}
-                        placeholder="WAHA Experimental"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <label htmlFor="waha-provider-status" className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Estado</label>
-                      <select
-                        id="waha-provider-status"
-                        value={formData.status}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, status: e.target.value as ProviderStatus }))}
-                        className={`${fieldControlClass} ${fieldFocusClass}`}
-                      >
-                        {STATUS_OPTIONS.map((status) => (
-                          <option key={status} value={status}>
-                            {status}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label htmlFor="waha-session-name" className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Identificador da sessão</label>
-                    <input
-                      id="waha-session-name"
-                      value={sessionName}
-                      disabled
-                      className={`${fieldControlClass} font-mono text-xs`}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      O identificador da sessão é mantido no servidor para evitar conflito entre escolas.
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label htmlFor="waha-fallback-phone" className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Telefone de fallback</label>
-                    <input
-                      id="waha-fallback-phone"
-                      value={formData.fallbackPhone}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, fallbackPhone: e.target.value }))}
-                      className={`${fieldControlClass} ${fieldFocusClass}`}
-                      placeholder="+244..."
-                    />
-                  </div>
+                  <dl className="space-y-2 text-sm">
+                    <dt>Nome da ligação</dt><dd>{provider?.display_name ?? "Por configurar"}</dd>
+                    <dt>Sessão</dt><dd>{sessionName}</dd>
+                    <dt>Telefone alternativo</dt><dd>{provider?.config?.fallback_phone || "Por definir"}</dd>
+                  </dl>
 
                   <div className="grid gap-3 rounded-xl border border-border bg-muted/50 p-4 text-sm text-muted-foreground md:grid-cols-2">
                     <div>
@@ -297,12 +211,6 @@ export default function ComunicacaoConfigPage({ params }: Props) {
                     </div>
                   </div>
 
-                  <div className="flex justify-end">
-                    <Button onClick={saveConfig} disabled={saving} className="min-h-11 gap-2 bg-klasse-gold text-klasse-green-900 hover:brightness-95 focus-visible:ring-4 focus-visible:ring-klasse-gold/20">
-                      <Save className="h-4 w-4" />
-                      {saving ? "Salvando..." : "Salvar configuração"}
-                    </Button>
-                  </div>
                 </>
               )}
             </CardContent>

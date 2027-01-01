@@ -1,18 +1,18 @@
 import { NextResponse } from 'next/server';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { createRouteClient } from '@/lib/supabase/route-client';
 
 export const dynamic = 'force-dynamic';
 
 const providerSchema = z.object({
-  providerType: z.enum(['whatsapp_manual', 'whatsapp_waha']),
+  providerType: z.literal('whatsapp_waha'),
   displayName: z.string().trim().min(1).max(120),
-  status: z.enum(['disabled', 'pending_qr', 'connected', 'disconnected', 'error']),
+  expected: z.string().datetime({ offset: true }).nullable(),
   dailyLimit: z.coerce.number().int().min(0).max(500),
   monthlyLimit: z.coerce.number().int().min(0).max(5000),
-  sessionName: z.string().trim().max(120).optional().nullable(),
   fallbackPhone: z.string().trim().max(40).optional().nullable(),
-});
+}).strict();
 
 export async function POST(
   req: Request,
@@ -22,7 +22,7 @@ export async function POST(
     const { id: escolaId } = await params;
     const parsed = providerSchema.safeParse(await req.json());
 
-    if (!escolaId || !parsed.success) {
+    if (!z.string().uuid().safeParse(escolaId).success || !parsed.success) {
       return NextResponse.json({ ok: false, error: 'Payload invalido' }, { status: 400 });
     }
 
@@ -33,36 +33,15 @@ export async function POST(
       return NextResponse.json({ ok: false, error: 'Somente Super Admin' }, { status: 403 });
     }
 
-    const { providerType, displayName, status, dailyLimit, monthlyLimit, sessionName, fallbackPhone } = parsed.data;
-
-    const { error } = await supabase
-      .from('school_notification_providers')
-      .upsert(
-        {
-          school_id: escolaId,
-          provider_type: providerType,
-          display_name: displayName,
-          status,
-          daily_limit: dailyLimit,
-          monthly_limit: monthlyLimit,
-          session_name: sessionName || null,
-          config: {
-            fallback_phone: fallbackPhone || null,
-          },
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'school_id,provider_type' }
-      )
-      .select('id')
-      .single();
-
-    if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    const { displayName, dailyLimit, monthlyLimit, fallbackPhone, expected } = parsed.data;
+    const { data: revision, error } = await (supabase as unknown as SupabaseClient).rpc('configure_school_waha', {
+      p_school: escolaId, p_name: displayName, p_daily: dailyLimit, p_monthly: monthlyLimit,
+      p_phone: fallbackPhone ?? null, p_expected: expected,
+    });
+    if (error?.code === '40001') return NextResponse.json({ok:false,error:'A configuração mudou. Volte a abrir a escola.'},{status:409});
+    if (error || !revision) return NextResponse.json({ok:false,error:'Configuração indisponível.'},{status:503});
+    return NextResponse.json({ok:true,revision});
+  } catch {
+    return NextResponse.json({ok:false,error:'Pedido inválido.'},{status:400});
   }
 }
