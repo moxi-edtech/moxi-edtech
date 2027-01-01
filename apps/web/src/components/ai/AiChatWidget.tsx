@@ -765,7 +765,7 @@ export default function AiChatWidget({
         `Casos em atraso: ${studentsLabel}.`,
         `Valor vencido identificado: ${amountLabel}.`,
         "",
-        "1. Financeiro — validar no Radar Financeiro os títulos, pagamentos recentes e contactos autorizados.",
+        "1. Financeiro — validar em Financeiro > Cobranças os títulos, pagamentos recentes e contactos autorizados.",
         "2. Financeiro — segmentar os casos por antiguidade e valor, priorizando atrasos mais antigos e montantes maiores.",
         "3. Secretaria — confirmar situações excepcionais, acordos existentes e dados de contacto antes de qualquer abordagem.",
         "4. Financeiro — preparar mensagens individualizadas com valores e datas confirmados, sempre como rascunho.",

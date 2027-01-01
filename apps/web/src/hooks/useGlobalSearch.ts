@@ -238,7 +238,7 @@ function resolveHref(
 
   if (basePortal === "financeiro") {
     if (item.type === "recibo") {
-      return buildPortalHref(escolaParam, "/financeiro/radar");
+      return buildPortalHref(escolaParam, "/financeiro/cobrancas");
     }
     return buildPortalHref(escolaParam, `/financeiro/pagamentos?q=${encodeURIComponent(item.label)}`);
   }

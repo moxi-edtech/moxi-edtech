@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, BarChart3, CalendarRange, FileCheck2, HandCoins, Layers, MessageCircle, Radar, Scale, TrendingUp, UsersRound, Wallet } from "lucide-react";
+import { AlertTriangle, BarChart3, CalendarRange, FileCheck2, HandCoins, Layers, MessageCircle, Scale, TrendingUp, UsersRound, Wallet } from "lucide-react";
 import { EstadoVitalBanner } from "@/components/layout/escola-admin/EstadoVitalBanner";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
@@ -97,7 +97,6 @@ export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
         <div className="operations-actions-grid grid">
           <ExpedienteDashboardCard escolaId={escolaId} portal="financeiro" />
           <AcaoRapidaCard dashboardCompact icon={<Layers />} label="Taxas e propinas" {...abre("tabelas-mensalidade")} />
-          <AcaoRapidaCard dashboardCompact icon={<Radar />} label="Avisos de cobrança" {...abre("radar")} />
           <AcaoRapidaCard dashboardCompact icon={<BarChart3 />} label="Relatórios" {...abre("relatorios")} />
         </div>
       </Bloco>

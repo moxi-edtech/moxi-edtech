@@ -60,8 +60,7 @@ test("SMS one-click views retain no redundant confirmation and keep explicit con
  assert.match(composer,/action:"enqueue",\.\.\.request/);
  assert.match(composer,/pending\?\?\{kind,scope:selected.id,template,key:crypto.randomUUID\(\)/);
  const finance=readFileSync(new URL(root+"app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient.tsx",import.meta.url),"utf8");
- const radar=readFileSync(new URL(root+"app/financeiro/_components/RadarInadimplenciaActive.tsx",import.meta.url),"utf8");
- for(const view of [finance,radar])assert.match(view,/<FinanceSmsButton /);
+ assert.match(finance,/<FinanceSmsButton /);
  const handler=readFileSync(new URL(root+"components/klasse-connect/FinanceSmsButton.tsx",import.meta.url),"utf8");
  assert.doesNotMatch(handler,/await confirm\(/);
  assert.match(handler,/preview.contact_version !== expected/);

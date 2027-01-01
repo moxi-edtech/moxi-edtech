@@ -34,8 +34,7 @@ const rules: Readonly<Record<string, Capability>> = {
   "/financeiro/fecho-diario":"finance.close",
   "/financeiro/tabelas-mensalidade":"finance.pricing", "/financeiro/fiscal":"finance.fiscal",
   "/financeiro/relatorios":"reports.finance", "/financeiro/relatorios/mensal-escolar":"reports.finance",
-  "/financeiro/relatorios/propinas":"reports.finance", "/financeiro/relatorios/fluxo-caixa":"reports.finance",
-  "/financeiro/relatorios/pagamentos-status":"reports.finance", "/financeiro/relatorios/detalhados":"reports.finance",
+  "/financeiro/relatorios/detalhados":"reports.finance",
   "/admin/configuracoes":"school.settings",
 };
 const extras: Record<InstitutionalPortal, NavItem[]> = {

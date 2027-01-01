@@ -60,7 +60,6 @@ test("principal operational pages use the same inset", () => {
     "components/academico/CalendarioAvaliacoesClient.tsx",
     "app/escola/[id]/(portal)/financeiro/recebimentos/page.tsx",
     "app/escola/[id]/(portal)/financeiro/cobrancas/page.tsx",
-    "app/escola/[id]/(portal)/financeiro/radar/page.tsx",
     "components/academico/GradeOverview.tsx",
     "components/academico/ActivityPautaPreview.tsx",
     "app/escola/[id]/(portal)/admin/relatorios/page.tsx",

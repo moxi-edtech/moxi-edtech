@@ -609,14 +609,6 @@ export function Dashboard({
                 href={buildFinancialWorkspaceHref(escolaParam, "cobrancas", "/secretaria", counts?.anoLetivoId)}
                 prefetch={false}
               />
-              <OperationalMetricCard
-                label="Radar de cobranças"
-                value="Consultar"
-                icon={BarChart3}
-                description="Consultar o radar de inadimplência"
-                href={buildFinancialWorkspaceHref(escolaParam, "radar", "/secretaria", counts?.anoLetivoId)}
-                prefetch={false}
-              />
             </>
           )}
           {escolaId && !currentProductivity ? (

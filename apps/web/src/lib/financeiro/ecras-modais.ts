@@ -1,6 +1,6 @@
 export const ECRAS_FINANCEIROS = [
-  "recebimentos", "historico", "fecho-diario", "cobrancas", "radar", "turmas-alunos", "conciliacao", "tabelas-mensalidade",
-  "relatorios", "relatorios/mensal-escolar", "relatorios/propinas", "relatorios/fluxo-caixa", "relatorios/pagamentos-status",
+  "recebimentos", "historico", "fecho-diario", "cobrancas", "turmas-alunos", "conciliacao", "tabelas-mensalidade",
+  "relatorios", "relatorios/mensal-escolar",
   "relatorios/reconciliacao-mensalidades",
 ] as const;
 export type EcraFinanceiro = (typeof ECRAS_FINANCEIROS)[number];

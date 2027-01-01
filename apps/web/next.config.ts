@@ -80,6 +80,17 @@ const nextConfig = {
       { source: "/escola/:id/financeiro/configuracoes/precos", destination: "/escola/:id/financeiro/tabelas-mensalidade", permanent: false },
       { source: "/escola/:id/operacoes/financeiro/configuracoes/precos", destination: "/escola/:id/operacoes/financeiro/tabelas-mensalidade", permanent: false },
       { source: "/financeiro/configuracoes/precos", destination: "/financeiro/tabelas-mensalidade", permanent: false },
+      // Um só ecrã de Cobranças e um só relatório de propinas.
+      { source: "/escola/:id/financeiro/radar", destination: "/escola/:id/financeiro/cobrancas", permanent: false },
+      { source: "/escola/:id/operacoes/financeiro/radar", destination: "/escola/:id/operacoes/financeiro/cobrancas", permanent: false },
+      { source: "/escola/:id/operacoes/radar", destination: "/escola/:id/operacoes/financeiro/cobrancas", permanent: false },
+      { source: "/escola/:id/secretaria/radar", destination: "/escola/:id/secretaria/propinas", permanent: false },
+      ...["financeiro", "operacoes/financeiro"].flatMap((portal) => ["propinas", "fluxo-caixa", "pagamentos-status"].map((antigo) => (
+        { source: `/escola/:id/${portal}/relatorios/${antigo}`, destination: `/escola/:id/${portal}/relatorios/mensal-escolar`, permanent: false }
+      ))),
+      ...["secretaria", "operacoes"].map((portal) => (
+        { source: `/escola/:id/${portal}/relatorios/propinas`, destination: `/escola/:id/${portal}/relatorios/mensal-escolar`, permanent: false }
+      )),
       { source: "/escola/:id/admin/relatorios", destination: "/escola/:id/operacoes/relatorios", permanent: false },
       ...[
         "alunos",

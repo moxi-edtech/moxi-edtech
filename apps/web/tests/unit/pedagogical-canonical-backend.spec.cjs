@@ -1144,15 +1144,12 @@ test('Secretaria tuition page shares the operational portfolio with historical w
  const client=get('app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient.tsx');
  const api=get('app/api/financeiro/carteira/route.ts');
  const count=get('lib/secretaria/dashboard-tuition-count.ts');
- const radar=get('app/escola/[id]/(portal)/secretaria/(portal-secretaria)/radar/page.tsx');
  assert.match(page,/const \{ escolaId, scope \} = await requireSecretariaFinancialContext\(id, year\)/);
  assert.match(page,/<CarteiraCobrancasClient[^>]*schoolId=\{escolaId\} readOnly=\{scope.status !== "ACTIVE"\}/);
- assert.match(radar,/const \{ escolaId, scope \} = await requireSecretariaFinancialContext\(id, year\)/);
- assert.match(radar,/<SistemaCobrancas key=\{escolaId \+ ":" \+ scope.id\}/);
  assert.match(guard,/resolveEscolaIdForUser\(supabase, user.id, escolaParam\)/);
  assert.match(guard,/requireRoleInSchool\(/);
  assert.match(guard,/if \(access.error \|\| !access.user\) return notFound\(\)/);
- assert.match(client,/schoolId \? "atrasado" : "todos"/);
+ assert.match(client,/useState<"todos" \| FinancialStatus>\("atrasado"\)/);
  assert.match(client,/if \(schoolId\) params.set\("escola_id", schoolId\)/);
  assert.match(client,/if \(anoLetivoId\) params.set\("ano_letivo_id", anoLetivoId\)/);
  assert.match(client,/if \(readOnly\) return;/);
@@ -1163,7 +1160,7 @@ test('Secretaria tuition page shares the operational portfolio with historical w
  assert.match(api,/\.eq\("ano_letivo", academicYear\)/);
  assert.match(api,/\.eq\("status_financeiro", status\)/);
  assert.match(count,/\.eq\("status_financeiro", "atrasado"\)/);
- for (const reader of [page, guard, api, count, radar]) assert.doesNotMatch(reader,/\.insert\(|\.update\(|\.delete\(|service_role/);
+ for (const reader of [page, guard, api, count]) assert.doesNotMatch(reader,/\.insert\(|\.update\(|\.delete\(|service_role/);
  assert.match(get('lib/sidebarNav.ts'),/secretaria\/propinas", label: "Propinas"/);
  assert.match(get('app/secretaria/(portal-secretaria)/Dashboard.tsx'),/label="Lançar nota"/);
  const dossier=get('app/escola/[id]/(portal)/secretaria/(portal-secretaria)/alunos/[alunoId]/page.tsx');

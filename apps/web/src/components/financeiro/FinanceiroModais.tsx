@@ -22,14 +22,10 @@ const Fila = dynamic(() => import("@/components/financeiro/FilaValidacaoPagament
 const Historico = dynamic(() => import("@/components/financeiro/HistoricoPagamentos").then((m) => m.HistoricoPagamentos), { ssr: false, loading: ACarregar });
 const Expediente = dynamic(() => import("@/components/secretaria/ExpedienteWorkspace"), { ssr: false, loading: ACarregar });
 const Cobrancas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient"), { ssr: false, loading: ACarregar });
-const Avisos = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/radar/page"), { ssr: false, loading: ACarregar });
 const Turmas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/turmas-alunos/page"), { ssr: false, loading: ACarregar });
 const Conciliacao = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/conciliacao/page"), { ssr: false, loading: ACarregar });
 const Taxas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace"), { ssr: false, loading: ACarregar });
 const ResumoMes = dynamic(() => import("@/components/secretaria/RelatorioMensalidadesClient"), { ssr: false, loading: ACarregar });
-const Propinas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/relatorios/propinas/page"), { ssr: false, loading: ACarregar });
-const PropinasPorDia = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/relatorios/fluxo-caixa/page"), { ssr: false, loading: ACarregar });
-const SituacaoPropinas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/relatorios/pagamentos-status/page"), { ssr: false, loading: ACarregar });
 const PropinasCorrigir = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/relatorios/reconciliacao-mensalidades/page"), { ssr: false, loading: ACarregar });
 
 const TITULOS: Record<EcraFinanceiro, string> = {
@@ -37,15 +33,11 @@ const TITULOS: Record<EcraFinanceiro, string> = {
   historico: "Pagamentos",
   "fecho-diario": "Fecho diário",
   cobrancas: "Cobranças",
-  radar: "Avisos de cobrança",
   "turmas-alunos": "Turmas e alunos",
   conciliacao: "Conciliação bancária",
   "tabelas-mensalidade": "Taxas e propinas",
   relatorios: "Relatórios",
   "relatorios/mensal-escolar": "Resumo do mês",
-  "relatorios/propinas": "Propinas",
-  "relatorios/fluxo-caixa": "Propinas por dia",
-  "relatorios/pagamentos-status": "Situação das propinas",
   "relatorios/reconciliacao-mensalidades": "Propinas a corrigir",
 };
 
@@ -150,7 +142,6 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
             {actual === "historico" && <Historico escolaId={escolaId} initialDays="1" />}
             {actual === "fecho-diario" && <Expediente escolaId={escolaId} portal="financeiro" embedded closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
             {actual === "cobrancas" && <Cobrancas />}
-            {actual === "radar" && <Avisos />}
             {actual === "turmas-alunos" && <Turmas />}
             {actual === "conciliacao" && <Conciliacao />}
             {actual === "tabelas-mensalidade" && <Taxas escolaId={escolaId} initialSessionId={anoLetivoId} canManageCatalog={podeGerirPrecos} closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
@@ -162,9 +153,6 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
               </div>
             )}
             {actual === "relatorios/mensal-escolar" && <ResumoMes />}
-            {actual === "relatorios/propinas" && <Propinas />}
-            {actual === "relatorios/fluxo-caixa" && <PropinasPorDia />}
-            {actual === "relatorios/pagamentos-status" && <SituacaoPropinas />}
             {actual === "relatorios/reconciliacao-mensalidades" && <PropinasCorrigir />}
           </div>
         </ModalShell>

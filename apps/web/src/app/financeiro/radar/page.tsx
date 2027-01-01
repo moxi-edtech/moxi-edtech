@@ -35,7 +35,7 @@ export default async function RadarRedirectPage({
       requestedAcademicYearId: requested,
       operation: "READ",
     });
-    redirect(`/escola/${escolaId}/financeiro/radar?ano_letivo_id=${encodeURIComponent(context.anoLetivoId)}`);
+    redirect(`/escola/${escolaId}/financeiro/cobrancas?ano_letivo_id=${encodeURIComponent(context.anoLetivoId)}`);
   }
 
   redirect("/");

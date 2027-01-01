@@ -24,8 +24,17 @@ const retired = new Set([
   // URLs redirect in next.config to the workspace theme-checked below.
   "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/mensalidades/page.tsx",
   "apps/web/src/app/escola/[id]/(portal)/financeiro/configuracoes/precos/page.tsx",
+  // One collections screen and one tuition report: old URLs redirect in
+  // next.config to Cobranças and the monthly report.
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/radar/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/relatorios/fluxo-caixa/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/relatorios/pagamentos-status/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/relatorios/propinas/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/secretaria/(portal-secretaria)/relatorios/propinas/page.tsx",
 ]);
 const replacements = [
+  "apps/web/src/components/financeiro/AcompanhamentoCobranca.tsx",
+  "apps/web/src/components/financeiro/AvisarVariosModal.tsx",
   "apps/web/src/components/financeiro/DescontosAtrasosClient.tsx",
   "apps/web/src/components/super-admin/health/AcademicIntegrityPanel.tsx",
   "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusContent.tsx",

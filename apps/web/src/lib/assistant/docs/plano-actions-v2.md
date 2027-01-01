@@ -11,7 +11,7 @@ Exemplo:
 - Pergunta: `Quem está em atraso na turma 10ª A?`
 - Resposta: `Há 12 alunos em atraso, totalizando 480.000 AOA.`
 - Ações:
-  - `Abrir Radar Financeiro`
+  - `Abrir Cobranças`
   - `Exportar lista`
   - `Gerar rascunho WhatsApp`
   - `Salvar plano na Central de Ações IA`

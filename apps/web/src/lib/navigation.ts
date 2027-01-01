@@ -68,7 +68,6 @@ export function toContextualPortalPath(path: string, pathname: string | null | u
     ["/secretaria/alertas", "/operacoes/alertas"],
     ["/secretaria/migracao", "/operacoes/migracao"],
     ["/horarios", "/operacoes/horarios"],
-    ["/financeiro/radar", "/operacoes/radar"],
     ["/financeiro/turmas-alunos", "/operacoes/turmas-alunos"],
     ["/financeiro", "/operacoes/financeiro"],
   ];
@@ -134,13 +133,13 @@ export function buildStudentPortalHref(
  * year, never unrelated filters, IDs or a relative path from the current URL. */
 export function buildFinancialWorkspaceHref(
   escola: string | null | undefined,
-  workspace: "radar" | "turmas-alunos" | "cobrancas",
+  workspace: "turmas-alunos" | "cobrancas",
   pathname: string | null | undefined,
   academicYearId?: string | null,
 ): string {
   const secretary = /^\/(?:escola\/[^/]+\/)?secretaria(?:\/|$)/.test(pathname ?? "");
   const href = secretary
-    ? buildPortalHref(escola, workspace === "radar" ? "/secretaria/radar" : workspace === "cobrancas" ? "/secretaria/propinas" : "/secretaria/turmas-alunos")
+    ? buildPortalHref(escola, workspace === "cobrancas" ? "/secretaria/propinas" : "/secretaria/turmas-alunos")
     : buildContextualPortalHref(escola, "/financeiro/" + workspace, pathname);
   if (!academicYearId) return href;
   return href + "?" + new URLSearchParams({ ano_letivo_id: academicYearId }).toString();

@@ -111,12 +111,6 @@ export default async function Page(props: { searchParams?: Promise<SearchParams>
                 Relatório Mensal Escolar
               </a>
               <a
-                href={`/escola/${escolaId}/secretaria/relatorios/propinas`}
-                className="px-2.5 py-1 rounded-xl border border-border bg-card text-foreground hover:text-amber"
-              >
-                Abrir Relatório de Propinas
-              </a>
-              <a
                 href={`/escola/${escolaId}/secretaria/ponto-professores`}
                 className="px-2.5 py-1 rounded-xl border border-emerald-200 bg-emerald-50/30 text-emerald-700 hover:text-emerald-900 font-semibold"
               >

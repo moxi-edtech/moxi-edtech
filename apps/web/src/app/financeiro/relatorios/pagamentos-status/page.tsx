@@ -17,7 +17,7 @@ export default async function PagamentosStatusRedirectPage({ searchParams }) {
 
   if (escolaId) {
     const q = new URLSearchParams(await searchParams).toString();
-    redirect(`/escola/${escolaId}/financeiro/relatorios/pagamentos-status${q ? '?' + q : ''}`);
+    redirect(`/escola/${escolaId}/financeiro/relatorios/mensal-escolar${q ? '?' + q : ''}`);
   }
 
   redirect("/");

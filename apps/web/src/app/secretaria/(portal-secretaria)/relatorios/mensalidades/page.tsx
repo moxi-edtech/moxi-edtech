@@ -14,5 +14,5 @@ export default async function Page() {
     redirect("/secretaria/relatorios");
   }
 
-  redirect(`/escola/${escolaId}/secretaria/relatorios/propinas`);
+  redirect(`/escola/${escolaId}/secretaria/relatorios/mensal-escolar`);
 }

@@ -17,12 +17,9 @@ Uma rota **deve** virar MV se responder **SIM** a 2 ou mais critérios:
 
 ### Financeiro (prioridade máxima)
 
-- `/financeiro/radar` — agregado + dashboard
 - `/financeiro/sidebar-badges` — renderiza sempre
 - `/financeiro/aberto-por-mes` — série temporal
-- `/financeiro/cobrancas/resumo` — KPI
 - `/financeiro/graficos/mensal` — chart
-- `/financeiro/relatorios/propinas` — relatório pesado
 
 ### Secretaria / Admin
 

@@ -197,10 +197,10 @@ function ScopedOperacoesPainelHub({ escolaId, operationalSnapshot, charts, acade
           <AcaoRapidaCard
             dashboardCompact={compactDashboard}
             icon={<TrendingUp className="h-5 w-5" />}
-            label="Inadimplência"
+            label="Cobranças"
             needsAttention={compactDashboard && operationalSnapshot?.mensalidadesStatusDisponivel !== false && (operationalSnapshot?.mensalidadesInadimplentes ?? 0) > 0}
-            sublabel="Radar de cobranças"
-            href={buildPortalHref(escolaParam, "/operacoes/radar")}
+            sublabel="Alunos em atraso"
+            href={buildPortalHref(escolaParam, "/operacoes/financeiro/cobrancas")}
           />
           <AcaoRapidaCard
             dashboardCompact={compactDashboard}

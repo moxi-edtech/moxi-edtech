@@ -82,7 +82,7 @@ export async function GET(request: Request) {
     // `internal.mv_financeiro_inadimplencia_top`, com índice único
     // (escola_id, aluno_id) e refresh por cron a cada 10 minutos. Lê-la é
     // deliberadamente mais barato do que somar mensalidades vencidas a cada
-    // tecla — e é o que o Radar Financeiro já usa, pelo que os dois mostram o
+    // tecla — e é o que os painéis de dívida já usam, pelo que os dois mostram o
     // mesmo número.
     //
     // Como a MV só contém linhas de quem TEM dívida, um aluno ausente está

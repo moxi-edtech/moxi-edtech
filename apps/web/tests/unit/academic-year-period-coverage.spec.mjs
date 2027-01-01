@@ -32,7 +32,7 @@ test("legacy timetable version GET cannot create a draft in an archived or plann
   assert.match(route, /"HISTORICAL_READ"/);
 });
 
-for (const type of ["resumo", "propinas"]) {
+for (const type of ["resumo", "escolar/full"]) {
   test("financial " + type + " rejects unknown and conflicting years without using the civil year", () => {
     const route = src("app/api/financeiro/relatorios/" + type + "/route.ts");
     assert.match(route, /ACADEMIC_YEAR_NOT_FOUND/);

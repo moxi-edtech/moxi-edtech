@@ -58,7 +58,7 @@ test("secretaria prioriza cobranças sem duplicar indicadores", () => {
   const hub = source("components/layout/operacoes/OperacoesPainelHub.tsx");
   const overview = dashboard.slice(dashboard.indexOf('aria-labelledby="secretaria-resumo-title"'), dashboard.indexOf('aria-labelledby="secretaria-atendimento-title"'));
   assert.match(overview, /label="Propinas em atraso"/);
-  assert.match(overview, /label="Radar de cobranças"/);
+  assert.doesNotMatch(overview, /label="Radar de cobranças"/);
   assert.doesNotMatch(dashboard, /<OperacoesPainelHub\b/);
   assert.doesNotMatch(dashboard, /RadarOperacional|showSignature=\{false\}/);
   assert.doesNotMatch(cash, /Pagamentos parciais|showPartialPayments/);

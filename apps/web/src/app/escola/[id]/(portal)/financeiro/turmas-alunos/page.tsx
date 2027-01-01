@@ -6,7 +6,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Search, Eye, AlertCircle, 
   CheckCircle, Clock, ChevronDown, ChevronUp,
-  Download, Ban, MessageCircle, UsersRound, X, Loader2
+  Download, Ban, UsersRound
 } from 'lucide-react';
 import ModalExtratoAluno from './modal-extrato-aluno';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
@@ -14,7 +14,6 @@ import { buildFinancialWorkspaceHref } from '@/lib/navigation';
 import { formatTurmaDisplayName } from '@/utils/formatters';
 import { Button } from "@/components/ui/Button";
 import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
-import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 
 // --- Types & Interfaces ---
 interface Aluno {
@@ -97,17 +96,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const anoLetivoId = searchParams?.get('ano_letivo_id') ?? '';
-  const [canWrite, setCanWrite] = useState(false);
-  useEffect(() => {
-    setCanWrite(false);
-    const controller = new AbortController();
-    const q = new URLSearchParams({ escola_id: escolaParam, ano_letivo_id: anoLetivoId });
-    fetch(`/api/academic-context?${q}`, { cache: "no-store", signal: controller.signal })
-      .then(r => r.json()).then(j => { if (!controller.signal.aborted) setCanWrite(j?.ok && j.context?.mode === "CURRENT"); })
-      .catch(() => { if (!controller.signal.aborted) setCanWrite(false); });
-    return () => controller.abort();
-  }, [escolaParam, anoLetivoId]);
-  
+
   // --- States ---
   const [data, setData] = useState<{ turmas: Turma[], alunos: Aluno[] }>({ turmas: [], alunos: [] });
   const [loading, setLoading] = useState(true);
@@ -124,12 +113,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
   
   // Modal States
   const [modalExtrato, setModalExtrato] = useState<{ show: boolean, aluno: Aluno | null }>({ show: false, aluno: null });
-  const [modalCobranca, setModalCobranca] = useState(false);
-  const [whatsappStatus, setWhatsappStatus] = useState<'connected' | 'disconnected' | 'checking' | 'disabled'>('checking');
 
-  // Hooks
-  const { success, error, warning } = useToast();
-  const confirm = useConfirm();
   // --- Data Fetching ---
   useEffect(() => {
     if (!escolaParam) return;
@@ -162,31 +146,6 @@ const TurmasAlunosFinanceiro: React.FC = () => {
     };
     fetchData();
   }, [escolaParam, anoLetivoId, paymentRevision]);
-
-  useEffect(() => {
-    if (!escolaParam) return;
-    const fetchWhatsappStatus = async () => {
-      try {
-        const response = await fetch(`/api/escola/${escolaParam}/admin/comunicacao/whatsapp`, { cache: 'no-store' });
-        const res = await response.json();
-        if (res.ok && res.data) {
-          if (res.data.experimentalEnabled === false) {
-            setWhatsappStatus('disabled');
-          } else if (res.data.provider?.status === 'connected') {
-            setWhatsappStatus('connected');
-          } else {
-            setWhatsappStatus('disconnected');
-          }
-        } else {
-          setWhatsappStatus('disconnected');
-        }
-      } catch (err) {
-        console.error(err);
-        setWhatsappStatus('disconnected');
-      }
-    };
-    fetchWhatsappStatus();
-  }, [escolaParam]);
 
   // --- Logic Helpers ---
   const toggleTurma = (turmaId: string) => {
@@ -247,49 +206,6 @@ const TurmasAlunosFinanceiro: React.FC = () => {
     return { totalAlunos, totalAtrasadas, totalPendentes, totalPagas, totalDivida, taxaArrecadacao };
   }, [data.alunos]);
 
-  const handleCobrarWhatsApp = async (aluno: Aluno) => {
-    if (!canWrite) return;
-    if (aluno.valorEmDivida <= 0) {
-      warning("Aviso", "Este aluno não possui dívidas pendentes.");
-      return;
-    }
-
-    const ok = await confirm({
-      title: "Cobrança via WhatsApp",
-      message: `Deseja enviar um aviso de cobrança por WhatsApp ao encarregado de ${aluno.nome}?`,
-      confirmLabel: "Sim, Enviar",
-    });
-
-    if (!ok) return;
-
-    try {
-      const response = await fetch(`/api/escola/${escolaParam}/admin/comunicacao/whatsapp/bulk`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messageType: 'finance_charge',
-          ano_letivo_id: anoLetivoId || undefined,
-          title: 'Aviso de Mensalidade',
-          body: `Prezado responsável, gostaríamos de lembrar sobre a mensalidade pendente de ${aluno.nome} no valor de ${formatCurrency(aluno.valorEmDivida)}. Agradecemos a regularização.`,
-          filters: {
-            alunoIds: [aluno.id],
-          },
-          expectedCount: 1
-        })
-      });
-
-      const res = await response.json();
-      if (response.ok && res.ok !== false) {
-        success("Cobrança registada", res.data?.requiresApproval ? "Aguarda aprovação." : "Na fila de envio.");
-      } else {
-        error("Erro", res.error || "Não foi possível enviar a cobrança.");
-      }
-    } catch (err) {
-      console.error(err);
-      error("Erro", "Ocorreu uma falha no envio.");
-    }
-  };
-
   // --- Filtering ---
   const turmasProcessadas = useMemo(() => {
     const termo = busca.trim().toLowerCase();
@@ -348,12 +264,10 @@ const TurmasAlunosFinanceiro: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
         <h1 className="text-xl font-semibold tracking-tight text-foreground lg:text-2xl">Turmas e alunos</h1>
         <div className="flex flex-wrap items-center gap-2">
-          {whatsappStatus === 'disconnected' && <span className="text-xs text-muted-foreground">WhatsApp desligado</span>}
           <Button type="button" variant="outline" size="lg" onClick={() => window.print()}><Download /> Imprimir</Button>
           <Button asChild variant="outline" size="lg">
-            <Link href={buildFinancialWorkspaceHref(escolaParam, 'radar', pathname, anoLetivoId)}>Avisos de cobrança</Link>
+            <Link href={buildFinancialWorkspaceHref(escolaParam, 'cobrancas', pathname, anoLetivoId)}>Cobranças</Link>
           </Button>
-          <Button type="button" size="lg" disabled={!canWrite} onClick={() => setModalCobranca(true)}><MessageCircle /> Avisar em atraso</Button>
         </div>
       </div>
 
@@ -548,15 +462,6 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                               </td>
                               <td className="px-6 py-4 pr-8 text-right">
                                 <div className="flex items-center justify-end gap-2">
-                                  {/* Botão Cobrar WhatsApp: Verde (Sucesso) */}
-                                  <button 
-                                    title="Cobrar por WhatsApp"
-                                    disabled={!canWrite || aluno.valorEmDivida <= 0}
-                                    onClick={(e) => { e.stopPropagation(); void handleCobrarWhatsApp(aluno); }}
-                                    className="p-1.5 text-emerald-600 bg-emerald-50 hover:bg-emerald-600 hover:text-white disabled:opacity-40 rounded-lg transition-colors"
-                                  >
-                                    <MessageCircle className="w-4 h-4" />
-                                  </button>
                                   <button
                                     type="button"
                                     onClick={(e) => { e.stopPropagation(); void openExtrato(aluno); }}
@@ -613,183 +518,6 @@ const TurmasAlunosFinanceiro: React.FC = () => {
           onClose={() => { extractRequest.current++; setModalExtrato({ show: false, aluno: null }); }}
         />
       )}
-      {/* Modal de Cobrança em Massa */}
-      {modalCobranca && canWrite && (
-        <ModalBulkCobranca
-          escolaParam={escolaParam}
-          anoLetivoId={anoLetivoId}
-          turmas={data.turmas}
-          alunos={data.alunos}
-          onClose={() => setModalCobranca(false)}
-        />
-      )}
-    </div>
-  );
-};
-
-interface ModalBulkCobrancaProps {
-  escolaParam: string;
-  anoLetivoId: string;
-  turmas: Turma[];
-  alunos: Aluno[];
-  onClose: () => void;
-}
-
-const ModalBulkCobranca: React.FC<ModalBulkCobrancaProps> = ({ escolaParam, anoLetivoId, turmas, alunos, onClose }) => {
-  const [turmaId, setTurmaId] = useState<string>('todas');
-  const [grupo, setGrupo] = useState<'inadimplentes' | 'todos'>('inadimplentes');
-  const [mensagem, setMensagem] = useState(
-    "Prezado encarregado, lembramos que existem mensalidades em aberto referentes ao ano letivo em curso. Solicitamos a regularização das propinas na secretaria ou o envio do comprovativo via portal. Obrigado."
-  );
-  const [sending, setSending] = useState(false);
-  const { success, error, warning } = useToast();
-
-  // Calculate target recipients count
-  const targetAlunos = useMemo(() => {
-    return alunos.filter(a => {
-      // Filter by class
-      if (turmaId !== 'todas' && a.turmaId !== turmaId) return false;
-      // Filter by finance status
-      if (grupo === 'inadimplentes') return a.statusFinanceiro === 'atrasada';
-      return a.statusFinanceiro === 'atrasada' || a.statusFinanceiro === 'pendente';
-    });
-  }, [alunos, turmaId, grupo]);
-
-  const handleSend = async () => {
-    if (targetAlunos.length === 0) {
-      warning("Aviso", "Nenhum destinatário elegível encontrado para os filtros selecionados.");
-      return;
-    }
-
-    if (targetAlunos.length > 50) { warning("Limite por lote", "Seleccione até 50 destinatários por envio."); return; }
-    setSending(true);
-
-    try {
-      const response = await fetch(`/api/escola/${escolaParam}/admin/comunicacao/whatsapp/bulk`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messageType: 'finance_charge',
-          ano_letivo_id: anoLetivoId || undefined,
-            title: 'Lembrete de Propinas',
-            body: mensagem,
-            filters: {
-              alunoIds: targetAlunos.map(a => a.id),
-            },
-            expectedCount: targetAlunos.length
-          })
-        });
-
-        const res = await response.json();
-        if (response.ok && res.ok !== false) {
-          success("Cobranças registadas", `${res.data?.created ?? 0} avisos ${res.data?.requiresApproval ? "aguardam aprovação" : "na fila de envio"}.`);
-          onClose();
-        } else {
-          error("Erro", res.error || "Não foi possível enviar os avisos.");
-        }
-    } catch (err) {
-      console.error(err);
-      error("Erro", "Ocorreu uma falha na rede ou servidor.");
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 bg-klasse-dark/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl border border-border bg-card text-card-foreground shadow-2xl flex flex-col">
-        <div className="p-6 border-b border-border flex justify-between items-center bg-muted">
-          <div>
-            <h3 className="text-lg font-black text-foreground">Avisar encarregados</h3>
-          </div>
-          <button onClick={onClose} className="p-1 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground/80 transition-colors">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="p-6 space-y-4 overflow-y-auto max-h-[70vh]">
-          {/* Turmas */}
-          <div>
-            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1.5">Turma</label>
-            <select
-              value={turmaId}
-              onChange={(e) => setTurmaId(e.target.value)}
-              className="w-full rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground focus:ring-0 outline-none"
-            >
-              <option value="todas">Todas as turmas</option>
-              {turmas.map(t => (
-                <option key={t.id} value={t.id}>{formatTurmaDisplayName(t)}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Grupo Financeiro */}
-          <div>
-            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-2">Quem avisar</label>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setGrupo('inadimplentes')}
-                className={`py-2 px-3 rounded-lg border text-xs font-bold transition ${
-                  grupo === 'inadimplentes' ? 'border-rose-300 bg-rose-50/50 text-rose-700' : 'border-border text-foreground/80 hover:border-border'
-                }`}
-              >
-                Só em atraso
-              </button>
-              <button
-                type="button"
-                onClick={() => setGrupo('todos')}
-                className={`py-2 px-3 rounded-lg border text-xs font-bold transition ${
-                  grupo === 'todos' ? 'border-amber-300 bg-amber-50/50 text-amber-700' : 'border-border text-foreground/80 hover:border-border'
-                }`}
-              >
-                Todos por pagar
-              </button>
-            </div>
-          </div>
-
-          {/* Preview Count */}
-          <div className="p-3.5 bg-muted border border-border rounded-xl flex items-center justify-between">
-            <span className="text-xs text-muted-foreground font-medium">Vão receber</span>
-            <span className="px-2 py-0.5 bg-border text-foreground rounded text-xs font-black">
-              {targetAlunos.length} {targetAlunos.length === 1 ? "encarregado" : "encarregados"}
-            </span>
-          </div>
-
-          {/* Mensagem */}
-          <div>
-            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1.5">Mensagem</label>
-            <textarea
-              value={mensagem}
-              onChange={(e) => setMensagem(e.target.value)}
-              rows={4}
-              maxLength={1000}
-              placeholder="Escreva a mensagem de cobrança..."
-              className="w-full rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground focus:ring-0 outline-none resize-none"
-            />
-          </div>
-        </div>
-
-        <div className="p-6 border-t border-border flex justify-end gap-3 bg-muted">
-          <button
-            type="button"
-            disabled={sending}
-            onClick={onClose}
-            className="px-4 py-2 border border-border rounded-xl text-foreground/80 hover:bg-muted text-xs font-bold transition"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            disabled={sending || targetAlunos.length === 0}
-            onClick={handleSend}
-            className="px-4 py-2 bg-klasse-gold text-klasse-gold-900 rounded-xl hover:brightness-95 text-xs font-bold flex items-center gap-2 transition disabled:opacity-50"
-          >
-            {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-            Enviar
-          </button>
-        </div>
-      </div>
     </div>
   );
 };

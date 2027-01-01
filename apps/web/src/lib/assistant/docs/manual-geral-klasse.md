@@ -24,7 +24,7 @@ O sistema é estruturado em módulos especializados e interconectados:
 - **Gestão de Turmas e Salões**: Organização de turmas por ano letivo, turno (manhã, tarde, noite) e sala de aula.
 
 ### B. Gestão Financeira e Balcão
-- **Radar de Inadimplência**: Painel em tempo real para monitorização de mensalidades em atraso, propinas e propinas extracurriculares.
+- **Cobranças**: alunos com propinas em atraso, avisos aos encarregados, registo de contactos e recebimento.
 - **Balcão de Pagamentos (Omni Balcão)**: Emissão de faturas, recibos oficiais, liquidação de emolumentos e pagamentos via multicaixa/banco.
 - **Planos de Cobrança e Acordos**: Possibilidade de criar planos de regularização de dívidas flexíveis para encarregados.
 - **Relatórios Financeiros e DRE**: Visão consolidada de receitas operacionais, fluxo de caixa, pagamentos pendentes e reconciliação bancária.

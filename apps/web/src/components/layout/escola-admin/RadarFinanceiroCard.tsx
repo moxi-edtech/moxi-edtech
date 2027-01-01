@@ -108,7 +108,7 @@ const SEVERITY_CONFIG = {
 export default function RadarFinanceiroCard({ items, linkHref, isOperacoes, lastUpdated, available = true }: RadarFinanceiroCardProps) {
   const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
   const contextualLinkHref = isOperacoes
-    ? linkHref.replace("/financeiro/radar", "/operacoes/turmas-alunos")
+    ? linkHref.replace("/financeiro/cobrancas", "/operacoes/turmas-alunos")
     : linkHref;
   const totalAlunos = items.length;
   const totalEmRisco = items.reduce((acc, item) => acc + (item.valor_em_atraso || 0), 0);

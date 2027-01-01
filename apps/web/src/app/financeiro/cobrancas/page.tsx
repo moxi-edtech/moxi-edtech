@@ -21,7 +21,7 @@ export default async function CobrancasRedirectPage() {
   }
 
   if (escolaId) {
-    redirect(`/escola/${escolaId}/financeiro/radar`);
+    redirect(`/escola/${escolaId}/financeiro/cobrancas`);
   }
 
   redirect("/");

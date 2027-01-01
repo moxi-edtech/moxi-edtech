@@ -24,7 +24,7 @@ test("authorized surfaces derive a typed assist context by exact segments", () =
     ["operacoes/horarios/slots", "timetables"],
     ["operacoes/financeiro", "finance"],
     ["operacoes/financeiro/tabelas-mensalidade", "finance"],
-    ["operacoes/radar", "finance"],
+    ["operacoes/financeiro/cobrancas", "finance"],
     ["operacoes/alunos", "secretaria"],
     ["operacoes/admissoes", "secretaria"],
     ["operacoes/notas", "evaluation"],
