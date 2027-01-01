@@ -28,7 +28,7 @@ function servidor(opcoes = {}) {
   const estado = {
     mensalidades: meses.map(([mes, a, vencimento], i) => ({ id: uuid(100 + i), mes, ano: a, valor: 10000, pago: 0, vencimento, recibo_id: null })),
     pagamentos: [], porChave: new Map(), posts: [], pedidos: [], falharSaldo: false, saidasEnviadas: [],
-    fichas: [],
+    fichas: [], folhas: [], pagosSalario: new Map(),
     funcionarios: [
       { id: uuid(911), userId: uuid(912), nome: "Ana Professora", funcao: null, papel: "professor", entrada: "2024-09-01", saida: null, versao: 2, salario: { tipo: "hora", valor: 2500, desde: "2026-09-01" }, historico: [{ tipo: "hora", valor: 2500, desde: "2026-09-01" }, { tipo: "hora", valor: 2000, desde: "2024-09-01" }] },
       { id: null, userId: uuid(913), nome: "Carlos Secretário", funcao: null, papel: "secretaria", entrada: null, saida: null, versao: 0, salario: null, historico: [] },
@@ -154,6 +154,18 @@ function servidor(opcoes = {}) {
       const saida = estado.saidas.find((item) => item.id === p.split("/")[4]);
       saida.anulada = JSON.parse(req.postData()).motivo;
       return json({ ok: true });
+    }
+    if (p === "/api/financeiro/funcionarios/pagar") {
+      if (req.method() === "POST") {
+        const corpo = req.postDataJSON();
+        estado.folhas.push(corpo);
+        if (estado.folhas.length === 1) return json({ ok: false, error: "Não foi possível registar o pagamento. Tente novamente." }, 503);
+        for (const linha of corpo.linhas) estado.pagosSalario.set(linha.id, { valor: Number(linha.valor), horas: linha.horas ? Number(linha.horas) : null, dia: corpo.dia });
+        return json({ ok: true });
+      }
+      const linhas = [{ id: uuid(921), nome: "Ana Professora", funcao: null, papel: "professor", tipo: "hora", valor: 2500, horas: 42.5 }, { id: uuid(922), nome: "Bento Professor", funcao: null, papel: "professor", tipo: "hora", valor: 2000, horas: null }, { id: uuid(923), nome: "Carlos Secretário", funcao: null, papel: "secretaria", tipo: "mes", valor: 150000, horas: null }]
+        .map((linha) => ({ ...linha, pago: estado.pagosSalario.get(linha.id) ?? null }));
+      return json({ ok: true, gere: true, total: linhas.length, linhas });
     }
     if (p === "/api/financeiro/funcionarios") {
       if (req.method() === "POST") {
@@ -1328,6 +1340,37 @@ const cenarios = {
     await modal.getByRole("button", { name: "Cancelar" }).click();
     await modal.getByLabel("Procurar funcionário").fill("zito");
     await modal.getByText("Ana Professora").waitFor({ state: "detached" });
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+    await ui.fechar();
+  },
+
+  async "Painel: pagar os salários do mês"(v) {
+    const ui = await abrir("painel", v);
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: /^Salários/ }).click();
+    const modal = page.getByRole("dialog", { name: "Funcionários e salários" });
+    await modal.getByRole("button", { name: "Pagar salários" }).click();
+    await modal.getByRole("button", { name: /^Pagar 2 · 256.250,00 Kz$/ }).waitFor();
+    assert.equal(await modal.getByLabel("Pagar a Bento Professor").isChecked(), false, "sem horas não se paga");
+    await modal.getByLabel("Horas de Bento Professor").fill("10");
+    await modal.getByLabel("Valor para Carlos Secretário").fill("140000");
+    await modal.getByRole("button", { name: /^Pagar 3 · 266.250,00 Kz$/ }).waitFor();
+    await ui.foto("57-pagar-salarios");
+    await page.keyboard.press("Escape");
+    await modal.getByText("Há alterações por guardar.").waitFor();
+    await modal.getByRole("button", { name: "Continuar" }).click();
+    await modal.getByLabel("Pagar a Bento Professor").uncheck();
+    await modal.getByRole("button", { name: /^Pagar 2 · / }).click();
+    await modal.getByRole("alert").waitFor();
+    await modal.getByRole("button", { name: /^Pagar 2 · 246.250,00 Kz$/ }).click();
+    await modal.getByText("Pagamento registado. Está nas saídas do mês.").waitFor();
+    assert.deepEqual(srv.folhas[0], srv.folhas[1], "repetir é o mesmo pagamento");
+    assert.deepEqual(srv.folhas[1].linhas.map((linha) => [linha.valor, linha.horas]), [["106250", "42.5"], ["140000", null]]);
+    await modal.getByRole("button", { name: "Pagar salários" }).click();
+    await modal.getByText(/Já pago: 246.250,00 Kz/).waitFor();
+    assert.equal(await modal.getByText(/^Pago em/).count(), 2);
+    await ui.foto("58-salarios-pagos");
     await page.keyboard.press("Escape");
     await modal.waitFor({ state: "detached" });
     await ui.fechar();

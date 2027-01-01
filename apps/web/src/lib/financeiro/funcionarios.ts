@@ -59,3 +59,27 @@ export async function podeVerSalarios(supabase: SupabaseClient<any>, escolaId: s
   const { data, error } = await supabase.rpc("salarios_acesso", { p_escola_id: escolaId });
   return !error && (data === "gere" || data === "ver");
 }
+
+export const SALARIOS_POR_PAGINA = 50;
+/** `horas` é a sugestão do ponto dos professores; null quando não há registo ou o salário é mensal. */
+export type SalarioDoMes = {
+  id: string; nome: string; funcao: string | null; papel: string | null; tipo: "mes" | "hora" | null; valor: number | null;
+  horas: number | null; pago: { valor: number; horas: number | null; dia: string } | null;
+};
+export type FolhaDoMes = { gere: boolean; total: number; linhas: SalarioDoMes[] };
+
+const decimal = z.string().regex(/^\d{1,10}(\.\d{1,2})?$/).transform(Number).refine((valor) => valor > 0);
+export const pagamentoSchema = z.object({
+  escolaId: z.string().min(1),
+  pedido: z.string().uuid(),
+  mes: inicio,
+  dia,
+  metodo: z.enum(["cash", "transfer", "tpa", "mcx"]),
+  linhas: z.array(z.object({ id: z.string().uuid(), valor: decimal, horas: decimal.refine((horas) => horas <= 744).nullable() })).min(1).max(500),
+}).refine((pedido) => new Set(pedido.linhas.map((linha) => linha.id)).size === pedido.linhas.length);
+
+/** Em cêntimos. Null enquanto faltam as horas. */
+export const aPagar = (salario: Pick<SalarioDoMes, "tipo" | "valor">, horas: number | null) => {
+  const centimos = Math.round((salario.valor ?? 0) * 100 * (salario.tipo === "hora" ? horas ?? 0 : 1) + 1e-6);
+  return centimos > 0 ? centimos / 100 : null;
+};

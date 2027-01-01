@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject } from "react";
 import { Plus } from "lucide-react";
-import { CAMPO, dataCurta, erroDe, kz, lerResposta } from "@/components/financeiro/formulario";
+import { CAMPO, dataCurta, erroDe, kz, lerResposta, mesAPagar } from "@/components/financeiro/formulario";
+import { PagarSalarios } from "@/components/financeiro/PagarSalarios";
 import { Button } from "@/components/ui/Button";
 import { FILTROS_FUNCIONARIOS, funcaoDe, TIPOS_SALARIO, type FiltroFuncionarios, type Funcionario, type ListaFuncionarios, type Salario } from "@/lib/financeiro/funcionarios";
 import { nomeDoMes, ultimosMeses } from "@/lib/financeiro/propinas-mes";
@@ -20,6 +21,7 @@ export function Salarios({ escolaId, closeGuardRef }: { escolaId: string; closeG
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [ficha, setFicha] = useState<Funcionario | "nova" | null>(null);
+  const [aPagar, setAPagar] = useState(false);
   const leitura = useRef(0);
   const ultimaPagina = useRef(0);
 
@@ -45,6 +47,7 @@ export function Salarios({ escolaId, closeGuardRef }: { escolaId: string; closeG
     return () => { clearTimeout(espera); leitura.current++; };
   }, [carregar, pesquisa]);
 
+  if (aPagar) return <PagarSalarios escolaId={escolaId} closeGuardRef={closeGuardRef} onVoltar={() => setAPagar(false)} onPago={() => { setAPagar(false); setAviso("Pagamento registado. Está nas saídas do mês."); }} />;
   if (ficha) return (
     <Ficha escolaId={escolaId} pessoa={ficha === "nova" ? null : ficha} closeGuardRef={closeGuardRef} onCancelar={() => setFicha(null)}
       onGuardada={() => { setFicha(null); setAviso("Guardado."); void carregar(); }} />
@@ -57,7 +60,8 @@ export function Salarios({ escolaId, closeGuardRef }: { escolaId: string; closeG
         <select aria-label="Mostrar" value={filtro} onChange={(event) => { setAviso(null); setFiltro(event.target.value as FiltroFuncionarios); }} className={`${CAMPO} sm:w-56`}>
           {FILTROS_FUNCIONARIOS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select>
-        {dados?.gere && <Button type="button" tone="gold" onClick={() => { setAviso(null); setFicha("nova"); }}><Plus /> Novo funcionário</Button>}
+        {dados?.gere && <Button type="button" variant="outline" onClick={() => { setAviso(null); setFicha("nova"); }}><Plus /> Novo funcionário</Button>}
+        {dados && <Button type="button" tone="gold" onClick={() => { setAviso(null); setAPagar(true); }}>{dados.gere ? "Pagar salários" : "Salários pagos"}</Button>}
       </div>
 
       {aviso && <p role="status" className="rounded-xl bg-klasse-green/10 px-4 py-3 text-sm font-medium text-klasse-green dark:text-klasse-green-300">{aviso}</p>}
@@ -122,9 +126,9 @@ function Ficha({ escolaId, pessoa, closeGuardRef, onCancelar, onGuardada }: { es
   const emCurso = useRef(false);
   const mudou = (Object.keys(inicial) as (keyof typeof inicial)[]).some((campo) => campos[campo] !== inicial[campo]);
   const outroValor = campos.valor !== inicial.valor || campos.tipo !== inicial.tipo;
-  // Um aumento começa neste mês, salvo escolha. Mudar só o mês, ou um salário que ainda não começou, é corrigi-lo.
+  // O primeiro salário conta já para o mês que se vai pagar. Um aumento começa neste mês, salvo escolha. Mudar só o mês, ou um salário que ainda não começou, é corrigi-lo.
   const porComecar = inicial.desde > ultimosMeses()[0]!;
-  const desde = campos.desde !== inicial.desde || porComecar || (inicial.desde && !outroValor) ? campos.desde : ultimosMeses()[0]!;
+  const desde = campos.desde !== inicial.desde || porComecar || (inicial.desde && !outroValor) ? campos.desde : inicial.desde ? ultimosMeses()[0]! : mesAPagar(ultimosMeses());
   const corrige = inicial.desde && (porComecar || !outroValor) ? inicial.desde : null;
   const salarioMudou = outroValor || desde !== inicial.desde;
   const mudar = (campo: keyof typeof inicial) => (event: { target: { value: string } }) => { setCampos((antes) => ({ ...antes, [campo]: event.target.value })); setErro(null); };

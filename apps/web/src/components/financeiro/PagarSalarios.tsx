@@ -1,0 +1,145 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject } from "react";
+import { CAMPO, dataCurta, erroDe, hoje, kz, lerResposta, mesAPagar } from "@/components/financeiro/formulario";
+import { Button } from "@/components/ui/Button";
+import { aPagar, funcaoDe, SALARIOS_POR_PAGINA, type FolhaDoMes, type SalarioDoMes } from "@/lib/financeiro/funcionarios";
+import { nomeDoMes, ultimosMeses } from "@/lib/financeiro/propinas-mes";
+import { METODOS_SAIDA } from "@/lib/financeiro/saidas";
+
+type Guarda = MutableRefObject<(() => "busy" | "draft" | null) | null>;
+type Linha = SalarioDoMes & { escolhida: boolean; horasEscritas: string; aPagar: string };
+
+const numero = (texto: string) => /^\d{1,10}(\.\d{1,2})?$/.test(texto) && Number(texto) > 0 ? Number(texto) : null;
+const preparar = (pessoa: SalarioDoMes): Linha => {
+  const valor = aPagar(pessoa, pessoa.horas);
+  return { ...pessoa, escolhida: !pessoa.pago && valor !== null, horasEscritas: pessoa.horas ? String(pessoa.horas) : "", aPagar: valor === null ? "" : String(valor) };
+};
+const somar = (valores: number[]) => valores.reduce((total, valor) => total + Math.round(valor * 100), 0) / 100;
+
+/** Pagar os salários de um mês. Fica registado como uma só saída; anulá-la volta a deixá-los por pagar. */
+export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { escolaId: string; closeGuardRef?: Guarda; onVoltar: () => void; onPago: () => void }) {
+  const [meses] = useState(ultimosMeses);
+  const [mes, setMes] = useState(() => mesAPagar(meses));
+  const [dia, setDia] = useState(hoje);
+  const [metodo, setMetodo] = useState("transfer");
+  const [linhas, setLinhas] = useState<Linha[] | null>(null);
+  const [gere, setGere] = useState(false);
+  const [mexido, setMexido] = useState(false);
+  const [aGuardar, setAGuardar] = useState(false);
+  const [erro, setErro] = useState<{ texto: string; leitura: boolean } | null>(null);
+  const leitura = useRef(0);
+  const pedido = useRef<string | null>(null);
+  const emCurso = useRef(false);
+
+  const carregar = useCallback(async () => {
+    const vez = ++leitura.current;
+    setLinhas(null);
+    setErro(null);
+    setMexido(false);
+    pedido.current = null;
+    try {
+      const todas = new Map<string, SalarioDoMes>();
+      for (let pagina = 0; ; pagina++) {
+        const folha = await lerResposta(await fetch(`/api/financeiro/funcionarios/pagar?${new URLSearchParams({ escolaId, mes, pagina: String(pagina) })}`, { cache: "no-store" }), "Não foi possível carregar os salários.") as FolhaDoMes;
+        if (vez !== leitura.current) return;
+        for (const pessoa of folha.linhas) todas.set(pessoa.id, pessoa);
+        if (folha.linhas.length < SALARIOS_POR_PAGINA || (pagina + 1) * SALARIOS_POR_PAGINA >= folha.total) { setGere(folha.gere); break; }
+      }
+      setLinhas([...todas.values()].map(preparar));
+    } catch (falha) {
+      if (vez === leitura.current) setErro({ texto: erroDe(falha, "Não foi possível carregar os salários."), leitura: true });
+    }
+  }, [escolaId, mes]);
+
+  useEffect(() => {
+    void carregar();
+    return () => { leitura.current++; };
+  }, [carregar]);
+
+  useEffect(() => {
+    if (!closeGuardRef) return;
+    closeGuardRef.current = () => aGuardar ? "busy" : mexido ? "draft" : null;
+    return () => { closeGuardRef.current = null; };
+  }, [aGuardar, closeGuardRef, mexido]);
+
+  const mudou = () => { pedido.current = null; setErro(null); setMexido(true); };
+  const mudar = (id: string, novo: (linha: Linha) => Partial<Linha>) => { mudou(); setLinhas((antes) => antes?.map((linha) => linha.id === id ? { ...linha, ...novo(linha) } : linha) ?? null); };
+  const mudarHoras = (id: string, texto: string) => mudar(id, (linha) => {
+    const valor = aPagar(linha, numero(texto));
+    return { horasEscritas: texto, aPagar: valor === null ? "" : String(valor), escolhida: valor !== null };
+  });
+
+  const porPagar = linhas?.filter((linha) => !linha.pago) ?? [];
+  const escolhidas = porPagar.filter((linha) => linha.escolhida);
+  const total = somar(escolhidas.map((linha) => numero(linha.aPagar) ?? 0));
+  const pago = somar((linhas ?? []).map((linha) => linha.pago?.valor ?? 0));
+
+  async function pagar(event: FormEvent) {
+    event.preventDefault();
+    if (emCurso.current || !escolhidas.length) return;
+    emCurso.current = true;
+    setAGuardar(true);
+    setErro(null);
+    try {
+      // Repetir o mesmo envio usa o mesmo número: nunca paga duas vezes.
+      pedido.current ??= crypto.randomUUID();
+      await lerResposta(await fetch("/api/financeiro/funcionarios/pagar", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ escolaId, pedido: pedido.current, mes, dia, metodo, linhas: escolhidas.map((linha) => ({ id: linha.id, valor: linha.aPagar, horas: linha.tipo === "hora" ? linha.horasEscritas : null })) }),
+      }), "Não foi possível registar o pagamento. Tente novamente.");
+      onPago();
+    } catch (falha) {
+      setErro({ texto: erroDe(falha, "Não foi possível registar o pagamento. Tente novamente."), leitura: false });
+    } finally {
+      emCurso.current = false;
+      setAGuardar(false);
+    }
+  }
+
+  return (
+    <form onSubmit={pagar} aria-label="Pagar salários" aria-busy={aGuardar} className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <select aria-label="Mês dos salários" value={mes} disabled={aGuardar} onChange={(event) => setMes(event.target.value)} className={`${CAMPO} sm:w-56`}>
+          {meses.map((item) => <option key={item} value={item}>{nomeDoMes(item)}</option>)}
+        </select>
+        <Button type="button" variant="outline" disabled={aGuardar} onClick={onVoltar}>Ver funcionários</Button>
+      </div>
+
+      {erro && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm text-destructive">{erro.texto}{erro.leitura && <Button type="button" variant="outline" onClick={() => void carregar()}>Tentar novamente</Button>}</div>}
+      {!linhas && !erro && <div role="status" className="h-64 rounded-xl bg-muted motion-safe:animate-pulse"><span className="sr-only">A carregar…</span></div>}
+      {linhas?.length === 0 && <p className="rounded-xl border border-border px-5 py-10 text-center text-sm text-muted-foreground">Ninguém com salário definido neste mês.</p>}
+
+      {linhas && linhas.length > 0 && <>
+        <ul aria-label="Salários do mês" className="divide-y divide-border rounded-xl border border-border bg-card">
+          {linhas.map((linha) => (
+            <li key={linha.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+              {gere && !linha.pago && <input type="checkbox" aria-label={`Pagar a ${linha.nome}`} checked={linha.escolhida} disabled={aGuardar} onChange={(event) => { const { checked } = event.target; mudar(linha.id, () => ({ escolhida: checked })); }} className="h-5 w-5 shrink-0 accent-klasse-green" />}
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="break-words text-sm font-medium text-foreground">{linha.nome}</p>
+                <p className="text-xs text-muted-foreground">{[funcaoDe(linha), linha.valor !== null && `${kz(linha.valor)} ${linha.tipo === "hora" ? "por hora" : "por mês"}`].filter(Boolean).join(" · ")}</p>
+              </div>
+              {linha.pago
+                ? <p className="text-right text-sm"><span className="block font-semibold tabular-nums text-foreground">{kz(linha.pago.valor)}</span><span className="text-xs text-klasse-green dark:text-klasse-green-300">Pago em {dataCurta(linha.pago.dia)}</span></p>
+                : gere && <>
+                  {linha.tipo === "hora" && <label className="flex items-center gap-2 text-sm text-muted-foreground">Horas<input type="number" inputMode="decimal" min="0.01" max="744" step="0.01" aria-label={`Horas de ${linha.nome}`} required={linha.escolhida} value={linha.horasEscritas} disabled={aGuardar} onChange={(event) => mudarHoras(linha.id, event.target.value)} className={`${CAMPO} max-w-24`} /></label>}
+                  <label className="flex items-center gap-2 whitespace-nowrap text-sm text-muted-foreground">A pagar<input type="number" inputMode="decimal" min="0.01" max="9999999999.99" step="0.01" aria-label={`Valor para ${linha.nome}`} required={linha.escolhida} value={linha.aPagar} disabled={aGuardar} onChange={(event) => { const { value } = event.target; mudar(linha.id, () => ({ aPagar: value })); }} className={`${CAMPO} max-w-40`} /></label>
+                </>}
+              {!linha.pago && !gere && <span className="text-sm text-muted-foreground">Por pagar</span>}
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <p className="text-sm text-muted-foreground">{porPagar.length ? pago > 0 && `Já pago: ${kz(pago)}` : `Tudo pago: ${kz(pago)}`}</p>
+          {gere && porPagar.length > 0 && (
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="space-y-1.5 text-sm font-medium text-foreground">Pago com<select value={metodo} disabled={aGuardar} onChange={(event) => { mudou(); setMetodo(event.target.value); }} className={CAMPO}>{METODOS_SAIDA.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+              <label className="space-y-1.5 text-sm font-medium text-foreground">Data<input required type="date" min={`${meses[meses.length - 1]}-01`} max={hoje()} value={dia} disabled={aGuardar} onChange={(event) => { mudou(); setDia(event.target.value); }} className={CAMPO} /></label>
+              <Button type="submit" tone="gold" disabled={aGuardar || !escolhidas.length}>{aGuardar ? "A registar…" : escolhidas.length ? `Pagar ${escolhidas.length} · ${kz(total)}` : "Escolha quem pagar"}</Button>
+            </div>
+          )}
+        </div>
+      </>}
+    </form>
+  );
+}
