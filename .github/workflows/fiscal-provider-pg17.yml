@@ -13,6 +13,8 @@ on:
       - 'supabase/ops/candidates/fiscal_acquirer_selection_sandbox.sql'
       - 'supabase/ops/candidates/fiscal_acquirer_checkout_sandbox.sql'
       - 'supabase/ops/candidates/fiscal_provider_admin_sandbox.sql'
+      - 'supabase/ops/candidates/fiscal_provider_api_setup_v1.sql'
+      - 'apps/web/src/components/super-admin/health/FiscalApiConfiguration.tsx'
       - 'supabase/ops/candidates/fiscal_module_*_sandbox.sql'
       - 'supabase/ops/tests/fiscal_module_pg17_*'
       - 'supabase/ops/candidates/financeiro_venda_itens.sql'
@@ -120,6 +122,9 @@ jobs:
       - name: Super Admin sandbox control plane and concurrent replay
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_admin_assert.sql
 
+      - name: Credential setup, isolation and draft-only state
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_api_setup_assert.sql
+
       - name: Fiscal module on the published migrations (own disposable database)
         run: supabase/ops/tests/fiscal_module_pg17_run.sh
 
@@ -167,6 +172,7 @@ jobs:
         run: |
           cd apps/web
           node --test --import tsx \
+            tests/unit/fiscal-provider-api-configuration.spec.ts \
             tests/unit/fiscal-provider-foundation.spec.ts \
             tests/unit/fiscal-provider-plugs.spec.ts \
             tests/unit/fiscal-provider-worker.spec.ts \

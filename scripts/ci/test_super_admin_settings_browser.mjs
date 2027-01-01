@@ -18,6 +18,8 @@ try {
  const emptyModule={empresa_id:null,shared:false,fiscal_active:false,entitlement:null};
  const testCompany={...emptyFiscal,empresa_id:"empresa-beta",plugs:[{code:"mock",display_name:"Fornecedor de teste",state:"sandbox",installed:true,capabilities:["issue"]}],connections:[]};
  const profiles={"qa-alfa":[], "qa-beta":[]};
+ const metaConfigurations={};
+ const apiConfigurations={"qa-alfa":[], "qa-beta":[]};
  let profileReadFails=false;
  const policyEvents={"qa-alfa":null,"qa-beta":null};
  const testModule={...emptyModule,empresa_id:"empresa-beta",rules:[],services:[],worker_enabled:false,report:{ledger:{count:0,total:"0"},buckets:{},exceptions:[]},documents:[],pending_credits:[],history:[]};
@@ -36,7 +38,21 @@ try {
    else payload=offset==="25"?{ok:true,items:[laterSchool],nextOffset:null}:{ok:true,items:schools,nextOffset:25};
   }
   else if(url.pathname.endsWith("/update"))payload={ok:true};
-  else if(url.pathname.endsWith("/providers"))payload={ok:true};
+  else if(url.pathname.endsWith("/providers"))payload={ok:true,revision:"2027-01-01T00:00:00Z"};
+  else if(url.pathname.endsWith("/whatsapp-meta")){
+   const target=url.pathname.split("/").at(-2);
+   if(method==="POST"){
+    assert.equal(target,"qa-alfa");
+    assert.equal(body.token,"synthetic_test_token_123456789");
+    if(body.action==="test")payload={ok:true};
+    else{
+     assert.equal(body.revision,0);
+     const saved={accountId:body.accountId,phoneId:body.phoneId,revision:1,updatedAt:"2027-01-01T00:00:00Z"};
+     metaConfigurations[target]=saved;
+     payload={ok:true,data:saved};
+    }
+   }else payload={ok:true,data:{...(metaConfigurations[target]??{accountId:null,phoneId:null,revision:0,updatedAt:null}),keyReady:true}};
+  }
   else if(url.pathname.endsWith("/provisioning")){
    const school=body?.school||url.searchParams.get("school");if(method==="POST")schoolFlags[school]=body.flags;
    payload={ok:true,data:{school_id:school,modem_bound:true,flags:schoolFlags[school]}};
@@ -44,6 +60,17 @@ try {
    const school=body?.school||url.searchParams.get("school");
    if(body?.action==="event")policyEvents[school]=body.value.enabled;
    payload={ok:true,data:{school_id:school,modem_bound:true,daily_limit:null,events:[{key:"academic_notice",category:"academico",label:"Aviso académico",implemented:true,default_enabled:false,override:policyEvents[school]??null,enabled:policyEvents[school]??false}]}};
+  }
+  else if(url.pathname.endsWith("/fiscal/configuracao")){
+   const target=body?.escolaId??url.searchParams.get("escolaId");
+   if(method==="POST"){
+    assert.equal(target,"qa-beta");
+    assert.equal(body.apiKey,"disposable-browser-key");
+    assert.equal(body.revision,0);
+    const saved={provider:body.provider,baseUrl:body.baseUrl,companyReference:body.companyReference,revision:1,updatedAt:"2027-01-01T00:00:00Z"};
+    apiConfigurations[target]=[saved];
+    payload={ok:true,data:saved};
+   }else payload={ok:true,data:{binding:target==="qa-beta",shared:false,keyReady:true,providers:[{code:"exemplo",name:"Fornecedor API de teste"}],configurations:apiConfigurations[target]??[]}};
   }
   else if(url.pathname.endsWith("/fiscal/central")){
    if(method==="POST"){
@@ -138,6 +165,23 @@ try {
  const moduleReads=()=>calls.filter(c=>c.path.endsWith("/fiscal/modulo")&&c.method==="GET"&&c.school==="qa-beta").length;
  const centralReads=()=>calls.filter(c=>c.path.endsWith("/fiscal/central")&&c.method==="GET"&&c.school==="qa-beta").length;
  const beforeModule=moduleReads(),beforeCentral=centralReads();
+ const apiReads=()=>calls.filter(c=>c.path.endsWith("/fiscal/configuracao")&&c.method==="GET"&&c.school==="qa-beta").length;
+ await panel.getByRole("button",{name:"Configurar API",exact:true}).click();
+ await panel.getByLabel("Endereço da API",{exact:true}).fill("https://api.example.com/v1");
+ await panel.getByLabel("Identificador de empresa",{exact:true}).fill("empresa-beta");
+ await panel.getByLabel("Chave da API",{exact:true}).fill("disposable-browser-key");
+ await panel.getByLabel("Motivo",{exact:true}).fill("Configuração fictícia de API");
+ await page.getByRole("button",{name:"SMS",exact:true}).click();
+ await page.getByRole("button",{name:"Fiscal",exact:true}).click();
+ assert.equal(await panel.getByLabel("Identificador de empresa",{exact:true}).inputValue(),"empresa-beta");
+ const priorApiReads=apiReads();
+ await panel.getByRole("button",{name:"Guardar configuração",exact:true}).click();
+ await panel.getByText("Configuração guardada. O fiscal permanece desactivado.",{exact:true}).waitFor();
+ assert.equal(await panel.getByLabel("Chave da API",{exact:true}).count(),0);
+ assert.equal(apiReads(),priorApiReads,"API save should update only its local state");
+ assert.equal(apiConfigurations["qa-alfa"].length,0);
+ assert.equal(await fiscalNode.evaluate(el=>el.isConnected),true);
+
  await panel.getByRole("button",{name:"Adicionar ligação",exact:true}).click();
  await panel.getByLabel("Motivo",{exact:true}).fill("Ligação fictícia de teste");
  await panel.getByRole("button",{name:"Confirmar",exact:true}).click();
@@ -184,6 +228,17 @@ try {
  await panel.getByRole("button",{name:"Guardar",exact:true}).click();
  await panel.getByText("Configuração guardada.",{exact:true}).waitFor();
  assert.equal(calls.find(c=>c.path.endsWith("/qa-alfa/providers"))?.body.dailyLimit,25);
+ await panel.getByLabel("ID da conta WhatsApp").fill("123456789");
+ await panel.getByLabel("ID do número").fill("987654321");
+ await panel.getByLabel("Chave de acesso").fill("synthetic_test_token_123456789");
+ await panel.getByRole("button",{name:"Testar ligação",exact:true}).click();
+ await panel.getByText("Ligação verificada. Nenhuma mensagem enviada.",{exact:true}).waitFor();
+ await panel.getByLabel("Motivo da alteração").fill("Configuração fictícia de teste");
+ const metaNode=await panel.getByLabel("ID do número").elementHandle();
+ await panel.getByRole("button",{name:"Guardar configuração Meta",exact:true}).click();
+ await panel.getByText("Configuração guardada. Envio permanece inactivo.",{exact:true}).waitFor();
+ assert.equal(await panel.getByLabel("Chave de acesso").inputValue(),"");
+ assert.equal(await metaNode.evaluate(el=>el.isConnected),true);
  await page.getByRole("button",{name:"KLASSE AI",exact:true}).click();
  await panel.getByLabel("Limite diário",{exact:true}).fill("15");
  await panel.getByRole("button",{name:"Guardar",exact:true}).click();

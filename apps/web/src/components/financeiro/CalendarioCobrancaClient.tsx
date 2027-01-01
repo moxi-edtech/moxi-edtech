@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CalendarRange, Pencil, RefreshCw } from "lucide-react";
+import { InicioCobrancas } from "@/components/financeiro/InicioCobrancas";
 import { ModalShell } from "@/components/ui/ModalShell";
 
 type Turma = { id:string; nome:string; dataInicio:string; dataFim:string; isClasseExame:boolean; months:string[] };
@@ -20,6 +21,8 @@ export default function CalendarioCobrancaClient({ escolaId, sessionId }: { esco
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [reload,setReload]=useState(0);
+  const [inicioAberto,setInicioAberto]=useState(false);
+  const guardaInicio=useRef<(()=>"busy"|"draft"|null)|null>(null);
   const [filter,setFilter]=useState("");
   const [edit,setEdit]=useState<{turma:Turma;inicio:string;fim:string}|null>(null);
   const [busy,setBusy]=useState(false);
@@ -57,7 +60,7 @@ export default function CalendarioCobrancaClient({ escolaId, sessionId }: { esco
   return <section className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 font-semibold"><CalendarRange size={20}/> Calendário de cobrança</h2><p className="text-xs text-muted-foreground">Competências previstas por turma, conforme o calendário académico e as excepções de exame.</p></div><button type="button" className={control+" inline-flex items-center gap-2"} onClick={()=>setReload(n=>n+1)} disabled={loading||busy}><RefreshCw size={16}/> Actualizar</button></div>
     {loading&&!year?<p role="status">A carregar calendário…</p>:error?<p role="alert" className="text-red-600">{error}</p>:<>
-      {year&&<div className="rounded-xl border border-border bg-card p-4"><p className="font-semibold">Período lectivo</p><p className="mt-1">{dateLabel(year.data_inicio)} – {dateLabel(year.data_fim)}</p></div>}
+      {year&&<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4"><div><p className="font-semibold">Período lectivo</p><p className="mt-1">{dateLabel(year.data_inicio)} – {dateLabel(year.data_fim)}</p></div>{year.ativo&&<button type="button" aria-haspopup="dialog" className={control+" inline-flex items-center gap-2"} onClick={()=>setInicioAberto(true)}><Pencil size={16}/> Início das cobranças</button>}</div>}
       <input aria-label="Pesquisar turma" placeholder="Pesquisar turma" className={control+" w-full"} value={filter} onChange={e=>setFilter(e.target.value)}/>
       {rows.filter(t=>t.nome.toLocaleLowerCase().includes(filter.toLocaleLowerCase())).map(t=><div key={t.id} className="rounded-xl border border-border bg-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold">{t.nome}</p><p className="text-xs text-muted-foreground">{t.isClasseExame?"Classe de exame":"Classe regular"} · {t.months.length} mensalidades previstas</p></div>{t.isClasseExame&&year?.ativo&&<button type="button" className={control+" inline-flex items-center gap-2"} onClick={()=>{setEditError("");setEdit({turma:t,inicio:t.dataInicio,fim:t.dataFim});}}><Pencil size={16}/> Ajustar período</button>}</div>
@@ -66,6 +69,7 @@ export default function CalendarioCobrancaClient({ escolaId, sessionId }: { esco
       </div>)}
       {!rows.length&&<p>Nenhuma turma activa neste ano.</p>}
     </>}
+    <ModalShell open={inicioAberto} title="Início das cobranças" onClose={()=>{if(guardaInicio.current?.()!=="busy")setInicioAberto(false);}}><InicioCobrancas escolaId={escolaId} closeGuardRef={guardaInicio}/></ModalShell>
     <ModalShell open={!!edit} title="Ajustar período de cobrança" onClose={()=>{if(!busy)setEdit(null);}} mobileFullscreen footer={<button type="button" disabled={busy||!edit||!year?.ativo} className="rounded-xl bg-amber px-4 py-2 text-sm font-semibold text-amber-900 disabled:opacity-50" onClick={save}>{busy?"A guardar…":"Guardar período"}</button>}>
       {edit&&<div className="space-y-4"><p className="font-semibold">{edit.turma.nome}</p><label className="block space-y-1">Início<input type="date" className={control+" block w-full"} value={edit.inicio} min={year?.data_inicio} max={year?.data_fim} onChange={e=>setEdit({...edit,inicio:e.target.value})} disabled={busy}/></label><label className="block space-y-1">Fim<input type="date" className={control+" block w-full"} value={edit.fim} min={year?.data_fim} onChange={e=>setEdit({...edit,fim:e.target.value})} disabled={busy}/></label><p className="text-xs text-muted-foreground">Alterar o período não gera novas propinas automaticamente.</p>{editError&&<p role="alert" className="text-red-600">{editError}</p>}</div>}
     </ModalShell>

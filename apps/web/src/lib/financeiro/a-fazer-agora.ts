@@ -5,7 +5,7 @@ import type { EcraFinanceiro } from "@/lib/financeiro/ecras-modais";
 export type PendenciasCaixa = { porCorrigir: string[]; porAprovar: string[]; porFechar: string[] };
 
 export type TarefaFinanceira = {
-  chave: "corrigir-caixa" | "fechar-anterior" | "validar" | "conciliar" | "aprovar-fechos" | "fechar-hoje" | "cobrar";
+  chave: "corrigir-caixa" | "fechar-anterior" | "validar" | "conciliar" | "aprovar-fechos" | "fechar-hoje" | "cobrar" | "inicio-cobrancas";
   titulo: string;
   accao: string;
   ecra: EcraFinanceiro;
@@ -20,6 +20,8 @@ type Leituras = {
   porValidar: number | null;
   porConciliar: number | null;
   divida: { total: number; alunos: number } | null;
+  /** A escola tem propinas em atraso, mas nunca recebeu nenhuma nem disse quando começa a cobrar. */
+  inicioPorDefinir?: boolean;
 };
 
 const dia = (data: string) => `${data.slice(8, 10)}/${data.slice(5, 7)}`;
@@ -30,7 +32,7 @@ const conta = (n: number, um: string, varios: string) => `${n.toLocaleString("pt
  * outras pessoas esperam, o fecho do dia e por fim as cobranças.
  * `completo: false` = alguma leitura falhou; nunca se diz que está tudo em dia.
  */
-export function aFazerAgora({ hoje, caixa, porValidar, porConciliar, divida }: Leituras): AFazerAgora {
+export function aFazerAgora({ hoje, caixa, porValidar, porConciliar, divida, inicioPorDefinir = false }: Leituras): AFazerAgora {
   const tarefas: TarefaFinanceira[] = [];
   const fecho = (chave: TarefaFinanceira["chave"], titulo: string, accao: string, foco: string) => tarefas.push({ chave, titulo, accao, ecra: "fecho-diario", foco });
 
@@ -44,7 +46,9 @@ export function aFazerAgora({ hoje, caixa, porValidar, porConciliar, divida }: L
   if (porConciliar) tarefas.push({ chave: "conciliar", titulo: conta(porConciliar, "movimento do banco por conciliar", "movimentos do banco por conciliar"), accao: "Conciliar", ecra: "conciliacao" });
   if (caixa?.porAprovar.length) fecho("aprovar-fechos", conta(caixa.porAprovar.length, "fecho por aprovar", "fechos por aprovar"), "Aprovar", "pendencias");
   if (caixa?.porFechar.includes(hoje)) fecho("fechar-hoje", "Caixa de hoje por fechar", "Fechar", hoje);
-  if (divida?.alunos) tarefas.push({ chave: "cobrar", titulo: `${conta(divida.alunos, "aluno em atraso", "alunos em atraso")} · ${formatKwanza(divida.total)}`, accao: "Cobrar", ecra: "cobrancas" });
+  // Enquanto não se sabe quando a cobrança começa, ninguém está realmente em atraso.
+  if (inicioPorDefinir) tarefas.unshift({ chave: "inicio-cobrancas", titulo: "Definir quando começam as cobranças", accao: "Definir", ecra: "inicio-cobrancas" });
+  else if (divida?.alunos) tarefas.push({ chave: "cobrar", titulo: `${conta(divida.alunos, "aluno em atraso", "alunos em atraso")} · ${formatKwanza(divida.total)}`, accao: "Cobrar", ecra: "cobrancas" });
 
   return { tarefas, completo: caixa !== null && porValidar !== null && porConciliar !== null && divida !== null };
 }

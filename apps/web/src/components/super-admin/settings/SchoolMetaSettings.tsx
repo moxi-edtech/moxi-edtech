@@ -63,7 +63,7 @@ export function SchoolMetaSettings({school}:{school:string}){
       </fieldset>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={busy||!valid} onClick={()=>void submit(true)}>Testar ligação</Button>
-        <Button disabled={busy||!valid||!saved.keyReady||reason.trim().length<10} onClick={()=>void submit(false)}>{busy?"A processar…":"Guardar"}</Button>
+        <Button aria-label="Guardar configuração Meta" disabled={busy||!valid||!saved.keyReady||reason.trim().length<10} onClick={()=>void submit(false)}>{busy?"A processar…":"Guardar"}</Button>
       </div>
     </>}
   </section>;
