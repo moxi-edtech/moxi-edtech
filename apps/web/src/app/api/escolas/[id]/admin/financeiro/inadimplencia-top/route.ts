@@ -1,5 +1,7 @@
 // @kf2 allow-scan
 import { NextResponse } from "next/server";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_RELATORIOS_FINANCEIROS_ROLE_GROUP } from "@/lib/roles";
 import { readInadimplenciaTop } from "@/lib/server/dashboard-reads";
 import { z } from "zod";
 import { supabaseServer } from "@/lib/supabaseServer";
@@ -36,6 +38,13 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (!resolvedEscolaId) {
       return NextResponse.json({ ok: false, error: "Sem permissão" }, { status: 403 });
     }
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase,
+      escolaId: resolvedEscolaId,
+      roles: [...K12_RELATORIOS_FINANCEIROS_ROLE_GROUP],
+    });
+    if (roleError) return roleError;
 
     const { searchParams } = new URL(request.url);
     const parsed = querySchema.safeParse({
