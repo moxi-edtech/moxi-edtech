@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fichaSchema, funcaoDe, podeVerSalarios } from "../../src/lib/financeiro/funcionarios";
+import { aPagar, fichaSchema, funcaoDe, pagamentoSchema, podeVerSalarios } from "../../src/lib/financeiro/funcionarios";
 import { ecraDoLink } from "../../src/lib/financeiro/ecras-modais";
 
 const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
@@ -36,7 +36,7 @@ test("os salários só saem pelas funções e nunca entram na auditoria", () => 
   assert.match(sql, /REVOKE ALL ON public\.escola_funcionarios,public\.escola_funcionario_salarios FROM PUBLIC,anon,authenticated,service_role/);
   assert.doesNotMatch(sql, /GRANT (SELECT|INSERT|UPDATE|DELETE|ALL)/);
   for (const linha of sql.split("\n").filter((item) => item.includes("audit_logs"))) assert.match(linha, /'\{\}'::jsonb\)/);
-  for (const rota of ["route.ts"]) {
+  for (const rota of ["route.ts", "pagar/route.ts"]) {
     const codigo = src(`app/api/financeiro/funcionarios/${rota}`);
     assert.match(codigo, /expedienteAccess\(/);
     assert.match(codigo, /no-store/);
@@ -52,4 +52,27 @@ test("o Financeiro tem acesso por padrão; a Secretaria não", () => {
   const gere = /IN \(([^)]+)\) THEN 'gere'/.exec(sql)![1]!;
   assert.match(gere, /'financeiro','secretaria_financeiro','admin_financeiro'/);
   assert.doesNotMatch(gere, /'secretaria'|'professor'/);
+});
+
+test("o valor a pagar é exacto e espera pelas horas", () => {
+  assert.equal(aPagar({ tipo: "mes", valor: 80000.5 }, null), 80000.5);
+  assert.equal(aPagar({ tipo: "hora", valor: 2500 }, 42.5), 106250);
+  assert.equal(aPagar({ tipo: "hora", valor: 0.1 }, 3), 0.3);
+  assert.equal(aPagar({ tipo: "hora", valor: 2500 }, null), null);
+});
+
+test("um pagamento tem pessoas distintas e valores reais", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const pedido = { escolaId: "e", pedido: id, mes: "2026-12", dia: "2026-12-30", metodo: "transfer", linhas: [{ id, valor: "1000.50", horas: null }] };
+  assert.equal(pagamentoSchema.parse(pedido).mes, "2026-12-01");
+  for (const linhas of [[], [pedido.linhas[0], pedido.linhas[0]], [{ id, valor: "0", horas: null }], [{ id, valor: "10", horas: "745" }], [{ id, valor: "10", horas: "0" }]])
+    assert.equal(pagamentoSchema.safeParse({ ...pedido, linhas }).success, false, JSON.stringify(linhas));
+});
+
+test("pagar salários cria uma saída pelo escritor das saídas, sem valores na auditoria", () => {
+  const pagar = readFileSync(new URL("../../../../supabase/migrations/20280326000873_pagar_salarios.sql", import.meta.url), "utf8");
+  assert.match(pagar, /s:=public\.financeiro_saida_registar\(/);
+  assert.equal(pagar.match(/INSERT INTO public\.financeiro_saidas/g)?.length, 1, "só dentro de financeiro_saida_registar");
+  for (const linha of pagar.split("\n").filter((item) => item.includes("INSERT INTO public.audit_logs"))) assert.doesNotMatch(linha, /s\.valor|motivo/);
+  assert.match(pagar, /REVOKE ALL ON public\.escola_salario_pagamentos FROM PUBLIC,anon,authenticated,service_role/);
 });
