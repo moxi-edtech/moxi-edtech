@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_RELATORIOS_FINANCEIROS_ROLE_GROUP } from "@/lib/roles";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { resolveAcademicYearContext } from "@/lib/academic-year/context";
 
@@ -59,6 +61,13 @@ export async function GET(request: Request) {
         { status: 403, headers: { "Cache-Control": "no-store" } }
       );
     }
+
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: supabase as any,
+      escolaId,
+      roles: [...K12_RELATORIOS_FINANCEIROS_ROLE_GROUP],
+    });
+    if (roleError) return roleError;
 
     const academicContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
