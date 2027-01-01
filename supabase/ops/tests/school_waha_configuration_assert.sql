@@ -41,3 +41,31 @@ begin
   exception when check_violation then null;
   end;
 end $$;
+
+create role service_role;
+insert into escolas values ('33333333-3333-4333-8333-333333333333');
+\i supabase/ops/candidates/school_whatsapp_meta_credentials_v1.sql
+set role authenticated;
+set test.super='yes';
+do $$
+declare a uuid:='22222222-2222-4222-8222-222222222222'; b uuid:='33333333-3333-4333-8333-333333333333'; r jsonb;
+ sealed text:='v1.AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+begin
+ r:=public.school_whatsapp_meta_write_v1(a,'123456789','987654321',sealed,0,'Configuração inicial');
+ if r->>'revision'<>'1' or r ? 'sealed_token' or r::text like '%AAAA%' then raise exception 'metadata mismatch'; end if;
+ r:=public.school_whatsapp_meta_read_v1(b);
+ if r->>'revision'<>'0' or r->>'accountId' is not null then raise exception 'unexpected other school configuration'; end if;
+ begin perform public.school_whatsapp_meta_write_v1(b,'123456789','987654321',sealed,0,'Configuração duplicada'); raise exception 'duplicate accepted'; exception when unique_violation then null; end;
+ begin perform public.school_whatsapp_meta_write_v1(a,'123456789','987654321',sealed,0,'Configuração repetida'); raise exception 'stale accepted'; exception when serialization_failure then null; end;
+ r:=public.school_whatsapp_meta_write_v1(a,'123456789','987654321',sealed,1,'Rotação de credencial');
+ if r->>'revision'<>'2' then raise exception 'revision mismatch'; end if;
+ begin perform sealed_token from public.school_whatsapp_meta_credentials where school_id=a; raise exception 'direct read accepted'; exception when insufficient_privilege then null; end;
+ perform set_config('test.super','no',true);
+ begin perform public.school_whatsapp_meta_read_v1(a); raise exception 'role allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.school_whatsapp_meta_write_v1(a,'123456789','987654321',sealed,2,'Alteração indevida'); raise exception 'role allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$begin
+ if (select count(*) from public.audit_logs where entity='school_whatsapp_meta_credentials')<>2 then raise exception 'audit count mismatch'; end if;
+ if (select count(*) from public.school_notification_providers where status<>'disabled')<>0 then raise exception 'unexpected activation'; end if;
+end$$;
