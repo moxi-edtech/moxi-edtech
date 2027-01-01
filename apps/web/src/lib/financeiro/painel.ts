@@ -50,31 +50,34 @@ async function readPendenciasCaixa(supabase: SupabaseClient<any>, escolaId: stri
   const access = await acesso;
   if (!access.ok) throw new Error("Sem acesso ao caixa");
   const podeDeclarar = access.canClose || (access.canApprove && !access.canConfigure);
-  const desde = new Date(Date.parse(`${dia}T00:00:00Z`) - DIAS_POR_FECHAR * 86_400_000).toISOString().slice(0, 10);
-  const ultimoRecebimento = (inicio: string, fim: string) => supabase.from("pagamentos").select("day_key")
-    .eq("escola_id", escolaId).gte("day_key", inicio).lte("day_key", fim).in("status", PAGAMENTOS_CONFIRMADOS)
-    .order("day_key", { ascending: false }).limit(1);
-  const ontem = new Date(Date.parse(`${dia}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-  const [abertos, recentes, config, anterior, deHoje] = await Promise.all([
+  const diaAntes = (dias: number) => new Date(Date.parse(`${dia}T00:00:00Z`) - dias * 86_400_000).toISOString().slice(0, 10);
+  const [abertos, recentes, config] = await Promise.all([
     supabase.from("fecho_caixa").select("day_key, status, declared_by, operador_id")
       .eq("escola_id", escolaId).in("status", ["declared", "rejected"]).order("day_key").limit(50),
     supabase.from("fecho_caixa").select("day_key")
-      .eq("escola_id", escolaId).gte("day_key", desde).lte("day_key", dia).order("day_key").limit(50),
+      .eq("escola_id", escolaId).gte("day_key", diaAntes(DIAS_POR_FECHAR)).lte("day_key", dia).order("day_key").limit(50),
     supabase.from("secretaria_expediente_config").select("close_time").eq("escola_id", escolaId).maybeSingle(),
-    ultimoRecebimento(desde, ontem),
-    ultimoRecebimento(dia, dia),
   ]);
-  for (const leitura of [abertos, recentes, config, anterior, deHoje]) if (leitura.error) throw leitura.error;
+  for (const leitura of [abertos, recentes, config]) if (leitura.error) throw leitura.error;
   const comFecho = new Set((recentes.data ?? []).map((item) => item.day_key));
   const agora = new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Luanda", hour: "2-digit", minute: "2-digit" }).format(new Date());
   const horaDeFechar = agora >= String(config.data?.close_time ?? HORA_DO_FECHO).slice(0, 5);
-  const porFechar = [...(anterior.data ?? []), ...(horaDeFechar ? deHoje.data ?? [] : [])].map((item) => item.day_key as string);
+  // Cada dia sem fecho é verificado: um dia já fechado nunca esconde outro mais antigo.
+  const semFecho = podeDeclarar
+    ? Array.from({ length: DIAS_POR_FECHAR + 1 }, (_, indice) => diaAntes(DIAS_POR_FECHAR - indice)).filter((item) => !comFecho.has(item) && (item !== dia || horaDeFechar))
+    : [];
+  const porFechar = (await Promise.all(semFecho.map(async (item) => {
+    const { data, error } = await supabase.from("pagamentos").select("id")
+      .eq("escola_id", escolaId).eq("day_key", item).in("status", PAGAMENTOS_CONFIRMADOS).order("id").limit(1);
+    if (error) throw error;
+    return data?.length ? item : null;
+  }))).filter((item): item is string => item !== null);
   return {
     porCorrigir: podeDeclarar ? (abertos.data ?? []).filter((item) => item.status === "rejected").map((item) => item.day_key) : [],
     porAprovar: access.canApprove
       ? (abertos.data ?? []).filter((item) => item.status === "declared" && (item.declared_by ?? item.operador_id) !== access.userId).map((item) => item.day_key)
       : [],
-    porFechar: podeDeclarar ? porFechar.filter((item) => !comFecho.has(item)) : [],
+    porFechar,
   };
 }
 

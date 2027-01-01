@@ -131,6 +131,13 @@ test("a fazer agora: uma lista ordenada, com um destino por tarefa", () => {
   for (const item of tarefas) assert.ok((ECRAS_FINANCEIROS as readonly string[]).includes(item.ecra));
 });
 
+test("a fazer agora: dias anteriores por fechar contam todos e começam pelo mais antigo", () => {
+  const { tarefas } = aFazerAgora({ hoje: "2026-10-15", porValidar: 0, porConciliar: 0, divida: { total: 0, alunos: 0 }, caixa: { porCorrigir: [], porAprovar: [], porFechar: ["2026-10-12", "2026-10-14"] } });
+  assert.deepEqual(tarefas.map((item) => [item.titulo, item.foco]), [["2 caixas por fechar, desde 12/10", "2026-10-12"]]);
+  // Os dias com fecho saem antes de procurar recebimentos, para não esconderem outros.
+  assert.match(painel, /!comFecho\.has\(item\)[\s\S]*?semFecho\.map/);
+});
+
 test("a fazer agora: leitura em falta nunca passa por tudo em dia", () => {
   const limpo = { hoje: "2026-10-15", porValidar: 0, porConciliar: 0, divida: { total: 0, alunos: 0 }, caixa: { porCorrigir: [], porAprovar: [], porFechar: [] } };
   assert.deepEqual(aFazerAgora(limpo), { tarefas: [], completo: true });
@@ -139,7 +146,7 @@ test("a fazer agora: leitura em falta nunca passa por tudo em dia", () => {
 });
 
 test("só se pede o fecho a quem o pode fazer e a aprovação a quem não o declarou", () => {
-  assert.match(painel, /porFechar: podeDeclarar \?/);
+  assert.match(painel, /const semFecho = podeDeclarar/);
   assert.match(painel, /\(item\.declared_by \?\? item\.operador_id\) !== access\.userId/);
 });
 

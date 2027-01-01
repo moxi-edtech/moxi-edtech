@@ -34,11 +34,12 @@ export function aFazerAgora({ hoje, caixa, porValidar, porConciliar, divida }: L
   const tarefas: TarefaFinanceira[] = [];
   const fecho = (chave: TarefaFinanceira["chave"], titulo: string, accao: string, foco: string) => tarefas.push({ chave, titulo, accao, ecra: "fecho-diario", foco });
 
-  for (const data of caixa?.porCorrigir.slice(0, 1) ?? []) {
-    const total = caixa!.porCorrigir.length;
-    fecho("corrigir-caixa", total === 1 ? `Caixa de ${dia(data)} por corrigir` : `${total} caixas por corrigir, desde ${dia(data)}`, "Corrigir", data);
-  }
-  for (const data of caixa?.porFechar.filter((item) => item < hoje) ?? []) fecho("fechar-anterior", `Caixa de ${dia(data)} por fechar`, "Fechar", data);
+  // Vários dias presos ocupam uma só linha; abre-se pelo mais antigo.
+  const caixas = (chave: TarefaFinanceira["chave"], dias: string[], oque: string, accao: string) => {
+    if (dias[0]) fecho(chave, dias.length === 1 ? `Caixa de ${dia(dias[0])} ${oque}` : `${dias.length} caixas ${oque}, desde ${dia(dias[0])}`, accao, dias[0]);
+  };
+  caixas("corrigir-caixa", caixa?.porCorrigir ?? [], "por corrigir", "Corrigir");
+  caixas("fechar-anterior", caixa?.porFechar.filter((item) => item < hoje) ?? [], "por fechar", "Fechar");
   if (porValidar) tarefas.push({ chave: "validar", titulo: conta(porValidar, "pagamento por validar", "pagamentos por validar"), accao: "Validar", ecra: "recebimentos" });
   if (porConciliar) tarefas.push({ chave: "conciliar", titulo: conta(porConciliar, "movimento do banco por conciliar", "movimentos do banco por conciliar"), accao: "Conciliar", ecra: "conciliacao" });
   if (caixa?.porAprovar.length) fecho("aprovar-fechos", conta(caixa.porAprovar.length, "fecho por aprovar", "fechos por aprovar"), "Aprovar", "pendencias");
