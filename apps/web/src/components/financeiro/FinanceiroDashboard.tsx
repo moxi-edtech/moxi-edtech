@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, BarChart3, CalendarRange, Layers, MessageCircle, Scale, TrendingUp, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, BarChart3, CalendarRange, Layers, MessageCircle, Scale, TrendingUp, UsersRound, Wallet } from "lucide-react";
 import { EstadoVitalBanner } from "@/components/layout/escola-admin/EstadoVitalBanner";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
@@ -41,7 +41,10 @@ export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
       <AFazerAgora dados={painel.agora} onAbrir={(tarefa) => modais?.abrir(tarefa.ecra, tarefa.foco)} />
 
       <section aria-labelledby="financeiro-receber" className="min-w-0 rounded-xl border border-border bg-card p-5 shadow-sm">
-        <h2 id="financeiro-receber" className="mb-4 text-base font-semibold text-foreground">Receber pagamento</h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 id="financeiro-receber" className="text-base font-semibold text-foreground">Receber pagamento</h2>
+          {painel.saidas?.podeRegistar && <Button type="button" variant="outline" aria-haspopup="dialog" onClick={() => modais?.abrir("saidas", "nova")}><ArrowUpRight /> Registar saída</Button>}
+        </div>
         <BuscaBalcaoRapido inline area="financeiro" userScope={userId} escolaId={escolaId} initialAction="payment" onSuccess={() => router.refresh()} />
       </section>
 
@@ -78,21 +81,23 @@ export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
       </div>
 
       <Bloco titulo="Resumo" nota={ano ? `Ano lectivo ${ano.ano}/${ano.ano + 1}` : undefined}>
-        <div className="operations-kpi-grid grid">
+        <div className={`grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 ${painel.saidas ? "lg:grid-cols-3 xl:grid-cols-5" : "xl:grid-cols-4"}`}>
           {caixaDia && caixaDia.total === null
             ? <OperationalMetricCard label="Caixa de hoje" value="Por declarar" icon={Wallet} {...abre("fecho-diario")} />
             : <OperationalMetricCard label="Recebido hoje" value={caixaDia ? formatKwanza(caixaDia.total) : null} icon={Wallet} />}
           <OperationalMetricCard label="Recebido no mês" value={painel.recebidoMes === null ? null : formatKwanza(painel.recebidoMes)} icon={TrendingUp} {...abre("recebido-no-mes")} />
+          {painel.saidas && <OperationalMetricCard label="Saídas do mês" value={painel.saidas.total === null ? null : formatKwanza(painel.saidas.total)} icon={ArrowUpRight} {...abre("saidas")} />}
           <OperationalMetricCard label="Propinas previstas no mês" value={painel.previstoMes === null ? null : formatKwanza(painel.previstoMes)} icon={CalendarRange} {...abre("relatorios/mensal-escolar")} />
           <OperationalMetricCard label="Em atraso" value={divida ? formatKwanza(divida.total) : null} icon={AlertTriangle} critical={(divida?.total ?? 0) > 0} />
         </div>
       </Bloco>
 
       <Bloco titulo="Ações rápidas">
-        <div className="operations-actions-grid grid">
+        <div className={painel.salarios ? "grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" : "operations-actions-grid grid"}>
           <ExpedienteDashboardCard escolaId={escolaId} portal="financeiro" />
           <AcaoRapidaCard dashboardCompact icon={<Scale />} label="Conciliação" {...abre("conciliacao")} />
           <AcaoRapidaCard dashboardCompact icon={<Layers />} label="Taxas e propinas" {...abre("tabelas-mensalidade")} />
+          {painel.salarios && <AcaoRapidaCard dashboardCompact icon={<UsersRound />} label="Salários" {...abre("salarios")} />}
           <AcaoRapidaCard dashboardCompact icon={<BarChart3 />} label="Relatórios" {...abre("relatorios")} />
         </div>
       </Bloco>

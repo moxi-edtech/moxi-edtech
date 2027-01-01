@@ -1,3 +1,5 @@
+import { SCHOOL_TIME_ZONE } from "@/lib/formatters";
+
 export type TurmaDoMes = {
   id: string | null;
   nome: string;
@@ -27,6 +29,12 @@ export function somarTurmas(turmas: TurmaDoMes[]): TotalDoMes {
 /** O mês actual; fora do ano lectivo, o último que já começou, ou o primeiro. */
 export function escolherMes(meses: string[], actual: string): string | null {
   return [...meses].reverse().find((mes) => mes <= actual) ?? meses[0] ?? null;
+}
+
+/** O mês actual e os onze anteriores, no fuso da escola. */
+export function ultimosMeses() {
+  const [ano, mes] = new Intl.DateTimeFormat("sv-SE", { timeZone: SCHOOL_TIME_ZONE, year: "numeric", month: "2-digit" }).format(new Date()).split("-").map(Number);
+  return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(ano!, mes! - 1 - i, 1)).toISOString().slice(0, 7));
 }
 
 /** "2026-12" → "Dezembro de 2026". */

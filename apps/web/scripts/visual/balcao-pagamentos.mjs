@@ -27,7 +27,13 @@ function servidor(opcoes = {}) {
   const meses = [[9, 2026, "2026-10-05"], [10, 2026, "2026-11-05"], [11, 2026, "2026-12-05"], [6, 2099, "2099-06-10"], [7, 2099, "2099-07-10"]];
   const estado = {
     mensalidades: meses.map(([mes, a, vencimento], i) => ({ id: uuid(100 + i), mes, ano: a, valor: 10000, pago: 0, vencimento, recibo_id: null })),
-    pagamentos: [], porChave: new Map(), posts: [], pedidos: [], falharSaldo: false, ...opcoes,
+    pagamentos: [], porChave: new Map(), posts: [], pedidos: [], falharSaldo: false, saidasEnviadas: [],
+    fichas: [], folhas: [], recibos: [], pagosSalario: new Map(),
+    funcionarios: [
+      { id: uuid(911), userId: uuid(912), nome: "Ana Professora", funcao: null, papel: "professor", entrada: "2024-09-01", saida: null, versao: 2, salario: { tipo: "hora", valor: 2500, desde: "2026-09-01" }, historico: [{ tipo: "hora", valor: 2500, desde: "2026-09-01" }, { tipo: "hora", valor: 2000, desde: "2024-09-01" }] },
+      { id: null, userId: uuid(913), nome: "Carlos Secretário", funcao: null, papel: "secretaria", entrada: null, saida: null, versao: 0, salario: null, historico: [] },
+    ],
+    saidas: [{ id: uuid(901), dia: new Date().toISOString().slice(0, 10), valor: 75000, motivo: "Conta da luz", metodo: "transfer", temRecibo: false, por: "Tesouraria", anulada: null }], ...opcoes,
   };
   const vencidas = () => estado.mensalidades.filter((m) => m.ano < 2099 && m.pago < m.valor);
   const financeiro = () => ({
@@ -100,7 +106,7 @@ function servidor(opcoes = {}) {
       m.pago = 0;
       return json({ ok: true });
     }
-    if (p.endsWith("/recibos")) return json({ ok: true, nextOffset: null, nextPaymentOffset: null,
+    if (p.endsWith("/recibos") && !p.endsWith("/funcionarios/recibos")) return json({ ok: true, nextOffset: null, nextPaymentOffset: null,
       recibos: estado.pagamentos.filter((x) => x.comRecibo).map((x, i) => ({ id: x.id, label: "Mensalidade", description: "Recibo sintético", amount: x.valor, number: i + 1, emittedAt: "2026-12-30T10:00:00Z" })),
       pagamentos: estado.pagamentos.filter((x) => x.status === "settled").map((x) => ({ id: x.id, registeredAt: "2026-12-30T10:00:00Z", amount: x.valor, kind: "mensalidade" })) });
     if (p.endsWith("/dossier")) {
@@ -137,6 +143,55 @@ function servidor(opcoes = {}) {
       return json({ ...contexto, items: [
         turma(11, "7.ª A", 7, aplicada ? "correction" : "current"), turma(12, "7.ª B", 7, "individual"), turma(13, "8.ª A", 8, "correction"), turma(14, "9.ª A", 9, "correction"), turma(15, "7.ª C", 7, "course_denied", "Outro Curso"),
       ] });
+    }
+    if (p === "/api/financeiro/saidas" && req.method() === "POST") {
+      estado.saidasEnviadas.push(req.postDataBuffer().toString("latin1"));
+      if (estado.saidasEnviadas.length === 1) return json({ ok: false, error: "Não foi possível registar a saída. Tente novamente." }, 503);
+      estado.saidas.unshift({ id: "00000000-0000-4000-8000-000000000903", dia: new Date().toISOString().slice(0, 10), valor: 5000, motivo: "Papel para a secretaria", metodo: "cash", temRecibo: true, por: "Tesouraria", anulada: null });
+      return json({ ok: true });
+    }
+    if (/^\/api\/financeiro\/saidas\/[^/]+\/anular$/.test(p)) {
+      const saida = estado.saidas.find((item) => item.id === p.split("/")[4]);
+      saida.anulada = JSON.parse(req.postData()).motivo;
+      return json({ ok: true });
+    }
+    if (p === "/api/financeiro/funcionarios/pagar") {
+      if (req.method() === "POST") {
+        const corpo = req.postDataJSON();
+        estado.folhas.push(corpo);
+        if (estado.folhas.length === 1) return json({ ok: false, error: "Não foi possível registar o pagamento. Tente novamente." }, 503);
+        for (const linha of corpo.linhas) estado.pagosSalario.set(linha.id, { valor: Number(linha.valor), horas: linha.horas ? Number(linha.horas) : null, dia: corpo.dia });
+        return json({ ok: true });
+      }
+      const linhas = [{ id: uuid(921), nome: "Ana Professora", funcao: null, papel: "professor", tipo: "hora", valor: 2500, horas: 42.5 }, { id: uuid(922), nome: "Bento Professor", funcao: null, papel: "professor", tipo: "hora", valor: 2000, horas: null }, { id: uuid(923), nome: "Carlos Secretário", funcao: null, papel: "secretaria", tipo: "mes", valor: 150000, horas: null, descontaInss: true, alimentacao: 1800, transporte: 1000 }]
+        .map((linha) => ({ descontaInss: false, alimentacao: null, transporte: null, dias: 22, anterior: null, ...linha, pago: estado.pagosSalario.get(linha.id) ?? null }));
+      return json({ ok: true, gere: true, total: linhas.length, linhas });
+    }
+    if (p === "/api/financeiro/funcionarios/recibos") {
+      estado.recibos.push(url.searchParams.get("id"));
+      if (estado.recibos.length === 1) return json({ ok: false, error: "Não foi possível preparar o recibo. Tente novamente." }, 503);
+      return route.fulfill({ status: 200, contentType: "application/pdf", body: "%PDF-1.7 sintético" });
+    }
+    if (p === "/api/financeiro/funcionarios") {
+      if (req.method() === "POST") {
+        const ficha = req.postDataJSON();
+        estado.fichas.push(ficha);
+        if (estado.fichas.length === 1) return json({ ok: false, error: "Não foi possível guardar. Tente novamente." }, 503);
+        const salario = ficha.salario && { ...ficha.salario, valor: Number(ficha.salario.valor), desde: `${ficha.salario.desde}-01` };
+        const antes = estado.funcionarios.find((item) => item.id === ficha.id || (ficha.userId && item.userId === ficha.userId));
+        const nova = { papel: null, historico: [], ...antes, ...ficha, nome: ficha.nome || antes.nome, funcao: ficha.funcao || null, versao: ficha.versao + 1, salario: salario ?? antes?.salario ?? null };
+        nova.historico = salario ? [salario, ...nova.historico] : nova.historico;
+        estado.funcionarios = [...estado.funcionarios.filter((item) => item !== antes), nova].sort((x, y) => x.nome.localeCompare(y.nome));
+        return json({ ok: true });
+      }
+      const q = new URL(req.url()).searchParams;
+      const linhas = estado.funcionarios.filter((item) => item.nome.toLowerCase().includes(q.get("q").toLowerCase()) && (q.get("filtro") === "por_definir" ? !item.salario : q.get("filtro") !== "sairam"));
+      return json({ ok: true, gere: true, encontrados: linhas.length, pessoas: estado.funcionarios.length, porDefinir: estado.funcionarios.filter((item) => !item.salario).length,
+        porHora: estado.funcionarios.filter((item) => item.salario?.tipo === "hora").length, porMes: estado.funcionarios.reduce((total, item) => total + (item.salario?.tipo === "mes" ? item.salario.valor : 0), 0), linhas });
+    }
+    if (p === "/api/financeiro/saidas") {
+      const saiu = estado.saidas.filter((item) => !item.anulada).reduce((total, item) => total + item.valor, 0);
+      return json({ ok: true, saidas: estado.saidas, haMais: false, saiu, quantidade: estado.saidas.length, entrou: 1250000, podeRegistar: true });
     }
     if (p === "/api/financeiro/relatorios/propinas-mes") {
       const mes = url.searchParams.get("mes") ?? "2026-12";
@@ -1207,6 +1262,142 @@ const cenarios = {
     assert.ok(await page.evaluate(() => Math.abs((window.__caixa?.scrollTop ?? 0) - window.__topo) < 120), "mantém a posição");
     assert.equal(await taxas.getByLabel("Pesquisar curso ou classe").inputValue(), "8.ª");
     await ui.foto("45-preco-guardado");
+    await ui.fechar();
+  },
+
+  async "Painel: registar e anular uma saída de dinheiro"(v) {
+    const ui = await abrir("painel", v);
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: "Registar saída" }).waitFor();
+    await ui.foto("49-painel-com-saidas");
+    await page.getByRole("button", { name: "Registar saída" }).click();
+    const modal = page.getByRole("dialog", { name: "Saídas" });
+    await modal.getByLabel("Valor (Kz)").fill("5000");
+    await modal.getByLabel("Motivo").fill("Papel para a secretaria");
+    await modal.getByLabel("Recibo").setInputFiles({ name: "recibo.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 recibo") });
+    await ui.foto("50-registar-saida");
+    await page.keyboard.press("Escape");
+    await modal.getByText("Há alterações por guardar.").waitFor();
+    await modal.getByRole("button", { name: "Continuar" }).click();
+    await modal.getByRole("button", { name: "Registar saída" }).click();
+    await modal.getByRole("alert").waitFor();
+    assert.equal(await modal.getByLabel("Valor (Kz)").inputValue(), "5000", "o erro não apaga o que foi escrito");
+    await modal.getByRole("button", { name: "Registar saída" }).click();
+    await modal.getByText("Saída registada.").waitFor();
+    const numero = (corpo) => /name="pedido"\r\n\r\n([0-9a-f-]{36})/.exec(corpo)[1];
+    assert.equal(numero(srv.saidasEnviadas[0]), numero(srv.saidasEnviadas[1]), "repetir é a mesma saída");
+    assert.match(srv.saidasEnviadas[1], /name="recibo"/);
+    await modal.getByText(/1.170.000,00 Kz/).waitFor();
+    await ui.foto("51-saidas-do-mes");
+    await modal.getByRole("button", { name: "Anular Conta da luz" }).click();
+    await modal.getByLabel("Motivo da anulação").fill("Lançada duas vezes");
+    await modal.getByRole("button", { name: "Anular saída" }).click();
+    await modal.getByText("Anulada: Lançada duas vezes").waitFor();
+    await modal.getByText(/1.245.000,00 Kz/).waitFor();
+    await ui.foto("52-saida-anulada");
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+    await ui.fechar();
+  },
+
+  async "Painel: funcionários e salários"(v) {
+    const ui = await abrir("painel", v);
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: /^Salários/ }).click();
+    const modal = page.getByRole("dialog", { name: "Funcionários e salários" });
+    await modal.getByText("Ana Professora").waitFor();
+    await modal.getByText("Mais 1 pago à hora").waitFor();
+    await ui.foto("53-salarios");
+    await modal.getByRole("button", { name: "Editar Carlos Secretário" }).click();
+    assert.equal(await modal.getByLabel("Nome").count(), 0, "o nome de quem tem conta não se escreve");
+    await modal.getByLabel("Salário (Kz)").fill("150000");
+    await modal.getByLabel("Alimentação por dia (Kz)").fill("1800");
+    assert.equal(await modal.getByLabel("Descontar 3% para a Segurança Social").isChecked(), true);
+    await page.keyboard.press("Escape");
+    await modal.getByText("Há alterações por guardar.").waitFor();
+    await modal.getByRole("button", { name: "Continuar" }).click();
+    await ui.foto("54-definir-salario");
+    await modal.getByRole("button", { name: "Guardar", exact: true }).click();
+    await modal.getByRole("alert").waitFor();
+    assert.equal(await modal.getByLabel("Salário (Kz)").inputValue(), "150000", "o erro não apaga o que foi escrito");
+    await modal.getByRole("button", { name: "Guardar", exact: true }).click();
+    await modal.getByText("Guardado.").waitFor();
+    assert.equal(srv.fichas[0].id, srv.fichas[1].id, "repetir é a mesma ficha");
+    assert.deepEqual([srv.fichas[1].alimentacao, srv.fichas[1].transporte, srv.fichas[1].descontaInss], ["1800", "", true]);
+    await modal.getByText(/150.000,00 Kz por mês/).waitFor();
+    await modal.getByRole("button", { name: "Novo funcionário" }).click();
+    await modal.getByLabel("Nome").fill("Zito Guarda");
+    await modal.getByLabel("Função").fill("Guarda");
+    await modal.getByRole("button", { name: "Guardar", exact: true }).click();
+    await modal.getByText("Zito Guarda").waitFor();
+    assert.equal(srv.fichas.at(-1).salario, null, "sem valor não há salário");
+    await modal.getByRole("button", { name: "Editar Ana Professora" }).click();
+    await modal.getByRole("list", { name: "Salários registados" }).waitFor();
+    await ui.foto("55-ficha-com-historico");
+    const inicio = modal.getByLabel("A partir de");
+    const mesActual = new Date().toISOString().slice(0, 7);
+    assert.equal(await inicio.inputValue(), "2026-09", "mostra quando o salário começou");
+    await modal.getByLabel("Salário (Kz)").fill("3000");
+    assert.equal(await inicio.inputValue(), mesActual, "um aumento começa neste mês");
+    await modal.getByLabel("Salário (Kz)").fill("2500");
+    await inicio.selectOption("2026-10");
+    await modal.getByRole("button", { name: "Guardar", exact: true }).click();
+    await modal.getByText("Guardado.").waitFor();
+    assert.deepEqual(srv.fichas.at(-1).salario, { tipo: "hora", valor: "2500", desde: "2026-10", corrige: "2026-09" }, "mudar só o mês corrige o início");
+    await modal.getByRole("button", { name: "Editar Ana Professora" }).click();
+    await modal.getByRole("button", { name: "Cancelar" }).click();
+    await modal.getByLabel("Procurar funcionário").fill("zito");
+    await modal.getByText("Ana Professora").waitFor({ state: "detached" });
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+    await ui.fechar();
+  },
+
+  async "Painel: pagar os salários do mês"(v) {
+    const ui = await abrir("painel", v);
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: /^Salários/ }).click();
+    const modal = page.getByRole("dialog", { name: "Funcionários e salários" });
+    await modal.getByRole("button", { name: "Pagar salários" }).click();
+    await modal.getByRole("button", { name: /^Pagar 2 · 311.502,00 Kz$/ }).waitFor();
+    assert.equal(await modal.getByLabel("Pagar a Bento Professor").isChecked(), false, "sem horas não se paga");
+    await modal.getByLabel("Horas de Bento Professor").fill("10");
+    await modal.getByLabel("Salário de Carlos Secretário").fill("140000");
+    await modal.getByLabel("Imposto de Carlos Secretário").fill("999999");
+    assert.equal(await modal.getByRole("button", { name: "Os descontos passam o salário" }).isDisabled(), true);
+    await modal.getByLabel("Imposto de Carlos Secretário").fill("5000");
+    assert.equal(await modal.getByLabel("Dias de Carlos Secretário").inputValue(), "22");
+    assert.equal(await modal.getByLabel("Dias de Ana Professora").count(), 0, "sem subsídio não se pedem dias");
+    await modal.getByRole("button", { name: /^Pagar 3 · 316.802,00 Kz$/ }).waitFor();
+    await ui.foto("57-pagar-salarios");
+    await page.keyboard.press("Escape");
+    await modal.getByText("Há alterações por guardar.").waitFor();
+    await modal.getByRole("button", { name: "Continuar" }).click();
+    await modal.getByLabel("Mês dos salários").selectOption({ index: 3 });
+    await modal.getByText("Há alterações por guardar.").first().waitFor();
+    assert.equal(await modal.getByLabel("Salário de Carlos Secretário").inputValue(), "140000", "mudar de mês não deita fora o que se escreveu");
+    await modal.getByRole("button", { name: "Continuar" }).first().click();
+    await modal.getByLabel("Horas de Bento Professor").fill("0");
+    assert.equal(await modal.getByLabel("Pagar a Bento Professor").isChecked(), false, "zero horas não se paga, nem impede os outros");
+    await modal.getByRole("button", { name: /^Pagar 2 · / }).click();
+    await modal.getByRole("alert").waitFor();
+    await modal.getByRole("button", { name: /^Pagar 2 · 296.802,00 Kz$/ }).click();
+    await modal.getByText("Pagamento registado. Está nas saídas do mês.").waitFor();
+    assert.deepEqual(srv.folhas[0], srv.folhas[1], "repetir é o mesmo pagamento");
+    assert.deepEqual(srv.folhas[1].linhas.map((linha) => [linha.valor, linha.horas, linha.salario, linha.dias, linha.imposto]), [["106250", "42.5", "106250", 0, ""], ["190552", null, "140000", 22, "5000"]]);
+    await modal.getByText(/Já pago: 296.802,00 Kz/).waitFor();
+    assert.equal(await modal.getByText(/^Pago em/).count(), 2);
+    await ui.foto("58-salarios-pagos");
+    await modal.getByRole("button", { name: "Recibo de Ana Professora" }).click();
+    await modal.getByText("Não foi possível preparar o recibo. Tente novamente.").waitFor();
+    for (const nome of ["Recibo de Ana Professora", "Todos os recibos"]) {
+      const [ficheiro] = await Promise.all([page.waitForEvent("download"), modal.getByRole("button", { name: nome }).click()]);
+      assert.match(ficheiro.suggestedFilename(), /^recibo-salario-\d{4}-\d{2}\.pdf$/);
+    }
+    assert.deepEqual(srv.recibos.map(Boolean), [true, true, false]);
+    assert.equal(await modal.getByRole("button", { name: "Recibo de Bento Professor" }).count(), 0, "só quem recebeu tem recibo");
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
     await ui.fechar();
   },
 

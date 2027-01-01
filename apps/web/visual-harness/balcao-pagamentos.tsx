@@ -31,7 +31,7 @@ const painel = {
   agora: aFazerAgora({ hoje: "2026-10-15", porValidar: pendente ? 3 : 0, porConciliar: pendente ? 12 : 0, divida: pendente ? { total: 380000, alunos: 9 } : { total: 0, alunos: 0 },
     caixa: { porCorrigir: [], porAprovar: [], porFechar: pendente ? ["2026-10-14", "2026-10-15"] : [] } }),
   ano: { id: "00000000-0000-4000-8000-000000000026", ano: 2026, activo: true }, estado: null,
-  caixaDia: { total: 45000, quantidade: 2 }, recebidoMes: 1250000, previstoMes: 900000,
+  caixaDia: { total: 45000, quantidade: 2 }, recebidoMes: 1250000, saidas: { total: 75000, podeRegistar: true }, salarios: true, previstoMes: 900000,
   divida: { total: 380000, alunos: 9 }, pagamentos: [], devedores: [],
   avisos: new URLSearchParams(window.location.search).has("avisos") ? [{
     id: "aviso-1", escola_id: escolaId, titulo: "Pagamento aguardando compensação", mensagem: null, lida: false, tipo: "candidatura_pagamento",

@@ -68,3 +68,14 @@ test("bounded school search and direct resolution are independent of the first p
  assert.match(page,/schoolId:school/);
  assert.match(page,/selectedSchool\?\.id === school \|\| !!listedSchool/);
 });
+
+test("first institutional profile is intentional; a failed read is not an empty profile",()=>{
+ const profile=read("components/super-admin/SchoolOperatingProfileSettings.tsx");
+ assert.match(profile,/if \(!response\.ok \|\| payload\?\.ok !== true \|\| !Array\.isArray\(payload\.profiles\)\)/);
+ assert.match(profile,/const current = payload\.profiles\.find/);
+ assert.match(profile,/setProfile\(current \?\? emptyProfile\(\)\)/);
+ assert.match(profile,/school_sector: "", regulatory_profile: "", finance_model: ""/);
+ assert.match(profile,/if \(saveLock\.current \|\| loading \|\| !profile \|\| !valid \|\| reason\.trim\(\)\.length < 3 \|\| !confirm\)/);
+ assert.match(profile,/setSavedProfile\(confirmedProfile\)/);
+ assert.match(profile,/Tentar novamente/);
+});

@@ -17,6 +17,8 @@ try {
  const emptyFiscal={empresa_id:null,shared:false,connections:[],counts:{},history:[],plugs:[]};
  const emptyModule={empresa_id:null,shared:false,fiscal_active:false,entitlement:null};
  const testCompany={...emptyFiscal,empresa_id:"empresa-beta",plugs:[{code:"mock",display_name:"Fornecedor de teste",state:"sandbox",installed:true,capabilities:["issue"]}],connections:[]};
+ const profiles={"qa-alfa":[], "qa-beta":[]};
+ let profileReadFails=false;
  const policyEvents={"qa-alfa":null,"qa-beta":null};
  const testModule={...emptyModule,empresa_id:"empresa-beta",rules:[],services:[],worker_enabled:false,report:{ledger:{count:0,total:"0"},buckets:{},exceptions:[]},documents:[],pending_credits:[],history:[]};
  await context.route("**/*",async route=>{
@@ -53,7 +55,15 @@ try {
    }else payload={ok:true,data:url.searchParams.get("escolaId")==="qa-beta"?testCompany:emptyFiscal};
   }
   else if(url.pathname.endsWith("/fiscal/modulo"))payload={ok:true,data:url.searchParams.get("escolaId")==="qa-beta"?testModule:emptyModule};
-  else if(url.pathname.endsWith("/operating-profile"))payload={ok:true,profiles:[]};
+  else if(url.pathname.endsWith("/operating-profile")){
+   const school=url.pathname.split("/").at(-2);
+   if(method==="PUT"){
+    assert.equal(body.confirm,true);
+    profiles[school]=[{status:"active",school_sector:body.schoolSector,finance_model:body.financeModel,assessment_policy:body.assessmentPolicy,regulatory_profile:body.regulatoryProfile,document_profile:body.documentProfile,effective_from:body.effectiveFrom}];
+    payload={ok:true,profileId:"synthetic-profile"};
+   }else if(profileReadFails)return route.fulfill({status:503,json:{ok:false}});
+   else payload={ok:true,profiles:profiles[school]??[]};
+  }
   else if(url.pathname.endsWith("/plans"))payload={ok:true,items:body?.items??[{plan:"essencial",price_mensal_kz:100,price_anual_kz:1000,trial_days:15,discount_percent:0,promo_label:null,promo_ends_at:null}],formacaoItems:body?.formacaoItems??[]};
   else if(url.pathname.endsWith("/subscricoes/config"))payload={ok:true,item:body?.item??{}};
   else return route.fulfill({status:404,json:{ok:false,error:"Fixture not configured"}});
@@ -182,7 +192,39 @@ try {
  assert.equal(ai.length,1);
  assert.equal(ai[0].school_id,"qa-alfa");
  assert.deepEqual(ai[0].allowed_features,["fixture-feature"]);
+ profileReadFails=true;
  await page.getByRole("button",{name:"Perfil e ano lectivo",exact:true}).click();
+ await panel.getByText("Não foi possível carregar o perfil. Tente novamente.",{exact:false}).waitFor();
+ assert.equal(await panel.getByRole("button",{name:"Criar perfil"}).count(),0);
+ profileReadFails=false;
+ await panel.getByRole("button",{name:"Tentar novamente",exact:true}).click();
+ await panel.getByText("Esta escola ainda não tem um perfil activo.",{exact:false}).waitFor();
+ const createProfile=panel.getByRole("button",{name:"Criar perfil",exact:true});
+ assert.equal(await createProfile.isDisabled(),true);
+ const sector=panel.getByLabel("Setor",{exact:true});
+ assert.equal(await sector.inputValue(),"");
+ await sector.selectOption("private");
+ await panel.getByLabel("Modelo financeiro",{exact:true}).selectOption("tuition");
+ await panel.getByLabel("Política de avaliação",{exact:true}).selectOption("custom");
+ await panel.getByLabel("Perfil regulatório",{exact:true}).fill("angola_private_default");
+ await panel.getByLabel("Perfil documental",{exact:true}).fill("private_default");
+ await panel.getByLabel("Data de vigência",{exact:true}).fill("2026-12-01");
+ await panel.getByLabel("Motivo obrigatório",{exact:true}).fill("Perfil fictício de teste");
+ const sectorNode=await sector.elementHandle();
+ await page.getByRole("button",{name:"SMS",exact:true}).click();
+ await page.getByRole("button",{name:"Perfil e ano lectivo",exact:true}).click();
+ assert.equal(await sector.inputValue(),"private");
+ assert.equal(await sectorNode.evaluate(el=>el.isConnected),true);
+ assert.equal(await createProfile.isDisabled(),true);
+ await panel.getByLabel("Confirmo a alteração institucional.").check();
+ const profileReads=()=>calls.filter(c=>c.path.endsWith("/operating-profile")&&c.method==="GET").length;
+ const beforeProfileReads=profileReads();
+ await createProfile.click();
+ await panel.getByText("Perfil criado.",{exact:true}).waitFor();
+ assert.equal(profileReads(),beforeProfileReads,"profile creation must not remount or refetch");
+ assert.equal(profiles["qa-alfa"][0].school_sector,"private");
+ assert.equal(profiles["qa-beta"].length,0);
+ assert.equal(await sectorNode.evaluate(el=>el.isConnected),true);
  await page.getByRole("heading",{name:"Ano lectivo",exact:true}).waitFor();
  await panel.getByLabel("Motivo da autorização").fill("Teste fictício");
  await panel.getByRole("button",{name:"Autorizar preparação e virada"}).click();

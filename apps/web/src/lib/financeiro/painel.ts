@@ -5,7 +5,9 @@ import { aFazerAgora, type PendenciasCaixa } from "@/lib/financeiro/a-fazer-agor
 import { ecraDoLink } from "@/lib/financeiro/ecras-modais";
 import { resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { getManualReceivingCount } from "@/features/financeiro/actions";
+import { podeVerSalarios } from "@/lib/financeiro/funcionarios";
 import { lerRecebidoNoMes, PAGAMENTOS_CONFIRMADOS } from "@/lib/financeiro/periodo-pagamentos";
+import { lerSaidasDoMes, podeRegistarSaidas, podeVerSaidas } from "@/lib/financeiro/saidas";
 import { canReadCashMovements, expedienteAccess, todayLuanda } from "@/lib/secretaria/expediente";
 import { optionalDashboardRead, readEstadoHoje, readInadimplenciaTop, readPagamentosRecentes } from "@/lib/server/dashboard-reads";
 
@@ -92,6 +94,14 @@ async function readPorValidar(supabase: SupabaseClient<any>, escolaId: string) {
   return comprovativos.count + matriculas.count;
 }
 
+/** Null para quem não vê saídas; `total: null` quando a leitura falhou. */
+async function readSaidas(supabase: SupabaseClient<any>, escolaId: string, mes: string, acesso: AcessoCaixa) {
+  const access = await acesso;
+  if (!access.ok || !podeVerSaidas(access.roles)) return null;
+  const lido = await optionalDashboardRead(() => lerSaidasDoMes(supabase, escolaId, mes));
+  return { total: lido?.total ?? null, podeRegistar: podeRegistarSaidas(access.roles) };
+}
+
 async function readPorConciliar(supabase: SupabaseClient<any>, escolaId: string) {
   const { count, error } = await supabase.from("financeiro_transacoes_importadas")
     .select("id", { count: "exact", head: true })
@@ -144,13 +154,15 @@ export async function readPainelFinanceiro(supabase: SupabaseClient<any>, escola
   const mes = `${dia.slice(0, 7)}-01`;
   const ano = await optionalDashboardRead(() => resolveAcademicYearScope(supabase, { escolaId, requestedAcademicYearId: anoLetivoPedido, operation: "READ" }));
   const acesso = expedienteAccess(escolaId);
-  const [estado, caixaDia, caixaPendente, porValidar, porConciliar, recebidoMes, previstoMes, divida, pagamentos, devedores, avisos] = await Promise.all([
+  const [estado, caixaDia, caixaPendente, porValidar, porConciliar, recebidoMes, saidas, salarios, previstoMes, divida, pagamentos, devedores, avisos] = await Promise.all([
     optionalDashboardRead(() => readEstadoHoje(supabase, escolaId)),
     optionalDashboardRead(() => readCaixaDia(supabase, escolaId, dia, acesso)),
     optionalDashboardRead(() => readPendenciasCaixa(supabase, escolaId, dia, acesso)),
     optionalDashboardRead(() => readPorValidar(supabase, escolaId)),
     optionalDashboardRead(() => readPorConciliar(supabase, escolaId)),
     optionalDashboardRead(async () => (await lerRecebidoNoMes(supabase, escolaId, mes)).total),
+    readSaidas(supabase, escolaId, mes, acesso),
+    optionalDashboardRead(() => podeVerSalarios(supabase, escolaId)),
     ano ? optionalDashboardRead(() => readPrevistoMes(supabase, escolaId, ano.id, mes)) : null,
     ano ? optionalDashboardRead(() => readDivida(supabase, escolaId, ano.id)) : null,
     optionalDashboardRead(() => readPagamentosDia(supabase, escolaId, dia)),
@@ -170,7 +182,7 @@ export async function readPainelFinanceiro(supabase: SupabaseClient<any>, escola
   return {
     agora,
     ano: ano ? { id: ano.id, ano: ano.ano, activo: ano.status === "ACTIVE" } : null,
-    estado, caixaDia, recebidoMes, previstoMes, divida, pagamentos, devedores, avisos: (avisos ?? []).filter((aviso) => !repetido(aviso.link_acao)),
+    estado, caixaDia, recebidoMes, saidas, salarios: salarios === true, previstoMes, divida, pagamentos, devedores, avisos: (avisos ?? []).filter((aviso) => !repetido(aviso.link_acao)),
   };
 }
 
