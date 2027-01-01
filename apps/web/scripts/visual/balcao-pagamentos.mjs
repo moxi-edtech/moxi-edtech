@@ -202,6 +202,21 @@ function servidor(opcoes = {}) {
       return json({ ok: true, extrato: { alunoNome: "Aluno Sintético", propinas: estado.mensalidades.map((m) => ({ id: m.id, mes: m.mes, ano: m.ano, vencimento: m.vencimento, valor: m.valor, saldo: m.valor - m.pago,
         estado: m.pago >= m.valor ? "pago" : m.ano < 2099 ? "atraso" : "aberto", pagamentoId: m.pago >= m.valor ? m.id : null })) } });
     }
+    if (estado.precos) {
+      const anoActivo = uuid(26);
+      const aZero = !estado.gratuidadeConfirmada;
+      if (p === "/api/financeiro/missing-pricing") return json({ ok: true, items: aZero ? [{ curso_id: null, classe_id: uuid(71), curso_nome: null, classe_nome: "7.ª Classe", missing_type: "gratuidade_por_confirmar" }] : [] });
+      if (p === "/api/secretaria/school-sessions") return json({ ok: true, data: [{ id: anoActivo, nome: "2026/2027", ano_letivo: 2026, data_inicio: "2026-09-01", data_fim: "2027-08-31", status: "ativa" }] });
+      if (p === `/api/escolas/${escola}/classes`) return json({ ok: true, data: [71, 72].map((n) => ({ id: uuid(n), nome: `${n - 64}.ª Classe`, curso_id: null, ano_letivo_id: null })), page: { nextCursor: null } });
+      if (p === `/api/escolas/${escola}/cursos`) return json({ ok: true, data: [], page: { nextCursor: null } });
+      if (p === "/api/financeiro/tabelas" && req.method() === "PATCH") {
+        estado.confirmacao = req.postDataJSON();
+        estado.gratuidadeConfirmada = true;
+        return json({ ok: true });
+      }
+      if (p === "/api/financeiro/tabelas" && url.searchParams.has("collection_policy")) return json({ ok: true, escola_id: escola, session_id: anoActivo, ano_letivo: 2026, active: true, common_day: 10 });
+      if (p === "/api/financeiro/tabelas") return json({ ok: true, next_page: null, items: [[71, 0], [72, 20000]].map(([n, valor]) => ({ id: uuid(n + 100), escola_id: escola, ano_letivo: 2026, curso_id: null, classe_id: uuid(n), valor_mensalidade: valor, propina_zero_confirmada: n === 71 && !aZero, valor_matricula: 5000, valor_confirmacao: null, dia_vencimento: 10, multa_atraso_percentual: 0, updated_at: "2026-12-01T00:00:00Z" })) });
+    }
     if (p === "/api/academic-context") return json({ ok: true, context: { anoLetivoId: ano } });
     if (p === "/api/secretaria/balcao/rematriculas/status") return json({ ok: true, status: vencidas().length ? "DEBT_BLOCKED" : "TARGET_YEAR_NOT_CONFIGURED", service: null, debt: null, pedido: null, comprovante: null, ano_letivo: null });
     if (p === `/api/secretaria/alunos/${aluno}`) return json({ ok: true, item: { id: aluno, nome: "Aluno Sintético", numero_processo: "2026/0001" } });
@@ -281,7 +296,7 @@ async function abrir(superficie, viewport, opcoes = {}) {
   page.on("pageerror", (e) => erros.push(e.message));
   const nativos = [];
   page.on("dialog", (d) => { nativos.push(d.type()); void d.accept(); });
-  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}) };
+  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}), ...(opcoes.precos ? { precos: "1" } : {}) };
   await page.goto(`${base}/balcao-pagamentos.html?${new URLSearchParams(query)}`);
   const movel = viewport === "mobile";
   const barra = page.locator("[data-balcao-barra-pagamento]");
@@ -1065,6 +1080,26 @@ const cenarios = {
     assert.equal(await antigo.page.getByRole("button", { name: /Avisar/ }).count(), 0, "anos anteriores não recebem avisos");
     assert.equal(await antigo.page.getByRole("button", { name: "Receber" }).count(), 25, "receber dívida antiga continua possível");
     await antigo.fechar();
+  },
+
+  async "Painel: o aviso de gratuidade abre o preçário e confirma"(v) {
+    const ui = await abrir("painel", v, { precos: true });
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: "Confirmar gratuidade" }).click();
+    const taxas = page.getByRole("dialog", { name: "Taxas e propinas" });
+    await taxas.getByText("Por confirmar").first().waitFor();
+    assert.equal(await taxas.getByText("8.ª Classe").count(), 0, "abre só com as gratuidades por confirmar");
+    await ui.foto("44-gratuidade-por-confirmar");
+    await taxas.getByRole("button", { name: "Confirmar gratuidade" }).click();
+    const pergunta = page.getByRole("dialog", { name: "Confirmar propina gratuita" });
+    await pergunta.getByRole("button", { name: "Confirmar gratuidade" }).click();
+    await taxas.getByText("Propina gratuita confirmada.").waitFor();
+    assert.equal(srv.confirmacao.confirmar_propina_zero, true);
+    assert.ok(!srv.pedidos.some((pedido) => pedido.includes("/admin/setup/")), "não depende do estado geral da escola");
+    await page.keyboard.press("Escape");
+    await taxas.waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("button", { name: "Confirmar gratuidade" }).count(), 0, "o aviso desaparece");
+    await ui.fechar();
   },
 
   async "Painel: recebido no mês e propinas por mês, até à turma a cobrar"(v) {

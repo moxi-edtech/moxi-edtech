@@ -6,6 +6,7 @@ import { BuscaBalcaoRapido } from "../src/components/secretaria/BuscaBalcaoRapid
 import { FinanceiroDashboard } from "../src/components/financeiro/FinanceiroDashboard";
 import { FinanceiroModais } from "../src/components/financeiro/FinanceiroModais";
 import { PropinasPorMes } from "../src/components/financeiro/PropinasPorMes";
+import { setSetupStateAuthScope } from "../src/lib/setupStateClient";
 import type { PainelFinanceiro } from "../src/lib/financeiro/painel";
 import CarteiraCobrancasClient from "../src/app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient";
 import { ConciliacaoBancaria } from "../src/components/financeiro/ConciliacaoBancaria";
@@ -20,6 +21,9 @@ import "../src/app/globals.css";
 const escolaId = "00000000-0000-4000-8000-000000000402";
 const aluno = { id: "00000000-0000-4000-8000-000000000401", label: "Aluno Sintético" };
 const superficie = new URLSearchParams(window.location.search).get("superficie") ?? "secretaria-modal";
+
+// O preçário só lê com uma sessão identificada, como no portal.
+setSetupStateAuthScope("fixture-actor", false, "fixture-actor");
 
 const painel = {
   ano: { id: "00000000-0000-4000-8000-000000000026", ano: 2026, activo: true }, estado: null,
@@ -44,7 +48,7 @@ const superficies: Record<string, () => React.ReactNode> = {
     <BuscaBalcaoRapido inline area="financeiro" userScope="fixture-actor" escolaId={escolaId} initialAction="payment" />
   </section>,
   // O painel inteiro, para provar o que cada cartão abre.
-  "painel": () => <FinanceiroModais escolaId={escolaId} anoLetivoId="00000000-0000-4000-8000-000000000026" podeGerirPrecos={false} alunoAberto={null} extrato={null}>
+  "painel": () => <FinanceiroModais escolaId={escolaId} anoLetivoId="00000000-0000-4000-8000-000000000026" podeGerirPrecos={new URLSearchParams(window.location.search).has("precos")} alunoAberto={null} extrato={null}>
     <main className="space-y-6 p-6"><FinanceiroDashboard escolaId={escolaId} userId="fixture-actor" painel={painel} /></main>
   </FinanceiroModais>,
   "propinas-mes": () => <main className="p-6"><PropinasPorMes escolaId={escolaId} /></main>,
