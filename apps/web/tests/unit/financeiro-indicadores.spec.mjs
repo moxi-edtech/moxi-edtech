@@ -38,9 +38,15 @@ test('avisar vários usa o envio que chega ao encarregado', () => {
   assert.doesNotMatch(src('app/escola/[id]/(portal)/financeiro/turmas-alunos/page.tsx'), /whatsapp/i);
 });
 
-test('a situação da cobrança indisponível não passa por «por contactar»', () => {
+test('a carteira mostra dívidas de anos anteriores e a situação vem da mesma fonte', () => {
+  const sql = readFileSync(new URL('../../../../supabase/migrations/20280326000860_carteira_por_ano_letivo.sql', import.meta.url), 'utf8');
+  assert.match(sql, /PARTITION BY m\.escola_id, m\.aluno_id, m\.ano_letivo/);
+  assert.match(sql, /matricula\.activa OR COALESCE\(carteira\.valor_em_atraso, 0\) > 0/);
+  assert.match(sql, /public\.pode_consultar_financeiro\(eu\.escola_id\)/);
+  assert.match(sql, /REVOKE ALL ON public\.vw_financeiro_carteira_alunos FROM PUBLIC, anon/);
   const rota = src('app/api/financeiro/carteira/route.ts');
-  assert.match(rota, /situacoesError \? null/);
-  assert.match(rota, /if \(marcadosError\) throw marcadosError;/);
+  assert.match(rota, /query\.eq\("situacao", situacao\)/);
+  assert.match(rota, /query\.eq\("ano_letivo", academicYear\)/);
+  assert.doesNotMatch(rota, /financeiro_cobranca_cases/);
   assert.match(rota, /limparPesquisa\(searchParams\.get\("q"\)\)/);
 });
