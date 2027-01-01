@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowUpRight, BarChart3, CalendarRange, Layers, MessageCircle, Scale, TrendingUp, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, BarChart3, CalendarRange, Layers, MessageCircle, Scale, TrendingUp, UsersRound, Wallet } from "lucide-react";
 import { EstadoVitalBanner } from "@/components/layout/escola-admin/EstadoVitalBanner";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
@@ -93,10 +93,11 @@ export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
       </Bloco>
 
       <Bloco titulo="Ações rápidas">
-        <div className="operations-actions-grid grid">
+        <div className={painel.salarios ? "grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" : "operations-actions-grid grid"}>
           <ExpedienteDashboardCard escolaId={escolaId} portal="financeiro" />
           <AcaoRapidaCard dashboardCompact icon={<Scale />} label="Conciliação" {...abre("conciliacao")} />
           <AcaoRapidaCard dashboardCompact icon={<Layers />} label="Taxas e propinas" {...abre("tabelas-mensalidade")} />
+          {painel.salarios && <AcaoRapidaCard dashboardCompact icon={<UsersRound />} label="Salários" {...abre("salarios")} />}
           <AcaoRapidaCard dashboardCompact icon={<BarChart3 />} label="Relatórios" {...abre("relatorios")} />
         </div>
       </Bloco>

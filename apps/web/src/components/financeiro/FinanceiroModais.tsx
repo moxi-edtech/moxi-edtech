@@ -21,6 +21,7 @@ const ACarregar = () => (
 const Fila = dynamic(() => import("@/components/financeiro/FilaValidacaoPagamentos").then((m) => m.FilaValidacaoPagamentos), { ssr: false, loading: ACarregar });
 const Historico = dynamic(() => import("@/components/financeiro/HistoricoPagamentos").then((m) => m.HistoricoPagamentos), { ssr: false, loading: ACarregar });
 const Saidas = dynamic(() => import("@/components/financeiro/Saidas").then((m) => m.Saidas), { ssr: false, loading: ACarregar });
+const Salarios = dynamic(() => import("@/components/financeiro/Salarios").then((m) => m.Salarios), { ssr: false, loading: ACarregar });
 const Expediente = dynamic(() => import("@/components/secretaria/ExpedienteWorkspace"), { ssr: false, loading: ACarregar });
 const Cobrancas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient"), { ssr: false, loading: ACarregar });
 const Turmas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/turmas-alunos/page"), { ssr: false, loading: ACarregar });
@@ -34,6 +35,7 @@ const TITULOS: Record<EcraFinanceiro, string> = {
   historico: "Pagamentos",
   "recebido-no-mes": "Recebido no mês",
   saidas: "Saídas",
+  salarios: "Funcionários e salários",
   "fecho-diario": "Fecho diário",
   cobrancas: "Cobranças",
   "turmas-alunos": "Turmas e alunos",
@@ -160,6 +162,7 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
             {actual === "historico" && <Historico escolaId={escolaId} initialDays="1" />}
             {actual === "recebido-no-mes" && <Historico escolaId={escolaId} soMes />}
             {actual === "saidas" && <Saidas escolaId={escolaId} registarJa={novaSaida} closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
+            {actual === "salarios" && <Salarios escolaId={escolaId} closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
             {actual === "fecho-diario" && <Expediente key={fecho} escolaId={escolaId} portal="financeiro" initialDate={fecho && fecho !== "pendencias" ? fecho : undefined} initialHistory={fecho === "pendencias"} embedded closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
             {actual === "cobrancas" && <Cobrancas key={turmaACobrar} turmaInicial={turmaACobrar} />}
             {actual === "turmas-alunos" && <Turmas />}
