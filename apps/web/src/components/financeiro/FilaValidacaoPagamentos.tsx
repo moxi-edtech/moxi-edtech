@@ -198,14 +198,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
     }
   };
 
-  const stats = summary.reduce((acc,p)=>{
-    if(p.tipo_entidade==="matricula"){acc.matriculasCount+=Number(p.quantidade);return acc;}
-    acc.total+=Number(p.total);
-    if(p.tipo_entidade==="servico"){acc.servicos+=Number(p.total);acc.servicosCount+=Number(p.quantidade);}
-    else {acc.mensalidades+=Number(p.total);acc.mensalidadesCount+=Number(p.quantidade);}
-    return acc;
-  },{total:0,mensalidades:0,servicos:0,mensalidadesCount:0,servicosCount:0,matriculasCount:0});
-  const allCount=stats.mensalidadesCount+stats.servicosCount+stats.matriculasCount;
+  const allCount = summary.reduce((total, item) => total + Number(item.quantidade), 0);
 
   if (loading) return <OperationalTableSkeleton label="A carregar pagamentos para validação" columns={7} rows={4} />;
   if (fetchError) return <OperationalTableErrorState title="Não foi possível carregar os pagamentos" description={fetchError} onRetry={() => void loadPagamentos()} />;
@@ -216,38 +209,6 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
         <h2 ref={queueTitle} tabIndex={-1} className="text-lg font-semibold text-foreground">Recebimentos</h2>
         <button type="button" onClick={() => void loadPagamentos(true)} disabled={Boolean(processingId || approvalTarget)} className="min-h-11 rounded-xl border border-border bg-card px-4 text-sm font-semibold">Actualizar fila</button>
       </header>
-      {/* Cards de Resumo de Receita Unificada */}
-      <div className="hidden gap-4 lg:grid lg:grid-cols-4">
-        <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Propinas e serviços por confirmar</p>
-            <p className="mt-1.5 text-2xl font-black text-foreground leading-none">
-              {new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 0 }).format(stats.total)}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Propinas</p>
-            <p className="mt-1.5 text-2xl font-black leading-none text-klasse-green">
-              {new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 0 }).format(stats.mensalidades)}
-            </p>
-          </div>
-          <p className="text-[10px] text-muted-foreground font-semibold mt-2">{stats.mensalidadesCount} lançamentos aguardando</p>
-        </div>
-
-        <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Serviços & Emolumentos</p>
-            <p className="mt-1.5 text-2xl font-black leading-none text-klasse-gold">
-              {new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 0 }).format(stats.servicos)}
-            </p>
-          </div>
-          <p className="text-[10px] text-muted-foreground font-semibold mt-2">{stats.servicosCount} solicitações aguardando</p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4 shadow-sm"><p className="text-xs font-semibold text-muted-foreground">Matrículas por rever</p><p className="mt-2 text-2xl font-bold text-foreground">{stats.matriculasCount}</p><p className="mt-2 text-xs text-muted-foreground">Valor consultado em cada pedido</p></div>
-      </div>
       {candidaturaId && <div className="flex items-center gap-3 text-sm"><span>Candidatura seleccionada</span><button type="button" className="text-primary underline" onClick={()=>{setCandidaturaId(undefined);setPage(1)}}>Mostrar todas as matrículas</button></div>}
 
       {(allCount > 0 || query || entityFilter!=="todos" || period.period!=="all") && (
@@ -291,9 +252,6 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
               <Clock className="h-4 w-4 text-klasse-gold" />
               <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">Aguardando Validação</h2>
             </div>
-            <span className="bg-klasse-gold-100 text-klasse-gold-700 text-xs font-bold px-2.5 py-1 rounded-full border border-klasse-gold-200">
-              {filteredCount} de {allCount} recebimentos
-            </span>
           </div>
 
           <ul className="divide-y divide-border lg:hidden" aria-label="Recebimentos por validar">

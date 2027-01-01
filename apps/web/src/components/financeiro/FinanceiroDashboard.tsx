@@ -2,13 +2,14 @@
 
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, BarChart3, CalendarRange, FileCheck2, HandCoins, Layers, MessageCircle, Scale, TrendingUp, UsersRound, Wallet } from "lucide-react";
+import { AlertTriangle, BarChart3, CalendarRange, Layers, MessageCircle, Scale, TrendingUp, Wallet } from "lucide-react";
 import { EstadoVitalBanner } from "@/components/layout/escola-admin/EstadoVitalBanner";
 import AcaoRapidaCard from "@/components/shared/AcaoRapidaCard";
 import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
 import { BuscaBalcaoRapido } from "@/components/secretaria/BuscaBalcaoRapido";
 import ExpedienteDashboardCard from "@/components/secretaria/ExpedienteDashboardCard";
 import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
+import { AFazerAgora } from "@/components/financeiro/AFazerAgora";
 import { FinanceiroAlerts } from "@/components/financeiro/FinanceiroAlerts";
 import { MissingPricingAlert } from "@/components/financeiro/MissingPricingAlert";
 import { formatKwanza, SCHOOL_TIME_ZONE } from "@/lib/formatters";
@@ -24,7 +25,7 @@ const hora = (value: string | null) => value
   ? new Date(value).toLocaleTimeString("pt-AO", { timeZone: SCHOOL_TIME_ZONE, hour: "2-digit", minute: "2-digit" })
   : "—";
 
-/** Mesma ordem da Secretaria e da Direcção: estado, hoje, visão geral, atendimento e ações. Cada destino tem um só cartão. */
+/** Primeiro o trabalho (a fazer, receber, quem contactar), depois os números. Cada destino tem um só cartão. */
 export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
   const router = useRouter();
   const { ano, caixaDia, divida } = painel;
@@ -35,39 +36,22 @@ export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
 
   return (
     <>
-      <div className="space-y-4 empty:hidden">
-        <EstadoVitalBanner estado={painel.estado} compact />
-        {ano && <MissingPricingAlert key={`${escolaId}:${ano.ano}`} escolaId={escolaId} anoLetivo={ano.ano} readOnly={!ano.activo || modais?.podeGerirPrecos === false} onResolver={modais ? (foco) => modais.abrir("tabelas-mensalidade", foco) : undefined} />}
-        <FinanceiroAlerts notifications={painel.avisos} />
-      </div>
+      <div className="empty:hidden"><EstadoVitalBanner estado={painel.estado} compact /></div>
 
-      <Bloco titulo="Hoje">
-        <div className="operations-kpi-grid grid">
-          {caixaDia && caixaDia.total === null
-            ? <OperationalMetricCard label="Caixa de hoje" value="Por declarar" icon={Wallet} {...abre("fecho-diario")} />
-            : <OperationalMetricCard label="Recebido hoje" value={caixaDia ? formatKwanza(caixaDia.total) : null} icon={Wallet} />}
-          <OperationalMetricCard label="Pagamentos" value={caixaDia?.quantidade} icon={HandCoins} {...abre("historico")} />
-          <OperationalMetricCard label="Por validar" value={painel.porValidar} icon={FileCheck2} needsAttention={(painel.porValidar ?? 0) > 0} {...abre("recebimentos")} />
-          <OperationalMetricCard label="Por conciliar" value={painel.porConciliar} icon={Scale} needsAttention={(painel.porConciliar ?? 0) > 0} {...abre("conciliacao")} />
-        </div>
-      </Bloco>
-
-      <Bloco titulo="Visão geral do financeiro" nota={ano ? `Ano lectivo ${ano.ano}/${ano.ano + 1}` : undefined}>
-        <div className="operations-kpi-grid grid">
-          <OperationalMetricCard label="Recebido no mês" value={painel.recebidoMes === null ? null : formatKwanza(painel.recebidoMes)} icon={TrendingUp} {...abre("recebido-no-mes")} />
-          <OperationalMetricCard label="Propinas previstas no mês" value={painel.previstoMes === null ? null : formatKwanza(painel.previstoMes)} icon={CalendarRange} {...abre("relatorios/mensal-escolar")} />
-          <OperationalMetricCard label="Em atraso" value={divida ? formatKwanza(divida.total) : null} icon={AlertTriangle} critical={(divida?.total ?? 0) > 0} {...abre("cobrancas")} />
-          <OperationalMetricCard label="Alunos em atraso" value={divida?.alunos} icon={UsersRound} critical={(divida?.alunos ?? 0) > 0} />
-        </div>
-      </Bloco>
+      <AFazerAgora dados={painel.agora} onAbrir={(tarefa) => modais?.abrir(tarefa.ecra, tarefa.foco)} />
 
       <section aria-labelledby="financeiro-receber" className="min-w-0 rounded-xl border border-border bg-card p-5 shadow-sm">
         <h2 id="financeiro-receber" className="mb-4 text-base font-semibold text-foreground">Receber pagamento</h2>
         <BuscaBalcaoRapido inline area="financeiro" userScope={userId} escolaId={escolaId} initialAction="payment" onSuccess={() => router.refresh()} />
       </section>
 
+      <div className="space-y-4 empty:hidden">
+        {ano && <MissingPricingAlert key={`${escolaId}:${ano.ano}`} escolaId={escolaId} anoLetivo={ano.ano} readOnly={!ano.activo || modais?.podeGerirPrecos === false} onResolver={modais ? (foco) => modais.abrir("tabelas-mensalidade", foco) : undefined} />}
+        <FinanceiroAlerts notifications={painel.avisos} />
+      </div>
+
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
-        <Lista titulo="Pagamentos de hoje" dados={painel.pagamentos} vazio="Ainda não há pagamentos hoje.">
+        <Lista titulo={caixaDia?.quantidade ? `Pagamentos de hoje (${caixaDia.quantidade.toLocaleString("pt-AO")})` : "Pagamentos de hoje"} accao={{ rotulo: "Ver todos", ...abre("historico") }} dados={painel.pagamentos} vazio="Ainda não há pagamentos hoje.">
           {(pagamento) => (
             <Linha key={pagamento.id} nome={pagamento.aluno_nome} detalhe={`${pagamento.metodo ?? "—"} · ${pagamento.status ?? "—"} · ${hora(pagamento.created_at)}`} valor={formatKwanza(pagamento.valor_pago)} onAbrir={verAluno(pagamento.aluno_id)}>
               {pagamento.propinaComRecibo
@@ -93,9 +77,21 @@ export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
         </Lista>
       </div>
 
+      <Bloco titulo="Resumo" nota={ano ? `Ano lectivo ${ano.ano}/${ano.ano + 1}` : undefined}>
+        <div className="operations-kpi-grid grid">
+          {caixaDia && caixaDia.total === null
+            ? <OperationalMetricCard label="Caixa de hoje" value="Por declarar" icon={Wallet} {...abre("fecho-diario")} />
+            : <OperationalMetricCard label="Recebido hoje" value={caixaDia ? formatKwanza(caixaDia.total) : null} icon={Wallet} />}
+          <OperationalMetricCard label="Recebido no mês" value={painel.recebidoMes === null ? null : formatKwanza(painel.recebidoMes)} icon={TrendingUp} {...abre("recebido-no-mes")} />
+          <OperationalMetricCard label="Propinas previstas no mês" value={painel.previstoMes === null ? null : formatKwanza(painel.previstoMes)} icon={CalendarRange} {...abre("relatorios/mensal-escolar")} />
+          <OperationalMetricCard label="Em atraso" value={divida ? formatKwanza(divida.total) : null} icon={AlertTriangle} critical={(divida?.total ?? 0) > 0} />
+        </div>
+      </Bloco>
+
       <Bloco titulo="Ações rápidas">
         <div className="operations-actions-grid grid">
           <ExpedienteDashboardCard escolaId={escolaId} portal="financeiro" />
+          <AcaoRapidaCard dashboardCompact icon={<Scale />} label="Conciliação" {...abre("conciliacao")} />
           <AcaoRapidaCard dashboardCompact icon={<Layers />} label="Taxas e propinas" {...abre("tabelas-mensalidade")} />
           <AcaoRapidaCard dashboardCompact icon={<BarChart3 />} label="Relatórios" {...abre("relatorios")} />
         </div>
@@ -118,10 +114,13 @@ function Bloco({ titulo, nota, children }: { titulo: string; nota?: string; chil
   );
 }
 
-function Lista<T>({ titulo, dados, vazio, children }: { titulo: string; dados: T[] | null; vazio: string; children: (item: T) => ReactNode }) {
+function Lista<T>({ titulo, accao, dados, vazio, children }: { titulo: string; accao?: { rotulo: string; onClick: () => void; dialogOpen: boolean }; dados: T[] | null; vazio: string; children: (item: T) => ReactNode }) {
   return (
     <section aria-label={titulo} className="min-w-0 rounded-xl border border-border bg-card shadow-sm">
-      <h2 className="border-b border-border px-5 py-4 text-base font-semibold text-foreground">{titulo}</h2>
+      <div className="flex min-h-14 items-center justify-between gap-3 border-b border-border px-5">
+        <h2 className="text-base font-semibold text-foreground">{titulo}</h2>
+        {accao && <Button type="button" variant="ghost" size="sm" aria-haspopup="dialog" aria-expanded={accao.dialogOpen} onClick={accao.onClick}>{accao.rotulo}</Button>}
+      </div>
       {dados === null
         ? <p role="status" className="px-5 py-8 text-center text-sm text-muted-foreground">Dados indisponíveis. Actualize a página.</p>
         : dados.length === 0

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { aFazerAgora } from "../../src/lib/financeiro/a-fazer-agora";
 import { destinoFinanceiroAntigo, ECRAS_FINANCEIROS, ecraDoLink } from "../../src/lib/financeiro/ecras-modais";
 
 const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
@@ -8,8 +9,8 @@ const painel = src("lib/financeiro/painel.ts");
 const dashboard = src("components/financeiro/FinanceiroDashboard.tsx");
 const page = src("app/escola/[id]/(portal)/financeiro/page.tsx");
 
-test("o painel financeiro segue a ordem dos outros portais", () => {
-  const ordem = ["<EstadoVitalBanner", 'titulo="Hoje"', 'titulo="Visão geral do financeiro"', "<BuscaBalcaoRapido", 'titulo="Ações rápidas"'].map((parte) => dashboard.indexOf(parte));
+test("o painel financeiro mostra primeiro o trabalho e depois os números", () => {
+  const ordem = ["<EstadoVitalBanner", "<AFazerAgora", "<BuscaBalcaoRapido", 'titulo="Maiores atrasos"', 'titulo="Resumo"', 'titulo="Ações rápidas"'].map((parte) => dashboard.indexOf(parte));
   assert.ok(ordem.every((posicao) => posicao > 0));
   assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b));
 });
@@ -35,10 +36,8 @@ test("indisponível nunca é apresentado como zero e a contagem do caixa continu
   assert.doesNotMatch(dashboard, /\?\? 0\)\} icon|value=\{[^}]*\|\| 0/);
 });
 
-test("dinheiro em atraso é vermelho; tarefas pendentes continuam âmbar", () => {
+test("dinheiro em atraso é vermelho", () => {
   assert.match(dashboard, /label="Em atraso"[^\n]*critical=/);
-  assert.match(dashboard, /label="Alunos em atraso"[^\n]*critical=/);
-  assert.match(dashboard, /label="Por validar"[^\n]*needsAttention=/);
   assert.match(src("components/shared/OperationalMetricCard.tsx"), /critical && !unavailable \? "critical"/);
 });
 
@@ -115,7 +114,33 @@ test("as listas do Financeiro só mostram o esqueleto na primeira leitura", () =
     assert.match(codigo, /aria-busy=\{loading\} className=\{`[^`]*\$\{A_ACTUALIZAR\}/, ficheiro);
   }
   const fila = src("components/financeiro/FilaValidacaoPagamentos.tsx");
-  assert.doesNotMatch(fila.slice(fila.indexOf("const handleReject"), fila.indexOf("const stats")), /loadPagamentos\(\)/);
+  assert.doesNotMatch(fila.slice(fila.indexOf("const handleReject"), fila.indexOf("const allCount")), /loadPagamentos\(\)/);
+});
+
+test("a fazer agora: uma lista ordenada, com um destino por tarefa", () => {
+  const { tarefas, completo } = aFazerAgora({
+    hoje: "2026-10-15", porValidar: 3, porConciliar: 1, divida: { total: 1000, alunos: 2 },
+    caixa: { porCorrigir: ["2026-10-10", "2026-10-12"], porAprovar: ["2026-10-13"], porFechar: ["2026-10-14", "2026-10-15"] },
+  });
+  assert.equal(completo, true);
+  assert.deepEqual(tarefas.map((item) => item.chave), ["corrigir-caixa", "fechar-anterior", "validar", "conciliar", "aprovar-fechos", "fechar-hoje", "cobrar"]);
+  assert.equal(tarefas[0]!.titulo, "2 caixas por corrigir, desde 10/10");
+  assert.equal(tarefas[1]!.foco, "2026-10-14");
+  assert.equal(tarefas[3]!.titulo, "1 movimento do banco por conciliar");
+  assert.equal(tarefas[4]!.foco, "pendencias");
+  for (const item of tarefas) assert.ok((ECRAS_FINANCEIROS as readonly string[]).includes(item.ecra));
+});
+
+test("a fazer agora: leitura em falta nunca passa por tudo em dia", () => {
+  const limpo = { hoje: "2026-10-15", porValidar: 0, porConciliar: 0, divida: { total: 0, alunos: 0 }, caixa: { porCorrigir: [], porAprovar: [], porFechar: [] } };
+  assert.deepEqual(aFazerAgora(limpo), { tarefas: [], completo: true });
+  for (const campo of ["porValidar", "porConciliar", "divida", "caixa"]) assert.equal(aFazerAgora({ ...limpo, [campo]: null }).completo, false, campo);
+  assert.match(src("components/financeiro/AFazerAgora.tsx"), /!completo[\s\S]*?Não foi possível verificar tudo/);
+});
+
+test("só se pede o fecho a quem o pode fazer e a aprovação a quem não o declarou", () => {
+  assert.match(painel, /porFechar: podeDeclarar \?/);
+  assert.match(painel, /\(item\.declared_by \?\? item\.operador_id\) !== access\.userId/);
 });
 
 test("o balcão aberto nas pendências guarda o que está a ser preenchido", () => {

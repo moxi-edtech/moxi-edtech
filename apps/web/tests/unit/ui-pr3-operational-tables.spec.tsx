@@ -135,7 +135,7 @@ test("Secretary teachers debounce queries, ignore aborted results and preserve e
 
 test("financial validation paginates grouped receipts at the server and preserves complete totals", () => {
   const body = source("components/financeiro/FilaValidacaoPagamentos.tsx");
-  assert.match(body, /const stats = summary\.reduce/);
+  assert.match(body, /const allCount = summary\.reduce/);
   assert.match(body, /getUnifiedReceivingQueue\(escolaId,\{page,pageSize:PAGE_SIZE,search:debouncedQuery,entity:entityFilter,period,candidaturaId,paymentId:initialPaymentId\}\)/);
   assert.match(body, /setFilteredCount\(result\.total\)/);
   assert.match(body, /setSummary\(result\.summary\)/);
