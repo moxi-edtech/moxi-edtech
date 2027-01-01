@@ -189,6 +189,13 @@ function servidor(opcoes = {}) {
       return json({ ok: true, gere: true, encontrados: linhas.length, pessoas: estado.funcionarios.length, porDefinir: estado.funcionarios.filter((item) => !item.salario).length,
         porHora: estado.funcionarios.filter((item) => item.salario?.tipo === "hora").length, porMes: estado.funcionarios.reduce((total, item) => total + (item.salario?.tipo === "mes" ? item.salario.valor : 0), 0), linhas });
     }
+    if (p.endsWith("/admin/configuracoes/financeiro")) {
+      estado.regras ??= { dia_vencimento_padrao: 10, multa_atraso_percent: 10, juros_diarios_percent: 0, bloquear_inadimplentes: false, aceita_pagamento_parcial: false, moeda: "AOA", desconto_familiar_2_filhos: 0, desconto_familiar_3_filhos: 0 };
+      if (req.method() === "POST") estado.regras = req.postDataJSON();
+      return json({ ok: true, data: estado.regras });
+    }
+    if (p.endsWith("/admin/financeiro/agregados-familiares")) return json({ ok: true, agregados: [] });
+    if (p.endsWith("/admin/setup/commit")) return json({ ok: true });
     if (p === "/api/financeiro/inicio-cobranca") {
       const mes = req.method() === "PUT" ? JSON.parse(req.postData()).mes : url.searchParams.get("mes");
       if (req.method() === "PUT") {
@@ -216,7 +223,7 @@ function servidor(opcoes = {}) {
     }
     if (p === "/api/financeiro/pagamentos" && /^\d{4}-\d{2}$/.test(url.searchParams.get("days"))) return json({ ok: true, mes: url.searchParams.get("metodo") === "tpa" ? { total: 300000, quantidade: 20 } : { total: 1250000, quantidade: 68 }, items: [1, 2, 3].map((n) => (
       { id: uuid(980 + n), aluno_id: aluno, aluno_nome: `Aluno Sintético ${n}`, mensalidade_id: uuid(970), mes_referencia: 12, ano_referencia: 2026, status: "settled", valor_pago: 15000, metodo: n === 2 ? "tpa" : "cash", referencia: null, created_at: "2026-12-30T10:00:00Z" })) });
-    if (p === "/api/financeiro/pagamentos" && url.searchParams.get("status") === "realizados") return json({ ok: true, items: [] });
+    if (p === "/api/financeiro/pagamentos" && url.searchParams.get("status") === "realizados") return opcoes.falharRegras ? json({ ok: false, error: "x" }, 503) : json({ ok: true, items: [], aceita_parcial: Boolean(opcoes.aceitaPartes) });
     if (p === "/api/financeiro/carteira") estado.turmaPedida = url.searchParams.get("turma_id");
     if (p === "/api/financeiro/carteira") return devedores(estado, url, json);
     if (p === "/api/financeiro/turmas") return json([{ id: uuid(11), nome: "7.ª A", turno: "M", cursoNome: "Ensino geral" }, { id: uuid(12), nome: "8.ª B", turno: "T", cursoNome: "Ensino geral" }]);
@@ -1038,7 +1045,7 @@ const cenarios = {
   },
 
   async "Cobranças: receber em partes, do mês mais antigo para o mais recente"(v) {
-    const ui = await abrir("cobrancas", v, { propinasPorPagar: [[10, 25000], [11, 25000]] });
+    const ui = await abrir("cobrancas", v, { propinasPorPagar: [[10, 25000], [11, 25000]], aceitaPartes: true });
     const { page, srv } = ui;
     await page.getByRole("button", { name: "Receber" }).first().click();
     const valor = page.getByLabel("Valor recebido em AOA");
@@ -1057,6 +1064,34 @@ const cenarios = {
     await page.getByText(/40\s000/).first().waitFor();
     await ui.foto("24-receber-parte-concluido");
     await ui.fechar();
+  },
+
+  async "Cobranças: sem a opção ligada, só o valor completo"(v) {
+    for (const falharRegras of [false, true]) {
+      const ui = await abrir("cobrancas", v, { propinasPorPagar: [[10, 25000], [11, 25000]], falharRegras });
+      const { page, srv } = ui;
+      await page.getByRole("button", { name: "Receber" }).first().click();
+      const valor = page.getByLabel("Valor recebido em AOA");
+      const confirmar = page.getByRole("button", { name: /^Confirmar —/ });
+      await valor.waitFor();
+      // A janela abre com o valor completo já escrito: confirma-se sem tocar em nada.
+      await page.waitForFunction(() => document.querySelector('[aria-label="Valor recebido em AOA"]').value === "25000");
+      await confirmar.and(page.locator(":enabled")).waitFor();
+      await valor.fill("24999");
+      await page.getByText("Em falta", { exact: true }).scrollIntoViewIfNeeded();
+      assert.equal(await page.getByText("Fica a dever").count(), 0);
+      assert.equal(await confirmar.isDisabled(), true);
+      await page.locator("h2, h3").first().click({ force: true });
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(200);
+      assert.equal(srv.posts.length, 0, "a tecla Enter não contorna o botão");
+      if (!falharRegras) await ui.foto("23-receber-so-completo");
+      await valor.fill("25000");
+      await confirmar.click();
+      await page.getByRole("heading", { name: "Pagamento concluído" }).waitFor();
+      assert.deepEqual(srv.posts.at(-1).body.itens.map((i) => i.preco), [25000]);
+      await ui.fechar();
+    }
   },
 
   async "Conciliação: importar, conciliar, ignorar e repor"(v) {
@@ -1300,6 +1335,26 @@ const cenarios = {
     await page.keyboard.press("Escape");
     await taxas.waitFor({ state: "detached" });
     await page.getByRole("button", { name: "Confirmar gratuidade" }).waitFor({ state: "detached" });
+    await ui.fechar();
+  },
+
+  async "Taxas e propinas: a escola liga o recebimento em partes"(v) {
+    const ui = await abrir("painel", v, { precos: true, gratuidadeConfirmada: true });
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: /^Taxas e propinas/ }).first().click();
+    const taxas = page.getByRole("dialog", { name: "Taxas e propinas" });
+    await taxas.getByText("Descontos e atrasos").first().click();
+    const opcao = taxas.getByLabel("Receber propinas em partes");
+    await opcao.waitFor();
+    assert.equal(await opcao.isChecked(), false, "vem desligada");
+    await opcao.check();
+    await taxas.getByText("Receber propinas em partes: Não → Sim").waitFor();
+    assert.equal(await taxas.getByText(/Pode recalcular/).count(), 0, "esta opção não mexe nas propinas");
+    await taxas.getByText("O que muda ao guardar").scrollIntoViewIfNeeded();
+    await ui.foto("61-receber-em-partes");
+    await taxas.getByRole("button", { name: "Guardar", exact: true }).click();
+    await page.getByText("Descontos e atrasos guardados.").first().waitFor();
+    assert.equal(srv.regras.aceita_pagamento_parcial, true);
     await ui.fechar();
   },
 

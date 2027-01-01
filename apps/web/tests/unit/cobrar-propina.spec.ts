@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { financeiroPolicyChanges } from "../../src/lib/config/financeiroPolicyPreview";
 import { distribuirRecebido } from "../../src/components/secretaria/ModalPagamentoRapido";
 import { estadoPropina, lerDividaActual, somarDivida } from "../../src/lib/financeiro/divida-actual";
 
@@ -67,6 +68,18 @@ test("um mês pago em partes continua por pagar pelo que falta", () => {
   for (const rota of ["balcao/pagamentos", "pagamentos/processar"]) {
     assert.match(src(`app/api/secretaria/${rota}/route.ts`), /=== "settled"/, "um pagamento por confirmar não traz recibo");
   }
+});
+
+test("receber em partes é uma opção da escola, desligada enquanto não se souber", () => {
+  assert.match(src("app/api/financeiro/pagamentos/route.ts"), /aceita_parcial: regras\?\.data\?\.aceita_pagamento_parcial === true/);
+  const janela = src("components/secretaria/ModalPagamentoRapido.tsx");
+  assert.match(janela, /\[aceitaParcial, setAceitaParcial\] = useState\(false\)/);
+  assert.match(janela, /if \(canConfirm\) submit\(\)/, "a tecla Enter segue a mesma regra do botão");
+  const config = src("app/api/escola/[id]/admin/configuracoes/financeiro/route.ts");
+  assert.match(config, /aceita_pagamento_parcial === undefined \? \{\}/, "quem não envia a opção não a altera");
+  const base = { multa_atraso_percent: 10, juros_diarios_percent: 0, bloquear_inadimplentes: false, desconto_familiar_2_filhos: 0, desconto_familiar_3_filhos: 0 };
+  assert.deepEqual(financeiroPolicyChanges(base, { ...base, aceita_pagamento_parcial: false }), []);
+  assert.equal(financeiroPolicyChanges(base, { ...base, aceita_pagamento_parcial: true })[0].after, "Sim");
 });
 
 test("quem pagou entretanto sai do filtro pedido e da contagem, sem perder páginas", () => {
