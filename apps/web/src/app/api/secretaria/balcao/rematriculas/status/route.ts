@@ -14,7 +14,7 @@ import { resolveRematriculaWindow } from "@/lib/secretaria/rematricula-window";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
 import { resolveRaaProgressionForMatricula } from "@/lib/academico/raa-progression-server";
 import { classifyRematriculaAcademicEligibility } from "@/lib/rematricula/eligibility";
-import { summarizeOverdueRematriculaDebt } from "@/lib/rematricula/debt";
+import { resolveRematriculaDebtGate } from "@/lib/rematricula/debt-gate";
 import { carregarCicloVidaAluno } from "@/lib/matriculas/load-student-lifecycle";
 import { loadRaaBalcaoAcademicTimeline } from "@/lib/rematricula/raa-balcao-timeline-server";
 import { isSourceYearStillInEarlyTrimester } from "@/lib/rematricula/raa-balcao-early-trimester";
@@ -365,7 +365,7 @@ export async function GET(request: Request) {
     if (debtError) throw debtError;
     // O bloqueio financeiro considera somente mensalidades vencidas da origem.
     // Valores futuros não impedem a confirmação da rematrícula.
-    const overdueDebt = summarizeOverdueRematriculaDebt(mensalidadesFinanceiras ?? []);
+    const overdueDebt = await resolveRematriculaDebtGate(supabase, escolaId, mensalidadesFinanceiras ?? []);
     const mensalidadesEmAberto = overdueDebt.rows;
     const dividaTotal = overdueDebt.total;
 

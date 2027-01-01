@@ -7,6 +7,9 @@ import { buildMensalidadesPreview } from "@/lib/financeiro/mensalidades-preview"
 import { type SupabaseClient, type User } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 
+import { deriveSchoolFinanceCapabilities } from "@/lib/school-profile/finance-capabilities";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
+
 export const dynamic = "force-dynamic";
 
 function isUUID(value?: string | null) {
@@ -198,7 +201,28 @@ export async function GET(req: NextRequest) {
       allowMensalidadeFallback: true, // permite usar regras legadas de mensalidade se não houver tabela específica
     } as const;
 
-    const { tabela, origem } = await resolveTabelaPreco(supabase, pricingParams);
+    const [{ tabela, origem }, profile] = await Promise.all([
+      resolveTabelaPreco(supabase, pricingParams),
+      resolveSchoolOperatingProfile(supabase as any, escolaId),
+    ]);
+    const capabilities = deriveSchoolFinanceCapabilities(profile);
+
+    // Without monthly fees a missing price means there is nothing to pay, not a configuration error.
+    if (!capabilities.recurringTuition) {
+      return NextResponse.json({
+        ok: true,
+        data: {
+          valor_matricula: capabilities.emoluments ? Math.max(0, Number(tabela?.valor_matricula ?? 0)) : 0,
+          valor_mensalidade: 0,
+          dia_vencimento: null,
+          multa: 0,
+          origem_regra: origem,
+          mensalidades: [],
+          cobra_mensalidades: false,
+          cobra_servicos: capabilities.emoluments,
+        },
+      });
+    }
 
     if (!tabela) {
       return NextResponse.json(
@@ -297,6 +321,8 @@ export async function GET(req: NextRequest) {
         multa: tabela.multa_atraso_percentual,
         origem_regra: origem,
         mensalidades,
+        cobra_mensalidades: true,
+        cobra_servicos: true,
       },
     });
   } catch (error) {

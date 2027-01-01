@@ -1,3 +1,5 @@
+import { canUseEmoluments } from "@/lib/school-profile/finance-capabilities";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
 import { resolveTabelaPreco, type TabelaPreco } from "./tabela-preco";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
@@ -18,6 +20,10 @@ export async function resolveValorConfirmacao(
   client: SupabaseClient<Database>,
   params: ResolveConfirmacaoParams,
 ): Promise<{ valor: number; tabela: TabelaPreco | null; origem: "classe" | "fallback" }> {
+  // A school that may not charge one-off services re-enrols for free; the price list is not consulted.
+  if (!canUseEmoluments(await resolveSchoolOperatingProfile(client as any, params.escolaId))) {
+    return { valor: 0, tabela: null, origem: "classe" };
+  }
   const resolved = await resolveTabelaPreco(client, {
     escolaId: params.escolaId,
     anoLetivo: params.anoLetivo,

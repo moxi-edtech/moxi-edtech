@@ -184,6 +184,7 @@ export function AdmissaoConversionSheet({
   })
   
   const [priceHint, setPriceHint] = useState<string | null>(null)
+  const [nadaAPagar, setNadaAPagar] = useState(false)
   const [loadingPrice, setLoadingPrice] = useState(false)
   const [capacityOverrideOpen, setCapacityOverrideOpen] = useState(false)
   const [capacityOverrideMotivo, setCapacityOverrideMotivo] = useState('')
@@ -308,10 +309,12 @@ export function AdmissaoConversionSheet({
 
   // 2. Fetch Pricing
   useEffect(() => {
+    setNadaAPagar(false)
     if (!academic.turmaId || !detail?.ano_letivo) {
       setPriceHint(null)
       return
     }
+    let active = true
 
     setLoadingPrice(true)
     const params = new URLSearchParams({
@@ -320,9 +323,11 @@ export function AdmissaoConversionSheet({
       escola_id: escolaId
     })
 
-    fetch(`/api/financeiro/orcamento/matricula?${params.toString()}`)
+    fetch(`/api/financeiro/orcamento/matricula?${params.toString()}`, { cache: 'no-store' })
       .then(res => res.json())
       .then(json => {
+        if (!active) return
+        setNadaAPagar(Boolean(json.ok && json.data?.cobra_mensalidades === false && !Number(json.data.valor_matricula)))
         if (json.ok && json.data?.valor_matricula) {
           setPriceHint(String(json.data.valor_matricula))
           if (!payment.parcial) {
@@ -331,7 +336,8 @@ export function AdmissaoConversionSheet({
         }
       })
       .catch(err => console.error('Pricing error:', err))
-      .finally(() => setLoadingPrice(false))
+      .finally(() => active && setLoadingPrice(false))
+    return () => { active = false }
   }, [academic.turmaId, detail?.ano_letivo, escolaId])
 
   const handleSaveOnly = async () => {
@@ -448,11 +454,13 @@ export function AdmissaoConversionSheet({
         body: JSON.stringify({
           candidatura_id: candidaturaId,
           turma_id: academic.turmaId,
-          metodo_pagamento: payment.metodo,
-          referencia: payment.referencia,
-          comprovativo_url: payment.comprovativo_url,
-          amount: Number(payment.amount),
-          parcial: payment.parcial,
+          ...(nadaAPagar ? { metodo_pagamento: 'CASH' } : {
+            metodo_pagamento: payment.metodo,
+            referencia: payment.referencia,
+            comprovativo_url: payment.comprovativo_url,
+            amount: Number(payment.amount),
+            parcial: payment.parcial,
+          }),
           override_capacidade: override?.capacidade ?? false,
           override_motivo: override?.capacidade ? overrideMotivo : undefined,
         })
@@ -631,11 +639,12 @@ export function AdmissaoConversionSheet({
   )
 
   const paymentSummary = useMemo(() => {
+    if (nadaAPagar) return "Sem valores a pagar"
     const amount = Number(payment.amount)
     if (!Number.isFinite(amount) || amount <= 0) return "Valor pendente de confirmação"
     const formatted = amount.toLocaleString("pt-AO")
     return `${formatted} Kz · ${payment.metodo === "CASH" ? "Dinheiro" : payment.metodo === "TPA" ? "TPA" : "Transferência"}${payment.parcial ? " · parcial" : ""}`
-  }, [payment.amount, payment.metodo, payment.parcial])
+  }, [nadaAPagar, payment.amount, payment.metodo, payment.parcial])
 
   // Get unique courses from turmas
   const cursosDisponiveis = useMemo(() => {
@@ -715,6 +724,7 @@ export function AdmissaoConversionSheet({
                   <p className="mt-2 text-xs text-amber-800 dark:text-amber-300">A matrícula está concluída, mas o comprovante ainda não foi emitido. Emita-o pela área de documentos.</p>
                 )}
                 {enrollmentResult.comprovante?.error && <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">Motivo técnico: {enrollmentResult.comprovante.error}</p>}
+                {enrollmentResult.pagamentoId && <>
                 <p className="mt-4 text-xs font-black uppercase tracking-widest text-muted-foreground">Recibo financeiro</p>
                 {enrollmentResult.recibo?.ok && enrollmentResult.recibo.print_url ? (
                   <a href={enrollmentResult.recibo.print_url} target="_blank" rel="noreferrer" className="mt-2 inline-flex rounded-xl bg-foreground px-4 py-2 text-xs font-bold text-background">Abrir recibo</a>
@@ -727,9 +737,10 @@ export function AdmissaoConversionSheet({
                 {enrollmentResult.pagamentoId && !enrollmentResult.recibo?.ok && (
                   <AdmissionReceiptRecovery pagamentoId={enrollmentResult.pagamentoId} escolaId={escolaId} />
                 )}
+                </>}
               </div>
 
-              <div className="mb-6 w-full rounded-2xl border border-border bg-muted/50 p-4 text-left">
+              {enrollmentResult.pagamentoId && <div className="mb-6 w-full rounded-2xl border border-border bg-muted/50 p-4 text-left">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Itens pagos</p>
                   <span className="text-xs font-black text-foreground">{enrollmentResult.itensPagamento?.length ?? 0} item(ns) · {Math.max((enrollmentResult.itensPagamento?.length ?? 0) - 1, 0)} serviço(s) selecionado(s)</span>
@@ -745,7 +756,7 @@ export function AdmissaoConversionSheet({
                 <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-sm font-black">
                   <span>Total</span><span>{formatAoa(enrollmentResult.valorTotal)}</span>
                 </div>
-              </div>
+              </div>}
 
               <div className="mb-6 w-full rounded-2xl border border-border bg-card p-4 text-left shadow-sm">
                 <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Resumo académico e financeiro</p>
@@ -1117,7 +1128,7 @@ export function AdmissaoConversionSheet({
               </section>
 
               {/* Seção 3: Financeiro */}
-              <section className="space-y-4">
+              {!nadaAPagar && <section className="space-y-4">
                 <div className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-muted-foreground">
                   <CreditCard className="w-3.5 h-3.5" />
                   Pagamento de Matrícula
@@ -1214,13 +1225,14 @@ export function AdmissaoConversionSheet({
                     </div>
                   )}
                 </div>
-              </section>
+              </section>}
 
               <div className="rounded-xl bg-blue-50 dark:bg-blue-500/10 p-4 flex gap-3 items-start border border-blue-100 dark:border-blue-500/25">
                 <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                 <p className="text-[10px] font-medium text-blue-700 dark:text-blue-300 leading-relaxed">
-                  Ao efetivar, o sistema irá criar o perfil do aluno, alocá-lo na turma, 
-                  gerar a fatura de matrícula e liquidar o pagamento automaticamente.
+                  {nadaAPagar
+                    ? 'Não há valores a pagar. Ao efetivar, o aluno fica matriculado na turma escolhida.'
+                    : 'Ao efetivar, o aluno fica matriculado na turma escolhida e o pagamento é registado.'}
                 </p>
               </div>
             </>
@@ -1239,7 +1251,7 @@ export function AdmissaoConversionSheet({
             </Button>
             <Button
               onClick={() => void handleEfetivar()}
-              disabled={submitting || !academic.turmaId || !payment.amount}
+              disabled={submitting || !academic.turmaId || loadingPrice || (!nadaAPagar && !payment.amount)}
               className="h-12 flex-[2] rounded-xl bg-amber text-amber-950 font-bold transition hover:brightness-95"
               loading={submitting}
             >

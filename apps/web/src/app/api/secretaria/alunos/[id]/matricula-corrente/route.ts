@@ -5,7 +5,7 @@ import { requireRoleInSchool } from "@/lib/authz";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { K12_SECRETARIA_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
-import { summarizeOverdueRematriculaDebt } from "@/lib/rematricula/debt";
+import { resolveRematriculaDebtGate } from "@/lib/rematricula/debt-gate";
 import { recordAuditServer } from "@/lib/audit";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
 import { normalizarEstadoMatricula } from "@/lib/matriculas/student-lifecycle";
@@ -321,7 +321,7 @@ export async function POST(
       .select("status,valor_previsto,valor_pago_total,data_vencimento").eq("escola_id", escolaId)
       .eq("matricula_id", origin.id);
     if (debtError) return NextResponse.json({ ok: false, error: "Não foi possível validar os saldos do ano anterior." }, { status: 503 });
-    const overdue = summarizeOverdueRematriculaDebt(originMonthly ?? []);
+    const overdue = await resolveRematriculaDebtGate(db, escolaId, originMonthly ?? []);
     if (overdue.total > 0) {
       return NextResponse.json({ ok: false, code: "REMATRICULA_DEBT_REQUIRED", error: "Existem mensalidades vencidas na matrícula de origem.", debt: { count: overdue.count, total: overdue.total } }, { status: 409 });
     }

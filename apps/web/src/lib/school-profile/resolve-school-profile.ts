@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DBWithRPC } from "@/types/supabase-augment";
-import { PRIVATE_DEFAULT_PROFILE, type AssessmentPolicyKey, type SchoolOperatingProfile } from "./types";
+import { MISSING_PROFILE, PRIVATE_DEFAULT_PROFILE, type AssessmentPolicyKey, type SchoolOperatingProfile } from "./types";
 
 type ProfileRow = {
   id: string;
@@ -15,6 +15,7 @@ type ProfileRow = {
   effective_from: string;
   effective_until: string | null;
   status: SchoolOperatingProfile["status"];
+  emoluments_authorized?: boolean;
 };
 
 type CacheEntry = { profile: SchoolOperatingProfile; expiresAt: number };
@@ -34,6 +35,7 @@ function mapProfile(row: ProfileRow): SchoolOperatingProfile {
     effectiveFrom: row.effective_from,
     effectiveUntil: row.effective_until,
     status: row.status,
+    emolumentsAuthorized: row.emoluments_authorized ?? false,
   };
 }
 
@@ -41,6 +43,13 @@ export function invalidateSchoolOperatingProfile(schoolId: string) {
   for (const key of profileCache.keys()) {
     if (key.startsWith(`${schoolId}:`)) profileCache.delete(key);
   }
+}
+
+/** Until the database requires a profile, a school without one keeps its current private behaviour. */
+async function profileWithoutRow(supabase: SupabaseClient<DBWithRPC>, schoolId: string) {
+  const { error } = await (supabase as any).rpc("school_profile_enforced_v1");
+  if (error && !["PGRST202", "42883"].includes(error.code)) throw error;
+  return error ? PRIVATE_DEFAULT_PROFILE(schoolId) : MISSING_PROFILE(schoolId);
 }
 
 export async function resolveSchoolOperatingProfile(
@@ -56,12 +65,13 @@ export async function resolveSchoolOperatingProfile(
 
   const { data, error } = await (supabase as any)
     .from("school_operating_profiles")
-    .select("id,school_id,school_sector,finance_model,assessment_policy,regulatory_profile,document_profile,effective_from,effective_until,status")
+    .select("*") // emoluments_authorized only exists after the profile installation
     .eq("school_id", schoolId)
     .eq("status", "active")
     .lte("effective_from", effectiveDate)
     .or(`effective_until.is.null,effective_until.gte.${effectiveDate}`)
     .order("effective_from", { ascending: false })
+    .order("id", { ascending: false })
     .limit(1)
     .maybeSingle();
 
@@ -70,9 +80,7 @@ export async function resolveSchoolOperatingProfile(
   // operations accidentally for a public school.
   if (error && error.code !== "42P01") throw error;
 
-  // This fallback preserves existing private-school behaviour during rollout.
-  // It is never derived from client input.
-  const profile = data ? mapProfile(data as ProfileRow) : PRIVATE_DEFAULT_PROFILE(schoolId);
+  const profile = data ? mapProfile(data as ProfileRow) : await profileWithoutRow(supabase, schoolId);
   if (!options.bypassCache) {
     profileCache.set(cacheKey, { profile, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
   }

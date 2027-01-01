@@ -1,91 +1,113 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createRouteClient } from "@/lib/supabase/route-client";
+import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 import { invalidateSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
-import { ASSESSMENT_POLICIES, FINANCE_MODELS, SCHOOL_SECTORS } from "@/lib/school-profile/types";
+import { FINANCE_MODELS, SCHOOL_SECTORS, isValidSchoolFinanceCombination } from "@/lib/school-profile/types";
 
 export const dynamic = "force-dynamic";
 
-const profileSchema = z.object({
+const reply = (body: object, status = 200) =>
+  NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
+const schema = z.object({
+  profileId: z.string().uuid().nullable(),
   schoolSector: z.enum(SCHOOL_SECTORS),
-  regulatoryProfile: z.string().trim().min(1).max(120),
   financeModel: z.enum(FINANCE_MODELS),
-  assessmentPolicy: z.enum(ASSESSMENT_POLICIES),
-  documentProfile: z.string().trim().min(1).max(120),
-  effectiveFrom: z.string().date(),
+  emolumentsAuthorized: z.boolean(),
   reason: z.string().trim().min(3).max(500),
-  confirm: z.literal(true),
+}).strict().refine((value) => isValidSchoolFinanceCombination(value.schoolSector, value.financeModel));
+type Ctx = { params: Promise<{ id: string }> };
+type Row = {
+  id: string; school_sector: string; finance_model: string; effective_from: string; emoluments_authorized?: boolean;
+  regulatory_profile: string; assessment_policy: string; document_profile: string;
+};
+
+const STALE = "O perfil foi alterado entretanto. Reveja e volte a guardar.";
+const missingFunction = (code?: string) => code === "PGRST202" || code === "42883";
+const publicProfile = (row: Row) => ({
+  id: row.id,
+  schoolSector: row.school_sector,
+  financeModel: row.finance_model,
+  emolumentsAuthorized: row.emoluments_authorized ?? false,
+  since: row.effective_from,
 });
 
-async function requireSuperAdmin() {
-  const supabase = await createRouteClient();
-  const { data: isSuperAdmin, error } = await supabase.rpc("check_super_admin_role");
-  if (error || !isSuperAdmin) {
-    return {
-      supabase,
-      response: NextResponse.json({ ok: false, error: "Somente Super Admin" }, { status: 403 }),
-    };
+function failure(error: { code?: string; message?: string }) {
+  const message = error.message ?? "";
+  if (error.code === "42501" || message.includes("permission denied")) return reply({ ok: false, error: "Sem autorização." }, 403);
+  if (error.code === "40001") return reply({ ok: false, code: "PROFILE_STALE", error: STALE }, 409);
+  if (error.code === "P0002") return reply({ ok: false, error: "Escola não encontrada." }, 404);
+  if (message.includes("PROFILE_PENDING_PAYMENTS")) {
+    return reply({ ok: false, code: "PROFILE_PENDING_PAYMENTS", error: "Há pagamentos por confirmar nesta escola. Conclua-os antes de mudar a cobrança." }, 409);
   }
-  return { supabase, response: null };
+  console.error("[operating-profile]", error.code);
+  return reply({ ok: false, error: "Não foi possível guardar o perfil. Tente novamente." }, 503);
 }
 
-export async function GET(_request: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const { id: schoolId } = await context.params;
-  const { supabase, response } = await requireSuperAdmin();
-  if (response) return response;
+const readActive = (supabase: any, schoolId: string) => supabase
+  .from("school_operating_profiles").select("*").eq("school_id", schoolId).eq("status", "active")
+  .order("effective_from", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
 
-  const [{ data: profiles, error: profileError }, { data: audit, error: auditError }] = await Promise.all([
-    (supabase as any)
-      .from("school_operating_profiles")
-      .select("*")
-      .eq("school_id", schoolId)
-      .order("effective_from", { ascending: false })
-      .order("created_at", { ascending: false })
-      .limit(50),
-    (supabase as any)
-      .from("school_profile_audit_logs")
-      .select("*")
-      .eq("school_id", schoolId)
-      .order("created_at", { ascending: false })
-      .limit(50),
+export async function GET(_: Request, { params }: Ctx) {
+  const auth = await requireSuperAdminRoute();
+  if (!auth.ok) return auth.response;
+  const id = z.string().uuid().safeParse((await params).id);
+  if (!id.success) return reply({ ok: false, error: "Escola inválida." }, 400);
+  const supabase = auth.supabase as any;
+  const [{ data, error }, enforced] = await Promise.all([
+    readActive(supabase, id.data),
+    supabase.rpc("school_profile_enforced_v1"),
   ]);
-
-  if (profileError || auditError) {
-    return NextResponse.json(
-      { ok: false, error: profileError?.message ?? auditError?.message ?? "Falha ao carregar perfil" },
-      { status: 500 }
-    );
+  if (error || (enforced.error && !missingFunction(enforced.error.code))) {
+    return reply({ ok: false, error: "Não foi possível carregar o perfil." }, 503);
   }
-
-  return NextResponse.json({ ok: true, profiles: profiles ?? [], audit: audit ?? [] });
+  return reply({ ok: true, profile: data ? publicProfile(data) : null, canAuthorizeEmoluments: !enforced.error });
 }
 
-export async function PUT(request: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const { id: schoolId } = await context.params;
-  const parsed = profileSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) {
-    return NextResponse.json({ ok: false, error: "Perfil inválido ou confirmação ausente.", issues: parsed.error.flatten() }, { status: 400 });
-  }
+export async function PUT(request: Request, { params }: Ctx) {
+  const auth = await requireSuperAdminRoute();
+  if (!auth.ok) return auth.response;
+  const id = z.string().uuid().safeParse((await params).id);
+  const body = schema.safeParse(await request.json().catch(() => null));
+  if (!id.success || !body.success) return reply({ ok: false, error: "Escolha o tipo de escola, a cobrança e indique o motivo." }, 400);
+  const supabase = auth.supabase as any;
+  const input = body.data;
 
-  const { supabase, response } = await requireSuperAdmin();
-  if (response) return response;
-
-  const { data: profileId, error } = await (supabase as any).rpc("set_school_operating_profile", {
-    p_school_id: schoolId,
-    p_school_sector: parsed.data.schoolSector,
-    p_regulatory_profile: parsed.data.regulatoryProfile,
-    p_finance_model: parsed.data.financeModel,
-    p_assessment_policy: parsed.data.assessmentPolicy,
-    p_document_profile: parsed.data.documentProfile,
-    p_effective_from: parsed.data.effectiveFrom,
-    p_reason: parsed.data.reason,
-    p_confirm: parsed.data.confirm,
+  const { data, error } = await supabase.rpc("set_school_operating_profile_v2", {
+    p_school_id: id.data,
+    p_expected_profile_id: input.profileId,
+    p_school_sector: input.schoolSector,
+    p_finance_model: input.financeModel,
+    p_emoluments_authorized: input.emolumentsAuthorized,
+    p_reason: input.reason,
   });
-
-  if (error) {
-    return NextResponse.json({ ok: false, error: error.message }, { status: 409 });
+  if (!error) {
+    invalidateSchoolOperatingProfile(id.data);
+    return reply({ ok: true, profile: publicProfile(data) });
   }
+  if (!missingFunction(error.code)) return failure(error);
 
-  invalidateSchoolOperatingProfile(schoolId);
-  return NextResponse.json({ ok: true, profileId });
+  // Before the new database rules are installed the existing audited writer remains the only one.
+  // It cannot record the one-off authorisation, so that choice is refused instead of lost.
+  if (input.financeModel === "budget" && input.emolumentsAuthorized) {
+    return reply({ ok: false, error: "A cobrança de serviços nesta escola ainda não está disponível." }, 503);
+  }
+  const current = await readActive(supabase, id.data);
+  if (current.error) return failure(current.error);
+  if ((current.data?.id ?? null) !== input.profileId) return failure({ code: "40001" });
+  const legacy = await supabase.rpc("set_school_operating_profile", {
+    p_school_id: id.data,
+    p_school_sector: input.schoolSector,
+    p_regulatory_profile: current.data?.regulatory_profile ?? "unspecified",
+    p_finance_model: input.financeModel,
+    p_assessment_policy: current.data?.assessment_policy ?? "custom",
+    p_document_profile: current.data?.document_profile ?? "unspecified",
+    p_effective_from: new Date().toISOString().slice(0, 10),
+    p_reason: input.reason,
+    p_confirm: true,
+  });
+  if (legacy.error) return failure(legacy.error);
+  invalidateSchoolOperatingProfile(id.data);
+  const saved = await readActive(supabase, id.data);
+  if (saved.error || !saved.data) return failure(saved.error ?? {});
+  return reply({ ok: true, profile: publicProfile(saved.data) });
 }

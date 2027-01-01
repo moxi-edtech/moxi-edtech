@@ -85,9 +85,10 @@ test("Super Admin keeps actionable feedback rather than permanent compliance cop
   const host = read("components/super-admin/CommandCenterWorkspace.tsx");
   const tools = read("components/super-admin/QuickActionsSection.tsx");
   assert.doesNotMatch(profile, /Área exclusiva do Super Admin|ficam auditadas|Perfil atualizado e auditado/);
-  assert.match(profile, /role=\{message.kind === "error" \? "alert" : "status"\}/);
+  assert.match(profile, /role="alert"/);
+  assert.match(profile, /role="status"/);
   assert.match(profile, /reason\.trim\(\)\.length < 3/);
-  assert.match(profile, /!confirm/);
+  assert.match(profile, /!changed/);
   assert.doesNotMatch(usage, /Aguardam uma fonte de métricas validada/);
   assert.match(usage, /Indicador indisponível/);
   assert.doesNotMatch(tools, /acesso institucional rastreável|mensalidades com auditoria/);

@@ -1,0 +1,59 @@
+name: School finance capabilities — PostgreSQL 17
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/school_finance_capabilities*.sql'
+      - 'supabase/ops/candidates/school_profile_backfill_v1.sql'
+      - 'supabase/ops/tests/school_finance_capabilities*'
+      - 'apps/web/src/lib/school-profile/**'
+      - 'apps/web/src/app/api/super-admin/escolas/*/operating-profile/**'
+      - 'apps/web/src/app/api/financeiro/orcamento/matricula/**'
+      - 'apps/web/src/lib/financeiro/resolve-confirmacao.ts'
+      - 'apps/web/tests/unit/school-profile-capabilities.spec.mjs'
+      - '.github/workflows/school-finance-capabilities-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: school-finance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: school_finance_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: school_finance_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install, cases, concurrency, rollback and reinstall
+        run: bash supabase/ops/tests/school_finance_capabilities.sh
+  application:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node --test apps/web/tests/unit/school-profile-capabilities.spec.mjs

@@ -71,12 +71,11 @@ test("bounded school search and direct resolution are independent of the first p
 
 test("first institutional profile is intentional; a failed read is not an empty profile",()=>{
  const profile=read("components/super-admin/SchoolOperatingProfileSettings.tsx");
- assert.match(profile,/if \(!response\.ok \|\| payload\?\.ok !== true \|\| !Array\.isArray\(payload\.profiles\)\)/);
- assert.match(profile,/const current = payload\.profiles\.find/);
- assert.match(profile,/setProfile\(current \?\? emptyProfile\(\)\)/);
- assert.match(profile,/school_sector: "", regulatory_profile: "", finance_model: ""/);
- assert.match(profile,/if \(saveLock\.current \|\| loading \|\| !profile \|\| !valid \|\| reason\.trim\(\)\.length < 3 \|\| !confirm\)/);
- assert.match(profile,/setSavedProfile\(confirmedProfile\)/);
+ assert.match(profile,/if \(!response\.ok \|\| !result\.ok\) throw/);
+ assert.match(profile,/useState<SchoolSector \| "">\(""\)/);
+ assert.match(profile,/if \(!sector \|\| !choice \|\| !changed \|\| reason\.trim\(\)\.length < 3 \|\| lock\.current\) return/);
+ assert.match(profile,/apply\(result\.profile\)/);
+ assert.doesNotMatch(profile,/regulatório|\bMED\b|Orçamento|assessment/);
  assert.match(profile,/Tentar novamente/);
 });
 

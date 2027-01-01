@@ -1,3 +1,5 @@
+import { canUseFinanceChargeMessages } from "@/lib/school-profile/finance-capabilities";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
 import { checkBoletimAccess } from "@/lib/aluno/boletimAccess";
 import { NextResponse } from "next/server";
 import { getAlunoContext } from "@/lib/alunoContext";
@@ -167,6 +169,8 @@ export async function GET() {
     // continuam na área financeira e não geram avisos de atraso.
     let status_financeiro: StatusFinanceiro = { emDia: true, pendentes: 0 };
     try {
+      // Old monthly fees are not an obligation where the school no longer charges them.
+      if (escolaId && !canUseFinanceChargeMessages(await resolveSchoolOperatingProfile(supabase as any, escolaId))) return status_financeiro;
       const { data: matriculaData, error: matriculaError } = escolaId && matriculaId
         ? await supabase
             .from('matriculas')

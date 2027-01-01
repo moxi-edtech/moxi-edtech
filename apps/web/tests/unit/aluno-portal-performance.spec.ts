@@ -67,9 +67,9 @@ test("layout valida acesso e consulta escola e política financeira em paralelo"
   assert.match(layout, /supabase\.auth\.getUser\(\)/);
   assert.match(layout, /const vincPortal =/);
   assert.match(layout, /Promise\.all\(\[directPromise, guardianPromise\]\)/);
-  assert.match(layout, /const \[escolaResult, configuracoesResult\] = await Promise\.all\(\[/);
+  assert.match(layout, /const \[escolaResult, configuracoesResult, operatingProfile\] = await Promise\.all\(\[/);
   assert.match(layout, /if \(escolaInfo\.status === "suspensa"\)/);
-  assert.match(layout, /if \(configuracoes\?\.bloquear_inadimplentes\)/);
+  assert.match(layout, /if \(financeCapabilities\.financialSuspension && configuracoes\?\.bloquear_inadimplentes\)/);
   assert.match(layout, /if \(bloqueado\)/);
   assert.match(layout, /key=\{\x60\$\{escolaId\}:\$\{user\.id\}\x60\}/);
 });

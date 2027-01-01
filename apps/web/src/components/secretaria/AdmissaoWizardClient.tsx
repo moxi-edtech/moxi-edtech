@@ -141,6 +141,7 @@ type SimpleResult = {
   matricula_id?: string;
   numero_matricula?: string;
   pagamento_id?: string | null;
+  payment_status?: string | null;
   comprovante?: { ok: boolean; printUrl?: string; error?: string };
   recibo?: { ok: boolean; status?: 'available' | 'pending' | 'error'; print_url?: string; error?: string } | null;
   itens_pagamento?: Array<{ nome?: string; descricao?: string; preco?: number; valor?: number; quantidade?: number }>;
@@ -1697,6 +1698,7 @@ function Step3Pagamento(props: {
     parcial: false,
   });
 
+  const [cobranca, setCobranca] = useState({ mensalidades: true, servicos: true });
   const [loading, setLoading] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [postAction, setPostAction] = useState<EnrollmentPostAction | null>(null);
@@ -1744,6 +1746,7 @@ function Step3Pagamento(props: {
         setPriceHint(null);
         setMensalidadesPreview([]);
         setMensalidadesSelecionadas([]);
+        setCobranca({ mensalidades: true, servicos: true });
         if (!payment.parcial) {
           setPayment((p) => ({ ...p, amount: "" }));
         }
@@ -1773,6 +1776,7 @@ function Step3Pagamento(props: {
         }
 
         const valorMatricula = Number(json?.data?.valor_matricula ?? 0);
+        setCobranca({ mensalidades: json?.data?.cobra_mensalidades !== false, servicos: json?.data?.cobra_servicos !== false });
         const mensalidades = Array.isArray(json?.data?.mensalidades)
           ? json.data.mensalidades.filter((item: any) =>
               typeof item?.competencia === "string" && Number(item?.valor ?? 0) > 0,
@@ -1850,11 +1854,14 @@ function Step3Pagamento(props: {
     .filter((item) => mensalidadesSelecionadas.includes(item.competencia))
     .reduce((sum, item) => sum + Number(item.valor ?? 0), 0);
   const totalComExtras = (Number(priceHint ?? 0) || 0) + extrasTotal + mensalidadesTotal;
+  const totalConhecido = Boolean(priceHint) || (!priceLoading && !cobranca.mensalidades);
+  const nadaAPagar = totalConhecido && totalComExtras === 0;
 
   const amountValue = Number(payment.amount) || 0;
   const checkoutBlockedReason =
     !canFinalize
       ? "Selecione uma turma válida antes de concluir."
+      : nadaAPagar ? null
       : payment.metodo_pagamento === "TPA" && !payment.referencia.trim()
         ? "Informe a referência do TPA."
         : payment.metodo_pagamento === "TRANSFERENCIA" && !payment.comprovativo_url.trim()
@@ -1963,7 +1970,7 @@ function Step3Pagamento(props: {
       return;
     }
     const amountValue = payment.amount ? Number(payment.amount) : null;
-    if (payment.parcial) {
+    if (payment.parcial && !nadaAPagar) {
       if (!amountValue || amountValue <= 0) {
         setResult({ ok: false, error: "Informe o valor pago." });
         return;
@@ -1984,13 +1991,13 @@ function Step3Pagamento(props: {
       candidatura_id: candidaturaId,
       turma_id: turmaId,
       opcoes_curriculares_turma: cohortChoices ?? undefined,
-      metodo_pagamento: payment.metodo_pagamento,
-      comprovativo_url: payment.comprovativo_url,
-      referencia: payment.referencia,
+      metodo_pagamento: nadaAPagar ? "CASH" : payment.metodo_pagamento,
+      comprovativo_url: nadaAPagar ? undefined : payment.comprovativo_url,
+      referencia: nadaAPagar ? undefined : payment.referencia,
       servicos_ids: servicosSelecionados,
       mensalidades_competencias: mensalidadesSelecionadas,
-      amount: payment.parcial && payment.amount ? Number(payment.amount) : undefined,
-      parcial: payment.parcial || undefined,
+      amount: !nadaAPagar && payment.parcial && payment.amount ? Number(payment.amount) : undefined,
+      parcial: (!nadaAPagar && payment.parcial) || undefined,
     });
 
     const convertResp = await postJson<SimpleResult>(
@@ -2111,6 +2118,7 @@ function Step3Pagamento(props: {
 
           <FluxoPosAccao
             acaoId="matricula.confirmada"
+            ocultar={cobranca.mensalidades ? [] : ["registar_propina"]}
             contexto={{
               nome: initialData?.nome_candidato || "Candidato",
               turma: initialData?.classes?.nome || "Turma",
@@ -2154,6 +2162,7 @@ function Step3Pagamento(props: {
             </div>
           )}
           <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+            {result.payment_status !== "not_required" && <>
             <p className="text-xs font-black uppercase tracking-widest text-muted-foreground">Resumo dos itens pagos</p>
             <div className="mt-3 divide-y divide-border">
               {(result.itens_pagamento ?? []).map((item, index) => (
@@ -2166,6 +2175,7 @@ function Step3Pagamento(props: {
             <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-sm font-black">
               <span>{result.itens_pagamento?.length ?? 0} item(ns) · {Math.max((result.itens_pagamento?.length ?? 0) - 1, 0)} serviço(s) · Total</span><span>{formatAoa(result.valor_total)}</span>
             </div>
+            </>}
             <div className="mt-4 flex flex-wrap gap-2">
               {result.comprovante?.printUrl && <a href={result.comprovante.printUrl} target="_blank" rel="noreferrer" className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-black text-white">Abrir comprovante</a>}
               {result.recibo?.ok && result.recibo.print_url && <a href={result.recibo.print_url} target="_blank" rel="noreferrer" className="rounded-xl bg-foreground px-4 py-2 text-xs font-black text-background">Abrir recibo</a>}
@@ -2391,12 +2401,12 @@ function Step3Pagamento(props: {
       )}
       <div>
         <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">3 de 3</p>
-        <h2 className="mt-1 text-base font-black text-foreground">Cobrança</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Reveja o total, escolha a forma de pagamento e confirme a matrícula.</p>
+        <h2 className="mt-1 text-base font-black text-foreground">{nadaAPagar ? "Confirmação" : "Cobrança"}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{nadaAPagar ? "Não há valores a pagar. Reveja os dados e confirme a matrícula." : "Reveja o total, escolha a forma de pagamento e confirme a matrícula."}</p>
       </div>
 
       <div className="grid gap-3">
-        {servicos.length > 0 && (
+        {cobranca.servicos && servicos.length > 0 && (
           <div className="rounded-xl border border-border bg-card p-4">
             <div className="mb-3">
               <p className="text-sm font-semibold text-foreground">Serviços a pagar com a matrícula</p>
@@ -2452,6 +2462,7 @@ function Step3Pagamento(props: {
           </div>
         )}
 
+        {!nadaAPagar && <>
         <div>
           <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Forma de pagamento</p>
           <div className="grid grid-cols-3 gap-2">
@@ -2524,8 +2535,8 @@ function Step3Pagamento(props: {
               </p>
             </div>
             <strong className="text-xl font-black text-foreground">
-              {priceHint
-                ? (totalComExtras || Number(priceHint)).toLocaleString("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 })
+              {totalConhecido
+                ? totalComExtras.toLocaleString("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 })
                 : priceLoading
                   ? "…"
                   : "A confirmar"}
@@ -2564,6 +2575,7 @@ function Step3Pagamento(props: {
             />
           </div>
         ) : null}
+        </>}
       </div>
 
 
@@ -2595,8 +2607,8 @@ function Step3Pagamento(props: {
             >
               {loading
                 ? "A processar…"
-                : priceHint
-                  ? `Confirmar matrícula · ${(totalComExtras || Number(priceHint)).toLocaleString("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 })}`
+                : totalConhecido && !nadaAPagar
+                  ? `Confirmar matrícula · ${totalComExtras.toLocaleString("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 })}`
                   : "Confirmar matrícula"}
             </button>
           </div>

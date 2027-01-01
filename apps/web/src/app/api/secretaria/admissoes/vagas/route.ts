@@ -1,3 +1,5 @@
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
+import { deriveSchoolFinanceCapabilities } from "@/lib/school-profile/finance-capabilities";
 import { choosePrice,indexPriceScopes } from "@/lib/financeiro/price-scope";
 // apps/web/src/app/api/secretaria/admissoes/vagas/route.ts
 import { NextResponse } from 'next/server'
@@ -164,6 +166,7 @@ export async function GET(request: Request) {
 
     // One paginated school/year catalogue, including general and class-only rules.
     // No N+1 calls and no fallback from another year.
+    const { recurringTuition } = deriveSchoolFinanceCapabilities(await resolveSchoolOperatingProfile(supabase as any, escolaId));
     const tabelaRows: {curso_id:string|null;classe_id:string|null;valor_matricula:number|null;ano_letivo:number}[]=[];
     if(!effectiveAno)return NextResponse.json({ok:false,error:"Ano lectivo de admissões indisponível."},{status:409});
     for(let page=0;;page++){
@@ -179,12 +182,16 @@ export async function GET(request: Request) {
     const priceIndex=indexPriceScopes(tabelaRows);
     const findTabela=(curso:string|null,classe:string|null)=>choosePrice(priceIndex,curso,classe);
  
+    // Only a school with monthly fees needs a price before enrolling.
+    const podeMatricular = (curso: string | null, classe: string | null) => {
+      const valor = Number(findTabela(curso, classe)?.valor_matricula ?? 0);
+      return !recurringTuition || (Number.isFinite(valor) && valor > 0);
+    };
+
     const turmasComVagas = turmaRows
       .filter((turma) => {
         if (curricular && cursoId && classeId && (!turma.id || !opcoesPorTurma.has(turma.id))) return false;
-        const tabela = findTabela(turma.curso_id, turma.classe_id);
-        const valor = Number(tabela?.valor_matricula ?? 0);
-        return Number.isFinite(valor) && valor > 0;
+        return podeMatricular(turma.curso_id, turma.classe_id);
       })
       .map((turma) => {
         const capacidade = turma.capacidade_maxima ?? 0;
@@ -211,11 +218,7 @@ export async function GET(request: Request) {
     const classesComPreco = Array.from(
       new Set(
         turmaRows
-          .filter((turma) => {
-            const tabela = findTabela(turma.curso_id, turma.classe_id);
-            const valor = Number(tabela?.valor_matricula ?? 0);
-            return Number.isFinite(valor) && valor > 0;
-          })
+          .filter((turma) => podeMatricular(turma.curso_id, turma.classe_id))
           .map((turma) => turma.classe_id)
           .filter(Boolean)
       )

@@ -6,7 +6,7 @@ import { resolveRematriculaSource } from '@/lib/alunoRematriculaSource'
 import { resolveRaaProgressionForMatricula, RaaProgressionUnavailableError } from '@/lib/academico/raa-progression-server'
 import { resolveValorConfirmacao } from '@/lib/financeiro/resolve-confirmacao'
 import { classifyRematriculaAcademicEligibility } from '@/lib/rematricula/eligibility'
-import { summarizeOverdueRematriculaDebt } from '@/lib/rematricula/debt'
+import { resolveRematriculaDebtGate } from '@/lib/rematricula/debt-gate'
 import { carregarCicloVidaAluno } from '@/lib/matriculas/load-student-lifecycle'
 
 
@@ -366,7 +366,7 @@ async function resolveRematriculaPresentation(supabase: Awaited<ReturnType<typeo
     throw new Error(`Falha ao verificar situação financeira: ${mensalidadesError.message}`)
   }
 
-  const overdueDebt = summarizeOverdueRematriculaDebt(mens ?? [])
+  const overdueDebt = await resolveRematriculaDebtGate(supabase, escolaId, mens ?? [])
   const hasDebt = overdueDebt.count > 0
 
   // A reserva criada pela virada, isoladamente, não conclui a rematrícula.

@@ -6,7 +6,7 @@ import { resolveRematriculaSource } from "@/lib/alunoRematriculaSource";
 import { resolveRaaProgressionForMatricula, RaaProgressionUnavailableError } from "@/lib/academico/raa-progression-server";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { classifyRematriculaAcademicEligibility } from "@/lib/rematricula/eligibility";
-import { summarizeOverdueRematriculaDebt } from "@/lib/rematricula/debt";
+import { resolveRematriculaDebtGate } from "@/lib/rematricula/debt-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -103,7 +103,7 @@ export async function POST(request: Request) {
       throw new Error(`Falha ao verificar situação financeira: ${openBalancesError.message}`);
     }
 
-    const overdueDebt = summarizeOverdueRematriculaDebt(openBalances ?? []);
+    const overdueDebt = await resolveRematriculaDebtGate(supabase, escolaId, openBalances ?? []);
 
     if (overdueDebt.count > 0) {
       return NextResponse.json({
