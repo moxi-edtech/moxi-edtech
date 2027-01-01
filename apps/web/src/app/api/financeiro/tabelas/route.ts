@@ -103,7 +103,7 @@ export async function GET(req: Request) {
         p_escola_id:escolaId,p_session_id:scope.sessionId,p_curso_id:scope.cursoId,p_classe_id:scope.classeId,
       });
       if(error||!parseNewPriceRuleImpact(data,scope))return NextResponse.json({ok:false,error:"Não foi possível confirmar o alcance da nova regra. Actualize e tente novamente."},
-        {status:error?.code==="42501"?403:error?.code==="40001"?409:error?.code==="22023"?400:503,headers:{"Cache-Control":"private, no-store"}});
+        {status:error?.code==="42501"?403:error?.code==="PT409"?409:error?.code==="22023"?400:503,headers:{"Cache-Control":"private, no-store"}});
       return NextResponse.json(data,{headers:{"Cache-Control":"private, no-store"}});
     }
     const impactRule=url.searchParams.get("impact_rule_id");
@@ -120,7 +120,7 @@ export async function GET(req: Request) {
         p_escola_id:escolaId,p_session_id:scope.sessionId,p_rule_id:scope.ruleId,p_expected_updated_at:version||null,
       });
       if(error||!parsePriceRuleImpact(data,scope))return NextResponse.json({ok:false,error:"Não foi possível confirmar o alcance da regra. Actualize e tente novamente."},
-        {status:error?.code==="42501"?403:error?.code==="40001"?409:503,headers:{"Cache-Control":"private, no-store"}});
+        {status:error?.code==="42501"?403:error?.code==="PT409"?409:503,headers:{"Cache-Control":"private, no-store"}});
       return NextResponse.json(data,{headers:{"Cache-Control":"private, no-store"}});
     }
 

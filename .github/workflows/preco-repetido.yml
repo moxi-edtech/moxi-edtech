@@ -1,0 +1,41 @@
+name: Preço repetido — PostgreSQL 17
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/*preco_repetido*'
+      - 'supabase/ops/tests/*preco_repetido*'
+      - '.github/workflows/preco-repetido.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: isolated-test
+          POSTGRES_DB: assist_domain_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d assist_domain_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: isolated-test
+      PGDATABASE: assist_domain_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disposable fixture with the installed functions
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/assist_domain_concurrency_fixture.sql
+      - name: Forward migration
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000875_preco_repetido_sem_ciclo.sql
+      - name: A repeated price answers once
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_preco_repetido.sql
