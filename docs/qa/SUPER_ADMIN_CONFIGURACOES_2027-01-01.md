@@ -1,6 +1,6 @@
 # Central de Configurações do Super Admin
 
-A rota /super-admin/configuracoes é a única entrada de configuração transversal. A escola seleccionada mantém-se ao trocar de área; filtros e alterações não guardadas ficam explícitos. Os formulários antigos foram movidos, não copiados.
+A rota /super-admin/configuracoes é a única entrada de configuração transversal. A escola seleccionada mantém-se ao trocar de área; os painéis visitados continuam montados, preservando filtros e alterações não guardadas. Os formulários antigos foram movidos, não copiados.
 
 | Área | Edição canónica |
 |---|---|
@@ -26,3 +26,11 @@ A central reutiliza os contratos, permissões e serviços existentes. Não há S
 - `pnpm --dir apps/web exec tsc -p tsconfig.settings-check.json` verifica os ecrãs alterados.
 - O workflow da central executa os testes em ambiente descartável. Antes de publicação, falta CI integral e uma sessão autenticada de Super Admin em homologação, com dados sintéticos e reposição explícita. O fiscal oficial permanece inactivo.
 
+
+## Fluidez e custo de pedidos
+- Cada área é montada sob demanda uma vez por âmbito. A navegação interna apenas altera visibilidade; não recarrega a página, não repete leituras e não descarta rascunhos.
+- Mudança explícita de escola é a fronteira de isolamento: remove os painéis da escola anterior, bloqueia uma operação pendente e pede confirmação apenas quando se perderia uma edição. Painéis globais não são reiniciados.
+- SMS aplica a resposta da escrita localmente; alterar uma automação não substitui um limite ainda por guardar. O fiscal mantém o DOM e os filtros, confirma no painel afectado e consulta a subscrição apenas após mudar a ligação activa. Escolher datas não dispara pedidos até aplicar o período.
+- A prova de Chromium verifica identidade dos elementos DOM, uma única navegação de documento, ausência de GET ao regressar a uma área visitada e pedidos fiscais limitados a dados afectados.
+
+A pesquisa de escolas é paginada (25 por pedido); uma escola seleccionada ou aberta por link directo permanece resolvida independentemente da página ou do filtro. A pesquisa não desmonta o painel seleccionado.

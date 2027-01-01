@@ -5,7 +5,7 @@ const read = name=>readFileSync(new URL("../../src/"+name,import.meta.url),"utf8
 test("one central school selector feeds actual existing configuration forms",()=>{
  const page=read("app/super-admin/configuracoes/page.tsx");
  assert.equal((page.match(/id="settings-school"/g)||[]).length,1);
- assert.equal((page.match(/fetch\("\/api\/super-admin\/escolas\/list"/g)||[]).length,1);
+ assert.equal((page.match(/fetch\(`\/api\/super-admin\/escolas\/list\?/g)||[]).length,2);
  for(const component of ["SchoolPlanSettings","SchoolOperatingProfileSettings","AcademicYearReleaseSettings","ConnectProvisioning","ConnectAutomationPolicy","SchoolWhatsAppSettings","FiscalProviderAdminTab","FiscalModuleTab","SchoolAiSettings","PlanosComerciaisClient","CommercialSettingsPanel"])assert.match(page,new RegExp("<"+component+"\\b"));
  assert.match(page,/SettingsGuardContext.Provider/);
  for(const component of ["ConnectProvisioning","ConnectAutomationPolicy","health/FiscalProviderAdminTab","health/FiscalModuleTab"]) {
@@ -36,4 +36,35 @@ test("portal and plan use existing writer independently; fiscal remains gated",(
  assert.match(form,/method: 'POST'/);
  assert.match(read("app/api/super-admin/fiscal/central/route.ts"),/FISCAL_ADMIN_SANDBOX!=="1"/);
  assert.match(read("app/super-admin/layout.tsx"),/<RequireSuperAdmin>/);
+});
+
+test("visited panels retain identity and fiscal revalidation preserves live content",()=>{
+ const central=read("app/super-admin/configuracoes/page.tsx");
+ assert.match(central,/RetainedSettingsPanel/);
+ assert.match(central,/hidden=\{!visible\}/);
+ assert.match(central,/previous\.includes\(key\) \? previous : \[\.\.\.previous, key\]/);
+ assert.doesNotMatch(central,/panelRevision|router\.refresh|location\.reload/);
+ for(const name of ["FiscalProviderAdminTab","FiscalModuleTab"]){
+  const component=read("components/super-admin/health/"+name+".tsx");
+  assert.doesNotMatch(component,/setSnapshot\(null\)/);
+ }
+ const provider=read("components/super-admin/health/FiscalProviderAdminTab.tsx");
+ assert.match(provider,/body\.action==="activate"\|\|body\.action==="disable"/);
+ assert.match(provider,/expectedActive:form\.expectedActive/);
+ const module=read("components/super-admin/health/FiscalModuleTab.tsx");
+ assert.match(module,/expected_revision: form\.expectedRevision/);
+ assert.match(module,/\[school, range, revision, connectionRevision\]/);
+ const automation=read("components/super-admin/ConnectAutomationPolicy.tsx");
+ assert.match(automation,/change\.action==="limit"\|\|draft===previous\?confirmed:draft/);
+});
+
+test("bounded school search and direct resolution are independent of the first page",()=>{
+ const route=read("app/api/super-admin/escolas/list/route.ts");
+ assert.match(route,/mode === 'settings-target'/);
+ assert.match(route,/base\.eq\('id', schoolId\)\.maybeSingle\(\)/);
+ assert.match(route,/limit: pageSize \+ 1, offset, order/);
+ assert.match(route,/items\.slice\(0, pageSize\)/);
+ const page=read("app/super-admin/configuracoes/page.tsx");
+ assert.match(page,/schoolId:school/);
+ assert.match(page,/selectedSchool\?\.id === school \|\| !!listedSchool/);
 });
