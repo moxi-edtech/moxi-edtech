@@ -5,6 +5,7 @@ import { aFazerAgora, type PendenciasCaixa } from "@/lib/financeiro/a-fazer-agor
 import { ecraDoLink } from "@/lib/financeiro/ecras-modais";
 import { resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { getManualReceivingCount } from "@/features/financeiro/actions";
+import { podeDefinirInicio } from "@/lib/financeiro/inicio-cobranca";
 import { podeVerSalarios } from "@/lib/financeiro/funcionarios";
 import { lerRecebidoNoMes, PAGAMENTOS_CONFIRMADOS } from "@/lib/financeiro/periodo-pagamentos";
 import { lerSaidasDoMes, podeRegistarSaidas, podeVerSaidas } from "@/lib/financeiro/saidas";
@@ -124,6 +125,18 @@ async function readDivida(supabase: SupabaseClient<any>, escolaId: string, anoLe
   return { total: Number(data?.total_inadimplente ?? 0), alunos: Number(data?.alunos_inadimplentes ?? 0) };
 }
 
+/** Mês em que a escola começou a cobrar neste ano; `porDefinir` só para quem pode defini-lo e enquanto nada foi recebido. */
+async function readInicioCobranca(supabase: SupabaseClient<any>, escolaId: string, anoLetivo: { id: string; ano: number }, acesso: AcessoCaixa) {
+  const [definido, recebida, access] = await Promise.all([
+    supabase.from("financeiro_inicio_cobranca").select("inicio").eq("escola_id", escolaId).eq("ano_letivo_id", anoLetivo.id).maybeSingle(),
+    supabase.from("mensalidades").select("id").eq("escola_id", escolaId).eq("ano_letivo", String(anoLetivo.ano)).gt("valor_pago_total", 0).order("id").limit(1),
+    acesso,
+  ]);
+  if (definido.error || recebida.error) throw definido.error ?? recebida.error;
+  const mes = definido.data ? String(definido.data.inicio).slice(0, 7) : null;
+  return { mes, porDefinir: mes === null && recebida.data?.length === 0 && access.ok && podeDefinirInicio(access.roles) };
+}
+
 /** Pagamentos do dia com a propina que já tem recibo: só a que está paga por inteiro. */
 async function readPagamentosDia(supabase: SupabaseClient<any>, escolaId: string, dia: string) {
   const pagamentos = await readPagamentosRecentes(supabase, escolaId, dia, 6);
@@ -154,7 +167,7 @@ export async function readPainelFinanceiro(supabase: SupabaseClient<any>, escola
   const mes = `${dia.slice(0, 7)}-01`;
   const ano = await optionalDashboardRead(() => resolveAcademicYearScope(supabase, { escolaId, requestedAcademicYearId: anoLetivoPedido, operation: "READ" }));
   const acesso = expedienteAccess(escolaId);
-  const [estado, caixaDia, caixaPendente, porValidar, porConciliar, recebidoMes, saidas, salarios, previstoMes, divida, pagamentos, devedores, avisos] = await Promise.all([
+  const [estado, caixaDia, caixaPendente, porValidar, porConciliar, recebidoMes, saidas, salarios, previstoMes, divida, pagamentos, devedores, inicio, avisos] = await Promise.all([
     optionalDashboardRead(() => readEstadoHoje(supabase, escolaId)),
     optionalDashboardRead(() => readCaixaDia(supabase, escolaId, dia, acesso)),
     optionalDashboardRead(() => readPendenciasCaixa(supabase, escolaId, dia, acesso)),
@@ -167,6 +180,7 @@ export async function readPainelFinanceiro(supabase: SupabaseClient<any>, escola
     ano ? optionalDashboardRead(() => readDivida(supabase, escolaId, ano.id)) : null,
     optionalDashboardRead(() => readPagamentosDia(supabase, escolaId, dia)),
     ano ? optionalDashboardRead(async () => (await readInadimplenciaTop(supabase, escolaId, ano.id, 6))?.data ?? null) : null,
+    ano?.status === "ACTIVE" ? optionalDashboardRead(() => readInicioCobranca(supabase, escolaId, ano, acesso)) : null,
     optionalDashboardRead(async () => {
       const { data, error } = await supabase.from("notifications")
         .select("id, escola_id, titulo, mensagem, link_acao, lida, created_at, tipo, target_role")
@@ -176,13 +190,13 @@ export async function readPainelFinanceiro(supabase: SupabaseClient<any>, escola
       return (data ?? []) as Database["public"]["Tables"]["notifications"]["Row"][];
     }),
   ]);
-  const agora = aFazerAgora({ hoje: dia, caixa: caixaPendente, porValidar, porConciliar, divida });
+  const agora = aFazerAgora({ hoje: dia, caixa: caixaPendente, porValidar, porConciliar, divida, inicioPorDefinir: Boolean(inicio?.porDefinir && divida?.alunos) });
   // O aviso de um pagamento que já está na lista de tarefas não aparece duas vezes.
   const repetido = (link: string | null) => { const destino = link ? ecraDoLink(link) : null; return Boolean(porValidar) && destino?.tipo === "ecra" && destino.ecra === "recebimentos"; };
   return {
     agora,
     ano: ano ? { id: ano.id, ano: ano.ano, activo: ano.status === "ACTIVE" } : null,
-    estado, caixaDia, recebidoMes, saidas, salarios: salarios === true, previstoMes, divida, pagamentos, devedores, avisos: (avisos ?? []).filter((aviso) => !repetido(aviso.link_acao)),
+    inicioCobranca: inicio?.mes ?? null, estado, caixaDia, recebidoMes, saidas, salarios: salarios === true, previstoMes, divida, pagamentos, devedores, avisos: (avisos ?? []).filter((aviso) => !repetido(aviso.link_acao)),
   };
 }
 

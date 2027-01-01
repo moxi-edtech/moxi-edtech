@@ -12,6 +12,7 @@ import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import { AFazerAgora } from "@/components/financeiro/AFazerAgora";
 import { FinanceiroAlerts } from "@/components/financeiro/FinanceiroAlerts";
 import { MissingPricingAlert } from "@/components/financeiro/MissingPricingAlert";
+import { nomeDoMes } from "@/lib/financeiro/propinas-mes";
 import { formatKwanza, SCHOOL_TIME_ZONE } from "@/lib/formatters";
 import { AbrirReciboButton } from "@/components/financeiro/AbrirReciboButton";
 import { useCobrancaAluno } from "@/components/financeiro/useCobrancaAluno";
@@ -80,7 +81,7 @@ export function FinanceiroDashboard({ escolaId, userId, painel }: Props) {
         </Lista>
       </div>
 
-      <Bloco titulo="Resumo" nota={ano ? `Ano lectivo ${ano.ano}/${ano.ano + 1}` : undefined}>
+      <Bloco titulo="Resumo" nota={ano ? [`Ano lectivo ${ano.ano}/${ano.ano + 1}`, painel.inicioCobranca && `cobranças a partir de ${nomeDoMes(painel.inicioCobranca)}`].filter(Boolean).join(" · ") : undefined}>
         <div className={`grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 ${painel.saidas ? "lg:grid-cols-3 xl:grid-cols-5" : "xl:grid-cols-4"}`}>
           {caixaDia && caixaDia.total === null
             ? <OperationalMetricCard label="Caixa de hoje" value="Por declarar" icon={Wallet} {...abre("fecho-diario")} />

@@ -27,6 +27,7 @@ const Cobrancas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/co
 const Turmas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/turmas-alunos/page"), { ssr: false, loading: ACarregar });
 const Conciliacao = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/conciliacao/page"), { ssr: false, loading: ACarregar });
 const Taxas = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace"), { ssr: false, loading: ACarregar });
+const Inicio = dynamic(() => import("@/components/financeiro/InicioCobrancas").then((m) => m.InicioCobrancas), { ssr: false, loading: ACarregar });
 const PropinasMes = dynamic(() => import("@/components/financeiro/PropinasPorMes").then((m) => m.PropinasPorMes), { ssr: false, loading: ACarregar });
 const PropinasCorrigir = dynamic(() => import("@/app/escola/[id]/(portal)/financeiro/relatorios/reconciliacao-mensalidades/page"), { ssr: false, loading: ACarregar });
 
@@ -41,6 +42,7 @@ const TITULOS: Record<EcraFinanceiro, string> = {
   "turmas-alunos": "Turmas e alunos",
   conciliacao: "Conciliação bancária",
   "tabelas-mensalidade": "Taxas e propinas",
+  "inicio-cobrancas": "Início das cobranças",
   relatorios: "Relatórios",
   "relatorios/mensal-escolar": "Propinas por mês",
   "relatorios/reconciliacao-mensalidades": "Propinas a corrigir",
@@ -168,6 +170,7 @@ export function FinanceiroModais({ escolaId, anoLetivoId, podeGerirPrecos, aluno
             {actual === "turmas-alunos" && <Turmas />}
             {actual === "conciliacao" && <Conciliacao />}
             {actual === "tabelas-mensalidade" && <Taxas escolaId={escolaId} initialSessionId={anoLetivoId} canManageCatalog={podeGerirPrecos} soGratuitas={soGratuitas} closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
+            {actual === "inicio-cobrancas" && <Inicio escolaId={escolaId} closeGuardRef={guarda as { current: (() => "busy" | "draft" | null) | null }} />}
             {actual === "relatorios" && (
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {RELATORIOS_FINANCEIROS.map(({ path, label, detalhe, icon: Icon }) => (
