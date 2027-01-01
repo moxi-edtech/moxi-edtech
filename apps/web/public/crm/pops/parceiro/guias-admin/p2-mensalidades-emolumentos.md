@@ -1,6 +1,6 @@
 # POP-P2-02 - Taxas e propinas (Admin)
 
-Versao: 1.3.0
+Versao: 1.4.0
 Data: 2027-01-01
 Modulo: Admin da Escola
 Perfil principal: admin_escola
@@ -72,9 +72,11 @@ Definir propinas, matrículas, rematrículas e vencimentos, e gerir os serviços
 ## 7.1 Receber uma propina, toda ou em parte
 1. Em **Cobranças**, clicar em **Receber** na linha do aluno.
 2. Escolher os meses e escrever o valor recebido. O dinheiro paga primeiro o mês mais antigo.
-3. Se o valor for menor, a janela mostra `Fica a dever`. Se for maior, mostra `Troco`.
+3. Se o valor for maior, a janela mostra `Troco`. Um valor menor só se confirma quando a escola recebe em partes: nesse caso mostra `Fica a dever`.
 4. Clicar em **Confirmar** e entregar o recibo. Cada pagamento tem o seu recibo.
 5. Para receber o resto, repetir. O mês seguinte só se recebe depois deste estar pago.
+
+Receber em partes vem desligado. Liga-se em **Taxas e propinas > Descontos e atrasos**, com `Receber propinas em partes`.
 
 ## 8. Resultado esperado
 

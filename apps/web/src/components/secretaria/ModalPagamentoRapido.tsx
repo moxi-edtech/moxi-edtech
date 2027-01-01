@@ -483,10 +483,12 @@ function ResumoCard({
   valorDevido,
   valorPago,
   troco,
+  aceitaParcial,
 }: {
   valorDevido: number;
   valorPago:   number;
   troco:       number;
+  aceitaParcial: boolean;
 }) {
 
   return (
@@ -511,7 +513,7 @@ function ResumoCard({
           </div>
         ) : (
           <div className="border-t border-border pt-2 flex items-center justify-between text-destructive">
-            <span className="font-bold">Fica a dever</span>
+            <span className="font-bold">{aceitaParcial ? "Fica a dever" : "Em falta"}</span>
             <span className="font-black">{moneyAOA.format(-troco)}</span>
           </div>
         )}
@@ -869,6 +871,8 @@ export function ModalPagamentoRapido({
   const [escolaNome, setEscolaNome] = useState<string | null>(null);
   const [escolaLogoUrl, setEscolaLogoUrl] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // Só depois de a escola o confirmar; até lá, e por defeito, recebe-se o valor completo.
+  const [aceitaParcial, setAceitaParcial] = useState(false);
 
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
   const confirm = useConfirm();
@@ -913,7 +917,7 @@ export function ModalPagamentoRapido({
     ])).sort((a, b) => a - b);
   }, [metodo, valorDevido]);
 
-  const canConfirm = partes.length > 0;
+  const canConfirm = partes.length > 0 && (aceitaParcial || Math.round(troco * 100) >= 0);
 
   const safeClose = useCallback(() => { onClose(); }, [onClose]);
   const loadPagamentosPagosAluno = useCallback(async () => {
@@ -925,6 +929,7 @@ export function ModalPagamentoRapido({
         status: "realizados",
         days: "all",
       });
+      if (escolaId) params.set("escola_id", escolaId);
       const response = await fetch(`/api/financeiro/pagamentos?${params.toString()}`, {
         cache: "no-store",
       });
@@ -932,6 +937,7 @@ export function ModalPagamentoRapido({
       if (!response.ok || !json?.ok) {
         throw new Error(json?.error || "Falha ao carregar pagamentos pagos.");
       }
+      setAceitaParcial(json.aceita_parcial === true);
 
       const items = Array.isArray(json.items) ? json.items as PagamentoAlunoApiItem[] : [];
       setPagamentosPagosAluno(
@@ -947,7 +953,7 @@ export function ModalPagamentoRapido({
     } finally {
       setLoadingPagamentosPagos(false);
     }
-  }, [aluno.id, toastError]);
+  }, [aluno.id, escolaId, toastError]);
 
   const pagamentosReversiveis = useMemo(() => {
     const map = new Map<string, PagamentoConcluido>();
@@ -1098,12 +1104,12 @@ export function ModalPagamentoRapido({
       if (e.key === "Enter") {
         const t = e.target as HTMLElement;
         const typing = t?.tagName === "INPUT" || t?.tagName === "TEXTAREA";
-        if (!typing) { e.preventDefault(); submit(); }
+        if (!typing) { e.preventDefault(); if (canConfirm) submit(); }
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [open, concluido, processando, safeClose, submit]);
+  }, [open, concluido, processando, canConfirm, safeClose, submit]);
 
   if (!open) return null;
 
@@ -1299,6 +1305,7 @@ export function ModalPagamentoRapido({
                   valorDevido={valorDevido}
                   valorPago={valorNum}
                   troco={troco}
+                  aceitaParcial={aceitaParcial}
                 />
               </>
             )}

@@ -13,6 +13,7 @@ type FinanceiroConfig = {
   multa_atraso_percent: number;
   juros_diarios_percent: number;
   bloquear_inadimplentes: boolean;
+  aceita_pagamento_parcial: boolean;
   moeda: string;
   desconto_familiar_2_filhos: number;
   desconto_familiar_3_filhos: number;
@@ -29,6 +30,7 @@ const DEFAULT_CONFIG: FinanceiroConfig = {
   multa_atraso_percent: 10, // Comum em Angola
   juros_diarios_percent: 0.5,
   bloquear_inadimplentes: false,
+  aceita_pagamento_parcial: false,
   moeda: "AOA",
   desconto_familiar_2_filhos: 0,
   desconto_familiar_3_filhos: 0,
@@ -297,6 +299,14 @@ export default function DescontosAtrasosClient({ escolaId: escolaParam, closeGua
             </label>
           </section>
 
+          <section aria-labelledby="receber-partes" className="rounded-xl border border-border bg-card p-6 shadow-sm">
+            <h2 id="receber-partes" className="text-base font-semibold text-foreground">Recebimentos</h2>
+            <label className="mt-4 flex min-h-11 items-center gap-3 text-sm text-foreground">
+              <input type="checkbox" disabled={saving} checked={config.aceita_pagamento_parcial} onChange={(e) => setConfig({ ...config, aceita_pagamento_parcial: e.target.checked })} />
+              Receber propinas em partes
+            </label>
+          </section>
+
           <section aria-labelledby="desconto-irmaos" className="rounded-xl border border-border bg-card p-6 shadow-sm">
             <h2 id="desconto-irmaos" className="text-base font-semibold text-foreground">Desconto para irmãos</h2>
             <div className="mt-4 grid gap-6 md:grid-cols-2">
@@ -311,7 +321,7 @@ export default function DescontosAtrasosClient({ escolaId: escolaParam, closeGua
               <ul className="mt-2 space-y-1">
                 {policyChanges.map((change) => <li key={change.field}>{change.label}: {change.before} → {change.after}</li>)}
               </ul>
-              <p className="mt-2 text-xs text-muted-foreground">Pode recalcular propinas por pagar. Os pagamentos já registados mantêm-se.</p>
+              {policyChanges.some((change) => change.field !== "aceita_pagamento_parcial") && <p className="mt-2 text-xs text-muted-foreground">Pode recalcular propinas por pagar. Os pagamentos já registados mantêm-se.</p>}
               {needsPolicyConfirmation && (
                 <label className="mt-3 flex min-h-11 items-start gap-2">
                   <input type="checkbox" className="mt-1" checked={policyConfirmed} onChange={(e) => setPolicyConfirmedSignature(e.target.checked ? policySignature : null)} />

@@ -8,6 +8,7 @@ export type FinanceiroPolicy = {
   multa_atraso_percent: number;
   juros_diarios_percent: number;
   bloquear_inadimplentes: boolean;
+  aceita_pagamento_parcial?: boolean;
   desconto_familiar_2_filhos: number;
   desconto_familiar_3_filhos: number;
 };
@@ -57,6 +58,17 @@ export function financeiroPolicyChanges(
       before: saved.bloquear_inadimplentes ? "Activa" : "Inactiva",
       after: draft.bloquear_inadimplentes ? "Activa" : "Inactiva",
       requiresConfirmation: draft.bloquear_inadimplentes,
+    });
+  }
+  const antes = saved.aceita_pagamento_parcial ?? false;
+  const depois = draft.aceita_pagamento_parcial ?? false;
+  if (antes !== depois) {
+    changes.push({
+      field: "aceita_pagamento_parcial",
+      label: "Receber propinas em partes",
+      before: antes ? "Sim" : "Não",
+      after: depois ? "Sim" : "Não",
+      requiresConfirmation: false,
     });
   }
   return changes;

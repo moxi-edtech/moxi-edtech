@@ -1,7 +1,7 @@
 # POP-P2-01 - Descontos e atrasos (Admin)
 
-Versao: 1.2.0
-Data: 2026-12-31
+Versao: 1.3.0
+Data: 2027-01-01
 Modulo: Admin da Escola
 Perfil principal: admin_escola
 Tempo medio alvo: 10-20 minutos
@@ -31,7 +31,7 @@ Definir a multa e os juros por atraso, o bloqueio do portal do aluno e o descont
 ## 4.1 Estado fiel ao código
 
 - Validado contra `apps/web/src/components/financeiro/DescontosAtrasosClient.tsx`.
-- A secção fica em `Taxas e propinas`, ao lado de `Propinas e matrículas` e `Serviços e documentos`. Tem os blocos **Atrasos**, **Desconto para irmãos** e **Famílias**.
+- A secção fica em `Taxas e propinas`, ao lado de `Propinas e matrículas` e `Serviços e documentos`. Tem os blocos **Atrasos**, **Recebimentos**, **Desconto para irmãos** e **Famílias**.
 - O dia de vencimento não se define aqui: fica em `Propinas e matrículas > Regras de cobrança`.
 - Os endereços antigos da configuração financeira abrem esta secção.
 - Mensagens ao guardar:
@@ -55,7 +55,9 @@ Definir a multa e os juros por atraso, o bloqueio do portal do aluno e o descont
    - `3 ou mais filhos`
 3. Confirmar que os valores estão de acordo com o contrato da escola.
 
-## 7. Procedimento C - Bloqueio e famílias
+## 7. Procedimento C - Recebimentos, bloqueio e famílias
+
+Para aceitar parte de uma propina, marcar `Receber propinas em partes`. Vem desligado: a escola só recebe o valor completo. Ao desligar, o que já foi recebido mantém-se e só se aceita tudo o que falta. Só o financeiro e a direcção mudam esta opção.
 
 1. Para restringir o acesso, marcar `Bloquear o portal do aluno após 30 dias de atraso` e avisar a secretaria.
 2. No bloco **Famílias**, clicar em **Associar aluno**. Só os irmãos associados recebem o desconto.
