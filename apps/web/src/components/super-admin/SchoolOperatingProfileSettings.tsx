@@ -119,13 +119,13 @@ export default function SchoolOperatingProfileSettings({ schoolId }: { schoolId:
       </div>
       <fieldset disabled={saving} className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <label className="text-sm font-medium text-foreground">Setor
-          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.school_sector} onChange={(event) => setProfile({ ...profile, school_sector: event.target.value as SchoolSector })}>
+          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" aria-label="Setor" value={profile.school_sector} onChange={(event) => setProfile({ ...profile, school_sector: event.target.value as SchoolSector })}>
             <option value="" disabled>Seleccione</option>
             {SCHOOL_SECTORS.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
           </select>
         </label>
         <label className="text-sm font-medium text-foreground">Modelo financeiro
-          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.finance_model} onChange={(event) => setProfile({ ...profile, finance_model: event.target.value as FinanceModel })}>
+          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" aria-label="Modelo financeiro" value={profile.finance_model} onChange={(event) => setProfile({ ...profile, finance_model: event.target.value as FinanceModel })}>
             <option value="" disabled>Seleccione</option>
             {FINANCE_MODELS.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
           </select>
@@ -134,7 +134,7 @@ export default function SchoolOperatingProfileSettings({ schoolId }: { schoolId:
           <input className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.regulatory_profile} onChange={(event) => setProfile({ ...profile, regulatory_profile: event.target.value })} />
         </label>
         <label className="text-sm font-medium text-foreground">Política de avaliação
-          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" value={profile.assessment_policy} onChange={(event) => setProfile({ ...profile, assessment_policy: event.target.value as AssessmentPolicyKey })}>
+          <select className="mt-1 w-full rounded-xl border border-border bg-card p-2 text-foreground focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-klasse-gold/20 focus-visible:border-klasse-gold" aria-label="Política de avaliação" value={profile.assessment_policy} onChange={(event) => setProfile({ ...profile, assessment_policy: event.target.value as AssessmentPolicyKey })}>
             <option value="" disabled>Seleccione</option>
             {ASSESSMENT_POLICIES.map((value) => <option key={value} value={value}>{labels[value]}</option>)}
           </select>
