@@ -30,7 +30,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const pedido = fichaSchema.safeParse(await request.json().catch(() => null));
-  if (!pedido.success) return falha(400, "Confirme o nome, as datas e o salário.");
+  if (!pedido.success) return falha(400, "Confirme o nome, as datas, os números e os valores.");
   try {
     const ficha = pedido.data;
     const acesso = await expedienteAccess(ficha.escolaId);
@@ -38,9 +38,10 @@ export async function POST(request: Request) {
     const { error } = await acesso.supabase.rpc("funcionario_salario_guardar", {
       p_escola_id: acesso.escolaId, p_id: ficha.id, p_versao: ficha.versao, p_user_id: ficha.userId, p_nome: ficha.nome, p_funcao: ficha.funcao,
       p_entrada: ficha.entrada, p_saida: ficha.saida, p_tipo: ficha.salario?.tipo ?? null, p_valor: ficha.salario?.valor ?? null, p_desde: ficha.salario?.desde ?? null, p_corrige: ficha.salario?.corrige ?? null,
+      p_extra: { nif: ficha.nif, inss: ficha.inss, descontaInss: ficha.descontaInss, alimentacao: ficha.alimentacao, transporte: ficha.transporte },
     });
     if (error?.code === "42501") return falha(403, "Sem permissão.");
-    if (error?.code === "22023") return falha(400, "Confirme o nome, as datas e o salário.");
+    if (error?.code === "22023") return falha(400, "Confirme o nome, as datas, os números e os valores.");
     if (error?.code === "P0002") return falha(404, "Este funcionário já não está na escola.");
     if (error?.code === "23505") return falha(409, "Esta ficha foi alterada entretanto. Abra-a de novo.");
     if (error) throw error;

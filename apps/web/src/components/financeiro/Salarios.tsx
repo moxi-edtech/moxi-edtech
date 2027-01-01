@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { CAMPO, dataCurta, erroDe, kz, lerResposta, mesAPagar } from "@/components/financeiro/formulario";
 import { PagarSalarios } from "@/components/financeiro/PagarSalarios";
 import { Button } from "@/components/ui/Button";
-import { FILTROS_FUNCIONARIOS, funcaoDe, TIPOS_SALARIO, type FiltroFuncionarios, type Funcionario, type ListaFuncionarios, type Salario } from "@/lib/financeiro/funcionarios";
+import { FILTROS_FUNCIONARIOS, funcaoDe, TAXA_INSS, TIPOS_SALARIO, type FiltroFuncionarios, type Funcionario, type ListaFuncionarios, type Salario } from "@/lib/financeiro/funcionarios";
 import { nomeDoMes, ultimosMeses } from "@/lib/financeiro/propinas-mes";
 
 type Guarda = MutableRefObject<(() => "busy" | "draft" | null) | null>;
@@ -47,7 +47,7 @@ export function Salarios({ escolaId, closeGuardRef }: { escolaId: string; closeG
     return () => { clearTimeout(espera); leitura.current++; };
   }, [carregar, pesquisa]);
 
-  if (aPagar) return <PagarSalarios escolaId={escolaId} closeGuardRef={closeGuardRef} onVoltar={() => setAPagar(false)} onPago={() => { setAPagar(false); setAviso("Pagamento registado. Está nas saídas do mês."); }} />;
+  if (aPagar) return <PagarSalarios escolaId={escolaId} closeGuardRef={closeGuardRef} onVoltar={() => setAPagar(false)} />;
   if (ficha) return (
     <Ficha escolaId={escolaId} pessoa={ficha === "nova" ? null : ficha} closeGuardRef={closeGuardRef} onCancelar={() => setFicha(null)}
       onGuardada={() => { setFicha(null); setAviso("Guardado."); void carregar(); }} />
@@ -116,7 +116,8 @@ function Ficha({ escolaId, pessoa, closeGuardRef, onCancelar, onGuardada }: { es
   const [meses] = useState(mesesDeInicio);
   const [inicial] = useState(() => {
     const salario = pessoa?.salario ?? pessoa?.historico[0] ?? null;
-    return { nome: pessoa?.nome ?? "", funcao: pessoa?.funcao ?? "", entrada: pessoa?.entrada ?? "", saida: pessoa?.saida ?? "", valor: salario ? String(salario.valor) : "", tipo: salario?.tipo ?? "mes", desde: salario?.desde.slice(0, 7) ?? "" };
+    return { nome: pessoa?.nome ?? "", funcao: pessoa?.funcao ?? "", entrada: pessoa?.entrada ?? "", saida: pessoa?.saida ?? "", valor: salario ? String(salario.valor) : "", tipo: salario?.tipo ?? "mes", desde: salario?.desde.slice(0, 7) ?? "",
+      nif: pessoa?.nif ?? "", inss: pessoa?.inss ?? "", alimentacao: String(pessoa?.alimentacao ?? ""), transporte: String(pessoa?.transporte ?? ""), descontaInss: pessoa?.id ? pessoa.descontaInss : true };
   });
   const [campos, setCampos] = useState(inicial);
   const [aGuardar, setAGuardar] = useState(false);
@@ -131,7 +132,7 @@ function Ficha({ escolaId, pessoa, closeGuardRef, onCancelar, onGuardada }: { es
   const desde = campos.desde !== inicial.desde || porComecar || (inicial.desde && !outroValor) ? campos.desde : inicial.desde ? ultimosMeses()[0]! : mesAPagar(ultimosMeses());
   const corrige = inicial.desde && (porComecar || !outroValor) ? inicial.desde : null;
   const salarioMudou = outroValor || desde !== inicial.desde;
-  const mudar = (campo: keyof typeof inicial) => (event: { target: { value: string } }) => { setCampos((antes) => ({ ...antes, [campo]: event.target.value })); setErro(null); };
+  const mudar = (campo: Exclude<keyof typeof inicial, "descontaInss">) => (event: { target: { value: string } }) => { setCampos((antes) => ({ ...antes, [campo]: event.target.value })); setErro(null); };
 
   useEffect(() => {
     if (!closeGuardRef) return;
@@ -151,6 +152,7 @@ function Ficha({ escolaId, pessoa, closeGuardRef, onCancelar, onGuardada }: { es
         body: JSON.stringify({
           escolaId, id, userId: pessoa?.userId ?? null, versao: pessoa?.versao ?? 0, nome: campos.nome.trim(), funcao: campos.funcao,
           entrada: campos.entrada || null, saida: campos.saida || null,
+          nif: campos.nif, inss: campos.inss, descontaInss: campos.descontaInss, alimentacao: campos.alimentacao, transporte: campos.transporte,
           salario: campos.valor && salarioMudou ? { tipo: campos.tipo, valor: campos.valor, desde, corrige } : null,
         }),
       }), "Não foi possível guardar. Tente novamente.");
@@ -179,6 +181,13 @@ function Ficha({ escolaId, pessoa, closeGuardRef, onCancelar, onGuardada }: { es
         <label className={rotulo}>Pago<select value={campos.tipo} disabled={aGuardar} onChange={mudar("tipo")} className={CAMPO}>{TIPOS_SALARIO.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
         <label className={rotulo}>A partir de<select value={desde} disabled={aGuardar} onChange={mudar("desde")} className={CAMPO}>{[...new Set([...meses, desde])].map((mes) => <option key={mes} value={mes}>{nomeDoMes(mes)}</option>)}</select></label>
       </div>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <label className={rotulo}>Alimentação por dia (Kz)<input type="number" inputMode="decimal" min="0.01" max="999999.99" step="0.01" placeholder="Não recebe" value={campos.alimentacao} disabled={aGuardar} onChange={mudar("alimentacao")} className={CAMPO} /></label>
+        <label className={rotulo}>Transporte por dia (Kz)<input type="number" inputMode="decimal" min="0.01" max="999999.99" step="0.01" placeholder="Não recebe" value={campos.transporte} disabled={aGuardar} onChange={mudar("transporte")} className={CAMPO} /></label>
+        <label className={rotulo}>N.º da Segurança Social<input pattern="[0-9A-Za-z]{5,20}" maxLength={20} value={campos.inss} disabled={aGuardar} onChange={mudar("inss")} className={CAMPO} /></label>
+        <label className={rotulo}>NIF<input pattern="[0-9A-Za-z]{5,20}" maxLength={20} value={campos.nif} disabled={aGuardar} onChange={mudar("nif")} className={CAMPO} /></label>
+      </div>
+      <label className="flex items-center gap-3 text-sm font-medium text-foreground"><input type="checkbox" checked={campos.descontaInss} disabled={aGuardar} onChange={(event) => { const { checked } = event.target; setCampos((antes) => ({ ...antes, descontaInss: checked })); setErro(null); }} className="h-5 w-5 accent-klasse-green" />Descontar {TAXA_INSS}% para a Segurança Social</label>
       {pessoa && pessoa.historico.length > 0 && (
         <ul aria-label="Salários registados" className="divide-y divide-border rounded-xl border border-border text-sm">
           {pessoa.historico.map((salario) => <li key={salario.desde} className="flex justify-between gap-3 px-4 py-2"><span className="text-muted-foreground">Desde {nomeDoMes(salario.desde.slice(0, 7))}</span><span className="tabular-nums text-foreground">{quanto(salario)}</span></li>)}

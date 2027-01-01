@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     const { error } = await acesso.supabase.rpc("salarios_pagar", { p_escola_id: acesso.escolaId, p_request_id: numero, p_mes: mes, p_dia: dia, p_metodo: metodo, p_linhas: linhas });
     if (error?.code === "42501") return falha(403, "Sem permissão.");
     if (error?.code === "22023") return falha(400, "Confirme os valores e a data.");
-    if (error?.code === "P0002") return falha(409, "A lista mudou entretanto. Abra-a de novo.");
+    if (error?.code === "P0002" || error?.code === "55000") return falha(409, "A lista mudou entretanto. Abra-a de novo.");
     if (error?.code === "23505") return falha(409, "Alguns destes salários já foram pagos. Abra a lista de novo.");
     if (error) throw error;
     return NextResponse.json({ ok: true }, { headers: SEM_CACHE });

@@ -1,20 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { aPagar, fichaSchema, funcaoDe, pagamentoSchema, podeVerSalarios } from "../../src/lib/financeiro/funcionarios";
+import { aPagar, contasDoSalario, fichaSchema, funcaoDe, pagamentoSchema, podeVerSalarios } from "../../src/lib/financeiro/funcionarios";
 import { ecraDoLink } from "../../src/lib/financeiro/ecras-modais";
 
 const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
 const sql = readFileSync(new URL("../../../../supabase/migrations/20280326000872_funcionarios_salario.sql", import.meta.url), "utf8");
-const valida = { escolaId: "escola-x", id: "00000000-0000-4000-8000-000000000001", userId: null, versao: 0, nome: " Guarda Nocturno ", funcao: "", entrada: "2026-01-10", saida: null, salario: { tipo: "mes", valor: "80000.50", desde: "2026-01", corrige: null } };
+const valida = { escolaId: "escola-x", id: "00000000-0000-4000-8000-000000000001", userId: null, versao: 0, nome: " Guarda Nocturno ", funcao: "", entrada: "2026-01-10", saida: null, nif: "", inss: " 006227998 ", descontaInss: true, alimentacao: "1800", transporte: "", salario: { tipo: "mes", valor: "80000.50", desde: "2026-01", corrige: null } };
 
 test("a ficha só passa com nome, datas e salário reais", () => {
   const ficha = fichaSchema.parse(valida);
   assert.equal(ficha.nome, "Guarda Nocturno");
   assert.equal(ficha.funcao, null);
   assert.deepEqual(ficha.salario, { tipo: "mes", valor: 80000.5, desde: "2026-01-01", corrige: null });
+  assert.deepEqual([ficha.nif, ficha.inss, ficha.alimentacao, ficha.transporte], [null, "006227998", 1800, null]);
   assert.equal(fichaSchema.safeParse({ ...valida, salario: null }).success, true);
-  for (const errado of [{ nome: "A" }, { entrada: "2026-02-30" }, { saida: "2026-01-09" }, { versao: -1 }, { salario: { ...valida.salario, valor: "0" } }, { salario: { ...valida.salario, valor: "1e9" } }, { salario: { ...valida.salario, desde: "2026-13" } }, { salario: { ...valida.salario, tipo: "dia" } }])
+  for (const errado of [{ nome: "A" }, { entrada: "2026-02-30" }, { saida: "2026-01-09" }, { versao: -1 }, { nif: "12-3" }, { alimentacao: "0" }, { transporte: "-5" }, { salario: { ...valida.salario, valor: "0" } }, { salario: { ...valida.salario, valor: "1e9" } }, { salario: { ...valida.salario, desde: "2026-13" } }, { salario: { ...valida.salario, tipo: "dia" } }])
     assert.equal(fichaSchema.safeParse({ ...valida, ...errado }).success, false, JSON.stringify(errado));
   assert.equal(fichaSchema.safeParse({ ...valida, nome: "", userId: valida.id }).success, true, "o nome de quem tem conta vem da conta");
 });
@@ -61,11 +62,21 @@ test("o valor a pagar é exacto e espera pelas horas", () => {
   assert.equal(aPagar({ tipo: "hora", valor: 2500 }, null), null);
 });
 
+test("os descontos batem com um recibo real, ao cêntimo", () => {
+  const extras = { alimentacao: 1800, transporte: null, descontaInss: true };
+  assert.deepEqual(contasDoSalario({ ...extras, salario: 231688, dias: 15, imposto: 19528 }), { ganho: 258688, segurancaSocial: 7760.64, liquido: 231399.36 });
+  assert.deepEqual(contasDoSalario({ alimentacao: null, transporte: null, descontaInss: false, salario: 80000.5, dias: 22, imposto: 0 }), { ganho: 80000.5, segurancaSocial: 0, liquido: 80000.5 });
+  assert.equal(contasDoSalario({ alimentacao: null, transporte: null, descontaInss: true, salario: 0.5, dias: 0, imposto: 0 }).segurancaSocial, 0.02, "meio cêntimo arredonda como na base");
+  assert.match(readFileSync(new URL("../../../../supabase/migrations/20280326000874_recibos_salario.sql", import.meta.url), "utf8"), /\*0\.03,2\)/);
+});
+
 test("um pagamento tem pessoas distintas e valores reais", () => {
   const id = "00000000-0000-4000-8000-000000000001";
-  const pedido = { escolaId: "e", pedido: id, mes: "2026-12", dia: "2026-12-30", metodo: "transfer", linhas: [{ id, valor: "1000.50", horas: null }] };
+  const pedido = { escolaId: "e", pedido: id, mes: "2026-12", dia: "2026-12-30", metodo: "transfer", linhas: [{ id, valor: "1000.50", horas: null, salario: "1100.50", dias: 20, imposto: "" }] };
+  const linha = pedido.linhas[0]!;
   assert.equal(pagamentoSchema.parse(pedido).mes, "2026-12-01");
-  for (const linhas of [[], [pedido.linhas[0], pedido.linhas[0]], [{ id, valor: "0", horas: null }], [{ id, valor: "10", horas: "745" }], [{ id, valor: "10", horas: "0" }]])
+  assert.equal(pagamentoSchema.parse(pedido).linhas[0]!.imposto, 0);
+  for (const linhas of [[], [pedido.linhas[0], pedido.linhas[0]], [{ ...linha, valor: "0" }], [{ ...linha, valor: "-10" }], [{ ...linha, horas: "745" }], [{ ...linha, horas: "0" }], [{ ...linha, dias: 32 }], [{ ...linha, imposto: "-1" }]])
     assert.equal(pagamentoSchema.safeParse({ ...pedido, linhas }).success, false, JSON.stringify(linhas));
 });
 
