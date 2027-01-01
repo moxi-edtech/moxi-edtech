@@ -186,19 +186,19 @@ SELECT public.t_ok(public.t_run('issued',:'op2')=1,'issue one');
 SELECT public.t_ok((SELECT (simulated,agt_status,total_amount,payment_id)=(true,'not_transmitted',15000.00,:'p2'::uuid) FROM public.fiscal_external_documents_sandbox WHERE operation_id=:'op2'),'catalogue entry');
 -- The exact same projection behind both school portals, no borrower identity or control-plane data.
 INSERT INTO public.test_roles VALUES
- ('00000000-0000-4000-8000-0000000000d1','10000000-0000-4000-8000-00000000000a','admin_financeiro',NULL),
- ('00000000-0000-4000-8000-0000000000d2','10000000-0000-4000-8000-00000000000a','diretor',NULL),
- ('00000000-0000-4000-8000-0000000000d3','10000000-0000-4000-8000-00000000000a','diretor_pedagogico',NULL);
+ ('fc510000-0000-4000-8000-0000000000d1','10000000-0000-4000-8000-00000000000a','admin_financeiro',NULL),
+ ('fc510000-0000-4000-8000-0000000000d2','10000000-0000-4000-8000-00000000000a','diretor',NULL),
+ ('fc510000-0000-4000-8000-0000000000d3','10000000-0000-4000-8000-00000000000a','diretor_pedagogico',NULL);
 SET ROLE authenticated;
 SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
 SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',false) @> '{"active":true,"role":"financeiro","documents":[]}'::jsonb,'finance navigation only');
 SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)->'documents' @> jsonb_build_array(jsonb_build_object('id',:'op2','type','FR','total','15000.00')),'finance issued document');
 SELECT public.t_ok(NOT (public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)->'documents'->0 ?| ARRAY['customer_name','customer_nif','external_document_id','connection_id','lines']),'no purchaser/provider data');
-SELECT public.t_as('00000000-0000-4000-8000-0000000000d1');
+SELECT public.t_as('fc510000-0000-4000-8000-0000000000d1');
 SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true) @> '{"active":true,"role":"admin_financeiro"}'::jsonb,'general director legacy');
-SELECT public.t_as('00000000-0000-4000-8000-0000000000d2');
+SELECT public.t_as('fc510000-0000-4000-8000-0000000000d2');
 SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true) @> '{"active":true,"role":"diretor"}'::jsonb,'general director exact');
-SELECT public.t_as('00000000-0000-4000-8000-0000000000d3');
+SELECT public.t_as('fc510000-0000-4000-8000-0000000000d3');
 SELECT public.t_fails($q$SELECT public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)$q$,'FISCAL_SCHOOL_FORBIDDEN','pedagogical director denied');
 SELECT public.t_as('00000000-0000-4000-8000-0000000000c1');
 SELECT public.t_fails($q$SELECT public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)$q$,'FISCAL_SCHOOL_FORBIDDEN','student denied');
@@ -208,6 +208,8 @@ SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-
 SELECT public.t_as('00000000-0000-4000-8000-0000000000a1');
 SELECT public.t_fails($q$SELECT public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)$q$,'FISCAL_SCHOOL_FORBIDDEN','super admin must use own control plane');
 RESET ROLE;
+-- Keep the synthetic portal actors isolated from the following source fixtures.
+DELETE FROM public.test_roles WHERE user_id IN ('fc510000-0000-4000-8000-0000000000d1','fc510000-0000-4000-8000-0000000000d2','fc510000-0000-4000-8000-0000000000d3');
 SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
 SELECT public.t_fails(format('UPDATE public.fiscal_external_documents_sandbox SET agt_status=''accepted'',agt_reference=''x'' WHERE operation_id=%L',:'op2'),'23514','simulated document accepted by AGT');
 SET ROLE authenticated;
