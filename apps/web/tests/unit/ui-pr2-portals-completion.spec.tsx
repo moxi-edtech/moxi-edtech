@@ -77,18 +77,22 @@ test("financial workspace uses a single class-first pricing experience", () => {
   assert.doesNotMatch(policyRoute, /valor_matricula:\s*0/);
 });
 
-test("admin communications retains provider actions and pairs every form label with its control", () => {
+test("school communications preserves QR pairing while configuration belongs to the Central", () => {
   const source = code("app/escola/[id]/(portal)/admin/configuracoes/comunicacao/page.tsx");
-  for (const id of ["waha-display-name", "waha-provider-status", "waha-session-name", "waha-fallback-phone"]) {
-    assert.match(source, new RegExp(`htmlFor="${id}"`));
-    assert.match(source, new RegExp(`id="${id}"`));
-  }
-  assert.match(source, /fieldControlClass/);
-  assert.match(source, /fieldFocusClass/);
-  assert.match(source, /saveConfig/);
+  const route = code("app/api/escola/[id]/admin/configuracoes/comunicacao/route.ts");
+  const central = code("components/super-admin/settings/SchoolServiceSettings.tsx");
+  assert.doesNotMatch(source, /saveConfig|waha-display-name|waha-provider-status|waha-session-name|waha-fallback-phone/);
+  assert.doesNotMatch(route, /export\s+async\s+function\s+(POST|PUT|PATCH|DELETE)/);
   assert.match(source, /onClick=\{loadQr\}/);
   assert.match(source, /aspect-square h-auto w-full max-w-64/);
   assert.match(source, /PORTAL_PAGE_INSET/);
+  assert.match(central, /SchoolWhatsAppSettings/);
+  assert.match(central, /providerType: "whatsapp_waha"/);
+  assert.match(central, /expected: revision.current/);
+  assert.match(central, /useWorkspaceGuard\("whatsapp-school", busy, dirty\)/);
+  for (const label of ["Nome", "Limite diário", "Limite mensal", "Telefone alternativo"]) {
+    assert.match(central, new RegExp('<label[^>]*>' + label + '<input'));
+  }
 });
 
 test("teacher grading and calendar preserve their operational logic with the canonical page geometry", () => {
