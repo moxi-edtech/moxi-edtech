@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
-import { schoolMetaKey, sealSchoolMetaToken, validMetaId, validMetaToken, checkSchoolMetaConnection } from "@/lib/server/school-whatsapp-meta";
+import { supabaseServerRole } from "@/lib/supabaseServerRole";
+import { schoolMetaKey, sealSchoolMetaToken, openSchoolMetaToken, validMetaId, validMetaToken, checkSchoolMetaConnection } from "@/lib/server/school-whatsapp-meta";
 
 export const dynamic = "force-dynamic";
 const reply = (body: object, status=200) => NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
@@ -23,15 +24,52 @@ const failure = (error:{code?:string}) => error.code==="42501"?reply({ok:false,e
 export async function GET(_:Request,{params}:Ctx) {
   const auth=await requireSuperAdminRoute();if(!auth.ok)return auth.response;
   const id=z.string().uuid().safeParse((await params).id);if(!id.success)return reply({ok:false,error:"Escola inválida."},400);
-  const {data,error}=await (auth.supabase as any).rpc("school_whatsapp_meta_read_v1",{p_school:id.data});
-  if(error||!data)return failure(error??{});
-  return reply({ok:true,data:{...safe(data),keyReady:!!schoolMetaKey(process.env.SCHOOL_WHATSAPP_META_KEY_V1)}});
+  const [config,check]=await Promise.all([
+    (auth.supabase as any).rpc("school_whatsapp_meta_read_v1",{p_school:id.data}),
+    (auth.supabase as any).rpc("school_whatsapp_meta_connection_read_v1",{p_school:id.data}),
+  ]);
+  if(config.error||!config.data)return failure(config.error??{});
+  if(check.error||!check.data)return failure(check.error??{});
+  // The two reads may race a rotation. Never present a proof for another revision.
+  const connection=check.data.revision===config.data.revision?check.data:{state:"unverified",checkedAt:null};
+  return reply({ok:true,data:{...safe(config.data),connection,keyReady:!!schoolMetaKey(process.env.SCHOOL_WHATSAPP_META_KEY_V1)}});
 }
 
 export async function POST(req:Request,{params}:Ctx) {
   const auth=await requireSuperAdminRoute();if(!auth.ok)return auth.response;
   const id=z.string().uuid().safeParse((await params).id);
   const body=await req.json().catch(()=>null);
+  if(body?.action==="test_saved"){
+    const input=z.object({action:z.literal("test_saved"),revision:z.number().int().min(1).max(2147483647)}).strict().safeParse(body);
+    if(!id.success||!input.success)return reply({ok:false,error:"Configuração inválida."},400);
+    const key=schoolMetaKey(process.env.SCHOOL_WHATSAPP_META_KEY_V1);
+    if(!key)return reply({ok:false,error:"Armazenamento seguro indisponível."},503);
+    const school=id.data,revision=input.data.revision;
+    // Read the live-session guarded metadata with the caller's identity before
+    // using the narrowly scoped backend credential-check RPC.
+    const first=await (auth.supabase as any).rpc("school_whatsapp_meta_read_v1",{p_school:school});
+    if(first.error||!first.data)return failure(first.error??{});
+    if(first.data.revision!==revision)return failure({code:"40001"});
+    if(institutionalPhone(first.data.phoneId))return reply({ok:false,error:"Utilize o número da escola."},409);
+    const db=supabaseServerRole<any>();
+    const started=await db.rpc("school_whatsapp_meta_connection_begin_v1",{p_school:school,p_revision:revision});
+    if(started.error||!started.data)return failure(started.error??{});
+    const {accountId,phoneId,sealedToken,attemptId}=started.data;
+    let verified=false;
+    try{
+      if(!institutionalPhone(phoneId)){
+        const scope={school,accountId,phoneId};
+        const token=openSchoolMetaToken(key,scope,sealedToken);
+        verified=await checkSchoolMetaConnection(scope,token);
+      }
+    }catch{/* A failed validation never becomes a successful proof. */}
+    const current=await (auth.supabase as any).rpc("school_whatsapp_meta_read_v1",{p_school:school});
+    if(current.error||!current.data)return failure(current.error??{});
+    if(current.data.revision!==revision)return failure({code:"40001"});
+    const finished=await db.rpc("school_whatsapp_meta_connection_finish_v1",{p_school:school,p_revision:revision,p_attempt:attemptId,p_verified:verified,p_actor:auth.user.id});
+    if(finished.error||!finished.data)return failure(finished.error??{});
+    return reply({ok:true,connection:finished.data});
+  }
   if(body?.action==="test"){
     const input=schema.pick({accountId:true,phoneId:true,token:true}).extend({action:z.literal("test")}).strict().safeParse(body);
     if(!id.success||!input.success)return reply({ok:false,error:"Preencha os dados da ligação."},400);
@@ -54,5 +92,5 @@ export async function POST(req:Request,{params}:Ctx) {
     p_school:id.data,p_account:p.accountId,p_phone:p.phoneId,p_sealed:sealed,p_revision:p.revision,p_reason:p.reason,
   });
   if(error||!data)return failure(error??{});
-  return reply({ok:true,data:safe(data)});
+  return reply({ok:true,data:{...safe(data),connection:{state:"unverified",checkedAt:null}}});
 }
