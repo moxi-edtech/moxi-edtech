@@ -115,6 +115,19 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     }
     return () => { live = false; };
   }, [escolaId, year, ambiguous, loading, refresh,sessionId,epoch]);
+  const scopeKey=JSON.stringify([escolaId,sessionId,epoch]);
+  const currentScope=useRef(scopeKey);
+  useEffect(()=>{currentScope.current=scopeKey;return()=>{currentScope.current="";};},[scopeKey]);
+  // Depois de guardar só mudam valores: relê-os sem desmontar a lista nem perder a posição.
+  async function reloadPrices(){
+    if(year===null)return;
+    try{
+      const [data,policy]=await Promise.all([prices(escolaId,year),fetchTuitionDuePolicy(escolaId,sessionId,year)]);
+      if(currentScope.current!==scopeKey)return;
+      if(!policy)throw new Error();
+      setRows(data);setCollectionPolicy(policy);
+    }catch{if(currentScope.current===scopeKey)setRefresh(n=>n+1);}
+  }
   const duplicateScopes=useMemo(()=>{const seen=new Set<string>();return rows.some(p=>{const k=(p.curso_id??"")+"/"+(p.classe_id??"");if(seen.has(k))return true;seen.add(k);return false;});},[rows]);
   const targetUnavailable=initialSessionId!=null&&!sessions.some(s=>s.id===initialSessionId);
   const yearActive = collectionPolicy?.active===true;
@@ -183,7 +196,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
     try {
       await saveFinanceiroPriceRule(escolaId, "PATCH", {id:zeroRule.id,escola_id:escolaId,expected_updated_at:zeroRule.updated_at??null,confirmar_propina_zero:true},zeroEpoch.current);
       invalidateFinanceiroTabelasCache(escolaId);invalidateSetupStateCache(escolaId);
-      setNotice("Propina gratuita confirmada.");setZeroRule(null);setRefresh(n=>n+1);onSaved?.();
+      setNotice("Propina gratuita confirmada.");setZeroRule(null);onSaved?.();await reloadPrices();
     } catch(e) {setZeroError(e instanceof Error?e.message:"Não foi possível confirmar.");}
     finally {saving.current=false;setBusy(false);}
   }
@@ -208,7 +221,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
         const {curso,classe}=edit.newScope;
         try{
           await saveFinanceiroPriceRule(escolaId, "POST", {escola_id:escolaId,session_id:sessionId,ano_letivo:year,create_only:true,curso_id:curso||null,classe_id:classe||null,valor_mensalidade:propina,valor_matricula:matricula,valor_confirmacao:confirmacao,dia_vencimento:dia,multa_atraso_percentual:multa??0},edit.epoch);
-          setNotice("Regra de preço criada.");setEdit(null);setRefresh(n=>n+1);onSaved?.();
+          setNotice("Regra de preço criada.");setEdit(null);onSaved?.();await reloadPrices();
         }catch(e){setEditError(e instanceof Error?e.message:"Não foi possível criar a regra.");}
         return;
       }
@@ -218,7 +231,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
         if(edit.tab==="propinas")payload.valor_mensalidade=propina;
         if(edit.tab==="matriculas"){payload.valor_matricula=matricula;if(confirmacao!==null)payload.valor_confirmacao=confirmacao;}
         if(edit.tab==="cobranca"){if(commonDay===null)payload.dia_vencimento=dia;if(multa!==null)payload.multa_atraso_percentual=multa;}
-        try{await saveFinanceiroPriceRule(escolaId, "PATCH", payload,edit.epoch);setNotice("Regra padrão guardada.");setEdit(null);setRefresh(n=>n+1);onSaved?.();}catch(e){setEditError(e instanceof Error?e.message:"Não foi possível guardar a regra.");}
+        try{await saveFinanceiroPriceRule(escolaId, "PATCH", payload,edit.epoch);setNotice("Regra padrão guardada.");setEdit(null);onSaved?.();await reloadPrices();}catch(e){setEditError(e instanceof Error?e.message:"Não foi possível guardar a regra.");}
         return;
       }
       // Sequential requests reuse existing authorization and audit paths. Never reprice issued charges.
@@ -246,8 +259,9 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
       invalidateFinanceiroTabelasCache(escolaId);
       if(edit.epoch!==getSetupStateAuthEpoch())return;
       setNotice(succeeded.length + " classe(s) guardada(s)." + (failed.length ? " Não confirmadas: " + failed.join("; ") + ". Actualize antes de tentar novamente." : ""));
-      setEdit(null); setSelected([]); setRefresh(n => n + 1);
+      setEdit(null); setSelected([]);
       if (succeeded.length) onSaved?.();
+      await reloadPrices();
     } finally { saving.current = false; setBusy(false); }
   }
   const collectionMode=collectionEdit?.mode??(commonDay===null?"specific":"common");
@@ -263,7 +277,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
         common_day:day,expected_day:commonDay,expected_rules:rows.map(({id,updated_at})=>({id,updated_at:updated_at??null}))},epoch);
       if(result.common_day!==day)throw new Error("Não foi possível confirmar a configuração. Actualize.");
       setCollectionEdit(null);setNotice(day===null?"Pode definir vencimentos próprios por classe ou curso. Os dias actuais mantêm-se.":`Vencimento comum guardado: dia ${day}, ano lectivo ${year}.`);
-      setRefresh(n=>n+1);onSaved?.();
+      onSaved?.();await reloadPrices();
     }catch(e){setCollectionError(e instanceof Error?e.message:"Não foi possível guardar o vencimento.");}
     finally{saving.current=false;setBusy(false);}
   }
@@ -326,7 +340,7 @@ export default function PropinasPrecosClient({ escolaId, initialTab = "propinas"
       {inheritedRules.length>0&&<details open={initialOnlyFreeReview||undefined} className="rounded-xl border border-border bg-card p-4"><summary className="cursor-pointer font-medium">Regras padrão da escola e dos cursos</summary><div className="mt-3 divide-y divide-border">{inheritedRules.filter(p=>!onlyFreeReview||(p.valor_mensalidade===0&&!p.propina_zero_confirmada)).map(p=><div key={p.id} className="flex flex-wrap items-center gap-3 py-3"><span className="flex-1">{defaultLabel(p)}</span><span>{tab==="propinas"?<>{money(p.valor_mensalidade)}{p.valor_mensalidade===0&&<span className="ml-2 text-xs text-muted-foreground">{p.propina_zero_confirmada?"Gratuita confirmada":"Por confirmar"}</span>}</>:tab==="matriculas"?money(p.valor_matricula):p.dia_vencimento?"Dia "+p.dia_vencimento:"Não definido"}</span>{canManagePrices&&tab==="propinas"&&p.valor_mensalidade===0&&!p.propina_zero_confirmada&&<button type="button" className={secondary} disabled={busy} onClick={()=>openZeroConfirmation(p)}>Confirmar gratuidade</button>}<button type="button" className={secondary} disabled={busy||!canManagePrices||!yearActive} onClick={()=>openDefault(p)}><Pencil size={16}/> Editar</button></div>)}</div></details>}
 
     </>}
-    {reprice&&<ReaplicarPrecoModal escolaId={escolaId} sessionId={sessionId} tabelaId={reprice.id} classe={reprice.label} valorActual={reprice.amount} onClose={()=>setReprice(null)} onSuccess={(updated,protectedCount,generated,generationProtected)=>{setReprice(null);invalidateFinanceiroTabelasCache(escolaId);invalidateSetupStateCache(escolaId);setNotice(generated+" propina(s) gerada(s); "+updated+" actualizada(s); "+protectedCount+" sem alteração."+(generationProtected>0?" "+generationProtected+" matrícula(s) a rever.":""));setRefresh(n=>n+1);onSaved?.();}}/>}
+    {reprice&&<ReaplicarPrecoModal escolaId={escolaId} sessionId={sessionId} tabelaId={reprice.id} classe={reprice.label} valorActual={reprice.amount} onClose={()=>setReprice(null)} onSuccess={(updated,protectedCount,generated,generationProtected)=>{setReprice(null);invalidateFinanceiroTabelasCache(escolaId);invalidateSetupStateCache(escolaId);setNotice(generated+" propina(s) gerada(s); "+updated+" actualizada(s); "+protectedCount+" sem alteração."+(generationProtected>0?" "+generationProtected+" matrícula(s) a rever.":""));onSaved?.();setBusy(true);void reloadPrices().finally(()=>setBusy(false));}}/>}
     <ModalShell open={!!zeroRule} title="Confirmar propina gratuita" onClose={()=>{if(!busy)setZeroRule(null);}} footer={<div className="flex justify-end gap-2"><button type="button" className={secondary} disabled={busy} onClick={()=>setZeroRule(null)}>Cancelar</button><button type="button" className={primary} disabled={busy||!ready} onClick={confirmZero}><Check size={16}/>{busy?"A confirmar…":"Confirmar gratuidade"}</button></div>}>
       {zeroRule&&<div className="space-y-3"><p className="font-medium">{defaultLabel(zeroRule)} · {zeroRule.ano_letivo}</p><p>Confirmar propina mensal de 0 Kz?</p>{zeroError&&<p role="alert" className="text-red-600">{zeroError}</p>}</div>}
     </ModalShell>

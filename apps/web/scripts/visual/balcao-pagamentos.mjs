@@ -210,12 +210,13 @@ function servidor(opcoes = {}) {
       if (p === `/api/escolas/${escola}/classes`) return json({ ok: true, data: [71, 72].map((n) => ({ id: uuid(n), nome: `${n - 64}.ª Classe`, curso_id: null, ano_letivo_id: null })), page: { nextCursor: null } });
       if (p === `/api/escolas/${escola}/cursos`) return json({ ok: true, data: [], page: { nextCursor: null } });
       if (p === "/api/financeiro/tabelas" && req.method() === "PATCH") {
-        estado.confirmacao = req.postDataJSON();
-        estado.gratuidadeConfirmada = true;
+        const corpo = req.postDataJSON();
+        if (corpo.confirmar_propina_zero) { estado.confirmacao = corpo; estado.gratuidadeConfirmada = true; }
+        else estado.propinaOitava = corpo.valor_mensalidade;
         return json({ ok: true });
       }
       if (p === "/api/financeiro/tabelas" && url.searchParams.has("collection_policy")) return json({ ok: true, escola_id: escola, session_id: anoActivo, ano_letivo: 2026, active: true, common_day: 10 });
-      if (p === "/api/financeiro/tabelas") return json({ ok: true, next_page: null, items: [[71, 0], [72, 20000]].map(([n, valor]) => ({ id: uuid(n + 100), escola_id: escola, ano_letivo: 2026, curso_id: null, classe_id: uuid(n), valor_mensalidade: valor, propina_zero_confirmada: n === 71 && !aZero, valor_matricula: 5000, valor_confirmacao: null, dia_vencimento: 10, multa_atraso_percentual: 0, updated_at: "2026-12-01T00:00:00Z" })) });
+      if (p === "/api/financeiro/tabelas") return json({ ok: true, next_page: null, items: [[71, 0], [72, estado.propinaOitava ?? 20000]].map(([n, valor]) => ({ id: uuid(n + 100), escola_id: escola, ano_letivo: 2026, curso_id: null, classe_id: uuid(n), valor_mensalidade: valor, propina_zero_confirmada: n === 71 && !aZero, valor_matricula: 5000, valor_confirmacao: null, dia_vencimento: 10, multa_atraso_percentual: 0, updated_at: "2026-12-01T00:00:00Z" })) });
     }
     if (p === "/api/academic-context") return json({ ok: true, context: { anoLetivoId: ano } });
     if (p === "/api/secretaria/balcao/rematriculas/status") return json({ ok: true, status: vencidas().length ? "DEBT_BLOCKED" : "TARGET_YEAR_NOT_CONFIGURED", service: null, debt: null, pedido: null, comprovante: null, ano_letivo: null });
@@ -1099,6 +1100,36 @@ const cenarios = {
     await page.keyboard.press("Escape");
     await taxas.waitFor({ state: "detached" });
     assert.equal(await page.getByRole("button", { name: "Confirmar gratuidade" }).count(), 0, "o aviso desaparece");
+    await ui.fechar();
+  },
+
+  async "Painel: guardar um preço actualiza a lista no lugar"(v) {
+    const ui = await abrir("painel", v, { precos: true, gratuidadeConfirmada: true });
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: /^Taxas e propinas/ }).first().click();
+    const taxas = page.getByRole("dialog", { name: "Taxas e propinas" });
+    await taxas.getByText("20 000 Kz").or(taxas.getByText(/20.000 Kz/)).first().waitFor();
+    await taxas.getByLabel("Pesquisar curso ou classe").fill("8.ª");
+    const editar = taxas.getByRole("button", { name: "Editar" }).first();
+    await editar.scrollIntoViewIfNeeded();
+    await editar.evaluate((el) => {
+      window.__linha = el;
+      let caixa = el.parentElement;
+      while (caixa && !(caixa.scrollHeight > caixa.clientHeight && /auto|scroll/.test(getComputedStyle(caixa).overflowY))) caixa = caixa.parentElement;
+      window.__caixa = caixa; window.__topo = caixa?.scrollTop ?? 0;
+    });
+    const catalogos = () => srv.pedidos.filter((pedido) => /\/(classes|cursos)$/.test(pedido)).length;
+    const antes = catalogos();
+    await editar.click();
+    const form = page.getByRole("dialog", { name: "Editar preços da classe" });
+    await form.getByLabel(/Propina/).first().fill("21000");
+    await form.getByRole("button", { name: "Guardar valores" }).click();
+    await taxas.getByText(/21.000 Kz/).first().waitFor();
+    assert.equal(catalogos(), antes, "não volta a pedir classes e cursos");
+    assert.ok(await page.evaluate(() => window.__linha.isConnected), "a lista não é desmontada");
+    assert.ok(await page.evaluate(() => Math.abs((window.__caixa?.scrollTop ?? 0) - window.__topo) < 120), "mantém a posição");
+    assert.equal(await taxas.getByLabel("Pesquisar curso ou classe").inputValue(), "8.ª");
+    await ui.foto("45-preco-guardado");
     await ui.fechar();
   },
 
