@@ -37,6 +37,7 @@ try {
    else if(q)payload={ok:true,items:[...schools,laterSchool].filter(item=>item.nome.toLowerCase().includes(q.toLowerCase())),nextOffset:null};
    else payload=offset==="25"?{ok:true,items:[laterSchool],nextOffset:null}:{ok:true,items:schools,nextOffset:25};
   }
+  else if(url.pathname.endsWith("/mailer/settings"))payload={ok:true,data:{provider:"Resend",configured:true,from:"KLASSE <suporte@klasse.ao>"}};
   else if(url.pathname.endsWith("/update"))payload={ok:true};
   else if(url.pathname.endsWith("/providers"))payload={ok:true,revision:"2027-01-01T00:00:00Z"};
   else if(url.pathname.endsWith("/whatsapp-meta")){
@@ -239,6 +240,10 @@ try {
  await panel.getByText("Configuração guardada. Envio permanece inactivo.",{exact:true}).waitFor();
  assert.equal(await panel.getByLabel("Chave de acesso").inputValue(),"");
  assert.equal(await metaNode.evaluate(el=>el.isConnected),true);
+ await page.getByRole("button",{name:"E-mail",exact:true}).click();
+ await panel.getByRole("heading",{name:"E-mail institucional"}).waitFor();
+ await panel.getByText("Configurado por padrão",{exact:true}).waitFor();
+ assert.equal(await panel.getByText("Resend",{exact:true}).count(),1);
  await page.getByRole("button",{name:"KLASSE AI",exact:true}).click();
  await panel.getByLabel("Limite diário",{exact:true}).fill("15");
  await panel.getByRole("button",{name:"Guardar",exact:true}).click();

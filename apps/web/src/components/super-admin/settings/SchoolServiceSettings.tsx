@@ -146,3 +146,32 @@ export function SchoolAiSettings({ school }: { school: string }) {
     </>}
   </section>;
 }
+
+
+export function InstitutionalEmailSettings() {
+  const [data,setData]=useState<{provider:string;configured:boolean;from:string|null}|null>(null);
+  const [error,setError]=useState("");
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    void(async()=>{
+      try{
+        const res=await fetch("/api/super-admin/mailer/settings",{cache:"no-store",signal:controller.signal});
+        const result=await res.json();
+        if(!res.ok||!result.ok)throw new Error("Não foi possível consultar o e-mail.");
+        if(!controller.signal.aborted)setData(result.data);
+      }catch(e){if(!controller.signal.aborted)setError(message(e));}
+    })();
+    return()=>controller.abort();
+  },[attempt]);
+  return <section className={card}>
+    <h2 className="text-base font-semibold">E-mail institucional</h2>
+    {error&&<p role="alert" className="text-sm text-destructive">{error} <button type="button" className="underline" onClick={()=>{setError("");setAttempt(v=>v+1);}}>Tentar novamente</button></p>}
+    {!data&&!error&&<p role="status">A consultar…</p>}
+    {data&&<dl className="grid gap-3 text-sm sm:grid-cols-2">
+      <div><dt className="text-muted-foreground">Fornecedor</dt><dd>{data.provider}</dd></div>
+      <div><dt className="text-muted-foreground">Estado</dt><dd>{data.configured?"Configurado por padrão":"Por configurar"}</dd></div>
+      {data.from&&<div className="sm:col-span-2"><dt className="text-muted-foreground">Remetente</dt><dd>{data.from}</dd></div>}
+    </dl>}
+  </section>;
+}

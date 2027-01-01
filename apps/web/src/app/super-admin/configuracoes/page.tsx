@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Settings2, Building2, MessageSquare, ReceiptText, GraduationCap, CreditCard, Sparkles, Globe2 } from "lucide-react";
+import { Settings2, Building2, MessageSquare, ReceiptText, GraduationCap, CreditCard, Sparkles, Globe2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import AuditPageView from "@/components/audit/AuditPageView";
@@ -13,7 +13,7 @@ import { FiscalProviderAdminTab } from "@/components/super-admin/health/FiscalPr
 import { FiscalApiConfiguration } from "@/components/super-admin/health/FiscalApiConfiguration";
 import { FiscalModuleTab } from "@/components/super-admin/health/FiscalModuleTab";
 import { SchoolMetaSettings } from "@/components/super-admin/settings/SchoolMetaSettings";
-import { SchoolPlanSettings, SchoolWhatsAppSettings, SchoolAiSettings } from "@/components/super-admin/settings/SchoolServiceSettings";
+import { SchoolPlanSettings, SchoolWhatsAppSettings, SchoolAiSettings, InstitutionalEmailSettings } from "@/components/super-admin/settings/SchoolServiceSettings";
 import SchoolOperatingProfileSettings from "@/components/super-admin/SchoolOperatingProfileSettings";
 import AcademicYearReleaseSettings from "@/components/super-admin/AcademicYearReleaseSettings";
 import PlanosComerciaisClient from "@/components/super-admin/planos/PlanosComerciaisClient";
@@ -24,6 +24,7 @@ const sections = [
   {id:"academico",name:"Perfil e ano lectivo",icon:GraduationCap,scope:"school"},
   {id:"sms",name:"SMS",icon:MessageSquare,scope:"both"},
   {id:"whatsapp",name:"WhatsApp",icon:MessageSquare,scope:"school"},
+  {id:"email",name:"E-mail",icon:Mail,scope:"global"},
   {id:"fiscal",name:"Fiscal",icon:ReceiptText,scope:"school"},
   {id:"ia",name:"KLASSE AI",icon:Sparkles,scope:"school"},
   {id:"planos",name:"Planos e preços",icon:CreditCard,scope:"global"},
@@ -63,6 +64,7 @@ const RetainedSettingsPanel = memo(function RetainedSettingsPanel({ panel, schoo
       {section === "academico" && <><SchoolOperatingProfileSettings schoolId={school}/><AcademicYearReleaseSettings schoolId={school}/></>}
       {section === "sms" && <>{school && <ConnectProvisioning school={school}/>}<ConnectAutomationPolicy school={school}/></>}
       {section === "whatsapp" && <><SchoolWhatsAppSettings school={school}/><SchoolMetaSettings school={school}/></>}
+      {section === "email" && <InstitutionalEmailSettings/>}
       {section === "fiscal" && <><FiscalApiConfiguration school={school}/><FiscalProviderAdminTab school={school} onChanged={connectionChanged}/><FiscalModuleTab school={school} connectionRevision={connectionRevision}/></>}
       {section === "ia" && <SchoolAiSettings school={school}/>}
       {section === "planos" && <PlanosComerciaisClient/>}
