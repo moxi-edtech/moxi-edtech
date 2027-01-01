@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { useEffect, useState } from "react";
 import { ASSESSMENT_POLICIES, FINANCE_MODELS, SCHOOL_SECTORS, type AssessmentPolicyKey, type FinanceModel, type SchoolSector } from "@/lib/school-profile/types";
 
@@ -28,6 +29,7 @@ const labels: Record<string, string> = {
 
 export default function SchoolOperatingProfileSettings({ schoolId }: { schoolId: string }) {
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [savedProfile, setSavedProfile] = useState<Profile | null>(null);
   const [reason, setReason] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -41,12 +43,14 @@ export default function SchoolOperatingProfileSettings({ schoolId }: { schoolId:
       .then((payload) => {
         if (!active) return;
         const current = payload?.profiles?.find((item: Profile) => item.status === "active") ?? payload?.profiles?.[0];
-        if (current) setProfile(current);
+        if (current) { setProfile(current); setSavedProfile(current); }
       })
       .catch(() => active && setMessage({ kind: "error", text: "Não foi possível carregar o perfil. Tente novamente." }))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
   }, [schoolId]);
+
+  useWorkspaceGuard("institutional-profile", saving, JSON.stringify(profile) !== JSON.stringify(savedProfile) || !!reason.trim() || confirm);
 
   async function save() {
     if (!profile || !reason.trim() || !confirm) return;
@@ -69,6 +73,7 @@ export default function SchoolOperatingProfileSettings({ schoolId }: { schoolId:
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Falha ao guardar perfil.");
+      setSavedProfile(profile);
       setReason("");
       setConfirm(false);
       setMessage({ kind: "success", text: "Perfil actualizado." });

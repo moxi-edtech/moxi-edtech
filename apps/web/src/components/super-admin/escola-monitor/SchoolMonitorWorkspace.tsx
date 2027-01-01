@@ -1,9 +1,7 @@
 // apps/web/src/app/super-admin/escolas/[id]/page.tsx
 'use client';
 
-import { useWorkspaceNavigate } from '@/components/super-admin/workspace-navigation';
-import EscolaSettingsClient from '@/components/super-admin/EscolaSettingsClient';
-import SchoolOperatingProfileSettings from '@/components/super-admin/SchoolOperatingProfileSettings';
+import { useWorkspaceNavigate, WorkspaceLink } from '@/components/super-admin/workspace-navigation';
 import { Button } from '@/components/ui/Button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { XCircle, Loader2 } from 'lucide-react';
@@ -24,7 +22,6 @@ export default function SchoolMonitorWorkspace({ escolaId }: { escolaId: string 
     atividades, 
     saude,
     planLimits,
-    providers,
     loadEscolaData 
   } = useEscolaMonitorData(escolaId);
   
@@ -66,8 +63,7 @@ export default function SchoolMonitorWorkspace({ escolaId }: { escolaId: string 
       <AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="escola_monitor" entityId={escolaId} />
       
       <div className="min-w-0 space-y-6">
-        <EscolaSettingsClient escolaId={escola.id} initialAlunoPortalEnabled={escola.aluno_portal_enabled} initialPlano={escola.plano_atual} />
-        <SchoolOperatingProfileSettings schoolId={escola.id} />
+        <WorkspaceLink href={"/super-admin/configuracoes?schoolId="+escola.id} className="inline-flex rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold text-klasse-green">Configurar escola</WorkspaceLink>
         <SchoolWelcomeStatus key={escola.id} schoolId={escola.id} />
         <EscolaMonitor 
           escola={escola}
@@ -76,10 +72,8 @@ export default function SchoolMonitorWorkspace({ escolaId }: { escolaId: string 
           atividades={atividades}
           saude={saude}
           planLimits={planLimits}
-          providers={providers}
           refreshing={refreshing}
           onRefresh={loadEscolaData}
-          onUpdate={loadEscolaData}
         />
       </div>
     </div>

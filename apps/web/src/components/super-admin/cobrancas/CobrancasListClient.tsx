@@ -282,7 +282,7 @@ export default function CobrancasListClient() {
             </p>
           </div>
           <Link
-            href="/super-admin/planos"
+            href="/super-admin/configuracoes?section=planos"
             className="inline-flex items-center rounded-xl bg-klasse-gold px-3 py-2 text-xs font-medium text-klasse-gold-900 transition hover:brightness-95"
           >
             Configurar preços gerais
@@ -329,7 +329,7 @@ export default function CobrancasListClient() {
           </div>
           <div className="flex gap-3">
             <Link
-              href="/super-admin/planos"
+              href="/super-admin/configuracoes?section=planos"
               className="px-3 py-1.5 rounded-xl bg-card border border-border text-muted-foreground text-xs font-medium hover:bg-muted transition-all"
             >
               Preços Gerais

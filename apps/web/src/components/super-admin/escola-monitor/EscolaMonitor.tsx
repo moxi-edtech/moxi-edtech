@@ -10,23 +10,19 @@ import {
   ArrowRight, Search, Loader2,
   type LucideIcon
 } from "lucide-react";
-import { useToast, useConfirm } from "@/components/feedback/FeedbackSystem";
 import { createClient } from "@/lib/supabaseClient";
-import { DEFAULT_AI_ALLOWED_FEATURES } from "@/lib/ai/default-features";
+import { WorkspaceLink } from "@/components/super-admin/workspace-navigation";
 import type {
   EscolaDetalhes,
   EscolaMetricas,
   PerformanceMetrics,
   AtividadeRecente,
   PlanLimits,
-  SchoolNotificationProvider,
 } from "@/app/super-admin/escolas/[id]/types";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/Label";
 
 type AiUsageLog = {
   id: string;
@@ -37,18 +33,6 @@ type AiUsageLog = {
   tokens_output: number | null;
   created_at: string;
   user_id: string | null;
-};
-
-type WahaStatus = SchoolNotificationProvider["status"];
-
-const WAHA_STATUSES: WahaStatus[] = ["disabled", "pending_qr", "connected", "disconnected", "error"];
-
-const toErrorMessage = (error: unknown, fallback: string) => {
-  return error instanceof Error ? error.message : fallback;
-};
-
-const isWahaStatus = (value: string): value is WahaStatus => {
-  return WAHA_STATUSES.includes(value as WahaStatus);
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -243,10 +227,8 @@ interface EscolaMonitorProps {
   atividades: AtividadeRecente[];
   saude: number;
   planLimits: PlanLimits[];
-  providers: SchoolNotificationProvider[];
   refreshing: boolean;
   onRefresh: () => void;
-  onUpdate: () => void;
 }
 
 export default function EscolaMonitor({
@@ -256,14 +238,10 @@ export default function EscolaMonitor({
   atividades,
   saude,
   planLimits,
-  providers,
   refreshing,
   onRefresh,
-  onUpdate,
 }: EscolaMonitorProps) {
   const [activeTab, setActiveTab] = useState("overview");
-  const { success, error: toastError } = useToast();
-  const confirm = useConfirm();
   const supabase = createClient();
   const dominioRaw = escola.dominio || escola.subdominio || null;
   const dominio = dominioRaw
@@ -274,64 +252,13 @@ export default function EscolaMonitor({
   const sslStatus = escola.ssl_status || null;
   const dbRegion = escola.db_region || null;
 
-  // ─── WAHA Provider State ───
-  const wahaProvider = providers?.find(p => p.provider_type === "whatsapp_waha");
-
-  const [wahaStatus, setWahaStatus] = useState<SchoolNotificationProvider['status']>("disabled");
-  const [wahaDailyLimit, setWahaDailyLimit] = useState(50);
-  const [wahaMonthlyLimit, setWahaMonthlyLimit] = useState(500);
-  const [wahaSessionName, setWahaSessionName] = useState("");
-  const [wahaFallbackPhone, setWahaFallbackPhone] = useState("");
-  const [wahaDisplayName, setWahaDisplayName] = useState("WAHA Experimental");
-  const [savingWaha, setSavingWaha] = useState(false);
-
-  useEffect(() => {
-    if (wahaProvider) {
-      setWahaStatus(wahaProvider.status);
-      setWahaDailyLimit(wahaProvider.daily_limit);
-      setWahaMonthlyLimit(wahaProvider.monthly_limit);
-      setWahaSessionName(wahaProvider.session_name || "");
-      setWahaFallbackPhone(wahaProvider.config?.fallback_phone || "");
-      setWahaDisplayName(wahaProvider.display_name || "WAHA Experimental");
-    } else {
-      setWahaStatus("disabled");
-      setWahaDailyLimit(50);
-      setWahaMonthlyLimit(500);
-      const defaultSession = "klasse_school_" + escola.id.replace(/-/g, "").toLowerCase();
-      setWahaSessionName(defaultSession);
-      setWahaFallbackPhone("");
-      setWahaDisplayName("WAHA Experimental");
-    }
-  }, [wahaProvider, escola.id]);
-
-  // ─── KLASSE AI State & Handlers ───
-  const [aiSettings, setAiSettings] = useState<{
-    enabled: boolean;
-    daily_limit: number;
-    monthly_limit: number;
-  } | null>(null);
   const [aiLogs, setAiLogs] = useState<AiUsageLog[]>([]);
   const [loadingAi, setLoadingAi] = useState(true);
-  const [savingAiSettings, setSavingAiSettings] = useState(false);
 
   const fetchAiData = async () => {
     try {
       setLoadingAi(true);
       
-      // Fetch settings
-      const { data: settingsRows, error: settingsError } = await supabase
-        .from("ai_school_settings")
-        .select("enabled, daily_limit, monthly_limit")
-        .eq("school_id", escola.id)
-        .limit(1);
-      
-      const settings = settingsRows?.[0];
-      if (!settingsError && settings) {
-        setAiSettings(settings);
-      } else {
-        setAiSettings(null);
-      }
-
       // Fetch usage logs
       const { data: logs, error: logsError } = await supabase
         .from("ai_usage_logs")
@@ -353,98 +280,10 @@ export default function EscolaMonitor({
   };
 
   useEffect(() => {
-    if (escola?.id) {
+    if (escola?.id && activeTab === "klasse-ai") {
       fetchAiData();
     }
-  }, [escola?.id]);
-
-  const handleSaveAiSettings = async (enabled: boolean, daily: number, monthly: number) => {
-    try {
-      setSavingAiSettings(true);
-      
-      const { error } = await supabase
-        .from("ai_school_settings")
-        .upsert({
-          school_id: escola.id,
-          enabled,
-          daily_limit: daily,
-          monthly_limit: monthly,
-          allowed_features: [...DEFAULT_AI_ALLOWED_FEATURES],
-          updated_at: new Date().toISOString()
-        }, { onConflict: "school_id" });
-
-      if (error) throw error;
-      
-      success("Sucesso", "Configurações de IA salvas com sucesso!");
-      fetchAiData();
-    } catch (err: unknown) {
-      toastError("Erro ao salvar", toErrorMessage(err, "Erro desconhecido."));
-    } finally {
-      setSavingAiSettings(false);
-    }
-  };
-
-  const handleSaveWaha = async () => {
-    setSavingWaha(true);
-    try {
-      const res = await fetch(`/api/super-admin/escolas/${escola.id}/providers`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          providerType: "whatsapp_waha",
-          displayName: wahaDisplayName,
-          status: wahaStatus,
-          dailyLimit: Number(wahaDailyLimit),
-          monthlyLimit: Number(wahaMonthlyLimit),
-          sessionName: wahaSessionName,
-          fallbackPhone: wahaFallbackPhone,
-        }),
-      });
-
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) {
-        throw new Error(json?.error || "Falha ao salvar provedor");
-      }
-
-      success("Salvo com sucesso", "Provedor WAHA atualizado com sucesso!");
-      onUpdate();
-    } catch (err: unknown) {
-      toastError("Erro ao salvar", toErrorMessage(err, "Erro desconhecido"));
-    } finally {
-      setSavingWaha(false);
-    }
-  };
-
-  const togglePortalAluno = async () => {
-    const newStatus = !escola.aluno_portal_enabled;
-    const ok = await confirm({
-      title: `${newStatus ? "Activar" : "Desactivar"} Portal do Aluno`,
-      message: `Deseja realmente ${newStatus ? "activar" : "desactivar"} o acesso ao Portal do Aluno para ${escola.nome}?`,
-      confirmLabel: newStatus ? "Activar" : "Desactivar",
-      variant: newStatus ? "default" : "danger",
-    });
-    if (!ok) return;
-
-    try {
-      const res = await fetch(`/api/super-admin/escolas/${escola.id}/update`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          updates: { aluno_portal_enabled: newStatus }
-        }),
-      });
-
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao actualizar escola');
-
-      success("Estado actualizado", `O Portal do Aluno foi ${newStatus ? "activado" : "desactivado"} com sucesso.`);
-      onUpdate();
-    } catch (_error: unknown) {
-      toastError("Erro na actualização", "Não conseguimos alterar o estado do portal agora. Por favor, tente novamente.");
-    }
-  };
+  }, [escola?.id, activeTab]);
 
   const planOrder: Array<PlanLimits['plan']> = ["essencial", "profissional", "premium"];
   const planByTier = useMemo(() => {
@@ -591,8 +430,6 @@ export default function EscolaMonitor({
                 <TabsList className="bg-muted/50 p-1 rounded-xl border-0">
                   <TabsTrigger value="overview" className="rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-sm font-bold text-xs uppercase tracking-wider px-6">Geral</TabsTrigger>
                   <TabsTrigger value="atividades" className="rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-sm font-bold text-xs uppercase tracking-wider px-6">Actividade</TabsTrigger>
-                  <TabsTrigger value="comunicacao" className="rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-sm font-bold text-xs uppercase tracking-wider px-6">Comunicação</TabsTrigger>
-                  <TabsTrigger value="config" className="rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-sm font-bold text-xs uppercase tracking-wider px-6">Config</TabsTrigger>
                   <TabsTrigger value="klasse-ai" className="rounded-xl data-[state=active]:bg-card data-[state=active]:shadow-sm font-bold text-xs uppercase tracking-wider px-6">KLASSE AI</TabsTrigger>
                 </TabsList>
               </div>
@@ -708,220 +545,11 @@ export default function EscolaMonitor({
                 </Card>
               </TabsContent>
 
-              <TabsContent value="comunicacao" className="mt-0 focus-visible:ring-0">
-                <Card className="border-border rounded-xl overflow-hidden shadow-sm">
-                  <CardHeader className="bg-muted/50 border-b border-border p-6">
-                    <CardTitle className="text-lg font-bold">Canais de Comunicação</CardTitle>
-                    <CardDescription>Configuração centralizada dos provedores de notificação da escola</CardDescription>
-                  </CardHeader>
-                  <CardContent className="p-6 space-y-6">
-                    {/* WhatsApp WAHA Card */}
-                    <div className="border border-border rounded-xl p-5 bg-card space-y-4">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-border">
-                        <div className="flex items-center gap-3">
-                          <div className="p-2 rounded-xl bg-emerald/10 text-emerald shrink-0">
-                            <Zap size={20} />
-                          </div>
-                          <div>
-                            <h4 className="text-sm font-bold text-foreground">WhatsApp WAHA (Automático)</h4>
-                            <p className="text-xs text-muted-foreground font-medium">Integração experimental para envios programados sem intervenção manual</p>
-                          </div>
-                        </div>
-                        <Badge className={`${
-                          wahaStatus === "connected"
-                            ? "bg-emerald/10 text-emerald border-emerald/20"
-                            : wahaStatus === "pending_qr"
-                              ? "bg-amber/10 text-amber border-amber/20 animate-pulse"
-                              : wahaStatus === "error" || wahaStatus === "disconnected"
-                                ? "bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-300 border-red-100 dark:border-red-900/60"
-                                : "bg-muted text-muted-foreground border-border"
-                        } font-semibold uppercase text-xs px-2.5 py-0.5 rounded-full border shrink-0`}>
-                          {wahaStatus}
-                        </Badge>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-1">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Nome de Exibição</Label>
-                          <input
-                            type="text"
-                            value={wahaDisplayName}
-                            onChange={(e) => setWahaDisplayName(e.target.value)}
-                            className="w-full text-sm text-foreground bg-muted border border-border rounded-xl px-3 py-2 outline-none focus:bg-card focus:border-emerald/30 focus:ring-4 focus:ring-emerald/5 transition-all"
-                            placeholder="WAHA Experimental"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Estado da Sessão</Label>
-                          <select
-                            value={wahaStatus}
-                            onChange={(e) => {
-                              if (isWahaStatus(e.target.value)) {
-                                setWahaStatus(e.target.value);
-                              }
-                            }}
-                            className="w-full text-sm text-foreground bg-muted border border-border rounded-xl px-3 py-2 outline-none focus:bg-card focus:border-emerald/30 focus:ring-4 focus:ring-emerald/5 transition-all"
-                          >
-                            <option value="disabled">Desativado (disabled)</option>
-                            <option value="pending_qr">Aguardando QR Code (pending_qr)</option>
-                            <option value="connected">Conectado (connected)</option>
-                            <option value="disconnected">Desconectado (disconnected)</option>
-                            <option value="error">Erro de Sessão (error)</option>
-                          </select>
-                        </div>
-
-                        <div className="space-y-1">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Limite Diário</Label>
-                          <input
-                            type="number"
-                            min="0"
-                            value={wahaDailyLimit}
-                            onChange={(e) => setWahaDailyLimit(Number(e.target.value))}
-                            className="w-full text-sm text-foreground bg-muted border border-border rounded-xl px-3 py-2 outline-none focus:bg-card focus:border-emerald/30 focus:ring-4 focus:ring-emerald/5 transition-all"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Limite Mensal</Label>
-                          <input
-                            type="number"
-                            min="0"
-                            value={wahaMonthlyLimit}
-                            onChange={(e) => setWahaMonthlyLimit(Number(e.target.value))}
-                            className="w-full text-sm text-foreground bg-muted border border-border rounded-xl px-3 py-2 outline-none focus:bg-card focus:border-emerald/30 focus:ring-4 focus:ring-emerald/5 transition-all"
-                          />
-                        </div>
-
-                        <div className="space-y-1 md:col-span-2">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Identificador da Sessão (Session Name)</Label>
-                          <input
-                            type="text"
-                            value={wahaSessionName}
-                            onChange={(e) => setWahaSessionName(e.target.value)}
-                            className="w-full font-mono text-xs text-foreground bg-muted border border-border rounded-xl px-3 py-2 outline-none focus:bg-card focus:border-emerald/30 focus:ring-4 focus:ring-emerald/5 transition-all"
-                            placeholder="klasse_school_..."
-                          />
-                          <p className="text-xs text-muted-foreground">
-                            * Deve manter a padronização recomendada de nomenclatura para evitar conflitos de sessões entre escolas no cluster WAHA.
-                          </p>
-                        </div>
-
-                        <div className="space-y-1 md:col-span-2">
-                          <Label className="text-xs font-bold text-muted-foreground uppercase tracking-tight">Telefone de Fallback (Opcional)</Label>
-                          <input
-                            type="text"
-                            value={wahaFallbackPhone}
-                            onChange={(e) => setWahaFallbackPhone(e.target.value)}
-                            className="w-full text-sm text-foreground bg-muted border border-border rounded-xl px-3 py-2 outline-none focus:bg-card focus:border-emerald/30 focus:ring-4 focus:ring-emerald/5 transition-all"
-                            placeholder="+244..."
-                          />
-                          <p className="text-xs text-muted-foreground">
-                            * Número de telefone para receber alertas ou servir de redirecionamento caso o gateway automático falhe.
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="pt-4 flex items-center justify-between">
-                        <Button
-                          onClick={handleSaveWaha}
-                          disabled={savingWaha}
-                          className="bg-emerald hover:bg-emerald/90 text-white rounded-xl font-bold text-xs px-6"
-                        >
-                          {savingWaha ? "A Salvar..." : "Salvar Configuração WAHA"}
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* WhatsApp Manual Card */}
-                    {(() => {
-                      const manualProvider = providers?.find(p => p.provider_type === "whatsapp_manual");
-                      return (
-                        <div className="border border-border rounded-xl p-5 bg-muted/50 space-y-4 opacity-80">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-border">
-                            <div className="flex items-center gap-3">
-                              <div className="p-2 rounded-xl bg-muted text-muted-foreground shrink-0">
-                                <Phone size={20} />
-                              </div>
-                              <div>
-                                <h4 className="text-sm font-bold text-foreground">WhatsApp Manual (Fallback)</h4>
-                                <p className="text-xs text-muted-foreground font-medium">Envios mediados pela interface do utilizador com links wa.me</p>
-                              </div>
-                            </div>
-                            <Badge className="bg-muted text-muted-foreground border-border font-semibold uppercase text-xs px-2.5 py-0.5 rounded-full border shrink-0">
-                              {manualProvider?.status || "connected"}
-                            </Badge>
-                          </div>
-
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-muted-foreground">
-                            <div>
-                              <span className="font-semibold block text-muted-foreground uppercase tracking-tight text-xs">Nome de Exibição</span>
-                              <span className="font-medium text-foreground">{manualProvider?.display_name || "WhatsApp Manual"}</span>
-                            </div>
-                            <div>
-                              <span className="font-semibold block text-muted-foreground uppercase tracking-tight text-xs">Limite Diário</span>
-                              <span className="font-medium text-foreground">{manualProvider?.daily_limit ?? 200} mensagens</span>
-                            </div>
-                            <div>
-                              <span className="font-semibold block text-muted-foreground uppercase tracking-tight text-xs">Limite Mensal</span>
-                              <span className="font-medium text-foreground">{manualProvider?.monthly_limit ?? 2000} mensagens</span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </CardContent>
-                </Card>
-              </TabsContent>
-
-              <TabsContent value="config" className="mt-0 focus-visible:ring-0">
-                <Card className="border-border rounded-xl overflow-hidden shadow-sm">
-                  <CardHeader className="bg-muted/50 border-b border-border p-6">
-                    <CardTitle className="text-lg font-bold">Gestão de Funções</CardTitle>
-                    <CardDescription>Activar ou desactivar módulos centrais da escola</CardDescription>
-                  </CardHeader>
-                  <CardContent className="p-6 space-y-6">
-                    <div className="flex items-center justify-between p-5 bg-card border border-border rounded-xl hover:border-emerald/30 transition-colors">
-                      <div className="space-y-1">
-                        <Label className="text-sm font-bold text-foreground">Portal do Aluno</Label>
-                        <p className="text-xs text-muted-foreground font-medium">Permite que alunos consultem notas e paguem propinas online.</p>
-                      </div>
-                      <Switch
-                        checked={escola.aluno_portal_enabled}
-                        onCheckedChange={togglePortalAluno}
-                        className="data-[state=checked]:bg-emerald"
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between p-5 bg-card border border-border rounded-xl opacity-60 grayscale cursor-not-allowed">
-                      <div className="space-y-1">
-                        <Label className="text-sm font-bold text-foreground">Módulo de Mensagens SMS</Label>
-                        <p className="text-xs text-muted-foreground font-medium text-amber font-bold uppercase tracking-tight">Upgrade Necessário</p>
-                      </div>
-                      <Switch disabled checked={false} />
-                    </div>
-
-                    <div className="pt-6 border-t border-border">
-                      <h4 className="text-xs font-bold text-amber uppercase tracking-[0.2em] mb-4">Zona de Perigo</h4>
-                      <div className="p-5 bg-amber/10 border border-amber/20 rounded-xl flex items-center justify-between">
-                        <div className="space-y-1">
-                          <p className="text-sm font-bold text-foreground">Resetar Escola</p>
-                          <p className="text-xs text-muted-foreground font-medium">Esta acção apaga todos os dados e não pode ser desfeita.</p>
-                        </div>
-                        <Button variant="destructive" size="sm" className="rounded-xl font-bold text-xs" onClick={() => toastError("Acção bloqueada", "Protegido por MFA de Supervisor")}>
-                          Resetar Dados
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </TabsContent>
-
               <TabsContent value="klasse-ai" className="mt-0 focus-visible:ring-0">
                 <Card className="border-border rounded-xl overflow-hidden shadow-sm">
                   <CardHeader className="bg-muted/50 border-b border-border p-6">
                     <CardTitle className="text-lg font-bold">Monitoramento do KLASSE AI</CardTitle>
-                    <CardDescription>Gerenciar limites de uso e acompanhar consumo de IA da escola</CardDescription>
+                    <CardDescription>Histórico de utilização da escola</CardDescription>
                   </CardHeader>
                   <CardContent className="p-6 space-y-6">
                     {loadingAi ? (
@@ -931,63 +559,7 @@ export default function EscolaMonitor({
                       </div>
                     ) : (
                       <>
-                        {/* AI Active Toggle */}
-                        <div className="flex items-center justify-between p-5 bg-card border border-border rounded-xl hover:border-emerald/30 transition-colors">
-                          <div className="space-y-1">
-                            <Label className="text-sm font-bold text-foreground">Estado do KLASSE AI</Label>
-                            <p className="text-xs text-muted-foreground font-medium">Ativa ou desativa completamente o assistente de produtividade por IA nesta escola.</p>
-                          </div>
-                          <Switch
-                            checked={aiSettings?.enabled || false}
-                            onCheckedChange={async (val) => {
-                              // Optimistically update
-                              setAiSettings(prev => prev ? { ...prev, enabled: val } : { enabled: val, daily_limit: 20, monthly_limit: 500 });
-                              await handleSaveAiSettings(val, aiSettings?.daily_limit ?? 20, aiSettings?.monthly_limit ?? 500);
-                            }}
-                            className="data-[state=checked]:bg-emerald"
-                          />
-                        </div>
-
-                        {/* Limits Settings Form */}
-                        <div className="bg-card border border-border rounded-xl p-5 space-y-4">
-                          <h4 className="text-xs font-bold text-foreground uppercase tracking-wider">Limites de Requisições</h4>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div className="space-y-1.5">
-                              <Label className="text-xs font-bold text-muted-foreground">Limite Diário</Label>
-                              <input
-                                type="number"
-                                value={aiSettings?.daily_limit ?? 20}
-                                onChange={(e) => {
-                                  const val = parseInt(e.target.value, 10) || 0;
-                                  setAiSettings(prev => prev ? { ...prev, daily_limit: val } : { enabled: false, daily_limit: val, monthly_limit: 500 });
-                                }}
-                                className="w-full text-xs p-2.5 bg-muted border border-border rounded-xl focus:outline-none focus:border-emerald transition-colors"
-                              />
-                            </div>
-                            <div className="space-y-1.5">
-                              <Label className="text-xs font-bold text-muted-foreground">Limite Mensal</Label>
-                              <input
-                                type="number"
-                                value={aiSettings?.monthly_limit ?? 500}
-                                onChange={(e) => {
-                                  const val = parseInt(e.target.value, 10) || 0;
-                                  setAiSettings(prev => prev ? { ...prev, monthly_limit: val } : { enabled: false, daily_limit: 20, monthly_limit: val });
-                                }}
-                                className="w-full text-xs p-2.5 bg-muted border border-border rounded-xl focus:outline-none focus:border-emerald transition-colors"
-                              />
-                            </div>
-                          </div>
-                          <div className="flex justify-end pt-2">
-                            <Button
-                              onClick={() => handleSaveAiSettings(aiSettings?.enabled || false, aiSettings?.daily_limit ?? 20, aiSettings?.monthly_limit ?? 500)}
-                              disabled={savingAiSettings}
-                              className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold px-4 py-2 rounded-xl"
-                            >
-                              {savingAiSettings ? "Salvando..." : "Salvar Limites"}
-                            </Button>
-                          </div>
-                        </div>
-
+                        <WorkspaceLink href={"/super-admin/configuracoes?section=ia&schoolId="+escola.id} className="text-sm font-semibold text-klasse-green underline">Configurar KLASSE AI</WorkspaceLink>
                         {/* Recent Usage Logs */}
                         <div className="space-y-3">
                           <div className="flex items-center justify-between">

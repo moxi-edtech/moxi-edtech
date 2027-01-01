@@ -14,7 +14,7 @@ import { SchoolsTable } from "./SchoolsTable";
 import { SchoolsPagination } from "./SchoolsPagination";
 
 import type { EditForm, OnboardingProgress, School, SchoolsTableProps } from "./types";
-import { parsePlanTier, PLAN_NAMES, type PlanTier } from "@/config/plans";
+import { parsePlanTier, PLAN_NAMES } from "@/config/plans";
 
 const BillingModal = dynamic(() => import("@/components/super-admin/SchoolBillingModal"));
 const ConfirmModal = dynamic(() => import("@/components/super-admin/ConfirmActionModal"));
@@ -318,7 +318,6 @@ export default function SchoolsTableClient({
       telefone: school.telefone,
       responsavel: school.responsavel,
       status: school.status,
-      plan: school.plan,
       city: school.city,
       state: school.state,
     });
@@ -340,14 +339,7 @@ export default function SchoolsTableClient({
       setSavingId(schoolId);
       setErrorMsg(null);
 
-      const unPrettyPlan = (p?: string | null): PlanTier => parsePlanTier(p);
-      const { plan, ...rest } = editForm;
-
-      const updates = {
-        ...rest,
-        plano: unPrettyPlan(plan),
-      };
-
+      const { plan: _plan, ...updates } = editForm;
       const res = await fetch(`/api/super-admin/escolas/${schoolId}/update`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },

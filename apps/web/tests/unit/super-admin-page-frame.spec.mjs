@@ -51,7 +51,7 @@ test("Super Admin route inventory has an explicit page-by-page review boundary",
   const pages = readdirSync(root, { recursive: true }).filter(path => /(?:^|\/)page\.tsx$/.test(path)).sort();
   const reviewed = [
     "page.tsx", "nova/page.tsx", "dashboard/page.tsx", "health/page.tsx",
-    "diagnostics/page.tsx", "klasse-connect/page.tsx", "debug/page.tsx", "debug/email-preview/page.tsx",
+    "diagnostics/page.tsx", "klasse-connect/page.tsx", "configuracoes/page.tsx", "debug/page.tsx", "debug/email-preview/page.tsx",
     "escolas/page.tsx", "escolas/nova/page.tsx", "escolas/[id]/page.tsx", "escolas/[id]/edit/page.tsx",
     "identidades/page.tsx", "usuarios/page.tsx", "usuarios/novo/page.tsx", "centros-formacao/page.tsx", "centros-formacao/novo/page.tsx",
     "crm/page.tsx", "analise/comercial/page.tsx", "onboarding/page.tsx", "marketing/page.tsx", "parceiros/page.tsx", "planos/page.tsx",

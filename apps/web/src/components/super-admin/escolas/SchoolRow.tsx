@@ -2,6 +2,7 @@
 "use client"
 
 import type { School, OnboardingProgress, EditForm } from "./types";
+import { WorkspaceLink } from "@/components/super-admin/workspace-navigation";
 import { Check, CreditCard, Eye, Pencil, Power, Trash2, X } from "lucide-react";
 
 type SchoolRowProps = {
@@ -184,11 +185,8 @@ export function SchoolRow({
       </td>
       <td className="py-3 px-4" />
       <td className="py-3 px-4">
-        <select className={inputCls} value={String(valueOrForm('plan', school.plan || 'Essencial'))} onChange={(e) => onInputChange('plan', e.target.value)}>
-          <option value="Essencial">Essencial</option>
-          <option value="Profissional">Profissional</option>
-          <option value="Premium">Premium</option>
-        </select>
+        <span className="text-sm">{school.plan}</span>
+        <WorkspaceLink href={"/super-admin/configuracoes?schoolId="+school.id} className="block text-xs font-medium text-klasse-green underline">Configurar plano</WorkspaceLink>
       </td>
       <td className="py-3 px-4">
         <div className="flex gap-2">

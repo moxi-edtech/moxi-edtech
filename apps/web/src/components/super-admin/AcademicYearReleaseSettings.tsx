@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { CalendarCheck, Check } from "lucide-react";
+import { useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { createClient } from "@/lib/supabaseClient";
 
 type Overview = { active_year: number | null; options: { ano_base: number; released: boolean }[] };
@@ -25,6 +26,7 @@ export default function AcademicYearReleaseSettings({ schoolId }: { schoolId: st
     })().catch(() => { if (current) setError("Não foi possível consultar a autorização do ano lectivo."); });
     return () => { current = false; };
   }, [db, schoolId]);
+  useWorkspaceGuard("academic-year-release", busy, reason.trim().length > 0);
   const selected = overview?.options.find(option => option.ano_base === year);
   async function release() {
     if (!selected || selected.released || busy || reason.trim().length < 5) return;
