@@ -41,7 +41,7 @@ function compile(url) {
         if(node.importClause?.isTypeOnly) return undefined;
         const spec=node.moduleSpecifier.text;
         let target=boundary.get(spec);
-        if(!target && spec.startsWith("@/lib/notificacoes/")) target=compile(new URL(spec.slice(2)+".ts",root));
+        if(!target && (spec.startsWith("@/lib/notificacoes/") || spec==="@/lib/server/whatsapp-cloud")) target=compile(new URL(spec.slice(2)+".ts",root));
         if(!target && spec.startsWith(".")) target=compile(new URL(spec+".ts",url));
         assert.ok(target,"unexpected import: "+spec);
         return ctx.factory.updateImportDeclaration(node,node.modifiers,node.importClause,ctx.factory.createStringLiteral(target),node.attributes);
@@ -75,7 +75,7 @@ const snapshot={snapshot:{periodo_id:"qa-term",trimestre:1,ano:2026,prazo_efecti
   prorrogado:false,alunos_unicos_sem_notas:1,alunos_unicos_sem_notas_por_professor:{[p1]:1}
 };
 function fixture(opts={}) {
-  const emails=[],updates=[],claims=[],enqueued=[],recipientCalls=[];
+  const emails=[],updates=[],claims=[],enqueued=[],recipientCalls=[],topicClaims=[],whatsappContextCalls=[];
   let preferencesRead=0,notifications=0;
   const prefs=[{user_id:dg,enabled:true,cadence:"alerta_prazo"},{user_id:uid,enabled:true,cadence:"alerta_prazo"}];
   const db=(table,op,fields,filters)=>{
@@ -108,7 +108,8 @@ function fixture(opts={}) {
     },
     async rpc(name,args){
       if(name==="grade_deadline_job_snapshot_v1") return {data:snapshot};
-      if(name==="claim_outbox_events"){assert.equal(args.p_topic,"grade_deadline_digest_email");return {data:opts.events??[]};}
+      if(name==="claim_outbox_events"){assert.equal(args.p_topic,opts.topic??"grade_deadline_digest_email");topicClaims.push(args.p_topic);return {data:opts.events??[]};}
+      if(name==="saas_billing_whatsapp_context"){whatsappContextCalls.push(args);return opts.whatsappContextError?{data:null,error:{message:opts.whatsappContextError}}:{data:opts.whatsappContext,error:null};}
       if(name==="grade_deadline_email_recipient_allowed_v1"){
         recipientCalls.push(args);
         return opts.rpcError?{data:null,error:{message:"test timeout"}}:{data:opts.recipientAllowed!==false,error:null};
@@ -116,7 +117,7 @@ function fixture(opts={}) {
       throw Error("unexpected rpc "+name);
     },
   };
-  return {admin,emails,updates,claims,enqueued,recipientCalls,
+  return {admin,emails,updates,claims,enqueued,recipientCalls,topicClaims,whatsappContextCalls,
     get notifications(){return notifications;},
     async enqueue(event){enqueued.push(event);return opts.enqueueNull?null:"event-id";},
     async dispatchDirector(){notifications++;return {ok:true,notified:1};},
@@ -209,3 +210,27 @@ test("actual #918 routes: gate/dedupe, consent revalidation, invalid scope and n
     for(const [k,v] of Object.entries(oldEnv)){if(v===undefined)delete process.env[k];else process.env[k]=v;}
   }
 });
+
+
+test("actual WhatsApp scoped outbox: disabled no claim, skip not sent, acceptance and review terminal; no real requests", async () => {
+  const keys=["CRON_SECRET","OUTBOX_JOB_TOKEN","NEXT_PUBLIC_SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY","WHATSAPP_CLOUD_ENABLED","WHATSAPP_CLOUD_TOKEN","WHATSAPP_CLOUD_PHONE_NUMBER_ID","WHATSAPP_CLOUD_API_VERSION"];
+  const previous=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+  const originalFetch=globalThis.fetch;let calls=0;let accept=true;
+  Object.assign(process.env,{CRON_SECRET:"synthetic-test-token",OUTBOX_JOB_TOKEN:"synthetic-test-token",NEXT_PUBLIC_SUPABASE_URL:"https://qa.invalid",SUPABASE_SERVICE_ROLE_KEY:"synthetic-not-a-credential",WHATSAPP_CLOUD_ENABLED:"false",WHATSAPP_CLOUD_TOKEN:"synthetic-token",WHATSAPP_CLOUD_PHONE_NUMBER_ID:"12345",WHATSAPP_CLOUD_API_VERSION:"v25.0"});
+  globalThis.fetch=async (url,init)=>{calls++;assert.match(String(url),/^https:\/\/graph\.facebook\.com\/v25\.0\/12345\/messages$/);assert.equal(init.headers.Authorization,"Bearer synthetic-token");return new Response(JSON.stringify(accept?{messages:[{id:"synthetic-wamid"}]}:{}),{status:200});};
+  const event={id:"qa-wa",escola_id:school,event_type:"saas_billing_whatsapp",idempotency_key:"wa-key",payload:{kind:"charge"},attempts:1};
+  const context={school_id:school,idempotency_key:"wa-key",to:"933000000",recipient_name:"QA",school_name:"Alfa",kind:"charge",data:{milestone:7,due_on:"2027-01-05"}};
+  try {
+    const {POST:worker}=await import(compile(new URL("app/api/jobs/outbox/route.ts",root)));
+    const run=async(options)=>{const f=globalThis.__qa918=fixture({topic:"saas_billing_whatsapp",events:[event],...options});const response=await worker(request("/api/jobs/outbox?topic=saas_billing_whatsapp"));return {f,status:response.status,result:await response.json()};};
+    let r=await run({whatsappContext:context});assert.equal(r.status,503);assert.equal(r.f.topicClaims.length,0);assert.equal(calls,0);
+    process.env.WHATSAPP_CLOUD_ENABLED="true";
+    r=await run({whatsappContext:{skip:true}});assert.equal(r.result.sent,0);assert.equal(r.result.suppressed,1);assert.equal(r.f.updates[0].fields.status,"dead");assert.equal(calls,0);
+    r=await run({whatsappContext:{...context,school_id:"other"}});assert.equal(r.result.failed,1);assert.equal(r.f.updates[0].fields.last_error,"SAAS_BILLING_WHATSAPP_DELIVERY_REVIEW_REQUIRED");assert.equal(calls,0);
+    r=await run({whatsappContext:context});assert.equal(r.result.sent,1);assert.equal(calls,1);assert.equal(r.f.emails.length,0);assert.deepEqual(r.f.topicClaims,["saas_billing_whatsapp"]);
+    accept=false;
+    r=await run({whatsappContext:context});assert.equal(r.result.sent,0);assert.equal(r.result.failed,1);assert.equal(r.f.updates[0].fields.status,"dead");assert.equal(calls,2);
+    r=await run({whatsappContextError:"SAAS_BILLING_WHATSAPP_DELIVERY_REVIEW_REQUIRED"});assert.equal(r.result.failed,1);assert.equal(r.f.updates[0].fields.status,"dead");assert.equal(calls,2);
+  } finally {globalThis.fetch=originalFetch;delete globalThis.__qa918;for(const [k,v] of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
+});
+
