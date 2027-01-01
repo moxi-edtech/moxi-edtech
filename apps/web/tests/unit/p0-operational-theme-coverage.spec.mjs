@@ -31,8 +31,21 @@ const retired = new Set([
   "apps/web/src/app/escola/[id]/(portal)/financeiro/relatorios/pagamentos-status/page.tsx",
   "apps/web/src/app/escola/[id]/(portal)/financeiro/relatorios/propinas/page.tsx",
   "apps/web/src/app/escola/[id]/(portal)/secretaria/(portal-secretaria)/relatorios/propinas/page.tsx",
+  // Propinas por mês replaced the monthly report, its four tabs and its panels.
+  "apps/web/src/components/secretaria/BoardExecutivePanel.tsx",
+  "apps/web/src/components/secretaria/BoardPressurePanel.tsx",
+  "apps/web/src/components/secretaria/FinanceInsightsPanel.tsx",
+  "apps/web/src/components/secretaria/FinancialHealthInsightsPanel.tsx",
+  "apps/web/src/components/secretaria/RelatorioMensalidadesClient.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/FinancialDetailDrawer.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/RecoveryCalculator.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/RelatorioHeader.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/TabPropinas.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/TabResumo.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/utils.tsx",
 ]);
 const replacements = [
+  "apps/web/src/components/financeiro/PropinasPorMes.tsx",
   "apps/web/src/components/financeiro/AcompanhamentoCobranca.tsx",
   "apps/web/src/components/financeiro/AvisarVariosModal.tsx",
   "apps/web/src/components/financeiro/DescontosAtrasosClient.tsx",

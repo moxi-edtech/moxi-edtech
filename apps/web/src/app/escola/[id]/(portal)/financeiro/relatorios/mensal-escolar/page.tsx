@@ -1,30 +1,21 @@
-import RelatorioMensalidadesClient from "@/components/secretaria/RelatorioMensalidadesClient";
+import { PropinasPorMes } from "@/components/financeiro/PropinasPorMes";
 import { DashboardHeader } from "@/components/layout/DashboardHeader";
+import { PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 
 export const dynamic = "force-dynamic";
 
-export default async function MensalEscolarPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id: escolaId } = await params;
+export default async function PropinasPorMesPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const base = `/escola/${encodeURIComponent(id)}/financeiro`;
 
   return (
-    <div className="space-y-4">
+    <div className={`${PORTAL_PAGE_INSET} space-y-6`}>
       <DashboardHeader
-        title="Relatório Mensal Escolar"
-        breadcrumbs={[
-          { label: "Início", href: `/escola/${escolaId}` },
-          { label: "Financeiro", href: `/escola/${escolaId}/financeiro` },
-          { label: "Relatórios", href: `/escola/${escolaId}/financeiro/relatorios` },
-          { label: "Mensal Escolar" },
-        ]}
+        title="Propinas por mês"
+        contextualFinancialNavigation
+        breadcrumbs={[{ label: "Financeiro", href: base }, { label: "Relatórios", href: `${base}/relatorios` }, { label: "Propinas por mês" }]}
       />
-      
-      <div className="bg-card rounded-xl shadow-sm border border-border">
-        <RelatorioMensalidadesClient />
-      </div>
+      <PropinasPorMes />
     </div>
   );
 }

@@ -13,7 +13,7 @@ const files = [
   "apps/web/src/components/secretaria/AcessoPortalManager.tsx",
   "apps/web/src/components/secretaria/AcoesRapidasBalcao.tsx",
   "apps/web/src/components/secretaria/ModalPagamentoRapido.tsx",
-  "apps/web/src/components/secretaria/QuickViewTimeline.tsx",
+  "apps/web/src/components/financeiro/PropinasPorMes.tsx",
   "apps/web/src/components/secretaria/AlunosSecretariaPage.tsx",
   "apps/web/src/app/escola/[id]/(portal)/turmas/page.tsx",
   "apps/web/src/app/escola/[id]/(portal)/alunos/page.tsx",

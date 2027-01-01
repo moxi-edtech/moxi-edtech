@@ -222,7 +222,7 @@ export const FINANCE_TABLE_ROLES=["secretaria","diretor","diretor_pedagogico","p
 const financeRoutes=school=>({
  "payments-list":"/api/financeiro/pagamentos?days=all",
  "ledger-balance":"/api/financeiro/dashboard/saldo-consolidado",
- "cash-summary":"/api/financeiro/relatorios/resumo?escolaId="+school.school_id
+ "cash-summary":"/api/financeiro/relatorios/fluxo-mensal?escolaId="+school.school_id
 });
 export function financeKey(raw){
  let claims;

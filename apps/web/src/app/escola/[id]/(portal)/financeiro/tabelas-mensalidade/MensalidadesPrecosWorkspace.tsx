@@ -12,7 +12,7 @@ import { GerarMensalidadesModal } from "@/components/financeiro/GerarMensalidade
 
 type Vista = "precos" | "catalogo" | "descontos";
 
-export default function MensalidadesPrecosWorkspace({ escolaId, initialView = "mensalidades", initialCollectionTab = false, canManageCatalog = false, resolutionFocus, initialSessionId, closeGuardRef }: { closeGuardRef?: MutableRefObject<(() => "busy" | "draft" | null) | null>; initialSessionId?: string | null; initialCollectionTab?: boolean; escolaId: string | null; initialView?: "mensalidades" | "precos" | "catalogo" | "descontos"; canManageCatalog?: boolean; resolutionFocus?: "inicio" | "gratuidade" }) {
+export default function MensalidadesPrecosWorkspace({ escolaId, initialView = "mensalidades", initialCollectionTab = false, canManageCatalog = false, resolutionFocus, soGratuitas = false, initialSessionId, closeGuardRef }: { closeGuardRef?: MutableRefObject<(() => "busy" | "draft" | null) | null>; initialSessionId?: string | null; initialCollectionTab?: boolean; escolaId: string | null; initialView?: "mensalidades" | "precos" | "catalogo" | "descontos"; canManageCatalog?: boolean; soGratuitas?: boolean; resolutionFocus?: "inicio" | "gratuidade" }) {
   const params=useParams<{id:string}>();
   const pathname=usePathname();
   const returnHref=buildContextualPortalHref(params?.id ?? escolaId,"/admin/configuracoes/sistema",pathname);
@@ -41,7 +41,7 @@ export default function MensalidadesPrecosWorkspace({ escolaId, initialView = "m
         {([{id:"precos",label:"Propinas e matrículas"},{id:"catalogo",label:"Serviços e documentos"},{id:"descontos",label:"Descontos e atrasos"}] as const).map(t=><button key={t.id} type="button" aria-pressed={view===t.id} onClick={()=>changeView(t.id)} className={`rounded-xl border px-4 py-2 text-sm font-medium ${view===t.id?"border-klasse-gold/40 bg-klasse-gold/10 text-foreground":"border-border bg-card text-muted-foreground"}`}>{t.label}</button>)}
       </nav>}
       {!escolaId ? <p role="alert">Não foi possível identificar a escola.</p> : <>
-        <div hidden={view!=="precos"}>{visited.precos&&<PropinasPrecosClient key={JSON.stringify([escolaId,initialSessionId])} escolaId={escolaId} canManagePrices={canManageCatalog} initialSessionId={initialSessionId} initialTab={resolutionFocus?"propinas":initialCollectionTab?"cobranca":initialView==="precos"?"matriculas":"propinas"} initialOnlyFreeReview={resolutionFocus==="gratuidade"}/>}</div>
+        <div hidden={view!=="precos"}>{visited.precos&&<PropinasPrecosClient key={JSON.stringify([escolaId,initialSessionId])} escolaId={escolaId} canManagePrices={canManageCatalog} initialSessionId={initialSessionId} initialTab={resolutionFocus?"propinas":initialCollectionTab?"cobranca":initialView==="precos"?"matriculas":"propinas"} initialOnlyFreeReview={soGratuitas||resolutionFocus==="gratuidade"}/>}</div>
         {canManageCatalog&&visited.catalogo&&<div hidden={view!=="catalogo"}><CatalogoTaxasClient key={escolaId} escolaId={escolaId} closeGuardRef={guardaCatalogo}/></div>}
         {canManageCatalog&&visited.descontos&&<div hidden={view!=="descontos"}><DescontosAtrasosClient key={escolaId} escolaId={escolaId} closeGuardRef={guardaDescontos}/></div>}
       </>}

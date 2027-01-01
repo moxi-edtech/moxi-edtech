@@ -186,7 +186,7 @@ export const sidebarConfig: SidebarConfig = {
       children: [
         { href: "/escola/[escolaId]/operacoes/relatorios", label: "Auditoria" },
         { href: "/escola/[escolaId]/operacoes/relatorios/mapa-aproveitamento", label: "Mapa de Aproveitamento" },
-        { href: "/escola/[escolaId]/operacoes/relatorios/mensal-escolar", label: "Mensal Escolar" },
+        { href: "/escola/[escolaId]/operacoes/relatorios/mensal-escolar", label: "Propinas por mês" },
       ],
     },
     {
@@ -330,7 +330,7 @@ export const sidebarConfig: SidebarConfig = {
       icon: "BarChart3",
       children: [
         { href: "/escola/[escolaId]/secretaria/relatorios", label: "Auditoria" },
-        { href: "/escola/[escolaId]/secretaria/relatorios/mensal-escolar", label: "Mensal Escolar" },
+        { href: "/escola/[escolaId]/secretaria/relatorios/mensal-escolar", label: "Propinas por mês" },
         { href: "/escola/[escolaId]/secretaria/relatorios/mapa-aproveitamento", label: "Mapa de Aproveitamento" },
       ],
     },
@@ -368,7 +368,7 @@ export const sidebarConfig: SidebarConfig = {
       icon: "BarChart",
       children: [
         { href: "/escola/[escolaId]/financeiro/relatorios", label: "Todos os relatórios" },
-        { href: "/escola/[escolaId]/financeiro/relatorios/mensal-escolar", label: "Resumo do mês" },
+        { href: "/escola/[escolaId]/financeiro/relatorios/mensal-escolar", label: "Propinas por mês" },
       ],
     },
     { section: "Gestão escolar", href: "/escola/[escolaId]/financeiro/turmas-alunos", label: "Turmas & Alunos", icon: "UsersRound" },

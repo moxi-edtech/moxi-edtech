@@ -138,6 +138,20 @@ function servidor(opcoes = {}) {
         turma(11, "7.ª A", 7, aplicada ? "correction" : "current"), turma(12, "7.ª B", 7, "individual"), turma(13, "8.ª A", 8, "correction"), turma(14, "9.ª A", 9, "correction"), turma(15, "7.ª C", 7, "course_denied", "Outro Curso"),
       ] });
     }
+    if (p === "/api/financeiro/relatorios/propinas-mes") {
+      const mes = url.searchParams.get("mes") ?? "2026-12";
+      if (estado.falharPropinas) { estado.falharPropinas = false; return json({ ok: false, error: "Não foi possível carregar as propinas." }, 500); }
+      const turmas = mes === "2026-12"
+        ? [[11, "7.ª A", 30, 6, 450000, 270000, 180000], [12, "8.ª B", 25, 3, 300000, 200000, 100000], [13, "9.ª A", 10, 0, 150000, 150000, 0]]
+        : [[11, "7.ª A", 30, 1, 450000, 435000, 15000]];
+      const linhas = turmas.map(([id, nome, alunos, alunosEmAtraso, previsto, pago, emAtraso]) => ({ id: uuid(id), nome, classe: `${nome.slice(0, 3)} Classe`, alunos, alunosEmAtraso, previsto, pago, emAtraso }));
+      const soma = (k) => linhas.reduce((t, x) => t + x[k], 0);
+      return json({ ok: true, escola: "Escola Sintética", ano: { id: uuid(26), ano: 2026 }, meses: ["2026-11", "2026-12", "2027-01"], mes, turmas: linhas,
+        total: { alunos: soma("alunos"), alunosEmAtraso: soma("alunosEmAtraso"), previsto: soma("previsto"), pago: soma("pago"), emAtraso: soma("emAtraso") } });
+    }
+    if (p === "/api/financeiro/pagamentos" && /^\d{4}-\d{2}$/.test(url.searchParams.get("days"))) return json({ ok: true, mes: url.searchParams.get("metodo") === "tpa" ? { total: 300000, quantidade: 20 } : { total: 1250000, quantidade: 68 }, items: [1, 2, 3].map((n) => (
+      { id: uuid(980 + n), aluno_id: aluno, aluno_nome: `Aluno Sintético ${n}`, mensalidade_id: uuid(970), mes_referencia: 12, ano_referencia: 2026, status: "settled", valor_pago: 15000, metodo: n === 2 ? "tpa" : "cash", referencia: null, created_at: "2026-12-30T10:00:00Z" })) });
+    if (p === "/api/financeiro/carteira") estado.turmaPedida = url.searchParams.get("turma_id");
     if (p === "/api/financeiro/carteira") return devedores(estado, url, json);
     if (p === "/api/financeiro/turmas") return json([{ id: uuid(11), nome: "7.ª A" }]);
     if (p === "/api/financeiro/mensalidades") return json([{ id: uuid(950), mesReferencia: 10, anoReferencia: 2026, valor: 25000, dataVencimento: "2026-10-10", status: "atrasada" }]);
@@ -187,6 +201,22 @@ function servidor(opcoes = {}) {
       if (estado.falharExtrato) return json({ ok: false }, 500);
       return json({ ok: true, extrato: { alunoNome: "Aluno Sintético", propinas: estado.mensalidades.map((m) => ({ id: m.id, mes: m.mes, ano: m.ano, vencimento: m.vencimento, valor: m.valor, saldo: m.valor - m.pago,
         estado: m.pago >= m.valor ? "pago" : m.ano < 2099 ? "atraso" : "aberto", pagamentoId: m.pago >= m.valor ? m.id : null })) } });
+    }
+    if (estado.precos) {
+      const anoActivo = uuid(26);
+      const aZero = !estado.gratuidadeConfirmada;
+      if (p === "/api/financeiro/missing-pricing") return json({ ok: true, items: aZero ? [{ curso_id: null, classe_id: uuid(71), curso_nome: null, classe_nome: "7.ª Classe", missing_type: "gratuidade_por_confirmar" }] : [] });
+      if (p === "/api/secretaria/school-sessions") return json({ ok: true, data: [{ id: anoActivo, nome: "2026/2027", ano_letivo: 2026, data_inicio: "2026-09-01", data_fim: "2027-08-31", status: "ativa" }] });
+      if (p === `/api/escolas/${escola}/classes`) return json({ ok: true, data: [71, 72].map((n) => ({ id: uuid(n), nome: `${n - 64}.ª Classe`, curso_id: null, ano_letivo_id: null })), page: { nextCursor: null } });
+      if (p === `/api/escolas/${escola}/cursos`) return json({ ok: true, data: [], page: { nextCursor: null } });
+      if (p === "/api/financeiro/tabelas" && req.method() === "PATCH") {
+        const corpo = req.postDataJSON();
+        if (corpo.confirmar_propina_zero) { estado.confirmacao = corpo; estado.gratuidadeConfirmada = true; }
+        else estado.propinaOitava = corpo.valor_mensalidade;
+        return json({ ok: true });
+      }
+      if (p === "/api/financeiro/tabelas" && url.searchParams.has("collection_policy")) return json({ ok: true, escola_id: escola, session_id: anoActivo, ano_letivo: 2026, active: true, common_day: 10 });
+      if (p === "/api/financeiro/tabelas") return json({ ok: true, next_page: null, items: [[71, 0], [72, estado.propinaOitava ?? 20000]].map(([n, valor]) => ({ id: uuid(n + 100), escola_id: escola, ano_letivo: 2026, curso_id: null, classe_id: uuid(n), valor_mensalidade: valor, propina_zero_confirmada: n === 71 && !aZero, valor_matricula: 5000, valor_confirmacao: null, dia_vencimento: 10, multa_atraso_percentual: 0, updated_at: "2026-12-01T00:00:00Z" })) });
     }
     if (p === "/api/academic-context") return json({ ok: true, context: { anoLetivoId: ano } });
     if (p === "/api/secretaria/balcao/rematriculas/status") return json({ ok: true, status: vencidas().length ? "DEBT_BLOCKED" : "TARGET_YEAR_NOT_CONFIGURED", service: null, debt: null, pedido: null, comprovante: null, ano_letivo: null });
@@ -267,7 +297,7 @@ async function abrir(superficie, viewport, opcoes = {}) {
   page.on("pageerror", (e) => erros.push(e.message));
   const nativos = [];
   page.on("dialog", (d) => { nativos.push(d.type()); void d.accept(); });
-  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}) };
+  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}), ...(opcoes.precos ? { precos: "1" } : {}) };
   await page.goto(`${base}/balcao-pagamentos.html?${new URLSearchParams(query)}`);
   const movel = viewport === "mobile";
   const barra = page.locator("[data-balcao-barra-pagamento]");
@@ -1051,6 +1081,137 @@ const cenarios = {
     assert.equal(await antigo.page.getByRole("button", { name: /Avisar/ }).count(), 0, "anos anteriores não recebem avisos");
     assert.equal(await antigo.page.getByRole("button", { name: "Receber" }).count(), 25, "receber dívida antiga continua possível");
     await antigo.fechar();
+  },
+
+  async "Painel: o aviso de gratuidade abre o preçário e confirma"(v) {
+    const ui = await abrir("painel", v, { precos: true });
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: "Confirmar gratuidade" }).click();
+    const taxas = page.getByRole("dialog", { name: "Taxas e propinas" });
+    await taxas.getByText("Por confirmar").first().waitFor();
+    assert.equal(await taxas.getByText("8.ª Classe").count(), 0, "abre só com as gratuidades por confirmar");
+    await ui.foto("44-gratuidade-por-confirmar");
+    await taxas.getByRole("button", { name: "Confirmar gratuidade" }).click();
+    const pergunta = page.getByRole("dialog", { name: "Confirmar propina gratuita" });
+    await pergunta.getByRole("button", { name: "Confirmar gratuidade" }).click();
+    await taxas.getByText("Propina gratuita confirmada.").waitFor();
+    assert.equal(srv.confirmacao.confirmar_propina_zero, true);
+    assert.ok(!srv.pedidos.some((pedido) => pedido.includes("/admin/setup/")), "não depende do estado geral da escola");
+    await page.keyboard.press("Escape");
+    await taxas.waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("button", { name: "Confirmar gratuidade" }).count(), 0, "o aviso desaparece");
+    await ui.fechar();
+  },
+
+  async "Painel: guardar um preço actualiza a lista no lugar"(v) {
+    const ui = await abrir("painel", v, { precos: true, gratuidadeConfirmada: true });
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: /^Taxas e propinas/ }).first().click();
+    const taxas = page.getByRole("dialog", { name: "Taxas e propinas" });
+    await taxas.getByText("20 000 Kz").or(taxas.getByText(/20.000 Kz/)).first().waitFor();
+    await taxas.getByLabel("Pesquisar curso ou classe").fill("8.ª");
+    const editar = taxas.getByRole("button", { name: "Editar" }).first();
+    await editar.scrollIntoViewIfNeeded();
+    await editar.evaluate((el) => {
+      window.__linha = el;
+      let caixa = el.parentElement;
+      while (caixa && !(caixa.scrollHeight > caixa.clientHeight && /auto|scroll/.test(getComputedStyle(caixa).overflowY))) caixa = caixa.parentElement;
+      window.__caixa = caixa; window.__topo = caixa?.scrollTop ?? 0;
+    });
+    const catalogos = () => srv.pedidos.filter((pedido) => /\/(classes|cursos)$/.test(pedido)).length;
+    const antes = catalogos();
+    await editar.click();
+    const form = page.getByRole("dialog", { name: "Editar preços da classe" });
+    await form.getByLabel(/Propina/).first().fill("21000");
+    await form.getByRole("button", { name: "Guardar valores" }).click();
+    await taxas.getByText(/21.000 Kz/).first().waitFor();
+    assert.equal(catalogos(), antes, "não volta a pedir classes e cursos");
+    assert.ok(await page.evaluate(() => window.__linha.isConnected), "a lista não é desmontada");
+    assert.ok(await page.evaluate(() => Math.abs((window.__caixa?.scrollTop ?? 0) - window.__topo) < 120), "mantém a posição");
+    assert.equal(await taxas.getByLabel("Pesquisar curso ou classe").inputValue(), "8.ª");
+    await ui.foto("45-preco-guardado");
+    await ui.fechar();
+  },
+
+  async "Painel: recebido no mês e propinas por mês, até à turma a cobrar"(v) {
+    const ui = await abrir("painel", v, { falharPropinas: true });
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: /^Recebido no mês/ }).click();
+    const recebido = page.getByRole("dialog", { name: "Recebido no mês" });
+    await recebido.getByText("68 pagamentos").waitFor();
+    assert.equal(await recebido.getByText(/1.250.000/).count(), 1, "o total é o do cartão");
+    assert.equal(await recebido.getByRole("group", { name: "Período" }).count(), 0);
+    assert.match(await recebido.getByRole("link", { name: "Exportar" }).getAttribute("href"), /days=\d{4}-\d{2}&/);
+    await ui.foto("40-recebido-no-mes");
+    assert.equal(await recebido.getByLabel("Mês").locator("option").count(), 12);
+    await recebido.getByLabel("Forma de pagamento").selectOption("tpa");
+    await recebido.getByText("20 pagamentos").waitFor();
+    assert.match(await recebido.getByRole("link", { name: "Exportar" }).getAttribute("href"), /&metodo=tpa$/);
+    await recebido.getByLabel("Tipo de pagamento").selectOption("outros");
+    assert.match(await recebido.getByRole("link", { name: "Exportar" }).getAttribute("href"), /&metodo=tpa&tipo=outros$/);
+    await ui.foto("40b-recebido-filtrado");
+    await recebido.getByRole("button", { name: "Limpar filtros" }).click();
+    await recebido.getByText("68 pagamentos").waitFor();
+    await page.keyboard.press("Escape");
+    await recebido.waitFor({ state: "detached" });
+
+    await page.getByRole("button", { name: /^Propinas previstas no mês/ }).click();
+    const propinas = page.getByRole("dialog", { name: "Propinas por mês" });
+    await propinas.getByRole("button", { name: "Tentar novamente" }).click();
+    await propinas.getByRole("table", { name: "Propinas de Dezembro de 2026, por turma" }).waitFor();
+    await ui.foto("41-propinas-por-mes");
+    assert.equal(await propinas.getByRole("button", { name: /^Cobrar a turma/ }).count(), 2, "turma em dia não leva a Cobranças");
+
+    await propinas.getByLabel("Classe").selectOption("8.ª Classe");
+    assert.equal(await propinas.getByRole("row").count(), 2);
+    assert.equal(await propinas.getByText(/^300.000/).count(), 2, "o cartão soma só o que o filtro mostra");
+    await propinas.getByLabel("Classe").selectOption("");
+    await propinas.getByLabel("Situação").selectOption("em-dia");
+    assert.equal(await propinas.getByRole("button", { name: /^Cobrar a turma/ }).count(), 0);
+    await propinas.getByLabel("Situação").selectOption("atraso");
+    await ui.foto("41b-propinas-filtradas");
+    assert.equal(await propinas.getByRole("row").count(), 3);
+    await propinas.getByRole("button", { name: "Limpar filtros" }).click();
+    assert.equal(await propinas.getByRole("row").count(), 4);
+
+    await page.evaluate(() => {
+      const criar = document.createElement.bind(document);
+      document.createElement = (tag, o) => {
+        const e = criar(tag, o);
+        if (tag === "iframe") queueMicrotask(() => { window.__papel = e.contentDocument.documentElement.outerHTML; });
+        return e;
+      };
+    });
+    await propinas.getByRole("button", { name: "Imprimir" }).click();
+    const papel = await page.evaluate(() => window.__papel);
+    assert.match(papel, /Propinas de Dezembro de 2026/);
+    assert.match(papel, /Escola Sintética · Ano lectivo 2026\/2027/);
+    assert.equal((papel.match(/<tr>/g) ?? []).length, 5);
+    const folha = await page.context().newPage();
+    await folha.setContent(papel);
+    await folha.screenshot({ path: `${process.env.EVIDENCE_DIR}/42-folha-${v}.png` });
+    await folha.close();
+    const [excel] = await Promise.all([page.waitForEvent("download"), propinas.getByRole("button", { name: "Excel" }).click()]);
+    assert.equal(excel.suggestedFilename(), "propinas-2026-12.xlsx");
+
+    await propinas.getByLabel("Mês").selectOption("2026-11");
+    await propinas.getByRole("table", { name: "Propinas de Novembro de 2026, por turma" }).waitFor();
+    await propinas.getByLabel("Mês").selectOption("2027-01");
+    await propinas.getByRole("table", { name: "Propinas de Janeiro de 2027, por turma" }).waitFor();
+    await propinas.getByRole("button", { name: "Cobrar a turma 7.ª A" }).click();
+    const cobrancas = page.getByRole("dialog", { name: "Cobranças" });
+    await cobrancas.getByText("Devedor 001").waitFor();
+    assert.equal(srv.turmaPedida, "00000000-0000-4000-8000-000000000011");
+    await ui.foto("43-cobrancas-da-turma");
+    await cobrancas.getByRole("button", { name: "Propinas por mês" }).click();
+    await page.getByRole("table", { name: "Propinas de Janeiro de 2027, por turma" }).waitFor();
+    await ui.fechar();
+
+    const fora = await abrir("propinas-mes", v);
+    const ligacao = fora.page.getByRole("link", { name: "Cobrar a turma 7.ª A" });
+    await ligacao.waitFor();
+    assert.match(await ligacao.getAttribute("href"), /\?ano_letivo_id=[^&]+&turma_id=00000000-0000-4000-8000-000000000011$/);
+    await fora.fechar();
   },
 
   async "Pedagógico e Direcção académica: sem operações financeiras"(v) {

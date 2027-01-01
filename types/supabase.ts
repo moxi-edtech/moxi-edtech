@@ -27951,6 +27951,19 @@ export type Database = {
           table_name: string
         }[]
       }
+      get_propinas_do_mes_por_turma: {
+        Args: { p_ano_letivo_id: string; p_escola_id: string; p_mes: string }
+        Returns: {
+          alunos: number
+          alunos_em_atraso: number
+          classe_nome: string
+          em_atraso_total: number
+          pago_total: number
+          previsto_total: number
+          turma_id: string
+          turma_nome: string
+        }[]
+      }
       get_propinas_por_turma: {
         Args: { p_ano_letivo: number }
         Returns: {
