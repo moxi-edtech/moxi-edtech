@@ -1,0 +1,48 @@
+name: Super Admin — Central de Configurações
+on:
+  pull_request:
+    paths:
+      - 'apps/web/src/app/super-admin/**'
+      - 'apps/web/src/components/super-admin/**'
+      - 'apps/web/src/lib/sidebarNav.ts'
+      - 'apps/web/tests/unit/super-admin-settings-central.spec.mjs'
+      - 'apps/web/visual-harness/super-admin-settings*'
+      - 'scripts/ci/test_super_admin_settings_browser.mjs'
+      - '.github/workflows/super-admin-settings-central.yml'
+permissions:
+  contents: read
+concurrency:
+  group: settings-central-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  synthetic-settings:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: NODE_OPTIONS=--max-old-space-size=4096 pnpm --dir apps/web exec tsc -p tsconfig.settings-check.json
+      - run: node --test apps/web/tests/unit/super-admin-settings-central.spec.mjs apps/web/tests/unit/super-admin-page-frame.spec.mjs apps/web/tests/unit/super-admin-internal-theme-coverage.spec.mjs
+      - name: Run real settings UI with synthetic HTTP and DB fixtures
+        run: |
+          npm --prefix "$RUNNER_TEMP/klasse-settings" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/klasse-settings/node_modules/.bin/playwright" install --with-deps chromium
+          pnpm --dir apps/web exec vite --config visual-harness/super-admin-settings.vite.config.mjs --host 127.0.0.1 --port 4788 > /tmp/settings-fixture.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4788/super-admin-settings.html >/dev/null; then break; fi
+            sleep 2
+          done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/klasse-settings/node_modules/playwright/index.mjs" SETTINGS_FIXTURE_URL=http://127.0.0.1:4788/super-admin-settings.html node scripts/ci/test_super_admin_settings_browser.mjs
+      - if: failure()
+        run: tail -60 /tmp/settings-fixture.log || true

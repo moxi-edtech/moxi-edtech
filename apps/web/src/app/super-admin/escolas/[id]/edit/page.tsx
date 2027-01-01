@@ -13,13 +13,10 @@ import {
   XCircleIcon,
   ShieldCheckIcon,
 } from "@heroicons/react/24/outline";
-import EscolaSettingsClient from "@/components/super-admin/EscolaSettingsClient";
 import { parsePlanTier, PLAN_NAMES, type PlanTier } from "@/config/plans";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
 import Link from "next/link";
-import SchoolOperatingProfileSettings from "@/components/super-admin/SchoolOperatingProfileSettings";
-import AcademicYearReleaseSettings from "@/components/super-admin/AcademicYearReleaseSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -217,14 +214,7 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
         )}
       </div>
 
-      <EscolaSettingsClient
-        escolaId={String(escola.id)}
-        initialAlunoPortalEnabled={Boolean(escola.aluno_portal_enabled)}
-        initialPlano={plano}
-      />
-
-      <SchoolOperatingProfileSettings schoolId={String(escola.id)} />
-      <AcademicYearReleaseSettings key={String(escola.id)} schoolId={String(escola.id)} />
+      <Link href={"/super-admin/configuracoes?schoolId="+escola.id} className="inline-flex rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold text-klasse-green">Configurar escola</Link>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {kpis.map((kpi) => (

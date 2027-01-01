@@ -12,8 +12,6 @@ import { WorkersTab } from '@/components/super-admin/health/WorkersTab';
 import { StudentIntegrityTab } from "@/components/super-admin/health/StudentIntegrityTab";
 import { AcademicIntegrityPanel } from "@/components/super-admin/health/AcademicIntegrityPanel";
 import { ArchivedStudentIntegrityTab } from "@/components/super-admin/health/ArchivedStudentIntegrityTab";
-import { FiscalProviderAdminTab } from "@/components/super-admin/health/FiscalProviderAdminTab";
-import { FiscalModuleTab } from "@/components/super-admin/health/FiscalModuleTab";
 import { FiscalDeadOperationsTab } from "@/components/super-admin/health/FiscalDeadOperationsTab";
 import { InfraTab } from '@/components/super-admin/health/InfraTab';
 import { SystemStatus } from '@/components/super-admin/health/SystemStatus';
@@ -128,7 +126,7 @@ export default function AdminHealthDashboard() {
             />
           </TabsContent>
           <TabsContent value="integridade" className="space-y-6"><StudentIntegrityTab /><ArchivedStudentIntegrityTab /><AcademicIntegrityPanel schools={schoolsAvailable ? escolas : []} /></TabsContent>
-          <TabsContent value="fiscal" className="space-y-6"><FiscalProviderAdminTab schools={schoolsAvailable ? escolas : []} /><FiscalModuleTab schools={schoolsAvailable ? escolas : []} /><FiscalDeadOperationsTab /></TabsContent>
+          <TabsContent value="fiscal" className="space-y-6"><WorkspaceLink href="/super-admin/configuracoes?section=fiscal" className="inline-flex text-sm font-medium text-klasse-green underline">Configurar fiscal</WorkspaceLink><FiscalDeadOperationsTab /></TabsContent>
           <TabsContent value="infra">
             {infraMetrics ? <InfraTab
               infraMetrics={infraMetrics}

@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ConnectDiagnostics } from "@/components/super-admin/ConnectDiagnostics";
-import { ConnectProvisioning } from "@/components/super-admin/ConnectProvisioning";
-import { ConnectAutomationPolicy } from "@/components/super-admin/ConnectAutomationPolicy";
+import Link from "next/link";
 
 type Summary = {schools_bound:number; schools_online:number; messages_24h:Record<string,number>};
 export default function ConnectPage() {
@@ -43,6 +42,6 @@ export default function ConnectPage() {
         <p className="mt-2 text-2xl font-semibold tabular-nums text-klasse-green">{value??"—"}</p>
       </div>)}
     </div>
-    <div className="flex flex-wrap items-center gap-3"><ConnectProvisioning/><ConnectAutomationPolicy/><ConnectDiagnostics/></div>
+    <div className="flex flex-wrap items-center gap-3"><Link href="/super-admin/configuracoes?section=sms" className="text-sm font-medium text-klasse-green underline">Configurar SMS</Link><ConnectDiagnostics/></div>
   </section>;
 }

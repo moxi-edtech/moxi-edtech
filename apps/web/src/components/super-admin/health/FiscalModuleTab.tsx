@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FileCheck2, PlayCircle, RefreshCw, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { useWorkspaceGuard } from "@/components/super-admin/workspace-navigation";
 import { fieldControlClass, fieldFocusClass } from "@/components/ui/fieldStyles";
 import { angolaDate } from "@/lib/financeiro/payment-priority";
 
@@ -36,17 +37,21 @@ const codes: Record<string, string> = {
 };
 const kz = (value: string) => Number(value).toLocaleString("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kz";
 
-export function FiscalModuleTab({ schools }: { schools: readonly { id: string; nome: string }[] }) {
+export function FiscalModuleTab({ school, connectionRevision = 0 }: { school: string; connectionRevision?: number }) {
   const today = angolaDate();
-  const [school, setSchool] = useState("");
   const [from, setFrom] = useState(today.slice(0, 8) + "01");
   const [to, setTo] = useState(today);
+  const [range, setRange] = useState({ from: today.slice(0, 8) + "01", to: today });
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [revision, setRevision] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [readError, setReadError] = useState("");
+  const readFailed = !!readError;
+  const busy = loading || saving;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [form, setForm] = useState<{ action: Action; paymentId?: string } | null>(null);
+  const [form, setForm] = useState<{ action: Action; paymentId?: string; expectedRevision: number } | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
   // Kept until the server answers, so that a lost answer is recovered with the same key.
@@ -55,31 +60,37 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
 
   useEffect(() => {
     const ctrl = new AbortController();
-    setSnapshot(null); setError("");
-    if (!school || !from || !to) return;
-    setBusy(true);
+    setReadError("");
+    if (!school) return;
+    setLoading(true);
     void (async () => {
       try {
-        const res = await fetch(`${url}?${new URLSearchParams({ escolaId: school, from, to })}`, { cache: "no-store", signal: ctrl.signal });
+        const res = await fetch(`${url}?${new URLSearchParams({ escolaId: school, ...range })}`, { cache: "no-store", signal: ctrl.signal });
         const body = await res.json();
         if (!res.ok || !body.ok) throw Error(body.error ?? "Dados indisponíveis.");
-        if (!ctrl.signal.aborted) setSnapshot(body.data);
+        if (!ctrl.signal.aborted) {
+          if (!body.data.empresa_id && (form || pending)) {
+            setReadError("A associação fiscal mudou. Reveja a decisão antes de continuar.");
+          } else { setSnapshot(body.data); setReadError(""); }
+        }
       } catch (e) {
-        if (!ctrl.signal.aborted) setError(e instanceof Error ? e.message : "Dados indisponíveis.");
+        if (!ctrl.signal.aborted) { setReadError(e instanceof Error ? e.message : "Dados indisponíveis."); }
       } finally {
-        if (!ctrl.signal.aborted) setBusy(false);
+        if (!ctrl.signal.aborted) setLoading(false);
       }
     })();
     return () => ctrl.abort();
-  }, [school, from, to, revision]);
+  // Keep the command/draft at request start; opening a form must not trigger a read.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [school, range, revision, connectionRevision]);
 
   function open(action: Action, paymentId?: string, serviceKey?: string) {
-    if (pending) return;
+    if (pending || busy || readFailed) return;
     const ent = snapshot?.entitlement;
     setValues(action === "entitlement_set"
       ? { status: ent?.status ?? "active", contract_reference: ent?.contract_reference ?? "", valid_from: ent?.valid_from ?? today, valid_until: ent?.valid_until ?? "" }
       : action === "tax_rule_publish" ? { service_key: serviceKey ?? "", tax_rate: "", exemption_code: "", legal_basis: "", evidence_reference: "", effective_from: today } : {});
-    setReason(""); setError(""); setNotice(""); setForm({ action, paymentId });
+    setReason(""); setError(""); setNotice(""); setForm({ action, paymentId, expectedRevision: snapshot?.entitlement?.revision ?? 0 });
   }
   const set = (key: string) => (e: { target: { value: string } }) => setValues(v => ({ ...v, [key]: e.target.value }));
   const get = (key: string) => (values[key] ?? "").trim();
@@ -88,7 +99,7 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
   function payload(): Record<string, unknown> {
     if (form?.action === "entitlement_set") return {
       status: get("status"), contract_reference: get("contract_reference"), valid_from: get("valid_from"),
-      valid_until: get("valid_until") || null, expected_revision: snapshot?.entitlement?.revision ?? 0,
+      valid_until: get("valid_until") || null, expected_revision: form.expectedRevision,
     };
     if (form?.action === "tax_rule_publish") return {
       service_key: values.service_key, tax_rate: get("tax_rate").replace(",", "."),
@@ -104,9 +115,9 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
     : true;
 
   async function submit() {
-    if (submitting.current || !form || !snapshot || !complete || reason.trim().length < 10) return;
+    if (submitting.current || loading || (!pending && readFailed) || !form || !snapshot || !complete || reason.trim().length < 10) return;
     const body: Command = pending ?? { escolaId: school, key: crypto.randomUUID(), action: form.action, payload: payload(), reason: reason.trim() };
-    submitting.current = true; setPending(body); setBusy(true); setError("");
+    submitting.current = true; setPending(body); setSaving(true); setError("");
     try {
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
       const data = await res.json();
@@ -116,17 +127,17 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
         if (res.status >= 400 && res.status < 500) setPending(null);
         return;
       }
-      setPending(null); setForm(null); setRevision(v => v + 1);
+      setPending(null); setForm(null); setNotice("Configuração guardada."); setLoading(true); setRevision(v => v + 1);
     } catch {
       setError("Sem confirmação. Repita a mesma decisão para recuperar o resultado.");
     } finally {
-      submitting.current = false; setBusy(false);
+      submitting.current = false; setSaving(false);
     }
   }
 
   async function processBatch() {
-    if (submitting.current) return;
-    submitting.current = true; setBusy(true); setError(""); setNotice("");
+    if (submitting.current || busy || readFailed) return;
+    submitting.current = true; setSaving(true); setError(""); setNotice("");
     try {
       const res = await fetch(url + "/processar", { method: "POST", cache: "no-store" });
       const data = await res.json();
@@ -135,76 +146,37 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível pedir o processamento.");
     } finally {
-      submitting.current = false; setBusy(false);
+      submitting.current = false; setSaving(false);
     }
   }
 
   // One name for a service everywhere: the school's own catalogue.
   const serviceName = (key: string) => snapshot?.services.find(x => x.key === key)?.name ?? key;
-  const locked = busy || !!form || !!pending;
+  const locked = busy || readFailed || !!form || !!pending;
   const ent = snapshot?.entitlement;
   const editing = !!pending || busy;
 
+  useWorkspaceGuard("fiscal-module", !!pending || saving, !!form);
+  if (snapshot && !snapshot.empresa_id && !error && !readError) return null;
   return <section className="space-y-4 rounded-xl border border-border bg-card p-4">
     <div className="flex items-center justify-between gap-2">
-      <h2 className="flex items-center gap-2 font-semibold text-foreground"><FileCheck2 className="h-4 w-4" /> Módulo fiscal da escola</h2>
-      <span className="rounded-full bg-muted px-3 py-1 text-xs">Sandbox</span>
+      <h2 className="flex items-center gap-2 font-semibold text-foreground"><FileCheck2 className="h-4 w-4" /> Subscrição e impostos</h2>
+      <span className="rounded-full bg-muted px-3 py-1 text-xs">Teste</span>
     </div>
-    <div className="flex flex-wrap items-end gap-2">
-      <label className="min-w-0 flex-1 basis-56 space-y-1 text-sm">Escola
-        <select className={field} value={school} disabled={editing} onChange={e => { setSchool(e.target.value); setForm(null); setNotice(""); }}>
-          <option value="">Seleccionar escola</option>{schools.map(s => <option key={s.id} value={s.id}>{s.nome}</option>)}
-        </select>
-      </label>
-      <label className="space-y-1 text-sm">De<input type="date" className={field} value={from} max={to} disabled={editing} onChange={e => setFrom(e.target.value)} /></label>
-      <label className="space-y-1 text-sm">Até<input type="date" className={field} value={to} min={from} disabled={editing} onChange={e => setTo(e.target.value)} /></label>
-      <Button variant="outline" disabled={!school || editing} onClick={() => { setForm(null); setNotice(""); setRevision(v => v + 1); }}><RefreshCw className="h-4 w-4" /> Actualizar</Button>
-    </div>
-    {busy && !pending && <p role="status" className="text-sm text-muted-foreground">A consultar…</p>}
-    {snapshot && !snapshot.empresa_id && <p className="text-sm">Escola sem vínculo fiscal primário. Configure o vínculo no cadastro fiscal existente.</p>}
+    {loading && !pending && <p role="status" className="text-sm text-muted-foreground">{snapshot ? "A actualizar dados…" : "A consultar…"}</p>}
+    {snapshot && !snapshot.empresa_id && <p className="text-sm">Escola sem vínculo fiscal primário. A associação de entidade fiscal aguarda configuração.</p>}
 
     {snapshot?.empresa_id && <>
       <div className={box + " flex flex-wrap items-center justify-between gap-2"}>
         <div className="min-w-0">
           <p className="font-medium">{snapshot.fiscal_active ? "Fiscal activo" : "Fiscal inactivo"}</p>
           <p className="text-sm">{!ent ? "Sem subscrição" : ent.effective ? "Módulo contratado" : ent.status === "suspended" ? "Módulo suspenso" : "Fora do período contratado"}</p>
-          {ent?.effective && !snapshot.fiscal_active && <p className="text-xs text-muted-foreground">Falta activar a ligação ao fornecedor na Central fiscal.</p>}
+          {ent?.effective && !snapshot.fiscal_active && <p className="text-xs text-muted-foreground">Falta activar a ligação ao fornecedor, acima.</p>}
           <p className="break-words text-xs text-muted-foreground">{ent
             ? `${ent.contract_reference} · ${ent.valid_from} a ${ent.valid_until ?? "sem fim"}`
             : "Os pagamentos continuam normais e geram apenas o recibo operacional."}</p>
         </div>
         <Button variant="outline" size="sm" disabled={locked} onClick={() => open("entitlement_set")}>{ent ? "Alterar" : "Registar subscrição"}</Button>
-      </div>
-
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold">Pagamentos do período: {snapshot.report.ledger.count} · {kz(snapshot.report.ledger.total)}</h3>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-3">{buckets.map(([key, label]) => <div key={key} className={box}>
-          <p className="text-xs text-muted-foreground">{label}</p>
-          <p className="text-lg font-semibold tabular-nums">{snapshot.report.buckets[key]?.count ?? 0}</p>
-          <p className="text-xs tabular-nums text-muted-foreground">{kz(snapshot.report.buckets[key]?.total ?? "0")}</p>
-        </div>)}</div>
-        {snapshot.report.exceptions.length > 0 && <details className={box} open>
-          <summary className="cursor-pointer text-sm font-medium">Pagamentos a rever (até 50)</summary>
-          <ul className="mt-2 space-y-2">{snapshot.report.exceptions.map(x => <li key={x.payment_id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-sm">
-            <div className="min-w-0">
-              <p className="tabular-nums">{x.date} · {kz(x.amount)}</p>
-              <p className="break-words text-xs text-muted-foreground">{buckets.find(([k]) => k === x.bucket)?.[1]}{x.code ? ` · ${codes[x.code] ?? x.code}` : ""}{x.service_key ? ` · ${serviceName(x.service_key)}` : ""}</p>
-              <p className="break-all text-xs text-muted-foreground">{x.payment_id}</p>
-            </div>
-            {x.code === "TAX_RULE_MISSING" && x.service_key && <Button variant="outline" size="sm" disabled={locked || snapshot.shared} onClick={() => open("tax_rule_publish", undefined, x.service_key!)}>Publicar regra</Button>}
-            {x.bucket === "held" && <Button variant="outline" size="sm" disabled={locked} onClick={() => open("held_release", x.payment_id)}><Unlock className="h-4 w-4" /> Libertar</Button>}
-          </li>)}</ul>
-        </details>}
-        {snapshot.pending_credits.length > 0 && <div className={box}>
-          <p className="text-sm font-medium">Notas de crédito por emitir</p>
-          {snapshot.pending_credits.map(c => <p key={c.id} className="break-all text-xs text-muted-foreground">{c.payment_id} · {codes[c.blocked_code ?? ""] ?? "Aguarda processamento"}</p>)}
-        </div>}
-        {snapshot.documents.map(d => <p key={d.provider_name + d.document_type + d.simulated + d.agt_status} className="text-sm tabular-nums">
-          {d.provider_name} · {d.document_type}: {d.count} · base {kz(d.net)} · imposto {kz(d.tax)} · total {kz(d.total)}
-          <span className="text-muted-foreground"> · {d.simulated ? "simulação, sem valor fiscal" : d.agt_status === "accepted" ? "aceite pela AGT" : "sem confirmação da AGT"}</span>
-        </p>)}
-        <Button variant="outline" disabled={locked || !snapshot.worker_enabled} onClick={() => void processBatch()}><PlayCircle className="h-4 w-4" /> Processar simulação</Button>
-        {!snapshot.worker_enabled && <p className="text-xs text-muted-foreground">Processamento simulado desligado neste ambiente.</p>}
       </div>
 
       <div className="space-y-2">
@@ -243,10 +215,50 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
           <label className="space-y-1 text-sm sm:col-span-2">Motivo (mínimo 10 caracteres)<textarea className={field} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /></label>
         </fieldset>
         <div className="flex gap-2">
-          <Button disabled={busy || !complete || reason.trim().length < 10} onClick={() => void submit()}>{pending ? "Repetir decisão" : "Confirmar"}</Button>
+          <Button disabled={busy || (!pending && readFailed) || !complete || reason.trim().length < 10} onClick={() => void submit()}>{pending ? "Repetir decisão" : "Confirmar"}</Button>
           <Button variant="outline" disabled={editing} onClick={() => setForm(null)}>Cancelar</Button>
         </div>
       </div>}
+
+      <details className={box}>
+        <summary className="cursor-pointer text-sm font-medium">Acompanhar pagamentos e documentos</summary>
+        <div className="mt-3 space-y-3">
+    <div className="flex flex-wrap items-end gap-2">
+      <label className="space-y-1 text-sm">De<input aria-label="De" type="date" className={field} value={from} max={to} disabled={editing} onChange={e => setFrom(e.target.value)} /></label>
+      <label className="space-y-1 text-sm">Até<input aria-label="Até" type="date" className={field} value={to} min={from} disabled={editing} onChange={e => setTo(e.target.value)} /></label>
+      <Button variant="outline" disabled={!school || editing || !!form || !from || !to || from > to} onClick={() => { setNotice(""); setError(""); setLoading(true); if(from===range.from&&to===range.to)setRevision(v=>v+1);else setRange({from,to}); }}><RefreshCw className="h-4 w-4" /> Actualizar período</Button>
+    </div>
+
+        <h3 className="text-sm font-semibold">Pagamentos do período: {snapshot.report.ledger.count} · {kz(snapshot.report.ledger.total)}</h3>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3">{buckets.map(([key, label]) => <div key={key} className={box}>
+          <p className="text-xs text-muted-foreground">{label}</p>
+          <p className="text-lg font-semibold tabular-nums">{snapshot.report.buckets[key]?.count ?? 0}</p>
+          <p className="text-xs tabular-nums text-muted-foreground">{kz(snapshot.report.buckets[key]?.total ?? "0")}</p>
+        </div>)}</div>
+        {snapshot.report.exceptions.length > 0 && <details className={box} open>
+          <summary className="cursor-pointer text-sm font-medium">Pagamentos a rever (até 50)</summary>
+          <ul className="mt-2 space-y-2">{snapshot.report.exceptions.map(x => <li key={x.payment_id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-sm">
+            <div className="min-w-0">
+              <p className="tabular-nums">{x.date} · {kz(x.amount)}</p>
+              <p className="break-words text-xs text-muted-foreground">{buckets.find(([k]) => k === x.bucket)?.[1]}{x.code ? ` · ${codes[x.code] ?? x.code}` : ""}{x.service_key ? ` · ${serviceName(x.service_key)}` : ""}</p>
+              <p className="break-all text-xs text-muted-foreground">{x.payment_id}</p>
+            </div>
+            {x.code === "TAX_RULE_MISSING" && x.service_key && <Button variant="outline" size="sm" disabled={locked || snapshot.shared} onClick={() => open("tax_rule_publish", undefined, x.service_key!)}>Publicar regra</Button>}
+            {x.bucket === "held" && <Button variant="outline" size="sm" disabled={locked} onClick={() => open("held_release", x.payment_id)}><Unlock className="h-4 w-4" /> Libertar</Button>}
+          </li>)}</ul>
+        </details>}
+        {snapshot.pending_credits.length > 0 && <div className={box}>
+          <p className="text-sm font-medium">Notas de crédito por emitir</p>
+          {snapshot.pending_credits.map(c => <p key={c.id} className="break-all text-xs text-muted-foreground">{c.payment_id} · {codes[c.blocked_code ?? ""] ?? "Aguarda processamento"}</p>)}
+        </div>}
+        {snapshot.documents.map(d => <p key={d.provider_name + d.document_type + d.simulated + d.agt_status} className="text-sm tabular-nums">
+          {d.provider_name} · {d.document_type}: {d.count} · base {kz(d.net)} · imposto {kz(d.tax)} · total {kz(d.total)}
+          <span className="text-muted-foreground"> · {d.simulated ? "simulação, sem valor fiscal" : d.agt_status === "accepted" ? "aceite pela AGT" : "sem confirmação da AGT"}</span>
+        </p>)}
+        <Button variant="outline" disabled={locked || !snapshot.worker_enabled} onClick={() => void processBatch()}><PlayCircle className="h-4 w-4" /> Processar simulação</Button>
+        {!snapshot.worker_enabled && <p className="text-xs text-muted-foreground">Processamento simulado desligado neste ambiente.</p>}
+      </div>
+      </details>
 
       <details className={box}>
         <summary className="cursor-pointer text-sm font-medium">Histórico de decisões (20 últimas)</summary>
@@ -257,6 +269,7 @@ export function FiscalModuleTab({ schools }: { schools: readonly { id: string; n
       </details>
     </>}
     {notice && <p role="status" className="text-sm text-foreground">{notice}</p>}
+    {readError && <p role="alert" className="text-sm text-foreground">{readError} {!loading&&<button type="button" className="underline" onClick={()=>{setLoading(true);setRevision(v=>v+1);}}>Tentar novamente</button>}</p>}
     {error && <p role="alert" className="text-sm text-foreground">{error}</p>}
   </section>;
 }

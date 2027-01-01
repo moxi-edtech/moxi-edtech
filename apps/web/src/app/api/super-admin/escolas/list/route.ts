@@ -51,6 +51,40 @@ export async function GET(request: Request) {
       return NextResponse.json({ ok: false, error: 'Somente Super Admin' }, { status: 403 })
     }
 
+    // Minimal, bounded directory for the configuration workspace. An explicit
+    // school is resolved independently of the current search/page.
+    if (mode === 'settings-target') {
+      const headers = { 'Cache-Control': 'private, no-store' }
+      const schoolId = searchParams.get('schoolId')
+      const response = (data: object, status = 200) => NextResponse.json(data, { status, headers })
+      const base = s.from('escolas').select('id, nome').neq('status', 'excluida')
+      if (schoolId !== null) {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(schoolId)) {
+          return response({ ok: false, error: 'Escola inválida.' }, 400)
+        }
+        const { data, error } = await base.eq('id', schoolId).maybeSingle()
+        if (error) return response({ ok: false, error: 'Não foi possível consultar a escola.' }, 503)
+        if (!data) return response({ ok: false, error: 'Escola não encontrada.' }, 404)
+        return response({ ok: true, item: data })
+      }
+      const term = (searchParams.get('q') ?? '').trim()
+      const rawOffset = searchParams.get('offset') ?? '0'
+      const offset = Number(rawOffset)
+      if (term.length > 120 || !/^\d+$/.test(rawOffset) || !Number.isSafeInteger(offset) || offset < 0 || offset > 10000) {
+        return response({ ok: false, error: 'Pesquisa inválida.' }, 400)
+      }
+      const pageSize = 25
+      const escaped = term.replace(/[\\%_]/g, '\\$&')
+      const filtered = term ? base.ilike('nome', `%${escaped}%`) : base
+      const page = applyKf2ListInvariants(filtered, {
+        limit: pageSize + 1, offset, order: [{ column: 'nome', ascending: true }, { column: 'id', ascending: true }]
+      })
+      const { data, error } = await page
+      if (error) return response({ ok: false, error: 'Não foi possível consultar as escolas.' }, 503)
+      const items = data ?? []
+      return response({ ok: true, items: items.slice(0, pageSize), nextOffset: items.length > pageSize && offset + pageSize <= 10000 ? offset + pageSize : null })
+    }
+
     // Função auxiliar para montar resposta a partir de uma consulta
     const orderByNome = [
       { column: 'nome', ascending: true },

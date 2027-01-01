@@ -10,7 +10,6 @@ import {
   AtividadeRecente, 
   AlertaEscola,
   PlanLimits,
-  SchoolNotificationProvider
 } from './types';
 
 type EscolaMonitorSupabase = ReturnType<typeof createClient>;
@@ -43,7 +42,6 @@ export function useEscolaMonitorData(escolaId: string) {
   const [atividades, setAtividades] = useState<AtividadeRecente[]>([]);
   const [alertas, setAlertas] = useState<AlertaEscola[]>([]);
   const [planLimits, setPlanLimits] = useState<PlanLimits[]>([]);
-  const [providers, setProviders] = useState<SchoolNotificationProvider[]>([]);
 
   const loadEscolaData = useCallback(async () => {
     if (!escolaId) return;
@@ -60,13 +58,12 @@ export function useEscolaMonitorData(escolaId: string) {
       if (escolaError) throw escolaError;
       setEscola(escolaData as EscolaDetalhes);
       
-      const [metricasData, performanceData, atividadesData, alertasData, planLimitsData, providersData] = await Promise.all([
+      const [metricasData, performanceData, atividadesData, alertasData, planLimitsData] = await Promise.all([
         loadMetricas(supabase, escolaId),
         loadPerformance(supabase, escolaId),
         loadAtividades(supabase, escolaId),
         loadAlertas(supabase, escolaId),
-        loadPlanLimits(supabase),
-        loadProviders(supabase, escolaId)
+        loadPlanLimits(supabase)
       ]);
       
       setMetricas(metricasData);
@@ -74,7 +71,6 @@ export function useEscolaMonitorData(escolaId: string) {
       setAtividades(atividadesData);
       setAlertas(alertasData);
       setPlanLimits(planLimitsData);
-      setProviders(providersData);
       
     } catch (error) {
       console.error('Erro ao carregar dados da escola:', error);
@@ -98,7 +94,7 @@ export function useEscolaMonitorData(escolaId: string) {
     return Math.max(0, s);
   })();
 
-  return { loading, refreshing, escola, metricas, performance, atividades, alertas, planLimits, providers, loadEscolaData, saude };
+  return { loading, refreshing, escola, metricas, performance, atividades, alertas, planLimits, loadEscolaData, saude };
 }
 
 // Sub-fetching functions
@@ -203,19 +199,4 @@ async function loadPlanLimits(supabase: EscolaMonitorSupabase): Promise<PlanLimi
     .from('app_plan_limits')
     .select('plan, price_mensal_kz, max_alunos, max_admin_users, max_storage_gb, professores_ilimitados, api_enabled, multi_campus');
   return (data || []) as PlanLimits[];
-}
-
-async function loadProviders(supabase: EscolaMonitorSupabase, id: string): Promise<SchoolNotificationProvider[]> {
-  const { data, error } = await supabase
-    .from('school_notification_providers')
-    .select('*')
-    .eq('school_id', id)
-    .order('provider_type', { ascending: true });
-
-  if (error) {
-    console.warn('[super-admin/escola-monitor] Providers indisponiveis:', error.message);
-    return [];
-  }
-
-  return (data || []) as SchoolNotificationProvider[];
 }

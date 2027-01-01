@@ -161,7 +161,7 @@ export default function PlanosComerciaisClient() {
   return (
     <div className="space-y-6">
       <div hidden={Boolean(workspace && showConfirm)} className="space-y-6">
-      <div className="flex items-center justify-between gap-4 bg-card p-4 rounded-xl border border-border shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-card p-4 rounded-xl border border-border shadow-sm">
         <div className="flex items-center gap-3">
           <div className={cn(
             "p-2 rounded-lg",
@@ -295,7 +295,7 @@ function PlanCard({
       "rounded-xl border bg-card shadow-sm overflow-hidden transition-all",
       isModified ? "border-amber-200 dark:border-amber-900/60 ring-1 ring-amber-100" : "border-border"
     )}>
-      <div className="flex items-center justify-between bg-muted/50 px-6 py-4 border-b border-border">
+      <div className="flex flex-wrap gap-2 items-center justify-between bg-muted/50 px-6 py-4 border-b border-border">
         <div className="flex items-center gap-3">
           <h3 className="text-lg font-bold text-foreground">{planName}</h3>
           {isModified && (
@@ -309,11 +309,11 @@ function PlanCard({
         </p>
       </div>
 
-      <div className="p-6 grid gap-6 lg:grid-cols-[1fr_280px]">
+      <div className="p-4 sm:p-6 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="grid gap-5 md:grid-cols-3">
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground block">Preço Mensal (KZ)</label>
-            <input
+            <label htmlFor={`plan-${product}-${item.plan}-monthly`} className="text-xs font-bold text-muted-foreground block">Preço Mensal (KZ)</label>
+            <input id={`plan-${product}-${item.plan}-monthly`}
               type="number"
               min={0}
               value={item.price_mensal_kz}
@@ -322,8 +322,8 @@ function PlanCard({
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground block">Preço Anual (KZ)</label>
-            <input
+            <label htmlFor={`plan-${product}-${item.plan}-annual`} className="text-xs font-bold text-muted-foreground block">Preço Anual (KZ)</label>
+            <input id={`plan-${product}-${item.plan}-annual`}
               type="number"
               min={0}
               value={item.price_anual_kz}
@@ -332,8 +332,8 @@ function PlanCard({
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground block">Trial (Dias)</label>
-            <input
+            <label htmlFor={`plan-${product}-${item.plan}-trial`} className="text-xs font-bold text-muted-foreground block">Trial (Dias)</label>
+            <input id={`plan-${product}-${item.plan}-trial`}
               type="number"
               min={0}
               max={365}
@@ -345,9 +345,9 @@ function PlanCard({
 
           <div className="md:col-span-3 grid gap-5 md:grid-cols-3 pt-2 border-t border-border">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground block">Desconto (%)</label>
+              <label htmlFor={`plan-${product}-${item.plan}-discount`} className="text-xs font-bold text-muted-foreground block">Desconto (%)</label>
               <div className="relative">
-                <input
+                <input id={`plan-${product}-${item.plan}-discount`}
                   type="number"
                   min={0}
                   max={100}
@@ -360,8 +360,8 @@ function PlanCard({
               </div>
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground block">Fim Promoção</label>
-              <input
+              <label htmlFor={`plan-${product}-${item.plan}-promo-end`} className="text-xs font-bold text-muted-foreground block">Fim Promoção</label>
+              <input id={`plan-${product}-${item.plan}-promo-end`}
                 type="date"
                 value={item.promo_ends_at ? item.promo_ends_at.slice(0, 10) : ""}
                 onChange={(e) => onUpdate({ promo_ends_at: e.target.value ? new Date(`${e.target.value}T23:59:59.000Z`).toISOString() : null })}
@@ -369,8 +369,8 @@ function PlanCard({
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-muted-foreground block">Rótulo Promoção</label>
-              <input
+              <label htmlFor={`plan-${product}-${item.plan}-promo-label`} className="text-xs font-bold text-muted-foreground block">Rótulo Promoção</label>
+              <input id={`plan-${product}-${item.plan}-promo-label`}
                 value={item.promo_label ?? ""}
                 onChange={(e) => onUpdate({ promo_label: e.target.value || null })}
                 placeholder="Ex.: Campanha de Natal"

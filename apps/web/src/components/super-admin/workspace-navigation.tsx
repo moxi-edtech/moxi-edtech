@@ -24,7 +24,6 @@ export const workspaceTitles = {
   "/super-admin/usuarios/novo": "Novo utilizador",
   "/super-admin/health": "Saúde e alertas",
   "/super-admin/diagnostics": "Diagnósticos",
-  "/super-admin/planos": "Planos e preços",
   "/super-admin/crm": "CRM",
   "/super-admin/parceiros": "Histórico de parceiros",
   "/super-admin/marketing": "Marketing",
@@ -64,9 +63,12 @@ export type WorkspaceNavigation = {
 export const SuperAdminWorkspaceContext = createContext<WorkspaceNavigation | null>(null);
 export const useSuperAdminWorkspace = () => useContext(SuperAdminWorkspaceContext);
 
+export const SettingsGuardContext = createContext<WorkspaceNavigation["setGuard"] | null>(null);
+
 export function useWorkspaceGuard(key: string, busy: boolean, dirty = false) {
   const workspace = useSuperAdminWorkspace();
-  const setGuard = workspace?.setGuard;
+  const settingsGuard = useContext(SettingsGuardContext);
+  const setGuard = settingsGuard ?? workspace?.setGuard;
   const scopedKey = (workspace?.route?.href ?? "dashboard") + ":" + key;
   useEffect(() => {
     if (!setGuard) return;

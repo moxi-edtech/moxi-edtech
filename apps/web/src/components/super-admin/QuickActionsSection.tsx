@@ -81,7 +81,7 @@ export default function QuickActionsSection() {
         id: "op-planos-precos",
         label: "Planos e Preços",
         icon: Wallet,
-        href: "/super-admin/planos",
+        href: "/super-admin/configuracoes?section=planos",
         description: "Preços, descontos, promoções e trial dos planos SaaS.",
         group: "Operação",
         risk_level: "medium",

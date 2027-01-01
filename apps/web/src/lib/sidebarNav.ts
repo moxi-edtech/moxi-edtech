@@ -53,7 +53,7 @@ export const sidebarConfig: SidebarConfig = {
     { href: "/super-admin/onboarding", label: "Activação de escolas", icon: "UserPlus", badge: "Novo" },
     { href: "/super-admin/crm", label: "CRM", icon: "UsersRound" },
     { href: "/super-admin/marketing", label: "Marketing", icon: "Megaphone" },
-    { href: "/super-admin/planos", label: "Planos e Preços", icon: "Settings2" },
+    { href: "/super-admin/configuracoes", label: "Configurações", icon: "Settings2" },
     { href: "/super-admin/cobrancas", label: "Cobranças", icon: "BadgeDollarSign" },
     { href: "/super-admin/subscricoes", label: "Subscrições", icon: "CreditCard", badge: "Novo" },
     { href: "/super-admin/usuarios", label: "Usuários", icon: "Users" },
