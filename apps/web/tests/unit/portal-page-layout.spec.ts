@@ -60,7 +60,6 @@ test("principal operational pages use the same inset", () => {
     "components/academico/CalendarioAvaliacoesClient.tsx",
     "app/escola/[id]/(portal)/financeiro/recebimentos/page.tsx",
     "app/escola/[id]/(portal)/financeiro/cobrancas/page.tsx",
-    "app/escola/[id]/(portal)/financeiro/radar/page.tsx",
     "components/academico/GradeOverview.tsx",
     "components/academico/ActivityPautaPreview.tsx",
     "app/escola/[id]/(portal)/admin/relatorios/page.tsx",
@@ -69,7 +68,10 @@ test("principal operational pages use the same inset", () => {
   ];
   for (const file of standardized) {
     const content=source(file);
-    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace","GradeEntryWorkspace"].find(name=>content.includes("@/components/academico/"+name));
+    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace","GradeEntryWorkspace"].find(name=>{
+      const imported=content.match(new RegExp(`import\\s+(\\w+)\\s+from\\s+["']@/components/academico/${name}["']`));
+      return imported && new RegExp(`<${imported[1]}(?:\\s|/|>)`).test(content);
+    });
     if(workspace === "GradeEntryWorkspace") assert.match(content, /<GradeEntryWorkspace\s*\/>/, file);
     const delegated=workspace?source("components/academico/"+workspace+".tsx"):content;
     assert.match(delegated, /PORTAL_PAGE_INSET/, file);
@@ -157,11 +159,17 @@ test("Secretaria and Admin module content follows the shared school gutter", () 
 
   for (const file of fullPageModules) {
     const content=source(file);
-    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace","GradeEntryWorkspace"].find(name=>content.includes("@/components/academico/"+name));
+    const workspace=["AcademicClosingWorkspace","AcademicClosingReadinessWorkspace","AcademicClosingChecksWorkspace","GradeEntryWorkspace"].find(name=>{
+      const imported=content.match(new RegExp(`import\\s+(\\w+)\\s+from\\s+["']@/components/academico/${name}["']`));
+      return imported && new RegExp(`<${imported[1]}(?:\\s|/|>)`).test(content);
+    });
     if(workspace === "GradeEntryWorkspace") assert.match(content, /<GradeEntryWorkspace\s*\/>/, file);
     const delegated=workspace?source("components/academico/"+workspace+".tsx"):content;
     assert.match(delegated, /PORTAL_PAGE_INSET/, file);
   }
+
+  const batch = source("components/secretaria/DocumentosOficiaisBatchClient.tsx");
+  assert.match(batch, /className=\{`\$\{embedded\?"":PORTAL_PAGE_INSET\} space-y-6`\}/, "batch uses its own inset only outside embedded mode");
 
   const adminSettings = source("app/escola/[id]/(portal)/admin/configuracoes/page.tsx");
   assert.match(adminSettings, /PORTAL_PAGE_HORIZONTAL_INSET/);

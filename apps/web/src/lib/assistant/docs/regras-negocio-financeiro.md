@@ -1,10 +1,10 @@
 # Regras de Negócio — Financeiro, Cobranças e Pagamentos
 
-Este documento resume regras financeiras oficiais que o KLASSE Brain pode usar em respostas sobre Radar, cobranças, pagamentos e recibos.
+Este documento resume regras financeiras oficiais que o KLASSE Brain pode usar em respostas sobre cobranças, pagamentos e recibos.
 
-## Radar de inadimplência
+## Cobranças
 
-- O Radar Financeiro mostra parcelas/propinas em atraso no ano letivo ativo.
+- O ecrã Cobranças mostra parcelas/propinas em atraso no ano letivo ativo.
 - O usuário pode filtrar devedores por turma, dias de atraso ou valores.
 - O assistente pode ajudar a priorizar cobranças e preparar rascunhos, mas não deve executar cobrança crítica sozinho.
 
@@ -49,7 +49,7 @@ Fontes:
 
 ## O que o assistente pode dizer
 
-- Pode indicar o Radar Financeiro para inadimplentes.
+- Pode indicar Financeiro > Cobranças para inadimplentes.
 - Pode explicar por que pagamento futuro pode ser bloqueado por parcelas anteriores.
 - Pode gerar rascunho de cobrança ou plano de ação para revisão.
 - Pode orientar abertura da Central WhatsApp ou Central de Ações IA.

@@ -72,7 +72,7 @@ export async function POST(req: Request) {
       created_by: user.id,
     });
 
-    if (eventError) return NextResponse.json({ ok: false, error: "Caso actualizado, mas não foi possível registar o histórico. Actualize o Radar." }, { status: 500 });
+    if (eventError) return NextResponse.json({ ok: false, error: "Caso actualizado, mas não foi possível registar o histórico. Actualize a página." }, { status: 500 });
     return NextResponse.json({ ok: true, case: caseRow });
   } catch (e) {
     if (e instanceof AcademicYearContextError) return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: e.status });

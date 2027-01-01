@@ -1,5 +1,7 @@
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { isRevocableSchoolBucket, validSchoolDocumentPath } from "@/lib/documentos/revocable-school-document";
+import { directPartialPautaTurma, pautaContentDisposition } from "@/lib/documentos/pauta-filename";
+import { readPautaFilename } from "@/lib/documentos/pauta-filename.server";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const fetchCache = "force-no-store";
@@ -17,10 +19,17 @@ export async function GET(req: Request) {
   const {data:live,error:liveError}=await db.rpc("klasse_auth_session_live");
   if(liveError||live!==true) return deny(403);
   const school=path.split("/")[0];
+  let pautaTurmaId: string | null = null;
   // Do not expose an unpublished artifact merely because a storage path is known.
   if(bucket==="pautas_oficiais_fechadas"){
-    const {data:publication,error}=await db.from("pautas_oficiais").select("id").eq("escola_id",school).eq("pdf_path",path).eq("status","SUCCESS").limit(1).maybeSingle();
-    if(error||!publication)return deny(404);
+    const {data:publication,error}=await db.from("pautas_oficiais").select("id,turma_id").eq("escola_id",school).eq("pdf_path",path).eq("status","SUCCESS").limit(1).maybeSingle();
+    if(error)return deny(404);
+    if(publication) pautaTurmaId = publication.turma_id;
+    if(!publication){
+      const {data:partial,error:partialError}=await db.rpc("pauta_direct_partial_read_v1",{p_path:path});
+      if(partialError||partial!==true)return deny(404);
+      pautaTurmaId = directPartialPautaTurma(path, school);
+    }
   }
   if(bucket==="fichas-inscricao"){
     const {data:application,error}=await db.from("candidaturas").select("id").eq("escola_id",school).eq("ficha_pdf_path",path).limit(1).maybeSingle();
@@ -38,5 +47,8 @@ export async function GET(req: Request) {
     bytes[0]===137&&ascii(1,4)==="PNG"&&bytes[4]===13&&bytes[5]===10&&bytes[6]===26&&bytes[7]===10?"image/png":
     ascii(0,4)==="RIFF"&&ascii(8,12)==="WEBP"?"image/webp":null;
   if(!type || (bucket!=="candidaturas"&&type!=="application/pdf"))return deny(422);
-  return new Response(blob,{headers:{...headers,"Content-Type":type,"Content-Disposition":"inline"}});
+  const disposition = bucket === "pautas_oficiais_fechadas"
+    ? pautaContentDisposition(await readPautaFilename(db, school, pautaTurmaId))
+    : "inline";
+  return new Response(blob,{headers:{...headers,"Content-Type":type,"Content-Disposition":disposition}});
 }

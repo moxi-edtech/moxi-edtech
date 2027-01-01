@@ -1,8 +1,10 @@
 import { archivedStudentConflictResponse } from "@/lib/student-integrity/archived-conflict";
 import { operationDiagnostics } from "@/lib/command-center/operation-failure";
 import { NextResponse } from "next/server";
-import { enrichOperationalReceiptSnapshot } from "@/lib/financeiro/enrichOperationalReceiptSnapshot";
+import { parseOperationalReceiptResult } from "@/lib/financeiro/operational-receipt-result";
 import { z } from "zod";
+import { fiscalCheckoutSchema, fiscalCheckoutRpc, fiscalCheckoutErrorStatus } from "@/lib/fiscal/providers/acquirer-checkout-schema";
+import { checkoutNotWritten, isFiscalSelectionRejectedBeforePayment } from "@/lib/financeiro/checkout-recovery";
 import { requireRoleInSchool } from "@/lib/authz";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
@@ -30,6 +32,7 @@ const payloadSchema = z.object({
   gateway_ref: optionalNonEmptyString,
   ano_letivo_id: z.string().uuid().optional(),
   meta: z.record(z.unknown()).optional(),
+  fiscal_checkout: fiscalCheckoutSchema.optional(),
 });
 
 type PagamentoRow = Database["public"]["Functions"]["financeiro_registrar_pagamento_secretaria"]["Returns"];
@@ -44,41 +47,6 @@ function asRecord(value: unknown): Record<string, unknown> {
 function getStringField(record: Record<string, unknown>, key: string): string | null {
   const value = record[key];
   return typeof value === "string" && value.trim() ? value : null;
-}
-
-type ReceiptItem = { descricao: string; valor: number };
-
-function normalizeReceiptItems(meta: Record<string, unknown>, fallback: ReceiptItem): ReceiptItem[] {
-  const rawItems = meta.itens_pagamento ?? meta.itens;
-  if (!Array.isArray(rawItems)) return [fallback];
-
-  const items = rawItems
-    .filter((item) => item && typeof item === "object" && !Array.isArray(item))
-    .map((item) => {
-      const row = item as Record<string, unknown>;
-      const nome = row.nome ?? row.descricao ?? row.referencia ?? row.label;
-      const valor = Number(row.preco ?? row.valor ?? row.amount ?? 0);
-      return {
-        descricao: typeof nome === "string" && nome.trim() ? nome.trim() : "Item pago",
-        valor,
-      };
-    })
-    .filter((item) => Number.isFinite(item.valor) && item.valor >= 0);
-
-  return items.length > 0 ? items : [fallback];
-}
-
-function normalizeReceiptType(meta: Record<string, unknown>): "pagamento" | "matricula" | "confirmacao" {
-  const raw = String(meta.tipo_comprovativo ?? meta.tipo_operacao ?? meta.origem ?? "").toLowerCase();
-  if (raw.includes("confirm") || raw.includes("rematric")) return "confirmacao";
-  if (raw.includes("matric")) return "matricula";
-
-  const items = Array.isArray(meta.itens) ? meta.itens : [];
-  const hasConfirmation = items.some((item) => {
-    const row = asRecord(item);
-    return `${row.codigo ?? ""} ${row.nome ?? ""}`.toLowerCase().includes("rematric");
-  });
-  return hasConfirmation ? "confirmacao" : "pagamento";
 }
 
 export async function POST(request: Request) {
@@ -141,6 +109,13 @@ export async function POST(request: Request) {
 
     const payload = parsed.data;
     const meta = asRecord(payload.meta);
+    const fiscal = payload.fiscal_checkout;
+    const fiscalArgs = fiscal ? fiscalCheckoutRpc(fiscal) : null;
+    if ("fiscal_acquirer_intent_id" in meta ||
+        (fiscal && (!fiscalArgs || process.env.FISCAL_ACQUIRER_SANDBOX !== "1" ||
+         ![fiscal.checkoutKey, fiscal.checkoutKey + ":0"].includes(idempotencyKey)))) {
+      return NextResponse.json({ ok: false, error: "Selecção fiscal indisponível ou inválida.", ...(fiscal ? checkoutNotWritten(idempotencyKey, fiscal.checkoutKey) : {}) }, { status: 400 });
+    }
     const isDocumentoIndividual = meta.origem === "documentos_emissao_individual";
     if (isDocumentoIndividual) {
       const pedidoId = getStringField(meta, "pedido_id");
@@ -178,12 +153,16 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: false, error: "A cobrança pertence a outro ano letivo." }, { status: 409 });
       }
     }
-    const { data: existingPagamento } = await supabase
+    const { data: existingPagamento, error: existingPagamentoError } = await supabase
       .from("pagamentos")
       .select("id, status, meta, aluno_id, mensalidade_id, valor_pago, metodo")
       .eq("escola_id", escolaId)
       .contains("meta", { idempotency_key: idempotencyKey })
       .maybeSingle();
+    const preWrite = fiscal && !existingPagamento && !existingPagamentoError ? checkoutNotWritten(idempotencyKey, fiscal.checkoutKey) : {};
+    if (existingPagamento && !fiscal && asRecord(existingPagamento.meta).fiscal_acquirer_intent_id) {
+      return NextResponse.json({ ok: false, code: "IDEMPOTENCY_KEY_CONFLICT", error: "Retome o checkout fiscal original." }, { status: 409 });
+    }
     // Repetir a mesma chave deve retomar também a emissão do recibo, não apenas
     // devolver o pagamento antigo. Reutilização com payload diferente é conflito.
     if (existingPagamento && (
@@ -215,12 +194,6 @@ export async function POST(request: Request) {
         }, { status: 409 });
       }
     }
-    const mensalidadeItem = (meta.itens as unknown[] | undefined)?.find((item) => asRecord(item).tipo === "mensalidade");
-    const receiptItems = normalizeReceiptItems(meta, {
-      descricao: getStringField(meta, "descricao_item") || "Propina",
-      valor: Number(asRecord(mensalidadeItem).preco ?? payload.valor),
-    });
-    const receiptType = normalizeReceiptType(meta);
     const isPosViradaPayment = meta.origem === "pos_virada";
     let academicContext;
     try {
@@ -232,7 +205,7 @@ export async function POST(request: Request) {
       });
     } catch (err) {
       if (err instanceof AcademicYearContextError) {
-        return NextResponse.json({ ok: false, error: err.message, code: err.code }, { status: err.status });
+        return NextResponse.json({ ok: false, error: err.message, code: err.code, ...preWrite }, { status: err.status });
       }
       throw err;
     }
@@ -247,7 +220,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (mensalidadeError) throw mensalidadeError;
       if (!mensalidade?.matricula_id) {
-        return NextResponse.json({ ok: false, error: "Mensalidade não encontrada.", code: "ACADEMIC_ENTITY_NOT_FOUND" }, { status: 404 });
+        return NextResponse.json({ ok: false, error: "Mensalidade não encontrada.", code: "ACADEMIC_ENTITY_NOT_FOUND", ...preWrite }, { status: 404 });
       }
       const { data: matriculaContext, error: matriculaContextError } = await supabase
         .from("matriculas")
@@ -257,12 +230,12 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (matriculaContextError) throw matriculaContextError;
       if (!matriculaContext) {
-        return NextResponse.json({ ok: false, error: "A matrícula da mensalidade não foi encontrada.", code: "ACADEMIC_ENTITY_NOT_FOUND" }, { status: 409 });
+        return NextResponse.json({ ok: false, error: "A matrícula da mensalidade não foi encontrada.", code: "ACADEMIC_ENTITY_NOT_FOUND", ...preWrite }, { status: 409 });
       }
       const belongsToAluno = String(mensalidade.aluno_id ?? "") === String(payload.aluno_id)
         || String(matriculaContext.aluno_id ?? "") === String(payload.aluno_id);
       if (!belongsToAluno) {
-        return NextResponse.json({ ok: false, error: "A mensalidade não pertence ao aluno selecionado.", code: "ACADEMIC_ENTITY_NOT_FOUND" }, { status: 409 });
+        return NextResponse.json({ ok: false, error: "A mensalidade não pertence ao aluno selecionado.", code: "ACADEMIC_ENTITY_NOT_FOUND", ...preWrite }, { status: 409 });
       }
 
       // O ano de competência é o ano civil do mês (ex.: maio/2026), não o
@@ -291,7 +264,7 @@ export async function POST(request: Request) {
           return NextResponse.json({
             ok: false,
             error: "O ano letivo da matrícula não foi encontrado.",
-            code: "ACADEMIC_YEAR_NOT_FOUND",
+            code: "ACADEMIC_YEAR_NOT_FOUND", ...preWrite,
           }, { status: 409 });
         }
         billingAcademicYearId = anoConfig?.id ?? academicContext.anoLetivoId;
@@ -322,7 +295,7 @@ export async function POST(request: Request) {
             return NextResponse.json({
               ok: false,
               error: "Esta mensalidade está fora da janela de cobrança da turma e não pode ser liquidada.",
-              code: "MONTH_OUTSIDE_ACADEMIC_YEAR",
+              code: "MONTH_OUTSIDE_ACADEMIC_YEAR", ...preWrite,
               context: {
                 turma_id: billingTurmaId,
                 ano_letivo_id: anoConfig.id,
@@ -339,7 +312,7 @@ export async function POST(request: Request) {
       if (isPosViradaPayment) {
         const matriculaOrigemId = getStringField(meta, "matricula_origem_id");
         if (!matriculaOrigemId || matriculaOrigemId !== mensalidade.matricula_id) {
-          return NextResponse.json({ ok: false, error: "A mensalidade não pertence à matrícula de origem da pendência.", code: "POS_VIRADA_CONTEXT_MISMATCH" }, { status: 409 });
+          return NextResponse.json({ ok: false, error: "A mensalidade não pertence à matrícula de origem da pendência.", code: "POS_VIRADA_CONTEXT_MISMATCH", ...preWrite }, { status: 409 });
         }
       } else if (matriculaContext) {
         // Legacy records can have a correct numeric year but a missing/stale
@@ -349,7 +322,7 @@ export async function POST(request: Request) {
           return NextResponse.json({
             ok: false,
             error: "A entidade não pertence ao ano letivo da mensalidade.",
-            code: "CROSS_YEAR_ENTITY_MISMATCH",
+            code: "CROSS_YEAR_ENTITY_MISMATCH", ...preWrite,
           }, { status: 409 });
         }
       }
@@ -358,9 +331,7 @@ export async function POST(request: Request) {
     
     // 1. Registro Financeiro
     phase = "payment";
-    const { data: pagamento, error: pgError } = existingPagamento
-      ? { data: existingPagamento, error: null }
-      : await supabase.rpc("financeiro_registrar_pagamento_secretaria", {
+    const paymentArgs = {
       p_escola_id: escolaId,
       p_aluno_id: payload.aluno_id,
       p_mensalidade_id: (payload.mensalidade_id ?? null) as any,
@@ -378,9 +349,23 @@ export async function POST(request: Request) {
         ...(payload.mensalidade_id ? {} : { ano_letivo_id: academicContext.anoLetivoId }),
         idempotency_key: idempotencyKey,
       },
-    });
+    };
+    const { data: pagamento, error: pgError } = fiscalArgs
+      ? await (supabase as any).rpc("financeiro_registrar_pagamento_fiscal_sandbox", {
+          ...paymentArgs, ...fiscalArgs, p_key: idempotencyKey,
+        })
+      : existingPagamento
+        ? { data: existingPagamento, error: null }
+        : await supabase.rpc("financeiro_registrar_pagamento_secretaria", paymentArgs);
 
     if (pgError) {
+      const fiscalStatus = fiscalCheckoutErrorStatus(pgError);
+      if (fiscalStatus) {
+        const rejected = Boolean(fiscal && !existingPagamento && !existingPagamentoError && isFiscalSelectionRejectedBeforePayment(pgError));
+        return NextResponse.json({ ok: false, code: "FISCAL_CHECKOUT_CONFLICT",
+          error: rejected ? "Revise a selecção fiscal e tente novamente." : "Não foi possível confirmar a selecção fiscal. Retome o checkout original.",
+          ...(rejected && fiscal ? checkoutNotWritten(idempotencyKey, fiscal.checkoutKey) : {}) }, { status: fiscalStatus });
+      }
       const conflict=archivedStudentConflictResponse(pgError,escolaId,"balcao.payment");
       if(conflict)return conflict;
       return diagnostic.failure(pgError, phase, 400, "Não foi possível registar o pagamento.");
@@ -395,38 +380,7 @@ export async function POST(request: Request) {
         const { data: reciboData, error: reciboError } = await supabase.rpc("emitir_recibo", {
           p_mensalidade_id: payload.mensalidade_id,
         });
-        if (reciboError) {
-          recibo = { ok: false, error: reciboError.message || "Falha ao emitir recibo" };
-        } else {
-          const rec = asRecord(reciboData);
-          const recOk = rec.ok === true;
-          recibo = recOk
-            ? {
-                ok: true,
-                doc_id: getStringField(rec, "doc_id"),
-                public_id: getStringField(rec, "public_id"),
-                emitido_em: getStringField(rec, "emitido_em"),
-                print_url: getStringField(rec, "doc_id")
-                  ? `/secretaria/documentos/${getStringField(rec, "doc_id")}/recibo/print`
-                  : null,
-              }
-            : { ok: false, error: getStringField(rec, "erro") || "Falha ao emitir recibo" };
-        }
-        if (recibo.ok && recibo.doc_id) {
-          await enrichOperationalReceiptSnapshot({
-            escolaId,
-            docId: recibo.doc_id,
-            alunoId: payload.aluno_id,
-            extraSnapshot: {
-              tipo_comprovativo: receiptType,
-              itens_pagamento: receiptItems,
-              referencia: receiptItems.map((item) => item.descricao).join(", "),
-              valor_pago: receiptItems.reduce((total, item) => total + item.valor, 0),
-              metodo: metodo,
-              data_pagamento: new Date().toISOString(),
-            },
-          });
-        }
+        recibo = parseOperationalReceiptResult(reciboData, reciboError);
       } catch (reciboErr: unknown) {
         const message = reciboErr instanceof Error ? reciboErr.message : String(reciboErr);
         recibo = { ok: false, error: message };
@@ -436,36 +390,7 @@ export async function POST(request: Request) {
         const { data: reciboData, error: reciboError } = await (supabase as any).rpc("emitir_recibo_servicos", {
           p_pagamento_id: pagamentoRow.id,
         });
-        const rec = asRecord(reciboData);
-        if (reciboError) {
-          recibo = { ok: false, error: reciboError.message || "Falha ao emitir recibo" };
-        } else if (rec.ok === true) {
-          const docId = getStringField(rec, "doc_id");
-          recibo = {
-            ok: true,
-            doc_id: docId,
-            public_id: getStringField(rec, "public_id"),
-            emitido_em: getStringField(rec, "emitido_em"),
-            print_url: docId ? `/secretaria/documentos/${docId}/recibo/print` : null,
-          };
-          if (docId) {
-            await enrichOperationalReceiptSnapshot({
-              escolaId,
-              docId,
-              alunoId: payload.aluno_id,
-              extraSnapshot: {
-                tipo_comprovativo: receiptType,
-                itens_pagamento: receiptItems,
-                referencia: receiptItems.map((item) => item.descricao).join(", "),
-                valor_pago: receiptItems.reduce((total, item) => total + item.valor, 0),
-                metodo,
-                data_pagamento: new Date().toISOString(),
-              },
-            });
-          }
-        } else {
-          recibo = { ok: false, error: getStringField(rec, "erro") || "Falha ao emitir recibo" };
-        }
+        recibo = parseOperationalReceiptResult(reciboData, reciboError);
       } catch (reciboErr: unknown) {
         const message = reciboErr instanceof Error ? reciboErr.message : String(reciboErr);
         recibo = { ok: false, error: message };

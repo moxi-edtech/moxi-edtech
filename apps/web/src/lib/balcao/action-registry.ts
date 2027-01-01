@@ -8,12 +8,13 @@ export type BalcaoActionId =
   | "reenrollment"
   | "enrollment"
   | "profile"
-  | "grade";
+  | "grade"
+  | "statement";
 
 export type BalcaoFocusAction = Extract<BalcaoActionId, "payment" | "document" | "reenrollment">;
 
 export type BalcaoActionSurface = "command-center";
-export type CommandCenterPanelKind = "balcao" | "admissions" | "enrollment" | "profile" | "grade";
+export type CommandCenterPanelKind = "balcao" | "admissions" | "enrollment" | "profile" | "grade" | "statement";
 export type CommandCenterBalcaoView = "overview" | "payment" | "document" | "reenrollment";
 
 export type BalcaoActionDefinition = {
@@ -108,7 +109,19 @@ export const BALCAO_ACTION_REGISTRY: Record<BalcaoActionId, BalcaoActionDefiniti
     surface: "command-center",
     panel: "grade",
   },
+  statement: {
+    id: "statement",
+    label: "Extracto",
+    shortLabel: "Extracto",
+    description: "Consultar propinas, recibos e reversões do aluno.",
+    requiresStudent: true,
+    surface: "command-center",
+    panel: "statement",
+  },
 };
+
+/** Balcão do Financeiro: o mesmo atendimento da Secretaria, só com receber e consultar. */
+export const FINANCEIRO_BALCAO_ACTION_IDS: BalcaoActionId[] = ["payment", "statement"];
 
 export const STUDENT_BALCAO_ACTION_IDS: BalcaoActionId[] = [
   "desk",
@@ -140,8 +153,8 @@ export function getStudentBalcaoActions() {
   return STUDENT_BALCAO_ACTION_IDS.map((id) => BALCAO_ACTION_REGISTRY[id]);
 }
 
-export function getBalcaoWorkspaceActions() {
-  return BALCAO_WORKSPACE_ACTION_IDS.map((id) => BALCAO_ACTION_REGISTRY[id]);
+export function getBalcaoWorkspaceActions(ids: ReadonlyArray<BalcaoActionId> = BALCAO_WORKSPACE_ACTION_IDS) {
+  return ids.map((id) => BALCAO_ACTION_REGISTRY[id]);
 }
 
 export function buildBalcaoActionHref(params: {

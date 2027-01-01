@@ -137,6 +137,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       p_ano_letivo: anoLetivo,
       p_generation_params: JSON.parse(JSON.stringify({
         ...parsed.data,
+        ...(pedagogical ? { appendNew: true } : {}),
         classes: resolvedClasses,
         turnos: resolvedTurnos,
       })), // Pass generation params as JSONB

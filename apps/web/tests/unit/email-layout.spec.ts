@@ -8,13 +8,19 @@ import test from "node:test";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const mailer = read("../../src/lib/mailer.ts");
 const outbox = read("../../src/app/api/jobs/outbox/route.ts");
+const signature = read("../../../../packages/design-tokens/src/email-signature.ts");
 
 test("layout comum tem os tokens do template Auth", () => {
   assert.match(mailer, /export function buildKlasseEmailHtml/);
   assert.match(mailer, /max-width:560px/);
   assert.match(mailer, /#1F6B3B/);
   assert.match(mailer, /background:#E3B23C/);
-  assert.match(mailer, /KLASSE · Plataforma de Gestão Escolar/);
+  // O rodapé original foi substituído pela assinatura aprovada, partilhada com Auth.
+  assert.match(mailer, /\$\{KLASSE_SIGNATURE_BLOCK\}/);
+  assert.match(signature, /Sistema de gestão escolar/);
+  assert.match(signature, /https:\/\/app\.klasse\.ao\/logo-klasse-ui\.png/);
+  assert.match(signature, /tel:\+244933349106/);
+  assert.match(signature, /mailto:contato@klasse\.ao/);
 });
 
 test("builders inline usam o layout comum, sem cartão duplicado", () => {

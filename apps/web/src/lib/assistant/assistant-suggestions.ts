@@ -173,7 +173,7 @@ export function getAssistantSuggestions(params: {
 }
 
 export function describeContext(context?: AiWidgetContext) {
-  if (context?.module === "financeiro" && context.page === "radar") return "Radar Financeiro";
+  if (context?.module === "financeiro" && context.page === "radar") return "Cobranças";
   if (context?.module === "financeiro") return "Financeiro";
   if (context?.module === "secretaria" && context.page === "alunos") return "Alunos";
   if (context?.module === "secretaria" && context.page === "balcao") return "Balcão";

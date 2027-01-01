@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Banknote, CheckCircle2, CreditCard, Loader2, Printer, QrCode, ArrowRightLeft } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, Banknote, CheckCircle2, CreditCard, Loader2, Printer, QrCode, ArrowRightLeft, RefreshCw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Mensalidade } from "./BalcaoAtendimento";
+import { BalcaoBarraPagamento, COLUNA_PAGAMENTO_FIXA } from "./BalcaoBarraPagamento";
+import { useBalcaoDraftForm } from "@/components/secretaria/command-center/BalcaoDraftState";
+import { resolveBalcaoReceipt } from "@/lib/financeiro/balcao-receipt-status";
+import { resolveCheckoutPaymentState, type CheckoutPaymentState } from "@/lib/financeiro/checkout-payment-state";
 import { allocateDebtPayment, toDebtReceiptItems } from "@/lib/financeiro/debtBatch";
 
 type Metodo = "cash" | "tpa" | "transfer" | "mcx" | "kiwk";
@@ -15,8 +20,24 @@ type Props = {
   mensalidades: Mensalidade[];
   alunoId: string;
   anoLetivoId: string | null;
-  onSuccess: () => void;
+  /** Relê o saldo no servidor. `false` = pagamento registado, saldo por confirmar. */
+  onSuccess: () => Promise<boolean>;
   onFullyPaid?: () => void;
+  /** Saldo a ser relido ou não confirmado: não cobrar sobre valores antigos. */
+  bloqueado?: boolean;
+  /** O servidor confirmou que já não existe dívida vencida. */
+  semDivida?: boolean;
+  /** Cobranças que continuam seleccionadas no checkout normal. */
+  itensGuardados?: number;
+  /** Zona fixa do balcão onde o total e a confirmação ficam no telemóvel. */
+  barraMovel?: HTMLElement | null;
+};
+
+type Resultado = {
+  estado: CheckoutPaymentState;
+  valor: number;
+  metodo: string;
+  saldo: "a_confirmar" | "confirmado" | "por_confirmar";
 };
 
 const methods: Array<{ id: Metodo; label: string; icon: typeof Banknote }> = [
@@ -29,7 +50,10 @@ const methods: Array<{ id: Metodo; label: string; icon: typeof Banknote }> = [
 
 const money = new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 });
 
-export function PagamentoDividaModal({ open, onOpenChange, embedded = false, mensalidades, alunoId, anoLetivoId, onSuccess, onFullyPaid }: Props) {
+export function PagamentoDividaModal({
+  open, onOpenChange, embedded = false, mensalidades, alunoId, anoLetivoId, onSuccess, onFullyPaid,
+  bloqueado = false, semDivida = false, itensGuardados = 0, barraMovel = null,
+}: Props) {
   const ordered = useMemo(() => [...mensalidades].filter((item) => item.preco > 0).sort((a, b) => {
     const left = (a.referencia_ano ?? 0) * 100 + (a.referencia_mes ?? 0);
     const right = (b.referencia_ano ?? 0) * 100 + (b.referencia_mes ?? 0);
@@ -42,11 +66,11 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
   const [evidenceUrl, setEvidenceUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [paymentHistory, setPaymentHistory] = useState<Array<{ amount: number; method: string }>>([]);
   const [recibos, setRecibos] = useState<Array<{ label: string; url: string }>>([]);
   const [recoverableMensalidadeId, setRecoverableMensalidadeId] = useState<string | null>(null);
   const pendingCheckoutKey = useRef<string | null>(null);
-  const [paymentCommitted, setPaymentCommitted] = useState(false);
+  const submittingRef = useRef(false);
+  const [resultado, setResultado] = useState<Resultado | null>(null);
 
   const numericAmount = Number(amount);
   const disabledReason = useMemo(() => {
@@ -58,32 +82,68 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
     return null;
   }, [ordered.length, numericAmount, total, method, reference, evidenceUrl]);
 
-  const canSubmit = disabledReason === null && !submitting && !paymentCommitted;
+  const canSubmit = disabledReason === null && !submitting && !bloqueado && resultado === null;
 
-  // O diálogo é reutilizado entre atendimentos; não deve transportar o estado
-  // (em especial comprovativos) de um aluno para outro.
-  useEffect(() => {
+  const limparResultado = useCallback(() => {
     setReference("");
     setEvidenceUrl("");
     setMessage(null);
-    setPaymentHistory([]);
     setRecibos([]);
     setRecoverableMensalidadeId(null);
-    setPaymentCommitted(false);
+    setResultado(null);
     pendingCheckoutKey.current = null;
-  }, [open, alunoId]);
+  }, []);
+
+  // O painel é reutilizado entre atendimentos; não deve transportar o estado
+  // (em especial comprovativos) de um aluno para outro.
+  useEffect(() => { limparResultado(); }, [alunoId, limparResultado]);
+
+  // Voltar à selecção não perde o que foi preenchido nem a chave de uma
+  // tentativa sem resposta. Só um pagamento já registado começa do zero.
+  const concluido = resultado !== null;
+  useEffect(() => {
+    if (!open && concluido) limparResultado();
+  }, [open, concluido, limparResultado]);
 
   useEffect(() => {
-    if (open) setAmount(total > 0 ? String(total) : "");
-  }, [open, alunoId, total]);
+    setAmount(total > 0 ? String(total) : "");
+  }, [alunoId, total]);
+
+  // Dívida saldada noutro local: não deixar um painel vazio aberto. Depois de
+  // pagar aqui, o resultado e o recibo ficam até o operador os dispensar.
+  useEffect(() => {
+    if (open && semDivida && !concluido && !submitting) onOpenChange(false);
+  }, [open, semDivida, concluido, submitting, onOpenChange]);
+
+  // Ao abrir e ao concluir, trazer o painel para a vista só se estiver fora dela.
+  const painelRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const painel = open && embedded ? painelRef.current : null;
+    if (!painel) return;
+    const { top } = painel.getBoundingClientRect();
+    if (top < 0 || top > window.innerHeight * 0.5) painel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [open, embedded, concluido]);
+
+  useBalcaoDraftForm("divida", {
+    reference, evidenceUrl, amount: amount === String(total) ? "" : amount,
+  }, { reference: "", evidenceUrl: "", amount: "" }, { submitting, enabled: !concluido });
+
+  const confirmarSaldo = async (): Promise<boolean> => {
+    setResultado((current) => current ? { ...current, saldo: "a_confirmar" } : current);
+    const verified = await onSuccess().catch(() => false);
+    setResultado((current) => current ? { ...current, saldo: verified ? "confirmado" : "por_confirmar" } : current);
+    return verified;
+  };
 
   const pay = async () => {
     const value = Number(amount);
+    if (submittingRef.current || bloqueado || resultado) return;
     if (disabledReason) {
       setMessage({ type: "error", text: disabledReason });
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     setMessage(null);
     setRecoverableMensalidadeId(null);
@@ -120,53 +180,55 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
         }),
       });
       const json = await response.json().catch(() => ({}));
+      if (json?.code === "IDEMPOTENCY_KEY_CONFLICT") {
+        // Uma tentativa anterior, com outros dados, já foi registada. Reler o
+        // saldo antes de aceitar uma cobrança nova com outra chave.
+        receiptWindow?.close();
+        const verified = await onSuccess().catch(() => false);
+        if (verified) pendingCheckoutKey.current = null;
+        setMessage({
+          type: "error",
+          text: verified
+            ? "A tentativa anterior já tinha sido registada. O saldo foi actualizado; confira-o antes de cobrar outro valor."
+            : "A tentativa anterior já tinha sido registada, mas o saldo não foi confirmado. Não repita a cobrança.",
+        });
+        return;
+      }
       if (!response.ok || !json?.ok) {
         throw new Error(json?.error || "Não foi possível registar o lote de pagamentos.");
       }
 
-      setPaymentCommitted(true);
+      // Só o servidor decide se o valor está liquidado: TPA e transferência
+      // podem ficar registados à espera de validação.
+      const { state: estado } = resolveCheckoutPaymentState(json);
+      const receipt = resolveBalcaoReceipt(json.recibo);
       const paidNow = allocations.reduce((sum, item) => sum + item.amount, 0);
-      const reciboUrl = json.recibo?.ok && typeof json.recibo.print_url === "string"
-        ? json.recibo.print_url
-        : null;
-      const recibosEmitidos = reciboUrl ? [{
-        label: allocations.length > 1
-          ? `Recibo consolidado (${allocations.length} mensalidades)`
-          : allocations[0].item.nome,
-        url: reciboUrl,
-      }] : [];
-      // A mensalidade parcialmente liquidada não é elegível para o RPC
-      // emitir_recibo. Não oferecer recuperação impossível neste caso.
-      if (!reciboUrl && fullyPaid) {
-        setRecoverableMensalidadeId(allocations[allocations.length - 1]?.item.id ?? null);
-      }
-      const recibosPendentes = reciboUrl || !fullyPaid ? [] : [
-        typeof json.recibo?.error === "string"
-          ? json.recibo.error
-          : "O pagamento foi registado, mas não foi possível emitir o recibo.",
-      ];
-      setPaymentHistory((history) => [...history, { amount: paidNow, method: methods.find((item) => item.id === method)?.label ?? method }]);
-      setRecibos((previous) => [...previous, ...recibosEmitidos]);
-      const reciboPrincipal = recibosEmitidos[recibosEmitidos.length - 1];
-      if (reciboPrincipal) {
-        if (receiptWindow) receiptWindow.location.replace(reciboPrincipal.url);
-        else window.open(reciboPrincipal.url, "_blank", "noopener,noreferrer");
+      pendingCheckoutKey.current = null;
+      setResultado({
+        estado,
+        valor: paidNow,
+        metodo: methods.find((item) => item.id === method)?.label ?? method,
+        saldo: "a_confirmar",
+      });
+      if (receipt.state === "available") {
+        setRecibos([{
+          label: allocations.length > 1
+            ? `Recibo consolidado (${allocations.length} mensalidades)`
+            : allocations[0].item.nome,
+          url: receipt.url,
+        }]);
+        // Se o browser bloquear a janela, o recibo continua neste painel.
+        if (receiptWindow) receiptWindow.location.replace(receipt.url);
       } else {
         receiptWindow?.close();
+        // A mensalidade parcialmente liquidada não é elegível para o RPC
+        // emitir_recibo. Não oferecer recuperação impossível neste caso.
+        if (fullyPaid && estado === "settled") {
+          setRecoverableMensalidadeId(allocations[allocations.length - 1]?.item.id ?? null);
+        }
       }
-      setMessage({
-        type: recibosPendentes.length > 0 ? "error" : "success",
-        text: recibosPendentes.length > 0
-          ? `Pagamento registado, mas o recibo de ${recibosPendentes.join(", ")} está pendente de emissão.`
-          : !fullyPaid
-            ? reciboUrl
-              ? "Pagamento parcial registado. O comprovativo está disponível abaixo."
-              : "Pagamento parcial registado. O recibo da mensalidade ainda não está disponível; confirme a liquidação antes de tentar recuperá-lo."
-            : "Pagamento registado com sucesso. O comprovativo está disponível abaixo.",
-      });
-      setAmount("");
-      onSuccess();
-      if (fullyPaid) onFullyPaid?.();
+      const verified = await confirmarSaldo();
+      if (verified && fullyPaid && estado === "settled") onFullyPaid?.();
     } catch (error) {
       receiptWindow?.close();
       setMessage({
@@ -174,6 +236,7 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
         text: `${error instanceof Error ? error.message : "Não foi possível confirmar o pagamento."} Não repita a cobrança sem verificar o histórico financeiro.`,
       });
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -202,7 +265,6 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
       setRecoverableMensalidadeId(null);
       setMessage({ type: "success", text: "Recibo disponível para impressão. Não foi registado um novo pagamento." });
       if (receiptWindow) receiptWindow.location.replace(result.print_url);
-      else window.open(result.print_url, "_blank", "noopener,noreferrer");
     } catch (error) {
       receiptWindow?.close();
       setMessage({ type: "error", text: error instanceof Error ? error.message : "Falha ao recuperar recibo." });
@@ -213,57 +275,139 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
 
   if (!open) return null;
 
-  const panel = (
-    <div className="space-y-5">
-      <div className="border-b border-border pb-4">
-        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Regularização</p>
-        <div className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h3 className="text-base font-black text-foreground">Mensalidades em atraso</h3>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              O pagamento é distribuído da mensalidade mais antiga para a mais recente.
-            </p>
-          </div>
-          <strong className="shrink-0 text-xl font-black text-foreground">{money.format(total)}</strong>
+  const rotuloBotao = submitting
+    ? "A registar pagamento…"
+    : numericAmount >= total
+      ? `Liquidar saldo · ${money.format(total)}`
+      : `Registar pagamento · ${money.format(Number.isFinite(numericAmount) ? numericAmount : 0)}`;
+  const motivo = bloqueado && !submitting ? "A aguardar a confirmação do saldo." : disabledReason;
+  const voltar = itensGuardados > 0
+    ? `Voltar à selecção (${itensGuardados})`
+    : "Voltar às cobranças";
+  const podeContinuar = resultado?.saldo === "confirmado" && resultado.estado === "settled" && total > 0;
+
+  const cabecalho = (
+    <div className="shrink-0 border-b border-border px-5 py-4">
+      {embedded ? (
+        <button
+          type="button"
+          onClick={() => onOpenChange(false)}
+          disabled={submitting}
+          className="-ml-1 mb-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1 text-xs font-bold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {voltar}
+        </button>
+      ) : null}
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-base font-black text-foreground">Regularizar dívida</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">Da mensalidade mais antiga para a mais recente.</p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="text-xs text-muted-foreground">Em atraso</p>
+          <strong className="text-lg font-black text-foreground">
+            {resultado && resultado.saldo !== "confirmado" ? "—" : money.format(total)}
+          </strong>
         </div>
       </div>
+    </div>
+  );
 
-      <div className="overflow-hidden rounded-xl border border-border">
-        {ordered.map((item, index) => (
-          <div
-            key={item.id}
-            className={[
-              "flex items-center justify-between gap-4 px-4 py-3 text-xs",
-              index > 0 ? "border-t border-border" : "",
-            ].join(" ")}
-          >
-            <div className="min-w-0">
-              <p className="truncate font-bold text-foreground">{item.nome}</p>
-              <p className="mt-0.5 text-[10px] text-muted-foreground">
-                {index === 0 ? "Primeira a ser liquidada" : `Ordem ${index + 1}`}
-              </p>
-            </div>
-            <strong className="shrink-0 text-foreground">{money.format(item.preco)}</strong>
-          </div>
-        ))}
+  const comprovativos = (
+    <>
+      {recibos.map((recibo) => (
+        <a
+          key={recibo.url}
+          href={recibo.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="truncate">{recibo.label}</span>
+          <span className="inline-flex shrink-0 items-center gap-1.5"><Printer className="h-4 w-4" aria-hidden="true" /> Abrir recibo</span>
+        </a>
+      ))}
+      {recoverableMensalidadeId ? (
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={() => void recoverReceipt()}
+          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-amber px-3 text-xs font-bold text-foreground hover:bg-amber/10 disabled:opacity-50"
+        >
+          <Printer className="h-4 w-4" aria-hidden="true" />
+          Recuperar recibo sem repetir o pagamento
+        </button>
+      ) : null}
+    </>
+  );
+
+  const aviso = message ? (
+    <p role={message.type === "error" ? "alert" : "status"} className={`flex items-start gap-2 rounded-xl p-3 text-sm ${
+      message.type === "success" ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"
+    }`}>
+      {message.type === "success" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> : null}
+      {message.text}
+    </p>
+  ) : null;
+
+  const corpoResultado = resultado ? (
+    <div className="space-y-3">
+      <div role="status" className="rounded-xl border border-border bg-muted/50 p-4">
+        <p className="flex items-center gap-2 text-sm font-bold text-foreground">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald" aria-hidden="true" />
+          {resultado.estado === "settled" ? "Pagamento confirmado" : "Pagamento registado"} · {money.format(resultado.valor)}
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {resultado.metodo}
+          {resultado.estado === "settled" ? "" : " · aguarda validação. Não volte a cobrar."}
+        </p>
+        <p className="mt-3 text-sm text-foreground">
+          {resultado.saldo === "a_confirmar"
+            ? "A confirmar o saldo…"
+            : resultado.saldo === "por_confirmar"
+              ? "O pagamento está registado, mas o saldo ainda não foi confirmado."
+              : total > 0
+                ? `Continuam ${money.format(total)} em atraso.`
+                : "Sem mensalidades em atraso."}
+        </p>
       </div>
+      {resultado.estado === "settled" && recibos.length === 0 && !recoverableMensalidadeId ? (
+        <p className="text-xs text-muted-foreground">
+          Recibo ainda indisponível. Consulte-o em Perfil › Financeiro, sem repetir a cobrança.
+        </p>
+      ) : null}
+      {comprovativos}
+      {aviso}
+    </div>
+  ) : null;
+
+  const formulario = (
+    <div className="space-y-4">
+      <ol className="divide-y divide-border rounded-xl border border-border">
+        {ordered.map((item) => (
+          <li key={item.id} className="flex items-center justify-between gap-4 px-3 py-2.5 text-xs">
+            <span className="min-w-0 truncate font-bold text-foreground">{item.nome}</span>
+            <strong className="shrink-0 text-foreground">{money.format(item.preco)}</strong>
+          </li>
+        ))}
+      </ol>
 
       <div>
         <div className="mb-1.5 flex items-center justify-between gap-3">
-          <label className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-            Valor a pagar agora
-          </label>
+          <label htmlFor="divida-valor" className="text-xs font-bold text-muted-foreground">Valor a pagar agora</label>
           <button
             type="button"
             onClick={() => setAmount(String(total))}
             disabled={submitting}
-            className="text-[11px] font-bold text-emerald hover:underline disabled:opacity-50"
+            className="text-xs font-bold text-emerald hover:underline disabled:opacity-50"
           >
             Usar saldo total
           </button>
         </div>
         <input
+          id="divida-valor"
           type="number"
+          inputMode="decimal"
           min="1"
           max={total}
           value={amount}
@@ -272,7 +416,7 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
             setMessage(null);
           }}
           placeholder={`Até ${money.format(total)}`}
-          className="w-full rounded-xl border border-border px-3.5 py-3 text-lg font-black text-foreground outline-none transition focus:border-border focus:ring-4 focus:ring-ring"
+          className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-lg font-black text-foreground outline-none transition focus:border-border focus:ring-4 focus:ring-ring"
           disabled={submitting}
         />
         {numericAmount > 0 && numericAmount < total ? (
@@ -283,9 +427,7 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
       </div>
 
       <div>
-        <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-          Forma de pagamento
-        </p>
+        <p className="mb-1.5 text-xs font-bold text-muted-foreground">Forma de pagamento</p>
         <div className="grid grid-cols-5 gap-1.5">
           {methods.map(({ id, label, icon: Icon }) => {
             const active = method === id;
@@ -293,19 +435,20 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
               <button
                 key={id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => {
                   setMethod(id);
                   setMessage(null);
                 }}
                 disabled={submitting}
                 className={[
-                  "flex flex-col items-center gap-1 rounded-xl border py-2.5 text-[10px] font-bold transition",
+                  "flex min-w-0 flex-col items-center gap-1 rounded-xl border py-2.5 text-[10px] font-bold transition",
                   active
-                    ? "border-klasse-gold bg-klasse-gold text-klasse-gold-900"
-                    : "border-border bg-card text-muted-foreground hover:border-border hover:bg-muted",
+                    ? "border-amber bg-amber/10 text-foreground"
+                    : "border-border bg-card text-muted-foreground hover:border-amber/40 hover:bg-amber/5",
                 ].join(" ")}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4" aria-hidden="true" />
                 {label}
               </button>
             );
@@ -315,17 +458,18 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
 
       {method === "tpa" || method === "mcx" || method === "kiwk" ? (
         <div>
-          <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+          <label htmlFor="divida-referencia" className="mb-1.5 block text-xs font-bold text-muted-foreground">
             Referência {method === "tpa" ? "*" : ""}
           </label>
           <input
+            id="divida-referencia"
             value={reference}
             onChange={(event) => {
               setReference(event.target.value);
               setMessage(null);
             }}
             placeholder={method === "tpa" ? "Referência do TPA" : "Referência (opcional)"}
-            className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm font-semibold outline-none transition focus:border-border focus:ring-4 focus:ring-ring"
+            className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold text-foreground outline-none transition focus:border-border focus:ring-4 focus:ring-ring"
             disabled={submitting}
           />
         </div>
@@ -333,110 +477,148 @@ export function PagamentoDividaModal({ open, onOpenChange, embedded = false, men
 
       {method === "transfer" ? (
         <div>
-          <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+          <label htmlFor="divida-comprovativo" className="mb-1.5 block text-xs font-bold text-muted-foreground">
             Comprovativo *
           </label>
           <input
+            id="divida-comprovativo"
             value={evidenceUrl}
             onChange={(event) => {
               setEvidenceUrl(event.target.value);
               setMessage(null);
             }}
             placeholder="URL do comprovativo"
-            className="w-full rounded-xl border border-border px-3.5 py-2.5 text-sm font-semibold outline-none transition focus:border-border focus:ring-4 focus:ring-ring"
+            className="w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm font-semibold text-foreground outline-none transition focus:border-border focus:ring-4 focus:ring-ring"
             disabled={submitting}
           />
         </div>
       ) : null}
 
-      {message ? (
-        <p className={`flex items-center gap-2 rounded-xl p-3 text-sm ${
-          message.type === "success" ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"
-        }`}>
-          {message.type === "success" ? <CheckCircle2 className="h-4 w-4" /> : null}
-          {message.text}
-        </p>
-      ) : null}
-
-      {recoverableMensalidadeId ? (
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => void recoverReceipt()}
-          className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-amber px-3 text-xs font-bold text-foreground hover:bg-amber/10 disabled:opacity-50"
-        >
-          <Printer className="h-4 w-4" />
-          Recuperar recibo sem repetir o pagamento
-        </button>
-      ) : null}
-
-      {paymentHistory.length > 0 ? (
-        <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 text-xs text-emerald-900">
-          <p className="mb-1 font-bold">Pagamentos nesta regularização</p>
-          {paymentHistory.map((item, index) => (
-            <div key={`${item.method}-${index}`} className="flex justify-between">
-              <span>{item.method}</span>
-              <strong>{money.format(item.amount)}</strong>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {recibos.length > 0 ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">
-          <p className="mb-2 font-bold">Comprovativos emitidos</p>
-          <div className="space-y-2">
-            {recibos.map((recibo) => (
-              <button
-                key={`${recibo.label}-${recibo.url}`}
-                type="button"
-                onClick={() => window.open(recibo.url, "_blank", "noopener,noreferrer")}
-                className="flex w-full items-center justify-between rounded-lg bg-card px-3 py-2 text-left font-semibold text-emerald-800 hover:bg-emerald-100"
-              >
-                <span className="truncate pr-2">{recibo.label}</span>
-                <span className="inline-flex shrink-0 items-center gap-1">
-                  <Printer className="h-3.5 w-3.5" /> Imprimir
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      <div className="space-y-2 border-t border-border pt-4">
-        <button
-          type="button"
-          onClick={() => void pay()}
-          disabled={!canSubmit}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 py-3 text-sm font-bold text-klasse-gold-900 transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-          {submitting
-            ? "A registar pagamento…"
-            : paymentCommitted
-              ? "Pagamento registado — não repetir"
-              : numericAmount >= total
-              ? `Liquidar saldo · ${money.format(total)}`
-              : `Registar pagamento · ${money.format(Number.isFinite(numericAmount) ? numericAmount : 0)}`}
-        </button>
-        {!canSubmit && !submitting && disabledReason ? (
-          <p className="text-center text-xs font-medium text-muted-foreground">{disabledReason}</p>
-        ) : null}
-      </div>
+      {aviso}
     </div>
+  );
+
+  const accoesResultado = resultado ? (
+    <div className="flex flex-wrap gap-2">
+      {resultado.saldo === "por_confirmar" ? (
+        <button
+          type="button"
+          onClick={() => void confirmarSaldo()}
+          className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-bold text-foreground hover:bg-muted"
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" /> Confirmar saldo
+        </button>
+      ) : null}
+      {podeContinuar ? (
+        <button
+          type="button"
+          onClick={() => {
+            limparResultado();
+            setAmount(String(total));
+          }}
+          className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl border border-border bg-card px-3 text-sm font-bold text-foreground hover:bg-muted"
+        >
+          Registar outro pagamento
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => onOpenChange(false)}
+        disabled={submitting}
+        className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl bg-klasse-gold px-3 text-sm font-bold text-klasse-gold-900 hover:brightness-95 disabled:opacity-50"
+      >
+        {embedded ? voltar : "Concluir"}
+      </button>
+    </div>
+  ) : null;
+
+  const accaoPagar = (
+    <>
+      <button
+        type="button"
+        onClick={() => void pay()}
+        disabled={!canSubmit}
+        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-klasse-gold px-4 text-sm font-bold text-klasse-gold-900 transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {submitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
+        {rotuloBotao}
+      </button>
+      {!canSubmit && !submitting && motivo ? (
+        <p className="mt-2 text-center text-xs font-medium text-muted-foreground">{motivo}</p>
+      ) : null}
+    </>
+  );
+
+  const panel = (
+    <>
+      {cabecalho}
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{corpoResultado ?? formulario}</div>
+      {/* No telemóvel, a confirmação passa para a barra fixa do balcão. */}
+      <div className={`shrink-0 border-t border-border px-5 py-4 ${barraMovel && !resultado ? "hidden lg:block" : ""}`}>
+        {accoesResultado ?? accaoPagar}
+      </div>
+    </>
   );
 
   if (embedded) {
     return (
-      <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <section
+        ref={painelRef}
+        id="payment-debt"
+        aria-label="Regularizar dívida"
+        className={`flex scroll-mt-24 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm ${COLUNA_PAGAMENTO_FIXA}`}
+      >
         {panel}
-      </div>
+        {barraMovel && !resultado ? createPortal(
+          <BalcaoBarraPagamento
+            rotulo="A pagar agora"
+            valor={money.format(Number.isFinite(numericAmount) ? numericAmount : 0)}
+            detalhe={submitting ? null : motivo ?? methods.find((item) => item.id === method)?.label}
+            acao={numericAmount >= total ? "Liquidar saldo" : "Registar"}
+            onAcao={() => void pay()}
+            disabled={!canSubmit}
+            aProcessar={submitting}
+          />,
+          barraMovel,
+        ) : null}
+        {barraMovel && resultado ? createPortal(
+          <BalcaoBarraPagamento
+            rotulo={resultado.estado === "settled" ? "Pagamento confirmado" : "Aguarda validação"}
+            valor={money.format(resultado.valor)}
+            detalhe={resultado.saldo === "a_confirmar"
+              ? "A confirmar o saldo…"
+              : resultado.saldo === "por_confirmar"
+                ? "Saldo por confirmar"
+                : total > 0 ? `Em atraso: ${money.format(total)}` : "Sem mensalidades em atraso"}
+          >
+            {recibos[0] ? (
+              <a
+                href={recibos[0].url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-xl border border-border px-4 text-sm font-bold text-foreground"
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" /> Abrir recibo
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => painelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                className="inline-flex min-h-12 shrink-0 items-center rounded-xl border border-border px-4 text-sm font-bold text-foreground"
+              >
+                Ver detalhe
+              </button>
+            )}
+          </BalcaoBarraPagamento>,
+          barraMovel,
+        ) : null}
+      </section>
     );
   }
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next); }}>
-      <DialogContent className="max-w-xl rounded-2xl">
+      <DialogContent className="flex max-h-[90dvh] max-w-xl flex-col gap-0 overflow-hidden rounded-2xl p-0">
         <DialogHeader>
           <DialogTitle className="sr-only">Regularizar mensalidades</DialogTitle>
           <DialogDescription className="sr-only">

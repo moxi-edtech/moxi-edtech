@@ -1,5 +1,7 @@
 import "server-only";
 
+import { taxColumns, type FiscalTaxClassification } from "./taxClassification";
+
 type TipoFluxoFinanceiro = "immediate_payment" | "deferred_payment";
 type PaymentMechanism = "NU" | "TB" | "CC" | "MB";
 type FiscalTipoDocumento = "FR" | "FT" | "RC";
@@ -11,6 +13,8 @@ const DESCONHECIDO = "Desconhecido";
 type AdapterItem = {
   descricao: string;
   valor: number;
+  /** Without it the document stays pending: a rate is never assumed. */
+  imposto?: FiscalTaxClassification;
 };
 
 type AdapterCliente = {
@@ -172,6 +176,7 @@ export async function emitirDocumentoFiscalViaAdapter(
     .map((item) => ({
       descricao: item.descricao.trim(),
       valor: sanitizeMoney(item.valor),
+      imposto: item.imposto,
     }))
     .filter((item) => item.descricao.length > 0 && item.valor > 0);
 
@@ -200,7 +205,7 @@ export async function emitirDocumentoFiscalViaAdapter(
       product_code: `SERV_INTEGRADO_${index + 1}`,
       quantidade: 1,
       preco_unit: item.valor,
-      taxa_iva: 14,
+      ...taxColumns(item.imposto),
     })),
     metadata: {
       origem_integracao: "financeiro_fiscal_adapter",

@@ -102,9 +102,9 @@ export const KLASSE_ROUTES: KlasseRoute[] = [
   },
   {
     key: "radar_financeiro",
-    title: "Radar Financeiro",
+    title: "Cobranças",
     module: "financeiro",
-    description: "Radar de inadimplência e identificação de propinas/mensalidades em atraso.",
+    description: "Alunos com propinas em atraso: avisar encarregados, registar contactos e receber.",
     roles: [
       "admin",
       "admin_escola",
@@ -116,7 +116,7 @@ export const KLASSE_ROUTES: KlasseRoute[] = [
       "diretoria",
     ],
     aliases: ["radar", "inadimplentes", "radar financeiro", "atrasos", "devedores", "cobrança", "propinas atrasadas"],
-    href: (schoolId) => `/escola/${schoolId}/financeiro/radar`,
+    href: (schoolId) => `/escola/${schoolId}/financeiro/cobrancas`,
   },
   {
     key: "pagamentos",

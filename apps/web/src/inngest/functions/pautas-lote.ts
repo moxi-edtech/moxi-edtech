@@ -6,12 +6,15 @@ import fs from "fs"
 import path from "path"
 import { tmpdir } from "os"
 import { finished } from "stream/promises"
+import { PassThrough } from "stream"
 import type { Database } from "~types/supabase"
 import { inngest } from "@/inngest/client"
 import { renderBoletimPdfBuffer, renderCertificadoPdfBuffer } from "@/lib/documentos/oficiaisBatchServer"
 import { renderListaNominalPdfBuffer } from "@/lib/documentos/listaNominalPdf"
 import { progressoLote, statusFinalLote, parcialLote } from "@/lib/documentos/rosterBatchPolicy"
 import { nominalExportFilename, type NominalOrder } from "@/lib/documentos/nominalExportOptions"
+
+import { pautaZipFilenames } from "@/lib/documentos/pauta-filename"
 
 type PautaLoteTipo = "trimestral" | "anual" | "boletim_trimestral" | "certificado" | "lista_nominal" | "attendance"
 
@@ -41,9 +44,12 @@ const getSupabaseAdmin = () => {
   return createClient<Database>(url, key)
 }
 
-export const pautasLote = inngest.createFunction(
-  { id: "pautas-lote", concurrency: [{ limit: 2 }, { limit: 1, key: "event.data.job_id" }], triggers: [{ event: "docs/pautas-lote.requested" }] },
-  async ({ event, step, runId }) => {
+type BatchStep = { run<T>(id:string, work:()=>Promise<T>):Promise<T> }
+type DirectBatch = { lease:string; createdAt:string }
+
+export async function executePautasLote({event,step,runId,direct}: {
+  event:{data:PautasLoteEventData}; step:BatchStep; runId:string; direct?:DirectBatch
+}) {
     const supabase = getSupabaseAdmin()
     const { job_id, escola_id, turma_ids, tipo, periodo_letivo_id } = event.data as PautasLoteEventData
 
@@ -95,6 +101,14 @@ export const pautasLote = inngest.createFunction(
       if (currentJob.escola_id !== escola_id || currentJob.tipo !== tipo) {
         throw new Error("Lote fora do âmbito autorizado")
       }
+      // The optional HTTP transport takes exclusive ownership before rendering.
+      // Older untouched environments retain the original Inngest contract.
+      if(tipo==="trimestral"){
+        const transport = await (supabase as any).rpc("pautas_lote_http_mode_v1",{p_job:job_id,p_school:escola_id})
+        if(transport.error && transport.error.code!=="PGRST202")throw new Error("DOCUMENT_BATCH_TRANSPORT")
+        if(direct && (transport.error||transport.data!==true))throw new Error("DOCUMENT_BATCH_TRANSPORT")
+        if(!direct && transport.data===true)return {ok:false,skipped:true}
+      }else if(direct)throw new Error("DOCUMENT_BATCH_TRANSPORT")
       const pedagogical=currentJob.idempotency_key?.startsWith("pedagogical-doc-v1:")===true
       if(!pedagogical)mayWriteFailure=true
       if(pedagogical){
@@ -142,7 +156,7 @@ export const pautasLote = inngest.createFunction(
         throw new Error("DOCUMENT_DISPATCH_INCOMPLETE")
       }
       const { data: schoolTurmas, error: scopeError } = await supabase
-        .from("turmas").select("id,nome,ano_letivo,session_id,ano_letivo_id").eq("escola_id", escola_id).in("id", turma_ids)
+        .from("turmas").select("id,nome,turma_codigo,turma_code,ano_letivo,session_id,ano_letivo_id").eq("escola_id", escola_id).in("id", turma_ids)
       if (scopeError || schoolTurmas?.length !== new Set(turma_ids).size) {
         throw new Error("Turmas fora da escola do lote")
       }
@@ -152,8 +166,10 @@ export const pautasLote = inngest.createFunction(
         throw new Error("Turmas fora do ano lectivo do lote")
       }
       if(pedagogical){
+        // The direct SQL increment attests the verifier that checks every
+        // item in this job. Avoid N redundant full-scope reads per request.
         if(!scopedYear)throw new Error("DOCUMENT_ACADEMIC_YEAR_REQUIRED")
-        if(!currentJob.cancel_requested_at)for(const turmaId of turma_ids)await verifyActorClass(turmaId)
+        if(!currentJob.cancel_requested_at)for(const turmaId of direct?turma_ids.slice(0,1):turma_ids)await verifyActorClass(turmaId)
         mayWriteFailure=true
       }
       scopeVerified = true
@@ -226,8 +242,14 @@ export const pautasLote = inngest.createFunction(
       const periodoNumero = periodoContext.numero
       const pautaPeriodoLetivoId = periodoContext.id
 
+      // A browser request processes at most one class. The SQL lease serializes
+      // requests and the canonical item claim fences ownership; other queued
+      // classes remain durable in the existing batch ledger.
+      const executionIds = direct
+        ? (registered??[]).filter(item=>item.status==="QUEUED").map(item=>item.turma_id).sort().slice(0,1)
+        : turma_ids
       const results = await Promise.all(
-        turma_ids.map((turmaId) =>
+        executionIds.map((turmaId) =>
           step.run(`turma-${turmaId}`, async () => {
             let pdfPath = ""
             let claimed = false
@@ -243,7 +265,7 @@ export const pautasLote = inngest.createFunction(
 
               let pdfBuffer: Buffer
               let filePrefix = "pauta"
-               let nominalRows: number | null = null
+               const nominalRows: { value: number | null } = {value:null}
               if ((tipo === "trimestral" || tipo === "anual") && !officialBatch) {
                 const { publishLegacyBatchPauta } = await import("@/lib/pedagogico/legacy-pauta-publication")
                 const legacy = await publishLegacyBatchPauta({supabase, escola_id, job_id, turmaId, pautaPeriodoLetivoId, periodoNumero, tipo, markedDocumentClient:markedActorClient})
@@ -270,7 +292,7 @@ export const pautasLote = inngest.createFunction(
                   includeAllStatus: event.data.include_all_status,
                   mode: event.data.mode,
                   order: event.data.order,
-                   onRowsCount: (count) => { nominalRows = count },
+                   onRowsCount: (count) => { nominalRows.value = count },
                 })
                 filePrefix = tipo
               } else if (tipo === "boletim_trimestral") {
@@ -295,7 +317,7 @@ export const pautasLote = inngest.createFunction(
               if (!await finishItem(turmaId, true, pdfPath, checksum, null)) {
                 return { turmaId, ok: false, skipped: true as const }
               }
-              return { turmaId, ok: true, pdfPath, checksum, nominalRows }
+              return { turmaId, ok: true, pdfPath, checksum, nominalRows: nominalRows.value }
             } catch (err) {
               // Another execution owns this exact item. Do not mark its
               // claim or the job failed; its owner will reconcile the ZIP.
@@ -366,6 +388,7 @@ export const pautasLote = inngest.createFunction(
         return { ok: false, processing: true }
       }
       const metrics = progressoLote(allItems)
+      if(direct)allItems.sort((a,b)=>a.turma_id.localeCompare(b.turma_id))
       const successItems = allItems.filter(
         item => item.status === "SUCCESS" && Boolean(item.pdf_path) && Boolean(item.checksum_sha256)
       ).map(item => ({
@@ -385,14 +408,29 @@ export const pautasLote = inngest.createFunction(
             .select("turma_id,pdf_path").eq("escola_id",escola_id).eq("tipo",tipo)
             .eq("periodo_letivo_id",pautaPeriodoLetivoId).eq("status","SUCCESS")
             .in("turma_id",group.map(item=>item.turmaId))
-          if(error||data?.length!==group.length) throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
+          if(error||!data) throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
           for(const row of data) officialPaths.set(row.turma_id,row.pdf_path)
         }
-        if(successItems.some(item=>!item.pdfPath.startsWith(escola_id+"/")||officialPaths.get(item.turmaId)!==item.pdfPath))
+        const unmatched=successItems.filter(item=>officialPaths.get(item.turmaId)!==item.pdfPath)
+        const partialPaths=new Map<string,string>()
+        if(tipo==="trimestral"&&unmatched.length){
+          const {data,error}=await (supabase as any).rpc("pauta_lote_partial_paths_v1",{p_school:escola_id,p_job:job_id})
+          if(error||!Array.isArray(data)||data.length>successItems.length)throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
+          for(const row of data){
+            if(partialPaths.has(row.turma_id))throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
+            partialPaths.set(row.turma_id,row.pdf_path)
+          }
+        }
+        if(successItems.some(item=>!item.pdfPath.startsWith(escola_id+"/")||(officialPaths.get(item.turmaId)!==item.pdfPath&&partialPaths.get(item.turmaId)!==item.pdfPath)))
           throw new Error("DOCUMENT_BATCH_ARTIFACT_SCOPE")
       }
 
       if (successItems.length === 0) {
+        if(direct){
+          const {data,error}=await (supabase as any).rpc("pautas_lote_http_finish_v1",{p_job:job_id,p_school:escola_id,p_lease:direct.lease,p_checksum:null})
+          if(error)throw error
+          return {ok:false,processing:data!==true}
+        }
         const { data: failed, error: emptyError } = await supabase.from("pautas_lote_jobs").update({
           status: "FAILED",
           error_message: "Nenhum ficheiro válido gerado",
@@ -405,45 +443,23 @@ export const pautasLote = inngest.createFunction(
         return { ok: false }
       }
 
-      const manifest = {
-        job_id,
-        escola_id,
-        documento_tipo: documentoTipo,
-        periodo_letivo_id: periodoContext.id,
-        generated_at: new Date().toISOString(),
-        total: allItems.length,
-        success_count: successItems.length,
-        failed_count: failedItems.length,
-        files: successItems.map(item => ({
-          turma_id: item.turmaId,
-          pdf_path: item.pdfPath,
-          checksum_sha256: item.checksum,
-        })),
-      }
-
-      const archive = archiver("zip", { zlib: { level: 9 } })
-      const tmpPath = path.join(tmpdir(), `pautas_${job_id}_${Date.now()}.zip`)
-      const output = fs.createWriteStream(tmpPath)
-      archive.on("warning", (err) => { if (err.code !== "ENOENT") throw err })
-      archive.on("error", (err) => { throw err })
-      archive.pipe(output)
-
       const turmaMap = new Map((schoolTurmas ?? []).map(turma => [turma.id, turma]))
       // Uma tentativa de reprocessamento pode incluir apenas turmas falhadas,
       // enquanto o ZIP inclui também as já concluídas. Recuperar os nomes
       // dessas turmas numa única consulta, limitada à escola do próprio job.
-      if (tipo === "lista_nominal") {
+      if (tipo === "lista_nominal" || tipo === "trimestral" || tipo === "anual") {
         const missingTurmaIds = successItems
           .map(item => item.turmaId)
           .filter(turmaId => !turmaMap.has(turmaId))
-        if (missingTurmaIds.length > 0) {
+        for (let offset = 0; offset < missingTurmaIds.length; offset += 200) {
+          const group = missingTurmaIds.slice(offset, offset + 200);
           const { data: previousTurmas, error: namesError } = await supabase
             .from("turmas")
-            .select("id,nome,ano_letivo,session_id,ano_letivo_id")
+            .select("id,nome,turma_codigo,turma_code,ano_letivo,session_id,ano_letivo_id")
             .eq("escola_id", escola_id)
-            .in("id", missingTurmaIds)
-          if (namesError || previousTurmas?.length !== missingTurmaIds.length) {
-            throw new Error("Não foi possível identificar todas as turmas do lote nominal")
+            .in("id", group)
+          if (namesError || previousTurmas?.length !== group.length) {
+            throw new Error("Não foi possível identificar todas as turmas do lote")
           }
           if (scopedYear && previousTurmas.some(turma =>
             turma.session_id !== scopedYear || turma.ano_letivo_id !== scopedYear)) {
@@ -452,26 +468,59 @@ export const pautasLote = inngest.createFunction(
           for (const turma of previousTurmas) turmaMap.set(turma.id, turma)
         }
       }
+      const namedPautas = tipo === "trimestral" || tipo === "anual"
+        ? pautaZipFilenames(successItems, turmaMap) : null;
+
+      const manifest = {
+        job_id,
+        escola_id,
+        documento_tipo: documentoTipo,
+        periodo_letivo_id: periodoContext.id,
+        generated_at: direct ? direct.createdAt : new Date().toISOString(),
+        total: allItems.length,
+        success_count: successItems.length,
+        failed_count: failedItems.length,
+        files: successItems.map(item => ({
+          turma_id: item.turmaId,
+          pdf_path: item.pdfPath,
+          checksum_sha256: item.checksum,
+          ...(namedPautas ? { filename: namedPautas.get(item.turmaId)! } : {}),
+        })),
+      }
+
+      const archive = archiver("zip", { zlib: { level: direct ? 3 : 9 } })
+      const tmpPath = path.join(tmpdir(), `pautas_${job_id}_${Date.now()}.zip`)
+      // Direct Cloudflare execution does not depend on a durable local file.
+      const output = direct ? new PassThrough() : fs.createWriteStream(tmpPath)
+      const compressed:Buffer[]=[]
+      let compressedBytes=0
+      if(direct)output.on("data",(chunk:Buffer)=>{compressedBytes+=chunk.length;compressed.push(Buffer.from(chunk))})
+      archive.on("warning", (err) => { if (err.code !== "ENOENT") throw err })
+      archive.on("error", (err) => { throw err })
+      archive.pipe(output)
+
+      let directInputBytes=0
       for (const [index, item] of successItems.entries()) {
         const { data, error } = await supabase.storage.from("pautas_oficiais_fechadas").download(item.pdfPath)
         if (error) throw new Error(error.message)
         const buffer = Buffer.from(await data.arrayBuffer())
+        if(direct){directInputBytes+=buffer.length;if(directInputBytes>32*1024*1024){archive.abort();output.destroy();throw new Error("DOCUMENT_BATCH_ZIP_SIZE")}}
         if (officialBatch && createHash("sha256").update(buffer).digest("hex") !== item.checksum)
           throw new Error("DOCUMENT_BATCH_ARTIFACT_CHECKSUM")
         const turma = turmaMap.get(item.turmaId)
         const ano = turma?.ano_letivo
         const filename = tipo === "lista_nominal"
           ? `${String(index + 1).padStart(2, "0")} - ${nominalExportFilename({ scope: "turma", turma: turma?.nome ?? "Turma", ano: ano ? `${ano}-${ano + 1}` : undefined, extension: "pdf" })}`
-          : item.pdfPath.split("/").slice(-2).join("_")
-        archive.append(buffer, { name: filename })
+          : namedPautas?.get(item.turmaId) ?? item.pdfPath.split("/").slice(-2).join("_")
+        archive.append(buffer, { name: filename, ...(direct?{date:new Date(direct.createdAt)}:{}) })
       }
 
-      archive.append(JSON.stringify(manifest, null, 2), { name: "manifest.json" })
+      archive.append(JSON.stringify(manifest, null, 2), { name: "manifest.json", ...(direct?{date:new Date(direct.createdAt)}:{}) })
       await archive.finalize()
       await finished(output)
 
-      const zipBuffer = await fs.promises.readFile(tmpPath)
-      await fs.promises.unlink(tmpPath).catch(() => null)
+      const zipBuffer = direct ? Buffer.concat(compressed,compressedBytes) : await fs.promises.readFile(tmpPath)
+      if(!direct)await fs.promises.unlink(tmpPath).catch(() => null)
       if (zipBuffer.length < 4 || zipBuffer.slice(0, 2).toString("ascii") !== "PK") {
         throw new Error("ZIP inválido gerado")
       }
@@ -479,9 +528,29 @@ export const pautasLote = inngest.createFunction(
       const zipChecksum = createHash("sha256").update(zipBuffer).digest("hex")
       // Revalidate after rendering/packing as well; a revoked actor cannot
       // publish the final protected artifact from an earlier successful step.
-      if(pedagogical)for(const turmaId of turma_ids)await verifyActorClass(turmaId)
+      if(pedagogical)for(const turmaId of direct?turma_ids.slice(0,1):turma_ids)await verifyActorClass(turmaId)
       const zipPath = `${escola_id}/${job_id}/documentos_oficiais_${tipo}.zip`
       const manifestPath = `${escola_id}/${job_id}/manifest.json`
+
+      if(direct){
+        // Fixed existing storage paths are immutable for this emergency
+        // transport; on an ambiguous upload compare exact bytes, never replace.
+        const bucket=supabase.storage.from("pautas_zip")
+        const writeImmutable=async(storagePath:string,data:Buffer,contentType:string)=>{
+          const result=await bucket.upload(storagePath,data,{upsert:false,contentType})
+          if(!result.error)return
+          const existing=await bucket.download(storagePath)
+          if(existing.error||!existing.data||!Buffer.from(await existing.data.arrayBuffer()).equals(data))
+            throw new Error("DOCUMENT_BATCH_ARTIFACT_CHECKSUM")
+        }
+        const {data:owns,error:ownershipError}=await (supabase as any).rpc("pautas_lote_http_owns_v1",{p_job:job_id,p_school:escola_id,p_run:runId})
+        if(ownershipError||owns!==true)return {ok:false,processing:true}
+        await writeImmutable(zipPath,zipBuffer,"application/zip")
+        await writeImmutable(manifestPath,Buffer.from(JSON.stringify(manifest)),"application/json")
+        const {data,error}=await (supabase as any).rpc("pautas_lote_http_finish_v1",{p_job:job_id,p_school:escola_id,p_lease:direct.lease,p_checksum:zipChecksum})
+        if(error)throw error
+        return {ok:data===true,processing:data!==true,parcial:failedItems.length>0}
+      }
 
       const { error: zipUploadError } = await supabase.storage.from("pautas_zip").upload(zipPath, zipBuffer, {
         upsert: true,
@@ -513,7 +582,7 @@ export const pautasLote = inngest.createFunction(
 
       return { ok: true, parcial: failedItems.length > 0 }
     } catch {
-      if (scopeVerified && mayWriteFailure) {
+      if (scopeVerified && mayWriteFailure && !direct) {
         if (await finishRequestedCancellation()) return { ok: false, cancelled: true }
         const { error: failError } = await supabase.from("pautas_lote_jobs").update({
           status: "FAILED", error_message: "Não foi possível concluir o lote",
@@ -522,7 +591,15 @@ export const pautasLote = inngest.createFunction(
       }
       throw new Error("Não foi possível concluir o lote")
     }
-  }
+}
+
+export const pautasLote = inngest.createFunction(
+  { id: "pautas-lote", concurrency: [{ limit: 2 }, { limit: 1, key: "event.data.job_id" }], triggers: [{ event: "docs/pautas-lote.requested" }] },
+  async ({event,step,runId}) => executePautasLote({
+    event:{data:event.data as PautasLoteEventData},
+    runId,
+    step:{run:async <T>(id:string,work:()=>Promise<T>)=>await step.run(id,work) as unknown as T},
+  })
 )
 
 // Do not include exception details, document contents, names, or secrets in logs.

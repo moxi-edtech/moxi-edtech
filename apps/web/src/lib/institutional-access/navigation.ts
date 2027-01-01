@@ -31,11 +31,10 @@ const rules: Readonly<Record<string, Capability>> = {
   "/secretaria/ponto-professores":"staff.attendance",
   "/financeiro/pagamentos":"finance.read", "/financeiro/recebimentos":"payments.validate",
   "/financeiro/cobrancas":"finance.read", "/financeiro/conciliacao":"finance.reconcile",
-  "/financeiro/fecho-diario":"finance.close", "/financeiro/configuracoes/precos":"finance.pricing",
+  "/financeiro/fecho-diario":"finance.close",
   "/financeiro/tabelas-mensalidade":"finance.pricing", "/financeiro/fiscal":"finance.fiscal",
   "/financeiro/relatorios":"reports.finance", "/financeiro/relatorios/mensal-escolar":"reports.finance",
-  "/financeiro/relatorios/propinas":"reports.finance", "/financeiro/relatorios/fluxo-caixa":"reports.finance",
-  "/financeiro/relatorios/pagamentos-status":"reports.finance", "/financeiro/relatorios/detalhados":"reports.finance",
+  "/financeiro/relatorios/detalhados":"reports.finance",
   "/admin/configuracoes":"school.settings",
 };
 const extras: Record<InstitutionalPortal, NavItem[]> = {

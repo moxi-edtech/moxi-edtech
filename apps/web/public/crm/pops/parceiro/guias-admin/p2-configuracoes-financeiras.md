@@ -1,14 +1,14 @@
-# POP-P2-01 - Politicas Financeiras de Cobranca (Admin)
+# POP-P2-01 - Descontos e atrasos (Admin)
 
-Versao: 1.1.0
-Data: 2026-06-28
+Versao: 1.2.0
+Data: 2026-12-31
 Modulo: Admin da Escola
 Perfil principal: admin_escola
 Tempo medio alvo: 10-20 minutos
 
-## 1. Objetivo
+## 1. Objectivo
 
-Padronizar a definicao e publicacao das politicas financeiras globais da escola (vencimento, multa, juros e bloqueio por inadimplencia).
+Definir a multa e os juros por atraso, o bloqueio do portal do aluno e o desconto para irmãos.
 
 ## 2. Quando usar
 
@@ -22,77 +22,83 @@ Padronizar a definicao e publicacao das politicas financeiras globais da escola 
 - Co-responsavel: Financeiro/Secretaria
 - Escalonamento: Suporte tecnico
 
-## 4. Pre-condicoes
+## 4. Pré-condições
 
-- Acesso a `Admin > Configuracoes > Financeiro`.
-- Escola correta selecionada.
-- Alinhamento interno sobre impacto de multas/juros/bloqueio.
+- Acesso a `Financeiro > Taxas e propinas > Descontos e atrasos`.
+- Escola correcta seleccionada.
+- Percentagens e regra de bloqueio aprovadas pela direcção.
 
-## 4.1 Estado fiel ao codigo
+## 4.1 Estado fiel ao código
 
-Validado contra `apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/financeiro/page.tsx`.
+- Validado contra `apps/web/src/components/financeiro/DescontosAtrasosClient.tsx`.
+- A secção fica em `Taxas e propinas`, ao lado de `Propinas e matrículas` e `Serviços e documentos`. Tem os blocos **Atrasos**, **Desconto para irmãos** e **Famílias**.
+- O dia de vencimento não se define aqui: fica em `Propinas e matrículas > Regras de cobrança`.
+- Os endereços antigos da configuração financeira abrem esta secção.
+- Mensagens ao guardar:
+   - Em curso: `A guardar…`
+   - Sucesso: `Descontos e atrasos guardados.`
+   - Erro: a mensagem devolvida pelo sistema ou `Erro ao guardar regras.`
 
-- A pagina usa o titulo `Financeiro · Políticas de Cobrança` e carrega via `GET /api/escola/{escola}/admin/configuracoes/financeiro` com `cache: no-store`.
-- Os blocos reais sao `Regras de Cobrança`, `Restrição Automática` e um card informativo `Mensalidades & Emolumentos`.
-- O salvamento chama `POST /api/escola/{escola}/admin/configuracoes/financeiro` e depois `POST /api/escola/{escola}/admin/setup/commit` com `Idempotency-Key`.
-- O toast de sincronizacao e `Aplicando regras financeiras...`; sucesso: `Política financeira atualizada.`; erro: `Erro ao salvar regras.`.
+## 5. Procedimento A - Abrir a configuração actual
 
-## 5. Procedimento A - Carregar configuracao atual
+1. Abrir **Financeiro > Taxas e propinas**.
+2. Escolher **Descontos e atrasos**.
+3. Esperar que os valores apareçam e revê-los antes de alterar.
 
-1. Abrir `Admin > Configuracoes > Financeiro`.
-2. Confirmar o titulo `Financeiro · Políticas de Cobrança`.
-3. Aguardar carregamento completo do formulario (sem estado `Carregando dados financeiros...`).
-4. Validar se os dados atuais foram carregados para revisao antes de alterar.
+## 6. Procedimento B - Multa, juros e desconto
 
-## 6. Procedimento B - Ajustar regras de cobranca
+1. No bloco **Atrasos**, indicar:
+   - `Multa por atraso`: percentagem geral da escola, cobrada uma vez.
+   - `Juros por dia`: percentagem somada em cada dia de atraso.
+2. No bloco **Desconto para irmãos**, indicar a percentagem para:
+   - `2 filhos`
+   - `3 ou mais filhos`
+3. Confirmar que os valores estão de acordo com o contrato da escola.
 
-1. No bloco `Regras de Cobrança`, definir:
-- `Dia de Vencimento Padrão` (opcoes disponiveis: 1, 5, 10, 15, 20, 25, 30)
-- `Multa por Atraso (%)`
-- `Juros Diários (Mora)` com passo decimal
-2. Rever coerencia entre multa e juros antes de salvar.
+## 7. Procedimento C - Bloqueio e famílias
 
-## 7. Procedimento C - Definir politica de inadimplencia
+1. Para restringir o acesso, marcar `Bloquear o portal do aluno após 30 dias de atraso` e avisar a secretaria.
+2. No bloco **Famílias**, clicar em **Associar aluno**. Só os irmãos associados recebem o desconto.
+3. Pesquisar pelo nome do aluno, ou pelo nome ou telefone do encarregado, e seleccionar o aluno.
+4. Escolher uma família existente ou `Nova família`. Se aparecerem possíveis irmãos, conferir o parentesco antes de os incluir.
+5. Marcar a confirmação e clicar em **Associar**.
+6. Para retirar um aluno, clicar em **Remover** e confirmar. O desconto é recalculado.
 
-1. No bloco `Restrição Automática`, decidir o toggle de `bloquear inadimplentes`.
-2. Quando ativado, validar internamente a regra operacional aplicada ao portal do aluno apos 30 dias de atraso.
-3. Confirmar alinhamento com contrato/politica da escola antes da publicacao.
+## 8. Procedimento D - Guardar
 
-## 8. Procedimento D - Salvar e publicar
-
-1. Acionar `Salvar` no shell de configuracao.
-2. Aguardar o estado de sincronizacao (`Aplicando regras financeiras...`).
-3. Confirmar mensagem final de sucesso `Política financeira atualizada.`
-4. Atualizar a pagina e validar persistencia dos valores.
+1. Rever o quadro `O que muda ao guardar`.
+2. Se a mudança aumentar encargos ou restringir o acesso, marcar a confirmação.
+3. Clicar em **Guardar** e esperar por `Descontos e atrasos guardados.`
+4. Reabrir a secção e confirmar que os valores ficaram.
 
 ## 9. Resultado esperado
 
-- Regras financeiras atualizadas e persistidas.
-- Politica de inadimplencia no estado esperado (ativa/inativa).
-- Configuracao publicada sem erro.
+- Multa, juros, bloqueio e descontos guardados.
+- Irmãos associados à família certa.
+- Pagamentos já registados sem alteração. As propinas por pagar podem ser recalculadas.
 
-## 10. Erros comuns e correcao
+## 10. Erros comuns e correcção
 
-| Erro observado | Causa provavel | Correcao imediata | Escalar quando |
+| Erro observado | Causa provável | Correcção imediata | Escalar quando |
 |---|---|---|---|
-| `Erro ao salvar regras.` | Falha na API ou no commit de setup | Repetir salvamento e validar conectividade | Erro recorrente apos novas tentativas |
-| Endpoint financeiro indisponivel | Rota retornou indisponibilidade | Recarregar pagina e tentar novamente | Endpoint continuar indisponivel |
-| Valores voltam ao padrao apos refresh | Publicacao nao concluida | Salvar novamente e confirmar sucesso final | Persistencia continuar falhando |
+| `Erro ao guardar regras.` | Falha ao gravar ou ao concluir a configuração | Repetir e verificar a ligação | O erro repetir |
+| O botão **Guardar** não fica disponível | Nada mudou, um valor não é válido ou falta a confirmação | Rever os valores e marcar a confirmação | Continuar indisponível com tudo preenchido |
+| Os valores não carregam | Serviço indisponível | Clicar em `Tentar novamente` | O erro continuar |
 
-## 11. Evidencias obrigatorias
+## 11. Evidências obrigatórias
 
-- Captura final dos campos financeiros salvos.
-- Captura do estado do toggle de inadimplencia.
-- Registo interno de data/hora e operador.
+- Captura das percentagens guardadas.
+- Captura da opção de bloqueio do portal.
+- Registo da data, hora e operador.
 
-## 12. Referencia tecnica (fiel ao codigo)
+## 12. Referência técnica (fiel ao código)
 
-- Carregamento: `GET /api/escola/{escola}/admin/configuracoes/financeiro` (`cache: no-store`)
-- Gravacao: `POST /api/escola/{escola}/admin/configuracoes/financeiro`
-- Publicacao setup: `POST /api/escola/{escola}/admin/setup/commit` com `Idempotency-Key`
+- Ler: `GET /api/escola/{escola}/admin/configuracoes/financeiro` (`cache: no-store`)
+- Guardar: `POST /api/escola/{escola}/admin/configuracoes/financeiro`
+- Concluir: `POST /api/escola/{escola}/admin/setup/commit` com `Idempotency-Key`
+- Famílias: `/api/escola/{escola}/admin/financeiro/agregados-familiares`
 
-## 13. Revisao e versao
+## 13. Revisão e versão
 
-- Ultima revisao: 2026-06-28
-- Proxima revisao: 2026-07-12
-- Mudancas desta versao: marcado como validado contra codigo e documentados blocos/toasts/endpoints reais.
+- Última revisão: 2026-12-31
+- Mudanças desta versão: a página separada de políticas foi eliminada; a configuração passou para Taxas e propinas.

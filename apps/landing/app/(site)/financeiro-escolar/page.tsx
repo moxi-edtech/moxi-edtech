@@ -1,57 +1,28 @@
-import type { Metadata } from 'next'
+import { pageMetadata } from '../../data/seo'
+import { FISCAL_PRICE_LABEL } from '../../data/fiscal-offer'
+import { FeaturePage, FeatureText } from '../../components/landing/FeaturePage'
 
-export const metadata: Metadata = {
-  title: 'Financeiro Escolar com Previsibilidade',
-  description:
-    'Financeiro escolar com propinas organizadas, previsibilidade de entrada e menos ruído operacional.',
-  alternates: {
-    canonical: 'https://klasse.ao/financeiro-escolar',
-  },
-}
+export const metadata = pageMetadata('/financeiro-escolar')
 
 export default function FinanceiroEscolarPage() {
   return (
-    <section className="seo-page">
-      <div className="container">
-        <div className="seo-header">
-          <div className="sec-eyebrow">Financeiro</div>
-          <h1 className="sec-title">Financeiro escolar com disciplina e previsibilidade.</h1>
-          <p className="sec-sub">
-            Gestão de propinas conectada ao fluxo académico para reduzir ruído e melhorar a cobrança.
-          </p>
-          <div className="seo-actions">
-            <a className="btn-p" href="/#contacto">
-              Pedir demo
-            </a>
-            <a className="btn-s" href="/login">
-              Aceder ao sistema
-            </a>
-          </div>
-        </div>
-
-        <div className="seo-block">
-          <h2 className="seo-title">O que resolve</h2>
-          <p className="seo-text">
-            O financeiro ganha previsibilidade com cobranças organizadas, reconciliação simples e visibilidade por
-            turma e período.
-          </p>
-        </div>
-
-        <div className="seo-grid">
-          <div className="seo-card">
-            <h3 className="seo-card-title">Cobrança com base real</h3>
-            <p className="seo-card-text">Dados claros de pagamentos e atrasos sem ruído operacional.</p>
-          </div>
-          <div className="seo-card">
-            <h3 className="seo-card-title">Reconciliação simples</h3>
-            <p className="seo-card-text">Menos esforço para fechar o mês e mais rastreio do caixa.</p>
-          </div>
-          <div className="seo-card">
-            <h3 className="seo-card-title">Visão por período</h3>
-            <p className="seo-card-text">Controle financeiro alinhado à realidade da sua escola.</p>
-          </div>
-        </div>
-      </div>
-    </section>
+    <FeaturePage
+      scene="fecho-caixa"
+      title="Gestão financeira escolar em Angola"
+      lead={<><strong>O operador declara primeiro. O sistema confere depois.</strong>Cada recebimento fica ligado ao aluno, e as diferenças de caixa aparecem no próprio dia.</>}
+      actions={<><a className="btn-p" href="/demonstracao">Pedir demonstração</a><a className="btn-s" href="/#precos">Conhecer os planos</a></>}
+      rowsTitle="Saiba o que entrou e o que falta entrar"
+      rows={[
+        { title: 'Fecho de caixa', text: 'O operador declara o valor de cada meio de pagamento. Só depois vê o valor do sistema e a diferença.' },
+        { title: 'Gestão de propinas', href: '/gestao-de-propinas', text: 'Acompanhe mensalidades, pagamentos e pendências de cada aluno.' },
+        { title: 'Recebimentos e conciliação', text: 'Organize os recebimentos e confira os movimentos bancários com menos trabalho manual.' },
+        { title: 'Visão da direcção', text: 'Consulte as receitas e os valores em atraso por aluno, turma e período.' },
+        { title: 'Facturação electrónica', href: '/facturacao-electronica-escolas', text: <>Módulo opcional, por {FISCAL_PRICE_LABEL}/mês. Disponibilidade sob consulta.</> },
+      ]}
+    >
+      <FeatureText title="As finanças ligadas à vida da escola">
+        <p>A gestão financeira faz parte de um <a href="/sistema-de-gestao-escolar">sistema de gestão escolar</a> que liga matrículas, turmas e avaliações aos processos financeiros da escola.</p>
+      </FeatureText>
+    </FeaturePage>
   )
 }

@@ -1,0 +1,63 @@
+import React from "react";
+import { createRoot } from "react-dom/client";
+import BalcaoPageClient from "../src/app/secretaria/balcao/BalcaoPageClient";
+import { BalcaoWorkspace } from "../src/components/secretaria/BalcaoWorkspace";
+import { BuscaBalcaoRapido } from "../src/components/secretaria/BuscaBalcaoRapido";
+import { FinanceiroDashboard } from "../src/components/financeiro/FinanceiroDashboard";
+import { FinanceiroModais } from "../src/components/financeiro/FinanceiroModais";
+import { PropinasPorMes } from "../src/components/financeiro/PropinasPorMes";
+import { setSetupStateAuthScope } from "../src/lib/setupStateClient";
+import type { PainelFinanceiro } from "../src/lib/financeiro/painel";
+import CarteiraCobrancasClient from "../src/app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient";
+import { ConciliacaoBancaria } from "../src/components/financeiro/ConciliacaoBancaria";
+import { FeedbackProvider } from "../src/components/feedback/FeedbackSystem";
+import "./fixture.css";
+import "../src/app/globals.css";
+
+/**
+ * Componentes reais dos balcões. Toda a rede é simulada pelo teste
+ * scripts/visual/balcao-pagamentos.mjs; nenhum pagamento sai do browser.
+ */
+const escolaId = "00000000-0000-4000-8000-000000000402";
+const aluno = { id: "00000000-0000-4000-8000-000000000401", label: "Aluno Sintético" };
+const superficie = new URLSearchParams(window.location.search).get("superficie") ?? "secretaria-modal";
+
+// O preçário só lê com uma sessão identificada, como no portal.
+setSetupStateAuthScope("fixture-actor", false, "fixture-actor");
+
+const painel = {
+  ano: { id: "00000000-0000-4000-8000-000000000026", ano: 2026, activo: true }, estado: null,
+  caixaDia: { total: 45000, quantidade: 2 }, porValidar: 1, porConciliar: 0, recebidoMes: 1250000, previstoMes: 900000,
+  divida: { total: 380000, alunos: 9 }, pagamentos: [], devedores: [], avisos: [],
+} satisfies PainelFinanceiro;
+
+const superficies: Record<string, () => React.ReactNode> = {
+  // Balcão da Secretaria, sob a barra superior fixa do portal.
+  "secretaria-pagina": () => <>
+    <header className="sticky top-0 z-30 h-16 border-b border-border bg-background" />
+    <BalcaoPageClient escolaId={escolaId} escolaParam="escola-de-testes" userScope="fixture-actor" />
+  </>,
+  "secretaria-modal": () => <BalcaoWorkspace open userScope="fixture-actor" escolaId={escolaId} aluno={aluno} actionId="payment" onClose={() => { document.title = "balcão fechado"; }} />,
+  "admissoes": () => <BalcaoWorkspace open userScope="fixture-actor" escolaId={escolaId} aluno={aluno} actionId="admissions" onClose={() => { document.title = "balcão fechado"; }} />,
+  "nova-matricula": () => <BalcaoWorkspace open userScope="fixture-actor" escolaId={escolaId} aluno={aluno} actionId="enrollment" onClose={() => { document.title = "balcão fechado"; }} />,
+  // Entradas que ainda não fornecem identidade (dashboard e busca rápida).
+  "sem-identidade": () => <BalcaoWorkspace open escolaId={escolaId} aluno={aluno} actionId="payment" onClose={() => {}} />,
+  // Pesquisa do painel do Financeiro e o balcão que ela abre.
+  "financeiro": () => <section className="m-4 min-h-96 rounded-xl border border-border bg-card p-5 shadow-sm">
+    <h2 className="mb-4 text-base font-semibold text-foreground">Receber pagamento</h2>
+    <BuscaBalcaoRapido inline area="financeiro" userScope="fixture-actor" escolaId={escolaId} initialAction="payment" />
+  </section>,
+  // O painel inteiro, para provar o que cada cartão abre.
+  "painel": () => <FinanceiroModais escolaId={escolaId} anoLetivoId="00000000-0000-4000-8000-000000000026" podeGerirPrecos={new URLSearchParams(window.location.search).has("precos")} alunoAberto={null} extrato={null}>
+    <main className="space-y-6 p-6"><FinanceiroDashboard escolaId={escolaId} userId="fixture-actor" painel={painel} /></main>
+  </FinanceiroModais>,
+  "propinas-mes": () => <main className="p-6"><PropinasPorMes escolaId={escolaId} /></main>,
+  "cobrancas": () => <main className="p-6"><CarteiraCobrancasClient schoolId={escolaId} /></main>,
+  "conciliacao": () => <main className="p-6"><ConciliacaoBancaria /></main>,
+  "pedagogico": () => <BalcaoWorkspace open academicOnly userScope="fixture-actor" escolaId={escolaId} aluno={aluno} onClose={() => {}} />,
+  "direccao": () => <BalcaoWorkspace open academicOnly variant="page" userScope="fixture-actor" escolaId={escolaId} aluno={aluno} />,
+};
+
+createRoot(document.getElementById("root")!).render(
+  <FeedbackProvider>{superficies[superficie]?.() ?? "Superfície desconhecida"}</FeedbackProvider>,
+);

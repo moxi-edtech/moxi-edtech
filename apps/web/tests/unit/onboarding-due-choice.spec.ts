@@ -267,15 +267,12 @@ test("dead price clients are absent and the old route stays a redirect", () => {
     "src/components/financeiro/TabelasMensalidadeClient.tsx",
     "src/app/escola/[id]/(portal)/financeiro/configuracoes/precos/PrecosClient.tsx",
     "src/app/escola/[id]/(portal)/financeiro/configuracoes/precos/usePrecosLogic.ts",
+    "src/app/escola/[id]/(portal)/financeiro/configuracoes/precos/page.tsx",
   ]) {
     assert.equal(existsSync(path), false, path);
   }
-  const route = read(
-    "app/escola/[id]/(portal)/financeiro/configuracoes/precos/page.tsx",
-  );
-  assert.match(route, /redirect\(/);
-  assert.match(route, /financeiro\/tabelas-mensalidade/);
-  assert.doesNotMatch(route, /(?<!Propinas)PrecosClient|usePrecosLogic/);
+  const config = readFileSync("next.config.ts", "utf8");
+  assert.match(config, /source: "\/escola\/:id\/financeiro\/configuracoes\/precos", destination: "\/escola\/:id\/financeiro\/tabelas-mensalidade"/);
 });
 
 test("reviewed CAS snapshot cannot be substituted or cross-context",()=>{

@@ -45,8 +45,8 @@ test("ramo de comunicação (avisos)", () => {
   });
 });
 
-test("ramo financeiro, incluindo a distinção do radar", () => {
-  assert.deepEqual(deriveWidgetContext(path("/financeiro/radar")), {
+test("ramo financeiro, incluindo a distinção de Cobranças", () => {
+  assert.deepEqual(deriveWidgetContext(path("/financeiro/cobrancas")), {
     module: "financeiro",
     page: "radar",
     entityType: "invoice",

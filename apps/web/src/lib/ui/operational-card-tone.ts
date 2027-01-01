@@ -11,7 +11,8 @@ export function operationalCardTone({
 }
 
 export const operationalCardIconClasses = {
-  normal: "bg-emerald/10 text-emerald dark:text-emerald-300",
-  attention: "bg-amber/15 text-amber-700 dark:text-amber-300",
+  normal: "bg-klasse-green/10 text-klasse-green dark:text-klasse-green-300",
+  attention: "bg-klasse-gold/15 text-klasse-gold-700 dark:text-klasse-gold-300",
+  critical: "bg-destructive/5 text-destructive",
   neutral: "bg-muted text-muted-foreground",
 } as const;

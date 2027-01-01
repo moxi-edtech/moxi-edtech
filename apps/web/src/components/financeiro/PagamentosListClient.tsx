@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchJsonWithOffline } from "@/lib/offline/fetch";
+import { formatKwanza } from "@/lib/formatters";
 import { OfflineBanner } from "@/components/system/OfflineBanner";
 import { useConfirm, useToast } from "@/components/feedback/FeedbackSystem";
-import { Banknote, CalendarDays, ReceiptText, RotateCcw, UserRound } from "lucide-react";
+import { CalendarDays, ReceiptText, RotateCcw, UserRound } from "lucide-react";
 
 type Pagamento = {
   id: string;
@@ -21,7 +21,8 @@ type Pagamento = {
   created_at: string | null;
 };
 
-type ApiResponse = { ok: boolean; items: Pagamento[]; error?: string };
+type TotalMes = { total: number; quantidade: number };
+type ApiResponse = { ok: boolean; items: Pagamento[]; mes?: TotalMes; error?: string };
 
 const moneyAOA = new Intl.NumberFormat("pt-AO", {
   style: "currency",
@@ -40,6 +41,8 @@ const methodLabels: Record<string, string> = {
   multicaixa: "Multicaixa",
   kwik: "Kwik",
   kiwk: "Kwik",
+  legacy: "Importado",
+  nao_informado: "Não informado",
 };
 
 const statusLabels: Record<string, string> = {
@@ -62,14 +65,12 @@ function paymentReference(payment: Pagamento) {
   return payment.referencia || "Pagamento avulso";
 }
 
-export function PagamentosListClient({ escolaId }: { escolaId: string }) {
-  const searchParams = useSearchParams();
-  const q = searchParams?.get("q") || "";
-  const days = searchParams?.get("days") || "30";
+export function PagamentosListClient({ escolaId, q, days, metodo = "", tipo = "" }: { escolaId: string; q: string; days: string; metodo?: string; tipo?: string }) {
   const confirm = useConfirm();
   const { success, error: toastError } = useToast();
 
   const [items, setItems] = useState<Pagamento[]>([]);
+  const [mes, setMes] = useState<TotalMes | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [revertingId, setRevertingId] = useState<string | null>(null);
@@ -87,6 +88,8 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
     setItems([]);
     try {
       const params = new URLSearchParams({ q, days, escola_id: escolaId });
+      if (metodo) params.set("metodo", metodo);
+      if (tipo) params.set("tipo", tipo);
       const cacheKey = `financeiro:pagamentos:${params.toString()}`;
       const { data, fromCache, updatedAt } = await fetchJsonWithOffline<ApiResponse>(
         `/api/financeiro/pagamentos?${params.toString()}`,
@@ -96,6 +99,7 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
       if (!data?.ok) throw new Error(data?.error || "Falha ao carregar pagamentos");
       if (currentRequest !== requestSequence.current) return;
       setItems(Array.isArray(data.items) ? data.items : []);
+      setMes(data.mes ?? null);
       setOfflineMeta({ fromCache, updatedAt });
     } catch (e) {
       if (currentRequest !== requestSequence.current) return;
@@ -105,23 +109,12 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
     } finally {
       if (currentRequest === requestSequence.current) setLoading(false);
     }
-  }, [days, escolaId, q]);
+  }, [days, escolaId, metodo, q, tipo]);
 
   useEffect(() => {
     void load();
     return () => { requestSequence.current += 1; };
   }, [load]);
-
-  const totalReceived = useMemo(
-    () =>
-      items.reduce((sum, payment) => {
-        const status = String(payment.status || "").toLowerCase();
-        return ["settled", "concluido", "pago"].includes(status)
-          ? sum + Number(payment.valor_pago || 0)
-          : sum;
-      }, 0),
-    [items]
-  );
 
   const handleReverter = async (pagamento: Pagamento) => {
     const motivo = await confirm({
@@ -155,7 +148,7 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
         throw new Error(json?.error || "Não foi possível reverter o pagamento.");
       }
 
-      success("Pagamento revertido", "A mensalidade foi recalculada e a reversão ficou auditada.");
+      success("Pagamento revertido", "A propina voltou a ficar por pagar.");
       await load();
     } catch (e) {
       toastError("Erro", e instanceof Error ? e.message : "Não foi possível reverter o pagamento.");
@@ -170,7 +163,7 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
 
   if (error) {
     return (
-      <div className="rounded border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300 px-3 py-2 text-sm text-red-700">
+      <div className="rounded border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
         {error}
       </div>
     );
@@ -179,32 +172,21 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
   return (
     <div className="space-y-5">
       <OfflineBanner fromCache={offlineMeta.fromCache} updatedAt={offlineMeta.updatedAt} />
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-4 dark:border-emerald-800/50 dark:bg-emerald-950/25">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
-            <Banknote className="h-4 w-4" /> Recebido nos registos apresentados
-          </div>
-          <p className="mt-2 text-2xl font-bold text-foreground">{moneyAOA.format(totalReceived)}</p>
-          <p className="text-xs text-muted-foreground">Somatório parcial dos resultados devolvidos (máximo de 50). Não é o total do período.</p>
-        </div>
-        <div className="rounded-xl border border-border bg-muted/70 p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-foreground/80">
-            <ReceiptText className="h-4 w-4" /> Pagamentos apresentados
-          </div>
-          <p className="mt-2 text-2xl font-bold text-foreground">{items.length}</p>
-          <p className="text-xs text-muted-foreground">Até 50 registos por consulta; não corresponde necessariamente ao total da escola.</p>
-        </div>
-      </div>
+      {mes && !q && (
+        <p className="flex items-baseline gap-3">
+          <strong className="text-2xl font-semibold tabular-nums text-foreground">{formatKwanza(mes.total)}</strong>
+          <span className="text-sm text-muted-foreground">{mes.quantidade.toLocaleString("pt-AO")} {mes.quantidade === 1 ? "pagamento" : "pagamentos"}</span>
+        </p>
+      )}
 
       {items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center">
           <ReceiptText className="mx-auto h-8 w-8 text-muted-foreground" />
           <p className="mt-3 text-sm font-semibold text-foreground">Nenhum pagamento encontrado</p>
-          <p className="mt-1 text-xs text-muted-foreground">Altere o período ou limpe a pesquisa.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Altere os filtros ou limpe a pesquisa.</p>
         </div>
       ) : (
-        <div className="divide-y divide-border rounded-xl border border-border">
+        <div className="divide-y divide-border rounded-xl border border-border bg-card">
           {items.map((payment) => {
             const status = String(payment.status ?? "").toLowerCase();
             const canReverter = ["settled", "concluido", "pago"].includes(status);
@@ -241,10 +223,10 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
                   <span
                     className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
                       canReverter
-                        ? "bg-emerald-50 text-emerald-700"
+                        ? "bg-klasse-green-50 text-klasse-green-700"
                         : status.includes("revert")
                           ? "bg-muted text-foreground/80"
-                          : "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                          : "bg-klasse-gold-50 text-klasse-gold-700 dark:bg-klasse-gold-950/40 dark:text-klasse-gold-300"
                     }`}
                   >
                     {statusLabel}
@@ -269,7 +251,7 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
                       type="button"
                       onClick={() => handleReverter(payment)}
                       disabled={revertingId === payment.id}
-                      className="inline-flex items-center gap-2 rounded-lg border border-rose-200 bg-card px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      className="inline-flex items-center gap-2 rounded-lg border border-destructive/30 bg-card px-3 py-2 text-xs font-semibold text-destructive hover:bg-destructive/5 disabled:opacity-50"
                       title="Reverter este pagamento"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
@@ -280,6 +262,7 @@ export function PagamentosListClient({ escolaId }: { escolaId: string }) {
               </article>
             );
           })}
+          {items.length >= 50 && <p className="px-4 py-3 text-center text-xs text-muted-foreground">Últimos 50 pagamentos. Pesquise para encontrar outros.</p>}
         </div>
       )}
     </div>

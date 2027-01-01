@@ -488,7 +488,7 @@ export default function AppShell({
         }
 
         const badges: Record<string, string> = {};
-        if (json.cobrancasPendentes > 0) badges["/financeiro/radar"] = String(Math.min(json.cobrancasPendentes, 99));
+        if (json.cobrancasPendentes > 0) badges["/financeiro/cobrancas"] = String(Math.min(json.cobrancasPendentes, 99));
 
         setFinanceBadges(badges);
       } catch {

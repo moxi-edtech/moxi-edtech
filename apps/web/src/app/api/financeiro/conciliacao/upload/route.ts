@@ -4,11 +4,14 @@ import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { requireRoleInSchool } from '@/lib/authz';
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles';
-import { chavesDosMovimentos, lerExtracto } from '@/lib/financeiro/extracto-bancario';
+import { lerExtracto } from '@/lib/financeiro/extracto-bancario';
 import crypto from 'crypto'; // Node.js crypto module
 import type { Database } from '~types/supabase';
 
-type FinanceiroTransacaoInsert = Database["public"]["Tables"]["financeiro_transacoes_importadas"]["Insert"];
+type Argumentos = Database["public"]["Functions"]["importar_extracto_bancario"]["Args"];
+type Resultado =
+  | { ok: true; importados: number; repetidos: number; import_id?: string }
+  | { ok: false; estado: string; duvidas: unknown[] };
 const MAX_UPLOAD_SIZE_BYTES = 12 * 1024 * 1024; // 12MB
 // O tipo enviado pelo browser varia (CSV chega muitas vezes como Excel ou vazio).
 const TIPOS: Record<string, string> = {
@@ -74,104 +77,49 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'O ficheiro não tem movimentos com data e valor.' }, { status: 422 });
     }
 
-    const importId = crypto.randomUUID();
-    const filePath = `${escolaId}/${importId}.${extensao}`;
+    let decisao: Argumentos['p_decisao'] = null;
+    try {
+      decisao = JSON.parse(String(formData.get('decisao') ?? 'null'));
+    } catch {
+      return NextResponse.json({ error: 'Não foi possível ler as escolhas. Tente de novo.' }, { status: 400 });
+    }
 
-    // 1. Salvar o arquivo original no Storage
-    const { error: storageError } = await supabase.storage
-      .from('conciliacao-extratos') // Nome do bucket
-      .upload(filePath, fileBuffer, {
-        contentType: TIPOS[extensao],
+    // O nome guardado vem do conteúdo: o mesmo ficheiro nunca fica duplicado.
+    const sha256 = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+    const filePath = `${escolaId}/${sha256}.${extensao}`;
+    const importar = async (gravar: boolean) => {
+      const { data, error } = await supabase.rpc('importar_extracto_bancario', {
+        p_escola_id: escolaId,
+        p_ficheiro: { sha256, nome: file.name, caminho: filePath, tamanho_kb: Math.round(file.size / 1024), banco, conta },
+        p_movimentos: extracto.movimentos as unknown as Argumentos['p_movimentos'],
+        p_decisao: decisao,
+        p_gravar: gravar,
       });
+      if (error) throw error;
+      return data as Resultado;
+    };
+    const porConfirmar = (r: Extract<Resultado, { ok: false }>) =>
+      NextResponse.json({ error: 'Há movimentos por confirmar.', estado: r.estado, duvidas: r.duvidas }, { status: 409 });
+    const concluido = (r: Extract<Resultado, { ok: true }>) =>
+      NextResponse.json({ ok: true, importId: r.import_id, importados: r.importados, repetidos: r.repetidos, linhasNaoLidas: extracto.linhasNaoLidas });
 
-    if (storageError) {
+    // Comparar antes de guardar o ficheiro: sem resposta da escola, nada fica gravado.
+    const previsto = await importar(false);
+    if (!previsto.ok) return porConfirmar(previsto);
+    // Com resposta da escola, grava mesmo sem novos: não se volta a perguntar.
+    if (previsto.importados === 0 && !decisao) return concluido(previsto);
+
+    const { error: storageError } = await supabase.storage
+      .from('conciliacao-extratos')
+      .upload(filePath, fileBuffer, { contentType: TIPOS[extensao] });
+    if (storageError && (storageError as { statusCode?: string }).statusCode !== '409') {
       console.error('Erro ao salvar arquivo no Storage:', storageError);
       return NextResponse.json({ error: 'Não foi possível guardar o ficheiro. Tente de novo.' }, { status: 500 });
     }
 
-    // 2. Criar registro de controle do upload
-    const { data: uploadRecord, error: uploadRecordError } = await supabase
-      .from('conciliacao_uploads')
-      .insert({
-        id: importId,
-        escola_id: escolaId,
-        file_name: file.name,
-        file_path: filePath,
-        file_size_kb: Math.round(file.size / 1024),
-        banco: banco,
-        conta: conta,
-        status: 'pending_parsing',
-        uploaded_by: user.id,
-      })
-      .select('id')
-      .single();
-
-    if (uploadRecordError) {
-      console.error('Erro ao criar registro de upload:', uploadRecordError);
-      return NextResponse.json({ error: 'Não foi possível importar o extracto. Tente de novo.' }, { status: 500 });
-    }
-    
-    // 3. Auditoria do Upload
-    // Note: This could also be a DB trigger on the `conciliacao_uploads` table
-    const { error: auditError } = await supabase.from('audit_logs').insert({
-        escola_id: escolaId,
-        actor_id: user.id,
-        action: 'CONCILIACAO_EXTRATO_UPLOAD',
-        entity: 'conciliacao_uploads',
-        entity_id: importId,
-        portal: 'financeiro',
-        details: { filename: file.name, size: file.size, banco, conta },
-    });
-
-    if (auditError) {
-      console.warn('Falha ao criar log de auditoria para upload de extrato:', auditError);
-    }
-
-    const chaves = chavesDosMovimentos(extracto.movimentos, banco, conta);
-    const linhas: FinanceiroTransacaoInsert[] = extracto.movimentos.map((m, i) => ({
-      escola_id: escolaId,
-      import_id: importId,
-      chave_movimento: chaves[i],
-      data: m.data,
-      descricao: m.descricao,
-      referencia: m.referencia,
-      valor: m.valor,
-      tipo: m.tipo,
-      banco,
-      conta,
-      status: 'pendente',
-      match_confianca: 0,
-      raw_data: m.original as FinanceiroTransacaoInsert['raw_data'],
-    }));
-
-    // Movimentos já importados são ignorados pela base de dados.
-    let importados = 0;
-    let insertError: { message: string } | null = null;
-    for (let i = 0; i < linhas.length && !insertError; i += 500) {
-      const { data, error } = await supabase
-        .from('financeiro_transacoes_importadas')
-        .upsert(linhas.slice(i, i + 500), { onConflict: 'escola_id,chave_movimento', ignoreDuplicates: true })
-        .select('id');
-      insertError = error;
-      importados += data?.length ?? 0;
-    }
-
-    if (insertError) {
-      await supabase.from('conciliacao_uploads').update({ status: 'error', error_details: insertError.message }).eq('id', importId);
-      console.error('Erro ao inserir transações no banco de dados:', insertError);
-      throw insertError;
-    }
-
-    // Atualiza o status do upload para 'parsed'
-    await supabase.from('conciliacao_uploads').update({ status: 'parsed', processed_at: new Date().toISOString() }).eq('id', importId);
-
-    return NextResponse.json({
-      ok: true,
-      importId,
-      importados,
-      repetidos: linhas.length - importados,
-      linhasNaoLidas: extracto.linhasNaoLidas,
-    });
+    // A base volta a comparar e grava tudo ou nada.
+    const gravado = await importar(true);
+    return gravado.ok ? concluido(gravado) : porConfirmar(gravado);
   } catch (e: unknown) {
     console.error('Erro no upload de extrato:', e);
     return NextResponse.json({ error: 'Não foi possível importar o extracto. Tente de novo.' }, { status: 500 });

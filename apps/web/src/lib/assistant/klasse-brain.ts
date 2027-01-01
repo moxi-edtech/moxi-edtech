@@ -48,7 +48,7 @@ export const FAST_PATH_PATTERNS = [
   {
     keywords: ["inadimplentes", "atraso", "radar", "devedores", "propinas em atraso", "como vejo inadimplentes", "cobrança"],
     routeKey: "radar_financeiro",
-    answer: "Para identificar alunos inadimplentes e analisar cobranças pendentes, consulte o **Radar Financeiro** em **Financeiro > Radar**.",
+    answer: "Para identificar alunos inadimplentes e analisar cobranças pendentes, abra **Financeiro > Cobranças**.",
   },
   {
     keywords: ["abrir whatsapp", "central whatsapp", "waha", "conectar whatsapp", "mensagem whatsapp", "inbox whatsapp"],

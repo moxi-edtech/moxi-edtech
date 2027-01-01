@@ -9,7 +9,7 @@ import { isSuperAdminRole } from "@/lib/auth/requireSuperAdminAccess";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import type { DBWithRPC } from "@/types/supabase-augment";
 import { createServiceRoleClient } from "@moxi/tenant-sdk";
-import { exactCount, parseSchools, sumCounts } from "@/lib/super-admin/global-metrics";
+import { deferDashboardRead, exactCount, parseSchools, sumCounts } from "@/lib/super-admin/global-metrics";
 
 export const dynamic = "force-dynamic";
 
@@ -39,13 +39,13 @@ async function loadDashboardSnapshot() {
   // Other readers keep their existing explicit authorization boundary.
   const counts = () => createServiceRoleClient();
   const results = await Promise.allSettled([
-    Promise.resolve().then(() => counts().from("escolas").select("id", { count: "exact", head: true }).eq("status", "ativa")),
-    Promise.resolve().then(() => counts().from("profiles").select("user_id", { count: "exact", head: true }).is("deleted_at", null)),
-    supabase.rpc("admin_get_escola_health_metrics"),
-    counts().from("audit_logs").select("id, created_at, action, entity, escola_id, escolas(nome)")
-      .eq("command_center_source", "server_operation").order("created_at", { ascending: false }).limit(8),
-    supabase.rpc("klasse_admin_active_users", { p_limit: 0, p_offset: 0, p_search: "" }),
-    readOutboxSummary(),
+    deferDashboardRead(() => counts().from("escolas").select("id", { count: "exact", head: true }).eq("status", "ativa")),
+    deferDashboardRead(() => counts().from("profiles").select("user_id", { count: "exact", head: true }).is("deleted_at", null)),
+    deferDashboardRead(() => supabase.rpc("admin_get_escola_health_metrics")),
+    deferDashboardRead(() => counts().from("audit_logs").select("id, created_at, action, entity, escola_id, escolas(nome)")
+      .eq("command_center_source", "server_operation").order("created_at", { ascending: false }).limit(8)),
+    deferDashboardRead(() => supabase.rpc("klasse_admin_active_users", { p_limit: 0, p_offset: 0, p_search: "" })),
+    deferDashboardRead(readOutboxSummary),
   ] as const);
 
   return { results, now: Date.now() };

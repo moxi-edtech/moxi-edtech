@@ -183,7 +183,7 @@ export async function answerFinanceDebtByClass(params: {
   if (turmasError) {
     return createTurmaResolutionResponse({
       diagnosis: "Não foi possível consultar as turmas neste momento.",
-      recommendation: "Tente novamente dentro de instantes ou abra o Radar Financeiro.",
+      recommendation: "Tente novamente dentro de instantes ou abra Financeiro > Cobranças.",
     });
   }
 
@@ -236,7 +236,7 @@ export async function answerFinanceDebtByClass(params: {
   if (radarError) {
     return createTurmaResolutionResponse({
       diagnosis: `Não foi possível consultar a inadimplência da turma **${matchingTurma.nome}** neste momento.`,
-      recommendation: "Tente novamente dentro de instantes ou abra o Radar Financeiro.",
+      recommendation: "Tente novamente dentro de instantes ou abra Financeiro > Cobranças.",
       evidence: [{ label: "Turma", value: matchingTurma.nome }],
     });
   }
@@ -280,7 +280,7 @@ export async function answerFinanceDebtByClass(params: {
         ? "Não há risco financeiro vencido identificado nesta turma neste momento."
         : "A dívida vencida desta turma exige acompanhamento para reduzir o risco de acumulação e perda de receita.",
       recommendation: students.length === 0
-        ? "Manter a monitorização no Radar Financeiro."
+        ? "Manter a monitorização em Financeiro > Cobranças."
         : "Rever a lista de devedores e preparar uma cobrança segmentada para aprovação humana.",
       evidence: [
         { label: "Turma", value: matchingTurma.nome },

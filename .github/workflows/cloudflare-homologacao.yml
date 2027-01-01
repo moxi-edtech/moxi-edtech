@@ -1,5 +1,12 @@
 name: Cloudflare Homologação
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cloudflare-homologacao.yml'
+      - 'scripts/ci/cloudflare_homologacao.py'
+      - 'scripts/ci/cloudflare_stage_cli.py'
+      - 'scripts/ci/test_cloudflare_homologacao_diagnostics.py'
   workflow_dispatch:
     inputs:
       pull_request:
@@ -34,17 +41,55 @@ on:
         description: "Aceitar só a falha do replay histórico (apenas homologação)"
         type: boolean
         default: false
+      confirm_api_origin_qa:
+        description: "Confirmar exclusivamente o aviso API-origin de Auth QA nos candidatos #999/#985 exactos e versões QA verificadas"
+        type: boolean
+        default: false
+      expected_qa_app_version:
+        description: "ID da versão activa App QA após remover a chave de serviço temporariamente"
+        type: string
+        required: false
 permissions:
   contents: read
   pull-requests: read
   actions: read
   checks: read
 concurrency:
-  group: cloudflare-homologacao
+  group: ${{ github.event_name == 'pull_request' && format('cloudflare-stage-tooling-{0}', github.event.pull_request.number) || 'cloudflare-homologacao' }}
   cancel-in-progress: false
 jobs:
+  unprivileged-tooling-contract:
+    if: github.event_name == 'pull_request' && github.repository == 'moxi-edtech/moxi-edtech' && github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'fix/qa-stage-api-origin-exact-confirmation' || github.head_ref == 'fix/qa-api-origin-fiscal-985')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.head_ref == 'fix/qa-api-origin-fiscal-985' && 52978196825 || 52949677658 }}
+          name: ${{ github.head_ref == 'fix/qa-api-origin-fiscal-985' && 'stage-release-23c4c7962a61a4c013539edc028605016de9c8ff' || 'stage-release-a1c417cfdf75711906fa3cc035923211b53d5032' }}
+          path: stage-download
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Install pinned CLI and validate read-only tooling contract
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          python3 -m unittest discover -s scripts/ci -p 'test_cloudflare_homologacao.py'
+          python3 scripts/ci/cloudflare_homologacao.py tooling-contract stage-download/stage-release.tar.gz
   build:
-    if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -117,7 +162,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   deploy:
-    if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech'
     needs: build
     outputs:
       app_version: ${{ steps.activate.outputs.app_version }}
@@ -132,6 +177,8 @@ jobs:
       STAGE_PR: ${{ inputs.pull_request }}
       STAGE_ACCEPT_REPLAY_FAILURE: ${{ inputs.accept_replay_failure }}
       STAGE_PERIMETER_ONLY: ${{ inputs.perimeter_only }}
+      STAGE_CONFIRM_API_ORIGIN_QA: ${{ inputs.confirm_api_origin_qa }}
+      STAGE_EXPECTED_QA_APP_VERSION: ${{ inputs.expected_qa_app_version }}
       CLOUDFLARE_ACCOUNT_ID: 0af60d45b087ac9bda2bcbc3485d9ebf
       STAGE_CF_TOKEN_ID: ${{ vars.KLASSE_HOMOLOGACAO_CF_TOKEN_ID }}
     steps:
@@ -156,6 +203,8 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Validate and extract exact staging artifact
         run: python3 scripts/ci/cloudflare_homologacao.py unpack stage-download/stage-release.tar.gz
+      - name: Verify exact pinned prebuilt CLI without deployment credentials
+        run: python3 scripts/ci/cloudflare_homologacao.py tooling-preflight
       - name: Activate only existing staging Workers and roll back on failed smoke
         id: activate
         env:
@@ -165,7 +214,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/cloudflare_homologacao.py deploy
   authenticated-qa:
-    if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech' && inputs.authenticated_qa
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech' && inputs.authenticated_qa
     needs: deploy
     environment: cloudflare-homologacao-qa
     runs-on: ubuntu-24.04
@@ -207,7 +256,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   lifecycle-qa:
-    if: github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech' && inputs.lifecycle_qa && inputs.authenticated_qa && inputs.pull_request == '789'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'moxi-edtech/moxi-edtech' && inputs.lifecycle_qa && inputs.authenticated_qa && inputs.pull_request == '789'
     needs: [deploy, authenticated-qa]
     environment: cloudflare-homologacao-qa
     runs-on: ubuntu-24.04

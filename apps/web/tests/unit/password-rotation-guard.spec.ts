@@ -230,3 +230,242 @@ test("email template and local Auth provider use the same recovery policy", () =
   assert.match(templates.templates.recovery.html, /link mais recente/);
   assert.match(templates.templates.recovery.html, /#token_hash=\{\{ \.TokenHash \}\}/);
 });
+
+test("central rotation uses the actual K12 handoff and creates an App-scoped session before recovery", async (t) => {
+  const { buildPasswordRotationHandoffUrl, createSessionHandoffPayload } = await import("../../../auth/lib/sessionHandoff");
+  const { GET } = await import("../../src/app/api/auth/handoff/route");
+  const { decodeSessionHandoffPayload } = await import("../../src/lib/auth/sessionHandoff");
+  const { resolveSharedCookieOptions } = await import("../../../../packages/auth-middleware/src/index");
+  const app = "https://klasse-app-homologacao.fornet069.workers.dev";
+  const auth = "https://klasse-auth-homologacao.fornet069.workers.dev";
+  const project = "hjmcxqchhqrjxdwrootk";
+  const fixedTestSecret = "local-integration-only-not-a-real-secret";
+  t.mock.method(console, "info", () => {});
+  const original = { ...process.env };
+  try {
+    process.env.KLASSE_SESSION_HANDOFF_SECRET = fixedTestSecret;
+    process.env.SUPABASE_URL = "https://" + project + ".supabase.co";
+    // Model two different host-bound cookies, not a shared parent domain.
+    process.env.KLASSE_COOKIE_DOMAIN = new URL(app).hostname;
+    process.env.KLASSE_AUTH_COOKIE_DOMAIN = new URL(app).hostname;
+    const authCookie = resolveSharedCookieOptions({ nodeEnv: "production", browserHostname: new URL(auth).hostname, domainEnv: new URL(auth).hostname, isHttps: true });
+    assert.equal(authCookie.domain, new URL(auth).hostname);
+    assert.notEqual(authCookie.domain, new URL(app).hostname);
+    const token = "header." + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 600 })).toString("base64url") + ".signature";
+    const refreshToken = "test-refresh-not-real";
+    const target = buildPasswordRotationHandoffUrl({ productBase: app, recoveryPath: "/reset-password", accessToken: token, refreshToken });
+    assert.ok(target);
+    const handoff = new URL(target);
+    assert.equal(handoff.origin, app);
+    assert.equal(handoff.pathname, "/api/auth/handoff");
+    const payload = decodeSessionHandoffPayload(handoff.searchParams.get("payload")!);
+    assert.equal(payload?.destination, app + "/reset-password");
+    assert.equal(payload?.access_token, token);
+    assert.equal(payload?.refresh_token, refreshToken);
+    // Invoke the actual App API handler with a browser request containing
+    // no shared Auth cookie. The encrypted handoff, not the test harness,
+    // must install the new App session.
+    const response = await GET(new Request(target));
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get("location"), app + "/reset-password");
+    const setCookies = response.headers.getSetCookie();
+    const storageKey = "sb-" + project + "-auth-token";
+    const installed = setCookies.find(c => c.startsWith(storageKey + "=base64-"));
+    assert.ok(installed);
+    assert.match(installed, /;\s*Domain=klasse-app-homologacao\.fornet069\.workers\.dev/i);
+    assert.doesNotMatch(installed, /klasse-auth-homologacao/);
+    const value = installed.split(";")[0].slice(storageKey.length + 1);
+    const session = JSON.parse(Buffer.from(decodeURIComponent(value).slice("base64-".length), "base64url").toString());
+    assert.equal(session.access_token, token);
+    assert.equal(session.refresh_token, refreshToken);
+    // The mandatory recovery path remains the only destination even if
+    // a caller requested student grades, another origin or a query.
+    for (const recoveryPath of ["/escola/qa/aluno", "/reset-password?redirect=/notas", "https://other.invalid/reset-password", "//other.invalid/reset-password"]) {
+      assert.equal(buildPasswordRotationHandoffUrl({ productBase: app, recoveryPath, accessToken: token, refreshToken }), null);
+    }
+    assert.equal(buildPasswordRotationHandoffUrl({ productBase: app, recoveryPath: "/reset-password", refreshToken }), null);
+    assert.equal(buildPasswordRotationHandoffUrl({ productBase: app, recoveryPath: "/reset-password", accessToken: token }), null);
+    assert.equal(isPasswordRotationExemptPath("/api/auth/handoff"), true);
+    assert.equal(isPasswordRotationExemptPath("/reset-password"), true);
+    assert.equal(isPasswordRotationExemptPath("/api/aluno/notas"), false);
+    assert.equal(passwordRotationBlocked({ ...clear, required: true, generation: "g" }), true);
+    // Ordinary same-product handoff retains its exact authorized return
+    // URL. The rotation branch does not rewrite this contract.
+    const normal = new URL("/api/auth/handoff", app);
+    const returnTo = app + "/pauta/o-test/notas?periodo=T1";
+    normal.searchParams.set("payload", createSessionHandoffPayload({ accessToken: token, refreshToken, destination: returnTo }));
+    const normalResponse = await GET(new Request(normal));
+    assert.equal(normalResponse.headers.get("location"), returnTo);
+    const wrongOrigin = new URL("/api/auth/handoff", auth);
+    wrongOrigin.searchParams.set("payload", handoff.searchParams.get("payload")!);
+    const rejected = await GET(new Request(wrongOrigin));
+    assert.notEqual(rejected.headers.get("location"), app + "/reset-password");
+    assert.ok(!rejected.headers.getSetCookie().some(c => c.startsWith(storageKey + "=base64-")));
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in original)) delete process.env[key];
+    Object.assign(process.env, original);
+  }
+});
+
+test("central redirect follows live rotation handoff before any tenant selection; stale sessions logout", () => {
+  const page = readFileSync(new URL("../../../auth/app/redirect/page.tsx", import.meta.url), "utf8");
+  const stale = page.indexOf("if (rotation.session_stale) redirect(buildLogoutRecoveryUrl(loginSuffix))");
+  const required = page.indexOf("if (rotation.required) {", stale);
+  const handoff = page.indexOf("const recoveryHandoff = buildPasswordRotationHandoffUrl", required);
+  const redirect = page.indexOf("redirect(recoveryHandoff)", handoff);
+  const tenants = page.indexOf("const tenants = await getUserTenants(user.id)", redirect);
+  assert.ok(stale >= 0 && stale < required && required < handoff && handoff < redirect && redirect < tenants);
+  assert.ok(page.includes("if (!recoveryHandoff) redirect(buildLogoutRecoveryUrl(loginSuffix))"));
+});
+
+/**
+ * Small conservative browser-cookie model keyed by name, canonical domain and
+ * path. Host-only and explicit same-host Domain entries collide here; the
+ * final canonical Set-Cookie must survive regardless of that implementation
+ * distinction. Process headers in response order and honour Max-Age=0.
+ */
+function applyHandoffCookies(jar: Map<string, string>, headers: string[], hostname: string) {
+  for (const header of headers) {
+    const [pair, ...attrs] = header.split(";");
+    const split = pair.indexOf("=");
+    const name = pair.slice(0, split).trim();
+    const value = pair.slice(split + 1);
+    const attr = Object.fromEntries(attrs.map(part => {
+      const [key, ...rest] = part.trim().split("=");
+      return [key.toLowerCase(), rest.join("=")];
+    }));
+    const domain = (attr.domain || hostname).toLowerCase().replace(/^\./, "");
+    if (hostname !== domain && !hostname.endsWith("." + domain)) continue;
+    const key = [name, domain, attr.path || "/"].join("|");
+    if (attr["max-age"] === "0") jar.delete(key);
+    else jar.set(key, decodeURIComponent(value));
+  }
+}
+
+test("handoff clears obsolete cookies first; live single- and multi-chunk sessions survive host-only and Domain scopes", async (t) => {
+  const { createSessionHandoffPayload } = await import("../../../auth/lib/sessionHandoff");
+  const { GET } = await import("../../src/app/api/auth/handoff/route");
+  const stage = "https://klasse-app-homologacao.fornet069.workers.dev";
+  const production = "https://app.klasse.ao";
+  const storageKey = "sb-hjmcxqchhqrjxdwrootk-auth-token";
+  const before = { ...process.env };
+  t.mock.method(console, "info", () => {});
+  try {
+    process.env.KLASSE_SESSION_HANDOFF_SECRET = "local-cookie-order-test-only";
+    process.env.SUPABASE_URL = "https://hjmcxqchhqrjxdwrootk.supabase.co";
+    for (const scenario of [
+      { app: stage, domain: undefined, nodeEnv: "test" },
+      { app: stage, domain: new URL(stage).hostname, nodeEnv: "production" },
+      { app: production, domain: ".klasse.ao", nodeEnv: "production" },
+    ]) {
+      // NODE_ENV can be readonly in TypeScript's Next ambient declaration.
+      Object.assign(process.env, { NODE_ENV: scenario.nodeEnv });
+      delete process.env.KLASSE_COOKIE_DOMAIN;
+      delete process.env.KLASSE_AUTH_COOKIE_DOMAIN;
+      if (scenario.domain) process.env.KLASSE_COOKIE_DOMAIN = scenario.domain;
+      const host = new URL(scenario.app).hostname;
+      const canonicalDomain = (scenario.domain || host).replace(/^\./, "");
+      for (const multi of [false, true]) {
+        const token = "header." + Buffer.from(JSON.stringify({
+          exp: Math.floor(Date.now() / 1000) + 600,
+          ...(multi ? { pad: "x".repeat(6000) } : {}),
+        })).toString("base64url") + ".signature";
+        const refreshToken = "synthetic-cookie-order-refresh";
+        const handoff = new URL("/api/auth/handoff", scenario.app);
+        handoff.searchParams.set("payload", createSessionHandoffPayload({
+          accessToken: token, refreshToken, destination: scenario.app + "/reset-password",
+        }));
+        // Seed old unchunked and chunked session cookies at both applicable
+        // host and shared scopes, exactly as a browser would send by name.
+        const staleNames = [storageKey, ...Array.from({ length: 5 }, (_, i) => storageKey + "." + i)];
+        const jar = new Map<string, string>();
+        for (const name of staleNames) {
+          for (const domain of new Set([host, canonicalDomain])) {
+            jar.set([name, domain, "/"].join("|"), "stale");
+          }
+        }
+        jar.set(["other-preference", host, "/"].join("|"), "keep");
+        const response = await GET(new Request(handoff, {
+          headers: { Cookie: staleNames.map(name => name + "=stale").join("; ") },
+        }));
+        assert.equal(response.headers.get("location"), scenario.app + "/reset-password");
+        const headers = response.headers.getSetCookie();
+        assert.ok(headers.length > 0);
+        applyHandoffCookies(jar, headers, host);
+        const active = [...jar.entries()].filter(([key]) => key.startsWith(storageKey));
+        assert.ok(active.length > 0); // regression: old single host-only write was erased
+        assert.ok(active.every(([key]) => key.split("|")[1] === canonicalDomain));
+        assert.ok(active.every(([, value]) => value !== "stale"));
+        assert.equal(jar.get(["other-preference", host, "/"].join("|")), "keep");
+        if (multi) {
+          assert.ok(active.length > 1);
+          assert.deepEqual(active.map(([key]) => key.split("|")[0]).sort(), Array.from({ length: active.length }, (_, i) => storageKey + "." + i).sort());
+        } else {
+          assert.deepEqual(active.map(([key]) => key.split("|")[0]), [storageKey]);
+        }
+        const sessionValue = (multi ? active.sort(([a], [b]) => Number(a.split("|")[0].split(".").at(-1)) - Number(b.split("|")[0].split(".").at(-1))) : active).map(([, value]) => value).join("");
+        assert.ok(sessionValue.startsWith("base64-"));
+        const session = JSON.parse(Buffer.from(sessionValue.slice(7), "base64url").toString());
+        assert.equal(session.access_token, token);
+        assert.equal(session.refresh_token, refreshToken);
+      }
+    }
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    Object.assign(process.env, before);
+  }
+});
+
+test("global profiles without a tenant transfer the session to the actual QA App handler", async (t) => {
+  const { buildGlobalAdminSessionHandoffUrl } = await import("../../../auth/lib/sessionHandoff");
+  const { GET } = await import("../../src/app/api/auth/handoff/route");
+  const { decodeSessionHandoffPayload } = await import("../../src/lib/auth/sessionHandoff");
+  const app = "https://klasse-app-homologacao.fornet069.workers.dev";
+  const auth = "https://klasse-auth-homologacao.fornet069.workers.dev";
+  const project = "hjmcxqchhqrjxdwrootk";
+  const before = { ...process.env };
+  t.mock.method(console, "info", () => {});
+  try {
+    process.env.KLASSE_SESSION_HANDOFF_SECRET = "synthetic-global-admin-handoff-test";
+    process.env.SUPABASE_URL = "https://" + project + ".supabase.co";
+    process.env.KLASSE_COOKIE_DOMAIN = new URL(app).hostname;
+    process.env.KLASSE_AUTH_COOKIE_DOMAIN = new URL(app).hostname;
+    const accessToken = "header." + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now()/1000) + 600 })).toString("base64url") + ".signature";
+    const refreshToken = "synthetic-global-admin-refresh";
+    const destination = app + "/super-admin/cobrancas?tab=fiscal";
+    const params = { productBase: app, destination, accessToken, refreshToken };
+    const url = buildGlobalAdminSessionHandoffUrl(params);
+    assert.ok(url);
+    const handoff = new URL(url);
+    assert.equal(handoff.origin, app);
+    assert.equal(handoff.pathname, "/api/auth/handoff");
+    const payload = decodeSessionHandoffPayload(handoff.searchParams.get("payload")!);
+    assert.equal(payload?.destination, destination);
+    assert.equal(payload?.access_token, accessToken);
+    assert.equal(payload?.refresh_token, refreshToken);
+    const response = await GET(new Request(url));
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get("location"), destination);
+    const installed = response.headers.getSetCookie().find(c => c.startsWith("sb-" + project + "-auth-token=base64-"));
+    assert.ok(installed);
+    assert.match(installed, /;\s*Domain=klasse-app-homologacao\.fornet069\.workers\.dev/i);
+    assert.doesNotMatch(installed, /klasse-auth-homologacao/);
+    assert.ok(buildGlobalAdminSessionHandoffUrl({...params,destination:app+"/super-admin"}));
+    for (const target of [auth+"/super-admin", "https://other.invalid/super-admin", app+"/escola/qa/aluno", app+"/super-administrator", "//other.invalid/super-admin", app.replace("https://","https://user:pw@")+"/super-admin"]) {
+      assert.equal(buildGlobalAdminSessionHandoffUrl({...params,destination:target}),null);
+    }
+    assert.equal(buildGlobalAdminSessionHandoffUrl({...params,accessToken:undefined}),null);
+    assert.equal(buildGlobalAdminSessionHandoffUrl({...params,refreshToken:undefined}),null);
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    Object.assign(process.env,before);
+  }
+});
+test("global redirect does not skip App handoff when membership list is empty", () => {
+  const page = readFileSync(new URL("../../../auth/app/redirect/page.tsx", import.meta.url), "utf8");
+  const branch = page.slice(page.indexOf("if (tenants.length === 0 && globalRole)"),page.indexOf("if (tenants.length === 0) {",page.indexOf("if (tenants.length === 0 && globalRole)")));
+  assert.match(branch,/buildGlobalAdminSessionHandoffUrl\(\{[\s\S]*?accessToken: session\?\.access_token,[\s\S]*?refreshToken: session\?\.refresh_token/);
+  assert.match(branch,/if \(!globalHandoff\) redirect\(buildLogoutRecoveryUrl\(loginSuffix\)\)/);
+  assert.match(branch,/redirect\(globalHandoff\)/);
+  assert.doesNotMatch(branch,/redirect\(destination\)/);
+});

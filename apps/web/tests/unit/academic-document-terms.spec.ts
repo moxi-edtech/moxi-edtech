@@ -79,6 +79,9 @@ test('document pending counts only the selected trimester end to end', () => {
   const client=readFileSync(new URL('../../src/components/secretaria/DocumentosOficiaisBatchClient.tsx',import.meta.url),'utf8')
   assert.match(client,/trimestreSelecionado/)
   assert.match(client,/params\.set\("trimestre", String\(trimestreSelecionado\)\)/)
+  assert.match(client,/needsPeriod && periodScope === currentPeriodScope/)
+  assert.match(client,/if \(needsPeriod && !trimestreSelecionado\) \{[\s\S]*?setTurmas\(\[\]\)[\s\S]*?return;[\s\S]*?fetch\(/)
+  assert.match(client,/useEffect\(\(\) => \{ if \(!downloadsOnly\) void loadPeriodos\(\); \}, \[downloadsOnly, loadPeriodos\]\)/)
   for(const route of ['turmas/route.ts','turmas/[id]/pendencias/route.ts']){
     const src=readFileSync(new URL('../../src/app/api/secretaria/documentos-oficiais/'+route,import.meta.url),'utf8')
     assert.match(src,/term: trimestre/)

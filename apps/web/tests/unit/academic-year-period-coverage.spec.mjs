@@ -32,16 +32,13 @@ test("legacy timetable version GET cannot create a draft in an archived or plann
   assert.match(route, /"HISTORICAL_READ"/);
 });
 
-for (const type of ["resumo", "propinas"]) {
-  test("financial " + type + " rejects unknown and conflicting years without using the civil year", () => {
-    const route = src("app/api/financeiro/relatorios/" + type + "/route.ts");
-    assert.match(route, /ACADEMIC_YEAR_NOT_FOUND/);
-    assert.match(route, /CROSS_YEAR_FILTER_MISMATCH/);
-    assert.match(route, /ACADEMIC_YEAR_INVALID/);
-    assert.match(route, /const anoLetivo = anoScope\.ano/);
-    assert.doesNotMatch(route, /anoScope\?\.ano \?\? new Date\(\)\.getFullYear\(\)/);
-  });
-}
+test("propinas por mês rejects unknown years instead of using the civil year", () => {
+  const route = src("app/api/financeiro/relatorios/propinas-mes/route.ts");
+  assert.match(route, /resolveAcademicYearScope\(supabase, \{/);
+  assert.match(route, /requestedAcademicYearId: searchParams\.get\("ano_letivo_id"\)/);
+  assert.match(route, /error instanceof AcademicYearContextError/);
+  assert.doesNotMatch(route, /getFullYear\(\)/);
+});
 
 test("professor and secretariat year-specific period readers retain canonical validation", () => {
   const professor = src("app/api/professor/periodos/route.ts");

@@ -148,7 +148,6 @@ export const sidebarConfig: SidebarConfig = {
       icon: "Wallet",
       children: [
         { href: "/escola/[escolaId]/operacoes/financeiro", label: "Visão geral" },
-        { href: "/escola/[escolaId]/operacoes/radar", label: "Radar de inadimplência" },
         { href: "/escola/[escolaId]/operacoes/financeiro/recebimentos", label: "Recebimentos" },
         { href: "/escola/[escolaId]/operacoes/financeiro/conciliacao", label: "Conciliação bancária" },
         { href: "/escola/[escolaId]/operacoes/financeiro/cobrancas", label: "Cobranças" },
@@ -187,8 +186,7 @@ export const sidebarConfig: SidebarConfig = {
       children: [
         { href: "/escola/[escolaId]/operacoes/relatorios", label: "Auditoria" },
         { href: "/escola/[escolaId]/operacoes/relatorios/mapa-aproveitamento", label: "Mapa de Aproveitamento" },
-        { href: "/escola/[escolaId]/operacoes/relatorios/mensal-escolar", label: "Mensal Escolar" },
-        { href: "/escola/[escolaId]/operacoes/relatorios/propinas", label: "Propinas" },
+        { href: "/escola/[escolaId]/operacoes/relatorios/mensal-escolar", label: "Propinas por mês" },
       ],
     },
     {
@@ -216,7 +214,6 @@ export const sidebarConfig: SidebarConfig = {
         { href: academicWorkspaceHref("[escolaId]", "calendario"), label: configLabel("calendario") },
         { href: academicWorkspaceHref("[escolaId]", "avaliacao"), label: configLabel("avaliacao") },
         { href: "/escola/[escolaId]/operacoes/configuracoes/turmas", label: "Turmas e currículo" },
-        { href: "/escola/[escolaId]/operacoes/configuracoes/financeiro", label: "Políticas financeiras" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/assinatura", label: "Assinatura Klasse" },
         { href: "/escola/[escolaId]/operacoes/configuracoes/comunicacao", label: "Comunicação" },
         { href: academicWorkspaceHref("[escolaId]", "fluxos"), label: configLabel("fluxos") },
@@ -318,7 +315,7 @@ export const sidebarConfig: SidebarConfig = {
       ],
     },
     { section: "Académico", href: "/escola/[escolaId]/secretaria/calendario", label: "Calendário", icon: "CalendarDays" },
-    { section: "Financeiro", href: "/escola/[escolaId]/secretaria/propinas", label: "Propinas", icon: "Wallet", activePrefixes: ["/escola/[escolaId]/secretaria/radar", "/escola/[escolaId]/secretaria/turmas-alunos"] },
+    { section: "Financeiro", href: "/escola/[escolaId]/secretaria/propinas", label: "Propinas", icon: "Wallet", activePrefixes: ["/escola/[escolaId]/secretaria/turmas-alunos"] },
     { section: "Financeiro", href: "/escola/[escolaId]/secretaria/recebimentos", label: "Recebimentos", icon: "Wallet" },
     { section: "Financeiro", href: "/escola/[escolaId]/secretaria/fecho-diario", label: "Fecho diário", icon: "CalendarDays" },
     { section: "Documentação", href: "/escola/[escolaId]/secretaria/documentos-oficiais", label: "Documentos Oficiais", icon: "FileText" },
@@ -333,8 +330,7 @@ export const sidebarConfig: SidebarConfig = {
       icon: "BarChart3",
       children: [
         { href: "/escola/[escolaId]/secretaria/relatorios", label: "Auditoria" },
-        { href: "/escola/[escolaId]/secretaria/relatorios/mensal-escolar", label: "Mensal Escolar" },
-        { href: "/escola/[escolaId]/secretaria/relatorios/propinas", label: "Propinas" },
+        { href: "/escola/[escolaId]/secretaria/relatorios/mensal-escolar", label: "Propinas por mês" },
         { href: "/escola/[escolaId]/secretaria/relatorios/mapa-aproveitamento", label: "Mapa de Aproveitamento" },
       ],
     },
@@ -345,12 +341,11 @@ export const sidebarConfig: SidebarConfig = {
     { href: "/escola/[escolaId]/financeiro", label: "Dashboard", icon: "LayoutDashboard" },
     {
       section: "Operações",
-      href: "/escola/[escolaId]/financeiro/pagamentos",
+      href: "/escola/[escolaId]/financeiro/recebimentos",
       label: "Pagamentos",
       icon: "Wallet",
       children: [
         { href: "/escola/[escolaId]/financeiro/recebimentos", label: "Recebimentos" },
-        { href: "/escola/[escolaId]/financeiro/pagamentos", label: "Histórico de pagamentos" },
         { href: "/escola/[escolaId]/financeiro/cobrancas", label: "Cobranças" },
         { href: "/escola/[escolaId]/financeiro/fecho-diario", label: "Fecho diário" },
         { href: "/escola/[escolaId]/financeiro/conciliacao", label: "Conciliação" },
@@ -372,12 +367,8 @@ export const sidebarConfig: SidebarConfig = {
       label: "Relatórios",
       icon: "BarChart",
       children: [
-        { href: "/escola/[escolaId]/financeiro/relatorios", label: "Visão geral" },
-        { href: "/escola/[escolaId]/financeiro/relatorios/mensal-escolar", label: "Mensal Escolar" },
-        { href: "/escola/[escolaId]/financeiro/relatorios/propinas", label: "Propinas" },
-        { href: "/escola/[escolaId]/financeiro/relatorios/fluxo-caixa", label: "Fluxo de Caixa" },
-        { href: "/escola/[escolaId]/financeiro/relatorios/pagamentos-status", label: "Pagamentos Status" },
-        { href: "/escola/[escolaId]/financeiro/relatorios/detalhados", label: "Detalhados" },
+        { href: "/escola/[escolaId]/financeiro/relatorios", label: "Todos os relatórios" },
+        { href: "/escola/[escolaId]/financeiro/relatorios/mensal-escolar", label: "Propinas por mês" },
       ],
     },
     { section: "Gestão escolar", href: "/escola/[escolaId]/financeiro/turmas-alunos", label: "Turmas & Alunos", icon: "UsersRound" },

@@ -15,12 +15,9 @@ test("exclusão legada de turma preserva matrícula e isolamento por escola", ()
   assert.match(source, /supabase\.auth\.getUser\(/);
   assert.match(source, /resolveEscolaIdForUser\(supabase, user\.id, requestedEscolaId\)/);
   assert.match(source, /authorizeTurmasManage\(supabase, escolaId, user\.id\)/);
-  assert.match(source, /\.from\('turmas'\)/);
-  assert.match(source, /\.eq\('escola_id', escolaId\)/);
-  assert.match(source, /\.from\('matriculas'\)/);
-  assert.match(source, /if \(matriculas\?\.length\)/);
-  assert.match(source, /status_validacao: 'arquivado'/);
-  assert.match(source, /\.eq\('status_validacao', currentStatus\)/);
+  assert.match(source, /rpc\('klasse_archive_class_v1',\{p_school:escolaId,p_turma:turmaId/);
+  assert.match(source, /escolaId !== requestedEscolaId/);
+  assert.doesNotMatch(source, /\.from\('turmas'\)|\.from\('matriculas'\)/);
   assert.doesNotMatch(source, /SUPABASE_SERVICE_ROLE_KEY|createAdminClient|\.delete\s*\(/);
 });
 

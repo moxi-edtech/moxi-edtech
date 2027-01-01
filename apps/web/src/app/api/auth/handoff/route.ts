@@ -159,10 +159,9 @@ function writeSupabaseSessionCookies(params: {
   const cookieOptions = buildSupabaseCookieOptions(params.requestUrl);
   const chunks = createCookieChunks(storageKey, encodedPayload);
 
-  chunks.forEach((chunk) => {
-    appendResponseCookie(params.response, chunk.name, chunk.value, cookieOptions);
-  });
-
+  // Clear obsolete names/scopes before setting the intended session. An
+  // expiry appended after the write can erase a host-only (or same-host
+  // Domain) cookie when the browser processes Set-Cookie in header order.
   const domainCandidates = Array.from(
     new Set(
       [
@@ -173,24 +172,37 @@ function writeSupabaseSessionCookies(params: {
     )
   );
 
-  if (chunks.length > 1) {
-    appendExpireResponseCookie(params.response, storageKey);
+  const expireScopes = (name: string) => {
+    appendExpireResponseCookie(params.response, name);
     for (const domain of domainCandidates) {
-      appendExpireResponseCookie(params.response, storageKey, domain);
+      appendExpireResponseCookie(params.response, name, domain);
     }
-  } else {
-    appendExpireResponseCookie(params.response, storageKey);
+  };
+  const activeNames = new Set(chunks.map((chunk) => chunk.name));
+  // Remove the old unsplit cookie on multi-chunk writes and all unused
+  // legacy chunks (including a shorter replacement of a prior multi-chunk
+  // session). Existing request cookies are already cleared by the handler.
+  for (const name of [storageKey, ...Array.from({ length: 5 }, (_, i) => `${storageKey}.${i}`)]) {
+    if (!activeNames.has(name)) {
+      expireScopes(name);
+    }
+  }
+  // Explicitly retire the alternate host/domain variants of active names.
+  // A leading dot is not part of a cookie's effective Domain identity.
+  const normalizeDomain = (domain?: string) => domain?.toLowerCase().replace(/^\./, "");
+  for (const chunk of chunks) {
+    if (cookieOptions.domain) {
+      appendExpireResponseCookie(params.response, chunk.name);
+    }
     for (const domain of domainCandidates) {
-      if (domain !== cookieOptions.domain) {
-        appendExpireResponseCookie(params.response, storageKey, domain);
+      if (normalizeDomain(domain) !== normalizeDomain(cookieOptions.domain)) {
+        appendExpireResponseCookie(params.response, chunk.name, domain);
       }
     }
-    for (let i = 0; i < 5; i++) {
-      appendExpireResponseCookie(params.response, `${storageKey}.${i}`);
-      for (const domain of domainCandidates) {
-        appendExpireResponseCookie(params.response, `${storageKey}.${i}`, domain);
-      }
-    }
+  }
+  // Last header for every canonical name/scope is always the live value.
+  for (const chunk of chunks) {
+    appendResponseCookie(params.response, chunk.name, chunk.value, cookieOptions);
   }
 
   return {

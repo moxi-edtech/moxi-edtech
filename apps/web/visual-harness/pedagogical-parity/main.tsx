@@ -180,8 +180,12 @@ window.fetch=async(input:any,init?:RequestInit)=>{const u=new URL(String(input),
  if(p.includes("relatorios/mapa-aproveitamento"))return respond({ok:true,filtros:{turmas,periodos:periods},report:u.searchParams.has("turma_id")?{colunas:[{id:grade,key:"mat",sigla:"MAT",nome:"Matemática"}],linhas:[{matricula_id:grade,numero_processo:"2026001",nome_aluno:"Aluno Fictício",notas:{mat:14},estatisticas:{media_geral:14,qtd_negativas:0,status:"Aprovado"}}]}:null});
  if(p.endsWith("avaliacao-frequencia"))return respond({ok:true,data:{frequencia_modelo:"POR_AULA",frequencia_min_percent:75,policy_configured:true,modelo_avaliacao:grade,avaliacao_config:{componentes:[{code:"MAC",peso:40,ativo:true},{code:"NPP",peso:60,ativo:true}]}}});
  if(p.includes("modelos-avaliacao"))return respond({ok:true,data:[{id:grade,nome:"Modelo trimestral",is_default:true,componentes:[{code:"MAC",peso:40,ativo:true},{code:"NPP",peso:60,ativo:true}]}]});
- if(p.includes("documentos-oficiais/lote"))return respond({ok:true,items:[{id:grade,tipo:"trimestral",status:"SUCCESS",processed:1,total_turmas:1,success_count:1,failed_count:0,created_at:"2026-12-12T12:00:00Z",download_url:null}]});
- if(p.includes("documentos-oficiais/turmas"))return respond({ok:true,context:{anoLetivoId:year},items:turmas});
+ if(p.includes("documentos-oficiais/lote"))return respond({ok:true,items:[{id:grade,tipo:"trimestral",status:"SUCCESS",processed:1,total_turmas:1,success_count:1,failed_count:0,created_at:"2026-12-12T12:00:00Z",download_url:null,itens:[{turma_id:id,status:"SUCCESS"}]}]});
+ if(p.includes("documentos-oficiais/turmas")&&p.endsWith("/pendencias"))return respond({ok:true,items:[]});
+ if(p.includes("documentos-oficiais/turmas"))return respond({ok:true,context:{anoLetivoId:year},items:[
+  {id,nome:"COMS-13-T-B",turma_codigo:"COMS-13-T-B",curso:"Comunicação Social",classe:"13ª Classe",turno:"T",ano_letivo:2026,status_validacao:"ativo",status_fecho:"ABERTO",alunos:25,pendencias:1},
+  {id:course,nome:"Turma Girassol",turma_codigo:"OEM-12-M-X",curso:"Ciências",classe:"12ª Classe",turno:"M",ano_letivo:2026,status_validacao:"ativo",status_fecho:"ABERTO",alunos:20,pendencias:0}
+ ]});
  if(p.endsWith("curriculo/status"))return respond({ok:true,ano_letivo:{id:year,ano:2026},curriculos:[{id:grade,curso_id:course,classe_id:grade,status:"published",version:1}]});
  if(p.endsWith("/cursos"))return respond({ok:true,data:courseData});
  if(p.endsWith("/classes"))return respond({ok:true,data:[{id:grade,nome:"10.ª Classe",curso_id:course,ano_letivo_id:year,turno:"M"}]});

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { exactCount, metricLabel, parseSchools, parsePaymentStatuses, sumCounts, parseOutboxSummary } from "../../src/lib/super-admin/global-metrics";
+import { deferDashboardRead, exactCount, metricLabel, parseSchools, parsePaymentStatuses, sumCounts, parseOutboxSummary } from "../../src/lib/super-admin/global-metrics";
 
 const school = (id: string, alunos_ativos: number) => ({ id, nome: "Escola sintética", plano: "essencial", onboarding_finalizado: false, progresso_onboarding: 0, alunos_ativos, turmas: 1, ultimo_acesso: null });
 
@@ -45,4 +45,21 @@ test("outbox: complete valid summary or unavailable, never partial/fabricated ze
   assert.equal(parseOutboxSummary([{ ...row, status: "unexpected" }], now), undefined);
   assert.equal(parseOutboxSummary([{ ...row, oldest: null }], now), undefined);
   assert.equal(Object.keys(parseOutboxSummary([], now) ?? {}).length, 0);
+});
+
+
+test("optional privileged dashboard reads fail independently when the service key is absent", async () => {
+  const missingKey = () => { throw new Error("SUPABASE_SERVICE_ROLE_KEY missing"); };
+  let authenticatedReads = 0;
+  const settled = await Promise.allSettled([
+    deferDashboardRead(missingKey),
+    deferDashboardRead(missingKey),
+    deferDashboardRead(() => { authenticatedReads++; return Promise.resolve({ data: [school("fixture-a", 5)] }); }),
+    deferDashboardRead(missingKey),
+    deferDashboardRead(() => { authenticatedReads++; return { data: { total: 1 } }; }),
+    deferDashboardRead(async () => { throw new Error("OUTBOX_UNAVAILABLE"); }),
+  ] as const);
+  assert.deepEqual(settled.map(r => r.status), ["rejected", "rejected", "fulfilled", "rejected", "fulfilled", "rejected"]);
+  assert.equal(authenticatedReads, 2);
+  assert.equal(metricLabel(exactCount(undefined)), "—");
 });

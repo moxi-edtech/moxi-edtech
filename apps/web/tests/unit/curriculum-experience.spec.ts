@@ -38,11 +38,13 @@ test("compact settings never hide the primary save or show empty options",()=>{
  assert.match(shell,/compactSaveInOptions && onSave/);
  assert.match(shell,/hasCompactOptions && \(/);
  assert.match(shell,/compactWorkspace = compact && !showInternalMenu/);
- for(const route of ["financeiro/page.tsx","fluxos/AcademicFlowSettingsWorkspace.tsx","excecoes/page.tsx","avancado/page.tsx","avaliacao/AvaliacaoUnificadaClient.tsx","_components/SistemaStatusContent.tsx","sandbox/page.tsx"]) {
+ for(const route of ["fluxos/AcademicFlowSettingsWorkspace.tsx","excecoes/page.tsx","avancado/page.tsx","avaliacao/AvaliacaoUnificadaClient.tsx","_components/SistemaStatusContent.tsx","sandbox/page.tsx"]) {
   const source=readFileSync("src/app/escola/[id]/(portal)/admin/configuracoes/"+route,"utf8");
   assert.match(source,/showInternalMenu=\{false\} compact/);
   assert.doesNotMatch(source,/compactSaveInOptions/);
  }
+ const financeiro=readFileSync("src/components/financeiro/DescontosAtrasosClient.tsx","utf8");
+ assert.match(financeiro,/onClick=\{\(\) => void handleSave\(\)\}[^\n]*"Guardar"/);
 });
 
 import { buildClassCurriculumApplicationRequest } from "../../src/lib/academico/curriculo-operacao";

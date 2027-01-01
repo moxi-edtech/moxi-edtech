@@ -1,4 +1,5 @@
 import * as React from "react";
+import { KLASSE_SIGNATURE_BLOCK } from "../../../../packages/design-tokens/src/email-signature";
 import {
   Body,
   Button,
@@ -104,6 +105,7 @@ export const KlasseWelcomeEmail = ({
               Privacidade
             </Link>
           </Text>
+          <div dangerouslySetInnerHTML={{ __html: KLASSE_SIGNATURE_BLOCK }} />
         </Container>
       </Body>
     </Html>

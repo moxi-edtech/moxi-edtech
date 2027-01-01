@@ -56,6 +56,15 @@ test("painel de preços: adiamento persistente partilhado e marcador anti-duplic
   assert.match(painel, /host\.open\(codes\)/);
 });
 
+test("painel do Financeiro resolve preços no próprio preçário, sem o estado geral da escola", () => {
+  const aviso = src("components/financeiro/MissingPricingAlert.tsx");
+  assert.ok(aviso.indexOf("!readOnly && onResolver ?") > 0);
+  assert.ok(aviso.indexOf("!readOnly && onResolver ?") < aviso.indexOf("!readOnly && host?.available ? <button"));
+  const painel = src("components/financeiro/FinanceiroDashboard.tsx");
+  assert.match(painel, /modais\.abrir\("tabelas-mensalidade", foco\)/);
+  assert.match(painel, /podeGerirPrecos === false/);
+});
+
 test("ambiente não duplica a pendência de preços já visível no painel", () => {
   const ambiente = src("components/escola/settings/AmbientOperationalAssist.tsx");
   assert.match(ambiente, /data-assist-pricing-panel/);

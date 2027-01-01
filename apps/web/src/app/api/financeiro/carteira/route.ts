@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 
 import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_RELATORIOS_FINANCEIROS_ROLE_GROUP } from "@/lib/roles";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { resolveAcademicYearContext } from "@/lib/academic-year/context";
+import { limparPesquisa } from "@/lib/financeiro/pesquisa-pagamentos";
+import { ehSituacaoCobranca } from "@/lib/financeiro/situacoes-cobranca";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -60,6 +64,13 @@ export async function GET(request: Request) {
       );
     }
 
+    const { error: roleError } = await requireRoleInSchool({
+      supabase: supabase as any,
+      escolaId,
+      roles: [...K12_RELATORIOS_FINANCEIROS_ROLE_GROUP],
+    });
+    if (roleError) return roleError;
+
     const academicContext = await resolveAcademicYearContext(supabase as any, {
       userId: user.id,
       requestedEscolaId: escolaId,
@@ -77,7 +88,8 @@ export async function GET(request: Request) {
     const classeId = validUuid(searchParams.get("classe_id"));
     const cursoId = validUuid(searchParams.get("curso_id"));
     const alunoId = validUuid(searchParams.get("aluno_id"));
-    const busca = (searchParams.get("q") ?? "").trim().slice(0, 80);
+    const busca = limparPesquisa(searchParams.get("q"));
+    const situacao = searchParams.get("situacao");
 
     let query = supabase
       .from("vw_financeiro_carteira_alunos" as never)
@@ -95,7 +107,9 @@ export async function GET(request: Request) {
     if (cursoId) query = query.eq("curso_id", cursoId);
     if (alunoId) query = query.eq("aluno_id", alunoId);
     query = query.eq("ano_letivo", academicYear);
-    if (busca) query = query.ilike("nome_aluno", `%${busca}%`);
+    if (busca) query = query.or(`nome_aluno.ilike.%${busca}%,responsavel.ilike.%${busca}%,numero_matricula.ilike.%${busca}%`);
+
+    if (ehSituacaoCobranca(situacao)) query = query.eq("situacao", situacao);
 
     const { data, error, count } = await query
       .order("status_financeiro", { ascending: true })
@@ -117,6 +131,8 @@ export async function GET(request: Request) {
       {
         ok: true,
         items: data ?? [],
+        anoLetivoId: academicContext.anoLetivoId,
+        podeEscrever: academicContext.mode === "CURRENT",
         smsEnabled: process.env.KLASSE_CONNECT_ENABLED === "true" && process.env.KLASSE_CONNECT_QUEUE_ENABLED === "true" && process.env.KLASSE_CONNECT_FINANCE_ENABLED === "true",
         pagination: {
           page,

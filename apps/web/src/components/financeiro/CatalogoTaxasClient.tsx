@@ -3,7 +3,7 @@
 import { freePriceTransitions, isFreePriceTransition, parseServicePrice as parsePrice } from "@/lib/financeiro/service-price";
 import { saveServicePrice } from "@/lib/financeiro/service-price-client";
 import { ModalShell } from "@/components/ui/ModalShell";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, type MutableRefObject } from "react";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import {
   getServicoCategoria,
@@ -46,7 +46,7 @@ function formatarKwanza(valor: number): string {
     .replace("AOA", "Kz");
 }
 
-export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:string}) {
+export default function CatalogoTaxasClient({escolaId:escolaParam,closeGuardRef}:{escolaId:string;closeGuardRef?:MutableRefObject<(() => "busy" | "draft" | null) | null>}) {
   const { error, success } = useToast();
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -150,6 +150,12 @@ export default function CatalogoTaxasClient({escolaId:escolaParam}:{escolaId:str
       return parsePrice(draft) !== Number(item.valor_base ?? 0);
     }).map((item) => item.id);
   }, [catalogItems, priceDrafts]);
+
+  useEffect(() => {
+    if (!closeGuardRef) return;
+    closeGuardRef.current = () => batchSaving || catalogSaving || priceSavingId ? "busy" : dirtyItemIds.length > 0 ? "draft" : null;
+    return () => { closeGuardRef.current = null; };
+  }, [closeGuardRef, batchSaving, catalogSaving, priceSavingId, dirtyItemIds]);
 
   const configuredCount = catalogItems.filter((item) => item.ativo && Number(item.valor_base ?? 0) > 0).length;
   const freeCount = catalogItems.filter((item) => item.ativo && Number(item.valor_base ?? 0) <= 0).length;

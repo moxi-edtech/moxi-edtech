@@ -411,6 +411,7 @@ export function moduleIdForFinding(code?: string): string | null {
   if (disposition.mode === "workspace" || disposition.mode === "dependency") {
     const slug = disposition.path.replace("/admin/configuracoes/", "");
     if (CONFIG_MODULES.some((m) => m.id === slug)) return slug;
+    if (disposition.path.startsWith("/financeiro/tabelas-mensalidade")) return "mensalidades";
     if (disposition.path.includes("professores") || disposition.path.includes("turmas")) return "turmas";
     return null;
   }
@@ -436,7 +437,7 @@ export function deriveModulePendencyStates(presentation: PendencyPresentation): 
     const id = moduleIdForFinding(item.code);
     if (id) byModule.set(id, { mandatory: byModule.get(id)?.mandatory ?? 0, advisory: (byModule.get(id)?.advisory ?? 0) + 1 });
   }
-  const diagnosed = new Set(["sistema", "calendario", "avaliacao", "turmas", "estrutura", "horarios", "financeiro", "mensalidades", "identidade"]);
+  const diagnosed = new Set(["sistema", "calendario", "avaliacao", "turmas", "estrutura", "horarios", "mensalidades", "identidade"]);
   const states: Record<string, ModulePendencyState> = {};
   for (const mod of CONFIG_MODULES) {
     const counts = byModule.get(mod.id) ?? { mandatory: 0, advisory: 0 };

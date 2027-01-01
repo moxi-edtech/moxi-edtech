@@ -4,6 +4,7 @@ import { pautasLote } from "@/inngest/functions/pautas-lote"
 import { fechamentoAcademicoRun } from "@/inngest/functions/fechamento-academico-run"
 import { fiscalSaftExport } from "@/inngest/functions/fiscal-saft-export"
 import { fiscalFinanceiroReprocess } from "@/inngest/functions/fiscal-financeiro-reprocess"
+import { fiscalProviderSandbox } from "@/inngest/functions/fiscal-provider-sandbox"
 import { pushNotificationWorker } from "@/inngest/functions/push-notifications"
 import { crmEmailNotificationWorker } from "@/inngest/functions/crm-email-notifications"
 import { adminRecalcAllAggregates } from "@/inngest/functions/admin-recalc-all-aggregates"
@@ -21,6 +22,7 @@ const functions = [
   fechamentoAcademicoRun, 
   fiscalSaftExport, 
   fiscalFinanceiroReprocess,
+  fiscalProviderSandbox,
   pushNotificationWorker,
   crmEmailNotificationWorker,
   adminRecalcAllAggregates,

@@ -230,7 +230,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
         <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
           <div>
             <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Propinas</p>
-            <p className="mt-1.5 text-2xl font-black leading-none text-emerald">
+            <p className="mt-1.5 text-2xl font-black leading-none text-klasse-green">
               {new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 0 }).format(stats.mensalidades)}
             </p>
           </div>
@@ -240,7 +240,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
         <div className="flex min-h-[100px] flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-sm transition hover:shadow-md">
           <div>
             <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Serviços & Emolumentos</p>
-            <p className="mt-1.5 text-2xl font-black leading-none text-amber">
+            <p className="mt-1.5 text-2xl font-black leading-none text-klasse-gold">
               {new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 0 }).format(stats.servicos)}
             </p>
           </div>
@@ -288,10 +288,10 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted px-4 py-4 sm:px-6">
             <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-amber" />
+              <Clock className="h-4 w-4 text-klasse-gold" />
               <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">Aguardando Validação</h2>
             </div>
-            <span className="bg-amber-100 text-amber-700 text-xs font-bold px-2.5 py-1 rounded-full border border-amber-200">
+            <span className="bg-klasse-gold-100 text-klasse-gold-700 text-xs font-bold px-2.5 py-1 rounded-full border border-klasse-gold-200">
               {filteredCount} de {allCount} recebimentos
             </span>
           </div>
@@ -314,7 +314,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
                     {payment.comprovante_url ? "Ver comprovativo" : "Rever pedido"}
                   </button>
                   <button type="button" onClick={() => void handleReject(payment)} disabled={Boolean(processingId) || refreshing || query !== debouncedQuery}
-                    className="min-h-11 rounded-xl border border-border px-4 text-sm font-semibold text-rose-700 disabled:opacity-50">Rejeitar</button>
+                    className="min-h-11 rounded-xl border border-border px-4 text-sm font-semibold text-destructive disabled:opacity-50">Rejeitar</button>
                 </div>
               </li>
             ))}
@@ -347,8 +347,8 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
                       <div className="flex flex-col gap-1">
                         <span className={`inline-flex items-center gap-1 text-[9px] font-black px-2 py-0.5 rounded-full w-fit uppercase tracking-wider border ${
                           p.tipo_entidade === "servico"
-                            ? "bg-amber-50 text-amber-700 border-amber-200/50"
-                            : "bg-emerald-50 text-emerald-700 border-emerald-200/50"
+                            ? "bg-klasse-gold-50 text-klasse-gold-700 border-klasse-gold-200/50"
+                            : "bg-klasse-green-50 text-klasse-green-700 border-klasse-green-200/50"
                         }`}>
                           {p.tipo_entidade === "matricula" ? "Matrícula" : p.tipo_entidade === "servico" ? "Serviço" : "Propina"}
                         </span>
@@ -377,7 +377,7 @@ function FilaValidacaoScope({ escolaId, closeGuardRef, initialCandidaturaId, ini
                         <button
                           onClick={() => handleReject(p)}
                           disabled={Boolean(processingId)||refreshing||query!==debouncedQuery}
-                          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-card-foreground hover:bg-rose-50 text-xs font-bold transition-all disabled:opacity-50"
+                          className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-card-foreground hover:bg-destructive/5 text-xs font-bold transition-all disabled:opacity-50"
                           title="Rejeitar comprovativo"
                         >
                           {processingId === p.pagamento_id ? (

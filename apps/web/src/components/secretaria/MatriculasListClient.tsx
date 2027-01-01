@@ -24,6 +24,10 @@ import { formatTurmaDisplayName } from "@/utils/formatters";
 
 import StatusForm from "./StatusForm";
 import TransferForm from "./TransferForm";
+import { CorrigirMatriculaForm } from "@/components/aluno/CorrigirMatricula";
+import { ModalShell } from "@/components/ui/ModalShell";
+import { useClassOrganizationReady } from "@/hooks/useClassOrganizationReady";
+import {useEscolaId} from "@/hooks/useEscolaId";
 
 // --- TIPOS ---
 type Item = {
@@ -134,6 +138,7 @@ function StatusBadge({ status }: { status: string }) {
 
 // --- COMPONENTE PRINCIPAL ---
 export default function MatriculasListClient() {
+  const { escolaId } = useEscolaId();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -191,6 +196,7 @@ export default function MatriculasListClient() {
   // Modais
   const [showStatusForm, setShowStatusForm] = useState(false);
   const [showTransferForm, setShowTransferForm] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
   const [selectedMatricula, setSelectedMatricula] = useState<Item | null>(null);
 
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
@@ -445,6 +451,8 @@ export default function MatriculasListClient() {
     setSelectedMatricula(matricula);
     setShowStatusForm(true);
   };
+
+  const sharedCorrection = useClassOrganizationReady(showTransferForm ? escolaId : null);
 
   const handleOpenTransferForm = (matricula: Item) => {
     setSelectedMatricula(matricula);
@@ -880,7 +888,7 @@ export default function MatriculasListClient() {
 
                           <button
                             onClick={() => handleOpenTransferForm(m)}
-                            title="Transferir turma ou corrigir classe"
+                            title="Corrigir matrícula" aria-label="Corrigir matrícula"
                             className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-4 focus:ring-amber/20"
                           >
                             <ArrowUpDown className="h-4 w-4" />
@@ -944,21 +952,16 @@ export default function MatriculasListClient() {
         </div>
       )}
 
-      {showTransferForm && selectedMatricula && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-lg rounded-2xl bg-card p-8 shadow-2xl animate-in zoom-in-95">
-            <div className="mb-6 flex items-center justify-between gap-4">
-              <h2 className="text-xl font-bold text-foreground">Retificar matrícula</h2>
-              <button
-                onClick={() => setShowTransferForm(false)}
-                className="rounded-full p-2 hover:bg-muted focus:outline-none focus:ring-4 focus:ring-amber/20"
-              >
-                <XCircle className="h-5 w-5 text-muted-foreground" />
-              </button>
-            </div>
-
+      <ModalShell open={showTransferForm && Boolean(selectedMatricula)} title="Corrigir matrícula" onClose={() => { if (!transferBusy) setShowTransferForm(false); }} closeDisabled={transferBusy}>
+        {selectedMatricula && (sharedCorrection.state === "ready" && escolaId ? (
+          <CorrigirMatriculaForm schoolId={escolaId} studentId={selectedMatricula.aluno_id}
+            yearId={sessions.find((s) => s.ano_resolvido === anoLetivoAtivo)?.id ?? null}
+            onBusy={setTransferBusy} onCancel={() => setShowTransferForm(false)}
+            onDone={() => { setTransferBusy(false); setShowTransferForm(false); load(page); }} />
+        ) : sharedCorrection.state === "disabled" ? (
             <TransferForm
               matriculaId={selectedMatricula.id}
+              legacyAcademicScope={escolaId?{schoolId:escolaId,studentId:selectedMatricula.aluno_id}:undefined}
               currentTurmaId={selectedMatricula.turma_id}
               anoLetivo={anoLetivoAtivo}
               anoLetivoId={sessions.find((s) => s.ano_resolvido === anoLetivoAtivo)?.id ?? null}
@@ -970,14 +973,16 @@ export default function MatriculasListClient() {
                 });
                 router.push(`${secretariaBase}/balcao?${query.toString()}`);
               }}
+              onCancel={() => setShowTransferForm(false)}
               onSuccess={() => {
                 setShowTransferForm(false);
                 load(page);
               }}
             />
-          </div>
-        </div>
-      )}
+        ) : sharedCorrection.state === "error" ? (
+          <button type="button" onClick={sharedCorrection.retry} className="text-sm font-semibold text-klasse-green underline">Verificar opções de matrícula</button>
+        ) : <p role="status" className="text-sm text-muted-foreground">A consultar turmas…</p>)}
+      </ModalShell>
 
     </div>
   );

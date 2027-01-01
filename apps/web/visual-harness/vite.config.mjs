@@ -11,6 +11,8 @@ export default {
       ...(process.env.KLASSE_VISUAL_CHAT_MOCK_AUTH === "1" ? [
         { find: "@/lib/supabaseClient", replacement: path.resolve(dir, "auth-fixture.ts") },
       ] : []),
+      // Acções de servidor importadas pelos ecrãs: a marca não existe no browser.
+      { find: "server-only", replacement: path.resolve(dir, "server-only.ts") },
       { find: "next/navigation", replacement: path.resolve(dir, "next-navigation.ts") },
       { find: "next/dynamic", replacement: path.resolve(dir, "next-dynamic.tsx") },
       { find: "next/link", replacement: path.resolve(dir, "next-link.tsx") },

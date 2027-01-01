@@ -56,8 +56,7 @@ Garantir que o setup academico e as configuracoes estruturantes da escola sejam 
 - `Calendário Acadêmico`
 - `Avaliação & Notas`
 - `Turmas & Currículo`
-- `Financeiro`
-- `Mensalidades & Emolumentos`
+- `Taxas e propinas`
 - `Comunicação`
 - `Fluxos de Aprovação`
 - `Exceções`

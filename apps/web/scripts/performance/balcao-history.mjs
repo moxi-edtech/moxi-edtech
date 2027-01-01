@@ -17,7 +17,8 @@ try{
  await page.getByTestId('has-unsaved').getByText('true').waitFor();
  await page.goBack({waitUntil:'domcontentloaded'}).catch(()=>null);
  await page.waitForTimeout(300);
- assert.ok(dialogs>=1,'browser back must ask before dropping pending work');
+ await page.locator('[data-balcao-saida]').getByRole('button',{name:'Continuar aqui'}).click();
+ assert.equal(dialogs,0,'browser Back asks in the page, never in a browser dialog');
  assert.equal(await page.getByTestId('draft-payment').inputValue(),'fixture pending','cancelling browser Back keeps the draft');
  assert.match(page.url(),/story=balcao-retention/);
  await page.getByTestId('clear-payment').click();
@@ -26,5 +27,6 @@ try{
  const prior=dialogs;
  await page.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
  assert.equal(dialogs,prior);
+ assert.equal(await page.locator('[data-balcao-saida]').count(),0);
  console.log('PASS: browser history confirmation for dirty state, cancelled Back preserves draft, clean state no prompt');
 }finally{await browser.close()}

@@ -43,8 +43,8 @@ try {
   await page.getByTestId("route-dirty").getByText("true").waitFor();
   await page.locator("body").click({position:{x:30,y:30}});
   await page.keyboard.press("Control+Alt+Shift+T");
-  await page.waitForTimeout(80);
+  await page.locator("[data-balcao-saida]").getByText("Há alterações por guardar.").waitFor();
   assert.equal(await page.getByTestId("route-student").innerText(),"student-b");
-  assert.ok(dialogs.length>0,"pending-work confirmation must protect keyboard student switch");
+  assert.deepEqual(dialogs,[],"the question is drawn in the page");
   console.log("PASS: N1 accessible per-tab dirty label, revert cleans, N2 shortcuts respect form focus, opt-out and guarded switch");
 }finally{await browser.close()}

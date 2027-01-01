@@ -68,17 +68,17 @@ export const KLASSE_HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "ver_inadimplentes",
-    title: "Ver Inadimplentes (Radar de Cobrança)",
+    title: "Ver Alunos em Atraso (Cobranças)",
     aliases: ["inadimplentes", "radar", "atrasados", "devedores", "propinas atrasadas", "cobrança"],
     category: "Financeiro",
     roles: ["admin", "admin_escola", "staff_admin", "financeiro", "admin_financeiro", "secretaria_financeiro", "direcao", "diretoria"],
-    answer: "Acesse o Radar de Inadimplência para identificar cobranças em atraso e acionar a IA de cobrança.",
+    answer: "Abra Cobranças para ver os alunos em atraso, avisar os encarregados e receber.",
     steps: [
       "No menu lateral, selecione Financeiro.",
-      "Clique em Radar.",
-      "Visualize a lista de devedores e propinas pendentes."
+      "Clique em Cobranças.",
+      "Veja os alunos em atraso. Seleccione vários para avisar de uma vez."
     ],
-    href: (schoolId: string) => `/escola/${schoolId}/financeiro/radar`
+    href: (schoolId: string) => `/escola/${schoolId}/financeiro/cobrancas`
   },
   {
     key: "lancar_pagamento",

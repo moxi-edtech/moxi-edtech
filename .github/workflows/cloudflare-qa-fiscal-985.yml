@@ -1,0 +1,118 @@
+name: Homologação QA — fiscal #985
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cloudflare-qa-fiscal-985.yml'
+      - 'scripts/ci/homologacao_fiscal_985.mjs'
+      - 'scripts/ci/test_homologacao_fiscal_985.mjs'
+      - 'scripts/ci/test_homologacao_fiscal_985_browser.mjs'
+  workflow_dispatch:
+    inputs:
+      confirm_fiscal_qa:
+        description: 'Autorizar apenas leitura autenticada Alfa/Beta no candidato fixado'
+        type: boolean
+        default: false
+      confirm_unsubscribed_payment_baseline:
+        description: 'Autorizar uma propina fictícia por escola, com estorno e verificação final'
+        type: boolean
+        default: false
+      stage_run:
+        description: 'Corrida de homologação do head corrigido, concluída'
+        type: string
+        required: true
+      stage_app_version:
+        description: 'Versão nova activa do Worker App QA'
+        type: string
+        required: true
+      stage_auth_version:
+        description: 'Versão nova activa do Worker Auth QA'
+        type: string
+        required: true
+      confirm_active_stage:
+        description: 'Confirmei os dois Workers QA activos a 100% nas versões fixadas, flags sandbox e sem service role'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'cloudflare-homologacao' || format('qa-fiscal-contract-{0}', github.ref) }}
+  cancel-in-progress: false
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - run: node --test scripts/ci/test_homologacao_fiscal_985.mjs scripts/ci/test_homologacao_qa.mjs
+      - name: Reproduce the contextual selector in a local Chromium fixture (no credentials)
+        run: |
+          npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+          node scripts/ci/test_homologacao_fiscal_985_browser.mjs
+  stage:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'moxi-edtech/moxi-edtech' && github.ref == 'refs/heads/main' && inputs.confirm_fiscal_qa && inputs.confirm_active_stage
+    needs: contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: cloudflare-homologacao-qa
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+      - name: Verify exact fiscal deployment before exposing QA credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE_RUN: ${{ inputs.stage_run }}
+          STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
+          STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          head=b9aee079f685e7278461f210703f911f484697a9
+          [[ "$STAGE_RUN" =~ ^[0-9]{10,14}$ && "$STAGE_RUN" -gt 53014388154 ]]
+          for v in "$STAGE_APP_VERSION" "$STAGE_AUTH_VERSION"; do
+            [[ "$v" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ && "$v" != 7f3c5fba-bb9f-4096-99b8-a5a2eca625ee && "$v" != 4ec43fc1-4451-4e03-91e4-dd869c552de5 ]]
+          done
+          test "$STAGE_APP_VERSION" != "$STAGE_AUTH_VERSION"
+          test "$(gh api repos/moxi-edtech/moxi-edtech/git/ref/heads/main --jq .object.sha)" = "$GITHUB_SHA"
+          gh api repos/moxi-edtech/moxi-edtech/pulls/985 | jq -e --arg h "$head" '.state=="open" and .base.ref=="main" and .head.sha==$h and .head.repo.full_name=="moxi-edtech/moxi-edtech"' >/dev/null
+          latest="$(gh api 'repos/moxi-edtech/moxi-edtech/actions/workflows/cloudflare-homologacao.yml/runs?branch=main&event=workflow_dispatch&per_page=1' --jq '.workflow_runs[0] | [.id,.status,.conclusion]|@tsv')"
+          test "$latest" = "$(printf '%s\tcompleted\tsuccess' "$STAGE_RUN")"
+          log="$(gh run view "$STAGE_RUN" --repo moxi-edtech/moxi-edtech --log)"
+          [[ "$log" == *"Approved candidate verified: $head PR 985"* ]]
+          [[ "$log" == *"$STAGE_APP_VERSION"* && "$log" == *"$STAGE_AUTH_VERSION"* ]]
+          [[ "$log" == *'Authenticated staging QA: 220/220 checks passed; failures=0'* ]]
+          unset log
+      - name: Install pinned browser without credentials
+        run: |
+          npm --prefix "$RUNNER_TEMP/klasse-qa" install --no-save --ignore-scripts playwright@1.57.0
+          "$RUNNER_TEMP/klasse-qa/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Authenticate and certify exact synthetic fiscal scope
+        env:
+          KLASSE_CF_TARGET: homologacao
+          STAGE_PR: '985'
+          STAGE_HEAD: 'b9aee079f685e7278461f210703f911f484697a9'
+          STAGE_RUN: ${{ inputs.stage_run }}
+          STAGE_APP_VERSION: ${{ inputs.stage_app_version }}
+          STAGE_AUTH_VERSION: ${{ inputs.stage_auth_version }}
+          FISCAL_QA_RUN: ${{ inputs.confirm_fiscal_qa }}
+          FISCAL_QA_RESUME_SA: 'false'
+          FISCAL_QA_BASELINE: ${{ inputs.confirm_unsubscribed_payment_baseline }}
+          QA_PUBLIC_SUPABASE_KEY: ${{ vars.KLASSE_HOMOLOGACAO_PUBLIC_SUPABASE_KEY }}
+          KLASSE_QA_ACCOUNTS_JSON: ${{ secrets.KLASSE_QA_ACCOUNTS_JSON }}
+          FISCAL_QA_SUPERADMIN_JSON: ${{ secrets.FISCAL_QA_SUPERADMIN_JSON }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_ID }}
+          KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET: ${{ secrets.KLASSE_HOMOLOGACAO_ACCESS_CLIENT_SECRET }}
+        run: node scripts/ci/homologacao_fiscal_985.mjs

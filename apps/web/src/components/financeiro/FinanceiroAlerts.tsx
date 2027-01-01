@@ -39,50 +39,34 @@ export function FinanceiroAlerts({ notifications }: { notifications: Notificatio
   if (!items?.length) return null;
 
   return (
-    <div className="mb-6 animate-in slide-in-from-top-2">
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-        <div className="flex items-center gap-2 mb-3">
-          <div className="p-1.5 bg-amber-100 rounded-lg text-amber-700">
-            <BellRing className="w-4 h-4" />
-          </div>
-          <h3 className="font-bold text-amber-800 text-sm">
-            Ações Pendentes ({items.length})
-          </h3>
-        </div>
-
-        <div className="space-y-2">
-          {items.map((notif) => (
-            <div
-              key={notif.id}
-              className="bg-card p-3 rounded-lg border border-amber-100 shadow-sm flex justify-between items-center group hover:border-amber-300 transition-all"
-            >
-              <div>
-                <p className="text-sm font-bold text-foreground">{notif.titulo}</p>
-                <p className="text-xs text-muted-foreground">{notif.mensagem}</p>
-              </div>
-
-              <div className="flex gap-2">
-                {notif.link_acao && (
-                  <Link
-                    href={notif.link_acao}
-                    className="text-xs bg-amber-100 text-amber-800 px-3 py-1.5 rounded-lg font-bold hover:bg-amber-200 flex items-center gap-1"
-                  >
-                    Configurar <ArrowRight className="w-3 h-3" />
-                  </Link>
-                )}
-
-                <button
-                  onClick={() => handleMarkAsRead(notif.id)}
-                  disabled={loadingId === notif.id}
-                  className="text-muted-foreground hover:text-emerald-600 p-1.5 hover:bg-emerald-50 rounded-lg transition-colors disabled:opacity-50"
-                >
-                  <Check className="w-4 h-4" />
-                </button>
-              </div>
+    <section aria-label="Avisos" className="divide-y divide-border rounded-xl border border-border bg-card shadow-sm">
+      {items.map((notif) => (
+        <div key={notif.id} className="flex items-center justify-between gap-4 px-5 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <BellRing aria-hidden="true" className="h-4 w-4 shrink-0 text-klasse-gold-600 dark:text-klasse-gold-300" />
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">{notif.titulo}</p>
+              {notif.mensagem && <p className="text-xs text-muted-foreground">{notif.mensagem}</p>}
             </div>
-          ))}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {notif.link_acao && (
+              <Link href={notif.link_acao} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border px-3 text-xs font-medium text-foreground hover:bg-muted">
+                Abrir <ArrowRight aria-hidden="true" className="h-3 w-3" />
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => handleMarkAsRead(notif.id)}
+              disabled={loadingId === notif.id}
+              aria-label={`Marcar como lido: ${notif.titulo}`}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+            >
+              <Check aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </div>
         </div>
-      </div>
-    </div>
+      ))}
+    </section>
   );
 }

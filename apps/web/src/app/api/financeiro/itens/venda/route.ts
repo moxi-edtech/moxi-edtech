@@ -1,230 +1,99 @@
-import { NextResponse } from 'next/server'
-import { supabaseServer } from '@/lib/supabaseServer'
-import {
-  emitirDocumentoFiscalViaAdapter,
-  resolveEmpresaFiscalAtiva,
-} from '@/lib/fiscal/financeiroFiscalAdapter'
-import type { Json } from '~types/supabase'
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { recordAuditServer } from "@/lib/audit";
+import { checkoutNotWritten } from "@/lib/financeiro/checkout-recovery";
+import { requireRoleInSchool } from "@/lib/authz";
+import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from "@/lib/roles";
+import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 
-async function resolveEscolaId(
-  s: Awaited<ReturnType<typeof supabaseServer>>,
-  userId: string
-) {
-  const { data: prof } = await s
-    .from('profiles' as any)
-    .select('current_escola_id, escola_id')
-    .eq('user_id', userId)
-    .limit(1)
-  let escolaId = ((prof?.[0] as any)?.current_escola_id || (prof?.[0] as any)?.escola_id) as
-    | string
-    | undefined
-  if (!escolaId) {
-    const { data: vinc } = await s.from('escola_users').select('escola_id').eq('user_id', userId).limit(1)
-    escolaId = (vinc?.[0] as any)?.escola_id as string | undefined
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+const headers = { "Cache-Control": "private, no-store" };
+
+const money = z.number().min(0).max(99_999_999).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, "Use no máximo duas casas decimais.");
+const text = z.string().trim().max(2000).nullish();
+const schema = z.object({
+  aluno_id: z.string().uuid("Escolha o aluno."),
+  item_id: z.string().uuid("Escolha o item."),
+  quantidade: z.number().int().positive().max(10_000),
+  desconto: money.default(0),
+  /** What the operator saw. The price itself is always read from the catalogue. */
+  total_esperado: money,
+  /** null = entregue agora, por pagar. */
+  metodo: z.enum(["cash", "tpa", "transfer"]).nullable(),
+  reference: text,
+  evidence_url: text,
+  descricao: text,
+}).strict();
+
+const errors: Record<string, [number, string]> = {
+  SALE_FORBIDDEN: [403, "Sem permissão."],
+  SALE_INVALID: [400, "Dados da venda inválidos."],
+  SALE_STUDENT_NOT_FOUND: [404, "Aluno não encontrado nesta escola."],
+  SALE_ITEM_NOT_FOUND: [404, "Item não encontrado nesta escola."],
+  SALE_ITEM_INACTIVE: [409, "Este item está desactivado."],
+  SALE_OUT_OF_STOCK: [409, "Stock insuficiente."],
+  SALE_PRICE_CHANGED: [409, "O preço do item mudou. Actualize e confirme o novo total."],
+  SALE_REPLAY_CONFLICT: [409, "Esta chave pertence a outra venda."],
+  "DATA: reference_required_for_tpa": [400, "Indique a referência do TPA."],
+  "DATA: evidence_required_for_transfer": [400, "Indique o comprovativo da transferência ou depósito."],
+};
+const fail = (status: number, error: string, fields: Record<string, unknown> = {}) =>
+  NextResponse.json({ ok: false, error, ...fields }, { status, headers });
+const unavailable = (key: string) => fail(503, "Venda de artigos indisponível. Se já tentou, confirme o estado antes de iniciar outra venda.", {
+  code: "SALE_CONTRACT_NOT_READY", ...checkoutNotWritten(key),
+});
+
+/**
+ * The database does the whole sale in one transaction: stock, charge and payment, the payment
+ * through the same writer as the counter. Anything that follows a payment (cash closing, ledger,
+ * fiscal request) follows from it; this route issues nothing itself.
+ */
+export async function POST(request: Request) {
+  const key = request.headers.get("Idempotency-Key")?.trim();
+  if (!key || key.length < 8 || key.length > 200) return fail(400, "Idempotency-Key header é obrigatório");
+  const supabase = await supabaseServerTyped<any>();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return fail(401, "Não autenticado");
+  const escolaId = await resolveEscolaIdForUser(supabase, user.id);
+  if (!escolaId) return fail(403, "Escola não identificada");
+  const authz = await requireRoleInSchool({ supabase, escolaId, roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP] });
+  if (authz.error) return authz.error;
+
+  const parsed = schema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return fail(400, parsed.error.issues[0]?.message ?? "Dados da venda inválidos.", checkoutNotWritten(key));
+  const sale = parsed.data;
+  // The new writer and these three columns enter atomically in the candidate.
+  // A bounded, tenant-scoped HEAD checks the installed contract without reading
+  // any records. Never fall back to the old writer (it records paid stock with
+  // no canonical payment). A normal migrated DB has no such columns.
+  const { error: contractError } = await supabase.from("financeiro_lancamentos")
+    .select("item_id,quantidade,idempotency_key", { head: true })
+    .eq("escola_id", escolaId).limit(0);
+  if (contractError) return unavailable(key);
+  const { data, error } = await supabase.rpc("registrar_venda_avulsa", {
+    p_escola_id: escolaId, p_aluno_id: sale.aluno_id, p_item_id: sale.item_id, p_quantidade: sale.quantidade,
+    p_desconto: sale.desconto, p_total_esperado: sale.total_esperado, p_metodo: sale.metodo, p_idempotency_key: key,
+    p_reference: sale.reference ?? null, p_evidence_url: sale.evidence_url ?? null, p_descricao: sale.descricao ?? null,
+  });
+  if (error) {
+    // PGRST202 is a schema-cache/dispatch failure; no writer ran. Never try
+    // the obsolete signature, even if the schema changed since the HEAD.
+    if (error.code === "PGRST202") return unavailable(key);
+    const known = errors[error.message];
+    if (!known) console.error("[ITENS-VENDA]", { code: error.code ?? null });
+    return known ? fail(known[0], known[1], {
+      code: error.message,
+      ...(error.message === "SALE_REPLAY_CONFLICT" ? {} : checkoutNotWritten(key)),
+    }) : fail(500, "Não foi possível confirmar a venda. Repita para recuperar o resultado.");
   }
-  return escolaId
-}
-
-export async function POST(req: Request) {
-  try {
-    const s = await supabaseServer()
-    const { data: userRes } = await s.auth.getUser()
-    const user = userRes?.user
-    if (!user) return NextResponse.json({ ok: false, error: 'Não autenticado' }, { status: 401 })
-
-    const escolaId = await resolveEscolaId(s, user.id)
-    if (!escolaId) return NextResponse.json({ ok: false, error: 'Escola não encontrada' }, { status: 400 })
-
-    const body = await req.json().catch(() => ({}))
-    const {
-      aluno_id,
-      item_id,
-      quantidade,
-      valor_unitario,
-      desconto = 0,
-      metodo_pagamento = 'numerario',
-      descricao,
-      status = 'pago',
-    } = body || {}
-
-    if (!aluno_id || !item_id) return NextResponse.json({ ok: false, error: 'Aluno e item são obrigatórios' }, { status: 400 })
-    const qty = Number(quantidade)
-    if (!qty || qty <= 0) return NextResponse.json({ ok: false, error: 'Quantidade inválida' }, { status: 400 })
-
-    const { data, error } = await s.rpc('registrar_venda_avulsa', {
-      p_escola_id: escolaId,
-      p_aluno_id: aluno_id,
-      p_item_id: item_id,
-      p_quantidade: qty,
-      p_valor_unit: Number(Number(valor_unitario ?? 0).toFixed(2)),
-      p_desconto: Number(Number(desconto || 0).toFixed(2)),
-      p_metodo_pagamento: metodo_pagamento,
-      p_status: status,
-      p_descricao: descricao,
-      p_created_by: user.id,
-    })
-
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 })
-
-    const vendaResult = (data as Array<{ id?: string }> | null)?.[0] ?? null
-    const origin = new URL(req.url).origin
-    const cookieHeader = req.headers.get("cookie")
-    const origemId = String(vendaResult?.id ?? `${aluno_id}:${item_id}`)
-    const empresaFiscalId = await resolveEmpresaFiscalAtiva({
-      origin,
-      escolaId,
-      cookieHeader,
-    })
-    const totalVenda = Number(
-      (Number(Number(valor_unitario ?? 0).toFixed(2)) * qty - Number(Number(desconto || 0).toFixed(2))).toFixed(2)
-    )
-
-    const { error: lockError } = await s
-      .from("financeiro_fiscal_links")
-      .insert({
-        escola_id: escolaId,
-        empresa_id: empresaFiscalId,
-        origem_tipo: "financeiro_itens_venda",
-        origem_id: origemId,
-        fiscal_documento_id: null,
-        status: "pending",
-        idempotency_key: `financeiro_itens_venda:${origemId}`,
-        payload_snapshot: {
-          origem_operacao: "financeiro_itens_venda",
-          venda_id: vendaResult?.id ?? null,
-          aluno_id,
-          item_id,
-          quantidade: qty,
-          valor_total: totalVenda,
-        } as Json,
-        fiscal_error: null,
-      })
-
-    if (lockError) {
-      if (lockError.code === "23505") {
-        const { data: existingLink } = await s
-          .from("financeiro_fiscal_links")
-          .select("status, fiscal_documento_id, fiscal_error")
-          .eq("origem_tipo", "financeiro_itens_venda")
-          .eq("origem_id", origemId)
-          .maybeSingle()
-
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "Emissão fiscal já em processamento para esta venda.",
-            code: "FISCAL_ORIGEM_LOCKED",
-            details: {
-              origem_tipo: "financeiro_itens_venda",
-              origem_id: origemId,
-              status: existingLink?.status ?? null,
-              fiscal_documento_id: existingLink?.fiscal_documento_id ?? null,
-            },
-          },
-          { status: 409 }
-        )
-      }
-
-      return NextResponse.json(
-        { ok: false, error: lockError.message, code: "FISCAL_LINK_CREATE_FAILED" },
-        { status: 500 }
-      )
-    }
-
-    let fiscal:
-      | {
-          ok: true
-          empresa_id: string
-          tipo_documento: "FR" | "FT" | "RC"
-          documento_id: string
-          numero_formatado: string
-          hash_control: string
-          key_version: number
-          payload_snapshot: Record<string, unknown>
-        }
-      | {
-          ok: false
-          error: string
-        } = { ok: false, error: "Fiscal pendente." }
-
-    try {
-      const fiscalDoc = await emitirDocumentoFiscalViaAdapter({
-        tipoFluxoFinanceiro: 'immediate_payment',
-        origemOperacao: 'financeiro_itens_venda',
-        origemId,
-        descricaoPrincipal: descricao ?? 'Venda avulsa',
-        itens: [
-          {
-            descricao: descricao ?? `Venda item ${item_id}`,
-            valor: totalVenda > 0 ? totalVenda : Number(Number(valor_unitario ?? 0).toFixed(2)),
-          },
-        ],
-        cliente: { nome: null, nif: null },
-        escolaId,
-        origin,
-        cookieHeader,
-        metadata: {
-          venda_id: vendaResult?.id ?? null,
-          aluno_id,
-          item_id,
-          quantidade: qty,
-        },
-      })
-
-      fiscal = {
-        ok: true,
-        empresa_id: fiscalDoc.empresa_id,
-        tipo_documento: fiscalDoc.tipo_documento,
-        documento_id: fiscalDoc.documento_id,
-        numero_formatado: fiscalDoc.numero_formatado,
-        hash_control: fiscalDoc.hash_control,
-        key_version: fiscalDoc.key_version,
-        payload_snapshot: fiscalDoc.payload_snapshot,
-      }
-    } catch (fiscalError) {
-      fiscal = {
-        ok: false,
-        error: fiscalError instanceof Error ? fiscalError.message : "Falha ao emitir documento fiscal.",
-      }
-    }
-
-    if (fiscal.ok) {
-      await s
-        .from("financeiro_fiscal_links")
-        .update({
-          empresa_id: fiscal.empresa_id,
-          fiscal_documento_id: fiscal.documento_id,
-          status: "ok",
-          payload_snapshot: fiscal.payload_snapshot as Json,
-          fiscal_error: null,
-        })
-        .eq("origem_tipo", "financeiro_itens_venda")
-        .eq("origem_id", origemId)
-    } else {
-      await s
-        .from("financeiro_fiscal_links")
-        .update({
-          empresa_id: empresaFiscalId,
-          fiscal_documento_id: null,
-          status: "failed",
-          payload_snapshot: {
-            origem_operacao: "financeiro_itens_venda",
-            erro: fiscal.error,
-          } as Json,
-          fiscal_error: fiscal.error,
-        })
-        .eq("origem_tipo", "financeiro_itens_venda")
-        .eq("origem_id", origemId)
-    }
-
-    return NextResponse.json({
-      ok: true,
-      result: vendaResult,
-      fiscal,
-      status_fiscal: fiscal.ok ? "ok" : "pending",
-    })
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ ok: false, error: message }, { status: 500 })
+  if (!data || typeof data.lancamento_id !== "string") return fail(500, "Não foi possível confirmar a venda. Repita para recuperar o resultado.");
+  if (!data.replayed) {
+    recordAuditServer({
+      escolaId, portal: "financeiro", acao: "VENDA_ITEM_REGISTADA", entity: "financeiro_lancamentos", entityId: data.lancamento_id,
+      details: { item_id: sale.item_id, quantidade: sale.quantidade, total: data.total, pagamento_id: data.pagamento_id },
+    }).catch(() => null);
   }
+  return NextResponse.json({ ok: true, result: data }, { headers });
 }

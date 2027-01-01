@@ -7,6 +7,7 @@ import {
   emitirDocumentoFiscalViaAdapter,
   resolveEmpresaFiscalAtiva,
 } from "@/lib/fiscal/financeiroFiscalAdapter";
+import { isTaxClassificationError } from "@/lib/fiscal/taxClassification";
 import type { Database, Json } from "~types/supabase";
 import { requireApiTenantGuard } from "@/lib/api/requireApiTenantGuard";
 import { getRequestOrigin, normalizeValidationBaseUrl } from "@/lib/serverUrl";
@@ -415,6 +416,54 @@ export async function POST(req: NextRequest) {
 
     const origin = new URL(req.url).origin;
     const cookieHeader = req.headers.get("cookie");
+    // Operational receipt: proves the payment, is not a tax document.
+    const operationalReceipt = async () => {
+      const { data: legacyRecibo, error: legacyError } = await supabase.rpc("emitir_recibo", {
+        p_mensalidade_id: mensalidadeId,
+      });
+      if (legacyError) {
+        return NextResponse.json(
+          { ok: false, error: legacyError.message, code: "LEGACY_RECIBO_EMIT_FAILED" },
+          { status: 500 }
+        );
+      }
+
+      const legacy = (legacyRecibo ?? {}) as Record<string, unknown>;
+      if (legacy.ok !== true) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: String(legacy.erro ?? "Falha ao emitir recibo."),
+            code: "LEGACY_RECIBO_EMIT_FAILED",
+          },
+          { status: 400 }
+        );
+      }
+
+      const legacyDocId = String(legacy.doc_id ?? "");
+      const legacyUrlValidacao = legacyDocId
+        ? await resolveReciboValidationUrl({ supabase, docId: legacyDocId })
+        : null;
+
+      const response: ReciboResponse = {
+        ok: true,
+        doc_id: legacyDocId,
+        url_validacao: legacyUrlValidacao,
+        print: null,
+        fiscal: null,
+      };
+
+      if (legacyDocId) {
+        // The operational RPC owns the immutable snapshot. Do not attempt a direct update.
+        response.print = await resolveReciboPrintPayload({
+          supabase,
+          docId: legacyDocId,
+          escolaId,
+        });
+      }
+
+      return NextResponse.json(response, { status: 200 });
+    };
     let empresaFiscalId: string | null = null;
     try {
       empresaFiscalId = await resolveEmpresaFiscalAtiva({
@@ -425,51 +474,7 @@ export async function POST(req: NextRequest) {
     } catch (ctxErr) {
       const message = ctxErr instanceof Error ? ctxErr.message : String(ctxErr);
       if (message.includes("FISCAL_EMPRESA_CONTEXT_REQUIRED")) {
-        const { data: legacyRecibo, error: legacyError } = await supabase.rpc("emitir_recibo", {
-          p_mensalidade_id: mensalidadeId,
-        });
-        if (legacyError) {
-          return NextResponse.json(
-            { ok: false, error: legacyError.message, code: "LEGACY_RECIBO_EMIT_FAILED" },
-            { status: 500 }
-          );
-        }
-
-        const legacy = (legacyRecibo ?? {}) as Record<string, unknown>;
-        if (legacy.ok !== true) {
-          return NextResponse.json(
-            {
-              ok: false,
-              error: String(legacy.erro ?? "Falha ao emitir recibo."),
-              code: "LEGACY_RECIBO_EMIT_FAILED",
-            },
-            { status: 400 }
-          );
-        }
-
-        const legacyDocId = String(legacy.doc_id ?? "");
-        const legacyUrlValidacao = legacyDocId
-          ? await resolveReciboValidationUrl({ supabase, docId: legacyDocId })
-          : null;
-
-        const response: ReciboResponse = {
-          ok: true,
-          doc_id: legacyDocId,
-          url_validacao: legacyUrlValidacao,
-          print: null,
-          fiscal: null,
-        };
-
-        if (legacyDocId) {
-          // The operational RPC owns the immutable snapshot. Do not attempt a direct update.
-          response.print = await resolveReciboPrintPayload({
-            supabase,
-            docId: legacyDocId,
-            escolaId,
-          });
-        }
-
-        return NextResponse.json(response, { status: 200 });
+        return await operationalReceipt();
       }
       throw ctxErr;
     }
@@ -503,6 +508,10 @@ export async function POST(req: NextRequest) {
           .eq("origem_tipo", "financeiro_recibos_emitir")
           .eq("origem_id", mensalidadeId)
           .maybeSingle();
+
+        if (!existingLink?.fiscal_documento_id && isTaxClassificationError(existingLink?.fiscal_error)) {
+          return await operationalReceipt();
+        }
 
         return NextResponse.json(
           {
@@ -580,6 +589,9 @@ export async function POST(req: NextRequest) {
           fiscal_error: fiscalErrorMessage,
         })
         .eq("id", mensalidadeId);
+
+      // The tax document waits for its classification; whoever paid does not wait for the receipt.
+      if (isTaxClassificationError(fiscalErrorMessage)) return await operationalReceipt();
 
       return NextResponse.json(
         {

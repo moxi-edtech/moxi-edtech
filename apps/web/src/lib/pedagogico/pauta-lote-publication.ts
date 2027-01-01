@@ -3,6 +3,9 @@ import { z } from "zod"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "~types/supabase"
 import { curricularSelectionEnabled, curricularSelectionSchema, type CurricularSelection } from "@/lib/academico/matricula-curricular"
+import { officialQuarterlySnapshot } from "./pauta-pendencias"
+import { buildPautaVerification, pautaVerificationMetadata } from "./pauta-validation"
+import { prepareStudentPautaSnapshot } from "./pauta-aluno-snapshot"
 import { buildPautaGeralPayload, renderPautaGeralBuffer } from "./pauta-geral"
 import { buildPautaAnualPayload, renderPautaAnualBuffer } from "./pauta-anual"
 
@@ -16,7 +19,7 @@ const Claim = z.object({id:z.string().uuid(),status:z.enum(["PROCESSING","SUCCES
 export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodId,periodNumber,tipo,actorId,authorityClient,markedDocumentClient}:Input) {
  const writer=authorityClient??supabase
  const context = {p_job:jobId,p_school:escolaId,p_turma:turmaId,p_period:periodId,p_tipo:tipo,p_actor:actorId}
- const publication = async (action:"reserve"|"confirm"|"fail",token?:string) => {
+ const publication = async (action:"reserve"|"confirm"|"confirm_partial"|"fail",token?:string) => {
   const {data,error}=await (writer as any).rpc("pauta_lote_publicacao_v1",{...context,p_action:action,...(token?{p_token:token}:{})})
   if(error) throw error
   return Claim.parse(data)
@@ -56,13 +59,18 @@ export async function publishBatchPauta({supabase,jobId,escolaId,turmaId,periodI
    }
    return result
   }
-  const pdf=tipo==="anual"
-    ? await renderPautaAnualBuffer(await buildPautaAnualPayload({supabase,escolaId,turmaId,loadSelections}))
-    : await renderPautaGeralBuffer(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:markedDocumentClient??authorityClient??null}))
+  const snapshot=tipo==="trimestral" ? officialQuarterlySnapshot(await buildPautaGeralPayload({supabase,escolaId,turmaId,periodoNumero:periodNumber!,loadSelections,markedDocumentClient:authorityClient??markedDocumentClient??null,markedDocumentBatchScope:authorityClient?{jobId,periodId,actorId,token}:undefined})) : null
+  const verification = buildPautaVerification({publicationId:claim.id,token,pdfPath:claim.pdf_path,partial:Boolean(snapshot?.metadata.pendingStudents)})
+  if(!verification)throw new Error("DOCUMENT_BATCH_QR_UNAVAILABLE")
+  const pdf=snapshot ? await renderPautaGeralBuffer(snapshot,verification)
+    : await renderPautaAnualBuffer(await buildPautaAnualPayload({supabase,escolaId,turmaId,loadSelections}),verification)
   if(pdf.length<800)throw new Error("DOCUMENT_BATCH_ARTIFACT_INVALID")
-  const {error}=await supabase.storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path,pdf,{upsert:false,contentType:"application/pdf"})
+  const {error}=await supabase.storage.from("pautas_oficiais_fechadas").upload(claim.pdf_path,pdf,{upsert:false,contentType:"application/pdf",...pautaVerificationMetadata(verification,pdf)})
   if(error)throw error
-  const done=await publication("confirm",token)
+  await prepareStudentPautaSnapshot(supabase,{publicationId:claim.id,token,pdfPath:claim.pdf_path,pdf,verification,payload:snapshot,publishPartial:true});
+  const done=snapshot?.metadata.pendingStudents
+    ? await publication("confirm_partial",token)
+    : await publication("confirm",token)
   if(done.status!=="SUCCESS"||done.pdf_path!==claim.pdf_path)throw new Error("DOCUMENT_BATCH_CONFIRMATION_INVALID")
   return {pdf,path:done.pdf_path}
  }catch(error){

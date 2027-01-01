@@ -2,7 +2,7 @@
 
 ## Contrato
 - Página canónica: /escola/[id]/financeiro/tabelas-mensalidade, com rewrite contextual de Operações. Aliases preservam query params. Uma entrada de preços no menu de Operações.
-- PropinasPrecosClient, CalendarioCobrancaClient, GerarMensalidadesModal, ReaplicarPrecoModal e catálogo de serviços existentes são reutilizados. Política financeira continua separada.
+- PropinasPrecosClient, CalendarioCobrancaClient, GerarMensalidadesModal, ReaplicarPrecoModal e catálogo de serviços existentes são reutilizados. Desde 2026-12-31, multas, juros, bloqueio, desconto de irmãos e famílias também vivem nesta página, em "Descontos e atrasos" (DescontosAtrasosClient, ?view=descontos); a página separada de políticas foi eliminada e os endereços antigos redireccionam em next.config.
 - A fonte de preço é financeiro_tabelas, por escola, ano, curso e classe (incluindo null). Criar é INSERT explícito, editar é PATCH. Criação de regras gerais/curso/classe valida escola, sessão e valores; não sobrescreve regras anteriores. API legada mantém GET e delega edição identificada ao PATCH canónico; criação incompleta e DELETE legado são rejeitados. Validar clientes antigos antes de integração.
 - servicos_escola permanece fonte de serviços e documentos. GET compatível com Admissão, catálogo sob demanda; lote de preços de serviços continua individual e informa falhas, sem atomicidade de lote.
 

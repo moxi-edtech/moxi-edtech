@@ -15,13 +15,40 @@ const retired = new Set([
   // canonical school-status surface below replaces it in place.
   "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusModal.tsx",
   // Dead price clients: no live consumer; the canonical pricing workspace
-  // below replaces them. The configuracoes/precos route stays as a redirect.
+  // below replaces them. The old configuracoes/precos URL redirects in next.config.
   "apps/web/src/app/escola/[id]/(portal)/financeiro/configuracoes/precos/PrecosClient.tsx",
   // Dead teacher-assignment form: no mount or import consumer; assignment
   // lives in the canonical modal/picker surfaces already theme-checked.
   "apps/web/src/components/secretaria/AtribuirProfessorForm.tsx",
+  // Single finance settings screen: these pages were removed and their old
+  // URLs redirect in next.config to the workspace theme-checked below.
+  "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/mensalidades/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/configuracoes/precos/page.tsx",
+  // One collections screen and one tuition report: old URLs redirect in
+  // next.config to Cobranças and the monthly report.
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/radar/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/relatorios/fluxo-caixa/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/relatorios/pagamentos-status/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/financeiro/relatorios/propinas/page.tsx",
+  "apps/web/src/app/escola/[id]/(portal)/secretaria/(portal-secretaria)/relatorios/propinas/page.tsx",
+  // Propinas por mês replaced the monthly report, its four tabs and its panels.
+  "apps/web/src/components/secretaria/BoardExecutivePanel.tsx",
+  "apps/web/src/components/secretaria/BoardPressurePanel.tsx",
+  "apps/web/src/components/secretaria/FinanceInsightsPanel.tsx",
+  "apps/web/src/components/secretaria/FinancialHealthInsightsPanel.tsx",
+  "apps/web/src/components/secretaria/RelatorioMensalidadesClient.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/FinancialDetailDrawer.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/RecoveryCalculator.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/RelatorioHeader.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/TabPropinas.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/TabResumo.tsx",
+  "apps/web/src/components/secretaria/relatorio-financeiro/utils.tsx",
 ]);
 const replacements = [
+  "apps/web/src/components/financeiro/PropinasPorMes.tsx",
+  "apps/web/src/components/financeiro/AcompanhamentoCobranca.tsx",
+  "apps/web/src/components/financeiro/AvisarVariosModal.tsx",
+  "apps/web/src/components/financeiro/DescontosAtrasosClient.tsx",
   "apps/web/src/components/super-admin/health/AcademicIntegrityPanel.tsx",
   "apps/web/src/app/escola/[id]/(portal)/admin/configuracoes/_components/SistemaStatusContent.tsx",
   "apps/web/src/app/escola/[id]/(portal)/financeiro/tabelas-mensalidade/MensalidadesPrecosWorkspace.tsx",
