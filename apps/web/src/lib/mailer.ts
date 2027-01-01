@@ -532,6 +532,12 @@ function getResendConfig(): ResendConfig | null {
   return { apiKey, from }
 }
 
+// Public metadata for the authenticated Central; never return the provider key.
+export function getInstitutionalEmailSettings() {
+  const config = getResendConfig()
+  return { provider: 'Resend', configured: Boolean(config?.apiKey.trim()), from: config?.from ?? null }
+}
+
 function getResendClient(apiKey: string) {
   if (!resendClient) {
     resendClient = new Resend(apiKey)

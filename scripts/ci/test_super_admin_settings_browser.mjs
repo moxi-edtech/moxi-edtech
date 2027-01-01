@@ -18,6 +18,7 @@ try {
  const emptyModule={empresa_id:null,shared:false,fiscal_active:false,entitlement:null};
  const testCompany={...emptyFiscal,empresa_id:"empresa-beta",plugs:[{code:"mock",display_name:"Fornecedor de teste",state:"sandbox",installed:true,capabilities:["issue"]}],connections:[]};
  const profiles={"qa-alfa":[], "qa-beta":[]};
+ const metaConfigurations={};
  let profileReadFails=false;
  const policyEvents={"qa-alfa":null,"qa-beta":null};
  const testModule={...emptyModule,empresa_id:"empresa-beta",rules:[],services:[],worker_enabled:false,report:{ledger:{count:0,total:"0"},buckets:{},exceptions:[]},documents:[],pending_credits:[],history:[]};
@@ -35,8 +36,23 @@ try {
    else if(q)payload={ok:true,items:[...schools,laterSchool].filter(item=>item.nome.toLowerCase().includes(q.toLowerCase())),nextOffset:null};
    else payload=offset==="25"?{ok:true,items:[laterSchool],nextOffset:null}:{ok:true,items:schools,nextOffset:25};
   }
+  else if(url.pathname.endsWith("/mailer/settings"))payload={ok:true,data:{provider:"Resend",configured:true,from:"KLASSE <suporte@klasse.ao>"}};
   else if(url.pathname.endsWith("/update"))payload={ok:true};
-  else if(url.pathname.endsWith("/providers"))payload={ok:true};
+  else if(url.pathname.endsWith("/providers"))payload={ok:true,revision:"2027-01-01T00:00:00Z"};
+  else if(url.pathname.endsWith("/whatsapp-meta")){
+   const target=url.pathname.split("/").at(-2);
+   if(method==="POST"){
+    assert.equal(target,"qa-alfa");
+    assert.equal(body.token,"synthetic_test_token_123456789");
+    if(body.action==="test")payload={ok:true};
+    else{
+     assert.equal(body.revision,0);
+     const saved={accountId:body.accountId,phoneId:body.phoneId,revision:1,updatedAt:"2027-01-01T00:00:00Z"};
+     metaConfigurations[target]=saved;
+     payload={ok:true,data:saved};
+    }
+   }else payload={ok:true,data:{...(metaConfigurations[target]??{accountId:null,phoneId:null,revision:0,updatedAt:null}),keyReady:true}};
+  }
   else if(url.pathname.endsWith("/provisioning")){
    const school=body?.school||url.searchParams.get("school");if(method==="POST")schoolFlags[school]=body.flags;
    payload={ok:true,data:{school_id:school,modem_bound:true,flags:schoolFlags[school]}};
@@ -184,6 +200,21 @@ try {
  await panel.getByRole("button",{name:"Guardar",exact:true}).click();
  await panel.getByText("Configuração guardada.",{exact:true}).waitFor();
  assert.equal(calls.find(c=>c.path.endsWith("/qa-alfa/providers"))?.body.dailyLimit,25);
+ await panel.getByLabel("ID da conta WhatsApp").fill("123456789");
+ await panel.getByLabel("ID do número").fill("987654321");
+ await panel.getByLabel("Chave de acesso").fill("synthetic_test_token_123456789");
+ await panel.getByRole("button",{name:"Testar ligação",exact:true}).click();
+ await panel.getByText("Ligação verificada. Nenhuma mensagem enviada.",{exact:true}).waitFor();
+ await panel.getByLabel("Motivo da alteração").fill("Configuração fictícia de teste");
+ const metaNode=await panel.getByLabel("ID do número").elementHandle();
+ await panel.getByRole("button",{name:"Guardar configuração Meta",exact:true}).click();
+ await panel.getByText("Configuração guardada. Envio permanece inactivo.",{exact:true}).waitFor();
+ assert.equal(await panel.getByLabel("Chave de acesso").inputValue(),"");
+ assert.equal(await metaNode.evaluate(el=>el.isConnected),true);
+ await page.getByRole("button",{name:"E-mail",exact:true}).click();
+ await panel.getByRole("heading",{name:"E-mail institucional"}).waitFor();
+ await panel.getByText("Configurado por padrão",{exact:true}).waitFor();
+ assert.equal(await panel.getByText("Resend",{exact:true}).count(),1);
  await page.getByRole("button",{name:"KLASSE AI",exact:true}).click();
  await panel.getByLabel("Limite diário",{exact:true}).fill("15");
  await panel.getByRole("button",{name:"Guardar",exact:true}).click();
