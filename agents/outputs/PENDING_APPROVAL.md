@@ -1,4 +1,43 @@
 # Aprovação necessária — Agent 3
+run_id: 117beecd-dd07-4517-a824-fd5a0d68ae0c
+timestamp: 2027-01-01T21:27:47.391848+00:00
+
+## Acção proposta
+
+Alargar o contrato da coluna provider_type no catálogo escolar existente para aceitar WhatsApp Business API. Hoje o CHECK da migration 20260626130000 aceita apenas manual e WAHA. A aprovação anterior abrangia a política de leitura.
+
+## Diff
+
+```diff
+--- /dev/null
++++ b/supabase/ops/candidates/school_whatsapp_meta_provider_type.sql
+@@ -0,0 +1,7 @@
++BEGIN;
++ALTER TABLE public.school_notification_providers
++  DROP CONSTRAINT school_notification_providers_provider_type_check;
++ALTER TABLE public.school_notification_providers
++  ADD CONSTRAINT school_notification_providers_provider_type_check
++  CHECK (provider_type IN ('whatsapp_manual','whatsapp_waha','whatsapp_meta'));
++COMMIT;
+```
+
+## Risco
+
+Consumidores que assumam apenas dois tipos podem interpretar uma ligação Meta como WAHA. Rever leitores antes de permitir criar a primeira ligação. O índice por escola e tipo permite coexistência de configurações e ainda exige selecção activa única por finalidade no despacho. O valor novo por si só não autoriza envio.
+
+A reversão repõe a expressão original na mesma transacção, apenas enquanto não houver linhas Meta. Se existirem, preservar os dados e suspender a promoção até preparar uma reversão compatível.
+
+## Como aprovar
+
+Commit com mensagem `APPROVE: 117beecd-dd07-4517-a824-fd5a0d68ae0c` para desenvolvimento e testes locais.
+
+## Como rejeitar
+
+Commit com mensagem `REJECT: 117beecd-dd07-4517-a824-fd5a0d68ae0c [motivo]`.
+
+---
+
+# Aprovação necessária — Agent 3
 run_id: e7ed363e-e496-4a47-8f33-4584999e8a2b
 timestamp: 2027-01-01T19:30:44.711772+00:00
 
