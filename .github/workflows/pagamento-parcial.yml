@@ -1,0 +1,41 @@
+name: Pagamento parcial de propinas — PostgreSQL 17
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/*pagamento_parcial*'
+      - 'supabase/ops/tests/*pagamento_parcial*'
+      - '.github/workflows/pagamento-parcial.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: isolated-test
+          POSTGRES_DB: assist_domain_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d assist_domain_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: isolated-test
+      PGDATABASE: assist_domain_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disposable fixture
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fixture_pagamento_parcial.sql
+      - name: Forward migration
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000877_pagamento_parcial_propinas.sql
+      - name: A bill settled in parts, each with its receipt
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_pagamento_parcial.sql
