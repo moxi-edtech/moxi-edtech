@@ -83,7 +83,7 @@ export interface AlertaEscola {
 export interface SchoolNotificationProvider {
   id: string;
   school_id: string;
-  provider_type: 'whatsapp_manual' | 'whatsapp_waha';
+  provider_type: 'whatsapp_manual' | 'whatsapp_waha' | 'whatsapp_meta';
   display_name: string;
   status: 'disabled' | 'pending_qr' | 'connected' | 'disconnected' | 'error';
   daily_limit: number;

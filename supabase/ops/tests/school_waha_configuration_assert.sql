@@ -26,3 +26,18 @@ begin perform configure_school_waha(school,'no',null,1,1,null); raise exception 
 end $$;
 reset role;
 do $$begin if (select count(*) from audit_logs)<>2 then raise exception 'audit mismatch'; end if; end$$;
+\i supabase/ops/candidates/school_whatsapp_meta_provider_type.sql
+do $$
+declare school uuid := '22222222-2222-4222-8222-222222222222';
+begin
+  insert into school_notification_providers(school_id,provider_type,display_name)
+  values (school,'whatsapp_meta','Meta'),(school,'whatsapp_manual','Manual');
+  if (select count(*) from school_notification_providers where school_id=school and status='disabled') <> 3 then
+    raise exception 'unexpected activation or overwritten configuration';
+  end if;
+  begin
+    insert into school_notification_providers(school_id,provider_type,display_name) values(school,'other','Outro');
+    raise exception 'unknown provider accepted';
+  exception when check_violation then null;
+  end;
+end $$;

@@ -660,7 +660,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
         Row: {
           id: string;
           school_id: string;
-          provider_type: "whatsapp_manual" | "whatsapp_waha";
+          provider_type: "whatsapp_manual" | "whatsapp_waha" | "whatsapp_meta";
           display_name: string;
           status: "disabled" | "pending_qr" | "connected" | "disconnected" | "error";
           daily_limit: number;
@@ -673,7 +673,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
         Insert: {
           id?: string;
           school_id: string;
-          provider_type: "whatsapp_manual" | "whatsapp_waha";
+          provider_type: "whatsapp_manual" | "whatsapp_waha" | "whatsapp_meta";
           display_name: string;
           status?: "disabled" | "pending_qr" | "connected" | "disconnected" | "error";
           daily_limit?: number;
@@ -686,7 +686,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
         Update: {
           id?: string;
           school_id?: string;
-          provider_type?: "whatsapp_manual" | "whatsapp_waha";
+          provider_type?: "whatsapp_manual" | "whatsapp_waha" | "whatsapp_meta";
           display_name?: string;
           status?: "disabled" | "pending_qr" | "connected" | "disconnected" | "error";
           daily_limit?: number;
