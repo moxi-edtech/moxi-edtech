@@ -15,7 +15,7 @@ CREATE FUNCTION public.school_whatsapp_meta_read_v1(p_school uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $$
 DECLARE c public.school_whatsapp_meta_credentials%ROWTYPE;
 BEGIN
- IF auth.uid() IS NULL OR NOT coalesce(public.is_super_admin(),false) THEN RAISE insufficient_privilege; END IF;
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_super_admin(),false) OR public.klasse_auth_session_live() IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
  IF NOT EXISTS(SELECT 1 FROM public.escolas WHERE id=p_school) THEN RAISE invalid_parameter_value; END IF;
  SELECT * INTO c FROM public.school_whatsapp_meta_credentials WHERE school_id=p_school;
  RETURN jsonb_build_object('accountId',c.account_id,'phoneId',c.phone_id,'revision',coalesce(c.revision,0),'updatedAt',c.updated_at);
@@ -25,7 +25,7 @@ CREATE FUNCTION public.school_whatsapp_meta_write_v1(p_school uuid,p_account tex
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE c public.school_whatsapp_meta_credentials%ROWTYPE;
 BEGIN
- IF auth.uid() IS NULL OR NOT coalesce(public.is_super_admin(),false) THEN RAISE insufficient_privilege; END IF;
+ IF auth.uid() IS NULL OR NOT coalesce(public.is_super_admin(),false) OR public.klasse_auth_session_live() IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
  IF p_school IS NULL OR p_revision IS NULL OR p_revision NOT BETWEEN 0 AND 2147483646
  OR coalesce(p_account,'') !~ '^[0-9]{5,32}$' OR coalesce(p_phone,'') !~ '^[0-9]{5,32}$'
  OR coalesce(p_sealed,'') !~ '^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+$' OR length(p_sealed) NOT BETWEEN 44 AND 5600

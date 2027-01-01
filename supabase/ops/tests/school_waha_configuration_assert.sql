@@ -4,14 +4,23 @@ create role anon;
 create schema auth;
 create function auth.uid() returns uuid language sql as $$select '11111111-1111-4111-8111-111111111111'::uuid$$;
 create function public.is_super_admin() returns boolean language sql as $$select current_setting('test.super',true)='yes'$$;
+create function public.klasse_auth_session_live() returns boolean language sql as $select current_setting('test.live',true)='yes'$;
 create table escolas(id uuid primary key);
 create table audit_logs(escola_id uuid,actor_id uuid,action text,entity text,entity_id text,portal text,details jsonb);
 insert into escolas values ('22222222-2222-4222-8222-222222222222');
 \i supabase/migrations/20260626130000_create_school_notification_providers.sql
+-- Installed provider catalogue: preserve the existing five channels.
+alter table public.school_notification_providers drop constraint school_notification_providers_provider_type_check;
+alter table public.school_notification_providers add constraint school_notification_providers_type_check
+ check(provider_type in ('whatsapp_manual','whatsapp_waha','email','sms','whatsapp_official'));
+create policy school_notification_providers_insert on public.school_notification_providers for insert to authenticated with check(true);
+create policy school_notification_providers_update on public.school_notification_providers for update to authenticated using(true) with check(true);
+create policy klasse_live_session_guard on public.school_notification_providers as restrictive for all to authenticated using(public.klasse_auth_session_live()) with check(public.klasse_auth_session_live());
 \i supabase/ops/candidates/school_waha_configuration.sql
 \i supabase/ops/candidates/school_notification_providers_read_boundary.sql
 set role authenticated;
 set test.super='yes';
+set test.live='yes';
 do $$
 declare school uuid:='22222222-2222-4222-8222-222222222222'; rev timestamptz;
 begin
@@ -21,6 +30,15 @@ begin perform configure_school_waha(school,'stale',null,2,8,rev); raise exceptio
 update school_notification_providers set status='connected' where school_id=school;
 if found then raise exception 'direct update allowed'; end if;
 if not exists(select from school_notification_providers where school_id=school and display_name='Beta' and status='disabled') then raise exception 'incorrect configuration'; end if;
+begin insert into public.school_notification_providers(school_id,provider_type,display_name) values(school,'whatsapp_waha','Blocked'); raise exception 'direct insert allowed'; exception when insufficient_privilege then null; end;
+delete from school_notification_providers where school_id=school and provider_type='whatsapp_waha';
+if found then raise exception 'direct delete allowed'; end if;
+insert into school_notification_providers(school_id,provider_type,display_name) values(school,'email','Existing email');
+update school_notification_providers set display_name='Existing email updated' where school_id=school and provider_type='email';
+if not found then raise exception 'unrelated channel update rejected'; end if;
+perform set_config('test.live','no',true);
+begin perform configure_school_waha(school,'expired',null,1,1,null); raise exception 'expired session allowed'; exception when insufficient_privilege then null; end;
+perform set_config('test.live','yes',true);
 perform set_config('test.super','no',true);
 begin perform configure_school_waha(school,'no',null,1,1,null); raise exception 'role allowed'; exception when insufficient_privilege then null; end;
 end $$;
@@ -31,8 +49,8 @@ do $$
 declare school uuid := '22222222-2222-4222-8222-222222222222';
 begin
   insert into school_notification_providers(school_id,provider_type,display_name)
-  values (school,'whatsapp_meta','Meta'),(school,'whatsapp_manual','Manual');
-  if (select count(*) from school_notification_providers where school_id=school and status='disabled') <> 3 then
+  values (school,'whatsapp_meta','Meta'),(school,'whatsapp_manual','Manual'),(school,'sms','SMS'),(school,'whatsapp_official','Official');
+  if (select count(*) from school_notification_providers where school_id=school and status='disabled') <> 6 then
     raise exception 'unexpected activation or overwritten configuration';
   end if;
   begin
@@ -47,6 +65,7 @@ insert into escolas values ('33333333-3333-4333-8333-333333333333');
 \i supabase/ops/candidates/school_whatsapp_meta_credentials_v1.sql
 set role authenticated;
 set test.super='yes';
+set test.live='yes';
 do $$
 declare a uuid:='22222222-2222-4222-8222-222222222222'; b uuid:='33333333-3333-4333-8333-333333333333'; r jsonb;
  sealed text:='v1.AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -60,6 +79,10 @@ begin
  r:=public.school_whatsapp_meta_write_v1(a,'123456789','987654321',sealed,1,'Rotação de credencial');
  if r->>'revision'<>'2' then raise exception 'revision mismatch'; end if;
  begin perform sealed_token from public.school_whatsapp_meta_credentials where school_id=a; raise exception 'direct read accepted'; exception when insufficient_privilege then null; end;
+ perform set_config('test.live','no',true);
+ begin perform public.school_whatsapp_meta_read_v1(a); raise exception 'expired session allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.school_whatsapp_meta_write_v1(a,'123456789','987654321',sealed,2,'Expired session'); raise exception 'expired session allowed'; exception when insufficient_privilege then null; end;
+ perform set_config('test.live','yes',true);
  perform set_config('test.super','no',true);
  begin perform public.school_whatsapp_meta_read_v1(a); raise exception 'role allowed'; exception when insufficient_privilege then null; end;
  begin perform public.school_whatsapp_meta_write_v1(a,'123456789','987654321',sealed,2,'Alteração indevida'); raise exception 'role allowed'; exception when insufficient_privilege then null; end;

@@ -4,7 +4,7 @@ CREATE FUNCTION public.configure_school_waha(
 ) RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE saved public.school_notification_providers;
 BEGIN
-  IF auth.uid() IS NULL OR public.is_super_admin() IS NOT TRUE THEN
+  IF auth.uid() IS NULL OR public.is_super_admin() IS NOT TRUE OR public.klasse_auth_session_live() IS NOT TRUE THEN
     RAISE insufficient_privilege;
   END IF;
   IF p_school IS NULL OR length(trim(coalesce(p_name,''))) NOT BETWEEN 1 AND 120
