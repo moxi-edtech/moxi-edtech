@@ -11,6 +11,8 @@ export const todayLuanda = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "A
 export const CLOSE_ROLES = ["secretaria", "secretaria_financeiro", "admin_secretaria", "admin_secretario", "admin_financeiro", "admin", "admin_escola", "staff_admin"];
 export const CONFIG_ROLES = ["admin_secretaria", "admin_secretario", "admin_financeiro", "admin", "admin_escola", "staff_admin", "diretor"];
 export const APPROVE_ROLES = ["financeiro","admin_financeiro","admin","admin_escola","staff_admin","diretor"];
+// Director-Geral: vê sempre o valor do caixa, mesmo podendo declará-lo.
+const DIRECTOR_GERAL_ROLES = ["admin_financeiro", "diretor"];
 export const READ_ROLES = [...CLOSE_ROLES, "financeiro", "diretor"];
 
 export async function expedienteAccess(requestedSchool: string) {
@@ -22,11 +24,12 @@ export async function expedienteAccess(requestedSchool: string) {
   const { data: rows, error } = await supabase.from("escola_users").select("papel").eq("escola_id", escolaId).eq("user_id", user.id).eq("tenant_type", "k12").in("papel", READ_ROLES).limit(20);
   if (error || !rows?.length) return { ok: false as const, status: 403 };
   const roles = rows.map((row: { papel: string }) => row.papel);
-  return { ok: true as const, supabase, escolaId, userId: user.id, canSupervise: roles.some((role: string) => CONFIG_ROLES.includes(role) || APPROVE_ROLES.includes(role)), canClose: roles.some((role: string) => CLOSE_ROLES.includes(role)), canConfigure: roles.some((role: string) => CONFIG_ROLES.includes(role)), canApprove: roles.some((role: string) => APPROVE_ROLES.includes(role)) };
+  return { ok: true as const, supabase, escolaId, userId: user.id, canSupervise: roles.some((role: string) => CONFIG_ROLES.includes(role) || APPROVE_ROLES.includes(role)), canClose: roles.some((role: string) => CLOSE_ROLES.includes(role)), canConfigure: roles.some((role: string) => CONFIG_ROLES.includes(role)), canApprove: roles.some((role: string) => APPROVE_ROLES.includes(role)), isDirectorGeral: roles.some((role: string) => DIRECTOR_GERAL_ROLES.includes(role)) };
 }
 
 type Access = Extract<Awaited<ReturnType<typeof expedienteAccess>>, {ok:true}>;
 export function canReadCashMovements(access: Access, status: string | null | undefined) {
+  if (access.isDirectorGeral) return true;
   const canDeclare = access.canClose || access.canApprove && !access.canConfigure;
   return !canDeclare || status === "declared" || status === "approved";
 }

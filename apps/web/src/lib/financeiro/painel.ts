@@ -13,6 +13,7 @@ const MAXIMO_CAIXA = 5000;
 /**
  * Todos os recebimentos confirmados do dia, em cêntimos para não acumular arredondamentos.
  * `total: null` = quem vai declarar o caixa ainda não o fez; a contagem continua cega.
+ * O Director-Geral vê sempre o valor.
  */
 async function readCaixaDia(supabase: SupabaseClient<any>, escolaId: string, dia: string) {
   const access = await expedienteAccess(escolaId);
