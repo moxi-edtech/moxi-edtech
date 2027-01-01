@@ -8,6 +8,7 @@ import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import AuditPageView from "@/components/audit/AuditPageView";
 import { SettingsGuardContext } from "@/components/super-admin/workspace-navigation";
 import { ConnectProvisioning } from "@/components/super-admin/ConnectProvisioning";
+import { SmsTransportSettings } from "@/components/super-admin/SmsTransportSettings";
 import { ConnectAutomationPolicy } from "@/components/super-admin/ConnectAutomationPolicy";
 import { FiscalProviderAdminTab } from "@/components/super-admin/health/FiscalProviderAdminTab";
 import { FiscalModuleTab } from "@/components/super-admin/health/FiscalModuleTab";
@@ -61,7 +62,7 @@ const RetainedSettingsPanel = memo(function RetainedSettingsPanel({ panel, schoo
     <SettingsGuardContext.Provider value={setGuard}>
       {section === "recursos" && <SchoolPlanSettings school={school}/>}
       {section === "academico" && <><SchoolOperatingProfileSettings schoolId={school}/><AcademicYearReleaseSettings schoolId={school}/></>}
-      {section === "sms" && <>{school && <ConnectProvisioning school={school}/>}<ConnectAutomationPolicy school={school}/></>}
+      {section === "sms" && <>{school && <SmsTransportSettings school={school}/>}{school && <ConnectProvisioning school={school}/>}<ConnectAutomationPolicy school={school}/></>}
       {section === "whatsapp" && <><SchoolWhatsAppSettings school={school}/><SchoolMetaSettings school={school}/></>}
       {section === "email" && <InstitutionalEmailSettings/>}
       {section === "fiscal" && <><FiscalProviderAdminTab school={school} onChanged={connectionChanged}/><FiscalModuleTab school={school} connectionRevision={connectionRevision}/></>}

@@ -8,11 +8,13 @@ type Health = {school_id:string;school_name:string;modem_status:string;last_seen
 type Incident={id:string;operation:string;stage:string;reason:string;status:string;occurred_at:string;sqlstate:string|null;attempts:number;modem_code?:string|null};
 type Transition={transition_id:string;job_id:string;gateway_id:string|null;epoch:string|null;operation:string;previous_state:string|null;state:string;reason:string|null;modem_code:string|null;occurred_at:string};
 type Payload={ok:boolean;schools?:Health[];next_cursor?:string|null;school?:Health;incidents?:Incident[];transitions?:Transition[];error?:string};
-const modem:Record<string,string>={ready:"Disponível",offline:"Sem heartbeat",unbound:"Sem modem associado",fingerprint_mismatch:"Modem diferente do associado",modem_absent:"Modem ausente",modem_not_ready:"Modem não preparado"};
+const modem:Record<string,string>={ready:"Disponível",offline:"Sem heartbeat",unbound:"Sem modem associado",fingerprint_mismatch:"Modem diferente do associado",modem_absent:"Modem ausente",modem_not_ready:"Modem não preparado",provider_ready:"Fornecedor externo disponível",provider_refused:"Fornecedor externo recusou a ligação"};
 const reasons:Record<string,[string,string]> = {
  business_invalidated:["Revalidação de negócio bloqueou o envio","Verificar origem e política. Cancelamento preventivo; não reenviar."],
  orphaned_sending:["Envio sem confirmação do agente","Verificar agente e ledger local. Nunca reenviar automaticamente."],
  modem_not_sent:["Agente confirmou que não enviou","Verificar modem, SIM e ligação."],
+ provider_not_sent:["O fornecedor não aceitou a mensagem","Verificar conta, saldo e remetente no fornecedor."],
+ provider_uncertain:["Resposta do fornecedor perdida","Confirmar no fornecedor; não reenviar."],
  modem_uncertain:["Resultado físico incerto","Confirmar no ledger local; não reenviar."],
  expired:["Mensagem expirou antes de START","Verificar disponibilidade e pressão da fila."],
  prequeue_fault:["Falha antes de criar a mensagem","Consultar SQLSTATE e origem; não existe SMS para reenviar."],

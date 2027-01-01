@@ -6,9 +6,9 @@ test("one central school selector feeds actual existing configuration forms",()=
  const page=read("app/super-admin/configuracoes/page.tsx");
  assert.equal((page.match(/id="settings-school"/g)||[]).length,1);
  assert.equal((page.match(/fetch\(`\/api\/super-admin\/escolas\/list\?/g)||[]).length,2);
- for(const component of ["SchoolPlanSettings","SchoolOperatingProfileSettings","AcademicYearReleaseSettings","ConnectProvisioning","ConnectAutomationPolicy","SchoolWhatsAppSettings","FiscalProviderAdminTab","FiscalModuleTab","SchoolAiSettings","PlanosComerciaisClient","CommercialSettingsPanel"])assert.match(page,new RegExp("<"+component+"\\b"));
+ for(const component of ["SchoolPlanSettings","SchoolOperatingProfileSettings","AcademicYearReleaseSettings","SmsTransportSettings","ConnectProvisioning","ConnectAutomationPolicy","SchoolWhatsAppSettings","FiscalProviderAdminTab","FiscalModuleTab","SchoolAiSettings","PlanosComerciaisClient","CommercialSettingsPanel"])assert.match(page,new RegExp("<"+component+"\\b"));
  assert.match(page,/SettingsGuardContext.Provider/);
- for(const component of ["ConnectProvisioning","ConnectAutomationPolicy","health/FiscalProviderAdminTab","health/FiscalModuleTab"]) {
+ for(const component of ["SmsTransportSettings","ConnectProvisioning","ConnectAutomationPolicy","health/FiscalProviderAdminTab","health/FiscalModuleTab"]) {
   const source=read("components/super-admin/"+component+".tsx");
   assert.doesNotMatch(source,/\/api\/super-admin\/escolas\/list|Seleccionar escola|ModalShell/);
   assert.match(source,/useWorkspaceGuard/);

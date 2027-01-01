@@ -25,11 +25,16 @@ export function communicationAccess(role: string | null | undefined, tenantType:
   const k12 = tenantType === "k12";
   return { smsManagement:k12 && MANAGE.has(value), finance:k12 && FINANCE.has(value), notices:k12 && NOTICE.has(value) };
 }
-export type CommunicationJob = { state:string; recipient:string; is_test:boolean; origin_kind?:string|null; automation_event?:string|null };
+export type CommunicationJob = { state:string; recipient:string; is_test:boolean; origin_kind?:string|null; automation_event?:string|null; via?:string|null; delivery?:string|null };
 const stateNames:Record<string,string> = {
   queued:"Na fila", leased:"Na fila", sending:"Em processamento", accepted:"Aceite pelo modem",
   uncertain:"Resultado por confirmar", not_sent:"Não enviado", expired:"Expirado"
 };
+/** The provider route has its own evidence; a modem can only tell that it accepted the message. */
+export function smsJobStateLabel(job:Pick<CommunicationJob,"state"|"via"|"delivery">) {
+  if(job.state!=="accepted"||job.via!=="provider") return smsStateLabel(job.state);
+  return job.delivery==="delivered" ? "Entregue" : job.delivery==="failed" ? "Não entregue" : "Aceite pelo fornecedor";
+}
 export function smsStateLabel(state:string) {
   return Object.prototype.hasOwnProperty.call(stateNames,state) ? stateNames[state] : "Estado indisponível";
 }
@@ -43,7 +48,7 @@ export function smsJobLabel(job:CommunicationJob, labels:ReadonlyMap<string,stri
 export function filterSmsHistory<T extends CommunicationJob>(jobs:readonly T[],state:string,search:string,labels:ReadonlyMap<string,string>):T[] {
   const needle=search.trim().toLocaleLowerCase("pt-PT");
   return jobs.filter(job=>(state==="all"||(state==="queued"?(job.state==="queued"||job.state==="leased"):job.state===state))
-    && (!needle || [job.recipient,smsJobLabel(job,labels),smsStateLabel(job.state)].some(value=>value.toLocaleLowerCase("pt-PT").includes(needle))));
+    && (!needle || [job.recipient,smsJobLabel(job,labels),smsJobStateLabel(job)].some(value=>value.toLocaleLowerCase("pt-PT").includes(needle))));
 }
 export function smsWindowMetrics(metrics:Record<string,number>|null|undefined) {
   const count=(key:string)=>{const n=metrics?.[key];return typeof n==="number"&&Number.isFinite(n)&&n>=0?n:0;};
