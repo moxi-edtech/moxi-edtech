@@ -1,4 +1,56 @@
 # Aprovação necessária — Agent 3
+run_id: e7ed363e-e496-4a47-8f33-4584999e8a2b
+timestamp: 2027-01-01T19:30:44.711772+00:00
+
+## Acção proposta
+
+Reservar a leitura dos canais escolares ao Super Admin sob o papel authenticated e retirar a política que também autoriza INSERT, UPDATE e DELETE directos. A selecção e activação por escola e finalidade precisam de um escritor no servidor que valide a ligação testada, a versão e o actor e registe a auditoria. Uma sessão com acesso à tabela poderia hoje alterar o estado fora desse escritor.
+
+## Diff
+
+```diff
+--- /dev/null
++++ b/supabase/ops/candidates/school_notification_providers_read_boundary.sql
+@@ -0,0 +1,8 @@
++BEGIN;
++DROP POLICY school_notification_providers_super_admin_all
++  ON public.school_notification_providers;
++CREATE POLICY school_notification_providers_super_admin_read
++  ON public.school_notification_providers
++  FOR SELECT TO authenticated
++  USING (public.is_super_admin());
++COMMIT;
+```
+
+## Risco
+
+O POST actual em apps/web/src/app/api/super-admin/escolas/[id]/providers/route.ts usa a sessão do utilizador para o upsert. Aplicar a política isoladamente impediria esse POST de gravar. Incorporar o escritor e testar a transição em PostgreSQL descartável antes de qualquer promoção. As rotas escolares e o webhook usam um cliente privilegiado e requerem validação própria. A política por si só não unifica esses caminhos.
+
+## Reversão da política
+
+```sql
+BEGIN;
+DROP POLICY school_notification_providers_super_admin_read
+  ON public.school_notification_providers;
+CREATE POLICY school_notification_providers_super_admin_all
+  ON public.school_notification_providers
+  FOR ALL
+  USING (public.is_super_admin())
+  WITH CHECK (public.is_super_admin());
+COMMIT;
+```
+
+## Como aprovar
+
+Commit com mensagem `APPROVE: e7ed363e-e496-4a47-8f33-4584999e8a2b`. Autoriza o desenvolvimento e os testes locais. Produção segue o handoff original.
+
+## Como rejeitar
+
+Commit com mensagem `REJECT: e7ed363e-e496-4a47-8f33-4584999e8a2b [motivo]`.
+
+---
+
+# Aprovação necessária — Agent 3
 run_id: e6620000-0000-4000-8000-000000000001
 timestamp: 2026-12-12 15:59:09 UTC
 estado: PENDENTE; proposta não aplicada
