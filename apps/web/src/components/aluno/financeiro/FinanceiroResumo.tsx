@@ -17,7 +17,7 @@ export function FinanceiroResumo() {
         const res = await fetch(`/api/aluno/financeiro?${params.toString()}`, { cache: 'no-store' });
         const json = await res.json();
         if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao carregar financeiro');
-        const pend = (json.mensalidades || []).filter((m: { status?: string }) => m.status === 'pendente' || m.status === 'atrasado').length;
+        const pend = (json.mensalidades || []).filter((m: { status?: string }) => ['pendente', 'atrasado', 'pago_parcial'].includes(m.status ?? '')).length;
         if (mounted) setResumo({ pendentes: pend, emDia: pend === 0 });
       } catch {
         if (mounted) setResumo({ pendentes: 0, emDia: true });

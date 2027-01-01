@@ -214,7 +214,7 @@ function servidor(opcoes = {}) {
       { id: uuid(1000), nome: "Devedor 001", bi: "", turmaId: uuid(11), turmaNome: "7.ª A", statusFinanceiro: "atrasada", possuiMensalidades: true, valorEmDivida: 50000, diasAtraso: 40 },
       { id: uuid(1900), nome: "Aluno em Dia", bi: "", turmaId: uuid(12), turmaNome: "8.ª B", statusFinanceiro: "paga", possuiMensalidades: true, valorEmDivida: 0 },
     ]);
-    if (p === "/api/financeiro/mensalidades") return json(estado.semPropinas ? [] : [{ id: uuid(949), mesReferencia: 8, anoReferencia: 2026, valor: 0, dataVencimento: "2026-08-10", status: "isenta" }, { id: uuid(950), mesReferencia: 10, anoReferencia: 2026, valor: 25000, dataVencimento: "2026-10-10", status: "atrasada" }]);
+    if (p === "/api/financeiro/mensalidades") return json(estado.semPropinas ? [] : estado.propinasPorPagar ? estado.propinasPorPagar.map(([mes, valor]) => ({ id: uuid(950 + mes), mesReferencia: mes, anoReferencia: 2026, valor, dataVencimento: `2026-${mes}-10`, status: "atrasada" })) : [{ id: uuid(949), mesReferencia: 8, anoReferencia: 2026, valor: 0, dataVencimento: "2026-08-10", status: "isenta" }, { id: uuid(950), mesReferencia: 10, anoReferencia: 2026, valor: 25000, dataVencimento: "2026-10-10", status: "atrasada" }]);
     if (p === "/api/financeiro/radar/case-history") return json({ ok: true, events: estado.contactos ?? [] });
     if (p === "/api/financeiro/radar/actions") {
       const body = req.postDataJSON();
@@ -1008,12 +1008,8 @@ const cenarios = {
     const valor = page.getByLabel("Valor recebido em AOA");
     await valor.waitFor();
     assert.equal(await valor.inputValue(), "25000", "a propina isenta não entra na cobrança");
-    await valor.fill("10000");
-    const confirmar = page.getByRole("button", { name: /^Confirmar —/ });
-    assert.equal(await confirmar.isDisabled(), true, "não se confirma um valor que será recusado");
-    await page.getByText("Receba o valor completo da propina para confirmar.").scrollIntoViewIfNeeded();
-    await page.getByText("Em falta", { exact: true }).waitFor();
-    await ui.foto("23-receber-em-falta");
+    await valor.fill("0");
+    assert.equal(await page.getByRole("button", { name: /^Confirmar —/ }).isDisabled(), true, "sem dinheiro não há pagamento");
     await valor.fill("30000");
     await ui.foto("23-receber-troco");
     await page.getByRole("button", { name: /^Confirmar —/ }).click();
@@ -1029,6 +1025,28 @@ const cenarios = {
     await pago.page.getByRole("button", { name: "Receber" }).first().click();
     await pago.page.getByText(/já não tem nada por pagar/).waitFor();
     await pago.fechar();
+  },
+
+  async "Cobranças: receber em partes, do mês mais antigo para o mais recente"(v) {
+    const ui = await abrir("cobrancas", v, { propinasPorPagar: [[10, 25000], [11, 25000]] });
+    const { page, srv } = ui;
+    await page.getByRole("button", { name: "Receber" }).first().click();
+    const valor = page.getByLabel("Valor recebido em AOA");
+    await valor.waitFor();
+    await valor.fill("10000");
+    await page.getByText("Fica a dever", { exact: true }).scrollIntoViewIfNeeded();
+    await ui.foto("23-receber-parte");
+    await page.getByLabel(/Nov/i).first().click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Valor recebido em AOA"]').value === "50000");
+    await valor.fill("40000");
+    await page.getByText("Fica a dever", { exact: true }).scrollIntoViewIfNeeded();
+    await ui.foto("23-receber-varios-meses");
+    await page.getByRole("button", { name: /^Confirmar — .*40\s000/ }).click();
+    await page.getByRole("heading", { name: "Pagamento concluído" }).waitFor();
+    assert.deepEqual(srv.posts.at(-1).body.itens.map((i) => i.preco), [25000, 15000]);
+    await page.getByText(/40\s000/).first().waitFor();
+    await ui.foto("24-receber-parte-concluido");
+    await ui.fechar();
   },
 
   async "Conciliação: importar, conciliar, ignorar e repor"(v) {

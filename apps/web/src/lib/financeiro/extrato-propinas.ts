@@ -26,7 +26,7 @@ export async function lerExtratoPropinas(supabase: SupabaseClient<any>, escolaId
   if (!alunoRes.data) return "inexistente";
 
   const linhas = (mensalidadesRes.data ?? []) as any[];
-  const pagas = linhas.filter((item) => item.status === "pago").map((item) => item.id);
+  const pagas = linhas.filter((item) => item.status === "pago" || item.status === "pago_parcial").map((item) => item.id);
   const pagamentosRes = pagas.length
     ? await supabase.from("pagamentos").select("id, mensalidade_id")
         .eq("escola_id", escolaId).in("mensalidade_id", pagas).in("status", ["settled", "concluido", "pago"])
@@ -52,7 +52,7 @@ export async function lerExtratoPropinas(supabase: SupabaseClient<any>, escolaId
           : item.data_vencimento && item.data_vencimento.slice(0, 10) < hoje ? "atraso" : "aberto",
         valor,
         saldo: Math.max(0, valor - Number(item.valor_pago_total ?? 0)),
-        pagamentoId: status === "pago" ? pagamentoDe.get(item.id) ?? null : null,
+        pagamentoId: pagamentoDe.get(item.id) ?? null,
       };
     }),
   };

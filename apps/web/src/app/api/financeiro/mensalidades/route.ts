@@ -50,6 +50,8 @@ export async function GET(request: Request) {
         mes_referencia,
         ano_referencia,
         valor,
+        valor_previsto,
+        valor_pago_total,
         data_vencimento,
         status,
         data_pagamento_efetiva,
@@ -102,7 +104,10 @@ export async function GET(request: Request) {
             turma: m.matricula?.turma?.nome || 'N/A',
             mesReferencia: m.mes_referencia,
             anoReferencia: m.ano_referencia,
-            valor: m.valor,
+            // Por pagar mostra o que falta; paga mostra o valor do mês.
+            valor: status === 'pendente' || status === 'atrasada'
+                ? Math.max(Number(m.valor_previsto ?? m.valor ?? 0) - Number(m.valor_pago_total ?? 0), 0)
+                : m.valor,
             dataVencimento,
             status,
             diasAtraso: diasAtraso > 0 ? diasAtraso : undefined,

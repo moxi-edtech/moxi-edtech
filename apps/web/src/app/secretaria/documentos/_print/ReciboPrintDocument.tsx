@@ -60,7 +60,7 @@ export async function ReciboPrintDocument({
     const academia = await resolveReceiptAcademicContext(supabase, {
       escolaId: doc.escola_id,
       alunoId: doc.aluno_id,
-      mensalidadeId: doc.mensalidade_id,
+      mensalidadeId: doc.mensalidade_id ?? (typeof snapshot.mensalidade_id === "string" ? snapshot.mensalidade_id : null),
     });
     fallbackTurmaNome = academia?.turmaNome ?? null;
     fallbackClasseNome = academia?.classeNome ?? null;
@@ -122,6 +122,7 @@ export async function ReciboPrintDocument({
           itensDetalhados={itensDetalhados}
           metodo={metodo}
           valorPago={valorPago}
+          emFalta={Number(snapshot.em_falta ?? 0)}
           dataPagamento={dataPagamento}
           numero={numero}
           publicId={doc.public_id}

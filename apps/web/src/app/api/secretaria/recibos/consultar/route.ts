@@ -108,9 +108,11 @@ export async function GET(request: Request) {
 
       // An independent payment has its own document, indexed by the
       // mensualidade or the service payment ID.
-      const document = payment.mensalidade_id
-        ? await findIssuedDocument(db, escolaId, payment.aluno_id, { mensalidadeId: payment.mensalidade_id })
-        : await findIssuedDocument(db, escolaId, payment.aluno_id, { paymentId: payment.id });
+      // A month paid in parts has one receipt per payment, so the payment comes first.
+      const document = await findIssuedDocument(db, escolaId, payment.aluno_id, { paymentId: payment.id })
+        ?? (payment.mensalidade_id
+          ? await findIssuedDocument(db, escolaId, payment.aluno_id, { mensalidadeId: payment.mensalidade_id })
+          : null);
       return document ? readyReceipt(document, "payment") : pendingReceipt();
     }
 

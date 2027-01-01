@@ -375,7 +375,8 @@ export async function POST(request: Request) {
     // 2. Emissão Fiscal Síncrona (O Papel na Mão)
     const pagamentoRow = pagamento as PagamentoRow | null;
     let recibo: BalcaoReciboResult = { ok: false, error: "Recibo não aplicável" };
-    if (payload.mensalidade_id && meta.emitir_recibo !== false) {
+    // Um pagamento por confirmar não devolve o recibo de outro já recebido no mesmo mês.
+    if (payload.mensalidade_id && pagamentoRow?.status === "settled" && meta.emitir_recibo !== false) {
       try {
         const { data: reciboData, error: reciboError } = await supabase.rpc("emitir_recibo", {
           p_mensalidade_id: payload.mensalidade_id,

@@ -117,7 +117,7 @@ test("a dashboard usa só mensalidades vencidas na data de Angola; navegação c
   const ui = await fs.readFile(new URL("../../src/components/aluno/dashboard/DashboardLoader.tsx",import.meta.url), "utf8");
   assert.match(api, /timeZone: 'Africa\/Luanda'/);
   assert.match(api, /\.lt\('data_vencimento', todayLuanda\)/);
-  assert.match(api, /\.in\('status', \['pendente', 'atrasado'\]\)/);
+  assert.match(api, /\.in\('status', \['pendente', 'atrasado', 'pago_parcial'\]\)/);
   assert.match(ui, /params\.set\("aluno", studentId\)/);
   assert.match(ui, /params\.set\("ano_letivo_id", academicYearId\)/);
   assert.match(ui, /<PortalSection id="attention-title" title="A acompanhar"/);

@@ -135,6 +135,21 @@ function sortMensalidades(items: MensalidadeOption[]) {
   });
 }
 
+/** O dinheiro recebido paga primeiro o mês mais antigo; o último pode ficar em parte. */
+export type ParteRecebida = { mensalidade: MensalidadeOption; valor: number };
+export function distribuirRecebido(mensalidades: MensalidadeOption[], recebido: number): ParteRecebida[] {
+  let resta = Math.round(recebido * 100);
+  return sortMensalidades(mensalidades).flatMap((mensalidade) => {
+    const valor = Math.min(resta, Math.round(mensalidade.valor * 100));
+    resta -= valor;
+    return valor > 0 ? [{ mensalidade, valor: valor / 100 }] : [];
+  });
+}
+
+function rotuloPartes(partes: ParteRecebida[]) {
+  return partes.length > 1 ? `${partes.length} mensalidades` : mesAnoLabel(partes[0]?.mensalidade.mes, partes[0]?.mensalidade.ano);
+}
+
 function getUnlockedMensalidadeIds(items: MensalidadeOption[], selectedIds: string[]) {
   const unlocked = new Set<string>();
   const selected = new Set(selectedIds);
@@ -468,12 +483,10 @@ function ResumoCard({
   valorDevido,
   valorPago,
   troco,
-  trocoValido,
 }: {
   valorDevido: number;
   valorPago:   number;
   troco:       number;
-  trocoValido: boolean;
 }) {
 
   return (
@@ -483,7 +496,7 @@ function ResumoCard({
       </p>
       <div className="space-y-2 text-sm">
         {[
-          { label: "Valor da mensalidade", value: moneyAOA.format(valorDevido) },
+          { label: "A pagar", value: moneyAOA.format(valorDevido) },
           { label: "Valor recebido",        value: moneyAOA.format(valorPago) },
         ].map(({ label, value }) => (
           <div key={label} className="flex items-center justify-between">
@@ -491,24 +504,18 @@ function ResumoCard({
             <span className="font-semibold text-foreground">{value}</span>
           </div>
         ))}
-        {trocoValido ? (
+        {troco >= 0 ? (
           <div className="border-t border-border pt-2 flex items-center justify-between">
             <span className="font-bold text-foreground">Troco</span>
             <span className="font-black text-foreground">{moneyAOA.format(troco)}</span>
           </div>
         ) : (
           <div className="border-t border-border pt-2 flex items-center justify-between text-destructive">
-            <span className="font-bold">Em falta</span>
+            <span className="font-bold">Fica a dever</span>
             <span className="font-black">{moneyAOA.format(-troco)}</span>
           </div>
         )}
       </div>
-
-      {!trocoValido && (
-        <p role="alert" className="text-xs font-medium text-destructive">
-          Receba o valor completo da propina para confirmar.
-        </p>
-      )}
     </div>
   );
 }
@@ -641,7 +648,6 @@ function usePagamentoSubmit({
   metodo,
   detalhes,
   valorPagoNum,
-  trocoValido,
   onConcluido,
   onRecibos,
   onReceiptStatus,
@@ -658,8 +664,7 @@ function usePagamentoSubmit({
   metodo:         MetodoPagamento;
   detalhes:       MetodoDetalhes;
   valorPagoNum:   number;
-  trocoValido:    boolean;
-  onConcluido:    () => void;
+  onConcluido:    (partes: ParteRecebida[]) => void;
   onRecibos:      (r: ReciboBatchItem[]) => void;
   onReceiptStatus: (value: { url: string | null; pagamentoId: string | null; pending: boolean }) => void;
   onPagamentosConcluidos: (p: PagamentoConcluido[]) => void;
@@ -677,7 +682,8 @@ function usePagamentoSubmit({
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const submit = useCallback(async () => {
-    if (mensalidadesSelecionadas.length === 0 || !trocoValido || processando) return;
+    const partes = distribuirRecebido(mensalidadesSelecionadas, valorPagoNum);
+    if (partes.length === 0 || processando) return;
 
     if (metodo === "tpa" && !detalhes.referencia.trim()) {
       error("Referência obrigatória para TPA."); return;
@@ -695,11 +701,11 @@ function usePagamentoSubmit({
 
     try {
       // O dinheiro a mais é troco: regista-se só o que se deve.
-      const itens = mensalidadesSelecionadas.map((mensalidade) => ({
+      const itens = partes.map(({ mensalidade, valor }) => ({
         id: mensalidade.id,
         tipo: "mensalidade" as const,
         nome: `Mensalidade ${mesAnoLabel(mensalidade.mes, mensalidade.ano)}`,
-        preco: mensalidadesSelecionadas.length === 1 ? Math.min(valorPagoNum || mensalidade.valor, mensalidade.valor) : mensalidade.valor,
+        preco: valor,
         origem_matricula_id: posViradaContext?.matriculaOrigemId ?? null,
       }));
       const fingerprint = JSON.stringify({
@@ -744,27 +750,27 @@ function usePagamentoSubmit({
       // Single-item checkout delegates to the canonical endpoint, which
       // returns data.id and no pagamentos[] array. Never synthesize a
       // doc-id/monthly-id string as an actual payment reference.
-      const pagamentosConcluidos: PagamentoConcluido[] = mensalidadesSelecionadas.flatMap((mensalidade, index) => {
+      const pagamentosConcluidos: PagamentoConcluido[] = partes.flatMap(({ mensalidade, valor }, index) => {
         const id = typeof pagamentos[index]?.id === "string"
           ? pagamentos[index].id
-          : (mensalidadesSelecionadas.length === 1 ? terminalPaymentId : null);
+          : (partes.length === 1 ? terminalPaymentId : null);
         return id ? [{
           pagamento_id: id,
           referencia: mesAnoLabel(mensalidade.mes, mensalidade.ano),
-          valor: Number(itens[index]?.preco ?? mensalidade.valor),
+          valor,
         }] : [];
       });
-      const referenciasDetalhadas = mensalidadesSelecionadas.map((item) => mesAnoLabel(item.mes, item.ano));
+      const referenciasDetalhadas = partes.map(({ mensalidade }) => mesAnoLabel(mensalidade.mes, mensalidade.ano));
       const recibosGerados: ReciboBatchItem[] = json.recibo?.print_url
         ? [{
-            id: json.recibo.doc_id ?? `batch:${mensalidadesSelecionadas.map((item) => item.id).join(",")}`,
+            id: json.recibo.doc_id ?? `batch:${itens.map((item) => item.id).join(",")}`,
             url_validacao: null,
             valor: itens.reduce((sum, item) => sum + item.preco, 0),
             referencia: summarizeReferencias(referenciasDetalhadas),
             referenciasDetalhadas,
-            itensDetalhados: mensalidadesSelecionadas.map((item, index) => ({
-              referencia: mesAnoLabel(item.mes, item.ano),
-              valor: Number(itens[index]?.preco ?? item.valor),
+            itensDetalhados: partes.map(({ mensalidade, valor }) => ({
+              referencia: mesAnoLabel(mensalidade.mes, mensalidade.ano),
+              valor,
             })),
           }]
         : [];
@@ -800,7 +806,7 @@ function usePagamentoSubmit({
       onPagamentosConcluidos(pagamentosConcluidos);
       // Success means settlement, NOT proof of an issued receipt. The
       // follow-up tab/history handles receipt readiness independently.
-      onConcluido();
+      onConcluido(partes);
       if (onSuccess) onSuccess();
 
     } catch (err: any) {
@@ -818,7 +824,7 @@ function usePagamentoSubmit({
       setProcessando(false);
     }
   }, [
-    mensalidadesSelecionadas, trocoValido, processando, metodo, detalhes,
+    mensalidadesSelecionadas, processando, metodo, detalhes,
     valorPagoNum, aluno.id,
     onConcluido, onRecibos, onReceiptStatus, onSuccess, error,
     onPagamentosConcluidos,
@@ -849,6 +855,7 @@ export function ModalPagamentoRapido({
   const [detalhes, setDetalhes] = useState<MetodoDetalhes>(DETALHES_VAZIOS);
   const [valor,    setValor]    = useState("");
   const [concluido, setConcluido] = useState(false);
+  const [registado, setRegistado] = useState<ParteRecebida[]>([]);
   const [recibos,   setRecibos]   = useState<ReciboBatchItem[]>([]);
   const [receiptHandoff, setReceiptHandoff] = useState<{
     url: string | null; pagamentoId: string | null; pending: boolean;
@@ -894,27 +901,19 @@ export function ModalPagamentoRapido({
     [mensalidadesSelecionadas]
   );
   const troco      = valorNum - valorDevido;
-  const trocoValido = isBatchMode
-    ? mensalidadesSelecionadas.length > 0
-    : Number.isFinite(troco) && troco >= 0;
-  const mesAno     = useMemo(
-    () => {
-      if (mensalidadesSelecionadas.length > 1) return `${mensalidadesSelecionadas.length} mensalidades`;
-      return mesAnoLabel(mensalidadePrincipal?.mes, mensalidadePrincipal?.ano);
-    },
-    [mensalidadePrincipal?.mes, mensalidadePrincipal?.ano, mensalidadesSelecionadas.length]
-  );
+  const partes     = useMemo(() => distribuirRecebido(mensalidadesSelecionadas, valorNum), [mensalidadesSelecionadas, valorNum]);
+  const mesAno     = mesAnoLabel(mensalidadePrincipal?.mes, mensalidadePrincipal?.ano);
 
   const sugestoes = useMemo(() => {
-    if (isBatchMode || metodo !== "cash" || valorDevido <= 0) return [];
+    if (metodo !== "cash" || valorDevido <= 0) return [];
     return Array.from(new Set([
       valorDevido,
       Math.ceil(valorDevido / 100) * 100,
       Math.ceil(valorDevido / 500) * 500,
     ])).sort((a, b) => a - b);
-  }, [isBatchMode, metodo, valorDevido]);
+  }, [metodo, valorDevido]);
 
-  const canConfirm = mensalidadesSelecionadas.length > 0 && trocoValido;
+  const canConfirm = partes.length > 0;
 
   const safeClose = useCallback(() => { onClose(); }, [onClose]);
   const loadPagamentosPagosAluno = useCallback(async () => {
@@ -1082,8 +1081,7 @@ export function ModalPagamentoRapido({
   // ── Submissão ────────────────────────────────────────────────────────────
   const { processando, submit } = usePagamentoSubmit({
     escolaId, anoLetivoId, aluno, mensalidadesSelecionadas, metodo, detalhes, valorPagoNum: valorNum,
-    trocoValido,
-    onConcluido: () => setConcluido(true),
+    onConcluido: (registadas) => { setRegistado(registadas); setConcluido(true); },
     onRecibos:   (payload) => setRecibos(payload),
     onReceiptStatus: setReceiptHandoff,
     onPagamentosConcluidos: (payload) => setPagamentosConcluidos(payload),
@@ -1185,8 +1183,8 @@ export function ModalPagamentoRapido({
               <div className="space-y-3">
               <EstadoConcluido 
                 aluno={aluno}
-                valor={isBatchMode ? valorDevido : Math.min(valorNum || valorDevido, valorDevido)}
-                mesAno={mesAno} 
+                valor={registado.reduce((total, parte) => total + parte.valor, 0)}
+                mesAno={rotuloPartes(registado)}
                 escolaId={escolaId ?? null}
                 pagamentos={pagamentosReversiveis}
                 loadingPagamentos={loadingPagamentosPagos}
@@ -1284,31 +1282,15 @@ export function ModalPagamentoRapido({
                 </div>
 
                 {/* Valor recebido */}
-                {isBatchMode ? (
-                  <div className="rounded-2xl border border-border bg-muted p-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                          Total automático
-                        </p>
-                        <p className="mt-1 text-base font-bold text-foreground">
-                          {mensalidadesSelecionadas.length} mensalidade(s)
-                        </p>
-                      </div>
-                      <p className="text-2xl font-black text-foreground">{moneyAOA.format(valorDevido)}</p>
-                    </div>
-                  </div>
-                ) : (
-                  <ValorInput
-                    valor={valor}
-                    onChange={setValor}
-                    sugestoes={sugestoes}
-                    disabled={processando}
-                  />
-                )}
+                <ValorInput
+                  valor={valor}
+                  onChange={setValor}
+                  sugestoes={sugestoes}
+                  disabled={processando}
+                />
 
                 {/* Troco (só cash) */}
-                {!isBatchMode && metodo === "cash" && valorNum > 0 && trocoValido && (
+                {metodo === "cash" && valorNum > 0 && troco > 0 && (
                   <TrocoCard troco={troco} />
                 )}
 
@@ -1317,7 +1299,6 @@ export function ModalPagamentoRapido({
                   valorDevido={valorDevido}
                   valorPago={valorNum}
                   troco={troco}
-                  trocoValido={trocoValido}
                 />
               </>
             )}
@@ -1348,7 +1329,7 @@ export function ModalPagamentoRapido({
                       A processar…
                     </span>
                   ) : (
-                    `Confirmar — ${moneyAOA.format(isBatchMode ? valorDevido : (valorNum || valorDevido))}`
+                    `Confirmar — ${moneyAOA.format(Math.min(valorNum, valorDevido))}`
                   )}
                 </Button>
               </div>

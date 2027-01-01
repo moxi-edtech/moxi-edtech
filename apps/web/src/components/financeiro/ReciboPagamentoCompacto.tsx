@@ -14,6 +14,8 @@ export type ReciboPagamentoCompactoProps = {
   itensDetalhados?: Array<{ referencia: string; valor: number; quantidade?: number; valorUnitario?: number }>;
   metodo: string;
   valorPago: number;
+  /** O que falta pagar do mês depois deste pagamento. */
+  emFalta?: number;
   dataPagamento: string;
   numero: string | null;
   publicId: string;
@@ -92,6 +94,7 @@ export default function ReciboPagamentoCompacto({
   itensDetalhados = [],
   metodo,
   valorPago,
+  emFalta = 0,
   dataPagamento,
   numero,
   publicId,
@@ -217,6 +220,7 @@ export default function ReciboPagamentoCompacto({
             <p className={`truncate text-xl font-bold leading-tight text-amber ${isUltraDensePrint ? "print:text-[15px]" : "print:text-lg"}`} title={formatMoney(valorPago)}>
               {formatMoney(valorPago)}
             </p>
+            {emFalta > 0 ? <p className="text-[10px] font-semibold text-slate-700 print:text-[9px]">Falta pagar {formatMoney(emFalta)}</p> : null}
           </div>
           <div className="min-w-[120px] text-right">
             <p className={`text-[9px] font-bold uppercase tracking-wide text-slate-500 ${isUltraDensePrint ? "print:text-[7px]" : "print:text-[8px]"}`}>Data Pagamento</p>
