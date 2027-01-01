@@ -47,3 +47,11 @@ test("payment lookup returns the same original receipt for the exact four batch 
   assert.equal(mapIssuedBatchPaymentReceipts([doc], payments.map((p,i) => i===0 ? {...p, valor_pago: 2900} : p)).size, 0);
   assert.equal(mapIssuedBatchPaymentReceipts([doc], payments.map((p,i) => i===0 ? {...p, meta: {...p.meta, batch_fingerprint:"other"}} : p)).size, 0);
 });
+
+test("a month paid in parts shows its newest receipt and only for its own payment", () => {
+  const part = (id: string, mes: string) => ({ id: "r-"+id, mensalidade_id: null, dados_snapshot: { pagamento_id: id, mensalidade_id: mes, itens_pagamento: [{ tipo: "mensalidade", id: mes, valor: 1000 }] } });
+  const paid = ["a","b"].map(id => ({ id, mensalidade_id: "sep", valor_pago: 1000, meta: {} }));
+  assert.deepEqual([...mapIssuedMonthlyReceipts([part("b","sep"), part("a","sep")], paid, ids)], [["sep","r-b"]]);
+  assert.equal(mapIssuedMonthlyReceipts([part("b","oct")], paid, ids).size, 0);
+  assert.equal(mapIssuedMonthlyReceipts([part("b","sep")], [], ids).size, 0);
+});

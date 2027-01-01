@@ -45,8 +45,8 @@ export async function POST(request: Request) {
   if (mensalidadeError || !mensalidade) {
     return NextResponse.json({ ok: false, error: "Mensalidade não encontrada." }, { status: 404 });
   }
-  if (mensalidade.status !== "pago") {
-    return NextResponse.json({ ok: false, error: "O recibo só pode ser recuperado após a liquidação integral." }, { status: 409 });
+  if (mensalidade.status !== "pago" && mensalidade.status !== "pago_parcial") {
+    return NextResponse.json({ ok: false, error: "O recibo só pode ser recuperado depois de um pagamento." }, { status: 409 });
   }
 
   const { data: settledPayment, error: paymentError } = await supabase

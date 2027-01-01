@@ -134,7 +134,7 @@ test("intermediate batch payment never returns an unrelated receipt for the same
   const route = source("app/api/secretaria/recibos/consultar/route.ts");
   const start = route.indexOf("if (parsed.data.pagamento_id) {");
   const suppressed = route.indexOf("if (payment.meta?.batch_idempotency_key || payment.meta?.emitir_recibo === false)", start);
-  const direct = route.indexOf("const document = payment.mensalidade_id", start);
+  const direct = route.indexOf("const document = await findIssuedDocument(db, escolaId, payment.aluno_id, { paymentId: payment.id })", start);
   assert.ok(start >= 0 && suppressed > start && direct > suppressed);
   assert.match(route.slice(suppressed, direct), /loadIssuedBatchPaymentReceipt\(db,/);
   assert.match(route.slice(suppressed, direct), /pagamentoId: payment\.id/);
@@ -150,8 +150,8 @@ test("rapid checkout hands the receipt to an independent payment-scoped page BEF
   assert.match(submit, /terminalPaymentId = typeof json\.data\?\.id/);
   assert.match(submit, /"\/secretaria\/recibos\/acompanhar\?pagamento_id="/);
   assert.match(submit, /onReceiptStatus\(\{ url: immediateUrl, pagamentoId: terminalPaymentId, pending: !immediateUrl \}\)/);
-  assert.ok(submit.indexOf("showIssuedReceipt(\n          receiptWindow,") < submit.indexOf("onConcluido();"));
-  assert.ok(submit.indexOf("onConcluido();") < submit.indexOf("if (onSuccess) onSuccess();"));
+  assert.ok(submit.indexOf("onConcluido(partes);") > submit.indexOf("showIssuedReceipt(\n          receiptWindow,"));
+  assert.ok(submit.indexOf("onConcluido(partes);") < submit.indexOf("if (onSuccess) onSuccess();"));
   assert.doesNotMatch(submit, /findIssuedOperationalReceipt\(lastMonthlyId/);
   assert.doesNotMatch(submit, /await findIssuedOperationalReceipt/);
   assert.match(code, /Pagamento confirmado — recibo em preparação/);
@@ -187,7 +187,7 @@ test("single-item checkout retains canonical data.id for reversal and follow-up"
   const code = source("components/secretaria/ModalPagamentoRapido.tsx");
   const submit = code.slice(code.indexOf("const submit = useCallback(async () =>"));
   assert.match(submit, /terminalPaymentId = typeof json\.data\?\.id === "string"/);
-  assert.match(submit, /mensalidadesSelecionadas\.length === 1 \? terminalPaymentId : null/);
+  assert.match(submit, /partes\.length === 1 \? terminalPaymentId : null/);
   assert.doesNotMatch(submit, /pagamento_id:.*json\.recibo\?\.doc_id/);
   assert.match(submit, /pendingCheckout\.current = null;/);
   assert.match(submit, /paymentCommitted = true;/);

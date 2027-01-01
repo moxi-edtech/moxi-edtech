@@ -70,7 +70,7 @@ async function emitBatchReceipt({
 }): Promise<BatchReceiptResult> {
   const lastItem=items[items.length-1];
   if (!lastItem) return {ok:false,error:"Recibo não aplicável"};
-  if (lastItem.tipo === "mensalidade") {
+  if (lastItem.tipo === "mensalidade" && getStringField(lastPayment, "status") === "settled") {
     const {data,error}=await supabase.rpc("emitir_recibo",{p_mensalidade_id:lastItem.id});
     return parseOperationalReceiptResult(data,error);
   }

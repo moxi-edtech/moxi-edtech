@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { distribuirRecebido } from "../../src/components/secretaria/ModalPagamentoRapido";
 import { estadoPropina, lerDividaActual, somarDivida } from "../../src/lib/financeiro/divida-actual";
 
 const src = (path: string) => readFileSync(new URL("../../src/" + path, import.meta.url), "utf8");
@@ -48,8 +49,24 @@ test("a leitura fica na escola e no ano, e uma falha não passa por dívida zero
   await assert.rejects(lerDividaActual(cliente(new Error("x")), "escola", 2026, ["a"], "2027-01-01"));
 });
 
-test("com troco regista-se só o que se deve", () => {
-  assert.match(src("components/secretaria/ModalPagamentoRapido.tsx"), /Math\.min\(valorPagoNum \|\| mensalidade\.valor, mensalidade\.valor\)/);
+test("o dinheiro recebido paga primeiro o mês mais antigo e nunca passa do que se deve", () => {
+  const m = (mes: number, ano: number, valor: number) => ({ id: `${ano}-${mes}`, mes, ano, valor, status: "pendente" });
+  const meses = [m(1, 2027, 24000), m(11, 2026, 24000), m(12, 2026, 9000.5)];
+  const ver = (recebido: number) => distribuirRecebido(meses, recebido).map((x) => [x.mensalidade.id, x.valor]);
+  assert.deepEqual(ver(10000), [["2026-11", 10000]]);
+  assert.deepEqual(ver(40000), [["2026-11", 24000], ["2026-12", 9000.5], ["2027-1", 6999.5]]);
+  assert.deepEqual(ver(33000.5), [["2026-11", 24000], ["2026-12", 9000.5]]);
+  assert.deepEqual(ver(99999).at(-1), ["2027-1", 24000], "o que sobra é troco");
+  assert.deepEqual(ver(0), []);
+});
+
+test("um mês pago em partes continua por pagar pelo que falta", () => {
+  assert.match(src("app/api/financeiro/mensalidades/route.ts"), /m\.valor_previsto \?\? m\.valor \?\? 0\) - Number\(m\.valor_pago_total/);
+  assert.match(src("app/api/aluno/dashboard/route.ts"), /\['pendente', 'atrasado', 'pago_parcial'\]/);
+  assert.match(src("app/api/cron/financeiro/propinas-alertas/route.ts"), /\["pendente", "pago_parcial"\]/);
+  for (const rota of ["balcao/pagamentos", "pagamentos/processar"]) {
+    assert.match(src(`app/api/secretaria/${rota}/route.ts`), /=== "settled"/, "um pagamento por confirmar não traz recibo");
+  }
 });
 
 test("quem pagou entretanto sai do filtro pedido e da contagem, sem perder páginas", () => {

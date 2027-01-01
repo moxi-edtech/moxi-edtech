@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const { data: pendentes, error } = await supabase
     .from("mensalidades")
     .select("id, escola_id, aluno_id, data_vencimento, status")
-    .eq("status", "pendente")
+    .in("status", ["pendente", "pago_parcial"])
     .gte("data_vencimento", new Date(hoje.getTime() - 15 * 24 * 60 * 60 * 1000).toISOString())
     .lte("data_vencimento", venceEm3Dias.toISOString());
 

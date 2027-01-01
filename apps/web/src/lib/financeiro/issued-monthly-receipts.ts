@@ -78,6 +78,11 @@ export function mapIssuedMonthlyReceipts(
   for (const receipt of receipts) {
     const ids = byDocument.get(receipt.id) ?? [];
     if (receipt.mensalidade_id && wanted.has(receipt.mensalidade_id)) ids.push(receipt.mensalidade_id);
+    // A month paid in parts: each payment has its own receipt; the newest one is shown.
+    const snapshot = record(receipt.dados_snapshot);
+    const part = !receipt.mensalidade_id
+      ? payments.find(p => p.id === snapshot.pagamento_id && !record(p.meta).batch_idempotency_key) : undefined;
+    if (part?.mensalidade_id && part.mensalidade_id === snapshot.mensalidade_id && wanted.has(part.mensalidade_id)) ids.push(part.mensalidade_id);
     for (const id of ids) if (!result.has(id)) result.set(id, receipt.id);
   }
   return result;

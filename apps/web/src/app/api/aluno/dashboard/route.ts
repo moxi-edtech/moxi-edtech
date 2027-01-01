@@ -185,7 +185,7 @@ export async function GET() {
           .select('status, data_vencimento')
           .eq('escola_id', escolaId)
           .eq('aluno_id', matriculaData.aluno_id)
-          .in('status', ['pendente', 'atrasado'])
+          .in('status', ['pendente', 'atrasado', 'pago_parcial'])
           .lt('data_vencimento', todayLuanda);
         if (matriculaId) mensalidadesQuery = mensalidadesQuery.eq('matricula_id', matriculaId);
         if (typeof anoLetivo === 'number') {
@@ -202,7 +202,7 @@ export async function GET() {
 
         if (mensalidadesError) throw mensalidadesError;
 
-        const pend = (mens || []).filter((m: MensalidadeRow) => m.status === 'pendente' || m.status === 'atrasado').length;
+        const pend = (mens as MensalidadeRow[] | null ?? []).length;
         status_financeiro = { emDia: pend === 0, pendentes: pend };
       }
     } catch (e) {
