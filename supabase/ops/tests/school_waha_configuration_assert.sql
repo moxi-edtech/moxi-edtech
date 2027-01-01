@@ -4,7 +4,7 @@ create role anon;
 create schema auth;
 create function auth.uid() returns uuid language sql as $$select '11111111-1111-4111-8111-111111111111'::uuid$$;
 create function public.is_super_admin() returns boolean language sql as $$select current_setting('test.super',true)='yes'$$;
-create function public.klasse_auth_session_live() returns boolean language sql as $select current_setting('test.live',true)='yes'$;
+create function public.klasse_auth_session_live() returns boolean language sql as $$select current_setting('test.live',true)='yes'$$;
 create table escolas(id uuid primary key);
 create table audit_logs(escola_id uuid,actor_id uuid,action text,entity text,entity_id text,portal text,details jsonb);
 insert into escolas values ('22222222-2222-4222-8222-222222222222');
