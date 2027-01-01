@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => { const date = new Date(value + "T00:00:00Z"); return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value; }, "Data inválida");
-const snapshotColumns = "id, escola_id, day_key, status, declared_by, declared_at, declared_cash, declared_tpa, declared_transfer, declared_mcx, system_cash, system_tpa, system_transfer, system_mcx, system_other, system_other_count, revision, revision_reason, approval_note";
+const snapshotColumns = "id, escola_id, day_key, status, declared_by, declared_at, declared_cash, declared_tpa, declared_transfer, declared_mcx, system_cash, system_tpa, system_transfer, system_mcx, system_cash_out, system_other, system_other_count, revision, revision_reason, approval_note";
 const payloadSchema = z.object({
   escolaId: z.string().min(1).optional(),
   day_key: dateSchema,

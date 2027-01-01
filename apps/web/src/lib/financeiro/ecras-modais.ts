@@ -1,5 +1,5 @@
 export const ECRAS_FINANCEIROS = [
-  "recebimentos", "historico", "recebido-no-mes", "fecho-diario", "cobrancas", "turmas-alunos", "conciliacao", "tabelas-mensalidade",
+  "recebimentos", "historico", "recebido-no-mes", "saidas", "fecho-diario", "cobrancas", "turmas-alunos", "conciliacao", "tabelas-mensalidade",
   "relatorios", "relatorios/mensal-escolar",
   "relatorios/reconciliacao-mensalidades",
 ] as const;
@@ -25,7 +25,7 @@ export function ecraDoLink(href: string): Destino | null {
   if (path === "pagamentos" || (path === "recebimentos" && url.searchParams.get("vista") === "historico")) return { tipo: "ecra", ecra: "historico" };
   if (path === "relatorios/extratos-alunos") return { tipo: "ecra", ecra: "turmas-alunos" };
   const ecra = ECRAS_FINANCEIROS.find((item) => item === path);
-  return ecra && ecra !== "historico" && ecra !== "recebido-no-mes" ? { tipo: "ecra", ecra } : null;
+  return ecra && ecra !== "historico" && ecra !== "recebido-no-mes" && ecra !== "saidas" ? { tipo: "ecra", ecra } : null;
 }
 
 const ALIAS_ANTIGOS: Record<string, string> = {

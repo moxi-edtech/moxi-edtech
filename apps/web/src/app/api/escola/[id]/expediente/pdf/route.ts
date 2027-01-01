@@ -28,7 +28,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const [school, closes, cash, captureStart] = await Promise.all([
       supabase.from("escolas").select("nome").eq("id", escolaId).single(),
       supabase.from("secretaria_expedientes").select("id,day_key,closed_at,closed_by,operation_count,business_count,human_count,system_count,summary").eq("escola_id", escolaId).gte("day_key", start.data).lte("day_key", end.data).order("day_key").limit(MAX_DAYS),
-      supabase.from("fecho_caixa").select("id,day_key,status,revision,revision_reason,declared_cash,declared_tpa,declared_transfer,declared_mcx,system_cash,system_tpa,system_transfer,system_mcx,system_other,system_other_count,approval_variation,approval_note").eq("escola_id", escolaId).gte("day_key", start.data).lte("day_key", end.data).order("day_key").limit(MAX_DAYS),
+      supabase.from("fecho_caixa").select("id,day_key,status,revision,revision_reason,declared_cash,declared_tpa,declared_transfer,declared_mcx,system_cash,system_tpa,system_transfer,system_mcx,system_cash_out,system_other,system_other_count,approval_variation,approval_note").eq("escola_id", escolaId).gte("day_key", start.data).lte("day_key", end.data).order("day_key").limit(MAX_DAYS),
       supabase.rpc("secretaria_expediente_capture_started_at", { p_escola_id: escolaId }),
     ]);
     if (captureStart.error || !captureStart.data || school.error || closes.error || cash.error) return fail("Falha ao consultar os fechos.", 500);
@@ -108,6 +108,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       }
       if(c&&Number(c.system_other_count)>0)line("Meio não classificado: "+money(c.system_other)+" ("+c.system_other_count+" pagamentos)",true);
       if(c) for(const [key,label] of [["cash","Numerário"],["tpa","TPA"],["transfer","Transferências"],["mcx","MCX"]]) line(label+": declarado "+money(c["declared_"+key])+" | sistema "+money(c["system_"+key])+" | diferença "+money(Number(c["declared_"+key])-Number(c["system_"+key])));
+      if(c&&Number(c.system_cash_out)>0)line("Saiu do caixa em dinheiro, já descontado no sistema: "+money(c.system_cash_out));
       for(const rev of revisions?.data??[])if(rev.fecho_id===c?.id){
         line("Versão anterior "+rev.revision+" | "+clock(rev.archived_at),true);
         line("Estado: "+rev.snapshot.status+" | Decisão: "+(rev.snapshot.approval_note??"—"));

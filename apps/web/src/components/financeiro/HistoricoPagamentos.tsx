@@ -4,18 +4,11 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Download, Search } from "lucide-react";
 import { METODOS_PAGAMENTO, TIPOS_PAGAMENTO } from "@/lib/financeiro/periodo-pagamentos";
-import { nomeDoMes } from "@/lib/financeiro/propinas-mes";
-import { SCHOOL_TIME_ZONE } from "@/lib/formatters";
+import { nomeDoMes, ultimosMeses } from "@/lib/financeiro/propinas-mes";
 import { Button } from "@/components/ui/Button";
 import { PagamentosListClient } from "@/components/financeiro/PagamentosListClient";
 
 const PERIODOS = [["1", "24 horas"], ["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"]] as const;
-
-/** O mês actual e os onze anteriores, no fuso da escola. */
-function ultimosMeses() {
-  const [ano, mes] = new Intl.DateTimeFormat("sv-SE", { timeZone: SCHOOL_TIME_ZONE, year: "numeric", month: "2-digit" }).format(new Date()).split("-").map(Number);
-  return Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(ano!, mes! - 1 - i, 1)).toISOString().slice(0, 7));
-}
 
 const SELECT = "h-10 rounded-xl border border-border bg-card px-3 text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-klasse-gold";
 
