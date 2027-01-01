@@ -5,7 +5,7 @@ import { aFazerAgora, type PendenciasCaixa } from "@/lib/financeiro/a-fazer-agor
 import { ecraDoLink } from "@/lib/financeiro/ecras-modais";
 import { resolveAcademicYearScope } from "@/lib/academic-year/context";
 import { getManualReceivingCount } from "@/features/financeiro/actions";
-import { podeDefinirInicio } from "@/lib/financeiro/inicio-cobranca";
+import { inicioDaData, podeDefinirInicio, POR_COMECAR } from "@/lib/financeiro/inicio-cobranca";
 import { podeVerSalarios } from "@/lib/financeiro/funcionarios";
 import { lerRecebidoNoMes, PAGAMENTOS_CONFIRMADOS } from "@/lib/financeiro/periodo-pagamentos";
 import { lerSaidasDoMes, podeRegistarSaidas, podeVerSaidas } from "@/lib/financeiro/saidas";
@@ -133,8 +133,8 @@ async function readInicioCobranca(supabase: SupabaseClient<any>, escolaId: strin
     acesso,
   ]);
   if (definido.error || recebida.error) throw definido.error ?? recebida.error;
-  const mes = definido.data ? String(definido.data.inicio).slice(0, 7) : null;
-  return { mes, porDefinir: mes === null && recebida.data?.length === 0 && access.ok && podeDefinirInicio(access.roles) };
+  const mes = definido.data ? inicioDaData(definido.data.inicio) : null;
+  return { mes, porDefinir: (mes === null || mes === POR_COMECAR) && recebida.data?.length === 0 && access.ok && podeDefinirInicio(access.roles) };
 }
 
 /** Pagamentos do dia com a propina que já tem recibo: só a que está paga por inteiro. */
@@ -190,7 +190,7 @@ export async function readPainelFinanceiro(supabase: SupabaseClient<any>, escola
       return (data ?? []) as Database["public"]["Tables"]["notifications"]["Row"][];
     }),
   ]);
-  const agora = aFazerAgora({ hoje: dia, caixa: caixaPendente, porValidar, porConciliar, divida, inicioPorDefinir: Boolean(inicio?.porDefinir && divida?.alunos) });
+  const agora = aFazerAgora({ hoje: dia, caixa: caixaPendente, porValidar, porConciliar, divida, inicioPorDefinir: Boolean(inicio?.porDefinir && (inicio.mes === POR_COMECAR || divida?.alunos)) });
   // O aviso de um pagamento que já está na lista de tarefas não aparece duas vezes.
   const repetido = (link: string | null) => { const destino = link ? ecraDoLink(link) : null; return Boolean(porValidar) && destino?.tipo === "ecra" && destino.ecra === "recebimentos"; };
   return {

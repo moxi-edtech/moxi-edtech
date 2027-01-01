@@ -1,6 +1,6 @@
 # POP-P2-02 - Taxas e propinas (Admin)
 
-Versao: 1.4.0
+Versao: 1.5.0
 Data: 2027-01-01
 Modulo: Admin da Escola
 Perfil principal: admin_escola
@@ -57,6 +57,13 @@ Definir propinas, matrículas, rematrículas e vencimentos, e gerir os serviços
 3. No vencimento comum, seleccionar o dia (1 a 28) e clicar em **Guardar vencimento**.
 4. Marcar `Sem propina no ano` para encontrar classes sem preço.
 5. Em cada classe, conferir se o preço é `Preço próprio` ou `Herdado no ano`. O preço da classe vale mais do que o do curso ou da escola.
+
+## 6.1 Quando a escola começa a cobrar
+1. Abrir **Calendário** e clicar em **Início das cobranças**. Antes da primeira propina recebida, a dashboard do Financeiro também mostra **Definir**.
+2. Se a escola ainda não cobra, escolher `Ainda não começou` e clicar em **Guardar**. Nenhum aluno fica com propinas a cobrar, nem quem se matricular depois.
+3. Para começar, escolher o mês, conferir o que muda e clicar em **Guardar**. As propinas desse mês em diante aparecem para todos os alunos, com o preço e o vencimento actuais.
+
+Depois de receber a primeira propina, `Ainda não começou` deixa de aparecer.
 
 ## 7. Procedimento C - Serviços e documentos
 

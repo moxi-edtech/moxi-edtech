@@ -30,7 +30,7 @@ const pendente = !new URLSearchParams(window.location.search).has("emdia");
 const painel = {
   agora: aFazerAgora({ hoje: "2026-10-15", porValidar: pendente ? 3 : 0, porConciliar: pendente ? 12 : 0, inicioPorDefinir: new URLSearchParams(window.location.search).has("semInicio"), divida: pendente ? { total: 380000, alunos: 9 } : { total: 0, alunos: 0 },
     caixa: { porCorrigir: [], porAprovar: [], porFechar: pendente ? ["2026-10-14", "2026-10-15"] : [] } }),
-  ano: { id: "00000000-0000-4000-8000-000000000026", ano: 2026, activo: true }, inicioCobranca: pendente ? null : "2027-02", estado: null,
+  ano: { id: "00000000-0000-4000-8000-000000000026", ano: 2026, activo: true }, inicioCobranca: new URLSearchParams(window.location.search).has("semInicio") ? "por-comecar" : pendente ? null : "2027-02", estado: null,
   caixaDia: { total: 45000, quantidade: 2 }, recebidoMes: 1250000, saidas: { total: 75000, podeRegistar: true }, salarios: true, previstoMes: 900000,
   divida: { total: 380000, alunos: 9 }, pagamentos: [], devedores: [],
   avisos: new URLSearchParams(window.location.search).has("avisos") ? [{

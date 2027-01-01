@@ -19,7 +19,7 @@ export async function lerExtratoPropinas(supabase: SupabaseClient<any>, escolaId
     supabase.from("alunos").select("nome_completo, nome").eq("escola_id", escolaId).eq("id", alunoId).maybeSingle(),
     supabase.from("mensalidades")
       .select("id, mes_referencia, ano_referencia, data_vencimento, status, valor, valor_previsto, valor_pago_total")
-      .eq("escola_id", escolaId).eq("aluno_id", alunoId)
+      .eq("escola_id", escolaId).eq("aluno_id", alunoId).eq("antes_do_inicio", false)
       .order("ano_referencia", { ascending: false }).order("mes_referencia", { ascending: false }).order("id"),
   ]);
   if (alunoRes.error || mensalidadesRes.error) return null;

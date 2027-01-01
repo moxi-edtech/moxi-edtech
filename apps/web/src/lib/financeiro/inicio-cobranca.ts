@@ -4,12 +4,19 @@ import { z } from "zod";
 const DEFINEM = ["financeiro", "admin_financeiro", "admin", "admin_escola", "staff_admin", "diretor"];
 export const podeDefinirInicio = (papeis: readonly string[]) => papeis.some((papel) => DEFINEM.includes(papel));
 
-export const mesDeInicioSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+/** A escola usa o KLASSE mas ainda não cobra propinas. Na base é `infinity`. */
+export const POR_COMECAR = "por-comecar";
 
-/** Meses em AAAA-MM. `inicio: null` = ainda ninguém definiu. `conta` só vem com um mês escolhido. */
+export const mesDeInicioSchema = z.string().regex(/^(\d{4}-(0[1-9]|1[0-2])|por-comecar)$/);
+export const inicioParaData = (mes: string) => mes === POR_COMECAR ? "infinity" : `${mes}-01`;
+export const inicioDaData = (data: unknown) => data === "infinity" ? POR_COMECAR : String(data).slice(0, 7);
+
+/** Meses em AAAA-MM, ou `POR_COMECAR`. `inicio: null` = ainda ninguém definiu. `conta` só vem com um mês escolhido. */
 export type InicioCobranca = {
   inicio: string | null;
   meses: string[];
+  /** Só enquanto nenhuma propina foi recebida. */
+  podeEsperar: boolean;
   conta: { mes: string; deixam: number; deixamValor: number; voltam: number; mantidas: number } | null;
 };
 
@@ -25,10 +32,11 @@ export function mesesEntre(de: string, ate: string): string[] {
 
 export function lerInicioCobranca(dados: any): InicioCobranca {
   return {
-    inicio: dados.inicio ? String(dados.inicio).slice(0, 7) : null,
+    inicio: dados.inicio ? inicioDaData(dados.inicio) : null,
     meses: mesesEntre(String(dados.de), String(dados.ate)),
+    podeEsperar: dados.pode_esperar === true,
     conta: dados.escolhido
-      ? { mes: String(dados.escolhido).slice(0, 7), deixam: Number(dados.deixam), deixamValor: Number(dados.deixam_valor), voltam: Number(dados.voltam), mantidas: Number(dados.mantidas) }
+      ? { mes: inicioDaData(dados.escolhido), deixam: Number(dados.deixam), deixamValor: Number(dados.deixam_valor), voltam: Number(dados.voltam), mantidas: Number(dados.mantidas) }
       : null,
   };
 }

@@ -90,6 +90,7 @@ export async function emitirComprovanteMatricula({
     .from("mensalidades")
     .select("mes_referencia, ano_referencia, valor, valor_previsto, valor_pago_total, data_vencimento, data_pagamento_efetiva, status")
     .eq("matricula_id", matriculaId)
+    .eq("antes_do_inicio", false)
     .order("data_vencimento", { ascending: true });
 
   const statusMatricula = String(matricula.status ?? "").toLowerCase();

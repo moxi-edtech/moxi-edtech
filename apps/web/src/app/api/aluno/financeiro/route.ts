@@ -53,6 +53,7 @@ export async function GET(request: Request) {
       .select("id, ano_referencia, mes_referencia, valor_previsto, valor, valor_pago_total, data_vencimento, status, data_pagamento_efetiva, bolsa_isencao_integral")
       .eq("aluno_id", alunoId)
       .eq("escola_id", ctx.escolaId)
+      .eq("antes_do_inicio", false)
       .gte("ano_referencia", fromAno)
       .lte("ano_referencia", toAno)
       .order("ano_referencia", { ascending: true })

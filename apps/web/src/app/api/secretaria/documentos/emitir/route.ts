@@ -400,6 +400,7 @@ export async function POST(request: Request) {
       .from("mensalidades")
       .select("mes_referencia, ano_referencia, valor, data_vencimento, status")
       .eq("matricula_id", matricula.id)
+      .eq("antes_do_inicio", false)
       .order("data_vencimento", { ascending: true });
 
     const hashBase = `${randomUUID()}-${matricula.id}-${Date.now()}`;

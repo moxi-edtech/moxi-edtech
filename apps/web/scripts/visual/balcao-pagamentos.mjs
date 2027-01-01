@@ -203,8 +203,8 @@ function servidor(opcoes = {}) {
         if (estado.inicioEnviado === 1) return json({ ok: false, error: "Não foi possível guardar. Tente novamente." }, 503);
         estado.inicio = mes;
       }
-      return json({ ok: true, inicio: estado.inicio ?? null, meses: ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"],
-        conta: mes ? { mes, deixam: mes > "2026-09" ? 3173 : 0, deixamValor: mes > "2026-09" ? 31243074 : 0, voltam: 0, mantidas: mes > "2026-09" ? 1 : 0 } : null });
+      return json({ ok: true, inicio: estado.inicio ?? null, podeEsperar: true, meses: ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"],
+        conta: mes === "por-comecar" ? { mes, deixam: 9844, deixamValor: 98669622, voltam: 0, mantidas: 0 } : mes ? { mes, deixam: mes > "2026-09" ? 3173 : 0, deixamValor: mes > "2026-09" ? 31243074 : 0, voltam: 0, mantidas: mes > "2026-09" ? 1 : 0 } : null });
     }
     if (p === "/api/financeiro/saidas") {
       const saiu = estado.saidas.filter((item) => !item.anulada).reduce((total, item) => total + item.valor, 0);
@@ -1287,11 +1287,15 @@ const cenarios = {
     const botoes = await lista.getByRole("button").allTextContents();
     assert.equal(botoes[0], "Definir", "é por aqui que se começa");
     assert.ok(!botoes.includes("Cobrar"), "não se cobra antes de saber quando começa");
+    await page.getByText("cobranças por começar").waitFor();
     await lista.getByRole("button", { name: /^Definir/ }).click();
     const janela = page.getByRole("dialog", { name: "Início das cobranças" });
     const guardar = janela.getByRole("button", { name: "Guardar" });
     await guardar.waitFor();
     assert.equal(await guardar.isDisabled(), true);
+    await janela.getByLabel("Começar a cobrar propinas em").selectOption({ label: "Ainda não começou" });
+    await janela.getByText(`${(9844).toLocaleString("pt-AO")} propinas deixam de se cobrar`).waitFor();
+    await ui.foto("61-ainda-nao-comecou");
     await janela.getByLabel("Começar a cobrar propinas em").selectOption("2027-02");
     await janela.getByText("3173 propinas anteriores deixam de se cobrar".replace("3173", (3173).toLocaleString("pt-AO"))).waitFor();
     await ui.foto("60-inicio-das-cobrancas");
