@@ -47,7 +47,7 @@ export function Salarios({ escolaId, closeGuardRef }: { escolaId: string; closeG
     return () => { clearTimeout(espera); leitura.current++; };
   }, [carregar, pesquisa]);
 
-  if (aPagar) return <PagarSalarios escolaId={escolaId} closeGuardRef={closeGuardRef} onVoltar={() => setAPagar(false)} onPago={() => { setAPagar(false); setAviso("Pagamento registado. Está nas saídas do mês."); }} />;
+  if (aPagar) return <PagarSalarios escolaId={escolaId} closeGuardRef={closeGuardRef} onVoltar={() => setAPagar(false)} />;
   if (ficha) return (
     <Ficha escolaId={escolaId} pessoa={ficha === "nova" ? null : ficha} closeGuardRef={closeGuardRef} onCancelar={() => setFicha(null)}
       onGuardada={() => { setFicha(null); setAviso("Guardado."); void carregar(); }} />

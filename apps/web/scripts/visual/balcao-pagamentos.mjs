@@ -28,7 +28,7 @@ function servidor(opcoes = {}) {
   const estado = {
     mensalidades: meses.map(([mes, a, vencimento], i) => ({ id: uuid(100 + i), mes, ano: a, valor: 10000, pago: 0, vencimento, recibo_id: null })),
     pagamentos: [], porChave: new Map(), posts: [], pedidos: [], falharSaldo: false, saidasEnviadas: [],
-    fichas: [], folhas: [], pagosSalario: new Map(),
+    fichas: [], folhas: [], recibos: [], pagosSalario: new Map(),
     funcionarios: [
       { id: uuid(911), userId: uuid(912), nome: "Ana Professora", funcao: null, papel: "professor", entrada: "2024-09-01", saida: null, versao: 2, salario: { tipo: "hora", valor: 2500, desde: "2026-09-01" }, historico: [{ tipo: "hora", valor: 2500, desde: "2026-09-01" }, { tipo: "hora", valor: 2000, desde: "2024-09-01" }] },
       { id: null, userId: uuid(913), nome: "Carlos Secretário", funcao: null, papel: "secretaria", entrada: null, saida: null, versao: 0, salario: null, historico: [] },
@@ -106,7 +106,7 @@ function servidor(opcoes = {}) {
       m.pago = 0;
       return json({ ok: true });
     }
-    if (p.endsWith("/recibos")) return json({ ok: true, nextOffset: null, nextPaymentOffset: null,
+    if (p.endsWith("/recibos") && !p.endsWith("/funcionarios/recibos")) return json({ ok: true, nextOffset: null, nextPaymentOffset: null,
       recibos: estado.pagamentos.filter((x) => x.comRecibo).map((x, i) => ({ id: x.id, label: "Mensalidade", description: "Recibo sintético", amount: x.valor, number: i + 1, emittedAt: "2026-12-30T10:00:00Z" })),
       pagamentos: estado.pagamentos.filter((x) => x.status === "settled").map((x) => ({ id: x.id, registeredAt: "2026-12-30T10:00:00Z", amount: x.valor, kind: "mensalidade" })) });
     if (p.endsWith("/dossier")) {
@@ -166,6 +166,11 @@ function servidor(opcoes = {}) {
       const linhas = [{ id: uuid(921), nome: "Ana Professora", funcao: null, papel: "professor", tipo: "hora", valor: 2500, horas: 42.5 }, { id: uuid(922), nome: "Bento Professor", funcao: null, papel: "professor", tipo: "hora", valor: 2000, horas: null }, { id: uuid(923), nome: "Carlos Secretário", funcao: null, papel: "secretaria", tipo: "mes", valor: 150000, horas: null }]
         .map((linha) => ({ ...linha, pago: estado.pagosSalario.get(linha.id) ?? null }));
       return json({ ok: true, gere: true, total: linhas.length, linhas });
+    }
+    if (p === "/api/financeiro/funcionarios/recibos") {
+      estado.recibos.push(url.searchParams.get("id"));
+      if (estado.recibos.length === 1) return json({ ok: false, error: "Não foi possível preparar o recibo. Tente novamente." }, 503);
+      return route.fulfill({ status: 200, contentType: "application/pdf", body: "%PDF-1.7 sintético" });
     }
     if (p === "/api/financeiro/funcionarios") {
       if (req.method() === "POST") {
@@ -1372,10 +1377,17 @@ const cenarios = {
     await modal.getByText("Pagamento registado. Está nas saídas do mês.").waitFor();
     assert.deepEqual(srv.folhas[0], srv.folhas[1], "repetir é o mesmo pagamento");
     assert.deepEqual(srv.folhas[1].linhas.map((linha) => [linha.valor, linha.horas]), [["106250", "42.5"], ["140000", null]]);
-    await modal.getByRole("button", { name: "Pagar salários" }).click();
     await modal.getByText(/Já pago: 246.250,00 Kz/).waitFor();
     assert.equal(await modal.getByText(/^Pago em/).count(), 2);
     await ui.foto("58-salarios-pagos");
+    await modal.getByRole("button", { name: "Recibo de Ana Professora" }).click();
+    await modal.getByText("Não foi possível preparar o recibo. Tente novamente.").waitFor();
+    for (const nome of ["Recibo de Ana Professora", "Todos os recibos"]) {
+      const [ficheiro] = await Promise.all([page.waitForEvent("download"), modal.getByRole("button", { name: nome }).click()]);
+      assert.match(ficheiro.suggestedFilename(), /^recibo-salario-\d{4}-\d{2}\.pdf$/);
+    }
+    assert.deepEqual(srv.recibos.map(Boolean), [true, true, false]);
+    assert.equal(await modal.getByRole("button", { name: "Recibo de Bento Professor" }).count(), 0, "só quem recebeu tem recibo");
     await page.keyboard.press("Escape");
     await modal.waitFor({ state: "detached" });
     await ui.fechar();

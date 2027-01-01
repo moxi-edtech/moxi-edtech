@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MutableRefObject } from "react";
 import { CAMPO, dataCurta, erroDe, hoje, kz, lerResposta, mesAPagar } from "@/components/financeiro/formulario";
 import { Button } from "@/components/ui/Button";
+import { downloadPautaPdf } from "@/lib/documentos/downloadPautaPdf";
 import { aPagar, funcaoDe, SALARIOS_POR_PAGAMENTO, SALARIOS_POR_PAGINA, type FolhaDoMes, type SalarioDoMes } from "@/lib/financeiro/funcionarios";
 import { nomeDoMes, ultimosMeses } from "@/lib/financeiro/propinas-mes";
 import { METODOS_SAIDA } from "@/lib/financeiro/saidas";
@@ -20,7 +21,7 @@ const limites = (escolhida: boolean, max: number) => escolhida ? { min: 0.01, ma
 const somar = (valores: number[]) => valores.reduce((total, valor) => total + Math.round(valor * 100), 0) / 100;
 
 /** Pagar os salários de um mês. Fica registado como uma só saída; anulá-la volta a deixá-los por pagar. */
-export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { escolaId: string; closeGuardRef?: Guarda; onVoltar: () => void; onPago: () => void }) {
+export function PagarSalarios({ escolaId, closeGuardRef, onVoltar }: { escolaId: string; closeGuardRef?: Guarda; onVoltar: () => void }) {
   const [meses] = useState(ultimosMeses);
   const [mes, setMes] = useState(() => mesAPagar(meses));
   const [dia, setDia] = useState(hoje);
@@ -31,6 +32,9 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
   const [aGuardar, setAGuardar] = useState(false);
   const [erro, setErro] = useState<{ texto: string; leitura: boolean } | null>(null);
   const [aoSair, setAoSair] = useState<{ seguir: () => void } | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  /** Quem está a descarregar o recibo; "todos" quando são os do mês. */
+  const [aBaixar, setABaixar] = useState<string | null>(null);
   const leitura = useRef(0);
   const pedido = useRef<string | null>(null);
   const emCurso = useRef(false);
@@ -69,7 +73,7 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
 
   /** Mudar de mês ou de ecrã não deita fora, sem avisar, o que já foi escrito. */
   const sair = (seguir: () => void) => { if (mexido) setAoSair({ seguir }); else seguir(); };
-  const mudou = () => { pedido.current = null; setErro(null); setMexido(true); };
+  const mudou = () => { pedido.current = null; setAviso(null); setErro(null); setMexido(true); };
   const mudar = (id: string, novo: (linha: Linha) => Partial<Linha>) => { mudou(); setLinhas((antes) => antes?.map((linha) => linha.id === id ? { ...linha, ...novo(linha) } : linha) ?? null); };
   const mudarHoras = (id: string, texto: string) => mudar(id, (linha) => {
     const valor = aPagar(linha, numero(texto));
@@ -94,7 +98,8 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ escolaId, pedido: pedido.current, mes, dia, metodo, linhas: escolhidas.map((linha) => ({ id: linha.id, valor: linha.aPagar, horas: linha.tipo === "hora" ? linha.horasEscritas : null })) }),
       }), "Não foi possível registar o pagamento. Tente novamente.");
-      onPago();
+      setAviso("Pagamento registado. Está nas saídas do mês.");
+      void carregar();
     } catch (falha) {
       setErro({ texto: erroDe(falha, "Não foi possível registar o pagamento. Tente novamente."), leitura: false });
     } finally {
@@ -103,10 +108,23 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
     }
   }
 
+  async function baixar(id: string | null) {
+    if (aBaixar) return;
+    setABaixar(id ?? "todos");
+    setErro(null);
+    try {
+      await downloadPautaPdf(`/api/financeiro/funcionarios/recibos?${new URLSearchParams({ escolaId, mes, ...(id && { id }) })}`, `recibo-salario-${mes}.pdf`, new AbortController().signal);
+    } catch (falha) {
+      setErro({ texto: erroDe(falha, "Não foi possível preparar o recibo. Tente novamente."), leitura: false });
+    } finally {
+      setABaixar(null);
+    }
+  }
+
   return (
     <form onSubmit={pagar} aria-label="Pagar salários" aria-busy={aGuardar} className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <select aria-label="Mês dos salários" value={mes} disabled={aGuardar} onChange={(event) => { const { value } = event.target; sair(() => setMes(value)); }} className={`${CAMPO} sm:w-56`}>
+        <select aria-label="Mês dos salários" value={mes} disabled={aGuardar} onChange={(event) => { const { value } = event.target; sair(() => { setAviso(null); setMes(value); }); }} className={`${CAMPO} sm:w-56`}>
           {meses.map((item) => <option key={item} value={item}>{nomeDoMes(item)}</option>)}
         </select>
         <Button type="button" variant="outline" disabled={aGuardar} onClick={() => sair(onVoltar)}>Ver funcionários</Button>
@@ -121,6 +139,7 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
         </div>
       )}
 
+      {aviso && <p role="status" className="rounded-xl bg-klasse-green/10 px-4 py-3 text-sm font-medium text-klasse-green dark:text-klasse-green-300">{aviso}</p>}
       {erro && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm text-destructive">{erro.texto}{erro.leitura && <Button type="button" variant="outline" onClick={() => void carregar()}>Tentar novamente</Button>}</div>}
       {!linhas && !erro && <div role="status" className="h-64 rounded-xl bg-muted motion-safe:animate-pulse"><span className="sr-only">A carregar…</span></div>}
       {linhas?.length === 0 && <p className="rounded-xl border border-border px-5 py-10 text-center text-sm text-muted-foreground">Ninguém com salário definido neste mês.</p>}
@@ -135,7 +154,7 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
                 <p className="text-xs text-muted-foreground">{[funcaoDe(linha), linha.valor !== null && `${kz(linha.valor)} ${linha.tipo === "hora" ? "por hora" : "por mês"}`].filter(Boolean).join(" · ")}</p>
               </div>
               {linha.pago
-                ? <p className="text-right text-sm"><span className="block font-semibold tabular-nums text-foreground">{kz(linha.pago.valor)}</span><span className="text-xs text-klasse-green dark:text-klasse-green-300">Pago em {dataCurta(linha.pago.dia)}</span></p>
+                ? <><p className="text-right text-sm"><span className="block font-semibold tabular-nums text-foreground">{kz(linha.pago.valor)}</span><span className="text-xs text-klasse-green dark:text-klasse-green-300">Pago em {dataCurta(linha.pago.dia)}</span></p><Button type="button" variant="outline" size="sm" aria-label={`Recibo de ${linha.nome}`} disabled={aBaixar !== null} onClick={() => void baixar(linha.id)}>{aBaixar === linha.id ? "A preparar…" : "Recibo"}</Button></>
                 : gere && <>
                   {linha.tipo === "hora" && <label className="flex items-center gap-2 text-sm text-muted-foreground">Horas<input type="number" inputMode="decimal" {...limites(linha.escolhida, 744)} aria-label={`Horas de ${linha.nome}`} required={linha.escolhida} value={linha.horasEscritas} disabled={aGuardar} onChange={(event) => mudarHoras(linha.id, event.target.value)} className={`${CAMPO} max-w-24`} /></label>}
                   <label className="flex items-center gap-2 whitespace-nowrap text-sm text-muted-foreground">A pagar<input type="number" inputMode="decimal" {...limites(linha.escolhida, 9999999999.99)} aria-label={`Valor para ${linha.nome}`} required={linha.escolhida} value={linha.aPagar} disabled={aGuardar} onChange={(event) => { const { value } = event.target; mudar(linha.id, () => ({ aPagar: value })); }} className={`${CAMPO} max-w-40`} /></label>
@@ -145,7 +164,10 @@ export function PagarSalarios({ escolaId, closeGuardRef, onVoltar, onPago }: { e
           ))}
         </ul>
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <p className="text-sm text-muted-foreground">{porPagar.length ? pago > 0 && `Já pago: ${kz(pago)}` : `Tudo pago: ${kz(pago)}`}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-muted-foreground">{porPagar.length ? pago > 0 && `Já pago: ${kz(pago)}` : `Tudo pago: ${kz(pago)}`}</p>
+            {linhas.length - porPagar.length > 1 && <Button type="button" variant="outline" size="sm" disabled={aBaixar !== null} onClick={() => void baixar(null)}>{aBaixar === "todos" ? "A preparar…" : "Todos os recibos"}</Button>}
+          </div>
           {gere && porPagar.length > 0 && (
             <div className="flex flex-wrap items-end gap-3">
               <label className="space-y-1.5 text-sm font-medium text-foreground">Pago com<select value={metodo} disabled={aGuardar} onChange={(event) => { mudou(); setMetodo(event.target.value); }} className={CAMPO}>{METODOS_SAIDA.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
