@@ -67,7 +67,7 @@ begin
     perform public.school_whatsapp_transport_activate_v1(
       alfa, 'whatsapp_meta', null, 1, 'CAS errado deve falhar');
     raise exception 'CAS errado activou';
-  exception when serialization_failure then null;
+  exception when sqlstate 'PT409' then null;
   end;
   perform public.school_whatsapp_transport_activate_v1(
     alfa, 'whatsapp_meta', 'whatsapp_waha', 1, 'Activação Meta da escola Alfa');
@@ -129,8 +129,10 @@ begin
        "providerMessageId":"wamid.alfa.1","status":"delivered",
        "costCategory":"utility","billable":true,"payload":{}},
       {"key":"message:wamid.in.1","kind":"message","providerMessageId":"wamid.in.1",
-       "fromPhone":"244900000001","optOut":true,"payload":{}}]'::jsonb);
-  if (ctx->>'inserted')::int <> 2 then raise exception 'webhook não inseriu: %', ctx; end if;
+       "fromPhone":"244900000001","optOut":true,"payload":{}},
+      {"key":"message:wamid.in.2","kind":"message","providerMessageId":"wamid.in.2",
+       "fromPhone":"244900000003","optOut":true,"payload":{}}]'::jsonb);
+  if (ctx->>'inserted')::int <> 3 then raise exception 'webhook não inseriu: %', ctx; end if;
   ctx := public.school_whatsapp_meta_webhook_apply_v1(alfa, '123456789', '987654321',
     '[{"key":"status:wamid.alfa.1:delivered:1700000000","kind":"status",
        "providerMessageId":"wamid.alfa.1","status":"delivered","payload":{}}]'::jsonb);
@@ -148,10 +150,33 @@ begin
     raise exception 'estado/custo webhook não aplicado';
   end if;
   if not exists (select 1 from public.notification_contacts
-                  where school_id = alfa and phone_e164 = '244900000001'
-                    and whatsapp_opt_in = false) then
+                  where school_id = alfa and phone_e164 = '+244900000001'
+                    and whatsapp_opt_in = false)
+     or (select array_agg(whatsapp_opt_in) from public.notification_contacts
+          where school_id = alfa and phone_e164 = '+244900000003') <> array[false] then
     raise exception 'opt-out não registado';
   end if;
+
+  -- Notificações: o claim respeita as restrições reais da tabela.
+  insert into public.outbox_notificacoes (escola_id, canal, destino, mensagem)
+  values (alfa, 'whatsapp', '244900000001', 'Olá') returning id into note;
+  set local role service_role;
+  if not exists (select 1 from public.claim_outbox_notificacoes_whatsapp(25) c
+                  where c.id = note and c.status = 'sending' and c.transport = 'whatsapp_meta') then
+    raise exception 'claim de notificações falhou';
+  end if;
+  reset role;
+  -- Revisão antiga e verificação repetida respondem conflito, nunca 40001.
+  begin
+    perform public.school_whatsapp_meta_write_v2(alfa, '123456789', '987654321', sealed, null, 0, 'Revisão desactualizada');
+    raise exception 'revisão antiga aceite';
+  exception when sqlstate 'PT409' then null;
+  end;
+  begin
+    perform public.school_whatsapp_meta_connection_begin_v1(alfa, 9);
+    raise exception 'verificação de revisão antiga aceite';
+  exception when sqlstate 'PT409' then null;
+  end;
 
   -- Rotação de credencial desactiva Meta e invalida a prova anterior.
   perform public.school_whatsapp_meta_write_v2(

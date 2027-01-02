@@ -58,6 +58,12 @@ ALTER TABLE public.communication_outbox
   DROP COLUMN IF EXISTS transport, DROP COLUMN IF EXISTS credential_revision,
   DROP COLUMN IF EXISTS dispatch_outcome, DROP COLUMN IF EXISTS provider_error_code,
   DROP COLUMN IF EXISTS cost_category, DROP COLUMN IF EXISTS billable;
+UPDATE public.outbox_notificacoes SET status = 'pending' WHERE status = 'sending';
+ALTER TABLE public.outbox_notificacoes
+  DROP CONSTRAINT IF EXISTS outbox_notificacoes_status_check;
+ALTER TABLE public.outbox_notificacoes
+  ADD CONSTRAINT outbox_notificacoes_status_check
+  CHECK (status IN ('pending', 'processing', 'sent', 'error'));
 ALTER TABLE public.outbox_notificacoes
   DROP COLUMN IF EXISTS transport, DROP COLUMN IF EXISTS credential_revision,
   DROP COLUMN IF EXISTS dispatch_outcome, DROP COLUMN IF EXISTS claimed_at;

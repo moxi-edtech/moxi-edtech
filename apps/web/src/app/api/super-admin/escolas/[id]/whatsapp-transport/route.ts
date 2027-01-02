@@ -34,7 +34,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 const failure = (error: { code?: string; message?: string }) =>
   error.code === "42501" ? reply({ ok: false, error: "Sem autorização." }, 403)
-  : error.code === "40001" ? reply({ ok: false, error: "O transporte mudou entretanto. Volte a abrir a escola." }, 409)
+  : error.code === "PT409" ? reply({ ok: false, error: "O transporte mudou entretanto. Volte a abrir a escola." }, 409)
   : error.message?.includes("SCHOOL_WHATSAPP_WAHA_NOT_CONNECTED")
     ? reply({ ok: false, error: "A sessão WAHA não está ligada. Ligue-a antes de activar." }, 409)
   : error.message?.includes("SCHOOL_WHATSAPP_WEBHOOK_SECRET_MISSING")
@@ -76,7 +76,7 @@ export async function POST(req: Request, { params }: Ctx) {
           && config.phoneId === process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID) {
         return reply({ ok: false, error: "Utilize o número da escola." }, 409);
       }
-      if (config.revision !== input.revision) return failure({ code: "40001" });
+      if (config.revision !== input.revision) return failure({ code: "PT409" });
     }
     const { data, error } = await rpc("school_whatsapp_transport_activate_v1", {
       p_school: id.data, p_transport: input.transport,

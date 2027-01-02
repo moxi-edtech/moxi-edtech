@@ -105,6 +105,13 @@ ALTER TABLE public.outbox_notificacoes
     CHECK (dispatch_outcome IS NULL OR dispatch_outcome IN ('accepted', 'not_sent', 'uncertain')),
   ADD COLUMN IF NOT EXISTS claimed_at timestamptz;
 
+-- O claim marca a notificação como 'sending'; a restrição instalada não o previa.
+ALTER TABLE public.outbox_notificacoes
+  DROP CONSTRAINT IF EXISTS outbox_notificacoes_status_check;
+ALTER TABLE public.outbox_notificacoes
+  ADD CONSTRAINT outbox_notificacoes_status_check
+  CHECK (status IN ('pending', 'processing', 'sending', 'sent', 'error'));
+
 -- Resolução do transporte activo no servidor. Devolve null sem transporte.
 CREATE OR REPLACE FUNCTION public.school_whatsapp_active_transport(p_school uuid)
 RETURNS TABLE (transport text, credential_revision integer, session_name text,
@@ -327,7 +334,7 @@ BEGIN
      AND provider_type IN ('whatsapp_waha', 'whatsapp_meta');
   -- CAS sobre a escolha actual: outra activação entretanto ganha.
   IF coalesce(current_active, 'none') IS DISTINCT FROM coalesce(p_expected_active, 'none') THEN
-    RAISE serialization_failure;
+    RAISE EXCEPTION 'SCHOOL_WHATSAPP_CONFLICT' USING ERRCODE = 'PT409';
   END IF;
   IF p_transport = 'whatsapp_waha' THEN
     IF NOT EXISTS (SELECT 1 FROM public.school_notification_providers
@@ -339,7 +346,7 @@ BEGIN
     SELECT * INTO cred FROM public.school_whatsapp_meta_credentials
      WHERE school_id = p_school FOR UPDATE;
     IF NOT FOUND OR cred.revision IS DISTINCT FROM p_revision THEN
-      RAISE serialization_failure;
+      RAISE EXCEPTION 'SCHOOL_WHATSAPP_CONFLICT' USING ERRCODE = 'PT409';
     END IF;
     IF cred.sealed_app_secret IS NULL THEN
       RAISE EXCEPTION 'SCHOOL_WHATSAPP_WEBHOOK_SECRET_MISSING' USING ERRCODE = '55000';
@@ -387,7 +394,7 @@ BEGIN
    WHERE school_id = p_school AND is_active_transport
      AND provider_type IN ('whatsapp_waha', 'whatsapp_meta') FOR UPDATE;
   IF coalesce(current_active, 'none') IS DISTINCT FROM coalesce(p_expected_active, 'none') THEN
-    RAISE serialization_failure;
+    RAISE EXCEPTION 'SCHOOL_WHATSAPP_CONFLICT' USING ERRCODE = 'PT409';
   END IF;
   UPDATE public.school_notification_providers
      SET is_active_transport = false, updated_at = clock_timestamp()
@@ -441,7 +448,7 @@ BEGIN
            updated_by = auth.uid()
      WHERE school_id = p_school AND revision = p_revision RETURNING * INTO c;
   END IF;
-  IF c.school_id IS NULL THEN RAISE serialization_failure; END IF;
+  IF c.school_id IS NULL THEN RAISE EXCEPTION 'SCHOOL_WHATSAPP_CONFLICT' USING ERRCODE = 'PT409'; END IF;
   INSERT INTO public.audit_logs(escola_id, actor_id, action, entity, entity_id, portal, details)
   VALUES (p_school, auth.uid(), 'configure', 'school_whatsapp_meta_credentials',
           p_school::text, 'super_admin',
@@ -450,6 +457,21 @@ BEGIN
   RETURN jsonb_build_object('accountId', c.account_id, 'phoneId', c.phone_id,
                             'revision', c.revision, 'updatedAt', c.updated_at,
                             'webhookSecretConfigured', c.sealed_app_secret IS NOT NULL);
+END $$;
+
+-- Início da verificação de #1050: o conflito passa a PT409, porque a API repete
+-- 40001 sem parar. As permissões mantêm-se.
+CREATE OR REPLACE FUNCTION public.school_whatsapp_meta_connection_begin_v1(p_school uuid,p_revision integer) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE k public.school_whatsapp_meta_credentials%ROWTYPE; a uuid:=gen_random_uuid(); t timestamptz:=clock_timestamp();
+BEGIN
+ SELECT * INTO k FROM public.school_whatsapp_meta_credentials WHERE school_id=p_school FOR UPDATE;
+ IF NOT FOUND OR k.revision IS DISTINCT FROM p_revision THEN RAISE EXCEPTION 'SCHOOL_WHATSAPP_CONFLICT' USING ERRCODE = 'PT409'; END IF;
+ IF EXISTS(SELECT 1 FROM public.school_whatsapp_meta_connection_checks WHERE school_id=p_school AND revision=p_revision AND started_at>t-interval '15 seconds' AND state='checking') THEN RAISE EXCEPTION 'SCHOOL_WHATSAPP_CONFLICT' USING ERRCODE = 'PT409'; END IF;
+ INSERT INTO public.school_whatsapp_meta_connection_checks(school_id,revision,attempt_id,state,started_at,checked_at)
+ VALUES(p_school,p_revision,a,'checking',t,NULL)
+ ON CONFLICT(school_id) DO UPDATE SET revision=EXCLUDED.revision,attempt_id=EXCLUDED.attempt_id,state='checking',started_at=EXCLUDED.started_at,checked_at=NULL;
+ RETURN jsonb_build_object('accountId',k.account_id,'phoneId',k.phone_id,'sealedToken',k.sealed_token,'attemptId',a,'revision',k.revision);
 END $$;
 
 -- Fim da verificação com prova enriquecida (substitui finish de #1050).
@@ -467,7 +489,7 @@ BEGIN
   SELECT * INTO k FROM public.school_whatsapp_meta_credentials
    WHERE school_id = p_school FOR UPDATE;
   IF NOT FOUND OR k.revision IS DISTINCT FROM p_revision THEN
-    RAISE serialization_failure;
+    RAISE EXCEPTION 'SCHOOL_WHATSAPP_CONFLICT' USING ERRCODE = 'PT409';
   END IF;
   UPDATE public.school_whatsapp_meta_connection_checks
      SET state = CASE WHEN p_verified THEN 'verified' ELSE 'unverified' END,
@@ -481,7 +503,7 @@ BEGIN
    WHERE school_id = p_school AND revision = p_revision AND attempt_id = p_attempt
      AND state = 'checking' AND started_at > clock_timestamp() - interval '30 seconds'
   RETURNING * INTO c;
-  IF NOT FOUND THEN RAISE serialization_failure; END IF;
+  IF NOT FOUND THEN RAISE EXCEPTION 'SCHOOL_WHATSAPP_CONFLICT' USING ERRCODE = 'PT409'; END IF;
   INSERT INTO public.audit_logs(escola_id, actor_id, action, entity, entity_id, portal, details)
   VALUES (p_school, p_actor, 'verify', 'school_whatsapp_meta_credentials',
           p_school::text, 'super_admin',
@@ -623,15 +645,15 @@ BEGIN
            AND mensagem_id = ev->>'providerMessageId' AND status = 'sending';
       END IF;
     ELSIF ev->>'kind' = 'message' AND coalesce((ev->>'optOut')::boolean, false)
-          AND ev->>'fromPhone' ~ '^[0-9]{11,15}$' THEN
+          AND ev->>'fromPhone' ~ '^[1-9][0-9]{7,14}$' THEN
       UPDATE public.notification_contacts
          SET whatsapp_opt_in = false, opt_in_source = 'whatsapp_stop',
              opt_in_at = clock_timestamp()
-       WHERE school_id = p_school AND phone_e164 = ev->>'fromPhone';
+       WHERE school_id = p_school AND phone_e164 = '+' || (ev->>'fromPhone');
       IF NOT FOUND THEN
         INSERT INTO public.notification_contacts
           (school_id, person_type, name, phone_e164, whatsapp_opt_in, opt_in_source, opt_in_at)
-        VALUES (p_school, 'other', NULL, ev->>'fromPhone', false,
+        VALUES (p_school, 'other', NULL, '+' || (ev->>'fromPhone'), false,
                 'whatsapp_stop', clock_timestamp());
       END IF;
     END IF;
@@ -658,6 +680,8 @@ BEGIN
   END IF;
   PERFORM 1 FROM public.escolas WHERE id = p_school FOR UPDATE;
   IF NOT FOUND THEN RAISE invalid_parameter_value; END IF;
+  -- O identificador da mensagem é reservado ao servidor; esta é a via autorizada.
+  PERFORM set_config('app.communication_server_update', 'on', true);
   IF p_queue = 'communication' THEN
     UPDATE public.communication_outbox
        SET status = CASE WHEN p_resolution = 'sent' THEN 'sent' ELSE 'failed' END
@@ -686,7 +710,7 @@ BEGIN
        AND status = 'sending' AND dispatch_outcome = 'uncertain';
   END IF;
   GET DIAGNOSTICS touched = ROW_COUNT;
-  IF touched = 0 THEN RAISE serialization_failure; END IF;
+  IF touched = 0 THEN RAISE EXCEPTION 'SCHOOL_WHATSAPP_CONFLICT' USING ERRCODE = 'PT409'; END IF;
   INSERT INTO public.audit_logs(escola_id, actor_id, action, entity, entity_id, portal, details)
   VALUES (p_school, auth.uid(), 'reconcile_uncertain', 'school_whatsapp_meta',
           p_id::text, 'super_admin',

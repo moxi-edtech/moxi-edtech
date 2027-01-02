@@ -18,7 +18,7 @@ type Ctx={params:Promise<{id:string}>};
 const institutionalPhone=(phone:string)=>!!process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID&&phone===process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID;
 const safe = (data: any) => ({accountId:data.accountId,phoneId:data.phoneId,revision:data.revision,updatedAt:data.updatedAt});
 const failure = (error:{code?:string}) => error.code==="42501"?reply({ok:false,error:"Sem autorização."},403):
- error.code==="40001"?reply({ok:false,error:"Configuração alterada. Volte a abrir a escola."},409):
+ error.code==="PT409"?reply({ok:false,error:"Configuração alterada. Volte a abrir a escola."},409):
  error.code==="23505"?reply({ok:false,error:"Este número já está associado a outra escola."},409):
  reply({ok:false,error:"Configuração indisponível."},503);
 
@@ -54,7 +54,7 @@ export async function POST(req:Request,{params}:Ctx) {
     // using the narrowly scoped backend credential-check RPC.
     const first=await (auth.supabase as any).rpc("school_whatsapp_meta_read_v1",{p_school:school});
     if(first.error||!first.data)return failure(first.error??{});
-    if(first.data.revision!==revision)return failure({code:"40001"});
+    if(first.data.revision!==revision)return failure({code:"PT409"});
     if(institutionalPhone(first.data.phoneId))return reply({ok:false,error:"Utilize o número da escola."},409);
     const db=supabaseServerRole<any>();
     const started=await db.rpc("school_whatsapp_meta_connection_begin_v1",{p_school:school,p_revision:revision});
@@ -70,7 +70,7 @@ export async function POST(req:Request,{params}:Ctx) {
     }catch{/* A failed validation never becomes a successful proof. */}
     const current=await (auth.supabase as any).rpc("school_whatsapp_meta_read_v1",{p_school:school});
     if(current.error||!current.data)return failure(current.error??{});
-    if(current.data.revision!==revision)return failure({code:"40001"});
+    if(current.data.revision!==revision)return failure({code:"PT409"});
     const finished=await db.rpc("school_whatsapp_meta_connection_finish_v1",{p_school:school,p_revision:revision,p_attempt:attemptId,p_verified:proof.verified,p_actor:auth.user.id,p_proof:proof});
     if(finished.error||!finished.data)return failure(finished.error??{});
     return reply({ok:true,connection:finished.data});

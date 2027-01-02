@@ -65,7 +65,7 @@ async function consentAllows(
     .from("notification_contacts")
     .select("whatsapp_opt_in")
     .eq("school_id", schoolId)
-    .eq("phone_e164", phone);
+    .eq("phone_e164", `+${phone}`);
   if (error) return false; // sem prova de consentimento, não envia
   const rows = (data ?? []) as Array<{ whatsapp_opt_in: boolean }>;
   if (rows.some((row) => row.whatsapp_opt_in === false)) return false;
