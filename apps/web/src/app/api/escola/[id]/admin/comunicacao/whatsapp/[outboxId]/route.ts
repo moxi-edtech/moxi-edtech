@@ -3,7 +3,8 @@ import { z } from "zod";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
 import {
   authorizeWhatsappUser,
-  isWahaEnabled,
+  loadActiveWhatsappTransport,
+  whatsappTransportGate,
   withNoStore,
 } from "@/lib/server/whatsappUtility";
 import type { DBWithRPC } from "@/types/supabase-augment";
@@ -16,17 +17,6 @@ export const revalidate = 0;
 const actionSchema = z.object({
   action: z.enum(["approve", "cancel", "retry", "reject"]),
 });
-
-async function providerIsConnected(supabase: any, escolaId: string) {
-  const { data, error } = await supabase
-    .from("school_notification_providers")
-    .select("status")
-    .eq("school_id", escolaId)
-    .eq("provider_type", "whatsapp_waha")
-    .maybeSingle();
-  if (error) throw error;
-  return data?.status === "connected";
-}
 
 export async function PATCH(
   request: Request,
@@ -43,7 +33,7 @@ export async function PATCH(
 
     const { data: item, error: itemError } = await (supabase as any)
       .from("communication_outbox")
-      .select("id,school_id,status,message_type")
+      .select("id,school_id,status,message_type,template_key")
       .eq("id", outboxId)
       .eq("school_id", auth.auth.escolaId)
       .maybeSingle();
@@ -59,19 +49,15 @@ export async function PATCH(
       }
     }
 
+    if (["approve", "retry"].includes(parsed.data.action)) {
+      const gate = whatsappTransportGate(await loadActiveWhatsappTransport(supabase, auth.auth.escolaId), item.template_key);
+      if (!gate.ok) return withNoStore(NextResponse.json({ ok: false, error: gate.error }, { status: gate.status }));
+    }
     if (parsed.data.action === "approve") {
-      if (!isWahaEnabled()) return withNoStore(NextResponse.json({ ok: false, error: "WhatsApp KLASSE está desativado neste ambiente." }, { status: 403 }));
-      if (!(await providerIsConnected(supabase as any, auth.auth.escolaId))) {
-        return withNoStore(NextResponse.json({ ok: false, error: "WhatsApp da escola está desconectado." }, { status: 409 }));
-      }
       if (!["draft", "review_required", "approved", "failed"].includes(item.status)) {
         return withNoStore(NextResponse.json({ ok: false, error: "Status não permite aprovação." }, { status: 409 }));
       }
     } else if (parsed.data.action === "retry") {
-      if (!isWahaEnabled()) return withNoStore(NextResponse.json({ ok: false, error: "WhatsApp KLASSE está desativado neste ambiente." }, { status: 403 }));
-      if (!(await providerIsConnected(supabase as any, auth.auth.escolaId))) {
-        return withNoStore(NextResponse.json({ ok: false, error: "WhatsApp da escola está desconectado." }, { status: 409 }));
-      }
       if (item.status !== "failed") {
         return withNoStore(NextResponse.json({ ok: false, error: "Apenas falhas podem ser reenviadas." }, { status: 409 }));
       }
@@ -96,7 +82,7 @@ export async function PATCH(
       outbox_id: outboxId,
       school_id: auth.auth.escolaId,
       event_type: `outbox.${parsed.data.action}`,
-      provider: "waha",
+      provider: data.provider,
       payload_sanitized: { status: data.status },
     });
 

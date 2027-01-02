@@ -92,3 +92,77 @@ do $$begin
  if (select count(*) from public.audit_logs where entity='school_whatsapp_meta_credentials')<>2 then raise exception 'audit count mismatch'; end if;
  if (select count(*) from public.school_notification_providers where status<>'disabled')<>0 then raise exception 'unexpected activation'; end if;
 end$$;
+
+\i supabase/ops/candidates/school_whatsapp_meta_connection_configuration_v1.sql
+set role authenticated;
+set test.super='yes';
+set test.live='yes';
+do $$
+declare a uuid:='22222222-2222-4222-8222-222222222222'; b uuid:='33333333-3333-4333-8333-333333333333'; r jsonb;
+begin
+ r:=public.school_whatsapp_meta_connection_read_v1(a);
+ if r->>'state'<>'unverified' or r ? 'sealedToken' then raise exception 'invalid initial check'; end if;
+ begin perform public.school_whatsapp_meta_connection_begin_v1(a,2); raise exception 'browser begin allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.school_whatsapp_meta_connection_finish_v1(a,2,gen_random_uuid(),true,a); raise exception 'browser finish allowed'; exception when insufficient_privilege then null; end;
+ begin perform * from public.school_whatsapp_meta_connection_checks; raise exception 'browser table read allowed'; exception when insufficient_privilege then null; end;
+ perform set_config('test.live','no',true);
+ begin perform public.school_whatsapp_meta_connection_read_v1(a); raise exception 'expired check read allowed'; exception when insufficient_privilege then null; end;
+ perform set_config('test.live','yes',true);
+ perform set_config('test.super','no',true);
+ begin perform public.school_whatsapp_meta_connection_read_v1(b); raise exception 'non-super check read allowed'; exception when insufficient_privilege then null; end;
+end$$;
+reset role;
+set role service_role;
+do $$
+declare a uuid:='22222222-2222-4222-8222-222222222222'; b uuid:='33333333-3333-4333-8333-333333333333'; r jsonb; wrong uuid:=gen_random_uuid();
+begin
+ r:=public.school_whatsapp_meta_connection_begin_v1(a,2);
+ if r->>'revision'<>'2' or r->>'accountId'<>'123456789' or r->>'sealedToken' is null then raise exception 'backend check snapshot mismatch'; end if;
+ perform set_config('test.first_attempt',r->>'attemptId',false);
+ begin perform public.school_whatsapp_meta_connection_begin_v1(a,2); raise exception 'duplicate check admitted'; exception when serialization_failure then null; end;
+ begin perform public.school_whatsapp_meta_connection_begin_v1(b,2); raise exception 'other school snapshot allowed'; exception when serialization_failure then null; end;
+ begin perform public.school_whatsapp_meta_connection_finish_v1(a,2,wrong,true,a); raise exception 'wrong attempt allowed'; exception when serialization_failure then null; end;
+ begin perform * from public.school_whatsapp_meta_connection_checks; raise exception 'direct backend table read allowed'; exception when insufficient_privilege then null; end;
+end$$;
+reset role;
+set role authenticated;
+set test.super='yes';
+set test.live='yes';
+do $$
+declare a uuid:='22222222-2222-4222-8222-222222222222'; sealed text:='v1.AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'; r jsonb;
+begin
+ if public.school_whatsapp_meta_connection_read_v1(a)->>'state'<>'checking' then raise exception 'checking not visible'; end if;
+ perform public.school_whatsapp_meta_write_v1(a,'123456789','987654321',sealed,2,'Rotação durante teste');
+ r:=public.school_whatsapp_meta_connection_read_v1(a);
+ if r->>'state'<>'unverified' OR r->>'revision' is not null then raise exception 'stale check survived rotation'; end if;
+end$$;
+reset role;
+set role service_role;
+do $$
+declare a uuid:='22222222-2222-4222-8222-222222222222'; b uuid:='33333333-3333-4333-8333-333333333333'; r jsonb; actor uuid:='11111111-1111-4111-8111-111111111111';
+begin
+ begin perform public.school_whatsapp_meta_connection_finish_v1(a,2,current_setting('test.first_attempt')::uuid,true,actor); raise exception 'old revision verified'; exception when serialization_failure then null; end;
+ r:=public.school_whatsapp_meta_connection_begin_v1(a,3);
+ begin perform public.school_whatsapp_meta_connection_finish_v1(b,3,(r->>'attemptId')::uuid,true,actor); raise exception 'cross-school finish allowed'; exception when serialization_failure then null; end;
+ r:=public.school_whatsapp_meta_connection_finish_v1(a,3,(r->>'attemptId')::uuid,true,actor);
+ if r->>'state'<>'verified' or r ? 'sealedToken' then raise exception 'proof mismatch'; end if;
+ r:=public.school_whatsapp_meta_connection_begin_v1(a,3);
+ r:=public.school_whatsapp_meta_connection_finish_v1(a,3,(r->>'attemptId')::uuid,false,actor);
+ if r->>'state'<>'unverified' then raise exception 'failed test retained success'; end if;
+end$$;
+reset role;
+set role authenticated;
+set test.super='yes';
+set test.live='yes';
+do $$
+declare a uuid:='22222222-2222-4222-8222-222222222222'; b uuid:='33333333-3333-4333-8333-333333333333'; r jsonb;
+begin
+ r:=public.school_whatsapp_meta_connection_read_v1(a);
+ if r->>'state'<>'unverified' or r->>'checkedAt' is null or r ? 'sealedToken' then raise exception 'failed check not persisted'; end if;
+ if public.school_whatsapp_meta_connection_read_v1(b)->>'checkedAt' is not null then raise exception 'other school modified'; end if;
+end$$;
+reset role;
+do $$begin
+ if (select count(*) from public.school_notification_providers where status<>'disabled')<>0 then raise exception 'unexpected provider activation'; end if;
+ if (select count(*) from public.audit_logs where action='verify')<>2 then raise exception 'verification audit mismatch'; end if;
+end$$;

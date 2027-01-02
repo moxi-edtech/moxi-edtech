@@ -6,7 +6,8 @@ import { createActivationToken } from "@/lib/activationLink";
 import {
   authorizeWhatsappUser,
   hashPhone,
-  isWahaEnabled,
+  loadActiveWhatsappTransport,
+  whatsappTransportGate,
   maskPhone,
   normalizeWhatsappPhone,
   withNoStore,
@@ -27,20 +28,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const supabase = await supabaseServerTyped<DBWithRPC>();
     const auth = await authorizeWhatsappUser(supabase, id);
     if (!auth.ok) return withNoStore(NextResponse.json({ ok: false, error: auth.error }, { status: auth.status }));
-    if (!isWahaEnabled()) return withNoStore(NextResponse.json({ ok: false, error: "WhatsApp KLASSE está desativado neste ambiente." }, { status: 403 }));
 
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return withNoStore(NextResponse.json({ ok: false, error: "Payload inválido." }, { status: 400 }));
 
-    const { data: provider } = await (supabase as any)
-      .from("school_notification_providers")
-      .select("status")
-      .eq("school_id", auth.auth.escolaId)
-      .eq("provider_type", "whatsapp_waha")
-      .maybeSingle();
-    if (!provider || provider.status !== "connected") {
-      return withNoStore(NextResponse.json({ ok: false, error: "WhatsApp da escola está desconectado." }, { status: 409 }));
-    }
+    const activeTransport = await loadActiveWhatsappTransport(supabase, auth.auth.escolaId);
+    const gate = whatsappTransportGate(activeTransport, parsed.data.templateKey);
+    if (!gate.ok) return withNoStore(NextResponse.json({ ok: false, error: gate.error }, { status: gate.status }));
 
     const { data: aluno, error: alunoError } = await (supabase as any)
       .from("alunos")
@@ -84,7 +78,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .insert({
         school_id: auth.auth.escolaId,
         created_by: auth.auth.userId,
-        provider: "waha",
+        provider: activeTransport!.transport === "whatsapp_meta" ? "meta" : "waha",
         channel: "whatsapp",
         message_type: "auth_provision_student",
         source_module: "secretaria",
@@ -98,7 +92,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         title: "Acesso ao Portal do Aluno",
         body,
         template_key: parsed.data.templateKey,
-        metadata: { phone: normalizedPhone, aluno_id: aluno.id },
+        metadata: { phone: normalizedPhone, aluno_id: aluno.id, variables: { guardianName, studentName: aluno.nome, activationLink } },
         status: "queued",
         risk_level: "low",
         requires_approval: false,
@@ -113,7 +107,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       outbox_id: data.id,
       school_id: auth.auth.escolaId,
       event_type: "outbox.student_access.created",
-      provider: "waha",
+      provider: activeTransport!.transport === "whatsapp_meta" ? "meta" : "waha",
       payload_sanitized: { aluno_id: aluno.id },
     });
 

@@ -5,7 +5,9 @@ on:
       - 'supabase/ops/candidates/school_*configuration*.sql'
       - 'supabase/ops/candidates/school_*provider*.sql'
       - 'supabase/ops/candidates/school_whatsapp_meta_credentials_v1.sql'
+      - 'supabase/ops/candidates/school_whatsapp_transport_*.sql'
       - 'supabase/ops/tests/school_waha_configuration_assert.sql'
+      - 'supabase/ops/tests/school_whatsapp_transport*'
       - '.github/workflows/school-service-settings-pg17.yml'
   workflow_dispatch:
 permissions:
@@ -34,3 +36,9 @@ jobs:
           persist-credentials: false
       - name: Verify school settings
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/school_waha_configuration_assert.sql
+      - name: Verify school WhatsApp transport
+        env:
+          PGDATABASE: whatsapp_transport_fixture
+        run: |
+          psql -X -d postgres -c 'DROP DATABASE service_settings_fixture WITH (FORCE)' -c 'DROP ROLE authenticated' -c 'DROP ROLE anon' -c 'DROP ROLE service_role' -c 'CREATE DATABASE whatsapp_transport_fixture'
+          bash supabase/ops/tests/school_whatsapp_transport.sh
