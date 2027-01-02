@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server';
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { applyKf2ListInvariants } from '@/lib/kf2';
 import { resolveAcademicYearContext } from '@/lib/academic-year/context';
+import { todayInLuanda } from '@/lib/financeiro/mensalidade-vencida';
+import { propinasPorAluno } from '@/lib/financeiro/propinas-aluno-mes';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +22,8 @@ const HISTORICAL_MATRICULA_STATUSES = new Set([
   'transferida',
   'transferido',
 ]);
-const MENSALIDADES_BATCH_SIZE = 100;
+// A base devolve no máximo 1000 linhas por leitura: 60 alunos com um ano inteiro cabem sempre.
+const MENSALIDADES_BATCH_SIZE = 60;
 
 const chunk = <T,>(items: T[], size: number): T[][] => {
   if (size <= 0) return [items];
@@ -29,14 +32,6 @@ const chunk = <T,>(items: T[], size: number): T[][] => {
     batches.push(items.slice(i, i + size));
   }
   return batches;
-};
-
-const normalizeStatus = (raw?: string | null) => {
-  const value = (raw ?? 'pendente').toLowerCase();
-  if (value === 'pago' || value === 'paga') return 'paga';
-  if (value === 'atrasado' || value === 'atrasada') return 'atrasada';
-  if (value === 'cancelado' || value === 'cancelada') return 'cancelada';
-  return 'pendente';
 };
 
 export async function GET(request: Request) {
@@ -71,6 +66,7 @@ export async function GET(request: Request) {
       .select(`
         id,
         nome,
+        numero_processo,
         bi_numero,
         telefone_responsavel,
         matriculas(
@@ -110,7 +106,7 @@ export async function GET(request: Request) {
         return {
           id: aluno.id,
           nome: aluno.nome,
-          numeroEstudante: aluno.id.substring(0, 8),
+          numeroEstudante: aluno.numero_processo ?? null,
           bi: aluno.bi_numero,
           telefone: aluno.telefone_responsavel,
           turmaId: matriculaAtiva?.turma_id ?? null,
@@ -122,104 +118,35 @@ export async function GET(request: Request) {
       .filter((aluno: any) => !turmaId || turmaId === 'todas' || aluno.turmaId === turmaId);
 
     const matriculaIds = alunosComTurma.map((aluno: any) => aluno.matriculaId).filter(Boolean);
-    const resumoFinanceiro = new Map<string, {
-      totalEmDivida: number;
-      diasAtraso: number;
-      qtdMensalidadesAtrasadas: number;
-      possuiMensalidades: boolean;
-      possuiMensalidadePaga: boolean;
-      possuiMensalidadeAberta: boolean;
-    }>();
-
-    if (matriculaIds.length > 0) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-
-      for (const matriculaIdsBatch of chunk(matriculaIds, MENSALIDADES_BATCH_SIZE)) {
-        let mensalidadesQuery = supabase
-          .from('mensalidades')
-          .select('id, aluno_id, valor, status, data_vencimento')
-          .eq('escola_id', escolaId)
-          .in('matricula_id', matriculaIdsBatch)
-          .eq('antes_do_inicio', false)
-          .eq('ano_letivo', String(academicYear));
-
-        mensalidadesQuery = applyKf2ListInvariants(mensalidadesQuery, {
-          defaultLimit: 5000,
-          maxLimit: 10000,
-          order: [{ column: 'data_vencimento', ascending: false }],
-          tieBreakerColumn: 'id',
-        });
-
-        const { data: mensalidades, error: mensalidadesError } = await mensalidadesQuery;
-        if (mensalidadesError) {
-          console.error('Erro ao resumir mensalidades por aluno:', mensalidadesError);
-          throw mensalidadesError;
-        }
-
-        for (const mensalidade of mensalidades ?? []) {
-          const key = String((mensalidade as any).aluno_id ?? '');
-          if (!key) continue;
-
-          const current = resumoFinanceiro.get(key) ?? {
-            totalEmDivida: 0,
-            diasAtraso: 0,
-            qtdMensalidadesAtrasadas: 0,
-            possuiMensalidades: false,
-            possuiMensalidadePaga: false,
-            possuiMensalidadeAberta: false,
-          };
-
-          current.possuiMensalidades = true;
-
-          const status = normalizeStatus((mensalidade as any).status);
-          const dataVencimento = (mensalidade as any).data_vencimento ? new Date((mensalidade as any).data_vencimento) : null;
-          if (dataVencimento) dataVencimento.setHours(0, 0, 0, 0);
-
-          if (status === 'paga') {
-            current.possuiMensalidadePaga = true;
-          }
-
-          const aberta = status !== 'paga' && status !== 'cancelada';
-          if (aberta) {
-            current.possuiMensalidadeAberta = true;
-          }
-
-          const vencida = aberta && !!dataVencimento && dataVencimento.getTime() < today.getTime();
-          if (vencida) {
-            const valor = Number((mensalidade as any).valor ?? 0);
-            const diasAtraso = Math.max(0, Math.floor((today.getTime() - dataVencimento.getTime()) / (1000 * 3600 * 24)));
-            current.totalEmDivida += valor;
-            current.qtdMensalidadesAtrasadas += 1;
-            current.diasAtraso = Math.max(current.diasAtraso, diasAtraso);
-          }
-
-          resumoFinanceiro.set(key, current);
-        }
-      }
+    const leituras = await Promise.all(chunk(matriculaIds, MENSALIDADES_BATCH_SIZE).map((lote) =>
+      supabase
+        .from('mensalidades')
+        .select('aluno_id, valor, valor_previsto, valor_pago_total, status, data_vencimento, mes_referencia, ano_referencia')
+        .eq('escola_id', escolaId)
+        .in('matricula_id', lote)
+        .eq('antes_do_inicio', false)
+        .eq('ano_letivo', String(academicYear))
+        .order('id', { ascending: true })
+        .limit(1000)
+    ));
+    const falha = leituras.find((leitura) => leitura.error)?.error;
+    if (falha) {
+      console.error('Erro ao resumir mensalidades por aluno:', falha);
+      throw falha;
     }
+    const propinas = propinasPorAluno(leituras.flatMap((leitura) => leitura.data ?? []), todayInLuanda());
 
     const formattedData = alunosComTurma.map((aluno: any) => {
-      const financeiro = resumoFinanceiro.get(aluno.id);
-      const possuiMensalidades = financeiro?.possuiMensalidades ?? false;
-      const totalEmDivida = Number(financeiro?.totalEmDivida ?? 0);
-
-      let statusFinanceiro: 'paga' | 'pendente' | 'atrasada' | 'cancelada' = 'cancelada';
-      if (totalEmDivida > 0) {
-        statusFinanceiro = 'atrasada';
-      } else if (financeiro?.possuiMensalidadeAberta) {
-        statusFinanceiro = 'pendente';
-      } else if (financeiro?.possuiMensalidadePaga) {
-        statusFinanceiro = 'paga';
-      }
+      const financeiro = propinas.get(aluno.id);
+      const statusFinanceiro: 'paga' | 'pendente' | 'atrasada' | 'cancelada' = !financeiro ? 'cancelada'
+        : financeiro.emAtraso > 0 ? 'atrasada'
+        : financeiro.emAberto > 0 ? 'pendente' : 'paga';
 
       return {
         ...aluno,
         statusFinanceiro,
-        possuiMensalidades,
-        valorEmDivida: totalEmDivida,
-        diasAtraso: Number(financeiro?.diasAtraso ?? 0),
-        qtdMensalidadesAtrasadas: Number(financeiro?.qtdMensalidadesAtrasadas ?? 0),
+        valorEmDivida: financeiro?.emAtraso ?? 0,
+        meses: financeiro?.meses ?? [],
       };
     });
 

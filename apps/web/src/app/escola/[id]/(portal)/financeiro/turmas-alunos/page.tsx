@@ -4,9 +4,9 @@ import { A_ACTUALIZAR, PORTAL_PAGE_INSET } from "@/lib/layout/portal-page";
 import Link from 'next/link';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
-  Search, Eye, AlertCircle, 
+  Search, AlertCircle, 
   CheckCircle, Clock, ChevronDown, ChevronUp,
-  Download, Ban, UsersRound
+  Download, Printer, UsersRound
 } from 'lucide-react';
 import ModalExtratoAluno from './modal-extrato-aluno';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -15,22 +15,25 @@ import { formatTurmaDisplayName } from '@/utils/formatters';
 import { Button } from "@/components/ui/Button";
 import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
+import { useToast } from "@/components/feedback/FeedbackSystem";
+import { LegendaMeses, MesPropinaCelula } from "@/components/financeiro/MesPropinaCelula";
+import { folhaDaTurma, mesCurto, mesesDe, nomeDaFolha, type MesPropina } from "@/lib/financeiro/propinas-aluno-mes";
+import { todayInLuanda } from "@/lib/financeiro/mensalidade-vencida";
+import { nomeDoMes } from "@/lib/financeiro/propinas-mes";
 
 // --- Types & Interfaces ---
 interface Aluno {
   id: string;
   nome: string;
-  numeroEstudante?: string;
+  numeroEstudante?: string | null;
   bi: string;
   telefone: string;
   turmaId: string;
   turmaNome: string;
   avatarUrl?: string;
   statusFinanceiro: 'pendente' | 'paga' | 'atrasada' | 'cancelada';
-  possuiMensalidades: boolean;
   valorEmDivida: number;
-  diasAtraso?: number;
-  qtdMensalidadesAtrasadas: number;
+  meses: MesPropina[];
 }
 
 interface Turma {
@@ -59,26 +62,6 @@ interface MensalidadeAluno {
 
 // --- Helper Components ---
 
-const StatusBadge = ({ status, diasAtraso }: { status: string, diasAtraso?: number }) => {
-  // Enterprise Palette
-  const config = {
-    paga: { bg: 'bg-klasse-green/10', text: 'text-klasse-green dark:text-klasse-green-300', border: 'border-klasse-green/20', icon: CheckCircle, label: 'Em dia' },
-    pendente: { bg: 'bg-muted', text: 'text-foreground/80', border: 'border-border', icon: Clock, label: 'Por pagar' },
-    atrasada: { bg: 'bg-red-50', text: 'text-red-700', border: 'border-red-200', icon: AlertCircle, label: `${diasAtraso || 0}d de atraso` },
-    cancelada: { bg: 'bg-muted', text: 'text-muted-foreground', border: 'border-border', icon: Ban, label: 'Inativo' },
-  };
-
-  const current = config[status as keyof typeof config] || config.cancelada;
-  const Icon = current.icon;
-
-  return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wide border ${current.bg} ${current.text} ${current.border}`}>
-      <Icon className="w-3 h-3" />
-      {current.label}
-    </span>
-  );
-};
-
 const TurmaSkeleton = () => (
   <div className="bg-card border border-border rounded-xl p-6 mb-4 animate-pulse flex justify-between items-center shadow-sm">
     <div className="space-y-3 w-1/2">
@@ -99,6 +82,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
   const anoLetivoId = searchParams?.get('ano_letivo_id') ?? '';
   const router = useRouter();
   const modais = useFinanceiroModais();
+  const { error: avisarErro } = useToast();
   const cobrarTurma = (turmaId: string) => {
     if (modais) { modais.abrir("cobrancas", turmaId); return; }
     const destino = buildFinancialWorkspaceHref(escolaParam, 'cobrancas', pathname, anoLetivoId);
@@ -232,12 +216,40 @@ const TurmasAlunosFinanceiro: React.FC = () => {
     });
   }, [data.turmas, data.alunos, busca]);
 
+  /** Os alunos da turma com a pesquisa e o filtro do momento: os mesmos no ecrã e no Excel. */
+  const alunosVistos = (turma: Turma) => {
+    const termo = busca.trim().toLowerCase();
+    const turmaInteira = !termo || turma.nome.toLowerCase().includes(termo);
+    return data.alunos.filter(a => a.turmaId === turma.id
+      && (filtroStatus !== 'inadimplentes' || a.statusFinanceiro === 'atrasada')
+      && (turmaInteira || [a.nome, a.numeroEstudante, a.bi].some(value => String(value ?? '').toLowerCase().includes(termo))));
+  };
+  const cursoNoNome = (turma: Turma) => !turma.cursoNome || formatTurmaDisplayName(turma).toLowerCase().includes(turma.cursoNome.toLowerCase());
+  const tituloDaTurma = (turma: Turma) => cursoNoNome(turma) ? formatTurmaDisplayName(turma) : `${formatTurmaDisplayName(turma)} · ${turma.cursoNome}`;
+  const turmasComAlunos = turmasProcessadas.filter(turma => alunosVistos(turma).length > 0);
+
+  const exportar = async () => {
+    try {
+      const { utils, writeFile } = await import('xlsx');
+      const livro = utils.book_new();
+      const usados = new Set<string>();
+      for (const turma of turmasComAlunos) {
+        const alunos = alunosVistos(turma);
+        const folha = utils.aoa_to_sheet(folhaDaTurma(tituloDaTurma(turma), alunos));
+        folha['!cols'] = [{ wch: 5 }, { wch: 40 }, { wch: 15 }, ...mesesDe(alunos).map(() => ({ wch: 11 })), { wch: 13 }];
+        utils.book_append_sheet(livro, folha, nomeDaFolha(turma.nome, usados));
+      }
+      writeFile(livro, `propinas-por-turma-${todayInLuanda()}.xlsx`);
+    } catch { avisarErro('Não foi possível criar o Excel.'); }
+  };
+
   // Goteira própria `px-6 py-8` sobre a do AppShell e `max-w-6xl` — é exactamente a
   // casca do `AlunosListClient`, a página com que esta tem de parecer irmã.
   return (
     <div className={`${PORTAL_PAGE_INSET} space-y-5 print:space-y-6 print:p-0`}>
       
       <style dangerouslySetInnerHTML={{ __html: `
+        @page { size: A4 landscape; margin: 10mm; }
         @media print {
           /* Ocultar elementos não executivos e navegações */
           aside, nav, header, button, form, .print\\:hidden, select, input, .flex-row-btn {
@@ -274,7 +286,8 @@ const TurmasAlunosFinanceiro: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
         <h1 className="text-xl font-semibold tracking-tight text-foreground lg:text-2xl">Turmas e alunos</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" size="lg" onClick={() => window.print()}><Download /> Imprimir</Button>
+          <Button type="button" variant="outline" size="lg" onClick={() => window.print()}><Printer /> Imprimir</Button>
+          <Button type="button" variant="outline" size="lg" disabled={loading || loadError || turmasComAlunos.length === 0} onClick={() => void exportar()}><Download /> Excel</Button>
           <Button asChild variant="outline" size="lg">
             <Link href={buildFinancialWorkspaceHref(escolaParam, 'cobrancas', pathname, anoLetivoId)}>Cobranças</Link>
           </Button>
@@ -289,7 +302,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
       </div>
 
       {/* TOOLBAR & FILTROS */}
-      <div className="bg-card rounded-xl p-2 shadow-sm border border-border flex flex-col md:flex-row gap-4 items-center justify-between">
+      <div className="bg-card rounded-xl p-2 shadow-sm border border-border flex flex-col md:flex-row gap-4 items-center justify-between print:hidden">
         
         {/* Search Input */}
         <div className="relative w-full md:max-w-md group px-2">
@@ -344,15 +357,8 @@ const TurmasAlunosFinanceiro: React.FC = () => {
           turmasProcessadas.map(turma => {
             const stats = getResumoFinanceiro(turma.id);
             const isExpanded = expandedTurmas.includes(turma.id) || busca.length > 0;
-            const termo = busca.trim().toLowerCase();
-            const matchTurma = termo.length > 0 && turma.nome.toLowerCase().includes(termo);
-            const alunosFiltrados = data.alunos.filter(a => {
-              if (a.turmaId !== turma.id) return false;
-              if (!termo || matchTurma) return true;
-              return [a.nome, a.numeroEstudante, a.bi]
-                .filter(Boolean)
-                .some(value => String(value).toLowerCase().includes(termo));
-            });
+            const alunosFiltrados = alunosVistos(turma);
+            const meses = mesesDe(alunosFiltrados);
 
             // Se filtro ativo, esconde turmas "limpas"
             if (filtroStatus === 'inadimplentes' && stats.atrasadas === 0) return null;
@@ -363,17 +369,15 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                 {/* Header da Turma (Resumo) */}
                 <div 
                   onClick={() => toggleTurma(turma.id)}
-                  className="p-4 cursor-pointer flex flex-col md:flex-row items-center justify-between gap-6 group"
+                  className="group flex cursor-pointer flex-col items-stretch justify-between gap-4 p-4 md:flex-row md:items-center md:gap-6"
                 >
                   {/* Info Básica */}
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-3 mb-2">
-                      <h3 className="text-base font-semibold text-foreground group-hover:text-amber transition-colors truncate">
+                    <div className="mb-2 flex flex-wrap items-baseline gap-x-3">
+                      <h3 className="text-base font-semibold text-foreground transition-colors group-hover:text-amber">
                         {formatTurmaDisplayName(turma)}
                       </h3>
-                      <span className="text-xs text-muted-foreground">
-                        {turma.cursoNome}
-                      </span>
+                      {!cursoNoNome(turma) && <span className="text-xs text-muted-foreground">{turma.cursoNome}</span>}
                     </div>
                     
                     {/* Barra de Progresso Financeiro */}
@@ -396,7 +400,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                   {/* KPIs Rápidos */}
                   {/* Os números da linha da turma descem um degrau para não competirem
                       com os KPIs do topo (24px). Eram 20px, quase iguais. */}
-                  <div className="flex items-center gap-6 border-l border-border pl-6">
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-3 md:gap-6 md:border-l md:border-border md:pl-6">
                     <div className="text-center">
                       <div className="text-base font-bold text-foreground">{stats.qtdAlunos}</div>
                       <div className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">Alunos</div>
@@ -427,79 +431,49 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                 </div>
 
                 {/* Tabela Expandida (Detalhes) */}
-                {isExpanded && (
-                  <div className="overflow-x-auto border-t border-border bg-muted/50">
-                    <table className="min-w-[640px] w-full text-left text-sm">
-                      <thead className="bg-muted text-muted-foreground text-xs font-bold uppercase tracking-wider border-b border-border">
+                {isExpanded && alunosFiltrados.length === 0 && (
+                  <p className="border-t border-border px-6 py-8 text-center text-sm text-muted-foreground">Nenhum aluno encontrado nesta turma.</p>
+                )}
+                {isExpanded && alunosFiltrados.length > 0 && (
+                  <div className="border-t border-border">
+                    <div className="relative overflow-x-auto print:overflow-visible">
+                    <table className="w-full min-w-[640px] text-left text-sm">
+                      <caption className="sr-only">Propinas de {formatTurmaDisplayName(turma)}, por aluno e mês</caption>
+                      <thead className="border-b border-border text-xs text-muted-foreground">
                         <tr>
-                          <th className="px-6 py-3 pl-8">Aluno</th>
-                          <th className="px-6 py-3 text-center">Situação</th>
-                          <th className="px-6 py-3 text-right">Em dívida</th>
-                          <th className="px-6 py-3 text-right pr-8">Ações</th>
+                          <th scope="col" className="sticky left-0 z-10 min-w-36 md:min-w-44 print:static bg-card px-6 py-3 font-medium">Aluno</th>
+                          {meses.map(mes => <th key={mes} scope="col" className="w-11 min-w-10 px-1 py-3 text-center font-medium"><abbr title={nomeDoMes(mes)} className="no-underline">{mesCurto(mes)}</abbr></th>)}
+                          <th scope="col" className="px-6 py-3 text-right font-medium">Em dívida</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-border bg-card">
-                        {alunosFiltrados.map(aluno => {
-                          // Filtro Interno
-                          if (filtroStatus === 'inadimplentes' && aluno.statusFinanceiro !== 'atrasada') return null;
-
-                          return (
-                            <tr key={aluno.id} className="group hover:bg-muted transition-colors">
-                              <td className="px-6 py-4 pl-8">
-                                <div className="flex items-center gap-3">
-                                  <div className="w-8 h-8 rounded-full bg-muted flex items-center justify-center text-muted-foreground font-bold border border-border text-xs">
-                                    {aluno.nome.charAt(0)}
-                                  </div>
-                                  <div>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => { e.stopPropagation(); void openExtrato(aluno); }}
-                                      className="text-left font-bold text-foreground hover:text-primary hover:underline"
-                                      aria-label={`Ver extrato financeiro de ${aluno.nome}`}
-                                    >
-                                      {aluno.nome}
-                                    </button>
-                                    <div className="text-[10px] text-muted-foreground font-mono">
-                                      ID: {aluno.numeroEstudante || 'N/A'}
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="px-6 py-4 text-center">
-                                {aluno.possuiMensalidades ? (
-                                  <StatusBadge status={aluno.statusFinanceiro} diasAtraso={aluno.diasAtraso} />
-                                ) : (
-                                  <span className="text-muted-foreground text-xs italic">Sem registro</span>
-                                )}
-                              </td>
-                              <td className="px-6 py-4 text-right font-medium text-foreground tabular-nums">
-                                {aluno.valorEmDivida > 0 ? formatCurrency(aluno.valorEmDivida) : '-'}
-                              </td>
-                              <td className="px-6 py-4 pr-8 text-right">
-                                <div className="flex items-center justify-end gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => { e.stopPropagation(); void openExtrato(aluno); }}
-                                    title="Ver extrato financeiro"
-                                    className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-1.5 text-xs font-bold text-foreground/80 hover:bg-border hover:text-foreground transition-colors"
-                                  >
-                                    <Eye className="w-4 h-4" />
-                                    <span className="hidden lg:inline">Extracto</span>
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                        {alunosFiltrados.length === 0 && (
-                          <tr>
-                            <td colSpan={4} className="px-6 py-8 text-center text-muted-foreground italic text-sm">
-                              Nenhum aluno encontrado nesta turma com os filtros atuais.
+                      <tbody className="divide-y divide-border">
+                        {alunosFiltrados.map(aluno => (
+                          <tr key={aluno.id} className="group">
+                            <th scope="row" className="sticky left-0 z-10 max-w-64 print:static bg-card px-6 py-3 font-normal group-hover:bg-muted">
+                              <button
+                                type="button"
+                                onClick={() => void openExtrato(aluno)}
+                                className="text-left font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-klasse-gold print:!block"
+                                aria-label={`Ver extracto de ${aluno.nome}`}
+                              >
+                                {aluno.nome}
+                              </button>
+                              {aluno.numeroEstudante && <span className="block text-xs text-muted-foreground">Nº {aluno.numeroEstudante}</span>}
+                            </th>
+                            {aluno.meses.length === 0 && meses.length > 0
+                              ? <td colSpan={meses.length} className="px-1 py-3 text-center text-xs text-muted-foreground group-hover:bg-muted">Sem propinas</td>
+                              : meses.map(mes => <MesPropinaCelula key={mes} mes={mes} propina={aluno.meses.find(item => item.mes === mes)} />)}
+                            <td className={`whitespace-nowrap px-6 py-3 text-right tabular-nums ${aluno.valorEmDivida > 0 ? 'font-semibold text-destructive' : 'text-muted-foreground'}`}>
+                              {aluno.valorEmDivida > 0 ? formatCurrency(aluno.valorEmDivida) : '–'}
                             </td>
                           </tr>
-                        )}
+                        ))}
                       </tbody>
                     </table>
+                    </div>
+                    {meses.length > 0
+                      ? <LegendaMeses parcial={alunosFiltrados.some(a => a.meses.some(m => m.pago > 0 && m.falta > 0))} isento={alunosFiltrados.some(a => a.meses.some(m => m.estado === 'isento'))} />
+                      : <p className="px-6 py-3 text-xs text-muted-foreground">Esta turma ainda não tem propinas a cobrar.</p>}
                   </div>
                 )}
               </div>
