@@ -2,6 +2,7 @@ import { inngest } from "../client";
 import { createClient } from "@supabase/supabase-js";
 import { sendPushNotification } from "@/lib/webpush";
 import { wakeSmsProvider } from "./klasse-sms-provider";
+import { wakeWhatsappOutbox } from "./whatsapp-outbox";
 import { isTrustedWebPushEndpoint } from "@/lib/notificacoes/webPushEndpointPolicy";
 import type { Database } from "~types/supabase";
 import type { PushSubscription } from "web-push";
@@ -68,6 +69,7 @@ export const pushNotificationWorker = inngest.createFunction(
       if (error) throw error;
       // Same cycle, same step: external SMS needs no schedule of its own.
       if (!isTargetedEvent) await wakeSmsProvider();
+      if (!isTargetedEvent) await wakeWhatsappOutbox();
       return data || [];
     });
 

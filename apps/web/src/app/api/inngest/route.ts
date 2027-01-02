@@ -9,6 +9,7 @@ import { pushNotificationWorker } from "@/inngest/functions/push-notifications"
 import { crmEmailNotificationWorker } from "@/inngest/functions/crm-email-notifications"
 import { adminRecalcAllAggregates } from "@/inngest/functions/admin-recalc-all-aggregates"
 import { schoolWelcomeWorker } from "@/inngest/functions/school-welcome"
+import { whatsappOutboxWorker } from "@/inngest/functions/whatsapp-outbox"
 import { klasseSmsProvider, smsProviderEnabled } from "@/inngest/functions/klasse-sms-provider"
 
 if (process.env.NODE_ENV !== "production" && !process.env.INNGEST_SIGNING_KEY) {
@@ -28,6 +29,7 @@ const functions = [
   crmEmailNotificationWorker,
   adminRecalcAllAggregates,
   schoolWelcomeWorker,
+  whatsappOutboxWorker,
   // Not registered until the external SMS route is switched on.
   ...(smsProviderEnabled() ? [klasseSmsProvider] : []),
 ]

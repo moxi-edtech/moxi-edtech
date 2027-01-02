@@ -66,7 +66,7 @@ test("detailed proof requires identity, send tier and an approved Utility templa
     const url=new URL(String(input));
     if(url.pathname.endsWith("/phone_numbers"))return Response.json({data:[{
       id:scope.phoneId,display_phone_number:"+244 900 000 000",verified_name:"Alfa",
-      quality_rating:"GREEN",messaging_limit_tier:"TIER_250",
+      quality_rating:"GREEN",whatsapp_business_manager_messaging_limit:"TIER_250",
     }]});
     assert.ok(url.pathname.endsWith("/message_templates"));
     return Response.json({data:[
@@ -82,10 +82,21 @@ test("detailed proof requires identity, send tier and an approved Utility templa
 
   const noTemplate:typeof fetch=async(input)=>{
     const url=new URL(String(input));
-    if(url.pathname.endsWith("/phone_numbers"))return Response.json({data:[{id:scope.phoneId,messaging_limit_tier:"TIER_250"}]});
+    if(url.pathname.endsWith("/phone_numbers"))return Response.json({data:[{id:scope.phoneId,whatsapp_business_manager_messaging_limit:"TIER_250"}]});
     return Response.json({data:[{name:"promo",language:"pt_PT",status:"APPROVED",category:"MARKETING"}]});
   };
-  assert.equal((await checkSchoolMetaConnectionDetailed(scope,token,noTemplate)).verified,false);
+  const withoutTemplate=await checkSchoolMetaConnectionDetailed(scope,token,noTemplate);
+  assert.equal(withoutTemplate.verified,false);assert.equal(withoutTemplate.missing,"template");
+  // O campo por número foi retirado pela Meta: pedi-lo ou aceitá-lo falharia com uma conta real.
+  let fields="";
+  const legacy:typeof fetch=async(input)=>{const url=new URL(String(input));
+    if(url.pathname.endsWith("/phone_numbers")){fields=url.searchParams.get("fields")??"";return Response.json({data:[{id:scope.phoneId,messaging_limit_tier:"TIER_250"}]});}
+    return Response.json({data:[{name:"school_general_notice",language:"pt_PT",status:"APPROVED",category:"UTILITY"}]});};
+  assert.equal((await checkSchoolMetaConnectionDetailed(scope,token,legacy)).missing,"sending");
+  assert.equal(fields.split(",").includes("messaging_limit_tier"),false);
+  assert.ok(fields.split(",").includes("whatsapp_business_manager_messaging_limit"));
+  assert.equal((await checkSchoolMetaConnectionDetailed(scope,token,async()=>Response.json({data:[{id:"55555"}]}))).missing,"number");
+  assert.equal((await checkSchoolMetaConnectionDetailed(scope,token,async()=>Response.json({error:{code:190}},{status:401}))).missing,"access");
 });
 
 test("template send classifies accepted, refused, retryable and uncertain",async()=>{

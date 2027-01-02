@@ -50,7 +50,7 @@ export function SchoolMetaSettings({school,active,onChanged}:{school:string;acti
       if(testSaved){
         setSaved({...saved,connection:result.connection});onChanged?.();
         if(result.connection?.state==="verified")setNotice("Ligação verificada. Nenhuma mensagem enviada.");
-        else setError("Não foi possível validar a ligação à Meta. Confirme os dados e tente novamente.");
+        else setError(result.reason||"Não foi possível validar a ligação à Meta. Confirme os dados e tente novamente.");
       }else if(test)setNotice("Dados verificados. Guarde a configuração para concluir.");
       else{setSaved({...result.data,keyReady:saved.keyReady,connection:{state:"unverified",checkedAt:null,approvedUtilityTemplates:[]}});setToken("");setAppSecret("");setReason("");setNotice("Configuração guardada. Teste a ligação e active quando estiver pronta.");onChanged?.();}
     }catch(e){setError(e instanceof Error?e.message:"Não foi possível concluir.");}
