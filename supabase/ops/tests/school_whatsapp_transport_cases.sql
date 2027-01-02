@@ -71,6 +71,13 @@ begin
   end;
   perform public.school_whatsapp_transport_activate_v1(
     alfa, 'whatsapp_meta', 'whatsapp_waha', 1, 'Activação Meta da escola Alfa');
+  -- A troca funciona nos dois sentidos, seja qual for a ordem física das linhas.
+  for i in 1..3 loop
+    perform public.school_whatsapp_transport_activate_v1(
+      alfa, 'whatsapp_waha', 'whatsapp_meta', null, 'Regresso ao WAHA da escola Alfa');
+    perform public.school_whatsapp_transport_activate_v1(
+      alfa, 'whatsapp_meta', 'whatsapp_waha', 1, 'Regresso ao Meta da escola Alfa');
+  end loop;
   if (select count(*) from public.school_notification_providers
        where school_id = alfa and is_active_transport) <> 1 then
     raise exception 'mais de um transporte activo';

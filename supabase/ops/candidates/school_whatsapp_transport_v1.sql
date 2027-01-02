@@ -362,11 +362,14 @@ BEGIN
     VALUES (p_school, 'whatsapp_meta', 'WhatsApp Business (Meta)', 'connected', 50, 500, '{}'::jsonb)
     ON CONFLICT (school_id, provider_type) DO UPDATE SET status = 'connected';
   END IF;
+  -- Primeiro sai o antigo: o índice só admite um activo em cada instante.
   UPDATE public.school_notification_providers
-     SET is_active_transport = (provider_type = p_transport),
-         updated_at = clock_timestamp()
-   WHERE school_id = p_school
+     SET is_active_transport = false, updated_at = clock_timestamp()
+   WHERE school_id = p_school AND provider_type <> p_transport
      AND provider_type IN ('whatsapp_waha', 'whatsapp_meta');
+  UPDATE public.school_notification_providers
+     SET is_active_transport = true, updated_at = clock_timestamp()
+   WHERE school_id = p_school AND provider_type = p_transport;
   INSERT INTO public.audit_logs(escola_id, actor_id, action, entity, entity_id, portal, details)
   VALUES (p_school, auth.uid(), 'activate_transport', 'school_notification_providers',
           p_school::text, 'super_admin',
