@@ -287,6 +287,15 @@ function servidor(opcoes = {}) {
       const anoActivo = uuid(26);
       const aZero = !estado.gratuidadeConfirmada;
       if (p === "/api/financeiro/missing-pricing") return json({ ok: true, items: aZero ? [{ curso_id: null, classe_id: uuid(71), curso_nome: null, classe_nome: "7.ª Classe", missing_type: "gratuidade_por_confirmar" }] : [] });
+      if (p === "/api/financeiro/mensalidades/gerar") {
+        const ano = ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07", "2027-08"];
+        const turma = (n, nome, numero, curso, exame) => ({ id: uuid(600 + n), nome, classe: `${numero}.ª Classe`, numero, curso, isClasseExame: exame,
+          months: ano.filter((mes) => estado.inicio !== "por-comecar" && mes >= (estado.inicio ?? "2026-09") && mes <= (estado.ultimo ?? "2027-08") && (exame || mes < "2027-08")) });
+        const cursos = ["Ciências Económicas e Jurídicas", "Informática de Gestão"];
+        const items = [turma(1, "12.ª A", 12, cursos[0], true), turma(2, "7.ª B", 7, null, false), turma(3, "7.ª A", 7, null, false), turma(4, "8.ª A", 8, null, false), turma(5, "9.ª A", 9, null, true), turma(6, "9.ª B", 9, null, true),
+          turma(7, "10.ª A", 10, cursos[0], false), turma(8, "10.ª A Inf", 10, cursos[1], false), turma(9, "11.ª A", 11, cursos[0], false), turma(10, "12.ª Inf", 12, cursos[1], true)];
+        return json({ ok: true, items, year: { data_inicio: "2026-09-01", data_fim: "2027-08-31", ativo: true }, inicio: estado.inicio ?? null, ultimo: estado.ultimo ?? null, next_page: null });
+      }
       if (p === "/api/secretaria/school-sessions") return json({ ok: true, data: [{ id: anoActivo, nome: "2026/2027", ano_letivo: 2026, data_inicio: "2026-09-01", data_fim: "2027-08-31", status: "ativa" }] });
       if (p === `/api/escolas/${escola}/classes`) return json({ ok: true, data: [71, 72].map((n) => ({ id: uuid(n), nome: `${n - 64}.ª Classe`, curso_id: null, ano_letivo_id: null })), page: { nextCursor: null } });
       if (p === `/api/escolas/${escola}/cursos`) return json({ ok: true, data: [], page: { nextCursor: null } });
@@ -1404,6 +1413,45 @@ const cenarios = {
     await page.keyboard.press("Escape");
     await taxas.waitFor({ state: "detached" });
     await page.getByRole("button", { name: "Confirmar gratuidade" }).waitFor({ state: "detached" });
+    await ui.fechar();
+  },
+
+  async "Taxas e propinas: o calendário mostra os meses de cada classe"(v) {
+    const ui = await abrir("painel", v, { precos: true, gratuidadeConfirmada: true });
+    const { page } = ui;
+    await page.getByRole("button", { name: /^Taxas e propinas/ }).first().click();
+    const taxas = page.getByRole("dialog", { name: "Taxas e propinas" });
+    await taxas.getByRole("button", { name: "Calendário", exact: true }).click();
+    const tabela = taxas.getByRole("table");
+    const linhas = tabela.locator("tbody tr");
+    await linhas.first().waitFor();
+    assert.deepEqual(await linhas.locator("th > span:first-child > span:first-child").allTextContents(), ["7.ª Classe", "8.ª Classe", "9.ª Classe", "10.ª Classe", "10.ª Classe", "11.ª Classe", "12.ª Classe", "12.ª Classe"]);
+    await linhas.first().getByText("7.ª A · 7.ª B").waitFor();
+    assert.deepEqual(await linhas.locator("td:last-child").allTextContents(), ["11", "11", "12", "11", "11", "11", "12", "12"]);
+    await ui.foto("62-calendario");
+    await taxas.getByRole("button", { name: "De exame" }).click();
+    assert.equal(await linhas.count(), 3);
+    await taxas.getByLabel("Pesquisar classe ou turma").fill("informatica");
+    assert.equal(await linhas.count(), 1);
+    await taxas.getByLabel("Pesquisar classe ou turma").fill("nada");
+    await taxas.getByText("Nenhuma turma encontrada.").waitFor();
+    await taxas.getByLabel("Pesquisar classe ou turma").fill("");
+    await taxas.getByRole("button", { name: "Todas" }).click();
+    const mesma = await tabela.elementHandle();
+    await taxas.getByRole("button", { name: "Alterar" }).click();
+    const janela = page.getByRole("dialog", { name: "Início das cobranças" });
+    await janela.getByLabel("Começar a cobrar propinas em").selectOption("2027-02");
+    const guardar = janela.getByRole("button", { name: "Guardar" });
+    await guardar.click();
+    await janela.getByRole("alert").waitFor();
+    await guardar.click();
+    await janela.getByText("A escola cobra a partir de Fevereiro de 2027.", { exact: false }).waitFor();
+    await page.keyboard.press("Escape");
+    await janela.waitFor({ state: "detached" });
+    await linhas.first().getByText("6", { exact: true }).waitFor();
+    await taxas.getByText("Fevereiro de 2027").waitFor();
+    assert.equal(await mesma.evaluate((el) => el.isConnected), true, "actualiza sem desmontar a grelha");
+    await ui.foto("63-calendario-desde-fevereiro");
     await ui.fechar();
   },
 
