@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import postgres from "postgres";
 import { MockFiscalProvider } from "../../src/lib/fiscal/providers/mock.adapter";
-import { createPostgresFiscalWorkStore } from "../../src/lib/fiscal/providers/postgres-work-store";
+import { createRpcFiscalWorkStore } from "../../src/lib/fiscal/providers/rpc-work-store";
+import { postgresFiscalRpc } from "./support/postgres-fiscal-rpc";
 import { FiscalProviderRegistry } from "../../src/lib/fiscal/providers/registry";
 import { parseSandboxIssueRequest, processFiscalSandboxBatch } from "../../src/lib/fiscal/providers/worker";
 
@@ -61,7 +62,7 @@ before(async () => {
 after(async () => { if (sql) await sql.end(); });
 
 test("worker issues valid work and rejects an invalid snapshot through the real lifecycle", { skip }, async () => {
-  const store = createPostgresFiscalWorkStore(sql);
+  const store = createRpcFiscalWorkStore(postgresFiscalRpc(sql));
   const valid = await enqueue("it-valid");
   const invalid = await enqueue("it-invalid", { ...payload, expectedTotal: 100 });
   const summary = await processFiscalSandboxBatch({ store, registry: new FiscalProviderRegistry([new MockFiscalProvider()]), workerId: "it-worker" });
@@ -75,7 +76,7 @@ test("worker issues valid work and rejects an invalid snapshot through the real 
 });
 
 test("crash before the provider call: reclaim proves non-issuance, then issues once", { skip }, async () => {
-  const store = createPostgresFiscalWorkStore(sql);
+  const store = createRpcFiscalWorkStore(postgresFiscalRpc(sql));
   const op = await enqueue("it-crash-before");
   const [abandoned] = await store.claim({ workerId: "crashed-worker", leaseSeconds: 60, limit: 1 });
   assert.equal(abandoned.operationId, op);
@@ -94,7 +95,7 @@ test("crash before the provider call: reclaim proves non-issuance, then issues o
 });
 
 test("crash after the provider issued: reclaim recovers the same document without issuing again", { skip }, async () => {
-  const store = createPostgresFiscalWorkStore(sql);
+  const store = createRpcFiscalWorkStore(postgresFiscalRpc(sql));
   const provider = new MockFiscalProvider();
   const registry = new FiscalProviderRegistry([provider]);
   const op = await enqueue("it-crash-after");
@@ -114,7 +115,7 @@ test("crash after the provider issued: reclaim recovers the same document withou
 });
 
 test("a settled payment of a connected school is enqueued atomically and issued by the worker", { skip }, async () => {
-  const store = createPostgresFiscalWorkStore(sql);
+  const store = createRpcFiscalWorkStore(postgresFiscalRpc(sql));
   const registry = new FiscalProviderRegistry([new MockFiscalProvider()]);
   const escolaId = randomUUID();
   await asAdmin(() => sql`insert into public.fiscal_escola_bindings(escola_id, empresa_id) values (${escolaId}::uuid, ${empresaId}::uuid)`);
@@ -132,7 +133,7 @@ test("a settled payment of a connected school is enqueued atomically and issued 
 });
 
 test("dead operation: Super Admin confirms non-issuance, the worker issues once", { skip }, async () => {
-  const store = createPostgresFiscalWorkStore(sql);
+  const store = createRpcFiscalWorkStore(postgresFiscalRpc(sql));
   const registry = new FiscalProviderRegistry([new MockFiscalProvider()]);
   const op = await enqueue("it-dead");
   await store.claim({ workerId: "crashed-worker", leaseSeconds: 60, limit: 50 });
@@ -178,7 +179,7 @@ test("versioned M21 snapshot is bound to persisted company and cannot downgrade 
   const badVersion = await enqueue("it-m21-bad-version", { ...payload, contractVersion: "unknown" });
   const provider = new MockFiscalProvider();
   const summary = await processFiscalSandboxBatch({
-    store: createPostgresFiscalWorkStore(sql), registry: new FiscalProviderRegistry([provider]), workerId: "it-worker",
+    store: createRpcFiscalWorkStore(postgresFiscalRpc(sql)), registry: new FiscalProviderRegistry([provider]), workerId: "it-worker",
   });
   assert.equal(summary.claimed, 3);
   assert.equal(summary.outcomes.issued, 1);
@@ -217,7 +218,7 @@ test("identified M21 stores the immutable acquirer snapshot and rejects a change
   const [persisted] = await sql<{ request_payload: typeof snapshot }[]>`
     select request_payload from public.fiscal_operations where id = ${operationId}::uuid`;
   assert.deepEqual(persisted.request_payload, snapshot);
-  const store = createPostgresFiscalWorkStore(sql);
+  const store = createRpcFiscalWorkStore(postgresFiscalRpc(sql));
   const provider = new MockFiscalProvider();
   const registry = new FiscalProviderRegistry([provider]);
   const summary = await processFiscalSandboxBatch({ store, registry, workerId: "it-worker" });

@@ -70,6 +70,14 @@ SELECT public.t_fails($q$SELECT public.fiscal_module_command_sandbox('10000000-0
 RESET ROLE;
 SELECT public.t_ok(NOT EXISTS(SELECT 1 FROM public.fiscal_operations),'unconfigured school produced a fiscal request');
 
+-- School portal: no subscription, no menu/documents; exact session/school/role checked.
+SELECT public.t_ok(has_function_privilege('authenticated','public.fiscal_module_school_read_sandbox(uuid,boolean)','EXECUTE'),'staff projection grant');
+SELECT public.t_ok(NOT has_function_privilege('anon','public.fiscal_module_school_read_sandbox(uuid,boolean)','EXECUTE') AND NOT has_function_privilege('service_role','public.fiscal_module_school_read_sandbox(uuid,boolean)','EXECUTE'),'no anon/service projection grants');
+SET ROLE authenticated; SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
+SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)='{"active":false}'::jsonb,'inactive school hidden');
+SELECT public.t_fails($q$SELECT public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000b',true)$q$,'FISCAL_SCHOOL_FORBIDDEN','cross school denied');
+RESET ROLE;
+
 -- 3. A connection is not a subscription -------------------------------------------------------
 INSERT INTO public.fiscal_provider_connections(id,empresa_id,provider_code,environment,status) VALUES
  ('50000000-0000-4000-8000-00000000000a','20000000-0000-4000-8000-00000000000a','mock','sandbox','active');
@@ -176,6 +184,33 @@ END $$;
 SELECT id AS op2 FROM public.fiscal_operations WHERE source_id=:'p2' \gset
 SELECT public.t_ok(public.t_run('issued',:'op2')=1,'issue one');
 SELECT public.t_ok((SELECT (simulated,agt_status,total_amount,payment_id)=(true,'not_transmitted',15000.00,:'p2'::uuid) FROM public.fiscal_external_documents_sandbox WHERE operation_id=:'op2'),'catalogue entry');
+-- The exact same projection behind both school portals, no borrower identity or control-plane data.
+INSERT INTO public.test_roles VALUES
+ ('fc510000-0000-4000-8000-0000000000d1','10000000-0000-4000-8000-00000000000a','admin_financeiro',NULL),
+ ('fc510000-0000-4000-8000-0000000000d2','10000000-0000-4000-8000-00000000000a','diretor',NULL),
+ ('fc510000-0000-4000-8000-0000000000d3','10000000-0000-4000-8000-00000000000a','diretor_pedagogico',NULL);
+SET ROLE authenticated;
+SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
+SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',false) @> '{"active":true,"role":"financeiro","documents":[]}'::jsonb,'finance navigation only');
+SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)->'documents' @> jsonb_build_array(jsonb_build_object('id',:'op2','type','FR','total','15000.00')),'finance issued document');
+SELECT public.t_ok(NOT (public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)->'documents'->0 ?| ARRAY['customer_name','customer_nif','external_document_id','connection_id','lines']),'no purchaser/provider data');
+SELECT public.t_as('fc510000-0000-4000-8000-0000000000d1');
+SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true) @> '{"active":true,"role":"admin_financeiro"}'::jsonb,'general director legacy');
+SELECT public.t_as('fc510000-0000-4000-8000-0000000000d2');
+SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true) @> '{"active":true,"role":"diretor"}'::jsonb,'general director exact');
+SELECT public.t_as('fc510000-0000-4000-8000-0000000000d3');
+SELECT public.t_fails($q$SELECT public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)$q$,'FISCAL_SCHOOL_FORBIDDEN','pedagogical director denied');
+SELECT public.t_as('00000000-0000-4000-8000-0000000000c1');
+SELECT public.t_fails($q$SELECT public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)$q$,'FISCAL_SCHOOL_FORBIDDEN','student denied');
+SELECT public.t_as('00000000-0000-4000-8000-0000000000b2');
+SELECT public.t_fails($q$SELECT public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)$q$,'FISCAL_SCHOOL_FORBIDDEN','school B denied A');
+SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000b',true)='{"active":false}'::jsonb,'school B still inactive');
+SELECT public.t_as('00000000-0000-4000-8000-0000000000a1');
+SELECT public.t_fails($q$SELECT public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)$q$,'FISCAL_SCHOOL_FORBIDDEN','super admin must use own control plane');
+RESET ROLE;
+-- Keep the synthetic portal actors isolated from the following source fixtures.
+DELETE FROM public.test_roles WHERE user_id IN ('fc510000-0000-4000-8000-0000000000d1','fc510000-0000-4000-8000-0000000000d2','fc510000-0000-4000-8000-0000000000d3');
+SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
 SELECT public.t_fails(format('UPDATE public.fiscal_external_documents_sandbox SET agt_status=''accepted'',agt_reference=''x'' WHERE operation_id=%L',:'op2'),'23514','simulated document accepted by AGT');
 SET ROLE authenticated;
 SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
@@ -211,6 +246,10 @@ SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
 SELECT id AS p_susp FROM public.financeiro_registrar_pagamento_secretaria('10000000-0000-4000-8000-00000000000a','30000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000008',15000,'cash') \gset
 RESET ROLE;
 SELECT public.t_ok(NOT EXISTS(SELECT 1 FROM public.fiscal_operations WHERE source_id=:'p_susp'),'suspended school issued');
+SET ROLE authenticated; SELECT public.t_as('00000000-0000-4000-8000-0000000000b1');
+SELECT public.t_ok(public.fiscal_module_school_read_sandbox('10000000-0000-4000-8000-00000000000a',true)='{"active":false}'::jsonb,'suspended workspace and docs hidden');
+RESET ROLE;
+
 SET ROLE service_role; SELECT public.t_ok(public.fiscal_credit_notes_advance_sandbox(10)=1,'credit blocked by suspension'); RESET ROLE;
 SELECT public.t_ok((SELECT count(*) FROM public.fiscal_operations WHERE source_kind='credit_note')=2,'credit notes');
 SELECT public.t_run('issued');

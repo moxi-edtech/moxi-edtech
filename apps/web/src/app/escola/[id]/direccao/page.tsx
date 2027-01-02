@@ -54,6 +54,9 @@ import { readPedagogicalBackendContract } from "@/lib/institutional-access/backe
 import { supabaseServer } from "@/lib/supabaseServer";
 import { resolveEscolaParam } from "@/lib/tenant/resolveEscolaParam";
 import { readInstitutionalAuthority } from "@/lib/institutional-access/authority.server";
+import { readFiscalSchoolPortal } from "@/lib/fiscal/school-portal.server";
+import { fiscalDirectorHref } from "@/lib/fiscal/school-portal";
+import { FiscalSchoolWorkspace } from "@/components/fiscal/FiscalSchoolWorkspace";
 import { directorNavigation, isDirectorRole, canAccessDirectorArea, pedagogicalNavigation, pedagogicalActiveHref, pedagogicalSettingsLinks } from "@/lib/institutional-access/director-routes";
 import SettingsHub from "@/components/escola/settings/SettingsHub";
 
@@ -71,6 +74,17 @@ export default async function DirectorPage({ params, searchParams }: { params: P
   if (!authority || !isDirectorRole(authority.membershipRole)) notFound();
   const items = directorNavigation(authority, escolaId, authority.userId);
   if (!items.length) notFound();
+  const fiscalSelected = (await searchParams).area === "fiscal";
+  const fiscalAccess = authority.membershipRole === "diretor" ? await readFiscalSchoolPortal(escolaId, fiscalSelected, db) : null;
+  const fiscalAllowed = fiscalAccess?.role === "diretor" && fiscalAccess.userId === authority.userId && fiscalAccess.schoolId === escolaId;
+  if (fiscalAllowed) items.push({ href: fiscalDirectorHref(escolaId), label: "Fiscal", icon: "FileText", section: "Financeiro" });
+  if (fiscalSelected) {
+    if (!fiscalAccess || !fiscalAllowed) notFound();
+    const school = await db.from("escolas").select("nome").eq("id", escolaId).maybeSingle();
+    return <AppShell key={authority.userId + ":" + escolaId} directorPresentation={{ items, activeHref: fiscalDirectorHref(escolaId), title: "Direcção da escola", schoolId: escolaId, userId: authority.userId, schoolName: school.error ? null : school.data?.nome ?? null, approvals: false }}>
+      <div className={PORTAL_PAGE_INSET}><FiscalSchoolWorkspace data={fiscalAccess} /></div>
+    </AppShell>;
+  }
   if (process.env.KLASSE_IDENTITY_ADMIN_READ === "true") {
     const rpc = db as unknown as {rpc(name:string,args:Record<string,unknown>):PromiseLike<{data:unknown;error:unknown}>};
     const {data,error} = await rpc.rpc("klasse_identity_admin_portals",{p_school:escolaId});

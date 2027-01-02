@@ -18,7 +18,7 @@ Status: versioned proposal; no production application, no scheduler, no external
 
 ## Worker (TypeScript)
 
-`apps/web/src/lib/fiscal/providers/worker.ts` (`processFiscalSandboxBatch`) and `postgres-work-store.ts`. Sequential, bounded batch; per-call timeout must leave half of the lease. Connection and request snapshot are loaded server-side from the outbox; identity (operation id, idempotency key, document type) comes from row columns, never from the payload; amounts must be decimal strings. A failure after the provider call started is `unknown`, never `retryable`. Resolution failures (disabled connection, tenant mismatch, production) never reach the provider. Not registered in Inngest or any route.
+`apps/web/src/lib/fiscal/providers/worker.ts` (`processFiscalSandboxBatch`) and `rpc-work-store.ts`. Sequential, bounded batch; per-call timeout must leave half of the lease. Connection and request snapshot are loaded server-side from the outbox; identity (operation id, idempotency key, document type) comes from row columns, never from the payload; amounts must be decimal strings. A failure after the provider call started is `unknown`, never `retryable`. Resolution failures (disabled connection, tenant mismatch, production) never reach the provider. Not registered in Inngest or any route.
 
 ## Evidence (CI, disposable PostgreSQL 17)
 

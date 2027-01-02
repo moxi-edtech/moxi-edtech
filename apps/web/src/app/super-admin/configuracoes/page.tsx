@@ -10,6 +10,7 @@ import { SettingsGuardContext } from "@/components/super-admin/workspace-navigat
 import { ConnectProvisioning } from "@/components/super-admin/ConnectProvisioning";
 import { ConnectAutomationPolicy } from "@/components/super-admin/ConnectAutomationPolicy";
 import { FiscalProviderAdminTab } from "@/components/super-admin/health/FiscalProviderAdminTab";
+import { FiscalIssuerSettings } from "@/components/super-admin/health/FiscalIssuerSettings";
 import { FiscalModuleTab } from "@/components/super-admin/health/FiscalModuleTab";
 import { SchoolMetaSettings } from "@/components/super-admin/settings/SchoolMetaSettings";
 import { SchoolPlanSettings, SchoolWhatsAppSettings, SchoolAiSettings, InstitutionalEmailSettings } from "@/components/super-admin/settings/SchoolServiceSettings";
@@ -64,7 +65,7 @@ const RetainedSettingsPanel = memo(function RetainedSettingsPanel({ panel, schoo
       {section === "sms" && <>{school && <ConnectProvisioning school={school}/>}<ConnectAutomationPolicy school={school}/></>}
       {section === "whatsapp" && <><SchoolWhatsAppSettings school={school}/><SchoolMetaSettings school={school}/></>}
       {section === "email" && <InstitutionalEmailSettings/>}
-      {section === "fiscal" && <><FiscalProviderAdminTab school={school} onChanged={connectionChanged}/><FiscalModuleTab school={school} connectionRevision={connectionRevision}/></>}
+      {section === "fiscal" && <>{school && <FiscalIssuerSettings school={school} revision={connectionRevision}/>}<FiscalProviderAdminTab school={school} onChanged={connectionChanged}/><FiscalModuleTab school={school} connectionRevision={connectionRevision} onChanged={connectionChanged}/></>}
       {section === "ia" && <SchoolAiSettings school={school}/>}
       {section === "planos" && <PlanosComerciaisClient/>}
       {section === "comercial" && <CommercialSettingsPanel/>}

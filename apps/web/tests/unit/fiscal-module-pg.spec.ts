@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import postgres from "postgres";
 import { MockFiscalProvider } from "../../src/lib/fiscal/providers/mock.adapter";
-import { createPostgresFiscalWorkStore } from "../../src/lib/fiscal/providers/postgres-work-store";
+import { createRpcFiscalWorkStore } from "../../src/lib/fiscal/providers/rpc-work-store";
+import { postgresFiscalRpc } from "./support/postgres-fiscal-rpc";
 import { createInstalledFiscalPlugs } from "../../src/lib/fiscal/providers/plugs";
 import { FiscalProviderRegistry } from "../../src/lib/fiscal/providers/registry";
 import { processFiscalSandboxBatch } from "../../src/lib/fiscal/providers/worker";
@@ -46,7 +47,7 @@ const documents = (payment: string) => sql<{ document_type: string; total: strin
   left join public.fiscal_external_documents_sandbox o on o.operation_id=d.original_operation_id
   where d.payment_id=${payment}::uuid order by d.document_type`;
 const batch = (provider = new MockFiscalProvider()) => processFiscalSandboxBatch({
-  store: createPostgresFiscalWorkStore(worker, { creditNotes: true }), registry: new FiscalProviderRegistry([provider]), workerId: "module-it",
+  store: createRpcFiscalWorkStore(postgresFiscalRpc(worker), { creditNotes: true }), registry: new FiscalProviderRegistry([provider]), workerId: "module-it",
 });
 
 test("a payment becomes one document and its reversal one credit note, through the real worker", { skip }, async () => {
@@ -110,7 +111,7 @@ test("another provider works with one adapter and one catalogue row", { skip }, 
   await sql`insert into public.fiscal_provider_connections(empresa_id,provider_code,environment,status) values(${empresa}::uuid,'exemplo','sandbox','active')`;
   const payment = await pay(75);
   const summary = await processFiscalSandboxBatch({
-    store: createPostgresFiscalWorkStore(worker, { creditNotes: true }), workerId: "module-it",
+    store: createRpcFiscalWorkStore(postgresFiscalRpc(worker), { creditNotes: true }), workerId: "module-it",
     registry: new FiscalProviderRegistry([...createInstalledFiscalPlugs(), createExamplePlug()]),
   });
   assert.equal(summary.outcomes.issued, 1);
