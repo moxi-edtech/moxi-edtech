@@ -420,6 +420,9 @@ importers:
       date-fns:
         specifier: ^2.29.3
         version: 2.29.3
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       framer-motion:
         specifier: 12.38.0
         version: 12.38.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
