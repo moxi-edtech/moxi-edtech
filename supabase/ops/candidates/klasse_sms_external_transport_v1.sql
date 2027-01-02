@@ -174,7 +174,7 @@ BEGIN
   SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school FOR UPDATE;
   SELECT * INTO t FROM klasse_connect_private.sms_school_transport WHERE escola_id=p_school FOR UPDATE;
   n:=clock_timestamp();
-  IF p_revision IS DISTINCT FROM coalesce(t.revision,0) THEN RAISE EXCEPTION 'TRANSPORT_CONFLICT' USING ERRCODE='40001'; END IF;
+  IF p_revision IS DISTINCT FROM coalesce(t.revision,0) THEN RAISE EXCEPTION 'TRANSPORT_CONFLICT' USING ERRCODE='PT409'; END IF;
  ELSE
   SELECT * INTO m FROM klasse_connect_private.school_modem WHERE escola_id=p_school;
   SELECT * INTO t FROM klasse_connect_private.sms_school_transport WHERE escola_id=p_school;

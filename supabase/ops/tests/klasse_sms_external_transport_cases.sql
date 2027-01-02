@@ -27,7 +27,7 @@ SELECT pg_temp.fails(format('SELECT public.klasse_sms_transport(%L,%L)',:'admin'
 SELECT pg_temp.fails(format('SELECT public.klasse_sms_transport(%L,%L,''select'',0,''{"transport":"external"}'')',:'root',:'a'),'22023','external needs a verified connection');
 SELECT pg_temp.keep('t',public.klasse_sms_transport(:'root',:'a','configure',0,:'conn'));
 SELECT pg_temp.ok(pg_temp.get('t')->>'transport'='connect' AND pg_temp.get('t')->>'revision'='1' AND pg_temp.get('t')::text NOT LIKE '%v1.AAAA%','configuring does not activate and never returns the secret');
-SELECT pg_temp.fails(format('SELECT public.klasse_sms_transport(%L,%L,''configure'',0,%L)',:'root',:'a',:'conn'),'40001','stale screen');
+SELECT pg_temp.fails(format('SELECT public.klasse_sms_transport(%L,%L,''configure'',0,%L)',:'root',:'a',:'conn'),'PT409','stale screen');
 SELECT pg_temp.keep('t',public.klasse_sms_transport(:'root',:'a','select',1,'{"transport":"external"}'));
 SELECT pg_temp.ok(pg_temp.get('t')->>'transport'='external' AND pg_temp.get('t')->>'modem_bound'='false','external route without inventing a modem');
 SELECT pg_temp.ok(public.klasse_sms_transport(:'root',:'b')->>'transport'='connect','other school unchanged');

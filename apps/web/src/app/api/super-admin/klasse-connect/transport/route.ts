@@ -21,7 +21,7 @@ const enabled = () => process.env.KLASSE_CONNECT_ENABLED === "true";
 const externalEnabled = () => process.env.KLASSE_CONNECT_QUEUE_ENABLED === "true" && process.env.KLASSE_SMS_PROVIDER_ENABLED === "true" && !!smsProviderKey();
 const MESSAGES: Record<string, [number, string]> = {
   "42501": [403, "Sem acesso."],
-  "40001": [409, "A configuração mudou. Reveja e volte a guardar."],
+  "PT409": [409, "A configuração mudou. Reveja e volte a guardar."],
   "55006": [409, "Há um SMS em envio. Tente dentro de alguns minutos."],
   "22023": [409, "Ligue primeiro o fornecedor."],
 };
