@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { folhaDaTurma, mesCurto, mesesDe, nomeDaFolha, propinasPorAluno, situacaoDoAluno } from "../../src/lib/financeiro/propinas-aluno-mes";
+import * as XLSX from "xlsx";
+import { criarExcel, letraDaColuna, partesDoLivro } from "../../src/lib/excel/livro";
+import { folhasDePropinas, mesCurto, mesesDe, nomeDaFolha, propinasPorAluno, situacaoDoAluno } from "../../src/lib/financeiro/propinas-aluno-mes";
 
 const ler = (caminho: string) => readFileSync(new URL(`../../src/${caminho}`, import.meta.url), "utf8");
 const linha = (aluno_id: string, mes: string, status: string, extra: Record<string, unknown> = {}) => {
   const [ano, numero] = mes.split("-").map(Number);
   return { aluno_id, status, valor: 1000, valor_previsto: 1000, valor_pago_total: 0, data_vencimento: `${mes}-15`, mes_referencia: numero!, ano_referencia: ano!, ...extra };
 };
+const { read, utils } = XLSX;
 const HOJE = "2027-01-02";
 
 test("cada mês diz se está pago, em atraso, por vencer ou isento", () => {
@@ -46,19 +49,51 @@ test("só isentas ou canceladas não é dívida", () => {
   assert.equal(alunos.has("b"), false);
 });
 
-test("o Excel segue o mapa da escola: valor pago em cada mês e totais certos", () => {
+const turmaDeTeste = (nomeDoAluno = "Ana") => {
   const propinas = propinasPorAluno([
     linha("ana", "2026-09", "pago", { valor_pago_total: 1250.1 }), linha("ana", "2026-10", "pendente"),
     linha("rui", "2026-09", "pago", { valor_pago_total: 1000.2 }), linha("rui", "2026-10", "pago_parcial", { valor_pago_total: 300 }), linha("rui", "2027-02", "pendente"),
   ], HOJE);
-  const aluno = (id: string, nome: string) => ({ nome, numeroEstudante: id === "ana" ? "003843" : null, valorEmDivida: propinas.get(id)!.emAtraso, meses: propinas.get(id)!.meses });
-  assert.deepEqual(folhaDaTurma("10.ª A", [aluno("ana", "Ana"), aluno("rui", "Rui")]), [
-    ["10.ª A"], [],
-    ["Nº", "Nome completo", "Nº de processo", "Set", "Out", "Fev", "Em dívida"],
+  const aluno = (id: string, nome: string) => ({ nome, numeroEstudante: id === "ana" ? "003843" : null, valorEmDivida: propinas.get(id)!.emAtraso, meses: propinas.get(id)!.meses, situacao: situacaoDoAluno(propinas.get(id)) });
+  return { nome: "10.ª A", titulo: "10.ª Classe A", alunos: [aluno("ana", nomeDoAluno), aluno("rui", "Rui")] };
+};
+const CABECALHO = { escola: "Escola & Filhos", anoLetivo: "2026/2027", data: HOJE };
+
+test("o Excel segue o mapa da escola: valor pago em cada mês e totais certos", async () => {
+  const livro = read(await criarExcel(folhasDePropinas(CABECALHO, [turmaDeTeste()])), { cellFormula: true });
+  assert.deepEqual(livro.SheetNames, ["10.ª A"]);
+  const folha = livro.Sheets["10.ª A"]!;
+  assert.deepEqual(utils.sheet_to_json(folha, { header: 1, defval: "" }).slice(0, 8), [
+    ["Escola & Filhos", "", "", "", "", "", ""],
+    ["10.ª Classe A", "", "", "", "", "", ""],
+    ["Ano lectivo 2026/2027 · Situação em 02/01/2027 · Valores em Kz", "", "", "", "", "", ""],
+    ["", "", "", "", "", "", ""],
+    ["Nº", "Nome completo", "Processo", "Set", "Out", "Fev", "Em dívida"],
     [1, "Ana", "003843", 1250.1, "Em atraso", "", 1000],
     [2, "Rui", "", 1000.2, 300, "", 700],
     ["", "Total", "", 2250.3, 300, 0, 1700],
   ]);
+  assert.equal(folha.D8.f, "SUM(D6:D7)");
+  assert.equal(folha.G8.f, "SUM(G6:G7)");
+});
+
+test("com várias turmas abre num resumo que soma todas", async () => {
+  const livro = read(await criarExcel(folhasDePropinas(CABECALHO, [turmaDeTeste(), turmaDeTeste()])));
+  assert.deepEqual(livro.SheetNames, ["Resumo", "10.ª A", "10.ª A 2"]);
+  assert.deepEqual((utils.sheet_to_json(livro.Sheets.Resumo!, { header: 1 }) as unknown[][]).slice(4), [
+    ["Turma", "Alunos", "Em dia", "Em atraso", "Pago", "Em dívida"],
+    ["10.ª Classe A", 2, 0, 2, 2550.3, 1700], ["10.ª Classe A", 2, 0, 2, 2550.3, 1700],
+    ["Total", 4, 0, 4, 5100.6, 3400],
+  ]);
+});
+
+test("um nome nunca vira fórmula nem estraga o ficheiro", async () => {
+  const nome = '=HYPERLINK("http://x")<b>&\u0001';
+  const partes = partesDoLivro(folhasDePropinas(CABECALHO, [turmaDeTeste(nome)]));
+  assert.doesNotMatch(partes["xl/worksheets/sheet1.xml"]!, /<f>=|<b>|\u0001/);
+  const celula = read(await criarExcel(folhasDePropinas(CABECALHO, [turmaDeTeste(nome)])), { cellFormula: true }).Sheets["10.ª A"]!.B6;
+  assert.deepEqual([celula.t, celula.v, celula.f], ["s", '=HYPERLINK("http://x")<b>&', undefined]);
+  assert.deepEqual([1, 26, 27, 52, 53].map(letraDaColuna), ["A", "Z", "AA", "AZ", "BA"]);
 });
 
 test("os meses passam de ano por ordem e as folhas têm nomes que o Excel aceita", () => {

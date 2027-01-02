@@ -17,7 +17,9 @@ import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { LegendaMeses, MesPropinaCelula } from "@/components/financeiro/MesPropinaCelula";
-import { folhaDaTurma, mesCurto, mesesDe, nomeDaFolha, type MesPropina, type SituacaoAluno } from "@/lib/financeiro/propinas-aluno-mes";
+import { fetchEscolaInfo } from "@/lib/escolaInfoClient";
+import { descarregarExcel } from "@/lib/excel/livro";
+import { folhasDePropinas, mesCurto, mesesDe, type MesPropina, type SituacaoAluno } from "@/lib/financeiro/propinas-aluno-mes";
 import { todayInLuanda } from "@/lib/financeiro/mensalidade-vencida";
 import { nomeDoMes } from "@/lib/financeiro/propinas-mes";
 
@@ -228,16 +230,13 @@ const TurmasAlunosFinanceiro: React.FC = () => {
 
   const exportar = async () => {
     try {
-      const { utils, writeFile } = await import('xlsx');
-      const livro = utils.book_new();
-      const usados = new Set<string>();
-      for (const turma of turmasComAlunos) {
-        const alunos = alunosVistos(turma);
-        const folha = utils.aoa_to_sheet(folhaDaTurma(tituloDaTurma(turma), alunos));
-        folha['!cols'] = [{ wch: 5 }, { wch: 40 }, { wch: 15 }, ...mesesDe(alunos).map(() => ({ wch: 11 })), { wch: 13 }];
-        utils.book_append_sheet(livro, folha, nomeDaFolha(turma.nome, usados));
-      }
-      writeFile(livro, `propinas-por-turma-${todayInLuanda()}.xlsx`);
+      const escola = await fetchEscolaInfo(escolaParam).catch(() => null);
+      const ano = turmasComAlunos[0]?.anoLetivo;
+      const hoje = todayInLuanda();
+      await descarregarExcel(folhasDePropinas(
+        { escola: escola?.nome ?? null, anoLetivo: ano ? `${ano}/${ano + 1}` : null, data: hoje },
+        turmasComAlunos.map(turma => ({ nome: turma.nome, titulo: tituloDaTurma(turma), alunos: alunosVistos(turma) })),
+      ), `propinas-por-turma-${hoje}.xlsx`);
     } catch { avisarErro('Não foi possível criar o Excel.'); }
   };
 
