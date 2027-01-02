@@ -103,7 +103,7 @@ async function graphGet(path: string, token: string, fetchImpl: typeof fetch, si
 
 /**
  * Prova de ligação completa, só leitura: o número pertence à conta, está
- * registado para envio (tier presente) e a conta tem modelos Utility
+ * ligado para envio (CONNECTED) e a conta tem modelos Utility
  * aprovados. Sem qualquer destas partes não há activação.
  */
 export async function checkSchoolMetaConnectionDetailed(
@@ -121,7 +121,7 @@ export async function checkSchoolMetaConnectionDetailed(
     let after: string | null = null;
     for (let page = 0; page < 5 && !phone; page++) {
       const query = new URLSearchParams({
-        fields: "id,display_phone_number,verified_name,quality_rating,whatsapp_business_manager_messaging_limit",
+        fields: "id",
         limit: "100",
       });
       if (after) query.set("after", after);
@@ -134,6 +134,12 @@ export async function checkSchoolMetaConnectionDetailed(
       after = cursor;
     }
     if (!phone) return { ...empty, missing: "number" };
+    // O número é desta conta; estado e limite lêem-se no próprio número.
+    phone = await graphGet(scope.phoneId + "?" + new URLSearchParams({
+      fields: "id,display_phone_number,verified_name,quality_rating,status,whatsapp_business_manager_messaging_limit",
+    }), token, fetchImpl, signal) as Record<string, unknown> | null;
+    if (!phone || phone.id !== scope.phoneId) return empty;
+    const connected = phone.status === "CONNECTED";
 
     const templates: SchoolMetaTemplate[] = [];
     after = null;
@@ -162,10 +168,9 @@ export async function checkSchoolMetaConnectionDetailed(
     const tier = typeof phone.whatsapp_business_manager_messaging_limit === "string"
       ? phone.whatsapp_business_manager_messaging_limit : null;
     return {
-      // Capacidade de envio: número registado com tier atribuído e pelo
-      // menos um modelo Utility aprovado na conta da escola.
-      verified: Boolean(tier) && approvedUtilityTemplates.length > 0,
-      missing: !tier ? "sending" : approvedUtilityTemplates.length === 0 ? "template" : null,
+      // A Meta só envia com o número CONNECTED; o limite é informativo.
+      verified: connected && approvedUtilityTemplates.length > 0,
+      missing: !connected ? "sending" : approvedUtilityTemplates.length === 0 ? "template" : null,
       displayPhoneNumber: typeof phone.display_phone_number === "string" ? phone.display_phone_number : null,
       verifiedName: typeof phone.verified_name === "string" ? phone.verified_name : null,
       messagingLimitTier: tier,

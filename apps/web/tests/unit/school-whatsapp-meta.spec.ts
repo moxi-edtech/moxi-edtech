@@ -61,42 +61,37 @@ test("app secret is sealed apart from the token and never interchangeable",()=>{
   assert.throws(()=>openSchoolMetaAppSecret(key,{...scope,school:"another"},sealed));
 });
 
-test("detailed proof requires identity, send tier and an approved Utility template",async()=>{
-  const mock:typeof fetch=async(input)=>{
-    const url=new URL(String(input));
-    if(url.pathname.endsWith("/phone_numbers"))return Response.json({data:[{
-      id:scope.phoneId,display_phone_number:"+244 900 000 000",verified_name:"Alfa",
-      quality_rating:"GREEN",whatsapp_business_manager_messaging_limit:"TIER_250",
-    }]});
+test("detailed proof requires identity, a connected number and an approved Utility template",async()=>{
+  const utility={name:"school_general_notice",language:"pt_PT",status:"APPROVED",category:"UTILITY"};
+  const marketing={name:"promo",language:"pt_PT",status:"APPROVED",category:"MARKETING"};
+  const connected={id:scope.phoneId,display_phone_number:"+244 900 000 000",verified_name:"Alfa",quality_rating:"GREEN",
+    status:"CONNECTED",whatsapp_business_manager_messaging_limit:"TIER_250"};
+  const asked:string[]=[];
+  const meta=({list=[{id:scope.phoneId}] as object[],phone=connected as object,templates=[utility] as object[],status=200}={}):typeof fetch=>async(input)=>{
+    const url=new URL(String(input));asked.push(url.pathname+"?"+url.searchParams.get("fields"));
+    if(status!==200)return Response.json({error:{code:190}},{status});
+    if(url.pathname.endsWith("/phone_numbers"))return Response.json({data:list});
+    if(url.pathname.endsWith("/"+scope.phoneId))return Response.json(phone);
     assert.ok(url.pathname.endsWith("/message_templates"));
-    return Response.json({data:[
-      {name:"school_general_notice",language:"pt_PT",status:"APPROVED",category:"UTILITY"},
-      {name:"promo",language:"pt_PT",status:"APPROVED",category:"MARKETING"},
-      {name:"pending_one",language:"pt_PT",status:"PENDING",category:"UTILITY"},
-    ]});
+    return Response.json({data:templates});
   };
-  const proof=await checkSchoolMetaConnectionDetailed(scope,token,mock);
-  assert.equal(proof.verified,true);
+  const check=(mock:typeof fetch)=>checkSchoolMetaConnectionDetailed(scope,token,mock);
+  const proof=await check(meta({templates:[utility,marketing,{...utility,name:"pending_one",status:"PENDING"}]}));
+  assert.equal(proof.verified,true);assert.equal(proof.missing,null);
   assert.equal(proof.displayPhoneNumber,"+244 900 000 000");
+  assert.equal(proof.messagingLimitTier,"TIER_250");
   assert.deepEqual(proof.approvedUtilityTemplates.map(t=>t.name),["school_general_notice"]);
-
-  const noTemplate:typeof fetch=async(input)=>{
-    const url=new URL(String(input));
-    if(url.pathname.endsWith("/phone_numbers"))return Response.json({data:[{id:scope.phoneId,whatsapp_business_manager_messaging_limit:"TIER_250"}]});
-    return Response.json({data:[{name:"promo",language:"pt_PT",status:"APPROVED",category:"MARKETING"}]});
-  };
-  const withoutTemplate=await checkSchoolMetaConnectionDetailed(scope,token,noTemplate);
-  assert.equal(withoutTemplate.verified,false);assert.equal(withoutTemplate.missing,"template");
-  // O campo por número foi retirado pela Meta: pedi-lo ou aceitá-lo falharia com uma conta real.
-  let fields="";
-  const legacy:typeof fetch=async(input)=>{const url=new URL(String(input));
-    if(url.pathname.endsWith("/phone_numbers")){fields=url.searchParams.get("fields")??"";return Response.json({data:[{id:scope.phoneId,messaging_limit_tier:"TIER_250"}]});}
-    return Response.json({data:[{name:"school_general_notice",language:"pt_PT",status:"APPROVED",category:"UTILITY"}]});};
-  assert.equal((await checkSchoolMetaConnectionDetailed(scope,token,legacy)).missing,"sending");
-  assert.equal(fields.split(",").includes("messaging_limit_tier"),false);
-  assert.ok(fields.split(",").includes("whatsapp_business_manager_messaging_limit"));
-  assert.equal((await checkSchoolMetaConnectionDetailed(scope,token,async()=>Response.json({data:[{id:"55555"}]}))).missing,"number");
-  assert.equal((await checkSchoolMetaConnectionDetailed(scope,token,async()=>Response.json({error:{code:190}},{status:401}))).missing,"access");
+  // Campo retirado pela Meta: pedi-lo falharia com uma conta real.
+  assert.equal(asked.some(a=>/\bmessaging_limit_tier\b/.test(a)),false);
+  for(const [options,missing] of [
+    [{phone:{...connected,status:"PENDING"}},"sending"],
+    [{phone:{...connected,status:undefined}},"sending"],
+    [{templates:[marketing]},"template"],
+    [{list:[{id:"55555"}]},"number"],
+    [{phone:{id:"55555",status:"CONNECTED"}},"access"],
+    [{status:401},"access"],
+  ] as const){const result=await check(meta(options as any));assert.equal(result.verified,false);assert.equal(result.missing,missing);}
+  assert.equal((await check(meta({phone:{...connected,whatsapp_business_manager_messaging_limit:undefined}}))).verified,true);
 });
 
 test("template send classifies accepted, refused, retryable and uncertain",async()=>{
