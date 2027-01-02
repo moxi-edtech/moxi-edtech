@@ -29,6 +29,16 @@ test("admission print grants are bounded, signed and document-specific", () => {
     assert.equal(verifyAdmissionPrintGrant(Buffer.from(JSON.stringify(claims)).toString("base64url")+"."+signature, scope.docId, now), null);
     process.env.ADMISSION_PRINT_SECRET = "short";
     assert.equal(createAdmissionPrintGrant(scope,now), null);
+    const previousService = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    try {
+      delete process.env.ADMISSION_PRINT_SECRET;
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "synthetic-unrelated-key-012345678901234567";
+      assert.equal(createAdmissionPrintGrant(scope,now), null);
+      assert.equal(verifyAdmissionPrintGrant(token, scope.docId, now), null);
+    } finally {
+      if (previousService === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = previousService;
+    }
   } finally {
     if (previous === undefined) delete process.env.ADMISSION_PRINT_SECRET;
     else process.env.ADMISSION_PRINT_SECRET = previous;

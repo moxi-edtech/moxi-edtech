@@ -7,8 +7,8 @@ type Scope = { escolaId: string; alunoId: string; docId: string };
 type Grant = Scope & { exp: number };
 
 function key() {
-  // Domain-separated key derivation; prefer a dedicated secret when provisioned.
-  const secret = (process.env.ADMISSION_PRINT_SECRET ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
+  // Domain-separated key derivation using an independent server secret.
+  const secret = (process.env.ADMISSION_PRINT_SECRET ?? "").trim();
   return Buffer.byteLength(secret) >= 32
     ? createHmac("sha256", secret).update("klasse:admission-print:key:v1").digest()
     : null;
