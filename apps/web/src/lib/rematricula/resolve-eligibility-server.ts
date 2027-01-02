@@ -6,7 +6,9 @@ import { resolveRematriculaSource } from '@/lib/alunoRematriculaSource'
 import { resolveRaaProgressionForMatricula, RaaProgressionUnavailableError } from '@/lib/academico/raa-progression-server'
 import { resolveValorConfirmacao } from '@/lib/financeiro/resolve-confirmacao'
 import { classifyRematriculaAcademicEligibility } from '@/lib/rematricula/eligibility'
-import { summarizeOverdueRematriculaDebt } from '@/lib/rematricula/debt'
+import { resolveRematriculaDebtGate } from '@/lib/rematricula/debt-gate'
+import { resolveSchoolOperatingProfile } from '@/lib/school-profile/resolve-school-profile'
+import { canUseEmoluments } from '@/lib/school-profile/finance-capabilities'
 import { carregarCicloVidaAluno } from '@/lib/matriculas/load-student-lifecycle'
 
 
@@ -203,8 +205,11 @@ async function resolveRematriculaPresentation(supabase: Awaited<ReturnType<typeo
   if (candidaturaError) throw new Error('Falha ao verificar rematrícula existente')
   const existingCandidatura = existingCandidaturas?.[0] ?? null
 
+  const profile = await resolveSchoolOperatingProfile(supabase as any, escolaId, { bypassCache: true })
+  if (profile.missing) return { ok: true, eligible: false, code: 'SCHOOL_PROFILE_REQUIRED', reason: 'A escola ainda não configurou o seu perfil.' }
+  const freeRenewal = !canUseEmoluments(profile)
   const [{ data: servicosRows, error: servicosError }, { data: escolaRow }] = await Promise.all([
-    (supabase as any)
+    freeRenewal ? Promise.resolve({ data: [], error: null }) : (supabase as any)
       .from('servicos_escola')
       .select('id, codigo, nome, descricao, valor_base, ativo')
       .eq('escola_id', escolaId)
@@ -265,7 +270,7 @@ async function resolveRematriculaPresentation(supabase: Awaited<ReturnType<typeo
   const matriculaDestinoId = typeof rematriculaPedido?.contexto?.matricula_destino_id === 'string'
     ? rematriculaPedido.contexto.matricula_destino_id
     : null
-  let rematriculaBalcaoConcluida = false
+  let rematriculaBalcaoConcluida = freeRenewal && Boolean(destinationReservation?.ativo && ['ativo','ativa','active'].includes(String(destinationReservation.status).toLowerCase()))
   if (rematriculaPedido?.status === 'granted' && matriculaDestinoId) {
     const { data: matriculaDestino, error: matriculaDestinoError } = await supabase
       .from('matriculas')
@@ -319,6 +324,7 @@ async function resolveRematriculaPresentation(supabase: Awaited<ReturnType<typeo
   }
   const rematriculaData = {
     cicloVida,
+    payment_required: !freeRenewal,
     service: rematriculaService && targetPricing && targetPricing.valor > 0 ? {
       id: rematriculaService.id,
       nome: rematriculaService.nome,
@@ -343,7 +349,7 @@ async function resolveRematriculaPresentation(supabase: Awaited<ReturnType<typeo
     } : null,
   }
 
-  if (!rematriculaService || !targetPricing || targetPricing.valor <= 0) {
+  if (!freeRenewal && (!rematriculaService || !targetPricing || targetPricing.valor <= 0)) {
     return ({
       ok: true,
       eligible: false,
@@ -366,7 +372,7 @@ async function resolveRematriculaPresentation(supabase: Awaited<ReturnType<typeo
     throw new Error(`Falha ao verificar situação financeira: ${mensalidadesError.message}`)
   }
 
-  const overdueDebt = summarizeOverdueRematriculaDebt(mens ?? [])
+  const overdueDebt = await resolveRematriculaDebtGate(supabase, escolaId, mens ?? [], profile)
   const hasDebt = overdueDebt.count > 0
 
   // A reserva criada pela virada, isoladamente, não conclui a rematrícula.

@@ -11,6 +11,8 @@ import { recordAuditServer } from '@/lib/audit';
 import { emitirComprovanteMatricula } from '@/lib/documentos/emitirComprovanteMatricula';
 import { K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP } from '@/lib/roles';
 import { inspectDecreeSync } from '@/lib/academic-calendar/decree-sync-server';
+import { canUseRecurringTuition } from "@/lib/school-profile/finance-capabilities";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
 import type { Json } from '~types/supabase';
 // import { enqueueOutboxEvent } from '@/lib/outbox';
 
@@ -83,13 +85,17 @@ async function getFinalizedAdmissionResult(
   if(matriculaError || !matricula || matricula.aluno_id!==candAfter.aluno_id || matricula.turma_id!==expectedTurmaId)return null;
   const {data:ledger,error:ledgerError}=await supabase.from("pagamentos").select("id,status,valor_pago,mensalidade_id,meta")
     .eq("escola_id",escolaId).eq("aluno_id",matricula.aluno_id).eq("meta->>origem","admissao").eq("meta->>matricula_id",candAfter.matricula_id).limit(34);
-  const proof=ledgerError?null:readAdmissionLedger((ledger??[]) as AdmissionLedgerRow[],true);
+  let proof=ledgerError?null:readAdmissionLedger((ledger??[]) as AdmissionLedgerRow[],true);
+  // Enrolment and charge are one transaction: without monthly fees, no charge means nothing was due.
+  if(!ledgerError && ledger?.length===0 && !canUseRecurringTuition(await resolveSchoolOperatingProfile(supabase as any,escolaId))){
+    proof={payment_status:"not_required",pagamento_id:null,valor_total:0,valor_mensalidades:0,itens_pagamento:[]} as any;
+  }
   if(!proof)return null;
   return {
     ok: true,
     idempotent: true,
     ...proof,
-    message: proof.payment_status==="settled"?"Matrícula e pagamento já registados.":"Matrícula registada; pagamento pendente de liquidação.",
+    message: (proof.payment_status as string)==="not_required"?"Matrícula já registada.":proof.payment_status==="settled"?"Matrícula e pagamento já registados.":"Matrícula registada; pagamento pendente de liquidação.",
     matricula_id: candAfter.matricula_id,
     aluno_id: candAfter.aluno_id,
     numero_matricula: (matricula?.numero_matricula as string | null) ?? null,
@@ -500,12 +506,13 @@ export async function POST(request: Request) {
       familia?: {ok:boolean; agregado_id?:string; error?:string}|null;
     };
     const matriculaId=typeof result.matricula_id==="string"?result.matricula_id:null;
-    if(result.ok!==true || !matriculaId || !result.aluno_id || !result.pagamento_id ||
+    if(result.ok!==true || !matriculaId || !result.aluno_id ||
+       (result.payment_status!=="not_required" && (!result.pagamento_id ||
        !["pending","settled"].includes(result.payment_status??"") ||
-       (confirm_receiving && result.payment_status!=="settled")) {
+       (confirm_receiving && result.payment_status!=="settled")))) {
       throw new Error("ADMISSION_CHECKOUT_LEDGER_FAILED");
     }
-    const pagamento={id:result.pagamento_id,status:result.payment_status};
+    const pagamento={id:result.pagamento_id??null,status:result.payment_status};
     const valorTotal=result.valor_total;
     const valorMensalidades=result.valor_mensalidades;
     const itensPagamento=result.itens_pagamento;

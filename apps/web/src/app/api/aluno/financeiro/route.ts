@@ -10,6 +10,9 @@ import type { Database, Json } from "~types/supabase";
 import { loadIssuedMonthlyReceipts } from "@/lib/financeiro/issued-monthly-receipts";
 import { extractServicosFromPagamentos, extractServicosFromPedidos } from "@/lib/financeiro/servicosPagamento";
 
+import { canUseRecurringTuition } from "@/lib/school-profile/finance-capabilities";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
+
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
@@ -151,7 +154,7 @@ export async function GET(request: Request) {
       }
     }
     const hoje = angolaDate();
-    const rows = (mensalidades || []).map((m) => {
+    const todasMensalidades = (mensalidades || []).map((m) => {
       const competencia = `${m.ano_referencia}-${String(m.mes_referencia).padStart(2, "0")}`;
       const vencimento = m.data_vencimento ?? "";
       let status = m.status;
@@ -173,6 +176,12 @@ export async function GET(request: Request) {
       };
     });
 
+    // A school without monthly fees keeps the paid history and asks for none of the old open ones.
+    const cobraMensalidades = canUseRecurringTuition(await resolveSchoolOperatingProfile(supabase as any, ctx.escolaId));
+    const naoExigida = (row: { status: string | null }) => !cobraMensalidades && !["pago", "isento", "cancelado"].includes(row.status ?? "");
+    const rows = todasMensalidades.filter((row) => !naoExigida(row));
+    const valorNaoExigido = todasMensalidades.filter(naoExigida).reduce((total, row) => total + row.valor, 0);
+
     const competenciasLegadas = await loadLegacyCompetencies(supabase, { escolaId: ctx.escolaId, alunoId, fromYear: fromAno, toYear: toAno });
 
     // 5. Calcular Saldo Consolidado
@@ -182,7 +191,7 @@ export async function GET(request: Request) {
     // Créditos de isenção não são dinheiro recebido. Apenas pagamentos
     // liquidados contam como "Total pago", descontados os que foram estornados.
     const totalPagoReal = totalPagoNoLivro(ledgerMovimentos);
-    const saldoConsolidado = totalDebitos - totalCreditos;
+    const saldoConsolidado = totalDebitos - totalCreditos - valorNaoExigido;
 
     // Sandbox only. The function authorizes the student again and never returns the purchaser's identity.
     // null = could not be read; the rest of the finance page does not depend on it.

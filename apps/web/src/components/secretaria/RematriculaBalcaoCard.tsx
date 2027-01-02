@@ -18,7 +18,7 @@ interface RematriculaBalcaoCardProps {
   cardState: RematriculaCardState | null;
   loading: boolean;
   anoLetivo: { id: string; ano: number; label: string } | null;
-  service: { id: string; nome: string; valor_base: number } | null;
+  service: { id: string | null; nome: string; valor_base: number } | null;
   debt: { total: number; count: number } | null;
   pedido: {
     id: string;

@@ -23,6 +23,10 @@ export type SchoolOperatingProfile = {
   effectiveFrom?: string;
   effectiveUntil?: string | null;
   status?: "draft" | "scheduled" | "active" | "expired" | "archived";
+  /** Explicit permission to charge one-off services in a school funded by budget. */
+  emolumentsAuthorized?: boolean;
+  /** The database requires a profile and this school has none: no finance capability. */
+  missing?: boolean;
 };
 
 export const PRIVATE_DEFAULT_PROFILE = (schoolId: string): SchoolOperatingProfile => ({
@@ -34,6 +38,21 @@ export const PRIVATE_DEFAULT_PROFILE = (schoolId: string): SchoolOperatingProfil
   documentProfile: "private_default",
   status: "active",
 });
+
+export const MISSING_PROFILE = (schoolId: string): SchoolOperatingProfile => ({
+  schoolId,
+  schoolSector: "private",
+  financeModel: "budget",
+  assessmentPolicy: "custom",
+  regulatoryProfile: "unspecified",
+  documentProfile: "unspecified",
+  missing: true,
+});
+
+/** Product rule also enforced by the database: a public school never charges monthly fees. */
+export function isValidSchoolFinanceCombination(sector: SchoolSector, model: FinanceModel) {
+  return !(sector === "public" && model === "tuition");
+}
 
 export function isPublicSchool(profile: SchoolOperatingProfile) {
   return profile.schoolSector === "public";

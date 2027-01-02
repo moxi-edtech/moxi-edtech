@@ -125,7 +125,8 @@ interface StatusResponse {
   academic_permissions?: { can_write_grades: boolean };
   destino_matricula_id?: string | null;
   status: RematriculaCardState;
-  service: { id: string; nome: string; valor_base: number; pricing_origin?: "classe" | "fallback" } | null;
+  service: { id: string | null; nome: string; valor_base: number; pricing_origin?: "classe" | "fallback" } | null;
+  recurring_tuition?: boolean;
   debt: { total: number; count: number } | null;
   academic?: {
     decision: string | null;
@@ -283,6 +284,7 @@ export function useRematriculaBalcao(opts: {
   const [cardState, setCardState] = useState<RematriculaCardState | null>(null);
   const [loading, setLoading] = useState(false);
   const [service, setService] = useState<StatusResponse["service"]>(null);
+  const [recurringTuition, setRecurringTuition] = useState<boolean | null>(null);
   const [debt, setDebt] = useState<StatusResponse["debt"]>(null);
   const [academic, setAcademic] = useState<StatusResponse["academic"]>(null);
   const [cicloVida, setCicloVida] = useState<StudentLifecycle | null>(null);
@@ -359,6 +361,7 @@ export function useRematriculaBalcao(opts: {
   const clearStatusSnapshot = useCallback(() => {
     setCardState(null);
     setService(null);
+    setRecurringTuition(null);
     setDebt(null);
     setAcademic(null);
     setCicloVida(null);
@@ -412,6 +415,7 @@ export function useRematriculaBalcao(opts: {
         setApiError(null);
         setCardState(data.status);
         setService(data.service);
+        setRecurringTuition(data.recurring_tuition ?? true);
         setDebt(data.debt);
         setAcademic(data.academic ?? null);
         setCicloVida(data.cicloVida ?? null);
@@ -825,17 +829,19 @@ export function useRematriculaBalcao(opts: {
           matricula_id: opts.matriculaId,
           ano_letivo_id: anoLetivo.id,
           destino_turma_id: selectedTurmaId ?? undefined,
-          metodo,
-          reference: detalhes.referencia.trim() || null,
-          evidence_url: detalhes.evidencia_url.trim() || null,
-          gateway_ref: detalhes.gateway_ref.trim() || null,
+          ...(service?.id === null ? {} : {
+            metodo,
+            reference: detalhes.referencia.trim() || null,
+            evidence_url: detalhes.evidencia_url.trim() || null,
+            gateway_ref: detalhes.gateway_ref.trim() || null,
+          }),
           contacto_encarregado: responsavelContato.trim() || undefined,
           // O fluxo normal não envia qualquer override académico. A decisão
           // é consumida exclusivamente do RAA no servidor.
-          itens: opts.itensPagamento
+          itens: (service?.id === null ? [] : opts.itensPagamento)
             ?.filter((item) => !(item.tipo === "mensalidade" && item.competencia))
             .map(({ id, tipo }) => ({ id, tipo })) ?? [],
-          mensalidades_competencias: opts.itensPagamento
+          mensalidades_competencias: (service?.id === null ? [] : opts.itensPagamento)
             ?.filter((item) => item.tipo === "mensalidade" && item.competencia)
             .map((item) => item.competencia as string) ?? [],
         }),
@@ -891,6 +897,7 @@ export function useRematriculaBalcao(opts: {
     anoLetivo?.id,
     selectedTurmaId,
     metodo,
+    service,
     detalhes,
     decisaoFonte,
     decisaoMotivo,
@@ -916,6 +923,7 @@ export function useRematriculaBalcao(opts: {
 
     // Data from status endpoint
     service,
+    recurringTuition,
     debt,
     academic,
     cicloVida,

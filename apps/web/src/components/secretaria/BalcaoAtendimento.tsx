@@ -2780,15 +2780,20 @@ export default function BalcaoAtendimento({
   );
 
   const mensalidadesDestino = useRematriculaMensalidadesDestino({
-    escolaId, alunoId: dossier.aluno?.id ?? null,
+    escolaId, alunoId: rematricula.recurringTuition ? dossier.aluno?.id ?? null : null,
     anoLetivoId: rematricula.anoLetivo?.id ?? effectiveAcademicYearId,
     turmaId: rematricula.selectedTurmaId, setSelectedItems: setItensRematricula,
   });
 
-  const itensDisponiveisNaRematricula = useMemo<RematriculaPaymentItem[]>(() => [
-    ...mensalidadesDestino.items,
+  const itensDisponiveisNaRematricula = useMemo<RematriculaPaymentItem[]>(() => rematricula.service?.id === null ? [] : [
+    ...(rematricula.recurringTuition ? mensalidadesDestino.items : []),
     ...servicos.filter((servico) => ["DOC_CARTAO_ESTUDANTE", "SERV_UNIFORME"].includes(servico.codigo.trim().toUpperCase())),
-  ], [mensalidadesDestino.items, servicos]);
+  ], [mensalidadesDestino.items, servicos, rematricula.service?.id, rematricula.recurringTuition]);
+
+  useEffect(() => {
+    if (rematricula.service?.id === null) setItensRematricula([]);
+    else if (rematricula.recurringTuition === false) setItensRematricula(items => items.filter(item => item.tipo !== "mensalidade"));
+  }, [rematricula.service?.id, rematricula.recurringTuition]);
 
   useEffect(() => {
     if (!visible || refreshRevision <= lastRevisionRef.current) return;
@@ -3158,7 +3163,7 @@ export default function BalcaoAtendimento({
             mensalidades={dossier.mensalidades}
             servicos={servicos}
             rematriculaState={
-              servicos.some(isServicoRematricula)
+              (rematricula.service?.id === null || servicos.some(isServicoRematricula))
                 ? rematricula.cardState ?? (rematricula.apiError ? "ERROR" : "CHECKING")
                 : null
             }
@@ -3203,7 +3208,7 @@ export default function BalcaoAtendimento({
                     rematricula.cardState === "FINALIST_PENDING"
                   }
                   rematriculaState={
-                    view === "reenrollment" || servicos.some(isServicoRematricula)
+                    view === "reenrollment" || rematricula.service?.id === null || servicos.some(isServicoRematricula)
                       ? dossier.aluno.matricula_id
                         ? rematricula.cardState ?? (rematricula.apiError ? "ERROR" : "CHECKING")
                         : view === "reenrollment"

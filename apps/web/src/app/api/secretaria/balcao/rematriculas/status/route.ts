@@ -14,7 +14,9 @@ import { resolveRematriculaWindow } from "@/lib/secretaria/rematricula-window";
 import { resolveAnoLetivoScope } from "@/lib/financeiro/resolveAnoLetivoScope";
 import { resolveRaaProgressionForMatricula } from "@/lib/academico/raa-progression-server";
 import { classifyRematriculaAcademicEligibility } from "@/lib/rematricula/eligibility";
-import { summarizeOverdueRematriculaDebt } from "@/lib/rematricula/debt";
+import { resolveRematriculaDebtGate } from "@/lib/rematricula/debt-gate";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
+import { deriveSchoolFinanceCapabilities } from "@/lib/school-profile/finance-capabilities";
 import { carregarCicloVidaAluno } from "@/lib/matriculas/load-student-lifecycle";
 import { loadRaaBalcaoAcademicTimeline } from "@/lib/rematricula/raa-balcao-timeline-server";
 import { isSourceYearStillInEarlyTrimester } from "@/lib/rematricula/raa-balcao-early-trimester";
@@ -88,6 +90,10 @@ export async function GET(request: Request) {
       ],
     });
     if (authz.error) return authz.error;
+    const operatingProfile = await resolveSchoolOperatingProfile(supabase as any, escolaId, { bypassCache: true });
+    if (operatingProfile.missing) return NextResponse.json({ ok: false, error: "Defina o perfil da escola antes de continuar.", code: "SCHOOL_PROFILE_REQUIRED" }, { status: 409 });
+    const capabilities = deriveSchoolFinanceCapabilities(operatingProfile);
+    const freeRenewal = !capabilities.emoluments;
 
     // ── Resolve academic year through the canonical context contract ──────
     const academicContext = await resolveAcademicYearContext(supabase, {
@@ -337,7 +343,7 @@ export async function GET(request: Request) {
     // taxa de rematrícula, sem seleccionar nem alterar turma/classe.
     const { data: matriculaDestino } = await supabase
       .from("matriculas")
-      .select("id, turma_id, status, ativo")
+      .select("id, turma_id, status, ativo, origem_transicao_matricula_id")
       .eq("escola_id", escolaId)
       .eq("aluno_id", aluno_id)
       .eq("ano_letivo", targetAnoLetivoAno)
@@ -365,17 +371,18 @@ export async function GET(request: Request) {
     if (debtError) throw debtError;
     // O bloqueio financeiro considera somente mensalidades vencidas da origem.
     // Valores futuros não impedem a confirmação da rematrícula.
-    const overdueDebt = summarizeOverdueRematriculaDebt(mensalidadesFinanceiras ?? []);
+    const overdueDebt = await resolveRematriculaDebtGate(supabase, escolaId, mensalidadesFinanceiras ?? [], operatingProfile);
     const mensalidadesEmAberto = overdueDebt.rows;
     const dividaTotal = overdueDebt.total;
 
     // ── Check service config ──────────────────────────────────────────────
-    const { data: service } = await supabase
+    const { data: service, error: serviceError } = freeRenewal ? { data: null, error: null } : await supabase
       .from("servicos_escola")
       .select("id, codigo, nome, valor_base, ativo")
       .eq("escola_id", escolaId)
       .eq("codigo", "SERV_REMATRICULA")
       .maybeSingle();
+    if (serviceError) throw serviceError;
 
     // A matrícula de origem nunca é uma turma de destino. Usá-la como
     // fallback fazia o estado do balcão apresentar a turma/classe antiga
@@ -388,7 +395,7 @@ export async function GET(request: Request) {
     const targetClasse = Array.isArray((targetTurma as any)?.classes)
       ? (targetTurma as any).classes[0]
       : (targetTurma as any)?.classes;
-    const targetPricing = await resolveValorConfirmacao(supabase, {
+    const targetPricing = freeRenewal ? { valor: 0, origem: "classe" as const } : await resolveValorConfirmacao(supabase, {
       escolaId,
       anoLetivo: targetAnoLetivoAno,
       cursoId: targetTurma?.curso_id,
@@ -450,13 +457,16 @@ export async function GET(request: Request) {
 
     // ── Check comprovante for granted pedido ──────────────────────────────
     let comprovanteData: { docId: string; publicId: string; printUrl: string } | null = null;
-    if (pedidoExistente?.status === "granted") {
+    const freeDestination = freeRenewal && !pedidoExistente && matriculaDestino?.ativo === true
+      && ["ativo", "ativa", "active"].includes(String(matriculaDestino.status ?? "").toLowerCase())
+      && matriculaDestino.origem_transicao_matricula_id === matriculaOrigem.id;
+    if (pedidoExistente?.status === "granted" || freeDestination) {
       const { data: comprovanteDoc } = await supabase
         .from("documentos_emitidos")
         .select("id, public_id")
         .eq("escola_id", escolaId)
         .eq("tipo", "comprovante_matricula")
-        .contains("dados_snapshot", { matricula_id: pedidoExistente.contexto?.matricula_destino_id ?? matricula_id })
+        .contains("dados_snapshot", { matricula_id: freeDestination ? matriculaDestino!.id : pedidoExistente?.contexto?.matricula_destino_id ?? matricula_id })
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
@@ -504,7 +514,9 @@ export async function GET(request: Request) {
     const pagamentoSemProgressao = pedidoExistente?.status === "granted" && !pedidoConcluido;
     // A document is never the primary next action while its destination is
     // still inactive. First activate the paid reservation, then issue papers.
-    if (pagamentoSemProgressao) {
+    if (freeDestination) {
+      status = comprovanteData ? "ALREADY_COMPLETED" : "DOCUMENT_PENDING";
+    } else if (pagamentoSemProgressao) {
       status = "RECONCILIATION_REQUIRED";
     } else if (historicoAcademicoPendente) {
       status = "ACADEMIC_HISTORY_PENDING";
@@ -540,7 +552,7 @@ export async function GET(request: Request) {
                   : "ACADEMIC_NOT_APPROVED";
     } else if (dividaTotal > 0) {
       status = "DEBT_BLOCKED";
-    } else if (!service || !service.ativo || (targetPricing.valor <= 0 && targetPricing.origem !== "classe")) {
+    } else if (!freeRenewal && (!service || !service.ativo || (targetPricing.valor <= 0 && targetPricing.origem !== "classe"))) {
       // Não mostrar CTA ativo se o wizard não puder abrir por falta do serviço.
       // Isenção explícita por classe (preço 0) continua permitida.
       status = "PRICE_NOT_CONFIGURED";
@@ -606,8 +618,10 @@ export async function GET(request: Request) {
       academic_timeline_ano_letivo_ano: academicTimelineAno,
       academic_permissions: { can_write_grades: gradePermissions.allowed === true },
       destino_matricula_id: matriculaDestino?.id ?? null,
-      service: service
-        ? {
+      recurring_tuition: capabilities.recurringTuition,
+      service: freeRenewal
+        ? { id: null, nome: "Rematrícula", valor_base: 0, pricing_origin: "classe" }
+        : service ? {
             id: service.id,
             nome: service.nome,
             valor_base: targetPricing.valor,

@@ -231,7 +231,7 @@ test("confirm current enrollment only resumes settled, issued, linked and academ
   assert.match(route, /origem_transicao_matricula_id/);
   assert.match(route, /status", "settled"/);
   assert.match(route, /servico_codigo", "SERV_REMATRICULA"/);
-  assert.match(route, /summarizeOverdueRematriculaDebt/);
+  assert.match(route, /await resolveRematriculaDebtGate\(db, escolaId, originMonthly/);
   assert.match(route, /recibo_doc_id/);
   assert.match(route, /receiptPaymentId = snapshot\.pagamento_id/);
   assert.match(route, /receiptIntentId = snapshot\.pagamento_intent_id/);

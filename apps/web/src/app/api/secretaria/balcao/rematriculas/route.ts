@@ -18,7 +18,9 @@ import { normalizeAnoLetivo } from "@/lib/financeiro/tabela-preco";
 import { resolveValorConfirmacao } from "@/lib/financeiro/resolve-confirmacao";
 import { classifyRematriculaAcademicEligibility } from "@/lib/rematricula/eligibility";
 import { isPreschoolPrimaryBridge, isPrimarySecondaryBridge } from "@/lib/rematricula/primary-secondary-bridge";
-import { summarizeOverdueRematriculaDebt } from "@/lib/rematricula/debt";
+import { resolveRematriculaDebtGate } from "@/lib/rematricula/debt-gate";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
+import { deriveSchoolFinanceCapabilities } from "@/lib/school-profile/finance-capabilities";
 import { isSourceYearStillInEarlyTrimester } from "@/lib/rematricula/raa-balcao-early-trimester";
 
 export const dynamic = "force-dynamic";
@@ -185,7 +187,16 @@ export async function POST(request: Request) {
     if (!body.destino_turma_id) {
       return NextResponse.json({ ok: false, error: "Seleccione a turma destino antes de concluir.", code: "REMATRICULA_DESTINATION_REQUIRED" }, { status: 400 });
     }
-    if (!body.metodo) {
+    const operatingProfile = await resolveSchoolOperatingProfile(supabase as any, escolaId, { bypassCache: true });
+    if (operatingProfile.missing) return NextResponse.json({ ok: false, error: "Defina o perfil da escola antes de continuar.", code: "SCHOOL_PROFILE_REQUIRED" }, { status: 409 });
+    const capabilities = deriveSchoolFinanceCapabilities(operatingProfile);
+    const freeRenewal = !capabilities.emoluments;
+    const hasMonthlyItems = body.mensalidades_competencias.length > 0 || body.itens?.some(item => item.tipo === "mensalidade");
+    const hasPaymentInput = body.metodo || body.reference || body.evidence_url || body.gateway_ref || body.itens?.length || body.mensalidades_competencias.length;
+    if ((freeRenewal && hasPaymentInput) || (!capabilities.recurringTuition && hasMonthlyItems)) {
+      return NextResponse.json({ ok: false, error: "A operação não admite essas cobranças. Actualize o atendimento.", code: "FINANCE_MODEL_NOT_SUPPORTED" }, { status: 409 });
+    }
+    if (!freeRenewal && !body.metodo) {
       return NextResponse.json({ ok: false, error: "Seleccione o método de pagamento.", code: "PAYMENT_METHOD_REQUIRED" }, { status: 400 });
     }
 
@@ -472,6 +483,40 @@ export async function POST(request: Request) {
     }
     if (["arquivado","inativo","cancelado"].includes(String(turmaDestino?.status_validacao ?? "").toLowerCase())) {
       return NextResponse.json({ok:false,error:"Escolha uma turma ativa no ano de destino.",code:"REMATRICULA_DESTINATION_INACTIVE"}, {status:409});
+    }
+
+    // The existing RPC remains the single academic writer. Null payment order is
+    // accepted only by the database when the current school profile forbids fees.
+    if (freeRenewal) {
+      if (reclassificacao) {
+        return NextResponse.json({ ok: false, code: "REMATRICULA_RECLASSIFICATION_REQUIRED",
+          error: "Conclua a mudança de ciclo nas operações académicas, sem cobrança." }, { status: 409 });
+      }
+      const { data: finalizacao, error: finalizacaoError } = await (supabase as any).rpc("finalizar_rematricula_balcao", {
+        p_escola_id: escolaId, p_aluno_id: body.aluno_id, p_matricula_origem_id: origemMatriculaId,
+        p_ano_letivo_id: academicContext.anoLetivoId, p_destino_turma_id: body.destino_turma_id, p_pedido_id: null,
+      });
+      if (finalizacaoError || !finalizacao?.ok || !finalizacao.matricula_id) {
+        return NextResponse.json({ ok: false, error: finalizacaoError?.message ?? "Não foi possível concluir a rematrícula.", code: "REMATRICULA_FREE_NOT_COMPLETED" }, { status: 409 });
+      }
+      const matriculaDestinoId = String(finalizacao.matricula_id);
+      const rematricula = { matricula_id: matriculaDestinoId, ano_letivo_id: academicContext.anoLetivoId, turma_id: body.destino_turma_id };
+      const historico = await registrarHistoricoOrigem(supabase as any, {
+        escolaId, matriculaOrigemId: origemMatriculaId,
+        conditional: academicEligibility.mode === "conditional",
+        disciplinaIdsPendentes: academicEligibility.disciplinaIdsPendentes,
+        resultadoEsperado: academicEligibility.mode === "repeat" ? "reprovado" : "aprovado",
+      });
+      if (!historico.ok) return NextResponse.json({ ok: false, status: "pending", code: "ACADEMIC_HISTORY_PENDING",
+        error: "A matrícula foi confirmada. Falta concluir o histórico académico.", rematricula }, { status: 202 });
+      const comprovante = await emitirComprovanteMatricula({
+        supabase, escolaId, matriculaId: matriculaDestinoId,
+        dataHoraEfetivacao: new Date().toISOString(), tipoOperacao: "rematricula", itensPagos: [],
+        createdBy: user.id, audit: { portal: "secretaria", acao: "REMATRICULA_COMPROVANTE_EMITIDO" },
+      });
+      if (!comprovante.ok) return NextResponse.json({ ok: false, status: "pending", code: "DOCUMENT_PENDING",
+        error: "Matrícula confirmada. Tente novamente para emitir o comprovativo.", rematricula, comprovante }, { status: 202 });
+      return NextResponse.json({ ok: true, rematricula, pagamento: null, recibo: null, comprovante });
     }
 
     const { data: service, error: serviceError } = await (supabase as any)
@@ -886,7 +931,7 @@ export async function POST(request: Request) {
 
     // O gate financeiro bloqueia apenas dívida vencida da matrícula de origem.
     // Cobranças futuras podem coexistir com a rematrícula sem virar inadimplência.
-    const overdueDebt = summarizeOverdueRematriculaDebt(mensalidadesOrigem ?? []);
+    const overdueDebt = await resolveRematriculaDebtGate(supabase, escolaId, mensalidadesOrigem ?? [], operatingProfile);
     const mensalidadesPendentes = overdueDebt.rows;
     if (mensalidadesPendentes.length > 0) {
       const total = overdueDebt.total;
@@ -969,7 +1014,7 @@ export async function POST(request: Request) {
         ano_letivo_id: academicContext.anoLetivoId,
         pedido_id: pedido.id,
         origem: "rematricula_balcao",
-        metodo_pagamento: body.metodo,
+        metodo_pagamento: body.metodo!,
         detalhes: {
           referencia: body.reference ?? null,
           evidencia_url: body.evidence_url ?? null,

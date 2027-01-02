@@ -373,9 +373,16 @@ function CriarEscolaForm() {
                 <div className="flex flex-col md:flex-row gap-3">
                   <Button
                     className="flex-1 bg-emerald text-white rounded-xl font-bold py-6 shadow-sm "
+                    onClick={() => navigate(`/super-admin/configuracoes?section=academico&schoolId=${creationResult.escolaId}`)}
+                  >
+                    Definir perfil da escola <ArrowRight size={18} className="ml-2" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="flex-1 border-border rounded-xl font-bold text-muted-foreground py-6"
                     onClick={() => navigate(`/super-admin/escolas/${creationResult.escolaId}`)}
                   >
-                    Abrir ficha da escola <ArrowRight size={18} className="ml-2" />
+                    Abrir ficha da escola
                   </Button>
                   <Button
                     variant="outline"

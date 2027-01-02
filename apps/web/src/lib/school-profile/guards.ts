@@ -1,5 +1,5 @@
 import type { SchoolOperatingProfile } from "./types";
-import { canUseFinanceChargeMessages, canUseFinancialSuspension, canUseRecurringTuition } from "./finance-capabilities";
+import { canUseEmoluments, canUseFinanceChargeMessages, canUseFinancialSuspension, canUseRecurringTuition } from "./finance-capabilities";
 
 export const FINANCE_MODEL_NOT_SUPPORTED = "FINANCE_MODEL_NOT_SUPPORTED" as const;
 
@@ -14,11 +14,15 @@ export type FinanceGuardResult = { ok: true } | FinanceGuardFailure;
 const unsupportedFinanceOperation = (): FinanceGuardFailure => ({
   ok: false,
   code: FINANCE_MODEL_NOT_SUPPORTED,
-  error: "Esta operação não está disponível para o modelo financeiro desta escola.",
+  error: "Esta cobrança não está disponível nesta escola.",
 });
 
 export function requireRecurringTuition(profile: SchoolOperatingProfile): FinanceGuardResult {
   return canUseRecurringTuition(profile) ? { ok: true } : unsupportedFinanceOperation();
+}
+
+export function requireEmoluments(profile: SchoolOperatingProfile): FinanceGuardResult {
+  return canUseEmoluments(profile) ? { ok: true } : unsupportedFinanceOperation();
 }
 
 export function requireFinancialSuspension(profile: SchoolOperatingProfile): FinanceGuardResult {

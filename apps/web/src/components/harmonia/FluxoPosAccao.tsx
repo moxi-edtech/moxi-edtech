@@ -64,9 +64,10 @@ interface FluxoPosAccaoProps {
   contexto: ContextoAcao;
   onEscolher: (passo: Passo, contexto: ContextoAcao) => void;
   onDismiss: () => void;
+  ocultar?: string[];
 }
 
-export default function FluxoPosAccao({ acaoId, contexto, onEscolher, onDismiss }: FluxoPosAccaoProps) {
+export default function FluxoPosAccao({ acaoId, contexto, onEscolher, onDismiss, ocultar = [] }: FluxoPosAccaoProps) {
   const [visivel, setVisivel] = useState(false);
   const config = PROXIMOS_PASSOS[acaoId];
 
@@ -115,7 +116,7 @@ export default function FluxoPosAccao({ acaoId, contexto, onEscolher, onDismiss 
         <div className="space-y-3 p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">O que fazer a seguir?</p>
           <div className="space-y-2">
-            {config.passos.map((passo, index) => (
+            {config.passos.filter((passo) => !ocultar.includes(passo.id)).map((passo, index) => (
               <PassoCard key={passo.id} passo={passo} onEscolher={handleEscolher} index={index} />
             ))}
           </div>
