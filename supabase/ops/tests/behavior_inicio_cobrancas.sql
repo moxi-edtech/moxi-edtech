@@ -12,7 +12,7 @@ DO $$ DECLARE r jsonb; erro text; e uuid:='20000000-0000-4000-8000-000000000001'
  ASSERT (r->>'deixam')::int=25 AND (r->>'deixam_valor')::numeric=215000 AND (r->>'voltam')::int=0 AND (r->>'mantidas')::int=0,r::text;
  ASSERT NOT EXISTS(SELECT 1 FROM public.financeiro_inicio_cobranca);
  -- Meses inválidos.
- FOREACH erro IN ARRAY ARRAY['2026-08-01','2027-09-01','2027-02-15','infinity'] LOOP
+ FOREACH erro IN ARRAY ARRAY['2026-08-01','2027-09-01','2027-02-15','-infinity'] LOOP
   BEGIN PERFORM public.financeiro_inicio_cobranca(e,erro::date,true); RAISE 'aceitou %',erro; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  END LOOP;
  BEGIN PERFORM public.financeiro_inicio_cobranca(e,NULL,true); RAISE 'aceitou vazio'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;

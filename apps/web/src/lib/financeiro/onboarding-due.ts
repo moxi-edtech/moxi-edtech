@@ -255,6 +255,8 @@ export interface OnboardingFinancePayload {
     /** Regras existentes observadas pela UI, para protecção concorrente. */
     rules: { id: string; updated_at: string | null }[];
   };
+  /** AAAA-MM ou `por-comecar`. Ausente quando a escola já o definiu no Financeiro. */
+  inicio?: string;
 }
 
 /**
@@ -282,6 +284,7 @@ export function buildOnboardingFinancePayload(input: {
   selection: OnboardingDueSelection;
   expectedCommonDay: number | null;
   expectedRules: readonly { id: string; updated_at: string | null }[];
+  inicio?: string | null;
 }): OnboardingFinancePayload {
   const problems = dueSelectionProblems(input.scopes, input.selection);
   if (problems.length > 0) throw new Error(problems[0].message);
@@ -313,6 +316,7 @@ export function buildOnboardingFinancePayload(input: {
       common_day: input.expectedCommonDay,
       rules: input.expectedRules.map((rule) => ({ ...rule })),
     },
+    ...(input.inicio ? { inicio: input.inicio } : {}),
   };
 }
 

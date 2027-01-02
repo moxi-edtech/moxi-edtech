@@ -2,11 +2,12 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Settings2, Building2, MessageSquare, ReceiptText, GraduationCap, CreditCard, Sparkles, Globe2, Mail } from "lucide-react";
+import { Building2, MessageSquare, ReceiptText, GraduationCap, CreditCard, Sparkles, Globe2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import AuditPageView from "@/components/audit/AuditPageView";
 import { SettingsGuardContext } from "@/components/super-admin/workspace-navigation";
+import { SchoolPicker, type School } from "@/components/super-admin/settings/SchoolPicker";
 import { ConnectProvisioning } from "@/components/super-admin/ConnectProvisioning";
 import { ConnectAutomationPolicy } from "@/components/super-admin/ConnectAutomationPolicy";
 import { FiscalProviderAdminTab } from "@/components/super-admin/health/FiscalProviderAdminTab";
@@ -30,7 +31,6 @@ const sections = [
   {id:"comercial",name:"Comunicação e dados comerciais",icon:Globe2,scope:"global"},
 ] as const;
 type Section = typeof sections[number]["id"];
-type School = { id: string; nome: string | null };
 const initialSection = (value:string|null):Section => sections.find(s=>s.id===value)?.id ?? "recursos";
 
 type Guard = "busy" | "dirty";
@@ -77,21 +77,17 @@ function summarize(entries: GuardEntry[], prefix = ""): Guard | null {
   return values.includes("busy") ? "busy" : values.includes("dirty") ? "dirty" : null;
 }
 
+const LAST_SCHOOL = "klasse:configuracoes:escola";
+const scopeOf = (section: Section) => sections.find(item => item.id === section)!.scope;
+
 export default function SettingsPage() {
   const params = useSearchParams();
   const [section, setSection] = useState<Section>(() => initialSection(params?.get("section") ?? null));
-  const [school, setSchool] = useState(() => params?.get("schoolId") ?? "");
-  const [schools, setSchools] = useState<School[]>([]);
+  const [school, setSchool] = useState(() => scopeOf(section) === "global" ? "" : params?.get("schoolId") ?? "");
   const [selectedSchool, setSelectedSchool] = useState<School | null>(null);
-  const [searchDraft, setSearchDraft] = useState("");
-  const [query, setQuery] = useState("");
-  const [offset, setOffset] = useState(0);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
-  const [resolved, setResolved] = useState(false);
   const [schoolError, setSchoolError] = useState("");
-  const [listing, setListing] = useState(false);
-  const [listError, setListError] = useState("");
-  const [listRevision, setListRevision] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [ready, setReady] = useState(false);
   const [visited, setVisited] = useState<PanelKey[]>(() => [panelKey(section, school)]);
   const guards = useRef(new Map<string, Guard>());
   const [guardEntries, setGuardEntries] = useState<GuardEntry[]>([]);
@@ -101,43 +97,25 @@ export default function SettingsPage() {
     if (state) guards.current.set(key, state); else guards.current.delete(key);
     setGuardEntries([...guards.current.entries()]);
   }, []);
-  const [nextSchool, setNextSchool] = useState<string | null>(null);
-  const scope = sections.find(item => item.id === section)!.scope;
+  const [nextSchool, setNextSchool] = useState<{ target: School | null } | null>(null);
   const currentPanel = panelKey(section, school);
-  const schoolGuard = summarize(guardEntries, `school:${school}:`);
+  const general = currentPanel.startsWith("global:");
+  const schoolGuard = school ? summarize(guardEntries, `school:${school}:`) : null;
+  const globalGuard = summarize(guardEntries, "global:");
   const guardState = summarize(guardEntries);
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      const value = searchDraft.trim();
-      if (value !== query) { setQuery(value); setOffset(0); }
-    }, 250);
-    return () => window.clearTimeout(timeout);
-  }, [searchDraft, query]);
+  const validSchool = !!school && selectedSchool?.id === school;
 
+  // Opened from the menu: continue with the school last configured in this tab.
   useEffect(() => {
-    const controller = new AbortController(); setListing(true); setListError("");
-    if (offset === 0) setNextOffset(null);
-    void (async () => { try {
-      const params = new URLSearchParams({mode:"settings-target",q:query,offset:String(offset)});
-      const res = await fetch(`/api/super-admin/escolas/list?${params}`, { cache: "no-store", signal: controller.signal });
-      const result = await res.json();
-      if (!res.ok || !result.ok || !Array.isArray(result.items)) throw new Error("Não foi possível carregar as escolas.");
-      if (!controller.signal.aborted) {
-        const incoming: School[] = result.items;
-        setSchools(previous => offset === 0 ? incoming : [...new Map<string,School>([...previous,...incoming].map(item=>[item.id,item])).values()]);
-        setNextOffset(typeof result.nextOffset === "number" && result.nextOffset > offset ? result.nextOffset : null);
-      }
-    } catch (e) { if (!controller.signal.aborted) setListError(e instanceof Error ? e.message : "Escolas indisponíveis."); }
-    finally { if (!controller.signal.aborted) { setListing(false); setResolved(true); } } })();
-    return () => controller.abort();
-  }, [query, offset, listRevision]);
+    const last = window.sessionStorage.getItem(LAST_SCHOOL);
+    if (last && !params?.get("section") && !params?.get("schoolId")) show("recursos", last);
+    setReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on arrival
+  }, []);
 
-  // A deep link may refer to a school outside the current search result.
-  // Keep the resolved school independent from the paginated options.
-  const listedSchool = schools.find(item => item.id === school);
-  const hasSelection = selectedSchool?.id === school || !!listedSchool;
+  // A link only carries the identifier; a school picked from the list is already known.
   useEffect(() => {
-    if (!school || hasSelection || !resolved) return;
+    if (!school || validSchool) return;
     const controller = new AbortController();
     setSchoolError("");
     void (async () => {try {
@@ -146,13 +124,12 @@ export default function SettingsPage() {
       const result=await res.json();
       if(!res.ok||!result.ok||result.item?.id!==school)throw new Error("Escola indisponível.");
       if(!controller.signal.aborted)setSelectedSchool(result.item);
-    } catch(e) {if(!controller.signal.aborted)setSchoolError(e instanceof Error?e.message:"Escola indisponível.");}})();
+    } catch {if(!controller.signal.aborted){window.sessionStorage.removeItem(LAST_SCHOOL);setSchoolError("Escola indisponível.");}}})();
     return()=>controller.abort();
-  }, [school, hasSelection, resolved, listRevision]);
-
-  useEffect(() => {
-    if (listedSchool && selectedSchool?.id !== listedSchool.id) setSelectedSchool(listedSchool);
-  }, [listedSchool, selectedSchool?.id]);
+  }, [school, validSchool, attempt]);
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => { nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [section, general]);
+  useEffect(() => { if (validSchool) window.sessionStorage.setItem(LAST_SCHOOL, school); }, [school, validSchool]);
   useEffect(() => {
     if (!guardState) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
@@ -160,78 +137,57 @@ export default function SettingsPage() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [guardState]);
 
-  function writeLocation(targetSection: Section, targetSchool: string) {
+  function show(targetSection: Section, targetSchool: string) {
+    setNextSchool(null);
+    setSection(targetSection);
+    setSchool(targetSchool);
+    const key = panelKey(targetSection, targetSchool);
+    // An explicit school change replaces old school-scoped panels only.
+    // Global settings remain mounted and never inherit another school's draft.
+    if (targetSchool !== school) setVisited(previous => [...new Set([...previous.filter(item => item.startsWith("global:")), key])]);
+    else setVisited(previous => previous.includes(key) ? previous : [...previous, key]);
     const url = new URL(window.location.href);
     url.searchParams.set("section", targetSection);
     if (targetSchool) url.searchParams.set("schoolId", targetSchool); else url.searchParams.delete("schoolId");
     window.history.replaceState(window.history.state, "", url);
   }
-  function visit(target: Section) {
-    if (target === section) return;
-    setNextSchool(null);
-    setSection(target);
-    const key = panelKey(target, school);
-    setVisited(previous => previous.includes(key) ? previous : [...previous, key]);
-    writeLocation(target, school);
+  function applySchool(target: School | null) {
+    setSchoolError("");
+    setSelectedSchool(target);
+    const scope = scopeOf(section);
+    // Keep the open area when it exists on the other side.
+    show(target ? (scope === "global" ? "recursos" : section) : (scope === "school" ? "planos" : section), target?.id ?? "");
   }
-  function applySchool(target: string) {
-    if (target === school) return;
-    // An explicit school change replaces old school-scoped panels only.
-    // Global settings remain mounted and never inherit another school's draft.
-    setNextSchool(null);
-    setSchool(target);setSchoolError("");setSelectedSchool(schools.find(item=>item.id===target)??(selectedSchool?.id===target?selectedSchool:null));
-    setVisited(previous => [...new Set([...previous.filter(key => key.startsWith("global:")), panelKey(section, target)])]);
-    writeLocation(section, target);
-  }
-  function chooseSchool(target: string) {
-    if (target === school) return;
-    const current = summarize([...guards.current.entries()], `school:${school}:`);
+  function chooseSchool(target: School | null) {
+    if ((target?.id ?? "") === school && (target || general)) return;
+    const current = school ? summarize([...guards.current.entries()], `school:${school}:`) : null;
     if (current === "busy") return;
-    if (current === "dirty") { setNextSchool(target); return; }
+    if (current === "dirty") { setNextSchool({ target }); return; }
     applySchool(target);
   }
-  const validSchool = !!school && hasSelection;
-  const options = selectedSchool?.id === school && !listedSchool ? [selectedSchool,...schools] : schools;
-  const needsSchool = currentPanel.startsWith("school:");
+  const areas = sections.filter(({ scope }) => scope === "both" || scope === (general ? "global" : "school"));
+  const pickerLabel = general ? "Todo o KLASSE" : validSchool ? selectedSchool?.nome || school : school ? "A abrir escola…" : "Escolher escola";
   return <div data-testid="super-admin-settings" className="min-w-0 space-y-5">
     <AuditPageView portal="super_admin" acao="PAGE_VIEW" entity="central_configuracoes" />
-    <DashboardHeader title="Configurações" description="Gerir os serviços e recursos do KLASSE num só lugar." />
-    <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
-      <nav aria-label="Áreas de configuração" className="grid grid-cols-2 gap-1 self-start rounded-xl border border-border bg-card p-2 lg:grid-cols-1">
-        {sections.map(({id,name,icon:Icon})=>{
-          const state = summarize(guardEntries, guardPrefix(panelKey(id, school), school));
-          return <button key={id} type="button" aria-label={name} aria-current={section===id?"page":undefined} onClick={()=>visit(id)} className={`flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${section===id?"bg-klasse-green/10 font-semibold text-klasse-green":"text-foreground hover:bg-muted"}`}><Icon className="size-4 shrink-0"/><span className="min-w-0">{name}{state&&<span className="block text-xs font-normal text-muted-foreground">{state==="busy"?"Operação pendente":"Por guardar"}</span>}</span></button>;
-        })}
-      </nav>
-      <div className="min-w-0 space-y-4">
-        <div className="rounded-xl border border-border bg-card p-4 space-y-2">
-          <div className="flex items-center gap-2 text-sm font-semibold"><Settings2 className="size-4 text-klasse-green"/>{sections.find(item=>item.id===section)?.name}</div>
-          {scope==="global"?<p className="text-sm text-muted-foreground">Configuração global do KLASSE</p>:<>
-            <label className="block text-sm font-medium" htmlFor="settings-school-search">Pesquisar escolas</label>
-            <input id="settings-school-search" type="search" maxLength={120} value={searchDraft} onChange={e=>setSearchDraft(e.target.value)} placeholder="Nome da escola" className="w-full min-h-10 rounded-xl border border-input bg-background px-3 text-sm" />
-            <label className="block text-sm font-medium" htmlFor="settings-school">Escola</label>
-            <select id="settings-school" className="w-full min-h-11 rounded-xl border border-input bg-background px-3 text-sm" disabled={(!resolved&&listing)||schoolGuard==="busy"} value={validSchool?school:""} onChange={e=>chooseSchool(e.target.value)}>
-              <option value="">{scope==="both"?"Padrão global":"Seleccionar escola"}</option>
-              {options.map(item=><option key={item.id} value={item.id}>{item.nome || item.id}</option>)}
-            </select>
-            {listing&&<p role="status" className="text-sm text-muted-foreground">A carregar escolas…</p>}
-            {nextOffset!==null&&!listing&&<Button variant="outline" size="sm" onClick={()=>setOffset(nextOffset)}>Mais escolas</Button>}
-            {schoolError&&<p role="alert" className="text-sm text-destructive">{schoolError} <button type="button" className="underline" onClick={()=>setListRevision(v=>v+1)}>Tentar novamente</button></p>}
-            {schoolGuard==="busy"&&<p role="status" className="text-sm text-muted-foreground">Conclua a operação pendente antes de mudar de escola.</p>}
-            {listError&&<p role="alert" className="text-sm text-destructive">{listError} <button type="button" className="underline" onClick={()=>setListRevision(v=>v+1)}>Tentar novamente</button></p>}
-          </>}
-        </div>
-        {nextSchool!==null&&<div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 text-sm" role="alert">
-          Existem alterações por guardar.
-          <Button variant="outline" onClick={()=>setNextSchool(null)}>Continuar a editar</Button>
-          <Button disabled={schoolGuard==="busy"} onClick={()=>{if(summarize([...guards.current.entries()],`school:${school}:`)!=="busy")applySchool(nextSchool);}}>Descartar e continuar</Button>
-        </div>}
-        {needsSchool&&!validSchool&&!schoolError&&!listError&&!listing&&<p className="text-sm text-muted-foreground">Seleccione a escola para configurar este serviço.</p>}
-        {visited.filter(key=>key.startsWith("global:")||validSchool).map(key=>{
-          const panelSchool=key.startsWith("school:")?school:"";
-          return <RetainedSettingsPanel key={guardPrefix(key,panelSchool)} panel={key} school={panelSchool} visible={key===currentPanel} onGuard={setGuard}/>;
-        })}
-      </div>
-    </div>
+    <DashboardHeader title="Configurações" actions={
+      <SchoolPicker value={school} label={pickerLabel} platformLabel="Todo o KLASSE" platformNote={!general && globalGuard ? (globalGuard === "busy" ? "Operação pendente" : "Por guardar") : undefined}
+        pending={!general && !school} disabled={schoolGuard === "busy"} autoOpen={ready && !general && !school} onSelect={chooseSchool} />} />
+    <nav ref={nav} aria-label="Áreas de configuração" className="flex min-w-0 gap-1 overflow-x-auto border-b border-border">
+      {areas.map(({id,name,icon:Icon})=>{
+        const state = summarize(guardEntries, guardPrefix(panelKey(id, school), school));
+        return <button key={id} type="button" aria-label={name} aria-current={section===id?"page":undefined} onClick={()=>{if(id!==section)show(id,school);}} className={`inline-flex min-h-12 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${section===id?"border-klasse-gold text-klasse-green":"border-transparent text-muted-foreground hover:text-foreground"}`}><Icon aria-hidden="true" className="size-4 shrink-0"/>{name}{state&&<span title={state==="busy"?"Operação pendente":"Por guardar"} className="size-2 rounded-full bg-klasse-gold"/>}</button>;
+      })}
+    </nav>
+    {nextSchool&&<div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 text-sm" role="alert">
+      Existem alterações por guardar.
+      <Button variant="outline" onClick={()=>setNextSchool(null)}>Continuar a editar</Button>
+      <Button tone="gold" disabled={schoolGuard==="busy"} onClick={()=>{if(summarize([...guards.current.entries()],`school:${school}:`)!=="busy")applySchool(nextSchool.target);}}>Descartar e continuar</Button>
+    </div>}
+    {schoolError&&<p role="alert" className="text-sm text-destructive">{schoolError} <button type="button" className="underline" onClick={()=>setAttempt(v=>v+1)}>Tentar novamente</button></p>}
+    {!general&&!school&&<p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Escolha uma escola para configurar.</p>}
+    {visited.filter(key=>key.startsWith("global:")||validSchool).map(key=>{
+      const panelSchool=key.startsWith("school:")?school:"";
+      return <RetainedSettingsPanel key={guardPrefix(key,panelSchool)} panel={key} school={panelSchool} visible={key===currentPanel} onGuard={setGuard}/>;
+    })}
   </div>;
 }

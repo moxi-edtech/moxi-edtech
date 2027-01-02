@@ -45,7 +45,7 @@ test("super-admin school settings retain privileged change workflow and explicit
   assert.match(content, /id="escola-plano" value=\{plano\}/);
   assert.match(content, /focus:ring-klasse-gold\/20/);
   assert.match(content, /method: 'POST'/);
-  assert.match(content, /JSON.stringify\(\{ updates \}\)/);
+  assert.match(content, /JSON.stringify\(\{ updates: change \}\)/);
   assert.match(content, /disabled=\{saving\}/);
   assert.match(content, /tone="gold"/);
 });

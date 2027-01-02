@@ -4,8 +4,11 @@ import { test } from "node:test";
 const read = name=>readFileSync(new URL("../../src/"+name,import.meta.url),"utf8");
 test("one central school selector feeds actual existing configuration forms",()=>{
  const page=read("app/super-admin/configuracoes/page.tsx");
- assert.equal((page.match(/id="settings-school"/g)||[]).length,1);
- assert.equal((page.match(/fetch\(`\/api\/super-admin\/escolas\/list\?/g)||[]).length,2);
+ const picker=read("components/super-admin/settings/SchoolPicker.tsx");
+ assert.equal((page.match(/<SchoolPicker\b/g)||[]).length,1);
+ assert.doesNotMatch(page,/<select|type="search"|lg:grid-cols-\[/);
+ assert.match(picker,/role="combobox"/);
+ assert.match(picker,/if \(!open \|\| loaded\) return/);
  for(const component of ["SchoolPlanSettings","SchoolOperatingProfileSettings","AcademicYearReleaseSettings","ConnectProvisioning","ConnectAutomationPolicy","SchoolWhatsAppTransportSettings","FiscalProviderAdminTab","FiscalModuleTab","SchoolAiSettings","PlanosComerciaisClient","CommercialSettingsPanel"])assert.match(page,new RegExp("<"+component+"\\b"));
  assert.match(page,/SettingsGuardContext.Provider/);
  for(const component of ["ConnectProvisioning","ConnectAutomationPolicy","health/FiscalProviderAdminTab","health/FiscalModuleTab"]) {
@@ -32,7 +35,8 @@ test("old operational views no longer render competing settings forms",()=>{
 });
 test("portal and plan use existing writer independently; fiscal remains gated",()=>{
  const form=read("components/super-admin/EscolaSettingsClient.tsx");
- assert.match(form,/kind === "plan" \? \{ plano \} : \{ aluno_portal_enabled: alunoPortalEnabled \}/);
+ assert.match(form,/save\(\{ plano \}\)/);
+ assert.match(form,/save\(\{ aluno_portal_enabled: e\.target\.checked \}\)/);
  assert.match(form,/method: 'POST'/);
  assert.match(read("app/api/super-admin/fiscal/central/route.ts"),/FISCAL_ADMIN_SANDBOX!=="1"/);
  assert.match(read("app/super-admin/layout.tsx"),/<RequireSuperAdmin>/);
@@ -66,7 +70,8 @@ test("bounded school search and direct resolution are independent of the first p
  assert.match(route,/items\.slice\(0, pageSize\)/);
  const page=read("app/super-admin/configuracoes/page.tsx");
  assert.match(page,/schoolId:school/);
- assert.match(page,/selectedSchool\?\.id === school \|\| !!listedSchool/);
+ assert.match(page,/validSchool = !!school && selectedSchool\?\.id === school/);
+ assert.match(route,/filter\('nome', 'imatch', schoolNamePattern\(term\)\)/);
 });
 
 test("first institutional profile is intentional; a failed read is not an empty profile",()=>{

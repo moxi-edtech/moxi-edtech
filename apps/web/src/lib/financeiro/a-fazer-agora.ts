@@ -20,7 +20,7 @@ type Leituras = {
   porValidar: number | null;
   porConciliar: number | null;
   divida: { total: number; alunos: number } | null;
-  /** A escola tem propinas em atraso, mas nunca recebeu nenhuma nem disse quando começa a cobrar. */
+  /** A escola nunca recebeu propinas e ainda não começou a cobrar, ou tem atrasos sem ter dito quando começa. */
   inicioPorDefinir?: boolean;
 };
 

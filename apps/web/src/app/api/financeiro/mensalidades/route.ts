@@ -57,7 +57,8 @@ export async function GET(request: Request) {
         data_pagamento_efetiva,
         metodo_pagamento
       `)
-      .eq('escola_id', escolaId);
+      .eq('escola_id', escolaId)
+      .eq('antes_do_inicio', false);
     query = query.eq('ano_letivo', String(academicYear));
 
     if (alunoId) {

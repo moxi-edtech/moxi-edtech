@@ -1,7 +1,7 @@
 # POP-P2-02 - Taxas e propinas (Admin)
 
-Versao: 1.3.0
-Data: 2027-01-01
+Versao: 1.7.0
+Data: 2027-01-02
 Modulo: Admin da Escola
 Perfil principal: admin_escola
 Tempo medio alvo: 20-40 minutos
@@ -58,6 +58,15 @@ Definir propinas, matrículas, rematrículas e vencimentos, e gerir os serviços
 4. Marcar `Sem propina no ano` para encontrar classes sem preço.
 5. Em cada classe, conferir se o preço é `Preço próprio` ou `Herdado no ano`. O preço da classe vale mais do que o do curso ou da escola.
 
+## 6.1 Quando a escola começa a cobrar
+1. Abrir **Calendário** e clicar em **Início das cobranças**. Antes da primeira propina recebida, a dashboard do Financeiro também mostra **Definir**.
+2. Se a escola ainda não cobra, escolher `Ainda não começou` e clicar em **Guardar**. Nenhum aluno fica com propinas a cobrar, nem quem se matricular depois.
+3. Para começar, escolher o mês, conferir o que muda e clicar em **Guardar**. As propinas desse mês em diante aparecem para todos os alunos, com o preço e o vencimento actuais.
+4. Para mudar o dia de vencimento, escolher o dia em **Vencem no**. As propinas por pagar que ainda não venceram passam para esse dia; as vencidas ficam como estão.
+5. Nas escolas com classes de exame, escolher até que mês elas pagam em **Último mês das classes de exame**. As propinas depois desse mês deixam de se cobrar; as que já têm pagamento ficam como estão. Se voltar atrás, reaparecem.
+
+Depois de receber a primeira propina, `Ainda não começou` deixa de aparecer.
+
 ## 7. Procedimento C - Serviços e documentos
 
 1. Abrir **Serviços e documentos**.
@@ -72,9 +81,11 @@ Definir propinas, matrículas, rematrículas e vencimentos, e gerir os serviços
 ## 7.1 Receber uma propina, toda ou em parte
 1. Em **Cobranças**, clicar em **Receber** na linha do aluno.
 2. Escolher os meses e escrever o valor recebido. O dinheiro paga primeiro o mês mais antigo.
-3. Se o valor for menor, a janela mostra `Fica a dever`. Se for maior, mostra `Troco`.
+3. Se o valor for maior, a janela mostra `Troco`. Um valor menor só se confirma quando a escola recebe em partes: nesse caso mostra `Fica a dever`.
 4. Clicar em **Confirmar** e entregar o recibo. Cada pagamento tem o seu recibo.
 5. Para receber o resto, repetir. O mês seguinte só se recebe depois deste estar pago.
+
+Receber em partes vem desligado. Liga-se em **Taxas e propinas > Descontos e atrasos**, com `Receber propinas em partes`.
 
 ## 8. Resultado esperado
 

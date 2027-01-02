@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { supabaseServer } from '@/lib/supabaseServer'
 import { parsePlanTier, type PlanTier } from '@/config/plans'
 import { applyKf2ListInvariants } from '@/lib/kf2'
+import { schoolNamePattern } from '@/lib/super-admin/school-name-pattern'
 import { isSuperAdminRole } from '@/lib/auth/requireSuperAdminAccess'
 
 type EscolaItem = {
@@ -74,8 +75,7 @@ export async function GET(request: Request) {
         return response({ ok: false, error: 'Pesquisa inválida.' }, 400)
       }
       const pageSize = 25
-      const escaped = term.replace(/[\\%_]/g, '\\$&')
-      const filtered = term ? base.ilike('nome', `%${escaped}%`) : base
+      const filtered = term ? base.filter('nome', 'imatch', schoolNamePattern(term)) : base
       const page = applyKf2ListInvariants(filtered, {
         limit: pageSize + 1, offset, order: [{ column: 'nome', ascending: true }, { column: 'id', ascending: true }]
       })

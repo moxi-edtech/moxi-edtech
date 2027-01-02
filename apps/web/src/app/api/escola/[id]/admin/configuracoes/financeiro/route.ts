@@ -14,6 +14,7 @@ const payloadSchema = z.object({
   multa_atraso_percent: z.number().min(0).max(100),
   juros_diarios_percent: z.number().min(0).max(100),
   bloquear_inadimplentes: z.boolean().optional(),
+  aceita_pagamento_parcial: z.boolean().optional(),
   moeda: z.string().min(1).optional(),
   desconto_familiar_2_filhos: z.number().min(0).max(100).optional(),
   desconto_familiar_3_filhos: z.number().min(0).max(100).optional(),
@@ -35,7 +36,7 @@ const fetchConfiguracoesFinanceiro = async (
 ) => {
   return (supabase as any)
     .from("configuracoes_financeiro")
-    .select("dia_vencimento_padrao, multa_atraso_percent, juros_diarios_percent, bloquear_inadimplentes, moeda")
+    .select("dia_vencimento_padrao, multa_atraso_percent, juros_diarios_percent, bloquear_inadimplentes, aceita_pagamento_parcial, moeda")
     .eq("escola_id", resolvedEscolaId)
     .maybeSingle();
 };
@@ -126,6 +127,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         multa_atraso_percent: Number(configuracoes?.multa_atraso_percent ?? data?.multa_atraso_percentual ?? 0),
         juros_diarios_percent: Number(configuracoes?.juros_diarios_percent ?? data?.multa_diaria ?? 0),
         bloquear_inadimplentes: configuracoes?.bloquear_inadimplentes ?? false,
+        aceita_pagamento_parcial: configuracoes?.aceita_pagamento_parcial ?? false,
         moeda: configuracoes?.moeda ?? "AOA",
         desconto_familiar_2_filhos: politicaPorFilhos.get(2) ?? 0,
         desconto_familiar_3_filhos: politicaPorFilhos.get(3) ?? 0,
@@ -221,6 +223,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       juros_diarios_percent: parsed.data.juros_diarios_percent,
       bloquear_inadimplentes: parsed.data.bloquear_inadimplentes ?? false,
       moeda: parsed.data.moeda ?? "AOA",
+      // Quem não envia a opção não a altera.
+      ...(parsed.data.aceita_pagamento_parcial === undefined ? {} : { aceita_pagamento_parcial: parsed.data.aceita_pagamento_parcial }),
     };
 
     const { data: previousPolicies, error: previousError } = await (supabase as any).from("financeiro_politicas_desconto_familiar").select("minimo_filhos,percentagem,ativo").eq("escola_id", resolvedEscolaId).eq("ano_letivo_id", anoLetivo.id);
@@ -249,9 +253,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const { data: configuracoes, error: configError } = await (supabase as any)
       .from("configuracoes_financeiro")
       .upsert(configPayload, { onConflict: "escola_id" })
-      .select("dia_vencimento_padrao, multa_atraso_percent, juros_diarios_percent, bloquear_inadimplentes, moeda")
+      .select("dia_vencimento_padrao, multa_atraso_percent, juros_diarios_percent, bloquear_inadimplentes, aceita_pagamento_parcial, moeda")
       .single();
 
+    if (configError?.code === "42501") {
+      return withNoStore(NextResponse.json({ ok: false, error: "Só o financeiro ou a direcção pode mudar a opção de receber em partes." }, { status: 403 }), start);
+    }
     if (configError) {
       return withNoStore(NextResponse.json({ ok: false, error: configError.message }, { status: 500 }), start);
     }
@@ -275,6 +282,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           configuracoes?.juros_diarios_percent ?? general?.multa_diaria ?? parsed.data.juros_diarios_percent
         ),
         bloquear_inadimplentes: configuracoes?.bloquear_inadimplentes ?? parsed.data.bloquear_inadimplentes ?? false,
+        aceita_pagamento_parcial: configuracoes?.aceita_pagamento_parcial ?? false,
         moeda: configuracoes?.moeda ?? parsed.data.moeda ?? "AOA",
         desconto_familiar_2_filhos: parsed.data.desconto_familiar_2_filhos ?? 0,
         desconto_familiar_3_filhos: parsed.data.desconto_familiar_3_filhos ?? 0,

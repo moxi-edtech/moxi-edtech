@@ -119,14 +119,14 @@ export function SchoolAiSettings({ school }: { school: string }) {
   }, [db,school]);
   const dirty=!!draft&&JSON.stringify(saved)!==JSON.stringify(draft);
   useWorkspaceGuard("ai-school",busy,dirty);
-  async function save() {
-    if(!draft||!dirty||locked.current)return;
-    locked.current=true;setBusy(true);setError("");setNotice("");
+  async function save(next: AiSettings | null) {
+    if(!next||!draft||locked.current)return;
+    locked.current=true;setDraft({...draft,enabled:next.enabled});setBusy(true);setError("");setNotice("");
     try {
-      const { error } = await db.from("ai_school_settings").upsert({school_id:school,...draft,allowed_features:features,updated_at:new Date().toISOString()},{onConflict:"school_id"});
+      const { error } = await db.from("ai_school_settings").upsert({school_id:school,...next,allowed_features:features,updated_at:new Date().toISOString()},{onConflict:"school_id"});
       if(error)throw new Error("Não foi possível guardar.");
-      setSaved(draft);setNotice("Configuração guardada.");
-    } catch(e){setError(message(e));}
+      setSaved(next);setNotice("Configuração guardada.");
+    } catch(e){setDraft(draft);setError(message(e));}
     finally{locked.current=false;setBusy(false);}
   }
   return <section className={card}>
@@ -136,13 +136,13 @@ export function SchoolAiSettings({ school }: { school: string }) {
     {!draft&&!error&&<p role="status">A consultar…</p>}
     {draft&&<>
       <fieldset disabled={busy} className="space-y-3">
-        <label className="flex items-center justify-between gap-3 text-sm">Activar assistente<input type="checkbox" checked={draft.enabled} className="size-5 accent-klasse-green" onChange={e=>setDraft({...draft,enabled:e.target.checked})}/></label>
+        <label className="flex items-center justify-between gap-3 text-sm">Activar assistente<input type="checkbox" checked={draft.enabled} className="size-5 accent-klasse-green" onChange={e=>void save(saved?{...saved,enabled:e.target.checked}:null)}/></label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm">Limite diário<input className={field} type="number" min={0} value={draft.daily_limit} onChange={e=>setDraft({...draft,daily_limit:Number(e.target.value)})}/></label>
           <label className="space-y-1 text-sm">Limite mensal<input className={field} type="number" min={0} value={draft.monthly_limit} onChange={e=>setDraft({...draft,monthly_limit:Number(e.target.value)})}/></label>
         </div>
       </fieldset>
-      <Button disabled={!dirty||busy||!Number.isInteger(draft.daily_limit)||draft.daily_limit<0||!Number.isInteger(draft.monthly_limit)||draft.monthly_limit<0} onClick={()=>void save()}>{busy?"A guardar…":"Guardar"}</Button>
+      {dirty&&<Button tone="gold" disabled={busy||!Number.isInteger(draft.daily_limit)||draft.daily_limit<0||!Number.isInteger(draft.monthly_limit)||draft.monthly_limit<0} onClick={()=>void save(draft)}>{busy?"A guardar…":"Guardar limites"}</Button>}
     </>}
   </section>;
 }

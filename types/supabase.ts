@@ -14967,6 +14967,7 @@ export type Database = {
           aluno_id: string
           ano_letivo: string | null
           ano_referencia: number | null
+          antes_do_inicio: boolean
           bolsa_isencao_integral: boolean
           created_at: string
           data_pagamento_efetiva: string | null
@@ -14996,6 +14997,7 @@ export type Database = {
           aluno_id: string
           ano_letivo?: string | null
           ano_referencia?: number | null
+          antes_do_inicio?: boolean
           bolsa_isencao_integral?: boolean
           created_at?: string
           data_pagamento_efetiva?: string | null
@@ -15025,6 +15027,7 @@ export type Database = {
           aluno_id?: string
           ano_letivo?: string | null
           ano_referencia?: number | null
+          antes_do_inicio?: boolean
           bolsa_isencao_integral?: boolean
           created_at?: string
           data_pagamento_efetiva?: string | null

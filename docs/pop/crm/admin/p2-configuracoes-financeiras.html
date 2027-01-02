@@ -231,8 +231,8 @@ tr:nth-child(even) {
     </div>
     <div class="hd-title">Descontos <span>e atrasos</span><br>(Admin).</div>
     <div class="hd-sub">
-      <strong>Versão:</strong> 1.2.0 &nbsp;·&nbsp;
-      <strong>Data:</strong> 2026-12-31 &nbsp;·&nbsp;
+      <strong>Versão:</strong> 1.3.0 &nbsp;·&nbsp;
+      <strong>Data:</strong> 2027-01-01 &nbsp;·&nbsp;
       <strong>Módulo:</strong> Admin da Escola &nbsp;·&nbsp;
       <strong>Perfil Principal:</strong> admin_escola
     </div>
@@ -275,7 +275,7 @@ tr:nth-child(even) {
     <div class="content-block">
       <ul>
         <li>Validado contra <code>apps/web/src/components/financeiro/DescontosAtrasosClient.tsx</code>.</li>
-        <li>A secção fica em <code>Taxas e propinas</code>, ao lado de <code>Propinas e matrículas</code> e <code>Serviços e documentos</code>. Tem os blocos <strong>Atrasos</strong>, <strong>Desconto para irmãos</strong> e <strong>Famílias</strong>.</li>
+        <li>A secção fica em <code>Taxas e propinas</code>, ao lado de <code>Propinas e matrículas</code> e <code>Serviços e documentos</code>. Tem os blocos <strong>Atrasos</strong>, <strong>Recebimentos</strong>, <strong>Desconto para irmãos</strong> e <strong>Famílias</strong>.</li>
         <li>O dia de vencimento não se define aqui: fica em <code>Propinas e matrículas &gt; Regras de cobrança</code>.</li>
         <li>Os endereços antigos da configuração financeira abrem esta secção.</li>
         <li>Mensagens ao guardar:
@@ -319,6 +319,7 @@ tr:nth-child(even) {
     <div class="sec-lbl">07 · Procedimento C · Bloqueio e famílias</div>
     <div class="content-block">
       <ol>
+        <li>Para aceitar parte de uma propina, marcar <code>Receber propinas em partes</code>. Vem desligado: a escola só recebe o valor completo. Ao desligar, o que já foi recebido mantém-se e só se aceita tudo o que falta. Só o financeiro e a direcção mudam esta opção.</li>
         <li>Para restringir o acesso, marcar <code>Bloquear o portal do aluno após 30 dias de atraso</code> e avisar a secretaria.</li>
         <li>No bloco <strong>Famílias</strong>, clicar em <strong>Associar aluno</strong>. Só os irmãos associados recebem o desconto.</li>
         <li>Pesquisar pelo nome do aluno, ou pelo nome ou telefone do encarregado, e seleccionar o aluno.</li>

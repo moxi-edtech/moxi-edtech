@@ -54,6 +54,7 @@ export async function GET(req: Request) {
     const q = limparPesquisa(url.searchParams.get("q"));
     const days = url.searchParams.get("days") || "30";
     const alunoId = url.searchParams.get("aluno_id") || "";
+    const umAluno = /^[0-9a-fA-F-]{36}$/.test(alunoId);
     const status = url.searchParams.get("status") || "";
 
     const hoje = todayLuanda();
@@ -68,15 +69,17 @@ export async function GET(req: Request) {
         .order("id", { ascending: false })
         .limit(50);
       query = aplicarFiltroPagamentos(filtrarPeriodoPagamentos(applyKf2ListInvariants(query, { defaultLimit: 50 }), days, hoje), filtro);
-      if (/^[0-9a-fA-F-]{36}$/.test(alunoId)) query = query.eq("aluno_id", alunoId);
+      if (umAluno) query = query.eq("aluno_id", alunoId);
       if (status === "realizados") query = query.in("status", ["settled", "concluido", "pago"]);
       return query;
     };
 
-    const [{ data: pagamentoRows, error }, mes] = await Promise.all([
+    const [{ data: pagamentoRows, error }, mes, regras] = await Promise.all([
       pesquisarPagamentos<PagamentoRow>(s, escolaId, q, 50, consultaBase),
       // O mesmo número do cartão do painel; a lista mostra só os 50 mais recentes.
       mesPedido ? (filtro.metodo || filtro.tipo ? somarRecebidoFiltrado(s, escolaId, mesPedido, filtro) : lerRecebidoNoMes(s, escolaId, `${mesPedido}-01`)) : undefined,
+      // A janela de cobrança precisa de saber se esta escola recebe em partes. Sem resposta, não recebe.
+      umAluno ? (s as any).from("configuracoes_financeiro").select("aceita_pagamento_parcial").eq("escola_id", escolaId).maybeSingle() : undefined,
     ]);
     if (error) return NextResponse.json({ ok: false, error }, { status: 400 });
 
@@ -144,7 +147,7 @@ export async function GET(req: Request) {
         referencia: row.reference ?? row.referencia ?? null,
       };
     });
-    return NextResponse.json({ ok: true, items, mes });
+    return NextResponse.json({ ok: true, items, mes, ...(umAluno ? { aceita_parcial: regras?.data?.aceita_pagamento_parcial === true } : {}) });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
