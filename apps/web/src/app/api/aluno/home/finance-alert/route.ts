@@ -29,7 +29,7 @@ export async function GET(request: Request) {
       .select("id, valor_previsto, data_vencimento, ano_referencia, mes_referencia, status")
       .eq("aluno_id", alunoId)
       .eq("escola_id", ctx.escolaId)
-      .neq("status", "pago")
+      .not("status", "in", "(pago,isento,cancelado)")
       .lt("data_vencimento", hoje)
       .order("data_vencimento", { ascending: true })
       .limit(1);

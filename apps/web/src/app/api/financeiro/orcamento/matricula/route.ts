@@ -247,6 +247,14 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    if (resolvedSessionId && mensalidades.length > 0) {
+      const { data: inicio, error: inicioError } = await (supabase as any).from("financeiro_inicio_cobranca").select("inicio")
+        .eq("escola_id", escolaId).eq("ano_letivo_id", resolvedSessionId).maybeSingle();
+      if (inicioError) throw inicioError;
+      // A escola só recebe propinas a partir do mês em que começou a cobrar; `infinity` = ainda não começou.
+      if (inicio) mensalidades = inicio.inicio === "infinity" ? [] : mensalidades.filter((item) => item.competencia >= String(inicio.inicio).slice(0, 7));
+    }
+
     // A price-table preview is not a statement of outstanding debt. When a
     // pupil has a prepared destination, its real monthly ledger is authoritative:
     // paid/waived months must not appear again in the reenrollment basket.

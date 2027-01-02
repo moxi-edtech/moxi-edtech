@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { lerInicioCobranca, mesDeInicioSchema, podeDefinirInicio } from "@/lib/financeiro/inicio-cobranca";
+import { inicioParaData, lerInicioCobranca, mesDeInicioSchema, podeDefinirInicio, POR_COMECAR } from "@/lib/financeiro/inicio-cobranca";
 import { expedienteAccess } from "@/lib/secretaria/expediente";
 
 export const dynamic = "force-dynamic";
@@ -15,10 +15,10 @@ async function responder(escola: string, mes: string | null, aplicar: boolean) {
     if (!acesso.ok) return falha(acesso.status, "Sem permissão.");
     if (!podeDefinirInicio(acesso.roles)) return falha(403, "Sem permissão.");
     const { data, error } = await acesso.supabase.rpc("financeiro_inicio_cobranca", {
-      p_escola_id: acesso.escolaId, p_inicio: mes ? `${mes}-01` : null, p_aplicar: aplicar,
+      p_escola_id: acesso.escolaId, p_inicio: mes ? inicioParaData(mes) : null, p_aplicar: aplicar,
     });
     if (error?.code === "42501") return falha(403, "Sem permissão.");
-    if (error?.code === "22023") return falha(409, "Já há propinas recebidas antes desse mês. Escolha um mês mais cedo.");
+    if (error?.code === "22023") return falha(409, mes === POR_COMECAR ? "A escola já recebeu propinas este ano. Escolha um mês." : "Já há propinas recebidas antes desse mês. Escolha um mês mais cedo.");
     if (error?.code === "P0002") return falha(409, "Abra primeiro o ano lectivo, com as datas de início e de fim.");
     if (error || !data) return falha(503, naoDeu);
     return NextResponse.json({ ok: true, ...lerInicioCobranca(data) }, { headers: SEM_CACHE });
