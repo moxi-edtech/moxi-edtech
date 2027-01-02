@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
-import { schoolMetaKey, sealSchoolMetaToken, openSchoolMetaToken, sealSchoolMetaAppSecret, validMetaId, validMetaToken, checkSchoolMetaConnectionDetailed } from "@/lib/server/school-whatsapp-meta";
+import { schoolMetaKey, sealSchoolMetaToken, openSchoolMetaToken, sealSchoolMetaAppSecret, validMetaId, validMetaToken, checkSchoolMetaConnectionDetailed, type SchoolMetaProof } from "@/lib/server/school-whatsapp-meta";
 
 export const dynamic = "force-dynamic";
 const reply = (body: object, status=200) => NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
@@ -60,7 +60,7 @@ export async function POST(req:Request,{params}:Ctx) {
     const started=await db.rpc("school_whatsapp_meta_connection_begin_v1",{p_school:school,p_revision:revision});
     if(started.error||!started.data)return failure(started.error??{});
     const {accountId,phoneId,sealedToken,attemptId}=started.data;
-    let proof={verified:false,displayPhoneNumber:null,verifiedName:null,messagingLimitTier:null,qualityRating:null,approvedUtilityTemplates:[] as unknown[]};
+    let proof:SchoolMetaProof={verified:false,displayPhoneNumber:null,verifiedName:null,messagingLimitTier:null,qualityRating:null,approvedUtilityTemplates:[]};
     try{
       if(!institutionalPhone(phoneId)){
         const scope={school,accountId,phoneId};
