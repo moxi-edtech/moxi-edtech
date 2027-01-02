@@ -7,6 +7,9 @@ on:
       - 'supabase/ops/tests/class_organization_document_gate_*'
       - 'supabase/ops/tests/class_organization_assessment_gate_*'
       - 'supabase/ops/tests/class_organization_writer_*'
+      - 'supabase/ops/tests/academic_protected_finance_*'
+      - 'supabase/ops/candidates/academic_transfer_protected_finance_proof_v1.sql'
+      - 'supabase/ops/candidates/academic_transfer_protected_finance_operation_v1.sql'
       - 'supabase/ops/tests/class_organization_browser_page.tsx'
       - 'supabase/ops/tests/class_correction_*'
       - 'supabase/ops/candidates/class_correction_archive_v1*.sql'
@@ -102,6 +105,21 @@ jobs:
           psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -c 'REVOKE ALL ON FUNCTION public.klasse_class_organization_preview_v1(uuid,uuid,uuid,uuid,uuid,text), public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean), public.reconcile_course_transfer_v1(uuid,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.klasse_class_organization_preview_v1(uuid,uuid,uuid,uuid,uuid,text), public.klasse_class_organization_apply_v1(uuid,uuid,uuid,uuid,uuid,text,text,text,boolean), public.reconcile_course_transfer_v1(uuid,uuid,uuid,text,text) TO authenticated'
           psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/class_organization_writer_regression.sql
           WRITER_PGURL="$WRITER_PGURL" bash supabase/ops/tests/class_organization_writer_concurrency.sh
+      - name: Standalone protected titles — exact finance and individual writer without historical dependency
+        run: |
+          set -euo pipefail
+          WRITER_PGURL=postgresql://postgres:postgres@127.0.0.1:5432/class_organization_writer
+          # Original #948 writer fixture and ordinary regression already ran.
+          # Replace ONLY the explicitly simulated finance trigger in this
+          # disposable database, then install both complete candidates with
+          # exact preflight. No temporal attendance/grade/exam SQL is loaded.
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_protected_finance_writer_fixture.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_protected_finance_proof_v1.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/candidates/academic_transfer_protected_finance_operation_v1.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_protected_finance_trigger_seed.sql
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_protected_finance_trigger_assertions.sql
+          bash supabase/ops/tests/academic_protected_finance_checkout_race.sh "$WRITER_PGURL"
+          psql "$WRITER_PGURL" -v ON_ERROR_STOP=1 -f supabase/ops/tests/academic_protected_finance_writer_assertions.sql
 
       - name: Class correction — archive grades, move, reopen reports, undo script
         run: |
