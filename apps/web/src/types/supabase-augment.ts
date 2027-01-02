@@ -287,7 +287,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
           school_id: string;
           created_by: string | null;
           approved_by: string | null;
-          provider: "waha";
+          provider: "waha" | "meta";
           channel: "whatsapp";
           message_type:
             | "auth_provision_student"
@@ -324,6 +324,12 @@ export type DBWithRPC = Omit<Database, "public"> & {
           requires_approval: boolean;
           idempotency_key: string;
           provider_message_id: string | null;
+          transport: "whatsapp_waha" | "whatsapp_meta" | null;
+          credential_revision: number | null;
+          dispatch_outcome: "accepted" | "not_sent" | "uncertain" | null;
+          provider_error_code: string | null;
+          cost_category: string | null;
+          billable: boolean | null;
           retry_count: number;
           next_retry_at: string | null;
           last_error: string | null;
@@ -343,7 +349,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
           school_id: string;
           created_by?: string | null;
           approved_by?: string | null;
-          provider?: "waha";
+          provider?: "waha" | "meta";
           channel?: "whatsapp";
           message_type:
             | "auth_provision_student"
@@ -380,6 +386,12 @@ export type DBWithRPC = Omit<Database, "public"> & {
           requires_approval?: boolean;
           idempotency_key: string;
           provider_message_id?: string | null;
+          transport?: "whatsapp_waha" | "whatsapp_meta" | null;
+          credential_revision?: number | null;
+          dispatch_outcome?: "accepted" | "not_sent" | "uncertain" | null;
+          provider_error_code?: string | null;
+          cost_category?: string | null;
+          billable?: boolean | null;
           retry_count?: number;
           next_retry_at?: string | null;
           last_error?: string | null;
@@ -399,7 +411,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
           school_id?: string;
           created_by?: string | null;
           approved_by?: string | null;
-          provider?: "waha";
+          provider?: "waha" | "meta";
           channel?: "whatsapp";
           message_type?:
             | "auth_provision_student"
@@ -436,6 +448,12 @@ export type DBWithRPC = Omit<Database, "public"> & {
           requires_approval?: boolean;
           idempotency_key?: string;
           provider_message_id?: string | null;
+          transport?: "whatsapp_waha" | "whatsapp_meta" | null;
+          credential_revision?: number | null;
+          dispatch_outcome?: "accepted" | "not_sent" | "uncertain" | null;
+          provider_error_code?: string | null;
+          cost_category?: string | null;
+          billable?: boolean | null;
           retry_count?: number;
           next_retry_at?: string | null;
           last_error?: string | null;
@@ -458,7 +476,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
           outbox_id: string | null;
           school_id: string;
           event_type: string;
-          provider: "waha";
+          provider: "waha" | "meta";
           provider_event_id: string | null;
           payload_sanitized: Json;
           created_at: string;
@@ -468,7 +486,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
           outbox_id?: string | null;
           school_id: string;
           event_type: string;
-          provider?: "waha";
+          provider?: "waha" | "meta";
           provider_event_id?: string | null;
           payload_sanitized?: Json;
           created_at?: string;
@@ -478,7 +496,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
           outbox_id?: string | null;
           school_id?: string;
           event_type?: string;
-          provider?: "waha";
+          provider?: "waha" | "meta";
           provider_event_id?: string | null;
           payload_sanitized?: Json;
           created_at?: string;
@@ -666,6 +684,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
           daily_limit: number;
           monthly_limit: number;
           session_name: string | null;
+          is_active_transport: boolean;
           config: Json;
           created_at: string;
           updated_at: string;
@@ -679,6 +698,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
           daily_limit?: number;
           monthly_limit?: number;
           session_name?: string | null;
+          is_active_transport?: boolean;
           config?: Json;
           created_at?: string;
           updated_at?: string;
@@ -692,6 +712,7 @@ export type DBWithRPC = Omit<Database, "public"> & {
           daily_limit?: number;
           monthly_limit?: number;
           session_name?: string | null;
+          is_active_transport?: boolean;
           config?: Json;
           created_at?: string;
           updated_at?: string;
