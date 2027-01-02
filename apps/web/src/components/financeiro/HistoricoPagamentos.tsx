@@ -7,6 +7,7 @@ import { METODOS_PAGAMENTO, TIPOS_PAGAMENTO } from "@/lib/financeiro/periodo-pag
 import { nomeDoMes, ultimosMeses } from "@/lib/financeiro/propinas-mes";
 import { Button } from "@/components/ui/Button";
 import { PagamentosListClient } from "@/components/financeiro/PagamentosListClient";
+import { RecebimentosHistoricos } from "@/components/financeiro/RecebimentosHistoricos";
 
 const PERIODOS = [["1", "24 horas"], ["7", "7 dias"], ["30", "30 dias"], ["90", "90 dias"]] as const;
 
@@ -20,6 +21,8 @@ export function HistoricoPagamentos({ escolaId, initialQuery = "", initialDays =
   const [days, setDays] = useState(() => soMes ? ultimosMeses()[0]! : initialDays);
   const [metodo, setMetodo] = useState("");
   const [tipo, setTipo] = useState("");
+  const [anteriores, setAnteriores] = useState(false);
+  const [anterioresAbertos, setAnterioresAbertos] = useState(false);
   const filtro = new URLSearchParams({ ...(metodo && { metodo }), ...(tipo && { tipo }) }).toString();
 
   useEffect(() => {
@@ -29,6 +32,9 @@ export function HistoricoPagamentos({ escolaId, initialQuery = "", initialDays =
 
   return (
     <section className="space-y-4">
+      {!soMes && <div className="flex gap-2" role="group" aria-label="Origem dos recebimentos"><Button type="button" variant={anteriores ? "outline" : "default"} onClick={() => setAnteriores(false)}>Operacionais</Button><Button type="button" variant={anteriores ? "default" : "outline"} onClick={() => { setAnterioresAbertos(true); setAnteriores(true); }}>Anteriores</Button></div>}
+      {anterioresAbertos && <div hidden={!anteriores}><RecebimentosHistoricos escolaId={escolaId} /></div>}
+      <div hidden={anteriores} className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <label className="relative block min-w-64 flex-1">
           <span className="sr-only">Pesquisar pagamentos</span>
@@ -64,6 +70,7 @@ export function HistoricoPagamentos({ escolaId, initialQuery = "", initialDays =
         </a>
       </div>
       <PagamentosListClient key={escolaId} escolaId={escolaId} q={q} days={days} metodo={metodo} tipo={tipo} />
+      </div>
     </section>
   );
 }
