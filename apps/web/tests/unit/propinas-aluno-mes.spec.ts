@@ -132,3 +132,12 @@ test("em dia é não ter nenhum atraso, mesmo com meses por vencer", () => {
   assert.deepEqual(["deve", "deve-parte"].map(situacao), ["em-atraso", "em-atraso"]);
   assert.deepEqual(["cancelado", "nunca-teve"].map(situacao), ["sem-propinas", "sem-propinas"]);
 });
+
+test("as listas do Financeiro confirmam o perfil antes de ler alunos ou turmas", () => {
+  for (const nome of ["alunos", "turmas"]) {
+    const rota = ler(`app/api/financeiro/${nome}/route.ts`);
+    const acesso = rota.indexOf("if (acesso.error) return acesso.error");
+    assert.ok(acesso > rota.indexOf("roles: [...K12_FINANCEIRO_OPERACIONAL_ROLE_GROUP]"));
+    assert.ok(acesso > 0 && acesso < rota.indexOf(`.from('${nome}')`));
+  }
+});
