@@ -8,7 +8,7 @@ test("one central school selector feeds actual existing configuration forms",()=
  assert.equal((page.match(/fetch\(`\/api\/super-admin\/escolas\/list\?/g)||[]).length,2);
  for(const component of ["SchoolPlanSettings","SchoolOperatingProfileSettings","AcademicYearReleaseSettings","ConnectProvisioning","ConnectAutomationPolicy","SchoolWhatsAppSettings","FiscalProviderAdminTab","FiscalModuleTab","SchoolAiSettings","PlanosComerciaisClient","CommercialSettingsPanel"])assert.match(page,new RegExp("<"+component+"\\b"));
  assert.match(page,/SettingsGuardContext.Provider/);
- for(const component of ["ConnectProvisioning","ConnectAutomationPolicy","health/FiscalIssuerSettings","health/FiscalProviderAdminTab","health/FiscalModuleTab"]) {
+ for(const component of ["ConnectProvisioning","ConnectAutomationPolicy","health/FiscalProviderAdminTab","health/FiscalModuleTab"]) {
   const source=read("components/super-admin/"+component+".tsx");
   assert.doesNotMatch(source,/\/api\/super-admin\/escolas\/list|Seleccionar escola|ModalShell/);
   assert.match(source,/useWorkspaceGuard/);
@@ -97,6 +97,7 @@ test("provider API setup is central, write-only and isolated from activation",()
  const route=read("app/api/super-admin/fiscal/configuracao/route.ts");
  assert.match(page,/<FiscalIssuerSettings school=\{school\}/);
  assert.match(ui,/type="password"/);
+ assert.doesNotMatch(ui,/\/api\/super-admin\/escolas\/list|Seleccionar escola|ModalShell/);
  assert.match(ui,/useWorkspaceGuard\("fiscal-api-configuration",saving\|\|!!testing,editing\)/);
  assert.match(route,/requireSuperAdminRoute/);
  assert.match(route,/p_sealed_key:sealed/);

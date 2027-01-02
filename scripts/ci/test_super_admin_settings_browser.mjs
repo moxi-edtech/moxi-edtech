@@ -19,10 +19,10 @@ try {
  const testCompany={...emptyFiscal,empresa_id:"empresa-beta",plugs:[{code:"mock",display_name:"Fornecedor de teste",state:"sandbox",installed:true,capabilities:["issue"]}],connections:[]};
  const profiles={"qa-alfa":[], "qa-beta":[]};
  const metaConfigurations={};
- const apiConfigurations={"qa-alfa":[], "qa-beta":[]};
- const fiscalIssuer=target=>{const saved=apiConfigurations[target]?.[0];return{testProvider:null,own:["NOT_SUBSCRIBED","CERTIFICATION_MISSING","SIGNING_KEY_MISSING","SERIES_MISSING","OFFICIAL_ISSUANCE_CLOSED"],external:[{code:"exemplo",name:"Fornecedor API de teste",testOnly:false,missing:["NOT_SUBSCRIBED",...(!saved?["CREDENTIAL_MISSING"]:saved.verifiedAt?[]:["CREDENTIAL_UNTESTED"]),"PROVIDER_NOT_APPROVED"]}]};};
  let profileReadFails=false;
  const policyEvents={"qa-alfa":null,"qa-beta":null};
+ const apiConfigurations={"qa-alfa":[], "qa-beta":[]};
+ const fiscalIssuer=target=>{const saved=apiConfigurations[target]?.[0];return{testProvider:null,own:["NOT_SUBSCRIBED","CERTIFICATION_MISSING","SIGNING_KEY_MISSING","SERIES_MISSING","OFFICIAL_ISSUANCE_CLOSED"],external:[{code:"exemplo",name:"Fornecedor API de teste",testOnly:false,missing:["NOT_SUBSCRIBED",...(!saved?["CREDENTIAL_MISSING"]:saved.verifiedAt?[]:["CREDENTIAL_UNTESTED"]),"PROVIDER_NOT_APPROVED"]}]};};
  const testModule={...emptyModule,empresa_id:"empresa-beta",rules:[],services:[],worker_enabled:false,report:{ledger:{count:0,total:"0"},buckets:{},exceptions:[]},documents:[],pending_credits:[],history:[]};
  await context.route("**/*",async route=>{
   const url=new URL(route.request().url());
