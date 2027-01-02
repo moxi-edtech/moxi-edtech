@@ -9,6 +9,8 @@ on:
       - 'supabase/ops/tests/*cobranca_por_comecar*'
       - 'supabase/migrations/*inicio_cobranca_entradas*'
       - 'supabase/ops/tests/*inicio_cobranca_entradas*'
+      - 'supabase/migrations/*ultimo_mes_classes_exame*'
+      - 'supabase/ops/tests/*ultimo_mes_exame*'
       - '.github/workflows/inicio-cobrancas.yml'
 permissions:
   contents: read
@@ -53,3 +55,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fixture_inicio_cobranca_entradas.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000880_inicio_cobranca_entradas.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_inicio_cobranca_entradas.sql
+      - name: The school decides the last month for exam classes
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fixture_ultimo_mes_exame.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000881_ultimo_mes_classes_exame.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_ultimo_mes_exame.sql

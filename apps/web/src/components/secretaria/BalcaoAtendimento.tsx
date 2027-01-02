@@ -49,7 +49,6 @@ import { isTipoDocumentoEmitivel } from "@/lib/documentos/printUrl";
 import { abrirParaImpressao } from "@/lib/documentos/emissaoClient";
 import { kwanza } from "@/lib/formatters";
 import { isOverdueRematriculaDebt } from "@/lib/rematricula/debt";
-import { trazerParaVista } from "@/components/ui/operacao-no-contexto";
 import { BalcaoLeituraContext, guardarPartilhada, lerPartilhada } from "@/components/secretaria/command-center/BalcaoLeituraPartilhada";
 import { resolveCheckoutPaymentState } from "@/lib/financeiro/checkout-payment-state";
 import { canReleaseRejectedCheckout } from "@/lib/financeiro/checkout-recovery";
@@ -134,16 +133,6 @@ export interface Servico {
 export type ItemCarrinho = Mensalidade | Servico;
 
 export type MetodoPagamento = "cash" | "tpa" | "transfer" | "mcx" | "kiwk";
-
-export interface BillingWindowIssue {
-  turmaId: string;
-  turmaLabel: string;
-  anoLetivoId: string;
-  anoLetivoLabel: string;
-  dataInicio: string;
-  dataFim: string;
-  competencia: string;
-}
 
 const METODOS_UI: { id: MetodoPagamento; icon: React.ElementType; label: string }[] = [
   { id: "cash", icon: Banknote, label: "Numerário" },
@@ -682,7 +671,6 @@ function useCheckout({
   onSuccess: () => Promise<boolean>;
 }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [billingWindowIssue, setBillingWindowIssue] = useState<BillingWindowIssue | null>(null);
   const [printQueue, setPrintQueue] = useState<Array<{ label: string; url: string }>>([]);
   const [receiptNotice, setReceiptNotice] = useState<{ scope: string; receipt: BalcaoReceiptStatus; paymentId: string | null } | null>(null);
   const receiptScope = JSON.stringify([escolaId, aluno?.id, academicYearId]);
@@ -790,20 +778,6 @@ function useCheckout({
         if (attempt.fiscal && checkoutRequestRef.current === attempt && canReleaseRejectedCheckout(attempt, response.status, json)) {
           checkoutRequestRef.current = null;
         }
-        if (json.code === "MONTH_OUTSIDE_ACADEMIC_YEAR" && json.context?.turma_id) {
-          const item = carrinho.itens.find(
-            (candidate): candidate is Mensalidade => candidate.tipo === "mensalidade" && candidate.turma_id === json.context.turma_id,
-          );
-          setBillingWindowIssue({
-            turmaId: String(json.context.turma_id),
-            turmaLabel: item?.origem_turma || "Turma selecionada",
-            anoLetivoId: String(json.context.ano_letivo_id || academicYearId || ""),
-            anoLetivoLabel: String(json.context.ano || json.context.ano_letivo_id || academicYearId || "Ano letivo atual"),
-            dataInicio: String(json.context.data_inicio_permitida || "").slice(0, 10),
-            dataFim: String(json.context.data_fim_permitida || "").slice(0, 10),
-            competencia: String(json.context.competencia || ""),
-          });
-        }
         throw new Error(json.error || "Erro ao processar pagamento");
       }
 
@@ -854,7 +828,6 @@ function useCheckout({
             : "Pagamento registado. Confirme o estado antes de emitir documentos.",
         );
       }
-      setBillingWindowIssue(null);
       checkoutRequestRef.current = null;
       carrinho.limpar();
       return true;
@@ -895,26 +868,6 @@ function useCheckout({
     }
   };
 
-  const saveBillingWindow = useCallback(async (dataFim: string) => {
-    if (!billingWindowIssue) return false;
-    try {
-      const response = await fetch(`/api/secretaria/turmas/${billingWindowIssue.turmaId}/janela-cobranca`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data_inicio: billingWindowIssue.dataInicio, data_fim: dataFim }),
-      });
-      const json = await response.json().catch(() => ({}));
-      if (!response.ok || !json.ok) throw new Error(json.error || "Não foi possível guardar a janela.");
-      setBillingWindowIssue((current) => current ? { ...current, dataFim } : current);
-      success("Janela de cobrança atualizada. Pode tentar o pagamento novamente.");
-      return true;
-    } catch (err) {
-      error(err instanceof Error ? err.message : "Não foi possível guardar a janela.");
-      return false;
-    }
-  }, [billingWindowIssue, error, success]);
-
-
   return {
     isSubmitting,
     fiscalEnabled,
@@ -935,9 +888,6 @@ function useCheckout({
     pendentes,
     setPendentes,
     checkout,
-    billingWindowIssue,
-    setBillingWindowIssue,
-    saveBillingWindow,
   };
 }
 
@@ -2669,118 +2619,6 @@ function BarraPagamentoSeleccao({ carrinho, checkout, bloqueado, onRever }: {
   );
 }
 
-function BillingWindowRepairPanel({
-  issue,
-  onClose,
-  onSave,
-  onRetry,
-}: {
-  issue: BillingWindowIssue | null;
-  onClose: () => void;
-  onSave: (dataFim: string) => Promise<boolean>;
-  onRetry: () => Promise<boolean>;
-}) {
-  const [dataFim, setDataFim] = useState(issue?.dataFim ?? "");
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setDataFim(issue?.dataFim ?? "");
-  }, [issue]);
-
-  if (!issue) return null;
-
-  const start = issue.dataInicio ? new Date(`${issue.dataInicio}T00:00:00Z`) : null;
-  const end = dataFim ? new Date(`${dataFim}T00:00:00Z`) : null;
-  const months: string[] = [];
-  if (start && end && !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
-    const cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
-    const last = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1));
-    while (cursor <= last && months.length < 24) {
-      months.push(new Intl.DateTimeFormat("pt-AO", { month: "short", year: "numeric", timeZone: "UTC" }).format(cursor));
-      cursor.setUTCMonth(cursor.getUTCMonth() + 1);
-    }
-  }
-
-  const handleSaveAndRetry = async () => {
-    if (!dataFim || dataFim < issue.dataFim) return;
-    setSaving(true);
-    try {
-      if (await onSave(dataFim)) {
-        const retried = await onRetry();
-        if (retried) onClose();
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <section ref={trazerParaVista} className="mt-4 scroll-mt-4" aria-labelledby="billing-window-title">
-      <div className="w-full rounded-xl border border-border bg-card p-5">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald">Ação de recuperação</p>
-            <h2 id="billing-window-title" className="mt-1 text-xl font-black text-foreground">Configurar janela da turma</h2>
-            <p className="mt-1 text-sm text-muted-foreground">A mensalidade {issue.competencia || "selecionada"} está fora do período permitido.</p>
-          </div>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-2xl border border-border bg-muted p-3">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Turma</p>
-            <p className="mt-1 font-bold text-foreground">{issue.turmaLabel}</p>
-          </div>
-          <div className="rounded-2xl border border-border bg-muted p-3">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Ano letivo</p>
-            <p className="mt-1 font-bold text-foreground">{issue.anoLetivoLabel}</p>
-          </div>
-        </div>
-
-        <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-          <p className="text-xs font-bold uppercase tracking-wide text-amber-700">Período atual</p>
-          <p className="mt-1 text-sm font-semibold text-amber-950">{issue.dataInicio || "—"} até {issue.dataFim || "—"}</p>
-        </div>
-
-        <label className="mt-5 block text-sm font-bold text-foreground" htmlFor="billing-window-end">Data final permitida</label>
-        <input
-          id="billing-window-end"
-          type="date"
-          min={issue.dataFim}
-          value={dataFim}
-          onChange={(event) => setDataFim(event.target.value)}
-          className="mt-2 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground outline-none ring-emerald focus:ring-2"
-        />
-
-        <div className="mt-5 rounded-2xl border border-border p-4">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold text-foreground">Prévia das mensalidades</p>
-              <p className="text-xs text-muted-foreground">Competências abrangidas pela janela</p>
-            </div>
-            <span className="rounded-full bg-emerald/10 px-2.5 py-1 text-xs font-bold text-emerald">{months.length} meses</span>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {months.length > 0 ? months.map((month) => (
-              <span key={month} className="rounded-lg bg-muted px-2.5 py-1.5 text-xs font-semibold capitalize text-foreground">{month}</span>
-            )) : <span className="text-xs text-muted-foreground">Escolha uma data final válida para ver a prévia.</span>}
-          </div>
-        </div>
-
-        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} disabled={saving} className="rounded-xl border border-border px-4 py-3 text-sm font-bold text-muted-foreground hover:bg-muted disabled:opacity-50">Cancelar</button>
-          <button type="button" onClick={() => void handleSaveAndRetry()} disabled={saving || !dataFim || dataFim < issue.dataFim} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald px-4 py-3 text-sm font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle className="h-4 w-4" />}
-            Guardar e tentar novamente
-          </button>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 export default function BalcaoAtendimento({
   escolaId,
   draftScope = null,
@@ -3468,8 +3306,7 @@ export default function BalcaoAtendimento({
                     !saldoPorConfirmar &&
                     !rematricula.modalOpen &&
                     !debtModalOpen &&
-                    !postAction &&
-                    !checkout.billingWindowIssue
+                    !postAction
                   }
                 /></div>
               </div>
@@ -3617,12 +3454,6 @@ export default function BalcaoAtendimento({
 
       {/* Fora do Command Center (ficha completa), mantém-se o diálogo legado. */}
       {view === "all" ? painelDivida : null}
-      <BillingWindowRepairPanel
-        issue={checkout.billingWindowIssue}
-        onClose={() => checkout.setBillingWindowIssue(null)}
-        onSave={checkout.saveBillingWindow}
-        onRetry={checkout.checkout}
-      />
       {showReturnPrompt && returnTo && (
         <div className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-emerald-200 bg-card p-4 shadow-2xl">
           <div className="min-w-0">

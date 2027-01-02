@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { aFazerAgora } from "../../src/lib/financeiro/a-fazer-agora";
-import { diaDeVencimentoSchema, inicioParaData, lerDecisaoDaEscola, lerInicioCobranca, mesDeInicioSchema, mesesEntre, podeDefinirInicio } from "../../src/lib/financeiro/inicio-cobranca";
+import { diaDeVencimentoSchema, inicioParaData, lerDecisaoDaEscola, lerInicioCobranca, lerUltimoMesExame, mesDeInicioSchema, mesesEntre, podeDefinirInicio, ultimoMesSchema } from "../../src/lib/financeiro/inicio-cobranca";
 import { buildOnboardingFinancePayload } from "../../src/lib/financeiro/onboarding-due";
 
 const ler = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -20,7 +20,7 @@ test("os meses vão do primeiro ao último permitido, passando o ano civil", () 
 });
 
 test("a resposta da base chega ao ecrã sem inventar valores", () => {
-  assert.deepEqual(lerInicioCobranca({ inicio: null, de: "2026-09-01", ate: "2026-10-01" }), { inicio: null, meses: ["2026-09", "2026-10"], podeEsperar: false, conta: null, dias: [], podeMudarDia: false, contaDia: null });
+  assert.deepEqual(lerInicioCobranca({ inicio: null, de: "2026-09-01", ate: "2026-10-01" }), { inicio: null, meses: ["2026-09", "2026-10"], podeEsperar: false, conta: null, dias: [], podeMudarDia: false, contaDia: null, ultimo: null, ultimos: [], contaUltimo: null });
   assert.deepEqual(lerInicioCobranca({ inicio: "2026-09-01", de: "2026-09-01", ate: "2026-09-01", escolhido: "2026-09-01", deixam: 2, deixam_valor: "15000.50", voltam: 1, mantidas: 0 }).conta,
     { mes: "2026-09", deixam: 2, deixamValor: 15000.5, voltam: 1, mantidas: 0 });
 });
@@ -53,8 +53,8 @@ test("a Secretaria não define e as listas de papéis são iguais nos dois lados
 
 test("ver nunca grava e ninguém passa por cima das permissões", () => {
   const rota = ler("../../src/app/api/financeiro/inicio-cobranca/route.ts");
-  assert.match(rota, /GET[\s\S]*?mes\.data, dia\.data, false\)/);
-  assert.match(rota, /PUT[\s\S]*?mes\.data, dia\.data, true\)/);
+  assert.match(rota, /GET[\s\S]*?mes\.data, dia\.data, ultimo\.data, false\)/);
+  assert.match(rota, /PUT[\s\S]*?mes\.data, dia\.data, ultimo\.data, true\)/);
   assert.match(rota, /p_escola_id: acesso\.escolaId/);
   assert.doesNotMatch(rota, /service_role|supabaseAdmin/);
 });
@@ -83,4 +83,19 @@ test("a importação segue a escola e não obriga a escolher um mês", async () 
   assert.equal((await lerDecisaoDaEscola(supabase, "e", 2026)).inicio, null);
   assert.doesNotMatch(ler("../../src/app/api/migracao/alunos/importar/route.ts"), /Seleccione o início da gestão financeira/);
   assert.doesNotMatch(ler("../../src/app/migracao/alunos/wizard.tsx"), /!dataInicioFinanceiro\)/);
+});
+
+test("o último mês das classes de exame é uma só decisão da escola", async () => {
+  for (const mes of ["por-comecar", "2027-13", "2027-07-01", ""]) assert.equal(ultimoMesSchema.safeParse(mes).success, false, mes);
+  const lido = lerInicioCobranca({ de: "2026-09-01", ate: "2026-09-01", ultimo: "2027-08-01", ultimos: ["2027-07-01", "2027-08-01"], ultimo_escolhido: "2027-07-01", ultimo_deixam: 126, ultimo_deixam_valor: "1623132", ultimo_voltam: 0, ultimo_mantidas: 1 });
+  assert.deepEqual([lido.ultimo, lido.ultimos, lido.contaUltimo], ["2027-08", ["2027-07", "2027-08"], { mes: "2027-07", deixam: 126, deixamValor: 1623132, voltam: 0, mantidas: 1 }]);
+  const filtros: string[] = [];
+  const q: any = { select: () => q, eq: (coluna: string) => { filtros.push(coluna); return q; }, maybeSingle: async () => ({ data: { ultimo: "2027-07-01" }, error: null }) };
+  assert.equal(await lerUltimoMesExame({ from: () => q }, "e", "a"), "2027-07");
+  assert.deepEqual(filtros, ["escola_id", "ano_letivo_id"]);
+  // Nenhum outro ecrã volta a decidir o período por turma.
+  for (const ficheiro of ["components/financeiro/CalendarioCobrancaClient.tsx", "components/secretaria/TurmaForm.tsx", "components/secretaria/BalcaoAtendimento.tsx", "features/turmas/actions.ts"]) {
+    assert.doesNotMatch(ler(`../../src/${ficheiro}`), /janela-cobranca|turma_janelas_cobranca|Ajustar período/, ficheiro);
+  }
+  for (const rota of ["mensalidades/gerar", "orcamento/matricula"]) assert.match(ler(`../../src/app/api/financeiro/${rota}/route.ts`), /lerUltimoMesExame\(/, rota);
 });

@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { isBillingCompetencyAllowed, resolveTurmaBillingWindow } from '@/lib/financeiro/turma-billing-window'
+import { lerUltimoMesExame } from "@/lib/financeiro/inicio-cobranca";
 import { requireRoleInSchool } from "@/lib/authz";
 import { resolveRegimeAcademico } from '@/lib/academico/regime-academico'
 import { resolveSchoolOperatingProfile } from '@/lib/school-profile/resolve-school-profile'
@@ -41,6 +42,7 @@ export async function GET(req: Request) {
     if (yearError || !year?.data_inicio || !year.data_fim) return NextResponse.json({ ok: false, error: "Ano lectivo sem calendário válido." }, { status: 409 });
     const { data: turmas, error } = await db.from("turmas").select("id,nome,classe_id,curso_id").eq("escola_id", escolaId).eq("ano_letivo_id", sessionId).in("status_validacao", ["ativa","ativo"]).order("id").range(page * 25, page * 25 + 24);
     if (error) throw error;
+    const ultimoMes = await lerUltimoMesExame(db as any, escolaId, sessionId);
     const items: Array<NonNullable<typeof turmas>[number] & ReturnType<typeof resolveTurmaBillingWindow> & { months: string[] }> = [];
     for (const turma of turmas ?? []) {
       const [{ data: custom, error: windowError }, regime] = await Promise.all([
@@ -54,7 +56,8 @@ export async function GET(req: Request) {
       const months: string[] = [];
       for (let cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1)); cursor <= end; cursor.setUTCMonth(cursor.getUTCMonth()+1)) {
         if (months.length > 120) throw new Error("Janela de cobrança fora do limite.");
-        if (isBillingCompetencyAllowed(window, { ano: cursor.getUTCFullYear(), mes: cursor.getUTCMonth()+1 })) months.push(cursor.toISOString().slice(0,7));
+        const mes = cursor.toISOString().slice(0,7);
+        if (isBillingCompetencyAllowed(window, { ano: cursor.getUTCFullYear(), mes: cursor.getUTCMonth()+1 }) && (!ultimoMes || mes <= ultimoMes)) months.push(mes);
       }
       items.push({ ...turma, ...window, months });
     }

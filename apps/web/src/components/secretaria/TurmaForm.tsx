@@ -104,7 +104,6 @@ function AdministrativeTurmaForm({ escolaId, onSuccess, initialData, academicYea
   const [cursoId, setCursoId] = useState(initialData?.curso_id || "");
   const [classeId, setClasseId] = useState(initialData?.classe_id || "");
   const [isClasseExame, setIsClasseExame] = useState(initialData?.is_classe_exame || false);
-  const [examBillingEnd, setExamBillingEnd] = useState("");
 
   // Estados de UI
   const [loading, setLoading] = useState(false);
@@ -163,9 +162,7 @@ function AdministrativeTurmaForm({ escolaId, onSuccess, initialData, academicYea
 
   const billingPreview = useMemo(() => {
     const calendarStart = getCalendarMonth(selectedSession?.data_inicio);
-    const effectiveBillingEnd = isClasseExame && examBillingEnd
-      ? examBillingEnd
-      : selectedSession?.data_fim;
+    const effectiveBillingEnd = selectedSession?.data_fim;
     const calendarEnd = getCalendarMonth(effectiveBillingEnd);
     const calendarStartYear = getCalendarYear(selectedSession?.data_inicio);
     const calendarEndYear = getCalendarYear(effectiveBillingEnd);
@@ -187,13 +184,8 @@ function AdministrativeTurmaForm({ escolaId, onSuccess, initialData, academicYea
       calendarEnd,
       calendarStartLabel: formatDatePt(selectedSession?.data_inicio),
       calendarEndLabel: formatDatePt(effectiveBillingEnd),
-      usesCustomEnd: Boolean(
-        isClasseExame
-        && examBillingEnd
-        && examBillingEnd !== selectedSession?.data_fim?.slice(0, 10)
-      ),
     };
-  }, [examBillingEnd, isClasseExame, selectedSession]);
+  }, [isClasseExame, selectedSession]);
 
   const changedExamRule = Boolean(
     initialData && initialData.is_classe_exame !== isClasseExame
@@ -219,32 +211,10 @@ function AdministrativeTurmaForm({ escolaId, onSuccess, initialData, academicYea
     setCursoId(initialData?.curso_id || "");
     setClasseId(initialData?.classe_id || "");
     setIsClasseExame(initialData?.is_classe_exame || false);
-    setExamBillingEnd("");
     setAutoFilled(false);
     setInitialAutoFillAttempted(false);
     lastAutofillCodigoRef.current = "";
   }, [initialData, academicYearId]);
-
-  useEffect(() => {
-    if (!examBillingEnd && selectedSession?.data_fim) {
-      setExamBillingEnd(selectedSession.data_fim.slice(0, 10));
-    }
-  }, [examBillingEnd, selectedSession]);
-
-  useEffect(() => {
-    const turmaId = initialData?.id;
-    if (!turmaId) return;
-    let mounted = true;
-    fetch(`/api/secretaria/turmas/${turmaId}/janela-cobranca`, { cache: "no-store" })
-      .then((response) => response.json())
-      .then((payload) => {
-        if (mounted && payload?.data?.data_fim) setExamBillingEnd(String(payload.data.data_fim).slice(0, 10));
-      })
-      .catch(() => undefined);
-    return () => {
-      mounted = false;
-    };
-  }, [initialData?.id]);
 
   // --- 1) Carregar dados iniciais (fetch correto) ---
   useEffect(() => {
@@ -585,15 +555,6 @@ function AdministrativeTurmaForm({ escolaId, onSuccess, initialData, academicYea
 
         turma_codigo: codigoNorm,
         is_classe_exame: isClasseExame,
-        janela_cobranca: isClasseExame
-          && examBillingEnd
-          && selectedSession?.data_inicio
-          && examBillingEnd !== selectedSession.data_fim?.slice(0, 10)
-          ? {
-              data_inicio: selectedSession.data_inicio.slice(0, 10),
-              data_fim: examBillingEnd,
-            }
-          : undefined,
 
       };
 
@@ -919,30 +880,10 @@ function AdministrativeTurmaForm({ escolaId, onSuccess, initialData, academicYea
             <span className="leading-tight font-bold">
               {isClasseExame ? "Classe de Exame" : "Turma regular"}
               <span className="block text-xs font-normal text-amber-700">
-                {isClasseExame ? "Cobra até à data final de exames configurada." : "Não gera a mensalidade do último mês do calendário letivo."}
+                {isClasseExame ? "Pode pagar também o último mês do ano lectivo." : "Não gera a mensalidade do último mês do calendário letivo."}
               </span>
             </span>
           </label>
-
-          {isClasseExame && (
-            <div className="space-y-1 rounded-lg border border-amber-200 bg-card/60 p-3">
-              <label htmlFor="examBillingEnd" className="text-sm font-semibold text-amber-900 block">
-                Fim da cobrança de exames
-              </label>
-              <input
-                id="examBillingEnd"
-                type="date"
-                value={examBillingEnd}
-                min={selectedSession?.data_fim?.slice(0, 10)}
-                onChange={(event) => setExamBillingEnd(event.target.value)}
-                className="w-full rounded-lg border border-amber-200 bg-card px-3 py-2 text-sm text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                required
-              />
-              <p className="text-[11px] text-amber-700">
-                Por padrão é o fim do ano letivo. Estenda esta data apenas se a escola tiver um período oficial de exames posterior.
-              </p>
-            </div>
-          )}
 
           <div className="rounded-lg border border-border/80 bg-card/70 p-3 text-xs text-amber-900 space-y-1">
             <p className="font-semibold">Previsão do calendário</p>
@@ -958,9 +899,8 @@ function AdministrativeTurmaForm({ escolaId, onSuccess, initialData, academicYea
                 </p>
                 <p className="text-amber-700">
                   {isClasseExame
-                    ? "Esta turma inclui o mês final porque está marcada como classe de exame."
+                    ? "O último mês só se cobra se a escola o tiver definido em Início das cobranças."
                     : "Esta turma exclui o mês final porque é regular."}
-                  {billingPreview.usesCustomEnd ? " A data final foi personalizada para esta turma." : ""}
                 </p>
               </>
             ) : (
