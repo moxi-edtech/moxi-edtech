@@ -1,6 +1,7 @@
 import { inngest } from "../client";
 import { createClient } from "@supabase/supabase-js";
 import { sendPushNotification } from "@/lib/webpush";
+import { wakeSmsProvider } from "./klasse-sms-provider";
 import { isTrustedWebPushEndpoint } from "@/lib/notificacoes/webPushEndpointPolicy";
 import type { Database } from "~types/supabase";
 import type { PushSubscription } from "web-push";
@@ -65,6 +66,8 @@ export const pushNotificationWorker = inngest.createFunction(
 
       const { data, error } = await query;
       if (error) throw error;
+      // Same cycle, same step: external SMS needs no schedule of its own.
+      if (!isTargetedEvent) await wakeSmsProvider();
       return data || [];
     });
 

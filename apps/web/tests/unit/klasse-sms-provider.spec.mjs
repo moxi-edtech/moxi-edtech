@@ -16,12 +16,30 @@ function compile(name) {
 }
 const { createTwilioProvider } = await import(compile("twilio"));
 const { sealSmsSecret, openSmsSecret, smsProviderKey } = await import(compile("secret"));
-const { runSmsProviderPass } = await import(compile("executor"));
+const { hasSmsProviderWork, runSmsProviderPass } = await import(compile("executor"));
 
 const account = "AC" + "a".repeat(32), message = "SM" + "b".repeat(32), secret = "c".repeat(32);
 const connection = { account, sender: "KLASSE", secret };
 const sms = { destination: "+244923000001", body: "Mensagem fictícia" };
 const answer = (status, body) => async (url, init) => { answer.last = { url: String(url), init }; if (status === 0) throw new TypeError("network"); return new Response(JSON.stringify(body), { status }); };
+
+test("the existing cycle wakes the executor only when there is work, with no schedule of its own", async () => {
+  const key = randomBytes(32), scope = { school: "a", provider: "twilio", account, sender: "KLASSE" };
+  const ask = async ({ sealed = sealSmsSecret(key, scope, secret), claim = { job: null }, items = [] }) => {
+    const actions = [];
+    const work = await hasSmsProviderWork({ key, providers: [{ code: "twilio" }], call: async (args) => { actions.push(args.p_action);
+      return args.p_action === "due" ? { gateways: [{ gateway: "g", connection: { ...scope, sealed } }] } : args.p_action === "claim" ? claim : { items }; } });
+    return [work, ...actions];
+  };
+  assert.deepEqual(await ask({}), [false, "due", "claim", "deliveries"]);
+  assert.deepEqual(await ask({ claim: { job: { id: "1" } } }), [true, "due", "claim"]);
+  assert.deepEqual(await ask({ claim: { reconcile: { id: "1" } } }), [true, "due", "claim"]);
+  assert.deepEqual(await ask({ items: [{}] }), [true, "due", "claim", "deliveries"]);
+  assert.deepEqual(await ask({ sealed: "unreadable" }), [false, "due", "deliveries"], "nothing is reserved without a readable key");
+  const source = (name) => readFileSync(new URL(`../../src/inngest/functions/${name}.ts`, import.meta.url), "utf8");
+  assert.doesNotMatch(source("klasse-sms-provider"), /cron:/);
+  assert.match(source("push-notifications"), /if \(!isTargetedEvent\) await wakeSmsProvider\(\);/);
+});
 
 test("a school credential only opens in its own school, account and sender", () => {
   const key = randomBytes(32), scope = { school: "a", provider: "twilio", account, sender: "KLASSE" };
@@ -194,6 +212,8 @@ test("two executors on PostgreSQL send each message exactly once", { skip: !proc
     const sent = [];
     const provider = { code: "fake", find: async () => null, delivery: async () => ({ state: "delivered", cost: "0.05", currency: "USD" }),
       send: async (c, m) => { const message = "msg_" + String(sent.push([c.secret, c.account, m.destination])).padStart(6, "0"); await new Promise((r) => setTimeout(r, 2)); return { kind: "accepted", message }; } };
+    assert.equal(await hasSmsProviderWork({ call: rpc(workers[0]), key, providers: [provider] }), true);
+    assert.equal(sent.length, 0, "asking for work submits nothing and loses nothing");
     await Promise.all(workers.map((sql) => runSmsProviderPass({ call: rpc(sql), key, providers: [provider] })));
     await runSmsProviderPass({ call: rpc(workers[0]), key, providers: [provider] });
     assert.equal(sent.length, 24);
@@ -207,6 +227,7 @@ test("two executors on PostgreSQL send each message exactly once", { skip: !proc
     await admin`update klasse_connect_private.sms_provider_dispatches set next_check_at=now()`;
     await runSmsProviderPass({ call: rpc(workers[0]), key, providers: [provider] });
     const usage = (await admin`select public.klasse_sms_transport(${actor},${schools[0]}) as r`)[0].r.usage;
+    assert.equal(await hasSmsProviderWork({ call: rpc(workers[0]), key, providers: [provider] }), false, "an empty queue wakes nobody");
     assert.deepEqual([usage.sent, usage.delivered, usage.without_cost, Number(usage.costs[0].total)], [12, 12, 0, 0.6]);
   } finally { await Promise.all([admin, ...workers].map((sql) => sql.end())); }
 });

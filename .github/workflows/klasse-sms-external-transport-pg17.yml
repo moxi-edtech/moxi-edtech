@@ -9,6 +9,7 @@ on:
       - 'apps/web/src/app/api/super-admin/klasse-connect/**'
       - 'apps/web/src/app/api/escola/*/admin/comunicacao/sms/**'
       - 'apps/web/src/inngest/functions/klasse-sms-provider.ts'
+      - 'apps/web/src/inngest/functions/push-notifications.ts'
       - 'apps/web/tests/unit/klasse-*'
       - '.github/workflows/klasse-sms-external-transport-pg17.yml'
   workflow_dispatch:

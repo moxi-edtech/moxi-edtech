@@ -6,6 +6,33 @@ type Job = { id: string; lease: string };
 type Call = (args: { p_action: string; p_gateway?: string; p_job?: string; p_lease?: string; p_value?: object }) => Promise<any>;
 export type SmsRunSummary = { schools: number; accepted: number; not_sent: number; uncertain: number; reconciled: number; deliveries: number; errors: number };
 
+/** The stored connection with its own provider, or nothing when either is missing or unreadable. */
+function opener(key: Buffer, providers: SmsProvider[]) {
+  return (c: Connection | null): { provider: SmsProvider; connection: SmsConnection } | null => {
+    const provider = c?.sealed ? providers.find((item) => item.code === c.provider) : undefined;
+    if (!c?.sealed || !provider) return null;
+    try { return { provider, connection: { account: c.account, sender: c.sender, secret: openSmsSecret(key, c, c.sealed) } }; } catch { return null; }
+  };
+}
+
+/**
+ * Is there anything to do? Reuses the same claim: it also discovers automations, and a job it reserves
+ * is handed back to the executor of the same route. Submits nothing and stops at the first answer.
+ */
+export async function hasSmsProviderWork({ call, key, providers, budgetMs = 8_000, now = Date.now }: {
+  call: Call; key: Buffer; providers: SmsProvider[]; budgetMs?: number; now?: () => number;
+}): Promise<boolean> {
+  const deadline = now() + budgetMs, open = opener(key, providers);
+  const due = await call({ p_action: "due" });
+  for (const item of (due?.gateways ?? []) as { gateway: string; connection: Connection }[]) {
+    if (now() >= deadline) return true;
+    if (!open(item.connection)) continue;
+    const claim = await call({ p_action: "claim", p_gateway: item.gateway });
+    if (claim?.job || claim?.reconcile) return true;
+  }
+  return ((await call({ p_action: "deliveries" }))?.items ?? []).length > 0;
+}
+
 /**
  * One bounded pass over the existing queue. The database decides what may be sent and when;
  * this code asks, submits once and reports. A lost answer is looked up later, never sent again.
@@ -15,11 +42,7 @@ export async function runSmsProviderPass({ call, key, providers, budgetMs = 40_0
 }): Promise<SmsRunSummary> {
   const deadline = now() + budgetMs;
   const summary: SmsRunSummary = { schools: 0, accepted: 0, not_sent: 0, uncertain: 0, reconciled: 0, deliveries: 0, errors: 0 };
-  const open = (c: Connection | null): { provider: SmsProvider; connection: SmsConnection } | null => {
-    const provider = c?.sealed ? providers.find((item) => item.code === c.provider) : undefined;
-    if (!c?.sealed || !provider) return null;
-    try { return { provider, connection: { account: c.account, sender: c.sender, secret: openSmsSecret(key, c, c.sealed) } }; } catch { return null; }
-  };
+  const open = opener(key, providers);
   const ack = async (gateway: string, job: Job, value: object) => {
     const answer = await call({ p_action: "ack", p_gateway: gateway, p_job: job.id, p_lease: job.lease, p_value: value });
     return answer?.ok === true;

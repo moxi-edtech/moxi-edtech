@@ -16,7 +16,7 @@ run -f "$ops/candidates/klasse_sms_external_transport_v1_rollback.sql"
 run -f "$ops/candidates/klasse_sms_external_transport_v1.sql"
 run -o /dev/null -f "$ops/tests/klasse_sms_external_transport_cases.sql"
 if [ -d node_modules ]; then
- SMS_TEST_PG="postgres://${PGUSER}:${PGPASSWORD:-x}@${PGHOST}:${PGPORT:-5432}/${PGDATABASE}" node --test apps/web/tests/unit/klasse-sms-provider.spec.mjs | grep -E "^(ok|not ok|# (pass|fail|skipped))|error:|expected|actual" ; test "${PIPESTATUS[0]}" = 0
+ SMS_TEST_PG="postgres://${PGUSER}:${PGPASSWORD:-x}@${PGHOST}:${PGPORT:-5432}/${PGDATABASE}" node --test --test-reporter=tap apps/web/tests/unit/klasse-sms-provider.spec.mjs | grep -E "^(ok|not ok|# (pass|fail|skipped))|error:|expected|actual" ; test "${PIPESTATUS[0]}" = 0
  if run -f "$ops/candidates/klasse_sms_external_transport_v1_rollback.sql" 2>/dev/null; then echo "rollback discarded evidence" >&2; exit 1; fi
  echo "ok: rollback refuses to discard evidence"
 fi

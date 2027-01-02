@@ -28,7 +28,7 @@ const functions = [
   crmEmailNotificationWorker,
   adminRecalcAllAggregates,
   schoolWelcomeWorker,
-  // Not registered, and so not scheduled, until the external SMS route is switched on.
+  // Not registered until the external SMS route is switched on.
   ...(smsProviderEnabled() ? [klasseSmsProvider] : []),
 ]
 
