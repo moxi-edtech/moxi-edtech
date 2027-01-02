@@ -143,9 +143,19 @@ export async function loadAlunoDossierData({
   if(raw?.academic_only===true)throw new DossierReadError(403);
   const dossier = raw as RawDossier | null;
   let enrichedRaw: RawDossier | unknown = raw;
-  const rawMensalidades = Array.isArray(dossier?.financeiro?.mensalidades)
+  const todasMensalidades = Array.isArray(dossier?.financeiro?.mensalidades)
     ? (dossier?.financeiro?.mensalidades as RawDossierMensalidade[])
     : [];
+  // Os meses anteriores ao início das cobranças da escola não são propinas do aluno.
+  let rawMensalidades = todasMensalidades;
+  if (todasMensalidades.some((item) => item?.status === "isento")) {
+    const { data: antes, error: antesError } = await supabase.from("mensalidades").select("id")
+      .eq("escola_id", resolvedEscolaId).eq("aluno_id", alunoId).eq("antes_do_inicio", true).order("id");
+    if (antesError) throw new DossierReadError(503);
+    const fora = new Set((antes ?? []).map((item) => item.id));
+    rawMensalidades = todasMensalidades.filter((item) => !fora.has(String(item?.id)));
+    if (rawMensalidades.length === 0) enrichedRaw = { ...(dossier as RawDossier), financeiro: { ...(dossier?.financeiro ?? {}), mensalidades: [] } };
+  }
   const mensalidadeIds = rawMensalidades
     .map((item) => (typeof item?.id === "string" ? item.id : null))
     .filter((item): item is string => Boolean(item));

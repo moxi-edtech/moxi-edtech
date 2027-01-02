@@ -46,6 +46,8 @@ import {
 import { ClassCapacityField } from "@/components/academico/ClassCapacityField";
 import { parseClassCapacity } from "@/lib/academico/class-capacity";
 import { validDueDay } from "@/lib/financeiro/tuition-due-policy";
+import { lerDecisaoDaEscola, POR_COMECAR } from "@/lib/financeiro/inicio-cobranca";
+import { nomeDoMes } from "@/lib/financeiro/propinas-mes";
 import {
   applyDueDayToScopes,
   buildDueImpact,
@@ -419,7 +421,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
   const [generalDueDay, setGeneralDueDay] = useState<number | null>(null);
   const [existingDue, setExistingDue] = useState<ExistingDueSnapshot>({ status: "loading" });
   const [confirmedDueSignature, setConfirmedDueSignature] = useState<string | null>(null);
+  const [inicioCobranca, setInicioCobranca] = useState(POR_COMECAR);
+  const [decisaoCobranca, setDecisaoCobranca] = useState<{ inicio: string | null; meses: string[] }>({ inicio: null, meses: [] });
   const dueMode = dueSelection.mode;
+  const cobrancasDaEscola = decisaoCobranca.inicio ?? inicioCobranca;
   const existingCommonDay = existingDue.status === "loaded" ? existingDue.commonDay : null;
   // Capacidade explícita das novas turmas (#711): sugestão visível/editável,
   // nunca default presumido. Vazio = por escolher, bloqueia concluir.
@@ -800,6 +805,20 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
 
   useEffect(() => {
     if (step !== 4 || !escolaUuidResolved || !anoLetivoId) return;
+    let vivo = true;
+    // Se não se conseguir ler, fica "Ainda não começou" e nada do que já existe é substituído.
+    lerDecisaoDaEscola(supabase, escolaUuidResolved, anoLetivo)
+      .then((decisao) => {
+        if (!vivo) return;
+        setDecisaoCobranca(decisao);
+        setInicioCobranca((actual) => decisao.meses.includes(actual) ? actual : POR_COMECAR);
+      })
+      .catch(() => { if (vivo) setDecisaoCobranca({ inicio: null, meses: [] }); });
+    return () => { vivo = false; };
+  }, [step, escolaUuidResolved, anoLetivoId, anoLetivo, supabase]);
+
+  useEffect(() => {
+    if (step !== 4 || !escolaUuidResolved || !anoLetivoId) return;
     let cancelled = false;
     setExistingDue({ status: "loading" });
     setConfirmedDueSignature(null);
@@ -939,6 +958,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
         scopes: pricingRules, selection: dueSelection,
         expectedCommonDay: expected.common_day,
         expectedRules: expected.rules,
+        inicio: decisaoCobranca.inicio ? null : inicioCobranca,
       });
       // The complete reviewed payload defines the attempt. Network retries
       // reuse byte-for-byte the same body, including CAS and the attempt key.
@@ -1248,6 +1268,10 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
               existingDue={existingDue}
               generalDueDay={generalDueDay}
               onGeneralDueDayChange={setGeneralDueDay}
+              inicioCobranca={inicioCobranca}
+              onInicioCobrancaChange={setInicioCobranca}
+              mesesDeCobranca={decisaoCobranca.meses}
+              inicioDefinido={decisaoCobranca.inicio}
               pricingRules={pricingRules}
               onPricingRuleChange={(id, field, value) =>
                 setPricingRules((prev) =>
@@ -1464,6 +1488,7 @@ export default function AcademicSetupWizard({ escolaId, onComplete, initialSchoo
                       </div>
                     </div>
                     <div className="pt-2 border-t border-border space-y-1">
+                      <p><strong>Cobranças:</strong> {cobrancasDaEscola === POR_COMECAR ? "Ainda não começou" : `A partir de ${nomeDoMes(cobrancasDaEscola)}`}</p>
                       <p><strong>Vencimento:</strong> {dueMode === "common" ? "Comum para todas as classes" : "Próprio por classe ou curso"}</p>
                       <ul className="list-disc space-y-0.5 pl-5">
                         {pricingRules.map((rule) => (

@@ -141,6 +141,7 @@ export async function GET(request: Request) {
           .select('id, aluno_id, valor, status, data_vencimento')
           .eq('escola_id', escolaId)
           .in('matricula_id', matriculaIdsBatch)
+          .eq('antes_do_inicio', false)
           .eq('ano_letivo', String(academicYear));
 
         mensalidadesQuery = applyKf2ListInvariants(mensalidadesQuery, {

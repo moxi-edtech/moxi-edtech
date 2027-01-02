@@ -24,6 +24,7 @@ const unused=new Map([
  ["@/lib/student-integrity/provision-access",["prepareStudentAccess"]],
  ["@/lib/activationLink",["createActivationToken"]],
  ["@/lib/server/whatsappUtility",["isWahaEnabled","nextRetryAt","normalizeWhatsappPhone","sendWahaTextMessage","hashPhone","maskPhone","resolveCommunicationContactByPhone","toWahaMessageId"]],
+ ["@/lib/server/school-whatsapp-transport",["dispatchSchoolMetaTemplate","resolveActiveTransport"]],
  ["@/lib/school-profile/resolve-school-profile",["resolveSchoolOperatingProfile"]],
  ["@/lib/school-profile/guards",["requireFinanceChargeMessages"]],
  ["@/lib/billing/subscription-email",["billingEmailCopy"]],

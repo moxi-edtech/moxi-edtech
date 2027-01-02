@@ -60,7 +60,7 @@ export function ConnectAutomationPolicy({school}:{school:string}){
      </section>)}
      {school&&policy.modem_bound&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const n=limit.trim()===""?null:Number(limit);if(n!==null&&(!Number.isInteger(n)||n<1||n>2147483647))return;void save({action:"limit",expected:{limit:policy.daily_limit},value:{limit:n}});}}>
       <label className="flex-1 min-w-0 space-y-1"><span>Limite diário opcional</span><input className={selectStyle+" w-full"} type="number" min={1} max={2147483647} step={1} value={limit} placeholder="Sem limite" disabled={busy||loading||readFailed} onChange={e=>setLimit(e.target.value)}/></label>
-      <Button type="submit" disabled={busy||loading||readFailed||limit===(policy.daily_limit===null?"":String(policy.daily_limit))}>Guardar limite</Button>
+      {limit!==limitValue(policy.daily_limit)&&<Button type="submit" tone="gold" disabled={busy||loading||readFailed}>Guardar limite</Button>}
      </form>}
     </>}
    </div>

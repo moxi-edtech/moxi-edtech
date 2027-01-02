@@ -39,3 +39,9 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000877_pagamento_parcial_propinas.sql
       - name: A bill settled in parts, each with its receipt
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_pagamento_parcial.sql
+      - name: School configuration fixture
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fixture_opcao_pagamento_parcial.sql
+      - name: Option, off by default
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000878_opcao_pagamento_parcial.sql
+      - name: Full amount only unless the school opts in
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_opcao_pagamento_parcial.sql

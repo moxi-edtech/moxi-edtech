@@ -6,6 +6,9 @@ type Student = {
   id?: string;
   email?: string | null;
   encarregado_email?: string | null;
+  nome?: string | null;
+  responsavel_nome?: string | null;
+  encarregado_nome?: string | null;
   responsavel_contato?: string | null;
   telefone_responsavel?: string | null;
   encarregado_telefone?: string | null;
@@ -27,7 +30,7 @@ type Dependencies = {
   createToken: (payload:{escola_id:string;escola_nome:string;exp:number;delivery_id:string;aluno_id:string;purpose:'student_invitation'},recipient:string) => string | null;
   sendEmail: (mail:Email) => Promise<{ok:boolean;id?:string|null}>;
   normalizePhone: (phone:string) => string | null;
-  sendWhatsapp: (chatId:string,text:string,id:string) => Promise<string>;
+  sendWhatsapp: (chatId:string,text:string,id:string,structured?:{guardianName:string;studentName:string;link:string;login:string}) => Promise<string>;
   persist: (result:{providerId:string|null;sentAt:string;destination:string;payload:{delivery_contract:2;activation_version?:2;token_hash?:string}}) => Promise<void>;
 };
 const escape=(value:string)=>value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
@@ -65,7 +68,9 @@ export async function deliverStudentAccessInvitation(input:Input,deps:Dependenci
   }else{
     const chatId=deps.normalizePhone(destino);
     if(!chatId) throw new Error("STUDENT_ACCESS_CONTACT_INVALID");
-    providerId=await deps.sendWhatsapp(chatId,text,tokenHash ? notificationId+"-"+tokenHash.slice(0,24) : notificationId);
+    providerId=await deps.sendWhatsapp(chatId,text,tokenHash ? notificationId+"-"+tokenHash.slice(0,24) : notificationId,{
+      guardianName:aluno.responsavel_nome?.trim()||aluno.encarregado_nome?.trim()||"encarregado",
+      studentName:aluno.nome?.trim()||"",link,login});
   }
   await deps.persist({providerId,sentAt:new Date(now).toISOString(),destination:destino,payload:{delivery_contract:2,...(linked?{}:{activation_version:2,token_hash:tokenHash!})}});
 }

@@ -1,6 +1,6 @@
 # POP-P3-02 - Migracao de Alunos e Matriculas em Massa
 
-Versao: 2.0.0
+Versao: 2.1.0
 Data: 2026-07-03
 Modulo: Secretaria/Migracao (operacao usada por Admin da Escola)
 Perfil principal: admin_escola (com acesso ao fluxo de migracao)
@@ -47,7 +47,7 @@ Padronizar a importacao de alunos e a matricula automatica por lote, com control
 7. Passo `Configuração Final`: ajustar:
 - `Modo de Operação` (`migracao` ou `onboarding`)
 - opcao `Apenas Cadastro` quando nao quiser matricular no mesmo ciclo
-- `Mês de Início` e `Data Base` do financeiro
+- `Propinas destes alunos`: seguem o início das cobranças da escola; escolher um mês só se estes alunos começarem mais tarde
 8. Clicar `Processar Importação`.
 
 ## 6. Procedimento B - Tratar resumo e pendencias no passo final
@@ -101,7 +101,7 @@ Padronizar a importacao de alunos e a matricula automatica por lote, com control
 
 ## 12. Revisao e versao
 
-- Versão: 2.0.0
+- Versão: 2.1.0
 - Ultima revisao: 2026-07-03
 - Proxima revisao: 2026-07-17
 - Mudancas desta versao: Adicionado suporte à importação por partes avulsas da turma (`curso_codigo`, `classe_numero`, `turno_codigo`, `turma_letra`) e criação orgânica automatizada pela RPC `importar_alunos_v4`.

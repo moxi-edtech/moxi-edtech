@@ -19,6 +19,7 @@ try {
  const testCompany={...emptyFiscal,empresa_id:"empresa-beta",plugs:[{code:"mock",display_name:"Fornecedor de teste",state:"sandbox",installed:true,capabilities:["issue"]}],connections:[]};
  const profiles={"qa-alfa":[], "qa-beta":[]};
  const metaConfigurations={};
+ const transportState={activeTransport:null,uncertain:[],uncertainCount:0};
  let profileReadFails=false;
  const policyEvents={"qa-alfa":null,"qa-beta":null};
  const testModule={...emptyModule,empresa_id:"empresa-beta",rules:[],services:[],worker_enabled:false,report:{ledger:{count:0,total:"0"},buckets:{},exceptions:[]},documents:[],pending_credits:[],history:[]};
@@ -39,20 +40,43 @@ try {
   else if(url.pathname.endsWith("/mailer/settings"))payload={ok:true,data:{provider:"Resend",configured:true,from:"KLASSE <suporte@klasse.ao>"}};
   else if(url.pathname.endsWith("/update"))payload={ok:true};
   else if(url.pathname.endsWith("/providers"))payload={ok:true,revision:"2027-01-01T00:00:00Z"};
+  else if(url.pathname.endsWith("/whatsapp-transport")){
+   const target=url.pathname.split("/").at(-2);
+   const meta=metaConfigurations[target];
+   if(method==="POST"){
+    assert.equal(target,"qa-alfa");
+    assert.ok(body.reason.length>=10);
+    if(body.action==="activate"){
+     assert.equal(body.transport,"whatsapp_meta");
+     assert.equal(body.expectedActive,transportState.activeTransport);
+     assert.equal(body.revision,1);
+     transportState.activeTransport="whatsapp_meta";
+    }else if(body.action==="deactivate"){
+     assert.equal(body.expectedActive,"whatsapp_meta");
+     transportState.activeTransport=null;
+    }else assert.fail("unexpected transport action "+body.action);
+    payload={ok:true,data:{activeTransport:transportState.activeTransport}};
+   }else payload={ok:true,data:{
+    activeTransport:transportState.activeTransport,
+    waha:{configured:true,status:"connected",active:transportState.activeTransport==="whatsapp_waha"},
+    meta:meta?{configured:true,active:transportState.activeTransport==="whatsapp_meta",revision:meta.revision,webhookSecretConfigured:!!meta.webhookSecretConfigured,connection:meta.connection??{state:"unverified",approvedUtilityTemplates:[]}}:null,
+    uncertain:[],uncertainCount:0}};
+  }
   else if(url.pathname.endsWith("/whatsapp-meta")){
    const target=url.pathname.split("/").at(-2);
    if(method==="POST"){
     assert.equal(target,"qa-alfa");
     if(body.action==="test_saved"){
      assert.deepEqual(body,{action:"test_saved",revision:1});
-     const connection={state:"verified",checkedAt:"2027-01-01T00:01:00Z",revision:1};
+     const connection={state:"verified",checkedAt:"2027-01-01T00:01:00Z",revision:1,displayPhoneNumber:"+244 900 000 000",verifiedName:"Alfa",messagingLimitTier:"TIER_250",approvedUtilityTemplates:[{name:"school_general_notice",language:"pt_PT",category:"UTILITY",status:"APPROVED"}]};
      metaConfigurations[target].connection=connection;
      payload={ok:true,connection};
     }else if(body.action==="test"){assert.equal(body.token,"synthetic_test_token_123456789");payload={ok:true};}
     else{
      assert.equal(body.token,"synthetic_test_token_123456789");
+     assert.equal(body.appSecret,"synthetic_app_secret_123456");
      assert.equal(body.revision,0);
-     const saved={accountId:body.accountId,phoneId:body.phoneId,revision:1,updatedAt:"2027-01-01T00:00:00Z"};
+     const saved={accountId:body.accountId,phoneId:body.phoneId,revision:1,updatedAt:"2027-01-01T00:00:00Z",webhookSecretConfigured:true};
      metaConfigurations[target]=saved;
      payload={ok:true,data:saved};
     }
@@ -94,17 +118,36 @@ try {
  const errors=[];page.on("pageerror",e=>errors.push(e.message));
  let documentLoads=0;page.on("request",r=>{if(r.isNavigationRequest()&&r.resourceType()==="document")documentLoads++;});
  await page.goto(base);
- const school=page.getByLabel("Escola",{exact:true});
- await school.locator('option[value="qa-alfa"]').waitFor({state:"attached"});
+ // One control finds and chooses the school; without a school in the link it opens by itself.
+ const pickerOf=target=>{
+  const trigger=target.locator("#settings-school"),search=target.getByRole("combobox",{name:"Pesquisar escola"});
+  return {trigger,search,option:name=>target.getByRole("option",{name}),count:()=>trigger.count(),value:()=>trigger.getAttribute("data-value"),waitFor:()=>trigger.waitFor(),
+   async pick(name){if(!await search.isVisible())await trigger.click();await search.fill(name);await target.getByRole("option",{name,exact:true}).click();}};
+ };
+ const school=pickerOf(page);
+ await school.search.waitFor();
+ assert.equal(await school.search.evaluate(el=>el===document.activeElement),true);
+ // Further pages follow without a button.
+ await school.option("Gamma").waitFor();
+ assert.ok(calls.some(c=>c.offset==="25"));
+ if(screenshots)await page.screenshot({path:screenshots+"/escolher.png"});
+ await school.search.fill("nada");
+ await page.getByText("Nenhuma escola encontrada.",{exact:true}).waitFor();
+ await school.search.fill("alf");
+ await school.option("Alfa").waitFor();
+ assert.equal(await page.getByRole("option").count(),1);
  assert.equal(await school.count(),1);
+ assert.equal(await page.locator("[data-settings-panel]").count(),0);
  assert.equal(calls.filter(c=>c.path.endsWith("/provisioning")).length,0);
- await school.selectOption("qa-alfa");
+ await school.search.press("Enter");
+ assert.equal(await school.value(),"qa-alfa");
+ assert.equal(await school.trigger.evaluate(el=>el===document.activeElement),true);
+ assert.equal(calls.filter(c=>c.schoolId==="qa-alfa").length,0,"a picked school is already known");
  const panel=page.locator("[data-settings-panel]:not([hidden])");
  const portal=panel.getByLabel("Activar Portal do Aluno");
  await portal.waitFor();
  assert.equal(await portal.isChecked(),true);
  await portal.uncheck();
- await panel.getByRole("button",{name:"Guardar acesso"}).click();
  await panel.getByText("Configuração guardada.",{exact:true}).waitFor();
  assert.deepEqual(calls.find(c=>c.path.endsWith("/qa-alfa/update"))?.body,{updates:{aluno_portal_enabled:false}});
  const originalPortal=await portal.elementHandle();
@@ -118,7 +161,7 @@ try {
  assert.equal(await originalPlan.evaluate(el=>el.isConnected&&el===document.querySelector("#escola-plano")),true);
  assert.equal(await originalPortal.evaluate(el=>el.isConnected&&el===document.querySelector("#aluno_portal")),true);
  assert.equal(await portal.isChecked(),false);
- await school.selectOption("qa-beta");
+ await school.pick("Beta");
  await page.getByText("Existem alterações por guardar.").waitFor();
  await page.getByRole("button",{name:"Descartar e continuar"}).click();
  await portal.waitFor();
@@ -131,7 +174,6 @@ try {
  const provisioningReads=()=>calls.filter(c=>c.path.endsWith("/provisioning")&&c.method==="GET"&&c.school==="qa-beta").length;
  const beforeProvision=provisioningReads();
  await manual.check();
- await panel.getByRole("button",{name:"Guardar activação",exact:true}).click();
  await panel.getByText("Configuração guardada.",{exact:true}).waitFor();
  assert.equal(schoolFlags["qa-beta"].manual,true);
  assert.equal(schoolFlags["qa-alfa"].manual,false);
@@ -191,7 +233,7 @@ try {
  assert.equal(await fromNode.evaluate(el=>el.isConnected),true);
 
  assert.equal(await school.count(),1);
- await school.selectOption("qa-alfa");
+ await school.pick("Alfa");
  await panel.getByText("Escola sem vínculo fiscal primário.",{exact:false}).first().waitFor();
  await panel.getByRole("heading",{name:"Subscrição e impostos",exact:true}).waitFor({state:"hidden"});
  assert.equal(await panel.getByText("Escola sem vínculo fiscal primário.",{exact:false}).count(),1);
@@ -205,15 +247,17 @@ try {
  await panel.getByRole("button",{name:"Guardar",exact:true}).click();
  await panel.getByText("Configuração guardada.",{exact:true}).waitFor();
  assert.equal(calls.find(c=>c.path.endsWith("/qa-alfa/providers"))?.body.dailyLimit,25);
+ await panel.getByRole("button",{name:"WhatsApp Business",exact:true}).click();
  await panel.getByLabel("ID da conta WhatsApp").fill("123456789");
  await panel.getByLabel("ID do número").fill("987654321");
  await panel.getByLabel("Chave de acesso").fill("synthetic_test_token_123456789");
+ await panel.getByLabel("Segredo da aplicação (webhook)").fill("synthetic_app_secret_123456");
  await panel.getByRole("button",{name:"Testar ligação",exact:true}).click();
  await panel.getByText("Dados verificados. Guarde a configuração para concluir.",{exact:true}).waitFor();
  await panel.getByLabel("Motivo da alteração").fill("Configuração fictícia de teste");
  const metaNode=await panel.getByLabel("ID do número").elementHandle();
  await panel.getByRole("button",{name:"Guardar configuração Meta",exact:true}).click();
- await panel.getByText("Configuração guardada. Envio permanece inactivo.",{exact:true}).waitFor();
+ await panel.getByText("Configuração guardada. Teste a ligação e active quando estiver pronta.",{exact:true}).waitFor();
  assert.equal(await panel.getByLabel("Chave de acesso").inputValue(),"");
  assert.equal(await metaNode.evaluate(el=>el.isConnected),true);
  await panel.getByRole("button",{name:"Testar ligação",exact:true}).click();
@@ -222,18 +266,29 @@ try {
  assert.equal(await panel.getByLabel("Chave de acesso").inputValue(),"");
  assert.equal(await metaNode.evaluate(el=>el.isConnected),true);
  assert.ok(calls.some(c=>c.path.endsWith("/qa-alfa/whatsapp-meta")&&c.body?.action==="test_saved"&&!("token" in c.body)));
- await page.getByRole("button",{name:"E-mail",exact:true}).click();
- await panel.getByRole("heading",{name:"E-mail institucional"}).waitFor();
- await panel.getByText("Configurado por padrão",{exact:true}).waitFor();
- assert.equal(await panel.getByText("Resend",{exact:true}).count(),1);
+ await panel.getByLabel("Motivo da activação ou desactivação").fill("Activação fictícia de teste");
+ await panel.getByRole("button",{name:"Activar WhatsApp Business",exact:true}).click();
+ await panel.getByText("A enviar por WhatsApp Business",{exact:true}).waitFor();
+ assert.ok(calls.some(c=>c.path.endsWith("/qa-alfa/whatsapp-transport")&&c.body?.action==="activate"&&c.body?.transport==="whatsapp_meta"));
+ await panel.getByLabel("Motivo da activação ou desactivação").fill("Desactivação fictícia de teste");
+ await panel.getByRole("button",{name:"Desactivar",exact:true}).click();
+ await panel.getByText("Nenhum transporte activo",{exact:true}).waitFor();
  await page.getByRole("button",{name:"KLASSE AI",exact:true}).click();
  await panel.getByLabel("Limite diário",{exact:true}).fill("15");
- await panel.getByRole("button",{name:"Guardar",exact:true}).click();
+ await panel.getByRole("button",{name:"Guardar limites",exact:true}).click();
  await panel.getByText("Configuração guardada.",{exact:true}).waitFor();
  const ai=await page.evaluate(()=>window.fixtureAiWrites);
  assert.equal(ai.length,1);
  assert.equal(ai[0].school_id,"qa-alfa");
  assert.deepEqual(ai[0].allowed_features,["fixture-feature"]);
+ // The switch saves by itself and never carries a limit still being typed.
+ await panel.getByLabel("Limite mensal",{exact:true}).fill("999");
+ await panel.getByLabel("Activar assistente").check();
+ await page.waitForFunction(()=>window.fixtureAiWrites.length===2);
+ const aiSwitch=await page.evaluate(()=>window.fixtureAiWrites[1]);
+ assert.deepEqual([aiSwitch.enabled,aiSwitch.daily_limit,aiSwitch.monthly_limit],[true,15,150]);
+ assert.equal(await panel.getByLabel("Limite mensal",{exact:true}).inputValue(),"999");
+ await panel.getByLabel("Limite mensal",{exact:true}).fill("150");
  profileReadFails=true;
  await page.getByRole("button",{name:"Perfil e ano lectivo",exact:true}).click();
  await panel.getByText("Não foi possível carregar o perfil. Tente novamente.",{exact:false}).waitFor();
@@ -271,11 +326,21 @@ try {
  await panel.getByLabel("Motivo da autorização").fill("Teste fictício");
  await panel.getByRole("button",{name:"Autorizar preparação e virada"}).click();
  await panel.getByText("Autorizado pelo KLASSE").waitFor();
+ // Platform settings live behind the same control, with their own areas.
+ assert.equal(await page.getByRole("button",{name:"Planos e preços",exact:true}).count(),0);
+ await school.trigger.click();
+ await school.option("Todo o KLASSE").click();
+ assert.equal(await school.value(),"");
+ assert.equal(await page.getByRole("button",{name:"Fiscal",exact:true}).count(),0);
+ await page.getByRole("button",{name:"E-mail",exact:true}).click();
+ await panel.getByRole("heading",{name:"E-mail institucional"}).waitFor();
+ await panel.getByText("Configurado por padrão",{exact:true}).waitFor();
+ assert.equal(await panel.getByText("Resend",{exact:true}).count(),1);
  await page.getByRole("button",{name:"Comunicação e dados comerciais",exact:true}).click();
  await panel.getByLabel("E-mail comercial",{exact:true}).fill("teste@example.invalid");
  await panel.getByRole("button",{name:"Guardar",exact:true}).click();
  assert.ok(calls.some(c=>c.path.endsWith("/subscricoes/config")&&c.method==="PUT"&&c.body.item.email_comercial==="teste@example.invalid"));
- await Promise.all([page.waitForResponse(r=>r.url().includes("/api/super-admin/plans")),page.getByRole("button",{name:"Planos e preços",exact:true}).click()]);
+ await page.getByRole("button",{name:"Planos e preços",exact:true}).click();
  await panel.getByLabel("Preço Mensal (KZ)",{exact:true}).fill("120");
  await panel.getByRole("button",{name:"Guardar Alterações",exact:true}).click();
  await page.getByRole("button",{name:"Confirmar e publicar",exact:true}).click();
@@ -285,33 +350,36 @@ try {
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
  if(screenshots)await page.screenshot({path:screenshots+"/planos-mobile.png",fullPage:true});
  await page.setViewportSize({width:1280,height:900});
+ await school.pick("Alfa");
  await page.getByRole("button",{name:"Fiscal",exact:true}).click();
  await school.waitFor();
- assert.equal(await school.inputValue(),"qa-alfa");
- assert.equal(calls.filter(c=>c.path.endsWith("/escolas/list")).length,1);
+ assert.equal(await school.value(),"qa-alfa");
  await page.setViewportSize({width:390,height:844});
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
  if(screenshots)await page.screenshot({path:screenshots+"/fiscal-mobile.png",fullPage:true});
  assert.equal(documentLoads,1,"no full-page reload");
- // Search/pagination may change options but not the selected tenant or mounted panel.
- await page.getByLabel("Pesquisar escolas",{exact:true}).fill("Gamma");
- await school.locator('option[value="qa-gamma"]').waitFor({state:"attached"});
- assert.equal(await school.inputValue(),"qa-alfa");
+ // Looking through the list changes neither the school nor the open panel.
+ await school.trigger.click();
+ await school.search.fill("Gamma");
+ await school.option("Gamma").waitFor();
  assert.ok(calls.some(c=>c.q==="Gamma"&&c.offset==="0"));
- await page.getByLabel("Pesquisar escolas",{exact:true}).fill("");
- await page.getByRole("button",{name:"Mais escolas",exact:true}).waitFor();
- await page.getByRole("button",{name:"Mais escolas",exact:true}).click();
- await school.locator('option[value="qa-gamma"]').waitFor({state:"attached"});
- assert.ok(calls.some(c=>c.offset==="25"));
- assert.equal(await school.inputValue(),"qa-alfa");
- // A direct link is resolved even when its school is not in the first page.
+ await school.search.press("Escape");
+ assert.equal(await school.search.count(),0);
+ assert.equal(await school.value(),"qa-alfa");
+ // Arriving from the menu continues with the same school.
+ await page.goto(base);
+ await panel.getByLabel("Activar Portal do Aluno").waitFor();
+ assert.equal(await school.value(),"qa-alfa");
+ assert.equal(await school.search.count(),0);
+ // A direct link is resolved without reading the list.
  const deep=await context.newPage();
+ const listReads=()=>calls.filter(c=>c.path.endsWith("/escolas/list")&&!c.schoolId).length;
+ const beforeList=listReads();
  await deep.goto(base+"?section=fiscal&schoolId=qa-gamma");
- await deep.getByTestId("super-admin-settings").waitFor();
- await deep.getByLabel("Escola",{exact:true}).locator('option[value="qa-gamma"]').waitFor({state:"attached"});
- assert.equal(await deep.getByLabel("Escola",{exact:true}).inputValue(),"qa-gamma");
  await deep.getByRole("heading",{name:"Fornecedor fiscal",exact:true}).waitFor();
+ assert.equal(await pickerOf(deep).value(),"qa-gamma");
  assert.ok(calls.some(c=>c.schoolId==="qa-gamma"));
+ assert.equal(listReads(),beforeList);
  await deep.close();
  assert.deepEqual(errors,[]);
  console.log("PASS · preserved DOM/drafts, zero document reload, no repeated reads on tabs, direct/paginated search, scoped fiscal reads, all settings and mobile");

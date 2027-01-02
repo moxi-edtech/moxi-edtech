@@ -143,6 +143,7 @@ export async function GET(
         pagamentos:financeiro_pagamentos(valor_pago, metodo_pagamento, data_pagamento, referencia_externa)
       `)
       .eq("escola_id", escolaId)
+      .eq("antes_do_inicio", false)
       .in(
         "matricula_id",
         normalizeMatriculas(aluno.matriculas).map((m) => m.id)

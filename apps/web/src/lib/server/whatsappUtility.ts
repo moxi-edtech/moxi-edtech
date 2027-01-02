@@ -392,3 +392,49 @@ export async function resolveCommunicationContactByPhone(
     contactRole: single.type
   };
 }
+
+export type ActiveWhatsappTransport = {
+  transport: "whatsapp_waha" | "whatsapp_meta";
+  status: string;
+};
+
+/**
+ * Transporte activo da escola para produtores autenticados. A revisão da
+ * credencial é fixada na base de dados no enqueue; aqui só se decide se a
+ * mensagem pode entrar na fila e se exige modelo aprovado (Meta).
+ */
+export async function loadActiveWhatsappTransport(
+  supabase: SupabaseClient<DBWithRPC>, escolaId: string,
+): Promise<ActiveWhatsappTransport | null> {
+  const { data, error } = await (supabase as any)
+    .from("school_notification_providers")
+    .select("provider_type,status")
+    .eq("school_id", escolaId)
+    .eq("is_active_transport", true)
+    .in("provider_type", ["whatsapp_waha", "whatsapp_meta"])
+    .maybeSingle();
+  if (error || !data) return null;
+  return { transport: data.provider_type, status: data.status };
+}
+
+export function whatsappTransportGate(
+  active: ActiveWhatsappTransport | null, templateKey: string | null | undefined,
+): { ok: true } | { ok: false; status: number; error: string } {
+  if (!active) {
+    return { ok: false, status: 409, error: "O WhatsApp da escola não está activo. Configure-o em Configurações." };
+  }
+  if (active.transport === "whatsapp_waha") {
+    if (!isWahaEnabled()) {
+      return { ok: false, status: 403, error: "WhatsApp KLASSE está desativado neste ambiente." };
+    }
+    if (active.status !== "connected") {
+      return { ok: false, status: 409, error: "WhatsApp da escola está desconectado." };
+    }
+    return { ok: true };
+  }
+  // Meta: só modelos Utility aprovados; texto livre nunca é convertido.
+  if (!templateKey) {
+    return { ok: false, status: 409, error: "Com o WhatsApp Business, escolha um modelo de mensagem aprovado." };
+  }
+  return { ok: true };
+}

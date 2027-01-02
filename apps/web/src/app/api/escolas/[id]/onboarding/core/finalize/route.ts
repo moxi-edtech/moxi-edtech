@@ -7,6 +7,7 @@ import { mapPapelToGlobalRole } from "@/lib/permissions"
 import { recordAuditServer } from "@/lib/audit"
 // ❌ REMOVIDO: import { generateNumeroLogin } from "@/lib/generateNumeroLogin"
 import { z } from 'zod'
+import { inicioParaData, mesDeInicioSchema } from '@/lib/financeiro/inicio-cobranca'
 import { hasPermission } from "@/lib/permissions"
 import { assertEscolaAccessAndPermissions } from "@/lib/api/assertEscolaAccessAndPermissions"
 import { invalidateEscolaSlugCache } from "@/lib/tenant/resolveEscolaParam"
@@ -137,6 +138,7 @@ export async function POST(
           id: z.string().uuid(), updated_at: z.string().datetime({ offset: true }).nullable(),
         }).strict()).max(50000),
       }).strict(),
+      inicio: mesDeInicioSchema.optional(),
     }).strict()
     const MatrixRowSchema = z.object({
       nome: z.string().trim().min(1),
@@ -690,7 +692,7 @@ export async function POST(
       }
       const { data: committed, error: commitError } = await (admin as any).rpc('klasse_onboarding_finalize_v1', {
         ...finalizeArgs, p_action:'commit', p_plan:[...completionPlan.values()],
-        p_finance:{iban:iban?.trim()||null,matricula:valorMatricula??null,mensalidade:valorMensalidade??null,dia:confirmedDueDay??null,prices:pricingRows,due:finance?.due,expected:finance?.expected},
+        p_finance:{iban:iban?.trim()||null,matricula:valorMatricula??null,mensalidade:valorMensalidade??null,dia:confirmedDueDay??null,prices:pricingRows,due:finance?.due,expected:finance?.expected,inicio:finance?.inicio?inicioParaData(finance.inicio):null},
         p_summary:finalizeSummary,
       })
       if (commitError || committed?.ok !== true || committed?.completed !== true || committed?.finance_contract !== 2 || committed?.summary?.finance?.ok !== true) {
@@ -707,6 +709,7 @@ export async function POST(
           ONBOARDING_CLASSES_MISSING:'Algumas turmas ainda não estão prontas. Reveja a matriz e tente novamente.',
           ONBOARDING_OFFERING_CALENDAR_MISSING:'Confirme o calendário dos cursos.',
           ONBOARDING_YEAR_NOT_ACTIVE:'O ano lectivo mudou. Volte ao primeiro passo.',
+          ONBOARDING_INICIO_INVALIDO:'Escolha um mês do ano lectivo para começar a cobrar.',
           ONBOARDING_ATTEMPT_EXPIRED:'A operação expirou. Tente novamente.',
         }
         const message = commitError?.message ?? ''
