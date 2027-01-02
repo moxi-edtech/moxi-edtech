@@ -3,6 +3,7 @@ import { supabaseServer } from "@/lib/supabaseServer";
 import { normalizeAnoLetivo, resolveTabelaPreco } from "@/lib/financeiro/tabela-preco";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { requireRoleInSchool } from "@/lib/authz";
+import { lerUltimoMesExame } from "@/lib/financeiro/inicio-cobranca";
 import { buildMensalidadesPreview } from "@/lib/financeiro/mensalidades-preview";
 import { type SupabaseClient, type User } from "@supabase/supabase-js";
 import type { Database } from "~types/supabase";
@@ -253,6 +254,8 @@ export async function GET(req: NextRequest) {
       if (inicioError) throw inicioError;
       // A escola só recebe propinas a partir do mês em que começou a cobrar; `infinity` = ainda não começou.
       if (inicio) mensalidades = inicio.inicio === "infinity" ? [] : mensalidades.filter((item) => item.competencia >= String(inicio.inicio).slice(0, 7));
+      const ultimoMes = await lerUltimoMesExame(supabase, escolaId, resolvedSessionId);
+      if (ultimoMes) mensalidades = mensalidades.filter((item) => item.competencia <= ultimoMes);
     }
 
     // A price-table preview is not a statement of outstanding debt. When a

@@ -199,14 +199,15 @@ function servidor(opcoes = {}) {
     if (p.endsWith("/admin/setup/commit")) return json({ ok: true });
     if (p === "/api/migracao/alunos/importar") { estado.importacao = JSON.parse(req.postData()); return json({ error: "Tente novamente." }, 503); }
     if (p === "/api/financeiro/inicio-cobranca") {
-      const pedido = req.method() === "PUT" ? JSON.parse(req.postData()) : { mes: url.searchParams.get("mes"), dia: Number(url.searchParams.get("dia")) || null };
-      const { mes, dia } = pedido;
+      const pedido = req.method() === "PUT" ? JSON.parse(req.postData()) : { mes: url.searchParams.get("mes"), dia: Number(url.searchParams.get("dia")) || null, ultimo: url.searchParams.get("ultimo") };
+      const { mes, dia, ultimo } = pedido;
       if (req.method() === "PUT") {
         estado.inicioEnviado = (estado.inicioEnviado ?? 0) + 1;
         if (estado.inicioEnviado === 1) return json({ ok: false, error: "Não foi possível guardar. Tente novamente." }, 503);
-        estado.inicio = mes ?? estado.inicio; estado.dia = dia ?? estado.dia; estado.decisao = pedido;
+        estado.inicio = mes ?? estado.inicio; estado.dia = dia ?? estado.dia; estado.ultimo = ultimo ?? estado.ultimo; estado.decisao = pedido;
       }
-      return json({ ok: true, dias: estado.dia ? [estado.dia] : [5, 10], podeMudarDia: true, contaDia: dia ? { dia, mudam: 5736, mantidas: 2 } : null, inicio: estado.inicio ?? null, podeEsperar: true, meses: ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"],
+      return json({ ok: true, dias: estado.dia ? [estado.dia] : [5, 10], podeMudarDia: true, contaDia: dia ? { dia, mudam: 5736, mantidas: 2 } : null, ultimo: estado.ultimo ?? "2027-08", ultimos: ["2027-07", "2027-08"],
+        contaUltimo: ultimo ? { mes: ultimo, deixam: ultimo === "2027-07" ? 126 : 0, deixamValor: ultimo === "2027-07" ? 1623132 : 0, voltam: ultimo === "2027-08" ? 126 : 0, mantidas: 0 } : null, inicio: estado.inicio ?? null, podeEsperar: true, meses: ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"],
         conta: mes === "por-comecar" ? { mes, deixam: 9844, deixamValor: 98669622, voltam: 0, mantidas: 0 } : mes ? { mes, deixam: mes > "2026-09" ? 3173 : 0, deixamValor: mes > "2026-09" ? 31243074 : 0, voltam: 0, mantidas: mes > "2026-09" ? 1 : 0 } : null });
     }
     if (p === "/api/financeiro/saidas") {
@@ -1312,6 +1313,8 @@ const cenarios = {
     await janela.getByLabel("Vencem no").selectOption("15");
     await janela.getByText(`${(5736).toLocaleString("pt-AO")} propinas por pagar passam para o dia 15`).waitFor();
     await janela.getByText("2 mantêm a data que já tinham").waitFor();
+    await janela.getByLabel("Último mês das classes de exame").selectOption({ label: "Julho de 2027" });
+    await janela.getByText("126 propinas depois de Julho de 2027 deixam de se cobrar").waitFor();
     await ui.foto("60-inicio-das-cobrancas");
     assert.equal(srv.inicioEnviado, undefined, "ver não grava");
     await page.keyboard.press("Escape");
@@ -1321,13 +1324,19 @@ const cenarios = {
     await janela.getByRole("alert").waitFor();
     assert.equal(await janela.getByLabel("Começar a cobrar propinas em").inputValue(), "2027-02", "a escolha mantém-se depois de falhar");
     await guardar.click();
-    await janela.getByText("A escola cobra a partir de Fevereiro de 2027. Vencem no dia 15.").waitFor();
+    await janela.getByText("A escola cobra a partir de Fevereiro de 2027. Vencem no dia 15. As classes de exame pagam até Julho de 2027.").waitFor();
     assert.equal(srv.inicioEnviado, 2);
-    assert.deepEqual([srv.decisao.mes, srv.decisao.dia], ["2027-02", 15]);
+    assert.deepEqual([srv.decisao.mes, srv.decisao.dia, srv.decisao.ultimo], ["2027-02", 15, "2027-07"]);
     await janela.getByLabel("Vencem no").selectOption("20");
     await guardar.click();
     await janela.getByText("Vencem no dia 20.").waitFor();
     assert.deepEqual([srv.decisao.mes, srv.decisao.dia], [null, 20], "mudar só o dia não mexe no mês");
+    assert.equal(srv.decisao.ultimo, null);
+    await janela.getByLabel("Último mês das classes de exame").selectOption("2027-08");
+    await janela.getByText("126 propinas de Agosto de 2027 voltam a cobrar-se").waitFor();
+    await guardar.click();
+    await janela.getByText("As classes de exame pagam até Agosto de 2027.").waitFor();
+    assert.deepEqual([srv.decisao.mes, srv.decisao.dia, srv.decisao.ultimo], [null, null, "2027-08"]);
     await page.keyboard.press("Escape");
     await janela.waitFor({ state: "detached" });
     await ui.fechar();

@@ -670,7 +670,6 @@
     "src/app/api/secretaria/turmas/[id]/disciplinas/route.ts",
     "src/app/api/secretaria/turmas/[id]/horario/pdf/route.ts",
     "src/app/api/secretaria/turmas/[id]/horario/versao/route.ts",
-    "src/app/api/secretaria/turmas/[id]/janela-cobranca/route.ts",
     "src/app/api/secretaria/turmas/[id]/mini-pauta/route.ts",
     "src/app/api/secretaria/turmas/[id]/mini-pautas/route.ts",
     "src/app/api/secretaria/turmas/[id]/pauta-anual/modelo/route.ts",
