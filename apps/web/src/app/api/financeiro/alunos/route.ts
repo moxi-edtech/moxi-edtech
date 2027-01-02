@@ -5,7 +5,7 @@ import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser';
 import { applyKf2ListInvariants } from '@/lib/kf2';
 import { resolveAcademicYearContext } from '@/lib/academic-year/context';
 import { todayInLuanda } from '@/lib/financeiro/mensalidade-vencida';
-import { propinasPorAluno } from '@/lib/financeiro/propinas-aluno-mes';
+import { propinasPorAluno, situacaoDoAluno } from '@/lib/financeiro/propinas-aluno-mes';
 
 export const dynamic = 'force-dynamic';
 
@@ -138,13 +138,9 @@ export async function GET(request: Request) {
 
     const formattedData = alunosComTurma.map((aluno: any) => {
       const financeiro = propinas.get(aluno.id);
-      const statusFinanceiro: 'paga' | 'pendente' | 'atrasada' | 'cancelada' = !financeiro ? 'cancelada'
-        : financeiro.emAtraso > 0 ? 'atrasada'
-        : financeiro.emAberto > 0 ? 'pendente' : 'paga';
-
       return {
         ...aluno,
-        statusFinanceiro,
+        situacao: situacaoDoAluno(financeiro),
         valorEmDivida: financeiro?.emAtraso ?? 0,
         meses: financeiro?.meses ?? [],
       };

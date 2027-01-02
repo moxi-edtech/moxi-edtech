@@ -4,6 +4,7 @@ export type EstadoMes = "pago" | "atraso" | "aberto" | "isento";
 /** Uma propina do aluno: o que já entrou e o que ainda falta. */
 export type MesPropina = { mes: string; estado: EstadoMes; pago: number; falta: number };
 export type PropinasAluno = DividaActual & { meses: MesPropina[] };
+export type SituacaoAluno = "em-dia" | "em-atraso" | "sem-propinas";
 type Linha = Parameters<typeof somarDivida>[0][number] & { mes_referencia: number | null; ano_referencia: number | null };
 
 const SEM_DIVIDA: DividaActual = { emAtraso: 0, emAberto: 0, atrasadas: 0, dias: 0 };
@@ -32,6 +33,9 @@ export function propinasPorAluno(linhas: Linha[], hoje: string): Map<string, Pro
   for (const aluno of alunos.values()) aluno.meses.sort((a, b) => a.mes.localeCompare(b.mes));
   return alunos;
 }
+
+/** Em dia é não ter nenhum mês em atraso, mesmo com meses por vencer. */
+export const situacaoDoAluno = (propinas?: PropinasAluno): SituacaoAluno => !propinas ? "sem-propinas" : propinas.emAtraso > 0 ? "em-atraso" : "em-dia";
 
 /** Os meses que a turma paga, por ordem. Cada classe pode ter os seus. */
 export const mesesDe = (alunos: { meses: MesPropina[] }[]) => [...new Set(alunos.flatMap((aluno) => aluno.meses.map(({ mes }) => mes)))].sort();

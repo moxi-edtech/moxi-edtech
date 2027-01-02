@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { folhaDaTurma, mesCurto, mesesDe, nomeDaFolha, propinasPorAluno } from "../../src/lib/financeiro/propinas-aluno-mes";
+import { folhaDaTurma, mesCurto, mesesDe, nomeDaFolha, propinasPorAluno, situacaoDoAluno } from "../../src/lib/financeiro/propinas-aluno-mes";
 
 const ler = (caminho: string) => readFileSync(new URL(`../../src/${caminho}`, import.meta.url), "utf8");
 const linha = (aluno_id: string, mes: string, status: string, extra: Record<string, unknown> = {}) => {
@@ -77,4 +77,19 @@ test("nenhuma leitura de propinas passa do limite de linhas da base", () => {
   const lote = Number(rota.match(/MENSALIDADES_BATCH_SIZE = (\d+)/)![1]);
   const maximo = Number(readFileSync(new URL("../../../../supabase/config.toml", import.meta.url), "utf8").match(/max_rows = (\d+)/)![1]);
   assert.ok(lote * 12 <= maximo);
+});
+
+test("em dia é não ter nenhum atraso, mesmo com meses por vencer", () => {
+  const alunos = propinasPorAluno([
+    linha("pagou-ate-hoje", "2026-12", "pago", { valor_pago_total: 1000 }), linha("pagou-ate-hoje", "2027-01", "pendente"),
+    linha("nada-vencido", "2027-02", "pendente"),
+    linha("isento", "2026-09", "isento", { valor: 0, valor_previsto: 0 }),
+    linha("deve", "2026-12", "pendente"),
+    linha("deve-parte", "2026-12", "pago_parcial", { valor_pago_total: 999 }),
+    linha("cancelado", "2026-12", "cancelado"),
+  ], HOJE);
+  const situacao = (id: string) => situacaoDoAluno(alunos.get(id));
+  assert.deepEqual(["pagou-ate-hoje", "nada-vencido", "isento"].map(situacao), ["em-dia", "em-dia", "em-dia"]);
+  assert.deepEqual(["deve", "deve-parte"].map(situacao), ["em-atraso", "em-atraso"]);
+  assert.deepEqual(["cancelado", "nunca-teve"].map(situacao), ["sem-propinas", "sem-propinas"]);
 });

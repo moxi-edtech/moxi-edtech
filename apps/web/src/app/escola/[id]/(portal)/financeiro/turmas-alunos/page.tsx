@@ -5,7 +5,7 @@ import Link from 'next/link';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Search, AlertCircle, 
-  CheckCircle, Clock, ChevronDown, ChevronUp,
+  CheckCircle, ChevronDown, ChevronUp,
   Download, Printer, UsersRound
 } from 'lucide-react';
 import ModalExtratoAluno from './modal-extrato-aluno';
@@ -17,7 +17,7 @@ import { useFinanceiroModais } from "@/components/financeiro/FinanceiroModais";
 import { OperationalMetricCard } from "@/components/shared/OperationalMetricCard";
 import { useToast } from "@/components/feedback/FeedbackSystem";
 import { LegendaMeses, MesPropinaCelula } from "@/components/financeiro/MesPropinaCelula";
-import { folhaDaTurma, mesCurto, mesesDe, nomeDaFolha, type MesPropina } from "@/lib/financeiro/propinas-aluno-mes";
+import { folhaDaTurma, mesCurto, mesesDe, nomeDaFolha, type MesPropina, type SituacaoAluno } from "@/lib/financeiro/propinas-aluno-mes";
 import { todayInLuanda } from "@/lib/financeiro/mensalidade-vencida";
 import { nomeDoMes } from "@/lib/financeiro/propinas-mes";
 
@@ -31,7 +31,7 @@ interface Aluno {
   turmaId: string;
   turmaNome: string;
   avatarUrl?: string;
-  statusFinanceiro: 'pendente' | 'paga' | 'atrasada' | 'cancelada';
+  situacao: SituacaoAluno;
   valorEmDivida: number;
   meses: MesPropina[];
 }
@@ -178,26 +178,24 @@ const TurmasAlunosFinanceiro: React.FC = () => {
 
   const getResumoFinanceiro = (turmaId: string) => {
     const alunosDaTurma = data.alunos.filter(a => a.turmaId === turmaId);
-    const pagas = alunosDaTurma.filter(aluno => aluno.statusFinanceiro === 'paga').length;
-    const pendentes = alunosDaTurma.filter(aluno => aluno.statusFinanceiro === 'pendente').length;
-    const atrasadas = alunosDaTurma.filter(aluno => aluno.statusFinanceiro === 'atrasada').length;
-    const arrecadacao = (pagas / (alunosDaTurma.length || 1)) * 100;
+    const emDia = alunosDaTurma.filter(aluno => aluno.situacao === 'em-dia').length;
+    const atrasadas = alunosDaTurma.filter(aluno => aluno.situacao === 'em-atraso').length;
+    // Quem não tem propinas não conta para a percentagem.
+    const comPropinas = emDia + atrasadas;
+    const percentagemEmDia = comPropinas > 0 ? (emDia / comPropinas) * 100 : null;
     const totalEmDivida = alunosDaTurma.reduce((acc, aluno) => acc + Number(aluno.valorEmDivida ?? 0), 0);
 
-    return { pagas, pendentes, atrasadas, arrecadacao, qtdAlunos: alunosDaTurma.length, totalEmDivida };
+    return { atrasadas, percentagemEmDia, qtdAlunos: alunosDaTurma.length, totalEmDivida };
   };
 
   const formatCurrency = (val: number) => new Intl.NumberFormat('pt-AO', { style: 'currency', currency: 'AOA', maximumFractionDigits: 0 }).format(val);
 
   const resumoGeral = useMemo(() => {
-    const totalAlunos = data.alunos.length;
-    const totalAtrasadas = data.alunos.filter(a => a.statusFinanceiro === 'atrasada').length;
-    const totalPendentes = data.alunos.filter(a => a.statusFinanceiro === 'pendente').length;
-    const totalPagas = data.alunos.filter(a => a.statusFinanceiro === 'paga').length;
+    const totalAtrasadas = data.alunos.filter(a => a.situacao === 'em-atraso').length;
+    const totalEmDia = data.alunos.filter(a => a.situacao === 'em-dia').length;
     const totalDivida = data.alunos.reduce((acc, a) => acc + Number(a.valorEmDivida ?? 0), 0);
-    const taxaArrecadacao = totalAlunos > 0 ? (totalPagas / totalAlunos) * 100 : 0;
 
-    return { totalAlunos, totalAtrasadas, totalPendentes, totalPagas, totalDivida, taxaArrecadacao };
+    return { totalAtrasadas, totalEmDia, totalDivida };
   }, [data.alunos]);
 
   // --- Filtering ---
@@ -221,7 +219,7 @@ const TurmasAlunosFinanceiro: React.FC = () => {
     const termo = busca.trim().toLowerCase();
     const turmaInteira = !termo || turma.nome.toLowerCase().includes(termo);
     return data.alunos.filter(a => a.turmaId === turma.id
-      && (filtroStatus !== 'inadimplentes' || a.statusFinanceiro === 'atrasada')
+      && (filtroStatus !== 'inadimplentes' || a.situacao === 'em-atraso')
       && (turmaInteira || [a.nome, a.numeroEstudante, a.bi].some(value => String(value ?? '').toLowerCase().includes(termo))));
   };
   const cursoNoNome = (turma: Turma) => !turma.cursoNome || formatTurmaDisplayName(turma).toLowerCase().includes(turma.cursoNome.toLowerCase());
@@ -294,11 +292,10 @@ const TurmasAlunosFinanceiro: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 print:break-avoid">
+      <div className="grid gap-4 sm:grid-cols-3 print:break-avoid">
         <OperationalMetricCard label="Em atraso" value={loadError || !carregado ? null : formatCurrency(resumoGeral.totalDivida)} icon={AlertCircle} critical={resumoGeral.totalDivida > 0} />
         <OperationalMetricCard label="Alunos em atraso" value={loadError || !carregado ? null : resumoGeral.totalAtrasadas} icon={UsersRound} critical={resumoGeral.totalAtrasadas > 0} />
-        <OperationalMetricCard label="Por pagar" value={loadError || !carregado ? null : resumoGeral.totalPendentes} icon={Clock} />
-        <OperationalMetricCard label="Em dia" value={loadError || !carregado ? null : resumoGeral.totalPagas} icon={CheckCircle} />
+        <OperationalMetricCard label="Em dia" value={loadError || !carregado ? null : resumoGeral.totalEmDia} icon={CheckCircle} />
       </div>
 
       {/* TOOLBAR & FILTROS */}
@@ -380,21 +377,17 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                       {!cursoNoNome(turma) && <span className="text-xs text-muted-foreground">{turma.cursoNome}</span>}
                     </div>
                     
-                    {/* Barra de Progresso Financeiro */}
-                    <div className="w-full max-w-sm">
-                      <div className="flex justify-between text-[10px] font-bold uppercase tracking-wider mb-1.5">
-                        <span className="text-muted-foreground">Alunos em dia</span>
-                        <span className={stats.arrecadacao < 80 ? 'text-amber-600' : 'text-klasse-green dark:text-klasse-green-300'}>
-                          {stats.arrecadacao.toFixed(0)}%
-                        </span>
+                    {stats.percentagemEmDia !== null && (
+                      <div className="w-full max-w-sm">
+                        <div className="mb-1.5 flex justify-between text-xs font-medium">
+                          <span className="text-muted-foreground">Alunos em dia</span>
+                          <span className={stats.percentagemEmDia < 80 ? 'text-amber-600' : 'text-klasse-green dark:text-klasse-green-300'}>{Math.floor(stats.percentagemEmDia)}%</span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                          <div className={`h-full ${stats.percentagemEmDia < 50 ? 'bg-rose-500' : stats.percentagemEmDia < 80 ? 'bg-amber-400' : 'bg-klasse-green'}`} style={{ width: `${stats.percentagemEmDia}%` }} />
+                        </div>
                       </div>
-                      <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-                        <div 
-                          className={`h-full transition-all duration-1000 ease-out ${stats.arrecadacao < 50 ? 'bg-rose-500' : stats.arrecadacao < 80 ? 'bg-amber-400' : 'bg-klasse-green'}`}
-                          style={{ width: `${stats.arrecadacao}%` }}
-                        />
-                      </div>
-                    </div>
+                    )}
                   </div>
 
                   {/* KPIs Rápidos */}
@@ -408,10 +401,6 @@ const TurmasAlunosFinanceiro: React.FC = () => {
                     <div className="text-center">
                       <div className={`text-base font-bold ${stats.atrasadas > 0 ? 'text-rose-600' : 'text-muted-foreground'}`}>{stats.atrasadas}</div>
                       <div className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">Em atraso</div>
-                    </div>
-                    <div className="text-center">
-                      <div className={`text-base font-bold ${stats.pendentes > 0 ? 'text-amber-600' : 'text-muted-foreground'}`}>{stats.pendentes}</div>
-                      <div className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">Por pagar</div>
                     </div>
                     <div className="text-center border-l border-border pl-4 min-w-[90px]">
                       <div className={`text-sm font-black ${stats.totalEmDivida > 0 ? 'text-rose-600' : 'text-muted-foreground'}`}>
