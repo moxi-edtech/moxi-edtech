@@ -47,7 +47,7 @@ Padronizar a importacao de alunos e a matricula automatica por lote, com control
 7. Passo `Configuração Final`: ajustar:
 - `Modo de Operação` (`migracao` ou `onboarding`)
 - opcao `Apenas Cadastro` quando nao quiser matricular no mesmo ciclo
-- `Mês de Início` e `Data Base` do financeiro
+- `Propinas destes alunos`: seguem o início das cobranças da escola; escolher um mês só se estes alunos começarem mais tarde
 8. Clicar `Processar Importação`.
 
 ## 6. Procedimento B - Tratar resumo e pendencias no passo final

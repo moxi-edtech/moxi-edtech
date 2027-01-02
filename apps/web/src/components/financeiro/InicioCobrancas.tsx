@@ -6,38 +6,48 @@ import { Button } from "@/components/ui/Button";
 import { POR_COMECAR, type InicioCobranca } from "@/lib/financeiro/inicio-cobranca";
 import { nomeDoMes } from "@/lib/financeiro/propinas-mes";
 
-type Props = { escolaId: string; closeGuardRef?: MutableRefObject<(() => "busy" | "draft" | null) | null>; onGuardado?: (mes: string) => void };
+type Props = { escolaId: string; closeGuardRef?: MutableRefObject<(() => "busy" | "draft" | null) | null> };
 
+const DIAS = Array.from({ length: 28 }, (_, indice) => String(indice + 1));
 const quantas = (n: number, uma: string, varias: string) => `${n.toLocaleString("pt-AO")} ${n === 1 ? uma : varias}`;
 
-/** A escola diz em que mês começa a cobrar; antes de guardar vê o que muda. */
-export function InicioCobrancas({ escolaId, closeGuardRef, onGuardado }: Props) {
+/** A escola diz em que mês começa a cobrar e em que dia vence; antes de guardar vê o que muda. */
+export function InicioCobrancas({ escolaId, closeGuardRef }: Props) {
   const [dados, setDados] = useState<InicioCobranca | null>(null);
   const [mes, setMes] = useState("");
-  const [conta, setConta] = useState<InicioCobranca["conta"]>(null);
+  const [dia, setDia] = useState("");
+  const [conta, setConta] = useState<Pick<InicioCobranca, "conta" | "contaDia"> | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aGuardar, setAGuardar] = useState(false);
   const [guardado, setGuardado] = useState(false);
   const [tentativa, setTentativa] = useState(0);
-  const mudou = Boolean(mes) && mes !== dados?.inicio;
+  const diaActual = dados?.dias.length === 1 ? String(dados.dias[0]) : "";
+  const mudouMes = Boolean(mes) && mes !== dados?.inicio;
+  const mudouDia = Boolean(dia) && dia !== diaActual;
+  const mudou = mudouMes || mudouDia;
+  const escolha = new URLSearchParams({ ...(mudouMes ? { mes } : {}), ...(mudouDia ? { dia } : {}) }).toString();
+
+  const inicio = mudouMes ? conta?.conta ?? null : null;
+  const vencimento = mudouDia ? conta?.contaDia ?? null : null;
+  // Só se guarda depois de ver a conta da escolha que está no ecrã.
+  const contaCerta = Boolean(conta) && (!mudouMes || inicio?.mes === mes) && (!mudouDia || String(vencimento?.dia) === dia);
 
   useEffect(() => {
     let vivo = true;
-    const query = new URLSearchParams({ escolaId });
-    if (mes) query.set("mes", mes);
     setErro(null);
     setConta(null);
-    fetch(`/api/financeiro/inicio-cobranca?${query}`, { cache: "no-store" })
+    fetch(`/api/financeiro/inicio-cobranca?escolaId=${encodeURIComponent(escolaId)}&${escolha}`, { cache: "no-store" })
       .then((resposta) => lerResposta(resposta, "Não foi possível carregar o início das cobranças."))
       .then((lido: InicioCobranca) => {
         if (!vivo) return;
         setDados(lido);
-        setConta(lido.conta);
-        if (!mes && lido.inicio) setMes(lido.inicio);
+        setConta({ conta: lido.conta, contaDia: lido.contaDia });
+        setMes((escolhido) => escolhido || lido.inicio || "");
+        setDia((escolhido) => escolhido || (lido.dias.length === 1 ? String(lido.dias[0]) : ""));
       })
       .catch((falha) => { if (vivo) setErro(erroDe(falha, "Não foi possível carregar o início das cobranças.")); });
     return () => { vivo = false; };
-  }, [escolaId, mes, tentativa]);
+  }, [escolaId, escolha, tentativa]);
 
   useEffect(() => {
     if (!closeGuardRef) return;
@@ -46,17 +56,16 @@ export function InicioCobrancas({ escolaId, closeGuardRef, onGuardado }: Props) 
   }, [aGuardar, closeGuardRef, mudou]);
 
   async function guardar() {
-    if (aGuardar || !conta) return;
+    if (aGuardar || !contaCerta) return;
     setAGuardar(true);
     setErro(null);
     try {
       const novo = await lerResposta(await fetch("/api/financeiro/inicio-cobranca", {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ escolaId, mes }),
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ escolaId, mes: mudouMes ? mes : null, dia: mudouDia ? Number(dia) : null }),
       }), "Não foi possível guardar. Tente novamente.") as InicioCobranca;
       setDados(novo);
       setConta(null);
       setGuardado(true);
-      onGuardado?.(mes);
     } catch (falha) {
       setErro(erroDe(falha, "Não foi possível guardar. Tente novamente."));
     } finally {
@@ -69,28 +78,42 @@ export function InicioCobrancas({ escolaId, closeGuardRef, onGuardado }: Props) 
   return (
     <section aria-busy={aGuardar} className="mx-auto max-w-xl space-y-5">
       {dados && (
-        <label className="block space-y-1.5 text-sm font-medium text-foreground">Começar a cobrar propinas em
-          <select value={mes} disabled={aGuardar} onChange={(event) => { setGuardado(false); setMes(event.target.value); }} className={CAMPO}>
-            <option value="" disabled>Escolha o mês</option>
-            {(dados.podeEsperar || dados.inicio === POR_COMECAR) && <option value={POR_COMECAR}>Ainda não começou</option>}
-            {dados.meses.map((item) => <option key={item} value={item}>{nomeDoMes(item)}</option>)}
-          </select>
-        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block space-y-1.5 text-sm font-medium text-foreground">Começar a cobrar propinas em
+            <select value={mes} disabled={aGuardar} onChange={(event) => { setGuardado(false); setMes(event.target.value); }} className={CAMPO}>
+              <option value="" disabled>Escolha o mês</option>
+              {(dados.podeEsperar || dados.inicio === POR_COMECAR) && <option value={POR_COMECAR}>Ainda não começou</option>}
+              {dados.meses.map((item) => <option key={item} value={item}>{nomeDoMes(item)}</option>)}
+            </select>
+          </label>
+          <label className="block space-y-1.5 text-sm font-medium text-foreground">Vencem no
+            <select value={dia} disabled={aGuardar || !dados.podeMudarDia} onChange={(event) => { setGuardado(false); setDia(event.target.value); }} className={CAMPO}>
+              {!diaActual && <option value="">{dados.dias.length > 1 ? `Dia de cada classe (${dados.dias.join(", ")})` : "Escolha o dia"}</option>}
+              {DIAS.map((item) => <option key={item} value={item}>Dia {item}</option>)}
+            </select>
+          </label>
+        </div>
       )}
 
-      {mudou && conta && conta.mes === mes && (
+      {mudou && contaCerta && (
         <ul aria-label="O que muda" className="divide-y divide-border rounded-xl border border-border bg-card text-sm text-foreground">
-          {conta.deixam > 0 && <Linha texto={mes === POR_COMECAR ? quantas(conta.deixam, "propina deixa de se cobrar", "propinas deixam de se cobrar") : quantas(conta.deixam, "propina anterior deixa de se cobrar", "propinas anteriores deixam de se cobrar")} valor={kz(conta.deixamValor)} />}
-          {conta.voltam > 0 && <Linha texto={quantas(conta.voltam, "propina volta a cobrar-se", "propinas voltam a cobrar-se")} />}
-          {conta.mantidas > 0 && <Linha texto={quantas(conta.mantidas, "já tem pagamento e fica como está", "já têm pagamento e ficam como estão")} />}
-          {conta.deixam + conta.voltam + conta.mantidas === 0 && <Linha texto="Nenhuma propina muda." />}
+          {inicio && inicio.deixam > 0 && <Linha texto={mes === POR_COMECAR ? quantas(inicio.deixam, "propina deixa de se cobrar", "propinas deixam de se cobrar") : quantas(inicio.deixam, "propina anterior deixa de se cobrar", "propinas anteriores deixam de se cobrar")} valor={kz(inicio.deixamValor)} />}
+          {inicio && inicio.voltam > 0 && <Linha texto={quantas(inicio.voltam, "propina volta a cobrar-se", "propinas voltam a cobrar-se")} />}
+          {inicio && inicio.mantidas > 0 && <Linha texto={quantas(inicio.mantidas, "já tem pagamento e fica como está", "já têm pagamento e ficam como estão")} />}
+          {vencimento && vencimento.mudam > 0 && <Linha texto={quantas(vencimento.mudam, `propina por pagar passa para o dia ${dia}`, `propinas por pagar passam para o dia ${dia}`)} />}
+          {vencimento && vencimento.mantidas > 0 && <Linha texto={quantas(vencimento.mantidas, "mantém a data que já tinha", "mantêm a data que já tinham")} />}
+          {!(inicio && inicio.deixam + inicio.voltam + inicio.mantidas) && !(vencimento && vencimento.mudam + vencimento.mantidas) && <Linha texto="Nenhuma propina muda." />}
         </ul>
       )}
 
-      {guardado && !mudou && <p role="status" className="rounded-xl bg-klasse-green/10 px-4 py-3 text-sm font-medium text-klasse-green dark:text-klasse-green-300">{mes === POR_COMECAR ? "A escola ainda não cobra propinas. Escolha o mês quando for começar." : `A escola cobra a partir de ${nomeDoMes(mes)}.`}</p>}
-      {erro && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm text-destructive">{erro}{!conta && <Button type="button" variant="outline" onClick={() => setTentativa((n) => n + 1)}>Tentar novamente</Button>}</div>}
+      {guardado && !mudou && (
+        <p role="status" className="rounded-xl bg-klasse-green/10 px-4 py-3 text-sm font-medium text-klasse-green dark:text-klasse-green-300">
+          {mes === POR_COMECAR ? "A escola ainda não cobra propinas. Escolha o mês quando for começar." : mes ? `A escola cobra a partir de ${nomeDoMes(mes)}.` : "Guardado."}{dia && ` Vencem no dia ${dia}.`}
+        </p>
+      )}
+      {erro && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 text-sm text-destructive">{erro}{!contaCerta && <Button type="button" variant="outline" onClick={() => setTentativa((n) => n + 1)}>Tentar novamente</Button>}</div>}
       {dados && !guardado && (
-        <Button type="button" tone="gold" disabled={!mudou || !conta || aGuardar} onClick={() => void guardar()}>
+        <Button type="button" tone="gold" disabled={!mudou || !contaCerta || aGuardar} onClick={() => void guardar()}>
           {aGuardar ? "A guardar…" : "Guardar"}
         </Button>
       )}

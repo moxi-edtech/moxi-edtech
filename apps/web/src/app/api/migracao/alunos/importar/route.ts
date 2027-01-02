@@ -143,9 +143,6 @@ export async function POST(request: Request) {
   const modoFinal: ImportModo = skipMatricula || body.modo === "onboarding" ? "onboarding" : "migracao";
 
   const dataInicioFinal = body.dataInicioFinanceiro || null;
-  if (modoFinal === "migracao" && !dataInicioFinal) {
-    return NextResponse.json({ error: "Seleccione o início da gestão financeira." }, { status: 400 });
-  }
   if (dataInicioFinal !== null && (!/^\d{4}-\d{2}-\d{2}$/.test(dataInicioFinal) || !Number.isFinite(Date.parse(dataInicioFinal)) || new Date(dataInicioFinal).toISOString().slice(0,10) !== dataInicioFinal)) return NextResponse.json({error:"Data de início inválida."},{status:400});
 
   const params = {
@@ -153,7 +150,7 @@ export async function POST(request: Request) {
     p_escola_id: escolaId,
     p_expected_revision: ledger.staging_revision,
     p_modo: modoFinal,
-    p_data_inicio_financeiro: dataInicioFinal, // null intencional
+    p_data_inicio_financeiro: dataInicioFinal, // sem mês: seguem o início das cobranças da escola
   };
 
   // Usa o RPC com `as any` para contornar a incompatibilidade de tipos entre o esquema local e o remoto
@@ -162,6 +159,8 @@ export async function POST(request: Request) {
   if (error) {
     if (isIdentityConflict(error.message)) return identityConflictResponse(supabase as any, escolaId, "import", importId);
     if (error.message === "ACADEMIC_STRUCTURE_REVIEW_REQUIRED") return NextResponse.json({ ok: false, error: "Configure as turmas e os currículos antes de matricular, ou seleccione apenas cadastro." }, { status: 409 });
+    if (error.message === "FINANCIAL_START_REQUIRED") return NextResponse.json({ ok: false, error: "Abra primeiro o ano lectivo destes alunos." }, { status: 409 });
+    if (error.message === "FINANCIAL_START_OUTSIDE_ACADEMIC_YEAR") return NextResponse.json({ ok: false, error: "Escolha um mês do ano lectivo." }, { status: 409 });
     if (error.message === "PLAN_LIMIT") return NextResponse.json({ ok: false, error: "O limite de alunos do plano foi atingido." }, { status: 403 });
     if (error.code === "42501") return NextResponse.json({ ok: false, error: "Sem permissão para importar nesta escola." }, { status: 403 });
     if (error.code === "40001" || error.code === "40P01") return NextResponse.json({ ok: false, code: "IMPORT_RETRY", error: "Outra operação alterou as identidades. Tente novamente." }, { status: 409 });

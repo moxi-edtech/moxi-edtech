@@ -7,6 +7,8 @@ on:
       - 'supabase/ops/tests/*inicio_cobrancas*'
       - 'supabase/migrations/*cobranca_por_comecar*'
       - 'supabase/ops/tests/*cobranca_por_comecar*'
+      - 'supabase/migrations/*inicio_cobranca_entradas*'
+      - 'supabase/ops/tests/*inicio_cobranca_entradas*'
       - '.github/workflows/inicio-cobrancas.yml'
 permissions:
   contents: read
@@ -46,3 +48,8 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000879_cobranca_por_comecar.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_inicio_cobrancas.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_cobranca_por_comecar.sql
+      - name: Onboarding, import and due day follow the same decision
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fixture_inicio_cobranca_entradas.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000880_inicio_cobranca_entradas.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_inicio_cobranca_entradas.sql

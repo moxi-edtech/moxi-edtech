@@ -10,6 +10,9 @@ import { setSetupStateAuthScope } from "../src/lib/setupStateClient";
 import { aFazerAgora } from "../src/lib/financeiro/a-fazer-agora";
 import type { PainelFinanceiro } from "../src/lib/financeiro/painel";
 import CarteiraCobrancasClient from "../src/app/escola/[id]/(portal)/financeiro/cobrancas/CarteiraCobrancasClient";
+import AcademicStepFinancial from "../src/components/escola/onboarding/AcademicStepFinancial";
+import AlunoMigrationWizard from "../src/app/migracao/alunos/wizard";
+import { POR_COMECAR } from "../src/lib/financeiro/inicio-cobranca";
 import { ConciliacaoBancaria } from "../src/components/financeiro/ConciliacaoBancaria";
 import { FeedbackProvider } from "../src/components/feedback/FeedbackSystem";
 import "./fixture.css";
@@ -39,6 +42,17 @@ const painel = {
   }] : [],
 } satisfies PainelFinanceiro;
 
+function PrecosDoOnboarding() {
+  const [inicio, setInicio] = React.useState(POR_COMECAR);
+  const [dia, setDia] = React.useState<number | null>(null);
+  const nada = () => {};
+  return <main className="mx-auto max-w-5xl p-6"><AcademicStepFinancial valorMatricula={5000} onValorMatriculaChange={nada} valorMensalidade={15000} onValorMensalidadeChange={nada}
+    dueMode="common" onDueModeChange={nada} commonDueDay={dia} onCommonDueDayChange={setDia} specificDueDays={{}} onSpecificDueDayChange={nada} onApplyDueDayToAllScopes={nada}
+    existingDue={{ status: "loaded", commonDay: null, currentDayByScopeId: {}, existingRuleCount: 0 }} generalDueDay={null} onGeneralDueDayChange={nada}
+    inicioCobranca={inicio} onInicioCobrancaChange={setInicio} mesesDeCobranca={["2026-09", "2026-10", "2026-11"]} inicioDefinido={new URLSearchParams(window.location.search).has("emdia") ? "2026-10" : null}
+    pricingRules={[]} onPricingRuleChange={nada} onApplyDefaultsToAll={nada} /></main>;
+}
+
 const superficies: Record<string, () => React.ReactNode> = {
   // Balcão da Secretaria, sob a barra superior fixa do portal.
   "secretaria-pagina": () => <>
@@ -61,6 +75,8 @@ const superficies: Record<string, () => React.ReactNode> = {
   </FinanceiroModais>,
   "propinas-mes": () => <main className="p-6"><PropinasPorMes escolaId={escolaId} /></main>,
   "cobrancas": () => <main className="p-6"><CarteiraCobrancasClient schoolId={escolaId} /></main>,
+  "onboarding-precos": () => <PrecosDoOnboarding />,
+  "importacao": () => <AlunoMigrationWizard />,
   "conciliacao": () => <main className="p-6"><ConciliacaoBancaria /></main>,
   "pedagogico": () => <BalcaoWorkspace open academicOnly userScope="fixture-actor" escolaId={escolaId} aluno={aluno} onClose={() => {}} />,
   "direccao": () => <BalcaoWorkspace open academicOnly variant="page" userScope="fixture-actor" escolaId={escolaId} aluno={aluno} />,

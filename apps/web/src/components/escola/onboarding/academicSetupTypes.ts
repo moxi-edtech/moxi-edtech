@@ -86,6 +86,12 @@ export interface AcademicStepFinancialProps {
   existingDue: ExistingDueSnapshot;
   generalDueDay: number | null;
   onGeneralDueDayChange: (day: number | null) => void;
+  /** AAAA-MM ou `por-comecar`. */
+  inicioCobranca: string;
+  onInicioCobrancaChange: (val: string) => void;
+  mesesDeCobranca: readonly string[];
+  /** O que a escola já definiu no Financeiro; aí deixa de se perguntar. */
+  inicioDefinido: string | null;
   pricingRules: {
     id: string;
     cursoNome: string;

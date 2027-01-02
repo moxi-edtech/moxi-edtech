@@ -1,6 +1,6 @@
 # POP-P2-02 - Taxas e propinas (Admin)
 
-Versao: 1.5.0
+Versao: 1.6.0
 Data: 2027-01-01
 Modulo: Admin da Escola
 Perfil principal: admin_escola
@@ -62,6 +62,7 @@ Definir propinas, matrículas, rematrículas e vencimentos, e gerir os serviços
 1. Abrir **Calendário** e clicar em **Início das cobranças**. Antes da primeira propina recebida, a dashboard do Financeiro também mostra **Definir**.
 2. Se a escola ainda não cobra, escolher `Ainda não começou` e clicar em **Guardar**. Nenhum aluno fica com propinas a cobrar, nem quem se matricular depois.
 3. Para começar, escolher o mês, conferir o que muda e clicar em **Guardar**. As propinas desse mês em diante aparecem para todos os alunos, com o preço e o vencimento actuais.
+4. Para mudar o dia de vencimento, escolher o dia em **Vencem no**. As propinas por pagar que ainda não venceram passam para esse dia; as vencidas ficam como estão.
 
 Depois de receber a primeira propina, `Ainda não começou` deixa de aparecer.
 

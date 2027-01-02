@@ -7,12 +7,14 @@ import { createClient } from "@/lib/supabaseClient";
 import {
   Loader2, Upload, Map, Eye, CheckCircle, AlertTriangle,
   ArrowLeft, Users, Download, RefreshCw, Info, Settings,
-  FileSpreadsheet, ChevronRight, School, LayoutDashboard
+  FileSpreadsheet, ChevronRight, School
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import Link from "next/link";
 import { buildPortalHref } from "@/lib/navigation";
 import { useEscolaId } from "@/hooks/useEscolaId";
+import { lerDecisaoDaEscola, POR_COMECAR } from "@/lib/financeiro/inicio-cobranca";
+import { nomeDoMes } from "@/lib/financeiro/propinas-mes";
 
 // Componentes internos (Importe os seus originais aqui se necessário)
 import BackfillStep from "@/components/escola/importacao/wizard/steps/BackfillStep";
@@ -172,7 +174,9 @@ function AlunoMigrationWizardContent() {
   }>(null);
   const [skipMatricula, setSkipMatricula] = useState(false);
   const [modo, setModo] = useState<'migracao' | 'onboarding'>('migracao');
+  // Vazio = os alunos seguem o início das cobranças da escola.
   const [dataInicioFinanceiro, setDataInicioFinanceiro] = useState<string | null>(null);
+  const [cobranca, setCobranca] = useState<{ inicio: string | null; meses: string[] } | null>(null);
   
   // Config Step State
   const [configSummary, setConfigSummary] = useState<any | null>(null);
@@ -241,6 +245,17 @@ function AlunoMigrationWizardContent() {
       else setStep(6);
     }
   }, [searchParams, escolaId]);
+
+  // 3. O que a escola já decidiu sobre as cobranças
+  useEffect(() => {
+    if (step !== 5 || !escolaId) return;
+    let vivo = true;
+    setCobranca(null);
+    lerDecisaoDaEscola(supabase, escolaId, anoLetivo)
+      .then((decisao) => { if (vivo) setCobranca(decisao); })
+      .catch(() => undefined);
+    return () => { vivo = false; };
+  }, [anoLetivo, escolaId, step, supabase]);
 
   // --- HANDLERS (Upload, Validate, Import) ---
   // (Mantive a lógica original, focando na refatoração visual)
@@ -319,13 +334,14 @@ function AlunoMigrationWizardContent() {
   };
 
   const handleImport = async () => {
+    let importou = false;
     setLoading(true); setApiErrors([]);
     setPlanLimitError(null);
     try {
       const res = await fetch("/api/migracao/alunos/importar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ importId, escolaId, skipMatricula, modo, dataInicioFinanceiro, stagingRevision }),
+        body: JSON.stringify({ importId, escolaId, skipMatricula, modo, dataInicioFinanceiro: skipMatricula || modo !== 'migracao' ? null : dataInicioFinanceiro, stagingRevision }),
       });
       const data = await res.json();
       const result = data.result || data;
@@ -342,6 +358,7 @@ function AlunoMigrationWizardContent() {
         throw new Error(data.error || result.error);
       }
       
+      importou = true;
       setImportResult(result);
       const hasFinanceSummary = data?.pendencias_financeiras || data?.ok_financeiro !== undefined || data?.mensagem_resumo;
       setImportFinanceSummary(
@@ -379,7 +396,8 @@ function AlunoMigrationWizardContent() {
 
     } catch (e: any) { 
       setApiErrors([e.message]); 
-      setStep(7); // Vai para o final mostrar erros se houver
+      // Só há conclusão depois de importar; se a importação falhou, fica aqui para tentar de novo.
+      if (importou) setStep(7);
     } finally { setLoading(false); }
   };
 
@@ -545,25 +563,22 @@ function AlunoMigrationWizardContent() {
                   </div>
 
                   <div className="space-y-4">
-                     <div className="p-4 border border-slate-200 rounded-xl">
-                        <span className="block text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-                           <LayoutDashboard className="w-4 h-4 text-muted-foreground" /> Início da gestão financeira
-                        </span>
-                        <div className="grid grid-cols-2 gap-4">
-                           <label className="block">
-                              <span className="text-xs text-muted-foreground">Mês de entrada no KLASSE</span>
-                              <input type="month" value={dataInicioFinanceiro?.slice(0,7) || ''} onChange={(e) => setDataInicioFinanceiro(e.target.value ? `${e.target.value}-01` : null)} disabled={skipMatricula || modo === 'onboarding'} className="w-full mt-1 border-border bg-background text-foreground rounded-xl text-sm" />
-                              <p className="mt-2 text-xs text-muted-foreground">Os meses anteriores serão registos legados, sem cobrança automática.</p>
-                           </label>
-                        </div>
-                     </div>
+                     {!skipMatricula && modo === 'migracao' && (
+                     <label className="block p-4 border border-border rounded-xl">
+                        <span className="block text-sm font-bold text-foreground">Propinas destes alunos</span>
+                        <select value={dataInicioFinanceiro ?? ''} onChange={(e) => setDataInicioFinanceiro(e.target.value || null)} className="w-full mt-2 border-border bg-background text-foreground rounded-xl text-sm">
+                           <option value="">{!cobranca ? 'Como a escola' : !cobranca.inicio ? 'Desde o início do ano lectivo' : cobranca.inicio === POR_COMECAR ? 'Quando a escola começar a cobrar' : `Com a escola, a partir de ${nomeDoMes(cobranca.inicio)}`}</option>
+                           {(cobranca?.meses ?? []).slice(1).filter((mes) => !cobranca?.inicio || cobranca.inicio === POR_COMECAR || mes > cobranca.inicio).map((mes) => <option key={mes} value={`${mes}-01`}>Só a partir de {nomeDoMes(mes)}</option>)}
+                        </select>
+                     </label>
+                     )}
                   </div>
                </div>
 
                <div className="flex justify-end pt-8 mt-6 border-t border-slate-100">
                   <button
                      onClick={handleImport}
-                     disabled={loading || (!skipMatricula && modo === 'migracao' && !dataInicioFinanceiro)}
+                     disabled={loading}
                      className={`w-full sm:w-auto flex items-center justify-center gap-2 px-8 py-4 rounded-xl font-bold text-white transition-all shadow-lg hover:scale-[1.02] ${KlasseColors.primary} ${KlasseColors.primaryHover}`}
                   >
                      {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Download className="w-5 h-5" />}
