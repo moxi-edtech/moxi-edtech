@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSuperAdminRoute } from "@/lib/auth/requireSuperAdminRoute";
 import { supabaseServerRole } from "@/lib/supabaseServerRole";
-import { schoolMetaKey, sealSchoolMetaToken, openSchoolMetaToken, sealSchoolMetaAppSecret, validMetaId, validMetaToken, checkSchoolMetaConnectionDetailed, type SchoolMetaProof } from "@/lib/server/school-whatsapp-meta";
+import { schoolMetaKey, sealSchoolMetaToken, openSchoolMetaToken, sealSchoolMetaAppSecret, validMetaId, validMetaToken, checkSchoolMetaConnectionDetailed, SCHOOL_META_MISSING, type SchoolMetaProof } from "@/lib/server/school-whatsapp-meta";
 
 export const dynamic = "force-dynamic";
 const reply = (body: object, status=200) => NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
@@ -73,7 +73,7 @@ export async function POST(req:Request,{params}:Ctx) {
     if(current.data.revision!==revision)return failure({code:"PT409"});
     const finished=await db.rpc("school_whatsapp_meta_connection_finish_v1",{p_school:school,p_revision:revision,p_attempt:attemptId,p_verified:proof.verified,p_actor:auth.user.id,p_proof:proof});
     if(finished.error||!finished.data)return failure(finished.error??{});
-    return reply({ok:true,connection:finished.data});
+    return reply({ok:true,connection:finished.data,...(proof.missing?{reason:SCHOOL_META_MISSING[proof.missing]}:{})});
   }
   if(body?.action==="test"){
     const input=schema.pick({accountId:true,phoneId:true,token:true}).extend({action:z.literal("test")}).strict().safeParse(body);
@@ -86,7 +86,7 @@ export async function POST(req:Request,{params}:Ctx) {
     const proof=await checkSchoolMetaConnectionDetailed({school:id.data,accountId,phoneId},token);
     return proof.verified
       ?reply({ok:true,identity:{displayPhoneNumber:proof.displayPhoneNumber,verifiedName:proof.verifiedName,messagingLimitTier:proof.messagingLimitTier},approvedUtilityTemplates:proof.approvedUtilityTemplates})
-      :reply({ok:false,error:"Não foi possível validar a ligação à Meta. Confirme o número, o registo para envio e um modelo Utility aprovado."},422);
+      :reply({ok:false,error:SCHOOL_META_MISSING[proof.missing??"access"]},422);
   }
   const parsed=schema.safeParse(body);
   if(!id.success||!parsed.success)return reply({ok:false,error:"Preencha os dados da ligação."},400);

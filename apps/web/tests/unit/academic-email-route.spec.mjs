@@ -23,10 +23,9 @@ const unused=new Map([
  ["@/lib/student-integrity/deliver-access-invitation",["deliverStudentAccessInvitation"]],
  ["@/lib/student-integrity/provision-access",["prepareStudentAccess"]],
  ["@/lib/activationLink",["createActivationToken"]],
- ["@/lib/server/whatsappUtility",["isWahaEnabled","nextRetryAt","normalizeWhatsappPhone","sendWahaTextMessage","hashPhone","maskPhone","resolveCommunicationContactByPhone","toWahaMessageId"]],
+ ["@/lib/server/whatsappUtility",["isWahaEnabled","toWahaMessageId"]],
  ["@/lib/server/school-whatsapp-transport",["dispatchSchoolMetaTemplate","resolveActiveTransport"]],
- ["@/lib/school-profile/resolve-school-profile",["resolveSchoolOperatingProfile"]],
- ["@/lib/school-profile/guards",["requireFinanceChargeMessages"]],
+ ["@/lib/server/communication-outbox",["processCommunicationOutbox"]],
  ["@/lib/billing/subscription-email",["billingEmailCopy"]],
  ["@/lib/financeiro/manual-email",["registeredPaymentEmail"]],
 ]);

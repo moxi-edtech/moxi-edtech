@@ -78,6 +78,15 @@ export type SchoolMetaProof = {
   messagingLimitTier: string | null;
   qualityRating: string | null;
   approvedUtilityTemplates: SchoolMetaTemplate[];
+  /** O primeiro passo que falhou; null quando a ligação está pronta. */
+  missing?: "access" | "number" | "sending" | "template" | null;
+};
+
+export const SCHOOL_META_MISSING: Record<"access" | "number" | "sending" | "template", string> = {
+  access: "A Meta não aceitou a chave para esta conta. Confirme o ID da conta e as permissões da chave.",
+  number: "O número não pertence a esta conta WhatsApp. Confirme o ID do número.",
+  sending: "O número ainda não está pronto para enviar. Conclua o registo na Meta.",
+  template: "Falta um modelo Utility aprovado na conta da escola.",
 };
 
 const graphUrl = (path: string) =>
@@ -94,7 +103,7 @@ async function graphGet(path: string, token: string, fetchImpl: typeof fetch, si
 
 /**
  * Prova de ligação completa, só leitura: o número pertence à conta, está
- * registado para envio (tier presente) e a conta tem modelos Utility
+ * ligado para envio (CONNECTED) e a conta tem modelos Utility
  * aprovados. Sem qualquer destas partes não há activação.
  */
 export async function checkSchoolMetaConnectionDetailed(
@@ -103,6 +112,7 @@ export async function checkSchoolMetaConnectionDetailed(
   const empty: SchoolMetaProof = {
     verified: false, displayPhoneNumber: null, verifiedName: null,
     messagingLimitTier: null, qualityRating: null, approvedUtilityTemplates: [],
+    missing: "access",
   };
   if (!validMetaId(scope.accountId) || !validMetaId(scope.phoneId) || !validMetaToken(token)) return empty;
   const signal = AbortSignal.timeout(8000);
@@ -111,7 +121,7 @@ export async function checkSchoolMetaConnectionDetailed(
     let after: string | null = null;
     for (let page = 0; page < 5 && !phone; page++) {
       const query = new URLSearchParams({
-        fields: "id,display_phone_number,verified_name,quality_rating,messaging_limit_tier,code_verification_status",
+        fields: "id",
         limit: "100",
       });
       if (after) query.set("after", after);
@@ -120,10 +130,16 @@ export async function checkSchoolMetaConnectionDetailed(
       phone = data.data.find((item: unknown) =>
         !!item && typeof item === "object" && (item as { id?: unknown }).id === scope.phoneId) ?? null;
       const cursor = data?.paging?.cursors?.after;
-      if (!phone && (!data?.paging?.next || typeof cursor !== "string" || !cursor || cursor === after)) return empty;
+      if (!phone && (!data?.paging?.next || typeof cursor !== "string" || !cursor || cursor === after)) return { ...empty, missing: "number" };
       after = cursor;
     }
-    if (!phone) return empty;
+    if (!phone) return { ...empty, missing: "number" };
+    // O número é desta conta; estado e limite lêem-se no próprio número.
+    phone = await graphGet(scope.phoneId + "?" + new URLSearchParams({
+      fields: "id,display_phone_number,verified_name,quality_rating,status,whatsapp_business_manager_messaging_limit",
+    }), token, fetchImpl, signal) as Record<string, unknown> | null;
+    if (!phone || phone.id !== scope.phoneId) return empty;
+    const connected = phone.status === "CONNECTED";
 
     const templates: SchoolMetaTemplate[] = [];
     after = null;
@@ -149,11 +165,12 @@ export async function checkSchoolMetaConnectionDetailed(
     }
     const approvedUtilityTemplates = templates.filter(
       (t) => t.status === "APPROVED" && t.category === "UTILITY");
-    const tier = typeof phone.messaging_limit_tier === "string" ? phone.messaging_limit_tier : null;
+    const tier = typeof phone.whatsapp_business_manager_messaging_limit === "string"
+      ? phone.whatsapp_business_manager_messaging_limit : null;
     return {
-      // Capacidade de envio: número registado com tier atribuído e pelo
-      // menos um modelo Utility aprovado na conta da escola.
-      verified: Boolean(tier) && approvedUtilityTemplates.length > 0,
+      // A Meta só envia com o número CONNECTED; o limite é informativo.
+      verified: connected && approvedUtilityTemplates.length > 0,
+      missing: !connected ? "sending" : approvedUtilityTemplates.length === 0 ? "template" : null,
       displayPhoneNumber: typeof phone.display_phone_number === "string" ? phone.display_phone_number : null,
       verifiedName: typeof phone.verified_name === "string" ? phone.verified_name : null,
       messagingLimitTier: tier,
