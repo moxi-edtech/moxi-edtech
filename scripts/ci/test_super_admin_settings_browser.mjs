@@ -19,6 +19,7 @@ try {
  const testCompany={...emptyFiscal,empresa_id:"empresa-beta",plugs:[{code:"mock",display_name:"Fornecedor de teste",state:"sandbox",installed:true,capabilities:["issue"]}],connections:[]};
  const profiles={"qa-alfa":[], "qa-beta":[]};
  const metaConfigurations={};
+ const transportState={activeTransport:null,uncertain:[],uncertainCount:0};
  let profileReadFails=false;
  const policyEvents={"qa-alfa":null,"qa-beta":null};
  const testModule={...emptyModule,empresa_id:"empresa-beta",rules:[],services:[],worker_enabled:false,report:{ledger:{count:0,total:"0"},buckets:{},exceptions:[]},documents:[],pending_credits:[],history:[]};
@@ -39,20 +40,43 @@ try {
   else if(url.pathname.endsWith("/mailer/settings"))payload={ok:true,data:{provider:"Resend",configured:true,from:"KLASSE <suporte@klasse.ao>"}};
   else if(url.pathname.endsWith("/update"))payload={ok:true};
   else if(url.pathname.endsWith("/providers"))payload={ok:true,revision:"2027-01-01T00:00:00Z"};
+  else if(url.pathname.endsWith("/whatsapp-transport")){
+   const target=url.pathname.split("/").at(-2);
+   const meta=metaConfigurations[target];
+   if(method==="POST"){
+    assert.equal(target,"qa-alfa");
+    assert.ok(body.reason.length>=10);
+    if(body.action==="activate"){
+     assert.equal(body.transport,"whatsapp_meta");
+     assert.equal(body.expectedActive,transportState.activeTransport);
+     assert.equal(body.revision,1);
+     transportState.activeTransport="whatsapp_meta";
+    }else if(body.action==="deactivate"){
+     assert.equal(body.expectedActive,"whatsapp_meta");
+     transportState.activeTransport=null;
+    }else assert.fail("unexpected transport action "+body.action);
+    payload={ok:true,data:{activeTransport:transportState.activeTransport}};
+   }else payload={ok:true,data:{
+    activeTransport:transportState.activeTransport,
+    waha:{configured:true,status:"connected",active:transportState.activeTransport==="whatsapp_waha"},
+    meta:meta?{configured:true,active:transportState.activeTransport==="whatsapp_meta",revision:meta.revision,webhookSecretConfigured:!!meta.webhookSecretConfigured,connection:meta.connection??{state:"unverified",approvedUtilityTemplates:[]}}:null,
+    uncertain:[],uncertainCount:0}};
+  }
   else if(url.pathname.endsWith("/whatsapp-meta")){
    const target=url.pathname.split("/").at(-2);
    if(method==="POST"){
     assert.equal(target,"qa-alfa");
     if(body.action==="test_saved"){
      assert.deepEqual(body,{action:"test_saved",revision:1});
-     const connection={state:"verified",checkedAt:"2027-01-01T00:01:00Z",revision:1};
+     const connection={state:"verified",checkedAt:"2027-01-01T00:01:00Z",revision:1,displayPhoneNumber:"+244 900 000 000",verifiedName:"Alfa",messagingLimitTier:"TIER_250",approvedUtilityTemplates:[{name:"school_general_notice",language:"pt_PT",category:"UTILITY",status:"APPROVED"}]};
      metaConfigurations[target].connection=connection;
      payload={ok:true,connection};
     }else if(body.action==="test"){assert.equal(body.token,"synthetic_test_token_123456789");payload={ok:true};}
     else{
      assert.equal(body.token,"synthetic_test_token_123456789");
+     assert.equal(body.appSecret,"synthetic_app_secret_123456");
      assert.equal(body.revision,0);
-     const saved={accountId:body.accountId,phoneId:body.phoneId,revision:1,updatedAt:"2027-01-01T00:00:00Z"};
+     const saved={accountId:body.accountId,phoneId:body.phoneId,revision:1,updatedAt:"2027-01-01T00:00:00Z",webhookSecretConfigured:true};
      metaConfigurations[target]=saved;
      payload={ok:true,data:saved};
     }
@@ -205,15 +229,17 @@ try {
  await panel.getByRole("button",{name:"Guardar",exact:true}).click();
  await panel.getByText("Configuração guardada.",{exact:true}).waitFor();
  assert.equal(calls.find(c=>c.path.endsWith("/qa-alfa/providers"))?.body.dailyLimit,25);
+ await panel.getByRole("button",{name:"WhatsApp Business",exact:true}).click();
  await panel.getByLabel("ID da conta WhatsApp").fill("123456789");
  await panel.getByLabel("ID do número").fill("987654321");
  await panel.getByLabel("Chave de acesso").fill("synthetic_test_token_123456789");
+ await panel.getByLabel("Segredo da aplicação (webhook)").fill("synthetic_app_secret_123456");
  await panel.getByRole("button",{name:"Testar ligação",exact:true}).click();
  await panel.getByText("Dados verificados. Guarde a configuração para concluir.",{exact:true}).waitFor();
  await panel.getByLabel("Motivo da alteração").fill("Configuração fictícia de teste");
  const metaNode=await panel.getByLabel("ID do número").elementHandle();
  await panel.getByRole("button",{name:"Guardar configuração Meta",exact:true}).click();
- await panel.getByText("Configuração guardada. Envio permanece inactivo.",{exact:true}).waitFor();
+ await panel.getByText("Configuração guardada. Teste a ligação e active quando estiver pronta.",{exact:true}).waitFor();
  assert.equal(await panel.getByLabel("Chave de acesso").inputValue(),"");
  assert.equal(await metaNode.evaluate(el=>el.isConnected),true);
  await panel.getByRole("button",{name:"Testar ligação",exact:true}).click();
@@ -222,6 +248,13 @@ try {
  assert.equal(await panel.getByLabel("Chave de acesso").inputValue(),"");
  assert.equal(await metaNode.evaluate(el=>el.isConnected),true);
  assert.ok(calls.some(c=>c.path.endsWith("/qa-alfa/whatsapp-meta")&&c.body?.action==="test_saved"&&!("token" in c.body)));
+ await panel.getByLabel("Motivo da activação ou desactivação").fill("Activação fictícia de teste");
+ await panel.getByRole("button",{name:"Activar WhatsApp Business",exact:true}).click();
+ await panel.getByText("A enviar por WhatsApp Business",{exact:true}).waitFor();
+ assert.ok(calls.some(c=>c.path.endsWith("/qa-alfa/whatsapp-transport")&&c.body?.action==="activate"&&c.body?.transport==="whatsapp_meta"));
+ await panel.getByLabel("Motivo da activação ou desactivação").fill("Desactivação fictícia de teste");
+ await panel.getByRole("button",{name:"Desactivar",exact:true}).click();
+ await panel.getByText("Nenhum transporte activo",{exact:true}).waitFor();
  await page.getByRole("button",{name:"E-mail",exact:true}).click();
  await panel.getByRole("heading",{name:"E-mail institucional"}).waitFor();
  await panel.getByText("Configurado por padrão",{exact:true}).waitFor();

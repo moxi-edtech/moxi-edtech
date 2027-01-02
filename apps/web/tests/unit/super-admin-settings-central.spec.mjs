@@ -6,7 +6,7 @@ test("one central school selector feeds actual existing configuration forms",()=
  const page=read("app/super-admin/configuracoes/page.tsx");
  assert.equal((page.match(/id="settings-school"/g)||[]).length,1);
  assert.equal((page.match(/fetch\(`\/api\/super-admin\/escolas\/list\?/g)||[]).length,2);
- for(const component of ["SchoolPlanSettings","SchoolOperatingProfileSettings","AcademicYearReleaseSettings","ConnectProvisioning","ConnectAutomationPolicy","SchoolWhatsAppSettings","FiscalProviderAdminTab","FiscalModuleTab","SchoolAiSettings","PlanosComerciaisClient","CommercialSettingsPanel"])assert.match(page,new RegExp("<"+component+"\\b"));
+ for(const component of ["SchoolPlanSettings","SchoolOperatingProfileSettings","AcademicYearReleaseSettings","ConnectProvisioning","ConnectAutomationPolicy","SchoolWhatsAppTransportSettings","FiscalProviderAdminTab","FiscalModuleTab","SchoolAiSettings","PlanosComerciaisClient","CommercialSettingsPanel"])assert.match(page,new RegExp("<"+component+"\\b"));
  assert.match(page,/SettingsGuardContext.Provider/);
  for(const component of ["ConnectProvisioning","ConnectAutomationPolicy","health/FiscalProviderAdminTab","health/FiscalModuleTab"]) {
   const source=read("components/super-admin/"+component+".tsx");
@@ -89,4 +89,18 @@ test("institutional email uses the existing Resend configuration without a secon
  assert.match(route,/requireSuperAdminRoute/);
  assert.match(route,/getInstitutionalEmailSettings\(\)/);
  assert.doesNotMatch(route,/export async function (POST|PUT|PATCH|DELETE)|sendMail\(|RESEND_API_KEY/);
+});
+
+test("school WhatsApp is one transport choice: WAHA xor WhatsApp Business",()=>{
+ const wrapper=read("components/super-admin/settings/SchoolWhatsAppTransportSettings.tsx");
+ assert.match(wrapper,/WhatsApp da escola/);
+ assert.match(wrapper,/<SchoolWhatsAppSettings\b/);
+ assert.match(wrapper,/<SchoolMetaSettings\b/);
+ assert.match(wrapper,/whatsapp-transport/);
+ assert.match(wrapper,/Activar/);
+ assert.match(wrapper,/Desactivar/);
+ assert.doesNotMatch(wrapper,/ModalShell|router\.refresh|location\.reload/);
+ const meta=read("components/super-admin/settings/SchoolMetaSettings.tsx");
+ assert.match(meta,/Segredo da aplicação \(webhook\)/);
+ assert.match(meta,/Transporte activo/);
 });

@@ -8,7 +8,8 @@ import {
   hashPhone,
   inferApproval,
   interpolateTemplate,
-  isWahaEnabled,
+  loadActiveWhatsappTransport,
+  whatsappTransportGate,
   maskPhone,
   normalizeWhatsappPhone,
   userHasAnyRole,
@@ -77,17 +78,6 @@ type FinanceRecipientRow = {
   telefone_responsavel: string | null;
   valor_total_atraso: number | string | null;
 };
-
-async function loadProvider(supabase: ServerSupabase, escolaId: string) {
-  const { data, error } = await supabase
-    .from("school_notification_providers")
-    .select("status")
-    .eq("school_id", escolaId)
-    .eq("provider_type", "whatsapp_waha")
-    .maybeSingle();
-  if (error) throw error;
-  return data ?? null;
-}
 
 async function templateAllowedForUser(supabase: ServerSupabase, escolaId: string, allowedRoles: unknown) {
   if (!Array.isArray(allowedRoles) || allowedRoles.length === 0) return true;
@@ -192,7 +182,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const supabase = await supabaseServerTyped<DBWithRPC>();
     const auth = await authorizeWhatsappUser(supabase, id);
     if (!auth.ok) return withNoStore(NextResponse.json({ ok: false, error: auth.error }, { status: auth.status }));
-    if (!isWahaEnabled()) return withNoStore(NextResponse.json({ ok: false, error: "WhatsApp KLASSE está desativado neste ambiente." }, { status: 403 }));
 
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return withNoStore(NextResponse.json({ ok: false, error: "Payload inválido." }, { status: 400 }));
@@ -230,10 +219,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return withNoStore(NextResponse.json({ ok: false, error: "Motivo da seleção obrigatório para campanha gerada por insight." }, { status: 400 }));
     }
 
-    const provider = await loadProvider(supabase, auth.auth.escolaId);
-    if (!provider || provider.status !== "connected") {
-      return withNoStore(NextResponse.json({ ok: false, error: "WhatsApp da escola está desconectado." }, { status: 409 }));
-    }
+    const activeTransport = await loadActiveWhatsappTransport(supabase, auth.auth.escolaId);
+    const gate = whatsappTransportGate(activeTransport, parsed.data.templateKey);
+    if (!gate.ok) return withNoStore(NextResponse.json({ ok: false, error: gate.error }, { status: gate.status }));
 
     const filters = parsed.data.filters;
     const hasFilter =
@@ -316,7 +304,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return [{
         school_id: auth.auth.escolaId,
         created_by: auth.auth.userId,
-        provider: "waha",
+        provider: activeTransport!.transport === "whatsapp_meta" ? "meta" : "waha",
         channel: "whatsapp",
         message_type: parsed.data.messageType,
         source_module: parsed.data.messageType === "finance_charge" ? "financeiro" : "comunicacao",
@@ -361,7 +349,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       outbox_id: null,
       school_id: auth.auth.escolaId,
       event_type: "outbox.bulk_created",
-      provider: "waha",
+      provider: activeTransport!.transport === "whatsapp_meta" ? "meta" : "waha",
       payload_sanitized: {
         message_type: parsed.data.messageType,
         created: data?.length || 0,
