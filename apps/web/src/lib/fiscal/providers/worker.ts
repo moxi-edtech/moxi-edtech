@@ -266,8 +266,8 @@ export async function processFiscalSandboxBatch(options: FiscalBatchOptions): Pr
   // Sequential on purpose: bounded load on the provider, and an infrastructure error stops
   // the batch; untouched leases simply expire and are reclaimed in reconcile mode.
   for (const lease of leases) {
-    let completion = await decide(lease, store, registry, callTimeoutMs);
     try {
+      let completion = await decide(lease, store, registry, callTimeoutMs);
       try {
         await store.complete(lease, completion);
       } catch (error) {

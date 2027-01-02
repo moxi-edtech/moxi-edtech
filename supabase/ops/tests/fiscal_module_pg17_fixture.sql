@@ -107,6 +107,7 @@ ALTER TABLE public.pagamentos ADD COLUMN referencia text;
 
 \ir ../candidates/20280326000100_fiscal_provider_persistence_sandbox.sql
 \ir ../candidates/20280326000200_fiscal_provider_worker_leases_sandbox.sql
+\ir ../candidates/fiscal_provider_hosted_executor_v1.sql
 \ir ../candidates/20280326000300_fiscal_provider_dead_resolution_sandbox.sql
 \ir ../candidates/20280326000400_fiscal_provider_payment_outbox_sandbox.sql
 \ir ../candidates/fiscal_acquirer_selection_sandbox.sql
@@ -116,3 +117,13 @@ ALTER TABLE public.pagamentos ADD COLUMN referencia text;
 \ir ../candidates/financeiro_venda_itens.sql
 \ir ../candidates/fiscal_module_authority_sandbox.sql
 \ir ../candidates/fiscal_module_lifecycle_sandbox.sql
+
+-- Fixture of the live context wire contract; hosted QA must exercise the actual authority.
+CREATE FUNCTION public.klasse_institutional_membership_context(p_school uuid,p_context_only boolean,p_roles text[]) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  SELECT jsonb_build_object('user_id',auth.uid(),'school_id',p_school,'membership_role',r.papel,
+    'global_actor',false,'role_allowed',r.papel=ANY(p_roles))
+  FROM public.test_roles r WHERE r.user_id=auth.uid() AND r.escola_id=p_school AND p_context_only
+  LIMIT 1
+$$;
+\ir ../candidates/fiscal_module_school_portal_sandbox.sql

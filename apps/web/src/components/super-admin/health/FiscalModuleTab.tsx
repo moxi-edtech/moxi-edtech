@@ -37,7 +37,7 @@ const codes: Record<string, string> = {
 };
 const kz = (value: string) => Number(value).toLocaleString("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kz";
 
-export function FiscalModuleTab({ school, connectionRevision = 0 }: { school: string; connectionRevision?: number }) {
+export function FiscalModuleTab({ school, connectionRevision = 0, onChanged }: { school: string; connectionRevision?: number; onChanged?: () => void }) {
   const today = angolaDate();
   const [from, setFrom] = useState(today.slice(0, 8) + "01");
   const [to, setTo] = useState(today);
@@ -128,6 +128,7 @@ export function FiscalModuleTab({ school, connectionRevision = 0 }: { school: st
         return;
       }
       setPending(null); setForm(null); setNotice("Configuração guardada."); setLoading(true); setRevision(v => v + 1);
+      if (body.action !== "held_release") onChanged?.();
     } catch {
       setError("Sem confirmação. Repita a mesma decisão para recuperar o resultado.");
     } finally {

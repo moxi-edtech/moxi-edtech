@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseRouteClient } from "@/lib/supabaseServer";
 import { requireFiscalAccessByCompanyOrSchool } from "@/lib/server/fiscalAccess";
+import { requireFiscalEntitlement } from "@/lib/plan/requireFiscalPlan";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import {
   FISCAL_TAX_CLASSIFICATION_REQUIRED,
@@ -466,6 +467,15 @@ export async function POST(req: Request) {
 
     if (!authz.ok) {
       return jsonError(authz.status, authz.code, authz.message, {
+        request_id: requestId,
+        empresa_id: input.empresa_id,
+        escola_id: escolaId,
+      });
+    }
+
+    const entitlement = await requireFiscalEntitlement(supabase, escolaId);
+    if (!entitlement.ok) {
+      return jsonError(entitlement.status, entitlement.code, entitlement.message, {
         request_id: requestId,
         empresa_id: input.empresa_id,
         escola_id: escolaId,

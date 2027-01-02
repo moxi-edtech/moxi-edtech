@@ -14,6 +14,8 @@ Mais nenhum ficheiro refere um fornecedor pelo nome, e um teste falha se isso ac
 
 `tests/unit/support/fiscal-plug-conformance.ts` corre para todos os adaptadores registados: repetir um pedido não emite duas vezes, um resultado incerto é reconciliável, empresas não se misturam, e só declara o que implementa. Usar um transporte gravado ou local: o CI nunca chama o parceiro.
 
+`credentials` diz a que endereços a chave da escola pode ser enviada e como prová-la sem emitir. Sem ela, a Central guarda a chave mas não permite testá-la.
+
 `issue`, `lookup` e `reconcile` são obrigatórias. As restantes mudam o comportamento:
 
 | Capacidade | Sem ela |
@@ -34,4 +36,4 @@ Só conta o que o adaptador oferece **e** o catálogo aprova.
 
 ## Por decidir com o primeiro fornecedor
 
-Onde guardar credenciais por empresa, webhooks, limites de chamadas e o estado de produção no catálogo. Hoje a base não aceita sequer esse estado.
+Webhooks, limites de chamadas e o estado de produção no catálogo. Hoje a base não aceita sequer esse estado.

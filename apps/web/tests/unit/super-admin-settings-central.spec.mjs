@@ -90,3 +90,17 @@ test("institutional email uses the existing Resend configuration without a secon
  assert.match(route,/getInstitutionalEmailSettings\(\)/);
  assert.doesNotMatch(route,/export async function (POST|PUT|PATCH|DELETE)|sendMail\(|RESEND_API_KEY/);
 });
+
+test("provider API setup is central, write-only and isolated from activation",()=>{
+ const page=read("app/super-admin/configuracoes/page.tsx");
+ const ui=read("components/super-admin/health/FiscalIssuerSettings.tsx");
+ const route=read("app/api/super-admin/fiscal/configuracao/route.ts");
+ assert.match(page,/<FiscalIssuerSettings school=\{school\}/);
+ assert.match(ui,/type="password"/);
+ assert.doesNotMatch(ui,/\/api\/super-admin\/escolas\/list|Seleccionar escola|ModalShell/);
+ assert.match(ui,/useWorkspaceGuard\("fiscal-api-configuration",saving\|\|!!testing,editing\)/);
+ assert.match(route,/requireSuperAdminRoute/);
+ assert.match(route,/p_sealed_key:sealed/);
+ assert.doesNotMatch(route,/p_api_key|p_secret|fetch\(/);
+ assert.doesNotMatch(route,/activate|fiscal_provider_admin_command_sandbox/);
+});

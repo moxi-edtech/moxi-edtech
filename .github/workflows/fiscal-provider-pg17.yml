@@ -13,6 +13,14 @@ on:
       - 'supabase/ops/candidates/fiscal_acquirer_selection_sandbox.sql'
       - 'supabase/ops/candidates/fiscal_acquirer_checkout_sandbox.sql'
       - 'supabase/ops/candidates/fiscal_provider_admin_sandbox.sql'
+      - 'supabase/ops/candidates/fiscal_provider_api_setup_v1.sql'
+      - 'supabase/ops/candidates/fiscal_provider_hosted_executor_v1.sql'
+      - 'supabase/ops/candidates/fiscal_unified_activation_v1*.sql'
+      - 'supabase/ops/tests/fiscal_unified_activation_*'
+      - 'apps/web/src/components/super-admin/health/FiscalIssuerSettings.tsx'
+      - 'apps/web/src/lib/plan/requireFiscalPlan.ts'
+      - 'apps/web/src/app/api/fiscal/**'
+      - 'apps/web/src/lib/fiscal/school-portal*.ts'
       - 'supabase/ops/candidates/fiscal_module_*_sandbox.sql'
       - 'supabase/ops/tests/fiscal_module_pg17_*'
       - 'supabase/ops/candidates/financeiro_venda_itens.sql'
@@ -99,6 +107,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000200_fiscal_provider_worker_leases_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000300_fiscal_provider_dead_resolution_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000400_fiscal_provider_payment_outbox_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/fiscal_provider_hosted_executor_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_worker_assert.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_resolution_assert.sql
@@ -119,6 +128,9 @@ jobs:
 
       - name: Super Admin sandbox control plane and concurrent replay
         run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_admin_assert.sql
+
+      - name: Credential setup, isolation and draft-only state
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fiscal_provider_pg17_api_setup_assert.sql
 
       - name: Fiscal module on the published migrations (own disposable database)
         run: supabase/ops/tests/fiscal_module_pg17_run.sh
@@ -159,6 +171,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000200_fiscal_provider_worker_leases_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000300_fiscal_provider_dead_resolution_sandbox.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/20280326000400_fiscal_provider_payment_outbox_sandbox.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/candidates/fiscal_provider_hosted_executor_v1.sql
           supabase/ops/tests/fiscal_module_pg17_run.sh --prepare-only
       - name: Provider contract, worker decisions and real lifecycle against PG17
         env:
@@ -167,6 +180,8 @@ jobs:
         run: |
           cd apps/web
           node --test --import tsx \
+            tests/unit/fiscal-provider-api-configuration.spec.ts \
+            tests/unit/fiscal-provider-credential-test.spec.mjs \
             tests/unit/fiscal-provider-foundation.spec.ts \
             tests/unit/fiscal-provider-plugs.spec.ts \
             tests/unit/fiscal-provider-worker.spec.ts \
