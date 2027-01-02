@@ -11,6 +11,8 @@ on:
       - 'supabase/ops/tests/*inicio_cobranca_entradas*'
       - 'supabase/migrations/*ultimo_mes_classes_exame*'
       - 'supabase/ops/tests/*ultimo_mes_exame*'
+      - 'supabase/migrations/*inicio_cobranca_qualquer_mes*'
+      - 'supabase/ops/tests/*inicio_cobranca_qualquer_mes*'
       - '.github/workflows/inicio-cobrancas.yml'
 permissions:
   contents: read
@@ -59,4 +61,9 @@ jobs:
         run: |
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/fixture_ultimo_mes_exame.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000881_ultimo_mes_classes_exame.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_ultimo_mes_exame.sql
+      - name: Any month can be the first one, even after payments
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20280326000882_inicio_cobranca_qualquer_mes.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_inicio_cobranca_qualquer_mes.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/ops/tests/behavior_ultimo_mes_exame.sql

@@ -13,8 +13,8 @@ import { SmsTransportSettings } from "@/components/super-admin/SmsTransportSetti
 import { ConnectAutomationPolicy } from "@/components/super-admin/ConnectAutomationPolicy";
 import { FiscalProviderAdminTab } from "@/components/super-admin/health/FiscalProviderAdminTab";
 import { FiscalModuleTab } from "@/components/super-admin/health/FiscalModuleTab";
-import { SchoolMetaSettings } from "@/components/super-admin/settings/SchoolMetaSettings";
-import { SchoolPlanSettings, SchoolWhatsAppSettings, SchoolAiSettings, InstitutionalEmailSettings } from "@/components/super-admin/settings/SchoolServiceSettings";
+import { SchoolWhatsAppTransportSettings } from "@/components/super-admin/settings/SchoolWhatsAppTransportSettings";
+import { SchoolPlanSettings, SchoolAiSettings, InstitutionalEmailSettings } from "@/components/super-admin/settings/SchoolServiceSettings";
 import SchoolOperatingProfileSettings from "@/components/super-admin/SchoolOperatingProfileSettings";
 import AcademicYearReleaseSettings from "@/components/super-admin/AcademicYearReleaseSettings";
 import PlanosComerciaisClient from "@/components/super-admin/planos/PlanosComerciaisClient";
@@ -63,7 +63,7 @@ const RetainedSettingsPanel = memo(function RetainedSettingsPanel({ panel, schoo
       {section === "recursos" && <SchoolPlanSettings school={school}/>}
       {section === "academico" && <><SchoolOperatingProfileSettings schoolId={school}/><AcademicYearReleaseSettings schoolId={school}/></>}
       {section === "sms" && <>{school && <SmsTransportSettings school={school}/>}{school && <ConnectProvisioning school={school}/>}<ConnectAutomationPolicy school={school}/></>}
-      {section === "whatsapp" && <><SchoolWhatsAppSettings school={school}/><SchoolMetaSettings school={school}/></>}
+      {section === "whatsapp" && <SchoolWhatsAppTransportSettings school={school}/>}
       {section === "email" && <InstitutionalEmailSettings/>}
       {section === "fiscal" && <><FiscalProviderAdminTab school={school} onChanged={connectionChanged}/><FiscalModuleTab school={school} connectionRevision={connectionRevision}/></>}
       {section === "ia" && <SchoolAiSettings school={school}/>}

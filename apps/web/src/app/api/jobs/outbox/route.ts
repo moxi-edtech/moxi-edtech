@@ -25,6 +25,9 @@ import {
   parseAcademicEmailPayload,
 } from "@/lib/notificacoes/academic-email-report";
 import { renderAcademicEmail } from "@/lib/notificacoes/academic-email-render";
+import {
+  dispatchSchoolMetaTemplate, resolveActiveTransport,
+} from "@/lib/server/school-whatsapp-transport";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -55,6 +58,9 @@ type NotificationOutboxRow = {
   mensagem: string | null;
   status: string;
   request_id: string;
+  transport?: string | null;
+  credential_revision?: number | null;
+  payload?: Record<string, any> | null;
 };
 
 type CommunicationOutboxRow = {
@@ -73,6 +79,9 @@ type CommunicationOutboxRow = {
   recipient_phone_masked: string | null;
   recipient_name: string | null;
   provider_message_id: string | null;
+  transport: string | null;
+  credential_revision: number | null;
+  template_key: string | null;
 };
 
 type CommunicationRateLimit = {
@@ -161,13 +170,14 @@ async function getConnectedWahaProvider(
 ) {
   const { data, error } = await admin
     .from("school_notification_providers")
-    .select("session_name,status,daily_limit")
+    .select("session_name,status,daily_limit,is_active_transport")
     .eq("school_id", escolaId)
     .eq("provider_type", "whatsapp_waha")
     .maybeSingle();
 
   if (error) throw error;
   if (!data?.session_name) throw new Error("WAHA provider sem session_name");
+  if (!data.is_active_transport) throw new Error("SCHOOL_WHATSAPP_TRANSPORT_INACTIVE");
   if (data.status !== "connected") throw new Error(`WAHA provider não conectado (${data.status || "sem status"})`);
   return data;
 }
@@ -178,15 +188,16 @@ async function getConnectedWahaProviderV2(
 ) {
   const { data, error } = await admin
     .from("school_notification_providers")
-    .select("session_name,status")
+    .select("session_name,status,is_active_transport,daily_limit,monthly_limit")
     .eq("school_id", schoolId)
     .eq("provider_type", "whatsapp_waha")
     .maybeSingle();
 
   if (error) throw error;
   if (!data?.session_name) throw new Error("WAHA provider sem session_name");
+  if (!data.is_active_transport) throw new Error("SCHOOL_WHATSAPP_TRANSPORT_INACTIVE");
   if (data.status !== "connected") throw new Error(`WAHA provider não conectado (${data.status || "sem status"})`);
-  return data as { session_name: string; status: string };
+  return data as { session_name: string; status: string; daily_limit: number; monthly_limit: number };
 }
 
 function minutesFromTime(value: string | null | undefined) {
@@ -288,7 +299,7 @@ async function markCommunicationOutbox(
       outbox_id: row.id,
       school_id: row.school_id,
       event_type: eventType,
-      provider: "waha",
+      provider: row.transport === "whatsapp_meta" ? "meta" : "waha",
       provider_event_id: typeof patch.provider_message_id === "string" ? patch.provider_message_id : null,
       payload_sanitized: payload,
     });
@@ -296,7 +307,6 @@ async function markCommunicationOutbox(
 }
 
 async function processCommunicationOutbox(admin: NonNullable<ReturnType<typeof getAdminClient>>) {
-  if (!isWahaEnabled()) return [];
 
   const { data, error } = await (admin as any).rpc("claim_communication_outbox", { p_limit: 25 });
   if (error) throw new Error(`[communication_outbox] ${error.message}`);
@@ -367,16 +377,72 @@ async function processCommunicationOutbox(admin: NonNullable<ReturnType<typeof g
         continue;
       }
 
+      const phone = normalizeWhatsappPhone(row.metadata?.phone);
+      const body = String(row.body || "").trim();
+      if (!phone) throw new Error("Telefone WhatsApp inválido");
+      if (!body) throw new Error("Mensagem vazia");
+
+      if (row.transport === "whatsapp_meta") {
+        const active = await resolveActiveTransport(admin as any, schoolId);
+        const outcome = await dispatchSchoolMetaTemplate(admin as any, {
+          schoolId,
+          credentialRevision: row.credential_revision,
+          phone,
+          templateKey: row.template_key,
+          variables: (row.metadata?.variables ?? {}) as Record<string, unknown>,
+          recipientType: (row as any).recipient_type ?? null,
+          dailyLimit: active?.dailyLimit ?? 0,
+          monthlyLimit: active?.monthlyLimit ?? 0,
+        });
+        if (outcome.kind === "accepted") {
+          await markCommunicationOutbox(admin, row, {
+            status: "sent", provider_message_id: outcome.providerMessageId,
+            dispatch_outcome: "accepted", provider_error_code: null,
+            sent_at: new Date().toISOString(), last_error: null,
+            next_retry_at: null, sending_at: null,
+          }, "provider.sent", { provider_message_id: outcome.providerMessageId });
+          results.push({ id: row.id, status: "sent" });
+        } else if (outcome.kind === "uncertain") {
+          // Pode ter sido aceite: fica em sending para reconciliação.
+          // Nunca reenviar, nunca cair para WAHA.
+          await markCommunicationOutbox(admin, row, {
+            dispatch_outcome: "uncertain", provider_error_code: outcome.errorCode,
+            last_error: outcome.errorCode, next_retry_at: null,
+          }, "provider.uncertain", { error: outcome.errorCode });
+          results.push({ id: row.id, status: "uncertain", error: outcome.errorCode });
+        } else if (outcome.kind === "inactive" || outcome.retryable) {
+          await markCommunicationOutbox(admin, row, {
+            status: "queued", sending_at: null,
+            next_retry_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+            last_error: outcome.errorCode, provider_error_code: outcome.errorCode,
+          }, "outbox.transport_waiting", { error: outcome.errorCode });
+          results.push({ id: row.id, status: "queued", error: outcome.errorCode });
+        } else {
+          await markCommunicationOutbox(admin, row, {
+            status: "failed", sending_at: null, dispatch_outcome: "not_sent",
+            provider_error_code: outcome.errorCode, last_error: outcome.errorCode,
+            failed_at: new Date().toISOString(), next_retry_at: null,
+          }, "provider.failed_final", { error: outcome.errorCode });
+          results.push({ id: row.id, status: "failed", error: outcome.errorCode });
+        }
+        continue;
+      }
+
+      if (!isWahaEnabled()) {
+        await markCommunicationOutbox(admin, row, {
+          status: "queued", sending_at: null,
+          next_retry_at: new Date(Date.now() + 15 * 60_000).toISOString(),
+          last_error: "WAHA_DISABLED",
+        }, "outbox.transport_waiting", { error: "WAHA_DISABLED" });
+        results.push({ id: row.id, status: "queued", error: "WAHA_DISABLED" });
+        continue;
+      }
+
       let provider = providerCache.get(schoolId);
       if (!provider) {
         provider = await getConnectedWahaProviderV2(admin, schoolId);
         providerCache.set(schoolId, provider);
       }
-
-      const phone = normalizeWhatsappPhone(row.metadata?.phone);
-      const body = String(row.body || "").trim();
-      if (!phone) throw new Error("Telefone WhatsApp inválido");
-      if (!body) throw new Error("Mensagem vazia");
 
       const sendResult = await sendWahaTextMessage({
         sessionName: provider.session_name,
@@ -545,68 +611,92 @@ async function sendWahaText(sessionName: string, chatId: string, text: string, i
 }
 
 async function processWhatsappNotifications(admin: NonNullable<ReturnType<typeof getAdminClient>>) {
-  const { data: rows, error } = await admin
-    .from("outbox_notificacoes")
-    .select("id,escola_id,aluno_id,canal,destino,mensagem,status,request_id")
-    .eq("canal", "whatsapp")
-    .eq("status", "pending")
-    .not("destino", "is", null)
-    .not("mensagem", "is", null)
-    .order("created_at", { ascending: true })
-    .limit(25);
-
+  // Claim atómico com pin de transporte: sem corrida entre workers e sem
+  // reclamar escolas sem transporte activo.
+  const { data: rows, error } = await (admin as any)
+    .rpc("claim_outbox_notificacoes_whatsapp", { p_limit: 25 });
   if (error) throw error;
 
   const providerCache = new Map<string, Awaited<ReturnType<typeof getConnectedWahaProvider>>>();
-  const results: Array<{ id: string; status: "sent" | "error" | "skipped"; error?: string }> = [];
+  const results: Array<{ id: string; status: string; error?: string }> = [];
 
   for (const row of (rows || []) as NotificationOutboxRow[]) {
     const chatId = normalizeWhatsappChatId(row.destino);
     const text = String(row.mensagem ?? "").trim();
     const now = new Date().toISOString();
+    const release = async (patch: Record<string, unknown>) => {
+      await admin.from("outbox_notificacoes").update(patch).eq("id", row.id);
+    };
 
     if (!chatId || !text) {
       const message = !chatId ? "Telefone WhatsApp inválido ou ausente" : "Mensagem WhatsApp vazia";
-      await admin
-        .from("outbox_notificacoes")
-        .update({ status: "error", error_message: message, processed_at: now })
-        .eq("id", row.id);
+      await release({ status: "error", error_message: message, processed_at: now });
       results.push({ id: row.id, status: "error", error: message });
       continue;
     }
 
     try {
-      let provider = providerCache.get(row.escola_id);
-      if (!provider) {
-        try {
-          provider = await getConnectedWahaProvider(admin, row.escola_id);
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          results.push({ id: row.id, status: "skipped", error: message });
-          continue;
+      if (row.transport === "whatsapp_meta") {
+        const active = await resolveActiveTransport(admin as any, row.escola_id);
+        const payload = (row.payload ?? {}) as Record<string, any>;
+        const outcome = await dispatchSchoolMetaTemplate(admin as any, {
+          schoolId: row.escola_id,
+          credentialRevision: row.credential_revision ?? null,
+          phone: row.destino,
+          templateKey: typeof payload.template_key === "string" ? payload.template_key : null,
+          variables: (payload.variables ?? {}) as Record<string, unknown>,
+          recipientType: typeof payload.recipient_type === "string" ? payload.recipient_type : "encarregado",
+          dailyLimit: active?.dailyLimit ?? 0,
+          monthlyLimit: active?.monthlyLimit ?? 0,
+        });
+        if (outcome.kind === "accepted") {
+          await release({
+            status: "sent", mensagem_id: outcome.providerMessageId,
+            dispatch_outcome: "accepted", error_message: null,
+            processed_at: new Date().toISOString(), sent_at: new Date().toISOString(),
+          });
+          results.push({ id: row.id, status: "sent" });
+        } else if (outcome.kind === "uncertain") {
+          await release({ dispatch_outcome: "uncertain", error_message: outcome.errorCode });
+          results.push({ id: row.id, status: "uncertain", error: outcome.errorCode });
+        } else if (outcome.kind === "inactive" || outcome.retryable) {
+          await release({ status: "pending", claimed_at: null, error_message: outcome.errorCode });
+          results.push({ id: row.id, status: "skipped", error: outcome.errorCode });
+        } else {
+          await release({
+            status: "error", dispatch_outcome: "not_sent",
+            error_message: outcome.errorCode, processed_at: new Date().toISOString(),
+          });
+          results.push({ id: row.id, status: "error", error: outcome.errorCode });
         }
-        providerCache.set(row.escola_id, provider);
+        continue;
       }
 
+      if (!isWahaEnabled()) {
+        await release({ status: "pending", claimed_at: null, error_message: "WAHA_DISABLED" });
+        results.push({ id: row.id, status: "skipped", error: "WAHA_DISABLED" });
+        continue;
+      }
+      let provider = providerCache.get(row.escola_id);
+      if (!provider) {
+        provider = await getConnectedWahaProvider(admin, row.escola_id);
+        providerCache.set(row.escola_id, provider);
+      }
       const messageId = await sendWahaText(provider.session_name, chatId, text, row.id);
-      await admin
-        .from("outbox_notificacoes")
-        .update({
-          status: "sent",
-          mensagem_id: messageId,
-          error_message: null,
-          processed_at: new Date().toISOString(),
-          sent_at: new Date().toISOString(),
-        })
-        .eq("id", row.id);
+      await release({
+        status: "sent", mensagem_id: messageId, dispatch_outcome: "accepted",
+        error_message: null, processed_at: new Date().toISOString(),
+        sent_at: new Date().toISOString(),
+      });
       results.push({ id: row.id, status: "sent" });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      await admin
-        .from("outbox_notificacoes")
-        .update({ status: "error", error_message: message, processed_at: new Date().toISOString() })
-        .eq("id", row.id);
-      results.push({ id: row.id, status: "error", error: message });
+      // Transporte desactivado entretanto: devolve à fila, sem trocar.
+      const waiting = message.includes("SCHOOL_WHATSAPP_TRANSPORT_INACTIVE");
+      await release(waiting
+        ? { status: "pending", claimed_at: null, error_message: message }
+        : { status: "error", error_message: message, processed_at: new Date().toISOString() });
+      results.push({ id: row.id, status: waiting ? "skipped" : "error", error: message });
     }
   }
 
@@ -628,7 +718,7 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
   const { data: aluno, error: alunoErr } = await admin
     .from("alunos")
     .select(
-      "id, nome, email, encarregado_email, numero_processo, responsavel_contato, telefone_responsavel, encarregado_telefone, escola_id, profile_id, usuario_auth_id, codigo_ativacao"
+      "id, nome, email, encarregado_email, numero_processo, responsavel_nome, encarregado_nome, responsavel_contato, telefone_responsavel, encarregado_telefone, escola_id, profile_id, usuario_auth_id, codigo_ativacao"
     )
     .eq("id", alunoId)
     .maybeSingle();
@@ -661,7 +751,28 @@ async function provisionStudent(admin: NonNullable<ReturnType<typeof getAdminCli
       createToken:createActivationToken,
       sendEmail:sendMail,
       normalizePhone:normalizeWhatsappChatId,
-      sendWhatsapp:async(chatId,text,id)=>{
+      sendWhatsapp:async(chatId,text,id,structured)=>{
+        const active=await resolveActiveTransport(admin as any,escolaId);
+        if(!active)throw new Error("SCHOOL_WHATSAPP_TRANSPORT_INACTIVE");
+        if(active.transport==="whatsapp_meta"){
+          const outcome=await dispatchSchoolMetaTemplate(admin as any,{
+            schoolId:escolaId,credentialRevision:active.credentialRevision,
+            phone:chatId.replace(/@c\.us$/,""),
+            templateKey:"student_access_activation",
+            variables:{
+              guardianName:structured?.guardianName||"encarregado",
+              studentName:structured?.studentName||"",
+              activationLink:structured?.link||"",
+            },
+            recipientType:"encarregado",
+            dailyLimit:active.dailyLimit,monthlyLimit:active.monthlyLimit,
+          });
+          if(outcome.kind==="accepted")return outcome.providerMessageId;
+          // Incerto ou recusado: o evento fica para reconciliação/retry do
+          // contrato existente, nunca cai para WAHA.
+          throw new Error(outcome.errorCode);
+        }
+        if(!isWahaEnabled())throw new Error("WAHA_DISABLED");
         const provider=await getConnectedWahaProvider(admin,escolaId);
         return sendWahaText(provider.session_name,chatId,text,id);
       },

@@ -8,6 +8,8 @@ import {
   inferApproval,
   interpolateTemplate,
   isWahaEnabled,
+  loadActiveWhatsappTransport,
+  whatsappTransportGate,
   maskPhone,
   normalizeWhatsappPhone,
   sanitizeWahaSessionName,
@@ -127,8 +129,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const status = url.searchParams.get("status");
     const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") ?? 50), 50));
 
-    const provider = await loadProvider(supabase as any, auth.auth.escolaId);
-    const session = await fetchWahaSessionStatus(provider?.session_name ?? null);
+    const [provider, activeTransport] = await Promise.all([
+      loadProvider(supabase as any, auth.auth.escolaId),
+      loadActiveWhatsappTransport(supabase, auth.auth.escolaId),
+    ]);
+    const session = activeTransport?.transport === "whatsapp_meta"
+      ? { status: "connected" as const, rawStatus: "whatsapp_business" }
+      : await fetchWahaSessionStatus(provider?.session_name ?? null);
 
     let outboxQuery = (supabase as any)
       .from("communication_outbox")
@@ -173,7 +180,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       NextResponse.json({
         ok: true,
         data: {
-          experimentalEnabled: isWahaEnabled(),
+          experimentalEnabled: activeTransport?.transport === "whatsapp_meta" || isWahaEnabled(),
+          transport: activeTransport,
           provider: provider
             ? {
                 status: provider.status,
@@ -209,7 +217,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const supabase = await supabaseServerTyped<DBWithRPC>();
     const auth = await authorizeWhatsappUser(supabase, id);
     if (!auth.ok) return withNoStore(NextResponse.json({ ok: false, error: auth.error }, { status: auth.status }));
-    if (!isWahaEnabled()) return withNoStore(NextResponse.json({ ok: false, error: "WhatsApp KLASSE está desativado neste ambiente." }, { status: 403 }));
 
     const parsed = createSchema.safeParse(await request.json());
     if (!parsed.success) return withNoStore(NextResponse.json({ ok: false, error: "Payload inválido." }, { status: 400 }));
@@ -242,10 +249,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return withNoStore(NextResponse.json({ ok: false, error: "Motivo da seleção obrigatório para mensagem gerada por insight." }, { status: 400 }));
     }
 
-    const provider = await loadProvider(supabase as any, auth.auth.escolaId);
-    if (!provider || provider.status !== "connected") {
-      return withNoStore(NextResponse.json({ ok: false, error: "WhatsApp da escola está desconectado." }, { status: 409 }));
-    }
+    const activeTransport = await loadActiveWhatsappTransport(supabase, auth.auth.escolaId);
+    const gate = whatsappTransportGate(activeTransport, parsed.data.templateKey);
+    if (!gate.ok) return withNoStore(NextResponse.json({ ok: false, error: gate.error }, { status: gate.status }));
 
     const recipient = await resolveRecipient(supabase as any, auth.auth.escolaId, parsed.data);
     const phone = normalizeWhatsappPhone(recipient.phone);
@@ -278,7 +284,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .insert({
         school_id: auth.auth.escolaId,
         created_by: auth.auth.userId,
-        provider: "waha",
+        provider: activeTransport!.transport === "whatsapp_meta" ? "meta" : "waha",
         channel: "whatsapp",
         message_type: parsed.data.messageType,
         source_module: parsed.data.sourceModule || "comunicacao",
@@ -314,7 +320,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       outbox_id: data.id,
       school_id: auth.auth.escolaId,
       event_type: "outbox.created",
-      provider: "waha",
+      provider: activeTransport!.transport === "whatsapp_meta" ? "meta" : "waha",
       payload_sanitized: { status: data.status, message_type: parsed.data.messageType },
     });
 

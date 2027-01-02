@@ -18,7 +18,7 @@ async function responder(escola: string, mes: string | null, dia: number | null,
       p_escola_id: acesso.escolaId, p_inicio: mes ? inicioParaData(mes) : null, p_dia: dia, p_ultimo: ultimo ? `${ultimo}-01` : null, p_aplicar: aplicar,
     });
     if (error?.code === "42501") return falha(403, "Sem permissão.");
-    if (error?.code === "22023") return falha(409, mes === POR_COMECAR ? "A escola já recebeu propinas este ano. Escolha um mês." : "Já há propinas recebidas antes desse mês. Escolha um mês mais cedo.");
+    if (error?.code === "22023") return falha(409, mes === POR_COMECAR ? "A escola já recebeu propinas este ano. Escolha um mês." : "Escolha um mês do ano lectivo.");
     if (error?.code === "22008") return falha(409, "As cobranças não podem começar depois do último mês das classes de exame.");
     if (error?.code === "P0002") return falha(409, "Abra primeiro o ano lectivo, com as datas de início e de fim.");
     if (error?.code === "55000") return falha(409, "Os preços estão a ser alterados. Tente novamente daqui a pouco.");
