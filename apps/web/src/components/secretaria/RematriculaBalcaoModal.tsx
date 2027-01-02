@@ -42,7 +42,7 @@ interface RematriculaBalcaoModalProps {
   anoLetivo: { id: string; ano: number; label: string };
   cicloVida?: StudentLifecycle | null;
   // Financial
-  service: { id: string; nome: string; valor_base: number };
+  service: { id: string | null; nome: string; valor_base: number };
   itensPagamento?: RematriculaPaymentItem[];
   itensDisponiveis?: RematriculaPaymentItem[];
   mensalidadesLoading?: boolean;
@@ -284,6 +284,7 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
   const itensAdicionais = itensPagamento.filter(
     (item) => item.id !== service.id && item.codigo !== "SERV_REMATRICULA",
   );
+  const freeRenewal = service.id === null;
   const paymentTotal = service.valor_base + itensAdicionais.reduce(
     (sum, item) => sum + Number(item.preco ?? 0) * Math.max(Number(item.quantidade ?? 1), 1),
     0,
@@ -308,7 +309,7 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
     !submitting && paymentQuoteReady &&
     academicReady &&
     (academicOnly || financialReady) &&
-    (academicOnly || paymentAlreadyValidated || (
+    (freeRenewal || academicOnly || paymentAlreadyValidated || (
       !(metodo === "tpa" && !detalhes.referencia.trim()) &&
       !(metodo === "transfer" && !detalhes.evidencia_url.trim())
     ));
@@ -324,9 +325,9 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
           : "Selecione uma turma de destino elegível."
         : !academicOnly && !financialReady
           ? "Regularize as mensalidades vencidas antes de continuar."
-          : !academicOnly && !paymentAlreadyValidated && metodo === "tpa" && !detalhes.referencia.trim()
+          : !freeRenewal && !academicOnly && !paymentAlreadyValidated && metodo === "tpa" && !detalhes.referencia.trim()
             ? "Informe a referência do TPA."
-            : !academicOnly && !paymentAlreadyValidated && metodo === "transfer" && !detalhes.evidencia_url.trim()
+            : !freeRenewal && !academicOnly && !paymentAlreadyValidated && metodo === "transfer" && !detalhes.evidencia_url.trim()
               ? "Adicione o comprovativo da transferência."
               : null;
 
@@ -369,11 +370,11 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
                 id="rematricula-modal-title"
                 className="mt-1 text-base font-black text-foreground"
               >
-                {skipTurmaSelection ? "Regularizar taxa" : stepTitle}
+                {freeRenewal ? "Rematrícula gratuita" : skipTurmaSelection ? "Regularizar taxa" : stepTitle}
               </h2>
 
               {/* Step indicator */}
-              {!skipTurmaSelection && !reconciliationOnly && <div className="mt-3 flex items-center gap-2">
+              {!freeRenewal && !skipTurmaSelection && !reconciliationOnly && <div className="mt-3 flex items-center gap-2">
                 {STEP_LABELS.map((label, i) => {
                   const s = i + 1;
                   const isActive = s === step;
@@ -462,7 +463,7 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
               compact={embedded}
               />
             </div>
-          ) : step === 2 ? (
+          ) : step === 2 || freeRenewal ? (
             /* ── Step 2: Financial summary ──────────────────────── */
             <>
             {mensalidadesLoading && <p role="status" className="mb-2 text-sm text-muted-foreground">A consultar mensalidades…</p>}
@@ -471,6 +472,7 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
               {onRetryMensalidades && <button type="button" onClick={onRetryMensalidades}
                 className="rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground">Tentar novamente</button>}
             </div>}
+            {freeRenewal && apiError && <p role="alert" className="mb-2 text-sm text-red-600">{apiError}</p>}
             <StepFinanceiro
               service={service}
               debt={debt}
@@ -507,11 +509,12 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
           >
             <Loader2 className="h-8 w-8 animate-spin text-klasse-green dark:text-klasse-green-300 mb-3" />
             <p className="text-sm font-semibold text-foreground">
-              A processar pagamento e rematrícula…
+              {freeRenewal ? "A concluir rematrícula…" : "A processar pagamento e rematrícula…"}
             </p>
           </div>
         )}
 
+        {freeRenewal && !result && apiError && step !== 2 && <p role="alert" className="px-5 py-2 text-sm text-red-600">{apiError}</p>}
         {/* ── Footer ──────────────────────────────────────────────── */}
         <div className="border-t border-border bg-muted px-5 py-4">
           {result ? (
@@ -530,7 +533,8 @@ export function RematriculaBalcaoModal(props: RematriculaBalcaoModalProps) {
               onRegularizeDebt={onRegularizeDebt}
               paymentTotal={paymentTotal}
               paymentAlreadyValidated={paymentAlreadyValidated}
-              academicOnly={singleStep}
+              academicOnly={singleStep || freeRenewal}
+              freeRenewal={freeRenewal}
               reconciliationOnly={reconciliationOnly}
               disabledReason={disabledReason}
               submit={submit}
@@ -835,7 +839,7 @@ function StepFinanceiro({
   onRegularizeDebt,
   paymentAlreadyValidated,
 }: {
-  service: { id: string; nome: string; valor_base: number; pricing_origin?: "classe" | "fallback" };
+  service: { id: string | null; nome: string; valor_base: number; pricing_origin?: "classe" | "fallback" };
   debt: { total: number; count: number } | null;
   selectedTurma?: TurmaOption;
   itensPagamento: RematriculaPaymentItem[];
@@ -923,7 +927,7 @@ function StepFinanceiro({
             <div>
               <p className="text-xs font-bold text-foreground">Taxa de rematrícula</p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                {service.pricing_origin === "classe" ? "Valor da classe destino" : "Valor padrão da escola"}
+                {service.id === null ? "Rematrícula gratuita" : service.pricing_origin === "classe" ? "Valor da classe destino" : "Valor padrão da escola"}
               </p>
             </div>
             <strong className="text-sm text-foreground">
@@ -1074,7 +1078,7 @@ function StepPagamento({
   ) => void;
   submitting: boolean;
   apiError: string | null;
-  service: { id: string; nome: string; valor_base: number };
+  service: { id: string | null; nome: string; valor_base: number };
   itensPagamento: RematriculaPaymentItem[];
   paymentAlreadyValidated: boolean;
 }) {
@@ -1418,6 +1422,7 @@ function FooterWizard({
   paymentTotal,
   paymentAlreadyValidated,
   academicOnly,
+  freeRenewal,
   reconciliationOnly,
   disabledReason,
   submit,
@@ -1435,6 +1440,7 @@ function FooterWizard({
   paymentTotal: number;
   paymentAlreadyValidated: boolean;
   academicOnly: boolean;
+  freeRenewal: boolean;
   reconciliationOnly: boolean;
   disabledReason: string | null;
   submit: () => Promise<void>;
@@ -1486,7 +1492,9 @@ function FooterWizard({
                 <Check className="h-4 w-4" />
                 {reconciliationOnly
                   ? "Concluir reconciliação"
-                  : academicOnly
+                  : freeRenewal
+                    ? "Concluir rematrícula"
+                    : academicOnly
                     ? "Registar conclusão"
                     : paymentAlreadyValidated
                       ? "Concluir rematrícula"

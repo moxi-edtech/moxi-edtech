@@ -7,6 +7,8 @@ import { resolveRaaProgressionForMatricula, RaaProgressionUnavailableError } fro
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 import { classifyRematriculaAcademicEligibility } from "@/lib/rematricula/eligibility";
 import { resolveRematriculaDebtGate } from "@/lib/rematricula/debt-gate";
+import { resolveSchoolOperatingProfile } from "@/lib/school-profile/resolve-school-profile";
+import { canUseEmoluments } from "@/lib/school-profile/finance-capabilities";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +94,8 @@ export async function POST(request: Request) {
       throw error;
     }
 
+    const profile = await resolveSchoolOperatingProfile(supabase as any, escolaId, { bypassCache: true });
+    if (profile.missing) return NextResponse.json({ ok: false, error: "A escola ainda não configurou o seu perfil.", code: "SCHOOL_PROFILE_REQUIRED" }, { status: 409 });
     const { data: openBalances, error: openBalancesError } = await supabase
       .from("mensalidades")
       .select("status, valor_previsto, valor, valor_pago_total, data_vencimento")
@@ -103,7 +107,7 @@ export async function POST(request: Request) {
       throw new Error(`Falha ao verificar situação financeira: ${openBalancesError.message}`);
     }
 
-    const overdueDebt = await resolveRematriculaDebtGate(supabase, escolaId, openBalances ?? []);
+    const overdueDebt = await resolveRematriculaDebtGate(supabase, escolaId, openBalances ?? [], profile);
 
     if (overdueDebt.count > 0) {
       return NextResponse.json({
@@ -118,6 +122,9 @@ export async function POST(request: Request) {
       ? body.servicos_ids.filter((value: unknown): value is string => typeof value === "string")
       : [];
 
+    if (!canUseEmoluments(profile) && servicosIds.length > 0) {
+      return NextResponse.json({ ok: false, error: "Actualize a rematrícula; a escola não permite essas cobranças.", code: "FINANCE_MODEL_NOT_SUPPORTED" }, { status: 409 });
+    }
     const { data, error } = await (supabase as any).rpc("aluno_iniciar_rematricula", {
       p_matricula_id: matricula.id,
       p_servicos_ids: servicosIds,

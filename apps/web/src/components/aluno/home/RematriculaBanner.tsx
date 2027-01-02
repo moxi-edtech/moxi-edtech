@@ -19,6 +19,7 @@ type RematriculaStatus = {
   academic?: { decision?: string; destino?: string; disciplinaIdsPendentes?: string[] } | null
   nextWindow?: { ano: number; data_inicio?: string | null; data_fim?: string | null } | null
   rematricula?: {
+    payment_required?: boolean
     service?: { id: string; nome: string; valor: number; pricing_origin?: string; tabela_preco_id?: string | null } | null
     services?: Array<{ id: string; codigo: string; nome: string; descricao?: string | null; valor: number }>
     dadosPagamento?: { iban?: string; banco?: string; titular?: string; kwik_chave?: string }
@@ -142,13 +143,13 @@ export function RematriculaBanner({ embedded = false, onFinance }: { embedded?: 
       const res = await fetch('/api/aluno/rematricula/iniciar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ servicos_ids: selectedServices }),
+        body: JSON.stringify({ servicos_ids: status?.rematricula?.payment_required === false ? [] : selectedServices }),
       })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.ok) throw new Error(json?.error || 'Falha ao iniciar rematrícula')
-      setOpen(true)
+      setOpen(json.payment_required !== false)
       setReviewing(false)
-      success('Rematrícula iniciada', 'Confira os dados de pagamento e envie o comprovativo desta transação.')
+      success('Rematrícula iniciada', json.payment_required === false ? 'Pedido enviado à secretaria. Não é necessário pagar.' : 'Confira os dados de pagamento e envie o comprovativo desta transação.')
       setSelectedServices([])
       navigation?.notifyChanged("/api/aluno/rematricula/status", "/api/aluno/financeiro", "/api/aluno/documentos/catalogo")
       await fetchStatus()
@@ -203,6 +204,7 @@ export function RematriculaBanner({ embedded = false, onFinance }: { embedded?: 
     'CURRENT_ACADEMIC_YEAR_UNAVAILABLE',
     'ACTIVE_ACADEMIC_YEAR_UNAVAILABLE',
     'SERVICE_NOT_CONFIGURED',
+    'SCHOOL_PROFILE_REQUIRED',
     'DESTINATION_CLASS_NOT_CONFIGURED',
     'REMATRICULA_WINDOW_CLOSED',
     'ACADEMIC_PROMOTION_PENDING',
@@ -293,7 +295,9 @@ export function RematriculaBanner({ embedded = false, onFinance }: { embedded?: 
         : status.hasDebt
           ? 'É necessário regularizar as mensalidades vencidas antes de continuar.'
           : `Confirma a continuidade no ano letivo ${status.nextAno ?? 'seguinte'}.`;
-  const nextAction = isConfirmed ? null : (
+  const freeRenewal = status.rematricula?.payment_required === false
+  const freeRequestPending = freeRenewal && status.alreadyDone && !paymentIntent && !isConfirmed
+  const nextAction = isConfirmed || freeRequestPending ? null : (
     <button type="button" onClick={handleConfirm} disabled={busy}
       className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none">
       {busy ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : status.hasDebt ? <Wallet aria-hidden="true" className="h-4 w-4" /> : <ArrowRight aria-hidden="true" className="h-4 w-4" />}
@@ -320,7 +324,7 @@ export function RematriculaBanner({ embedded = false, onFinance }: { embedded?: 
         {status.academic?.decision === 'inscricao_condicional' && <p className="text-sm leading-6 text-muted-foreground">A progressão condicional foi autorizada pelo RAA. As disciplinas pendentes continuam a exigir acompanhamento.</p>}
         {statusError && <div role="status" className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><span>Não foi possível atualizar o estado.</span><button type="button" onClick={() => void fetchStatus()} className="min-h-11 font-semibold text-primary underline">Tentar novamente</button></div>}
       </Notice>
-      <PortalSheet inline={embedded} open={open && !isConfirmed && !status.hasDebt} busy={starting || uploading} onClose={reviewing ? () => setReviewing(false) : closeForm}
+      <PortalSheet inline={embedded} open={open && !isConfirmed && !freeRequestPending && !status.hasDebt} busy={starting || uploading} onClose={reviewing ? () => setReviewing(false) : closeForm}
         title={reviewing && !paymentIntent ? 'Iniciar rematrícula' : 'Rematrícula'} description={`Confira o pedido para ${status.nextAno ?? 'o próximo ano lectivo'}.`} size="expanded">
             {paymentIntent ? (
               <div className="mt-5 space-y-4">
@@ -334,6 +338,15 @@ export function RematriculaBanner({ embedded = false, onFinance }: { embedded?: 
                   <p className="text-center text-xs text-muted-foreground">Depois do envio, a secretaria recebe o documento para validar o valor e a referência. O estado ficará “em análise” até à decisão.</p>
                 </>}
                 {flowError && <div className="rounded-xl bg-rose-50 p-3 text-xs font-bold text-rose-700"><p>{flowError}</p><button type="button" onClick={() => void fetchStatus()} className="mt-2 rounded-lg bg-card px-3 py-2 text-xs font-black text-rose-800">Atualizar estado</button></div>}
+              </div>
+            ) : freeRenewal ? (
+              <div className="space-y-4">
+                <p className="text-sm text-foreground">Confirma a rematrícula para {status.nextAno ?? 'o próximo ano lectivo'}. Não é necessário pagar.</p>
+                <button type="button" onClick={() => void startPayment()} disabled={starting}
+                  className="min-h-11 rounded-xl bg-klasse-gold px-4 text-sm font-semibold text-white hover:brightness-95 disabled:opacity-50">
+                  {starting ? 'A enviar…' : 'Pedir rematrícula'}
+                </button>
+                {flowError && <p role="alert" className="text-sm text-rose-700">{flowError}</p>}
               </div>
             ) : reviewing ? (
               <div className="space-y-4">
