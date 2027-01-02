@@ -1,0 +1,60 @@
+-- Disposable fixture only. Never execute against a shared environment.
+CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+CREATE SCHEMA auth; CREATE SCHEMA internal; GRANT USAGE ON SCHEMA auth,internal TO authenticated;
+CREATE TABLE public.escolas(id uuid PRIMARY KEY);
+CREATE TABLE public.anos_letivos(id uuid PRIMARY KEY,escola_id uuid,ano int,ativo boolean,data_inicio date,data_fim date);
+CREATE TABLE public.alunos(id uuid PRIMARY KEY,escola_id uuid,numero_processo_legado text,status text,deleted_at timestamptz,nome_completo text,nome text);
+CREATE TABLE public.turmas(id uuid PRIMARY KEY,escola_id uuid,nome text);
+CREATE TABLE public.matriculas(id uuid PRIMARY KEY,escola_id uuid,aluno_id uuid,turma_id uuid,session_id uuid,ano_letivo int,ativo boolean,status text);
+CREATE TABLE public.mensalidades(id uuid DEFAULT gen_random_uuid() PRIMARY KEY,escola_id uuid,aluno_id uuid,ano_referencia int,mes_referencia int,status text,valor numeric,valor_previsto numeric,valor_pago_total numeric);
+CREATE TABLE public.pagamentos(id uuid DEFAULT gen_random_uuid(),escola_id uuid,aluno_id uuid,data_pagamento date);
+CREATE TABLE public.financeiro_inicio_cobranca(ano_letivo_id uuid primary key,escola_id uuid,inicio date,definido_por uuid,definido_em timestamptz);
+CREATE TABLE public.audit_logs(escola_id uuid,actor_id uuid,action text,entity text,entity_id text,portal text,details jsonb);
+CREATE TABLE public.qa_members(user_id uuid PRIMARY KEY,escola_id uuid,papel text,session_id uuid);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT (current_setting('request.jwt.claims',true)::jsonb->>'sub')::uuid $$;
+CREATE FUNCTION public.klasse_auth_session_live() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT EXISTS(SELECT 1 FROM public.qa_members WHERE user_id=auth.uid() AND session_id=(current_setting('request.jwt.claims',true)::jsonb->>'session_id')::uuid) $$;
+CREATE FUNCTION public.is_super_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+CREATE FUNCTION public.current_tenant_escola_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT escola_id FROM public.qa_members WHERE user_id=auth.uid() $$;
+CREATE FUNCTION public.user_has_role_in_school(p uuid,roles text[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$ SELECT EXISTS(SELECT 1 FROM public.qa_members WHERE user_id=auth.uid() AND escola_id=p AND papel=ANY(roles)) $$;
+INSERT INTO public.escolas VALUES('12345678-1000-4000-8000-000000000001'),('12345678-1000-4000-8000-000000000002');
+INSERT INTO public.anos_letivos VALUES('12345678-1000-4000-8000-000000000003','12345678-1000-4000-8000-000000000001',2026,true,'2026-09-01','2027-08-31'),('12345678-1000-4000-8000-000000000004','12345678-1000-4000-8000-000000000002',2026,true,'2026-09-01','2027-08-31');
+INSERT INTO public.alunos VALUES('12345678-1000-4000-8000-000000000005','12345678-1000-4000-8000-000000000001','ALFA-0001','ativo',NULL,'Aluno Fictício','Aluno Fictício');
+INSERT INTO public.turmas VALUES('12345678-1000-4000-8000-000000000006','12345678-1000-4000-8000-000000000001','Turma fictícia');
+INSERT INTO public.matriculas VALUES('12345678-1000-4000-8000-000000000007','12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000005','12345678-1000-4000-8000-000000000006','12345678-1000-4000-8000-000000000003',2026,true,'ativo');
+INSERT INTO public.mensalidades(escola_id,aluno_id,ano_referencia,mes_referencia,status,valor,valor_previsto,valor_pago_total) VALUES('12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000005',2026,9,'isento',0,0,0),('12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000005',2026,12,'isento',0,0,0);
+INSERT INTO public.financeiro_inicio_cobranca(ano_letivo_id,escola_id,inicio) VALUES('12345678-1000-4000-8000-000000000003','12345678-1000-4000-8000-000000000001','infinity'),('12345678-1000-4000-8000-000000000004','12345678-1000-4000-8000-000000000002','infinity');
+INSERT INTO public.qa_members VALUES('12345678-1000-4000-8000-000000000008','12345678-1000-4000-8000-000000000001','admin_financeiro','12345678-1000-4000-8000-000000000009'),('12345678-1000-4000-8000-000000000010','12345678-1000-4000-8000-000000000001','professor','12345678-1000-4000-8000-000000000011'),('12345678-1000-4000-8000-000000000012','12345678-1000-4000-8000-000000000002','admin_financeiro','12345678-1000-4000-8000-000000000013');
+\ir ../candidates/financeiro_recebimentos_historicos_v1.sql
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims','{"sub":"12345678-1000-4000-8000-000000000008","role":"authenticated","session_id":"12345678-1000-4000-8000-000000000009"}',true); SELECT set_config('request.jwt.claim.sub','12345678-1000-4000-8000-000000000008',true);
+DO $$ DECLARE r jsonb; BEGIN
+ r:=public.financeiro_importar_historico_v1('12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000003','2026-12-01','fixture histórica','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','[{"processo":"ALFA-0001","competencia":"2026-09-01","valor":8580,"linha":12},{"processo":"ALFA-0001","competencia":"2026-12-01","valor":10725,"linha":12}]'::jsonb,false); ASSERT r->>'ok'='true' AND r->>'preview'='true' AND (r->>'itens')::int=2 AND (r->>'total')::numeric=19305;
+ r:=public.financeiro_importar_historico_v1('12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000003','2026-12-01','fixture histórica','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','[{"processo":"ALFA-0001","competencia":"2026-09-01","valor":8580,"linha":12},{"processo":"ALFA-0001","competencia":"2026-12-01","valor":10725,"linha":12}]'::jsonb,NULL); ASSERT r->>'preview'='true';
+ r:=public.financeiro_ler_historico_v1('12345678-1000-4000-8000-000000000001'); ASSERT (r->>'itens')::int=0;
+ r:=public.financeiro_importar_historico_v1('12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000003','2026-12-01','fixture histórica','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','[{"processo":"ALFA-0001","competencia":"2026-09-01","valor":8580,"linha":12},{"processo":"ALFA-0001","competencia":"2026-12-01","valor":10725,"linha":12}]'::jsonb,true); ASSERT r->>'ok'='true' AND (r->>'itens')::int=2;
+ r:=public.financeiro_importar_historico_v1('12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000003','2026-12-01','fixture histórica','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','[{"processo":"ALFA-0001","competencia":"2026-09-01","valor":8580,"linha":12},{"processo":"ALFA-0001","competencia":"2026-12-01","valor":10725,"linha":12}]'::jsonb,true); ASSERT r->>'idempotente'='true';
+ r:=public.financeiro_ler_historico_v1('12345678-1000-4000-8000-000000000001'); ASSERT (r->>'itens')::int=2 AND (r->>'total')::numeric=19305;
+ r:=public.financeiro_ler_historico_v1('12345678-1000-4000-8000-000000000001','2026-09-01'); ASSERT (r->>'itens')::int=1 AND (r->>'total')::numeric=8580;
+ r:=public.financeiro_importar_historico_v1('12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000003','2026-12-01','fixture histórica','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','[{"processo":"ALFA-0001","competencia":"2026-09-01","valor":8580,"linha":12},{"processo":"ALFA-0001","competencia":"2026-12-01","valor":10725,"linha":12}]'::jsonb,true); ASSERT r->>'ok'='false' AND jsonb_array_length(r->'erros')=2;
+ BEGIN PERFORM public.financeiro_importar_historico_v1('12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000003','2026-12-01','fixture histórica','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','[{"processo":"ALFA-0001","competencia":"2026-09-01","valor":1,"linha":12}]'::jsonb,true); RAISE EXCEPTION 'expected dispute'; EXCEPTION WHEN unique_violation THEN NULL; END;
+ BEGIN PERFORM public.financeiro_importar_historico_v1('12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000003','2026-12-01','fixture histórica','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','[{"processo":"ALFA-0001","competencia":"2027-01-01","valor":1,"linha":12}]'::jsonb,true); RAISE EXCEPTION 'expected cutoff'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN PERFORM public.financeiro_ler_historico_v1('12345678-1000-4000-8000-000000000002'); RAISE EXCEPTION 'expected cross-tenant deny'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM count(*) FROM public.financeiro_recebimentos_historicos; RAISE EXCEPTION 'expected table deny'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $$;
+SELECT set_config('request.jwt.claims','{"sub":"12345678-1000-4000-8000-000000000010","role":"authenticated","session_id":"12345678-1000-4000-8000-000000000011"}',true); SELECT set_config('request.jwt.claim.sub','12345678-1000-4000-8000-000000000010',true);
+DO $$ BEGIN BEGIN PERFORM public.financeiro_ler_historico_v1('12345678-1000-4000-8000-000000000001'); RAISE EXCEPTION 'expected professor deny'; EXCEPTION WHEN insufficient_privilege THEN NULL; END; END $$;
+SELECT set_config('request.jwt.claims','{"sub":"12345678-1000-4000-8000-000000000012","role":"authenticated","session_id":"12345678-1000-4000-8000-000000000013"}',true); SELECT set_config('request.jwt.claim.sub','12345678-1000-4000-8000-000000000012',true);
+DO $$ BEGIN ASSERT (public.financeiro_ler_historico_v1('12345678-1000-4000-8000-000000000002')->>'itens')::int=0; BEGIN PERFORM public.financeiro_importar_historico_v1('12345678-1000-4000-8000-000000000001','12345678-1000-4000-8000-000000000003','2026-12-01','fixture histórica','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','[{"processo":"ALFA-0001","competencia":"2026-09-01","valor":8580,"linha":12},{"processo":"ALFA-0001","competencia":"2026-12-01","valor":10725,"linha":12}]'::jsonb,true); RAISE EXCEPTION 'expected cross-tenant write deny'; EXCEPTION WHEN insufficient_privilege THEN NULL; END; END $$;
+RESET ROLE;
+DO $$ BEGIN
+ ASSERT (SELECT count(*) FROM public.financeiro_recebimentos_historicos)=2;
+ ASSERT (SELECT count(*) FROM public.financeiro_recebimentos_historicos_lotes)=1;
+ ASSERT NOT EXISTS(SELECT 1 FROM public.pagamentos WHERE escola_id='12345678-1000-4000-8000-000000000001' AND aluno_id='12345678-1000-4000-8000-000000000005' AND data_pagamento= current_date);
+ BEGIN UPDATE public.financeiro_inicio_cobranca SET inicio='2026-09-01' WHERE ano_letivo_id='12345678-1000-4000-8000-000000000003'; RAISE EXCEPTION 'expected historical guard'; EXCEPTION WHEN check_violation THEN NULL; END;
+ UPDATE public.financeiro_inicio_cobranca SET inicio='2027-01-01' WHERE ano_letivo_id='12345678-1000-4000-8000-000000000003';
+ BEGIN UPDATE public.mensalidades SET status='pendente',valor=8580,valor_previsto=8580 WHERE escola_id='12345678-1000-4000-8000-000000000001' AND aluno_id='12345678-1000-4000-8000-000000000005' AND ano_referencia=2026 AND mes_referencia=9; RAISE EXCEPTION 'expected historical month guard'; EXCEPTION WHEN check_violation THEN NULL; END;
+END $$;
+
+ROLLBACK;
+SELECT 'PASS historical receipt contract' AS result;
