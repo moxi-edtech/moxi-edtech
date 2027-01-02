@@ -24,6 +24,7 @@ const HISTORICAL_MATRICULA_STATUSES = new Set([
 ]);
 // A base devolve no máximo 1000 linhas por leitura: 60 alunos com um ano inteiro cabem sempre.
 const MENSALIDADES_BATCH_SIZE = 60;
+const ALUNOS_POR_LEITURA = 1000;
 
 const chunk = <T,>(items: T[], size: number): T[][] => {
   if (size <= 0) return [items];
@@ -61,40 +62,45 @@ export async function GET(request: Request) {
     const academicYear = Number(academicContext.anoLetivoLabel.slice(0, 4));
     const turmaId = searchParams.get('turmaId');
 
-    let query = supabase
-      .from('alunos')
-      .select(`
-        id,
-        nome,
-        numero_processo,
-        bi_numero,
-        telefone_responsavel,
-        matriculas(
-          id,
-          status,
-          turma_id,
-          session_id,
-          ano_letivo,
-          turma:turmas(nome)
-        )
-      `)
-      .eq('escola_id', escolaId);
-
-    query = applyKf2ListInvariants(query, {
-      defaultLimit: 1000,
-      maxLimit: 2000,
-      order: [{ column: 'nome', ascending: true }],
-      tieBreakerColumn: 'id',
-    });
-
-    const { data: alunos, error } = await query;
-
-    if (error) {
-      console.error('Erro ao buscar alunos para financeiro:', error);
-      throw error;
+    // A base devolve no máximo 1000 linhas por leitura: lê até ao fim, para nenhum aluno ficar de fora.
+    const alunos: any[] = [];
+    for (let fim = false; !fim;) {
+      const { data, error } = await applyKf2ListInvariants(
+        supabase
+          .from('alunos')
+          .select(`
+            id,
+            nome,
+            numero_processo,
+            bi_numero,
+            telefone_responsavel,
+            matriculas(
+              id,
+              status,
+              turma_id,
+              session_id,
+              ano_letivo,
+              turma:turmas(nome)
+            )
+          `)
+          .eq('escola_id', escolaId),
+        {
+          limit: ALUNOS_POR_LEITURA,
+          offset: alunos.length,
+          maxLimit: ALUNOS_POR_LEITURA,
+          order: [{ column: 'nome', ascending: true }],
+          tieBreakerColumn: 'id',
+        },
+      );
+      if (error) {
+        console.error('Erro ao buscar alunos para financeiro:', error);
+        throw error;
+      }
+      alunos.push(...(data ?? []));
+      fim = (data?.length ?? 0) < ALUNOS_POR_LEITURA;
     }
 
-    const alunosComTurma = (alunos ?? [])
+    const alunosComTurma = alunos
       .map((aluno: any) => {
         const matriculas = (Array.isArray(aluno.matriculas) ? aluno.matriculas : [])
           .filter((matricula: any) => matricula.session_id === academicContext.anoLetivoId || Number(matricula.ano_letivo) === academicYear)

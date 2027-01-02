@@ -63,7 +63,7 @@ export async function GET(request: Request) {
       .eq('session_id', academicContext.anoLetivoId)
       .eq('ano_letivo', academicYear)
       .order('nome')
-      .limit(50);
+      .limit(1000);
 
     if (error) {
       console.error('Erro ao buscar turmas para financeiro:', error);

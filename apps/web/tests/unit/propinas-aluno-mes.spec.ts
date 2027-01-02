@@ -112,6 +112,10 @@ test("nenhuma leitura de propinas passa do limite de linhas da base", () => {
   const lote = Number(rota.match(/MENSALIDADES_BATCH_SIZE = (\d+)/)![1]);
   const maximo = Number(readFileSync(new URL("../../../../supabase/config.toml", import.meta.url), "utf8").match(/max_rows = (\d+)/)![1]);
   assert.ok(lote * 12 <= maximo);
+  // Os alunos lêem-se até ao fim, e a escola inteira cabe na lista de turmas.
+  assert.equal(Number(rota.match(/ALUNOS_POR_LEITURA = (\d+)/)![1]), maximo);
+  assert.match(rota, /offset: alunos\.length/);
+  assert.match(ler("app/api/financeiro/turmas/route.ts"), /\.limit\(1000\)/);
 });
 
 test("em dia é não ter nenhum atraso, mesmo com meses por vencer", () => {
