@@ -1,0 +1,54 @@
+name: SMS external transport — PostgreSQL 17
+on:
+  pull_request:
+    paths:
+      - 'supabase/ops/candidates/klasse_sms_external_transport*'
+      - 'supabase/ops/tests/klasse_sms_external_transport*'
+      - 'services/klasse-connect/db/*.sql'
+      - 'apps/web/src/lib/klasse-connect/**'
+      - 'apps/web/src/app/api/super-admin/klasse-connect/**'
+      - 'apps/web/src/app/api/escola/*/admin/comunicacao/sms/**'
+      - 'apps/web/src/inngest/functions/klasse-sms-provider.ts'
+      - 'apps/web/src/inngest/functions/push-notifications.ts'
+      - 'apps/web/tests/unit/klasse-*'
+      - '.github/workflows/klasse-sms-external-transport-pg17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sms-transport-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  queue-and-executor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: sms_transport_fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: sms_transport_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Route, isolation, concurrency, reconciliation and rollback
+        run: bash supabase/ops/tests/klasse_sms_external_transport.sh
+      - name: Communication contracts
+        run: pnpm --dir apps/web exec tsx --test tests/unit/klasse-connect-communication-view.spec.ts

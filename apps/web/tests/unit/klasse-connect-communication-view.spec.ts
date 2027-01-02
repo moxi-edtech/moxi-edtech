@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { normalizeSmsGuardianPhone, smsFinanceContactVersion, manualSmsEnabled, canComposeSms, communicationAccess, filterSmsHistory, smsStateLabel, smsWindowMetrics } from "../../src/lib/klasse-connect/communication-view";
+import { normalizeSmsGuardianPhone, smsFinanceContactVersion, manualSmsEnabled, canComposeSms, communicationAccess, filterSmsHistory, smsJobStateLabel, smsStateLabel, smsWindowMetrics } from "../../src/lib/klasse-connect/communication-view";
 test("communication cards respect the separate existing role boundaries",()=>{
  assert.deepEqual(communicationAccess("admin","k12"),{smsManagement:true,finance:true,notices:true});
  assert.deepEqual(communicationAccess("secretaria","k12"),{smsManagement:false,finance:false,notices:true});
@@ -17,6 +17,11 @@ test("history combines queued and leased without claiming delivery",()=>{
  assert.deepEqual(filterSmsHistory(jobs,"all","pagamento",labels),[jobs[1]]);
  assert.deepEqual(filterSmsHistory(jobs,"accepted","1234",labels),[jobs[2]]);
  assert.equal(smsStateLabel("accepted"),"Aceite pelo modem");
+ assert.equal(smsJobStateLabel({state:"accepted",via:"computer",delivery:null}),"Aceite pelo modem");
+ assert.equal(smsJobStateLabel({state:"accepted",via:"provider",delivery:"pending"}),"Aceite pelo fornecedor");
+ assert.equal(smsJobStateLabel({state:"accepted",via:"provider",delivery:"delivered"}),"Entregue");
+ assert.equal(smsJobStateLabel({state:"accepted",via:"provider",delivery:"failed"}),"Não entregue");
+ assert.equal(smsJobStateLabel({state:"uncertain",via:"provider",delivery:"unknown"}),"Resultado por confirmar");
  assert.equal(smsStateLabel("constructor"),"Estado indisponível");
  assert.deepEqual(smsWindowMetrics({accepted:2,leased:1,sending:3,queued:2,uncertain:1,expired:4,not_sent:5}),{accepted:2,pending:6,uncertain:1,notSent:5,expired:4});
  assert.equal(smsWindowMetrics(null).accepted,0);

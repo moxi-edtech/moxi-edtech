@@ -51,7 +51,7 @@ export function ConnectProvisioning({school}:{school:string}) {
         {notice&&<p role="status" className="text-muted-foreground">{notice}</p>}
         {current&&current.school_id===school&&<>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-muted-foreground">{current.modem_bound?"Modem associado":"A aguardar associação do modem"}</span>
+            <span className="text-muted-foreground">O que esta escola pode enviar</span>
             {fields.some(([key])=>!current.flags[key])&&<Button variant="secondary" disabled={saving||loading||readFailed} onClick={()=>void save(allFlags)}>Activar todos</Button>}
           </div>
           <div className="divide-y divide-border rounded-xl border border-border px-3">

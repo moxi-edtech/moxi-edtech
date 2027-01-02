@@ -9,6 +9,7 @@ import { pushNotificationWorker } from "@/inngest/functions/push-notifications"
 import { crmEmailNotificationWorker } from "@/inngest/functions/crm-email-notifications"
 import { adminRecalcAllAggregates } from "@/inngest/functions/admin-recalc-all-aggregates"
 import { schoolWelcomeWorker } from "@/inngest/functions/school-welcome"
+import { klasseSmsProvider, smsProviderEnabled } from "@/inngest/functions/klasse-sms-provider"
 
 if (process.env.NODE_ENV !== "production" && !process.env.INNGEST_SIGNING_KEY) {
   process.env.INNGEST_DEV = "1"
@@ -26,7 +27,9 @@ const functions = [
   pushNotificationWorker,
   crmEmailNotificationWorker,
   adminRecalcAllAggregates,
-  schoolWelcomeWorker
+  schoolWelcomeWorker,
+  // Not registered until the external SMS route is switched on.
+  ...(smsProviderEnabled() ? [klasseSmsProvider] : []),
 ]
 
 export const { GET, POST, PUT } = serve({

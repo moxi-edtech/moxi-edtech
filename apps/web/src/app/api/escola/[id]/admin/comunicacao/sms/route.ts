@@ -4,6 +4,8 @@ import { readSmsJson } from "@/lib/klasse-connect/read-sms-json";
 import { z } from "zod";
 import { approvedWindowsRelease } from "@/lib/klasse-connect/windows-release";
 import { supabaseServerTyped } from "@/lib/supabaseServer";
+import { inngest } from "@/inngest/client";
+import { SMS_PROVIDER_EVENT, smsProviderEnabled } from "@/inngest/functions/klasse-sms-provider";
 import { resolveEscolaIdForUser } from "@/lib/tenant/resolveEscolaIdForUser";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +34,7 @@ async function access(ctx: Context) {
   return {db,school};
 }
 function failure(error: {code?:string;message?:string}) {
-  const messages: Record<string,string> = {TEST_LIMIT:"Limite de SMS de teste atingido.",MODEM_UNAVAILABLE:"Conecte o modem autorizado.",TEST_DISABLED:"Teste ainda não habilitado.",MODEM_ALREADY_BOUND:"A escola já possui um modem associado.",GATEWAY_LIMIT:"Limite de computadores atingido.",IDEMPOTENCY_CONFLICT:"Pedido já utilizado com outros dados."};
+  const messages: Record<string,string> = {TEST_LIMIT:"Limite de SMS de teste atingido.",MODEM_UNAVAILABLE:"A ligação de SMS não está disponível.",TEST_DISABLED:"Teste ainda não habilitado.",MODEM_ALREADY_BOUND:"A escola já possui um modem associado.",GATEWAY_LIMIT:"Limite de computadores atingido.",IDEMPOTENCY_CONFLICT:"Pedido já utilizado com outros dados."};
   return reply(error.code==="42501"?403:error.code==="22023"||error.code==="23505"?409:503,{ok:false,error:messages[error.message??""]??"Operação indisponível."});
 }
 export async function GET(_:Request,ctx:Context) {
@@ -69,6 +71,8 @@ export async function POST(request:Request,ctx:Context) {
       ?await a.db.rpc("klasse_connect_central",{p_school:a.school,p_action:"test",p_key:d.key,p_phone:d.phone,p_consent:d.consent})
       :await a.db.rpc("klasse_connect_manage",{p_school:a.school,p_action:d.action,p_label:d.action==="issue_setup"?`Connect ${crypto.randomUUID().slice(0,12)}`:d.action==="issue"?d.label:d.action==="bind_modem"?d.fingerprint:null,p_gateway:d.action==="revoke"?d.id:null});
     if(r.error) return failure(r.error);
+    // Only anticipates the next pass; the message is already in the queue if this fails.
+    if(d.action==="test"&&smsProviderEnabled()) await inngest.send({name:SMS_PROVIDER_EVENT,data:{}}).catch(()=>undefined);
     return reply(200,{ok:true,data:r.data});
   }catch{return reply(503,{ok:false,error:"Operação indisponível."});}
 }

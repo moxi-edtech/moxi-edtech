@@ -19,6 +19,7 @@ try {
  const testCompany={...emptyFiscal,empresa_id:"empresa-beta",plugs:[{code:"mock",display_name:"Fornecedor de teste",state:"sandbox",installed:true,capabilities:["issue"]}],connections:[]};
  const profiles={"qa-alfa":[], "qa-beta":[]};
  const metaConfigurations={};
+ const routes={};const route0=()=>({transport:"connect",modem_bound:true,revision:0,external:null,usage:{sent:0,delivered:0,failed:0,without_cost:0,costs:[]}});
  const transportState={activeTransport:null,uncertain:[],uncertainCount:0};
  let profileReadFails=false;
  const policyEvents={"qa-alfa":null,"qa-beta":null};
@@ -81,6 +82,16 @@ try {
      payload={ok:true,data:saved};
     }
    }else payload={ok:true,data:{...(metaConfigurations[target]??{accountId:null,phoneId:null,revision:0,updatedAt:null}),keyReady:true}};
+  }
+  else if(url.pathname.endsWith("/klasse-connect/transport")){
+   const target=body?.school||url.searchParams.get("school");const current=routes[target]??=route0();
+   if(method==="POST"){
+    assert.equal(target,"qa-beta");assert.equal(body.revision,current.revision);
+    if(body.secret==="chave-recusada")return route.fulfill({status:422,json:{ok:false,error:"O fornecedor recusou esta conta ou chave."}});
+    if(body.action==="configure")Object.assign(current,{revision:current.revision+1,external:{provider:body.provider,account:body.account,sender:body.sender,refused:false}});
+    if(body.action==="select")Object.assign(current,{revision:current.revision+1,transport:body.transport,usage:{sent:3,delivered:2,failed:1,without_cost:1,costs:[{currency:"USD",total:0.15}]}});
+   }
+   payload=body?.action==="test"?{ok:true}:{ok:true,available:true,data:{school_id:target,...current},providers:[{code:"twilio",label:"Twilio",accountLabel:"Conta (Account SID)",secretLabel:"Chave (Auth Token)"}]};
   }
   else if(url.pathname.endsWith("/provisioning")){
    const school=body?.school||url.searchParams.get("school");if(method==="POST")schoolFlags[school]=body.flags;
@@ -191,6 +202,36 @@ try {
  assert.equal(await manualNode.evaluate(el=>el.isConnected),true);
  assert.equal(provisioningReads(),beforeProvision,"return to visited tab must not read again");
  await limitDraft.fill("");
+ // One route per school: configure, test and activate in the same place.
+ await panel.getByText("Modem da escola em uso",{exact:true}).waitFor();
+ const activate=panel.getByRole("button",{name:"Usar fornecedor externo",exact:true});
+ assert.equal(await activate.count(),0);
+ await panel.getByLabel("Fornecedor externo",{exact:false}).check();
+ assert.equal(await activate.isDisabled(),true,"an unverified provider cannot be activated");
+ await panel.getByLabel("Remetente").fill("KLASSE");
+ const account=panel.getByLabel("Conta (Account SID)");const accountNode=await account.elementHandle();
+ const secret=panel.getByLabel("Chave (Auth Token)");
+ await account.fill("AC-ficticio");await secret.fill("chave-recusada");
+ await panel.getByRole("button",{name:"Guardar ligação",exact:true}).click();
+ await panel.getByText("O fornecedor recusou esta conta ou chave.",{exact:true}).waitFor();
+ assert.equal(await account.inputValue(),"AC-ficticio","a refusal keeps the draft");
+ await secret.fill("chave-ficticia");
+ await panel.getByRole("button",{name:"Testar ligação",exact:true}).click();
+ await panel.getByText("Ligação verificada. Nenhum SMS enviado.",{exact:true}).waitFor();
+ assert.equal(routes["qa-beta"].external,null,"testing stores nothing");
+ await panel.getByRole("button",{name:"Guardar ligação",exact:true}).click();
+ await panel.getByText("Ligação verificada e guardada.",{exact:true}).waitFor();
+ assert.equal(await secret.inputValue(),"","the key is write-only");
+ await panel.getByText("Modem da escola em uso",{exact:true}).waitFor();
+ if(screenshots)await page.screenshot({path:screenshots+"/sms-fornecedor.png",fullPage:true});
+ await activate.click();
+ await panel.getByText("Fornecedor externo em uso",{exact:true}).waitFor();
+ assert.equal(await accountNode.evaluate(el=>el.isConnected),true,"no remount");
+ await panel.getByText("2 entregues",{exact:false}).waitFor();
+ await panel.getByLabel("Modem da escola",{exact:false}).check();
+ await panel.getByRole("button",{name:"Usar modem da escola",exact:true}).click();
+ await panel.getByText("Modem da escola em uso",{exact:true}).waitFor();
+ assert.equal(routes["qa-alfa"]?.revision??0,0,"other school unchanged");
 
  if(screenshots)await page.screenshot({path:screenshots+"/sms-desktop.png",fullPage:true});
  await page.getByRole("button",{name:"Fiscal",exact:true}).click();
