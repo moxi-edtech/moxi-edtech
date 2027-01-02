@@ -77,7 +77,8 @@ function servidor(opcoes = {}) {
       return json({ aluno: { id: aluno, nome: "Aluno Sintético" }, perfil: { nome_completo: "Aluno Sintético", numero_processo: "2026/0001" },
         matricula_ativa: { id: matricula, turma_id: uuid(11), turma_codigo: "7.ª A", classe: "7.ª Classe" }, historico: [], financeiro: financeiro() });
     }
-    if (p === "/rest/v1/anos_letivos") return json({ ano: 2026 });
+    if (p === "/rest/v1/anos_letivos") return json({ id: uuid(26), ano: 2026, data_inicio: "2026-09-01", data_fim: "2027-07-31" });
+    if (p === "/rest/v1/financeiro_inicio_cobranca") return json(opcoes.semInicio ? [{ inicio: "infinity" }] : [{ inicio: "2026-11-01" }]);
     if (p === "/rest/v1/matriculas") return json({ id: matricula, ano_letivo: 2025, status: "ativo", turma_id: uuid(11) });
     if (p === "/rest/v1/mensalidades") return json(estado.mensalidades.map((m) => ({ id: m.id, matricula_id: matricula, turma_id: uuid(11), ano_letivo: 2026 })));
     if (p === "/rest/v1/turmas") return json([{ id: uuid(11), nome: "7.ª A", turma_codigo: "7.ª A" }]);
@@ -196,14 +197,16 @@ function servidor(opcoes = {}) {
     }
     if (p.endsWith("/admin/financeiro/agregados-familiares")) return json({ ok: true, agregados: [] });
     if (p.endsWith("/admin/setup/commit")) return json({ ok: true });
+    if (p === "/api/migracao/alunos/importar") { estado.importacao = JSON.parse(req.postData()); return json({ error: "Tente novamente." }, 503); }
     if (p === "/api/financeiro/inicio-cobranca") {
-      const mes = req.method() === "PUT" ? JSON.parse(req.postData()).mes : url.searchParams.get("mes");
+      const pedido = req.method() === "PUT" ? JSON.parse(req.postData()) : { mes: url.searchParams.get("mes"), dia: Number(url.searchParams.get("dia")) || null };
+      const { mes, dia } = pedido;
       if (req.method() === "PUT") {
         estado.inicioEnviado = (estado.inicioEnviado ?? 0) + 1;
         if (estado.inicioEnviado === 1) return json({ ok: false, error: "Não foi possível guardar. Tente novamente." }, 503);
-        estado.inicio = mes;
+        estado.inicio = mes ?? estado.inicio; estado.dia = dia ?? estado.dia; estado.decisao = pedido;
       }
-      return json({ ok: true, inicio: estado.inicio ?? null, podeEsperar: true, meses: ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"],
+      return json({ ok: true, dias: estado.dia ? [estado.dia] : [5, 10], podeMudarDia: true, contaDia: dia ? { dia, mudam: 5736, mantidas: 2 } : null, inicio: estado.inicio ?? null, podeEsperar: true, meses: ["2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"],
         conta: mes === "por-comecar" ? { mes, deixam: 9844, deixamValor: 98669622, voltam: 0, mantidas: 0 } : mes ? { mes, deixam: mes > "2026-09" ? 3173 : 0, deixamValor: mes > "2026-09" ? 31243074 : 0, voltam: 0, mantidas: mes > "2026-09" ? 1 : 0 } : null });
     }
     if (p === "/api/financeiro/saidas") {
@@ -369,12 +372,20 @@ async function abrir(superficie, viewport, opcoes = {}) {
     window.fetch = (url, init) => original(url, init?.body instanceof FormData && init.body.has("decisao") ? { ...init, headers: { "x-decisao": init.body.get("decisao") } } : init);
   });
   if (opcoes.bloquearPopups) await context.addInitScript(() => { window.open = () => null; });
+  // Sessão sintética: o ecrã da importação lê a escola da sessão.
+  if (superficie === "importacao") await context.addInitScript((escola) => {
+    const b64 = (valor) => btoa(JSON.stringify(valor)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+    const user = { id: "00000000-0000-4000-8000-000000000001", app_metadata: { escola_id: escola }, user_metadata: {}, aud: "authenticated" };
+    const exp = Math.floor(Date.now() / 1000) + 86400;
+    const sessao = { access_token: `${b64({ alg: "none" })}.${b64({ sub: user.id, exp })}.x`, refresh_token: "x", token_type: "bearer", expires_in: 86400, expires_at: exp, user };
+    document.cookie = `sb-fixture-auth-token=base64-${b64(sessao)}; path=/`;
+  }, "00000000-0000-4000-8000-000000000402");
   const page = await context.newPage();
   const erros = [];
   page.on("pageerror", (e) => erros.push(e.message));
   const nativos = [];
   page.on("dialog", (d) => { nativos.push(d.type()); void d.accept(); });
-  const query = { superficie, ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}), ...(opcoes.precos ? { precos: "1" } : {}), ...(opcoes.avisos ? { avisos: "1" } : {}), ...(opcoes.semInicio ? { semInicio: "1" } : {}), ...(opcoes.emdia ? { emdia: "1" } : {}) };
+  const query = { superficie, ...(superficie === "importacao" ? { importId: "00000000-0000-4000-8000-000000000555", step: "5" } : {}), ...(superficie === "secretaria-pagina" ? { alunoId: aluno, action: "payment" } : {}), ...(opcoes.precos ? { precos: "1" } : {}), ...(opcoes.avisos ? { avisos: "1" } : {}), ...(opcoes.semInicio ? { semInicio: "1" } : {}), ...(opcoes.emdia ? { emdia: "1" } : {}) };
   await page.goto(`${base}/balcao-pagamentos.html?${new URLSearchParams(query)}`);
   const movel = viewport === "mobile";
   const barra = page.locator("[data-balcao-barra-pagamento]");
@@ -1298,6 +1309,9 @@ const cenarios = {
     await ui.foto("61-ainda-nao-comecou");
     await janela.getByLabel("Começar a cobrar propinas em").selectOption("2027-02");
     await janela.getByText("3173 propinas anteriores deixam de se cobrar".replace("3173", (3173).toLocaleString("pt-AO"))).waitFor();
+    await janela.getByLabel("Vencem no").selectOption("15");
+    await janela.getByText(`${(5736).toLocaleString("pt-AO")} propinas por pagar passam para o dia 15`).waitFor();
+    await janela.getByText("2 mantêm a data que já tinham").waitFor();
     await ui.foto("60-inicio-das-cobrancas");
     assert.equal(srv.inicioEnviado, undefined, "ver não grava");
     await page.keyboard.press("Escape");
@@ -1307,11 +1321,53 @@ const cenarios = {
     await janela.getByRole("alert").waitFor();
     assert.equal(await janela.getByLabel("Começar a cobrar propinas em").inputValue(), "2027-02", "a escolha mantém-se depois de falhar");
     await guardar.click();
-    await janela.getByText("A escola cobra a partir de Fevereiro de 2027.").waitFor();
+    await janela.getByText("A escola cobra a partir de Fevereiro de 2027. Vencem no dia 15.").waitFor();
     assert.equal(srv.inicioEnviado, 2);
+    assert.deepEqual([srv.decisao.mes, srv.decisao.dia], ["2027-02", 15]);
+    await janela.getByLabel("Vencem no").selectOption("20");
+    await guardar.click();
+    await janela.getByText("Vencem no dia 20.").waitFor();
+    assert.deepEqual([srv.decisao.mes, srv.decisao.dia], [null, 20], "mudar só o dia não mexe no mês");
     await page.keyboard.press("Escape");
     await janela.waitFor({ state: "detached" });
     await ui.fechar();
+  },
+
+  async "Onboarding: a escola diz quando começa a cobrar"(v) {
+    const ui = await abrir("onboarding-precos", v);
+    const inicio = ui.page.getByLabel("Quando começa a cobrar propinas?");
+    assert.equal(await inicio.inputValue(), "por-comecar", "por omissão ninguém fica a dever");
+    await inicio.scrollIntoViewIfNeeded();
+    await ui.foto("70-onboarding-inicio");
+    await inicio.selectOption({ label: "Outubro de 2026" });
+    await ui.fechar();
+    const definido = await abrir("onboarding-precos", v, { emdia: true });
+    await definido.page.getByText("A escola cobra propinas a partir de Outubro de 2026.").waitFor();
+    assert.equal(await definido.page.getByLabel("Quando começa a cobrar propinas?").count(), 0, "não se pergunta duas vezes");
+    await definido.fechar();
+  },
+
+  async "Importação: os alunos seguem o início da escola"(v) {
+    for (const semInicio of [true, false]) {
+      const ui = await abrir("importacao", v, { semInicio });
+      const { page, srv } = ui;
+      const propinas = page.getByLabel("Propinas destes alunos");
+      await propinas.getByRole("option", { name: semInicio ? "Quando a escola começar a cobrar" : "Com a escola, a partir de Novembro de 2026" }).waitFor({ state: "attached" });
+      assert.equal(await propinas.getByRole("option", { name: "Só a partir de Novembro de 2026" }).count(), semInicio ? 1 : 0);
+      if (semInicio) { await page.waitForTimeout(600); await ui.foto("71-importacao-propinas"); }
+      const importar = page.getByRole("button", { name: "Processar Importação" });
+      assert.equal(await importar.isDisabled(), false, "não é preciso escolher um mês");
+      await importar.click();
+      await page.getByText("Tente novamente.").first().waitFor();
+      assert.equal(srv.importacao.dataInicioFinanceiro, null);
+      await propinas.selectOption({ label: "Só a partir de Janeiro de 2027" });
+      await importar.click();
+      await page.waitForFunction(() => !document.querySelector("button .animate-spin"));
+      assert.equal(srv.importacao.dataInicioFinanceiro, "2027-01-01");
+      await page.getByText("Apenas Cadastro").click();
+      assert.equal(await propinas.count(), 0);
+      await ui.fechar();
+    }
   },
 
   async "Painel: sem pendências di-lo numa linha"(v) {
