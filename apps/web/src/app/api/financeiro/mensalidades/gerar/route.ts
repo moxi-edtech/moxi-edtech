@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { supabaseServerTyped } from '@/lib/supabaseServer'
 import { resolveEscolaIdForUser } from '@/lib/tenant/resolveEscolaIdForUser'
 import { isBillingCompetencyAllowed, resolveTurmaBillingWindow } from '@/lib/financeiro/turma-billing-window'
-import { lerUltimoMesExame } from "@/lib/financeiro/inicio-cobranca";
+import { inicioDaData, lerUltimoMesExame, mesesEntre, POR_COMECAR } from "@/lib/financeiro/inicio-cobranca";
 import { requireRoleInSchool } from "@/lib/authz";
 import { resolveRegimeAcademico } from '@/lib/academico/regime-academico'
 import { resolveSchoolOperatingProfile } from '@/lib/school-profile/resolve-school-profile'
@@ -40,30 +40,28 @@ export async function GET(req: Request) {
     if (access.error) return access.error;
     const { data: year, error: yearError } = await db.from("anos_letivos").select("id, ano, data_inicio, data_fim, ativo").eq("escola_id", escolaId).eq("id", sessionId).maybeSingle();
     if (yearError || !year?.data_inicio || !year.data_fim) return NextResponse.json({ ok: false, error: "Ano lectivo sem calendário válido." }, { status: 409 });
-    const { data: turmas, error } = await db.from("turmas").select("id,nome,classe_id,curso_id").eq("escola_id", escolaId).eq("ano_letivo_id", sessionId).in("status_validacao", ["ativa","ativo"]).order("id").range(page * 25, page * 25 + 24);
+    const { data: turmas, error } = await (db as any).from("turmas").select("id,nome,classe_id,curso_id,classes(nome,numero),cursos(nome)").eq("escola_id", escolaId).eq("ano_letivo_id", sessionId).in("status_validacao", ["ativa","ativo"]).order("id").range(page * 25, page * 25 + 24);
     if (error) throw error;
-    const ultimoMes = await lerUltimoMesExame(db as any, escolaId, sessionId);
-    const items: Array<NonNullable<typeof turmas>[number] & ReturnType<typeof resolveTurmaBillingWindow> & { months: string[] }> = [];
-    for (const turma of turmas ?? []) {
+    const [ultimo, decisao] = await Promise.all([
+      lerUltimoMesExame(db as any, escolaId, sessionId),
+      (db as any).from("financeiro_inicio_cobranca").select("inicio").eq("escola_id", escolaId).eq("ano_letivo_id", sessionId).maybeSingle(),
+    ]);
+    if (decisao.error) throw decisao.error;
+    const inicio = decisao.data ? inicioDaData(decisao.data.inicio) : null;
+    const items = await Promise.all((turmas ?? []).map(async ({ classes, cursos, ...turma }: any) => {
       const [{ data: custom, error: windowError }, regime] = await Promise.all([
         (db as any).rpc("resolve_turma_janela_cobranca", { p_turma_id: turma.id, p_ano_letivo_id: sessionId }),
         resolveRegimeAcademico(db as any, turma.id),
       ]);
       if (windowError) throw windowError;
-      const window = resolveTurmaBillingWindow({ academicStart: year.data_inicio, academicEnd: year.data_fim, customWindow: Array.isArray(custom) ? custom[0] : custom, isClasseExame: regime.eh_classe_exame });
-      const start = new Date(window.dataInicio + "T00:00:00Z"), end = new Date(window.dataFim + "T00:00:00Z");
-      if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) throw new Error("Janela de cobrança inválida.");
-      const months: string[] = [];
-      for (let cursor = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1)); cursor <= end; cursor.setUTCMonth(cursor.getUTCMonth()+1)) {
-        if (months.length > 120) throw new Error("Janela de cobrança fora do limite.");
-        const mes = cursor.toISOString().slice(0,7);
-        if (isBillingCompetencyAllowed(window, { ano: cursor.getUTCFullYear(), mes: cursor.getUTCMonth()+1 }) && (!ultimoMes || mes <= ultimoMes)) months.push(mes);
-      }
-      items.push({ ...turma, ...window, months });
-    }
-    return NextResponse.json({ ok: true, items, year, next_page: turmas?.length === 25 ? page+1 : null }, { headers: { "Cache-Control": "no-store" } });
-  } catch (error) {
-    return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Não foi possível carregar o calendário." }, { status: 500 });
+      const window = resolveTurmaBillingWindow({ academicStart: year.data_inicio!, academicEnd: year.data_fim!, customWindow: Array.isArray(custom) ? custom[0] : custom, isClasseExame: regime.eh_classe_exame });
+      const months = mesesEntre(window.dataInicio, window.dataFim).filter((mes) => inicio !== POR_COMECAR && (!inicio || mes >= inicio) && (!ultimo || mes <= ultimo)
+        && isBillingCompetencyAllowed(window, { ano: Number(mes.slice(0, 4)), mes: Number(mes.slice(5)) }));
+      return { ...turma, ...window, months, classe: classes?.nome ?? null, numero: classes?.numero ?? null, curso: cursos?.nome ?? null };
+    }));
+    return NextResponse.json({ ok: true, items, year, inicio, ultimo, next_page: turmas?.length === 25 ? page+1 : null }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível carregar o calendário." }, { status: 500 });
   }
 }
 

@@ -6,13 +6,13 @@ import { Button } from "@/components/ui/Button";
 import { POR_COMECAR, type InicioCobranca } from "@/lib/financeiro/inicio-cobranca";
 import { nomeDoMes } from "@/lib/financeiro/propinas-mes";
 
-type Props = { escolaId: string; closeGuardRef?: MutableRefObject<(() => "busy" | "draft" | null) | null> };
+type Props = { escolaId: string; closeGuardRef?: MutableRefObject<(() => "busy" | "draft" | null) | null>; onGuardado?: () => void };
 
 const DIAS = Array.from({ length: 28 }, (_, indice) => String(indice + 1));
 const quantas = (n: number, uma: string, varias: string) => `${n.toLocaleString("pt-AO")} ${n === 1 ? uma : varias}`;
 
 /** A escola diz em que mês começa a cobrar, em que dia vence e até quando pagam as classes de exame; antes de guardar vê o que muda. */
-export function InicioCobrancas({ escolaId, closeGuardRef }: Props) {
+export function InicioCobrancas({ escolaId, closeGuardRef, onGuardado }: Props) {
   const [dados, setDados] = useState<InicioCobranca | null>(null);
   const [mes, setMes] = useState("");
   const [dia, setDia] = useState("");
@@ -70,6 +70,7 @@ export function InicioCobrancas({ escolaId, closeGuardRef }: Props) {
       setDados(novo);
       setConta(null);
       setGuardado(true);
+      onGuardado?.();
     } catch (falha) {
       setErro(erroDe(falha, "Não foi possível guardar. Tente novamente."));
     } finally {
