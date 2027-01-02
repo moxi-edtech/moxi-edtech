@@ -14,6 +14,8 @@ import {
   buildDueImpact,
   dueSelectionProblems,
 } from "@/lib/financeiro/onboarding-due";
+import { POR_COMECAR } from "@/lib/financeiro/inicio-cobranca";
+import { nomeDoMes } from "@/lib/financeiro/propinas-mes";
 
 export default function AcademicStepFinancial({
   valorMatricula,
@@ -30,6 +32,10 @@ export default function AcademicStepFinancial({
   existingDue,
   generalDueDay,
   onGeneralDueDayChange,
+  inicioCobranca,
+  onInicioCobrancaChange,
+  mesesDeCobranca,
+  inicioDefinido,
   pricingRules,
   onPricingRuleChange,
   onApplyDefaultsToAll,
@@ -180,6 +186,26 @@ export default function AcademicStepFinancial({
               </div>
             ))}
           </div>
+        )}
+      </div>
+
+      {/* INÍCIO DAS COBRANÇAS */}
+      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
+        <div className="mb-4 flex items-center gap-2">
+          <div className="rounded-lg bg-muted p-2 text-muted-foreground">
+            <CalendarDays className="h-5 w-5" />
+          </div>
+          <h3 className="text-sm font-bold text-foreground">Início das cobranças</h3>
+        </div>
+        {inicioDefinido ? (
+          <p className="text-sm text-foreground">{inicioDefinido === POR_COMECAR ? "A escola ainda não começou a cobrar propinas." : `A escola cobra propinas a partir de ${nomeDoMes(inicioDefinido)}.`}</p>
+        ) : (
+          <label className={labelClass}>Quando começa a cobrar propinas?
+            <select value={inicioCobranca} onChange={(event) => onInicioCobrancaChange(event.target.value)} className={`${inputClass} mt-2 block bg-background normal-case tracking-normal md:max-w-sm`}>
+              <option value={POR_COMECAR}>Ainda não começou</option>
+              {mesesDeCobranca.map((mes) => <option key={mes} value={mes}>{nomeDoMes(mes)}</option>)}
+            </select>
+          </label>
         )}
       </div>
 

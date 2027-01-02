@@ -33,4 +33,8 @@ A central reutiliza os contratos, permissões e serviços existentes. Não há S
 - SMS aplica a resposta da escrita localmente; alterar uma automação não substitui um limite ainda por guardar. O fiscal mantém o DOM e os filtros, confirma no painel afectado e consulta a subscrição apenas após mudar a ligação activa. Escolher datas não dispara pedidos até aplicar o período.
 - A prova de Chromium verifica identidade dos elementos DOM, uma única navegação de documento, ausência de GET ao regressar a uma área visitada e pedidos fiscais limitados a dados afectados.
 
-A pesquisa de escolas é paginada (25 por pedido); uma escola seleccionada ou aberta por link directo permanece resolvida independentemente da página ou do filtro. A pesquisa não desmonta o painel seleccionado.
+Um único selector, no topo, procura e escolhe a escola. A lista só é lida quando se abre, encontra nomes com ou sem acentos e carrega mais 25 ao chegar ao fim. Uma escola aberta por link directo é resolvida sem ler a lista. Pesquisar não desmonta o painel aberto.
+
+«Todo o KLASSE», no mesmo selector, dá acesso ao que não pertence a uma escola: SMS padrão, e-mail, planos e comunicação. As áreas aparecem em separadores e mostram apenas as do âmbito escolhido.
+
+Entrar pelo menu reabre a última escola configurada nesse separador do navegador. Os interruptores (Portal do Aluno, activação de SMS, KLASSE AI) guardam ao clicar e voltam atrás se a gravação falhar. Plano, limites e credenciais continuam com botão de guardar, que só aparece quando há alterações no plano e nos limites de IA e SMS.
